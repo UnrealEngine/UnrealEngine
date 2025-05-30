@@ -9,6 +9,8 @@
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/SdfPath.h"
 
+#define UE_API UNREALUSDWRAPPER_API
+
 namespace UE
 {
 	class FSdfPrimSpec;
@@ -19,7 +21,7 @@ namespace UE
 		class FSdfLayerImpl;
 	}
 
-	struct UNREALUSDWRAPPER_API FSdfLayerOffset
+	struct FSdfLayerOffset
 	{
 		FSdfLayerOffset() = default;
 
@@ -33,7 +35,7 @@ namespace UE
 		double Scale = 1.0;
 	};
 
-	struct UNREALUSDWRAPPER_API FSdfPayload
+	struct FSdfPayload
 	{
 		FSdfPayload(const FString& InAssetPath = {}, const FSdfPath& InPrimPath = {}, const FSdfLayerOffset& InLayerOffset = {})
 			: AssetPath(InAssetPath)
@@ -54,7 +56,7 @@ namespace UE
 	// FSdfPayload wrapper. We keep them as distinct types though to better
 	// mimic the USD API and in case support for custom data dictionaries on
 	// references is added to the FSdfReference wrapper in the future.
-	struct UNREALUSDWRAPPER_API FSdfReference
+	struct FSdfReference
 	{
 		FSdfReference(const FString& InAssetPath = {}, const FSdfPath& InPrimPath = {}, const FSdfLayerOffset& InLayerOffset = {})
 			: AssetPath(InAssetPath)
@@ -73,7 +75,7 @@ namespace UE
 	 * Use the aliases FSdfLayer and FSdfLayerWeak instead (defined on ForwardDeclarations.h)
 	 */
 	template<typename PtrType>
-	class UNREALUSDWRAPPER_API FSdfLayerBase
+	class FSdfLayerBase
 	{
 	public:
 		FSdfLayerBase();
@@ -203,9 +205,11 @@ namespace UE
 	/**
 	 * Wrapper for global functions in pxr/usd/sdf/layerUtils.h
 	 */
-	class UNREALUSDWRAPPER_API FSdfLayerUtils
+	class FSdfLayerUtils
 	{
 	public:
-		static FString SdfComputeAssetPathRelativeToLayer(const FSdfLayer& Anchor, const TCHAR* AssetPath);
+		static UE_API FString SdfComputeAssetPathRelativeToLayer(const FSdfLayer& Anchor, const TCHAR* AssetPath);
 	};
 }	 // namespace UE
+
+#undef UE_API

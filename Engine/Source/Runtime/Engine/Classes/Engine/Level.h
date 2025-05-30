@@ -1679,7 +1679,7 @@ private:
  * Macro for wrapping Delegates in TScopedCallback
  */
  #define DECLARE_SCOPED_DELEGATE( CallbackName, TriggerFunc )						\
-	class ENGINE_API FScoped##CallbackName##Impl										\
+	class FScoped##CallbackName##Impl												\
 	{																				\
 	public:																			\
 		static void FireCallback() { TriggerFunc; }									\

@@ -7,6 +7,8 @@
 #include "UnrealUSDWrapper.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 
+#define UE_API UNREALUSDWRAPPER_API
+
 namespace UE
 {
 	class FSdfPath;
@@ -24,49 +26,49 @@ namespace UE
 	 * Use the aliases FUsdStage and FUsdStageWeak instead (defined on ForwardDeclarations.h)
 	 */
 	template<typename PtrType>
-	class UNREALUSDWRAPPER_API FUsdStageBase
+	class FUsdStageBase
 	{
 	public:
-		FUsdStageBase();
+		UE_API FUsdStageBase();
 
-		FUsdStageBase(const FUsdStage& Other);
-		FUsdStageBase(FUsdStage&& Other);
-		FUsdStageBase(const FUsdStageWeak& Other);
-		FUsdStageBase(FUsdStageWeak&& Other);
+		UE_API FUsdStageBase(const FUsdStage& Other);
+		UE_API FUsdStageBase(FUsdStage&& Other);
+		UE_API FUsdStageBase(const FUsdStageWeak& Other);
+		UE_API FUsdStageBase(FUsdStageWeak&& Other);
 
-		FUsdStageBase& operator=(const FUsdStage& Other);
-		FUsdStageBase& operator=(FUsdStage&& Other);
-		FUsdStageBase& operator=(const FUsdStageWeak& Other);
-		FUsdStageBase& operator=(FUsdStageWeak&& Other);
+		UE_API FUsdStageBase& operator=(const FUsdStage& Other);
+		UE_API FUsdStageBase& operator=(FUsdStage&& Other);
+		UE_API FUsdStageBase& operator=(const FUsdStageWeak& Other);
+		UE_API FUsdStageBase& operator=(FUsdStageWeak&& Other);
 
-		~FUsdStageBase();
+		UE_API ~FUsdStageBase();
 
-		explicit operator bool() const;
+		UE_API explicit operator bool() const;
 
 		// We have to implement a templated comparison operator, or else we get ambigous
 		// conversions on the Mac targets when comparing FUsdStage and FUsdStageWeak
 		template<typename OtherPtrType>
-		bool operator==(const FUsdStageBase<OtherPtrType>& Other) const;
+		UE_API bool operator==(const FUsdStageBase<OtherPtrType>& Other) const;
 
 		// Auto conversion from/to PtrType. We use concrete pointer types here
 		// because we should also be able to convert between them
 	public:
 #if USE_USD_SDK
-		explicit FUsdStageBase(const pxr::UsdStageRefPtr& InUsdPtr);
-		explicit FUsdStageBase(pxr::UsdStageRefPtr&& InUsdPtr);
-		explicit FUsdStageBase(const pxr::UsdStageWeakPtr& InUsdPtr);
-		explicit FUsdStageBase(pxr::UsdStageWeakPtr&& InUsdPtr);
+		UE_API explicit FUsdStageBase(const pxr::UsdStageRefPtr& InUsdPtr);
+		UE_API explicit FUsdStageBase(pxr::UsdStageRefPtr&& InUsdPtr);
+		UE_API explicit FUsdStageBase(const pxr::UsdStageWeakPtr& InUsdPtr);
+		UE_API explicit FUsdStageBase(pxr::UsdStageWeakPtr&& InUsdPtr);
 
-		operator PtrType&();
-		operator const PtrType&() const;
+		UE_API operator PtrType&();
+		UE_API operator const PtrType&() const;
 
-		operator pxr::UsdStageRefPtr() const;
-		operator pxr::UsdStageWeakPtr() const;
+		UE_API operator pxr::UsdStageRefPtr() const;
+		UE_API operator pxr::UsdStageWeakPtr() const;
 #endif	  // USE_USD_SDK
 
 		  // Wrapped pxr::UsdStage functions, refer to the USD SDK documentation
 	public:
-		void LoadAndUnload(
+		UE_API void LoadAndUnload(
 			const TSet<UE::FSdfPath>& LoadSet,
 			const TSet<UE::FSdfPath>& UnloadSet,
 			EUsdLoadPolicy Policy = EUsdLoadPolicy::UsdLoadWithDescendants
@@ -76,49 +78,49 @@ namespace UE
 		 * Saves a flattened copy of the stage to the given path (e.g. "C:/Folder/FlattenedStage.usda"). Will use the corresponding file writer
 		 * depending on FilePath extension. Will not alter the current stage.
 		 */
-		bool Export(const TCHAR* FileName, bool bAddSourceFileComment = true, const TMap<FString, FString>& FileFormatArguments = {}) const;
+		UE_API bool Export(const TCHAR* FileName, bool bAddSourceFileComment = true, const TMap<FString, FString>& FileFormatArguments = {}) const;
 
-		FSdfLayer GetRootLayer() const;
-		FSdfLayer GetSessionLayer() const;
-		bool HasLocalLayer(const FSdfLayer& Layer) const;
+		UE_API FSdfLayer GetRootLayer() const;
+		UE_API FSdfLayer GetSessionLayer() const;
+		UE_API bool HasLocalLayer(const FSdfLayer& Layer) const;
 
-		FUsdPrim GetPseudoRoot() const;
-		FUsdPrim GetDefaultPrim() const;
-		FUsdPrim GetPrimAtPath(const FSdfPath& Path) const;
+		UE_API FUsdPrim GetPseudoRoot() const;
+		UE_API FUsdPrim GetDefaultPrim() const;
+		UE_API FUsdPrim GetPrimAtPath(const FSdfPath& Path) const;
 
-		TArray<FSdfLayer> GetLayerStack(bool bIncludeSessionLayers = true) const;
-		TArray<FSdfLayer> GetUsedLayers(bool bIncludeClipLayers = true) const;
+		UE_API TArray<FSdfLayer> GetLayerStack(bool bIncludeSessionLayers = true) const;
+		UE_API TArray<FSdfLayer> GetUsedLayers(bool bIncludeClipLayers = true) const;
 
-		void MuteAndUnmuteLayers(const TArray<FString>& MuteLayers, const TArray<FString>& UnmuteLayers);
-		bool IsLayerMuted(const FString& LayerIdentifier) const;
+		UE_API void MuteAndUnmuteLayers(const TArray<FString>& MuteLayers, const TArray<FString>& UnmuteLayers);
+		UE_API bool IsLayerMuted(const FString& LayerIdentifier) const;
 
-		bool IsEditTargetValid() const;
-		void SetEditTarget(const FSdfLayer& Layer);
-		FSdfLayer GetEditTarget() const;
+		UE_API bool IsEditTargetValid() const;
+		UE_API void SetEditTarget(const FSdfLayer& Layer);
+		UE_API FSdfLayer GetEditTarget() const;
 
-		bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
-		bool HasMetadata(const TCHAR* Key) const;
-		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
-		bool ClearMetadata(const TCHAR* Key) const;
+		UE_API bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
+		UE_API bool HasMetadata(const TCHAR* Key) const;
+		UE_API bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
+		UE_API bool ClearMetadata(const TCHAR* Key) const;
 
-		double GetStartTimeCode() const;
-		double GetEndTimeCode() const;
-		void SetStartTimeCode(double TimeCode);
-		void SetEndTimeCode(double TimeCode);
-		double GetTimeCodesPerSecond() const;
-		void SetTimeCodesPerSecond(double TimeCodesPerSecond);
-		double GetFramesPerSecond() const;
-		void SetFramesPerSecond(double FramesPerSecond);
+		UE_API double GetStartTimeCode() const;
+		UE_API double GetEndTimeCode() const;
+		UE_API void SetStartTimeCode(double TimeCode);
+		UE_API void SetEndTimeCode(double TimeCode);
+		UE_API double GetTimeCodesPerSecond() const;
+		UE_API void SetTimeCodesPerSecond(double TimeCodesPerSecond);
+		UE_API double GetFramesPerSecond() const;
+		UE_API void SetFramesPerSecond(double FramesPerSecond);
 
-		void SetInterpolationType(EUsdInterpolationType InterpolationType);
-		EUsdInterpolationType GetInterpolationType() const;
+		UE_API void SetInterpolationType(EUsdInterpolationType InterpolationType);
+		UE_API EUsdInterpolationType GetInterpolationType() const;
 
-		void SetDefaultPrim(const FUsdPrim& Prim);
+		UE_API void SetDefaultPrim(const FUsdPrim& Prim);
 
-		FUsdPrim OverridePrim(const FSdfPath& Path);
-		FUsdPrim DefinePrim(const FSdfPath& Path, const TCHAR* TypeName = TEXT(""));
-		FUsdPrim CreateClassPrim(const FSdfPath& RootPrimPath);
-		bool RemovePrim(const FSdfPath& Path);
+		UE_API FUsdPrim OverridePrim(const FSdfPath& Path);
+		UE_API FUsdPrim DefinePrim(const FSdfPath& Path, const TCHAR* TypeName = TEXT(""));
+		UE_API FUsdPrim CreateClassPrim(const FSdfPath& RootPrimPath);
+		UE_API bool RemovePrim(const FSdfPath& Path);
 
 	private:
 		// So we can use the Other's Impl on copy constructor/operators
@@ -128,3 +130,5 @@ namespace UE
 		TUniquePtr<Internal::FUsdStageImpl<PtrType>> Impl;
 	};
 }	 // namespace UE
+
+#undef UE_API

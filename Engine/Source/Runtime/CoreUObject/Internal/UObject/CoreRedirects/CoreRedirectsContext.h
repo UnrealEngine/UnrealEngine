@@ -70,7 +70,7 @@ struct FCoreRedirectsContext
 	EFlags GetFlags() const;
 
 	/** Sets the flags for the context */
-	UE_API void SetFlags(EFlags Flags);
+	void SetFlags(EFlags Flags);
 
 	/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
 	const bool HasValidated() const;

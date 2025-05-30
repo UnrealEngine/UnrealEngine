@@ -4,6 +4,8 @@
 
 #include "Templates/UniquePtr.h"
 
+#define UE_API UNREALUSDWRAPPER_API
+
 namespace UE
 {
 	namespace Internal
@@ -14,13 +16,15 @@ namespace UE
 	/**
 	 * Minimal pxr::SdfChangeBlock wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FSdfChangeBlock final
+	class FSdfChangeBlock final
 	{
 	public:
-		FSdfChangeBlock();
-		~FSdfChangeBlock();
+		UE_API FSdfChangeBlock();
+		UE_API ~FSdfChangeBlock();
 
 	private:
 		TUniquePtr<Internal::FSdfChangeBlockImpl> Impl;
 	};
 }
+
+#undef UE_API

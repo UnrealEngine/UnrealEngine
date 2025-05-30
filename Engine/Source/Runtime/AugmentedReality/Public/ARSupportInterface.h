@@ -7,6 +7,8 @@
 #include "ARTextures.h"
 #include "Engine/Engine.h" // for FWorldContext
 
+#define UE_API AUGMENTEDREALITY_API
+
 class IARSystemSupport;
 class IXRTrackingSystem;
 
@@ -15,19 +17,19 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FARSystemOnAlignmentTransformUpdated, const 
 
 #define DECLARE_AR_SI_DELEGATE_FUNCS(DelegateName) \
 public: \
-	FDelegateHandle Add##DelegateName##Delegate_Handle(const F##DelegateName##Delegate& Delegate); \
-	void Clear##DelegateName##Delegate_Handle(FDelegateHandle& Handle); \
-	void Clear##DelegateName##Delegates(FDelegateUserObject Object);
+	UE_API FDelegateHandle Add##DelegateName##Delegate_Handle(const F##DelegateName##Delegate& Delegate); \
+	UE_API void Clear##DelegateName##Delegate_Handle(FDelegateHandle& Handle); \
+	UE_API void Clear##DelegateName##Delegates(FDelegateUserObject Object);
 
 /**
  * Composition Components for tracking system features
 */
 
-class AUGMENTEDREALITY_API FARSupportInterface : public TSharedFromThis<FARSupportInterface, ESPMode::ThreadSafe>, public FGCObject, public IModularFeature
+class FARSupportInterface : public TSharedFromThis<FARSupportInterface, ESPMode::ThreadSafe>, public FGCObject, public IModularFeature
 {
 public:
-	FARSupportInterface (IARSystemSupport* InARImplementation, IXRTrackingSystem* InXRTrackingSystem);
-	virtual ~FARSupportInterface ();
+	UE_API FARSupportInterface (IARSystemSupport* InARImplementation, IXRTrackingSystem* InXRTrackingSystem);
+	UE_API virtual ~FARSupportInterface ();
 
 
 	static FName GetModularFeatureName()
@@ -36,113 +38,113 @@ public:
 		return ModularFeatureName;
 	}
 
-	void InitializeARSystem();
-	IXRTrackingSystem* GetXRTrackingSystem();
+	UE_API void InitializeARSystem();
+	UE_API IXRTrackingSystem* GetXRTrackingSystem();
 
-	bool StartARGameFrame(FWorldContext& WorldContext);
+	UE_API bool StartARGameFrame(FWorldContext& WorldContext);
 
-	const FTransform& GetAlignmentTransform() const;
-	const UARSessionConfig& GetSessionConfig() const;
-	UARSessionConfig& AccessSessionConfig();
+	UE_API const FTransform& GetAlignmentTransform() const;
+	UE_API const UARSessionConfig& GetSessionConfig() const;
+	UE_API UARSessionConfig& AccessSessionConfig();
 
 	/** \see UARBlueprintLibrary::GetTrackingQuality() */
-	EARTrackingQuality GetTrackingQuality() const;
+	UE_API EARTrackingQuality GetTrackingQuality() const;
 	/** \see UARBlueprintLibrary::GetTrackingQualityReason() */
-	EARTrackingQualityReason GetTrackingQualityReason() const;
+	UE_API EARTrackingQualityReason GetTrackingQualityReason() const;
 	/** \see UARBlueprintLibrary::StartARSession() */
-	void StartARSession(UARSessionConfig* InSessionConfig);
+	UE_API void StartARSession(UARSessionConfig* InSessionConfig);
 	/** \see UARBlueprintLibrary::PauseARSession() */
-	void PauseARSession();
+	UE_API void PauseARSession();
 	/** \see UARBlueprintLibrary::StopARSession() */
-	void StopARSession();
+	UE_API void StopARSession();
 	/** \see UARBlueprintLibrary::GetARSessionStatus() */
-	FARSessionStatus GetARSessionStatus() const;
+	UE_API FARSessionStatus GetARSessionStatus() const;
 	/** \see UARBlueprintLibrary::IsSessionTypeSupported() */
-	bool IsSessionTypeSupported(EARSessionType SessionType) const;
+	UE_API bool IsSessionTypeSupported(EARSessionType SessionType) const;
 
 	/** \see UARBlueprintLibrary::ToggleARCapture() */
-	bool ToggleARCapture(const bool bOnOff, const EARCaptureType CaptureType);
+	UE_API bool ToggleARCapture(const bool bOnOff, const EARCaptureType CaptureType);
 
 	/** \see UARBlueprintLibrary::ToggleARCapture() */
-	void SetEnabledXRCamera(bool bOnOff);
+	UE_API void SetEnabledXRCamera(bool bOnOff);
 	/** \see UARBlueprintLibrary::ToggleARCapture() */
-	FIntPoint ResizeXRCamera(const FIntPoint& InSize);
+	UE_API FIntPoint ResizeXRCamera(const FIntPoint& InSize);
 
 	/**
 	 * \see UARBlueprintLibrary::SetAlignmentTransform()
 	 * \see IARSystemSupport
 	 * To understand the various spaces involved in Augmented Reality system, \see IARSystemSupport.
 	 */
-	void SetAlignmentTransform(const FTransform& InAlignmentTransform);
+	UE_API void SetAlignmentTransform(const FTransform& InAlignmentTransform);
 
 	/** \see UARBlueprintLibrary::LineTraceTrackedObjects() */
-	TArray<FARTraceResult> LineTraceTrackedObjects(const FVector2D ScreenCoords, EARLineTraceChannels TraceChannels);
+	UE_API TArray<FARTraceResult> LineTraceTrackedObjects(const FVector2D ScreenCoords, EARLineTraceChannels TraceChannels);
 	/** \see UARBlueprintLibrary::LineTraceTrackedObjects() */
-	TArray<FARTraceResult> LineTraceTrackedObjects(const FVector Start, const FVector End, EARLineTraceChannels TraceChannels);
+	UE_API TArray<FARTraceResult> LineTraceTrackedObjects(const FVector Start, const FVector End, EARLineTraceChannels TraceChannels);
 	/** \see UARBlueprintLibrary::GetAllTrackedGeometries() */
-	TArray<UARTrackedGeometry*> GetAllTrackedGeometries() const;
+	UE_API TArray<UARTrackedGeometry*> GetAllTrackedGeometries() const;
 	/** \see UARBlueprintLibrary::GetAllPins() */
-	TArray<UARPin*> GetAllPins() const;
+	UE_API TArray<UARPin*> GetAllPins() const;
 	/**\see UARBlueprintLibrary::IsEnvironmentCaptureSupported() */
-	bool IsEnvironmentCaptureSupported() const;
+	UE_API bool IsEnvironmentCaptureSupported() const;
 	/**\see UARBlueprintLibrary::AddEnvironmentCaptureProbe() */
-	bool AddManualEnvironmentCaptureProbe(FVector Location, FVector Extent);
+	UE_API bool AddManualEnvironmentCaptureProbe(FVector Location, FVector Extent);
 	/** Creates an async task that will perform the work in the background */
-	TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> GetCandidateObject(FVector Location, FVector Extent) const;
+	UE_API TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> GetCandidateObject(FVector Location, FVector Extent) const;
 	/** Creates an async task that will perform the work in the background */
-	TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> SaveWorld() const;
+	UE_API TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> SaveWorld() const;
 	/** @return the current mapping status */
-	EARWorldMappingState GetWorldMappingStatus() const;
+	UE_API EARWorldMappingState GetWorldMappingStatus() const;
 
 	/** \see UARBlueprintLibrary::GetCurrentLightEstimate() */
-	UARLightEstimate* GetCurrentLightEstimate() const;
+	UE_API UARLightEstimate* GetCurrentLightEstimate() const;
 
 	/** \see UARBlueprintLibrary::PinComponent() */
-	UARPin* PinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None);
+	UE_API UARPin* PinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None);
 	/** \see UARBlueprintLibrary::PinComponentToTraceResult() */
-	UARPin* PinComponent(USceneComponent* ComponentToPin, const FARTraceResult& HitResult, const FName DebugName = NAME_None);
+	UE_API UARPin* PinComponent(USceneComponent* ComponentToPin, const FARTraceResult& HitResult, const FName DebugName = NAME_None);
 	/** \see UARBlueprintLibrary::RemovePin() */
-	void RemovePin(UARPin* PinToRemove);
-	bool TryGetOrCreatePinForNativeResource(void* InNativeResource, const FString& InAnchorName, UARPin*& OutAnchor);
+	UE_API void RemovePin(UARPin* PinToRemove);
+	UE_API bool TryGetOrCreatePinForNativeResource(void* InNativeResource, const FString& InAnchorName, UARPin*& OutAnchor);
 
 	/** \see UARBlueprintLibrary::GetSupportedVideoFormats() */
-	TArray<FARVideoFormat> GetSupportedVideoFormats(EARSessionType SessionType = EARSessionType::World) const;
+	UE_API TArray<FARVideoFormat> GetSupportedVideoFormats(EARSessionType SessionType = EARSessionType::World) const;
 
 	/** @return the current point cloud data for the ar scene */
-	TArray<FVector> GetPointCloud() const;
+	UE_API TArray<FVector> GetPointCloud() const;
 
 	/** \see UARBlueprintLibrary::AddRuntimeCandidateImage() */
-	UARCandidateImage* AddRuntimeCandidateImage(UARSessionConfig* SessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth);
+	UE_API UARCandidateImage* AddRuntimeCandidateImage(UARSessionConfig* SessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth);
 
-	void* GetARSessionRawPointer();
-	void* GetGameThreadARFrameRawPointer();
+	UE_API void* GetARSessionRawPointer();
+	UE_API void* GetGameThreadARFrameRawPointer();
 	
 	/** \see UARBlueprintLibrary::IsSessionTrackingFeatureSupported() */
-	bool IsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature) const;
+	UE_API bool IsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature) const;
 	
 	/** \see UARBlueprintLibrary::GetTracked2DPose() */
-	TArray<FARPose2D> GetTracked2DPose() const;
+	UE_API TArray<FARPose2D> GetTracked2DPose() const;
 	
 	/** \see UARBlueprintLibrary::IsSceneReconstructionSupported() */
-	bool IsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod) const;
+	UE_API bool IsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod) const;
 	
 	/** \see UARBlueprintLibrary::AddTrackedPointWithName() */
-	bool AddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName);
+	UE_API bool AddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName);
 	
 	/** \see UARBlueprintLibrary::GetNumberOfTrackedFacesSupported() */
-	int32 GetNumberOfTrackedFacesSupported() const;
+	UE_API int32 GetNumberOfTrackedFacesSupported() const;
 	
 	/** \see UARBlueprintLibrary::GetARTexture() */
-	UARTexture* GetARTexture(EARTextureType TextureType) const;
+	UE_API UARTexture* GetARTexture(EARTextureType TextureType) const;
 	
 	/** \see UARBlueprintLibrary::GetCameraIntrinsics() */
-	bool GetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics) const;
+	UE_API bool GetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics) const;
 	
 	/** \see UARBlueprintLibrary::IsARSupported() */
-	bool IsARAvailable() const;
+	UE_API bool IsARAvailable() const;
 
 	//~ FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FARSupportInterface");
@@ -156,13 +158,13 @@ public:
 	// End helpers
 
 	/** Pin Interface */
-	bool PinComponent(USceneComponent* ComponentToPin, UARPin* Pin);
-	bool IsLocalPinSaveSupported() const;
-	bool ArePinsReadyToLoad();
-	void LoadARPins(TMap<FName, UARPin*>& LoadedPins);
-	bool SaveARPin(FName InName, UARPin* InPin);
-	void RemoveSavedARPin(FName InName);
-	void RemoveAllSavedARPins();
+	UE_API bool PinComponent(USceneComponent* ComponentToPin, UARPin* Pin);
+	UE_API bool IsLocalPinSaveSupported() const;
+	UE_API bool ArePinsReadyToLoad();
+	UE_API void LoadARPins(TMap<FName, UARPin*>& LoadedPins);
+	UE_API bool SaveARPin(FName InName, UARPin* InPin);
+	UE_API void RemoveSavedARPin(FName InName);
+	UE_API void RemoveAllSavedARPins();
 
 
 	FARSystemOnSessionStarted OnARSessionStarted;
@@ -177,3 +179,4 @@ private:
 	TObjectPtr<UARSessionConfig> ARSettings;
 };
 
+#undef UE_API

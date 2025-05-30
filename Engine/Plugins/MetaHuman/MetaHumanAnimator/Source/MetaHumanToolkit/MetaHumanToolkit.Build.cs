@@ -35,6 +35,7 @@ public class MetaHumanToolkit : ModuleRules
 			"MovieSceneTracks",
 
 			"MetaHumanCaptureData",
+			"MetaHumanImageViewer",
 			"MetaHumanImageViewerEditor",
 			"MetaHumanSequencer",
 		});

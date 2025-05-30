@@ -15,6 +15,8 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FEditorViewportClient;
 class FShowFlagData;
 class FUICommandInfo;
@@ -22,7 +24,9 @@ class FUICommandList;
 class UToolMenu;
 struct FToolMenuSection;
 
-class COMMONMENUEXTENSIONS_API FShowFlagMenuCommands : public TCommands<FShowFlagMenuCommands>
+UE_DECLARE_COMMANDS_TLS(class FShowFlagMenuCommands, UE_API)
+
+class FShowFlagMenuCommands : public TCommands<FShowFlagMenuCommands>
 {
 public:
 	struct FShowFlagCommand
@@ -46,22 +50,22 @@ public:
 		}
 	};
 
-	FShowFlagMenuCommands();
+	UE_API FShowFlagMenuCommands();
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
-	void BuildShowFlagsMenu(UToolMenu* Menu, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BuildShowFlagsMenu(UToolMenu* Menu, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)) const;
 
-	void PopulateCommonShowFlagsSection(
+	UE_API void PopulateCommonShowFlagsSection(
 		FToolMenuSection& Section, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)
 	) const;
-	void PopulateAllShowFlagsSection(
+	UE_API void PopulateAllShowFlagsSection(
 		FToolMenuSection& Section, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)
 	) const;
 	
-	const TArray<FShowFlagCommand>& GetCommands() const;
-	TSharedPtr<const FUICommandInfo> FindCommandForFlag(FEngineShowFlags::EShowFlag FlagIndex) const;
+	UE_API const TArray<FShowFlagCommand>& GetCommands() const;
+	UE_API TSharedPtr<const FUICommandInfo> FindCommandForFlag(FEngineShowFlags::EShowFlag FlagIndex) const;
 
 private:
 	static void StaticCreateShowFlagsSubMenu(UToolMenu* Menu, TArray<uint32> FlagIndices, int32 EntryOffset);
@@ -78,3 +82,5 @@ private:
 	TArray<FShowFlagCommand> ShowFlagCommands;
 	bool bCommandsInitialised;
 };
+
+#undef UE_API

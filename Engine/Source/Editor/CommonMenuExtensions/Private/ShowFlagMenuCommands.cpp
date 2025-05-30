@@ -46,6 +46,8 @@ namespace
 	}
 }
 
+UE_DEFINE_COMMANDS_TLS(FShowFlagMenuCommands)
+
 FShowFlagMenuCommands::FShowFlagMenuCommands()
 	: TCommands<FShowFlagMenuCommands>
 	(

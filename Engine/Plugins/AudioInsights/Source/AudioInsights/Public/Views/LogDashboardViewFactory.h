@@ -10,19 +10,24 @@
 #include "Views/DashboardViewFactory.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API AUDIOINSIGHTS_API
+
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API FLogDashboardViewFactory : public IDashboardViewFactory
+	class FLogDashboardViewFactory : public IDashboardViewFactory
 	{
 	public:
-		virtual FName GetName() const override;
-		virtual FText GetDisplayName() const override;
-		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
-		virtual FSlateIcon GetIcon() const override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		UE_API FLogDashboardViewFactory();
+		UE_API ~FLogDashboardViewFactory();
+
+		UE_API virtual FName GetName() const override;
+		UE_API virtual FText GetDisplayName() const override;
+		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
 		struct FLogCategoryCollector : public FOutputDevice
@@ -44,3 +49,5 @@ namespace UE::Audio::Insights
 	};
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

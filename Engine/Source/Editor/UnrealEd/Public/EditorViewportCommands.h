@@ -12,13 +12,15 @@
 
 class FUICommandList;
 
+UE_DECLARE_COMMANDS_TLS(class FEditorViewportCommands, UNREALED_API)
+
 /**
  * Class containing commands for editor viewport actions common to all viewports
  */
-class UNREALED_API FEditorViewportCommands : public TCommands<FEditorViewportCommands>
+class FEditorViewportCommands : public TCommands<FEditorViewportCommands>
 {
 public:
-	FEditorViewportCommands();
+	UNREALED_API FEditorViewportCommands();
 	
 	/** Viewport pane configurations */
 	TSharedPtr< FUICommandInfo > ViewportConfig_OnePane;
@@ -267,7 +269,7 @@ public:
 
 public:
 	/** Registers our commands with the binding system */
-	virtual void RegisterCommands() override;
+	UNREALED_API virtual void RegisterCommands() override;
 };
 
 /**

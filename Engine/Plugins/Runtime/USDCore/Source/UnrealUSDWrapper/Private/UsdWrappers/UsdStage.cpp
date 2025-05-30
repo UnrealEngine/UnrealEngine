@@ -127,10 +127,10 @@ namespace UE
 		return Impl->GetInner() == Other.Impl->GetInner();
 	}
 
-	template bool UNREALUSDWRAPPER_API FUsdStage::operator==(const FUsdStage& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStage::operator==(const FUsdStageWeak& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStageWeak::operator==(const FUsdStage& Other) const;
-	template bool UNREALUSDWRAPPER_API FUsdStageWeak::operator==(const FUsdStageWeak& Other) const;
+	template UNREALUSDWRAPPER_API bool FUsdStage::operator==(const FUsdStage& Other) const;
+	template UNREALUSDWRAPPER_API bool FUsdStage::operator==(const FUsdStageWeak& Other) const;
+	template UNREALUSDWRAPPER_API bool FUsdStageWeak::operator==(const FUsdStage& Other) const;
+	template UNREALUSDWRAPPER_API bool FUsdStageWeak::operator==(const FUsdStageWeak& Other) const;
 
 	template<typename PtrType>
 	FUsdStageBase<PtrType>::~FUsdStageBase()
@@ -712,10 +712,10 @@ namespace UE
 	}
 
 #if USE_USD_SDK
-	template class UNREALUSDWRAPPER_API FUsdStageBase<pxr::UsdStageRefPtr>;
-	template class UNREALUSDWRAPPER_API FUsdStageBase<pxr::UsdStageWeakPtr>;
+	template class FUsdStageBase<pxr::UsdStageRefPtr>;
+	template class FUsdStageBase<pxr::UsdStageWeakPtr>;
 #else
-	template class UNREALUSDWRAPPER_API FUsdStageBase<FDummyRefPtrType>;
-	template class UNREALUSDWRAPPER_API FUsdStageBase<FDummyWeakPtrType>;
+	template class FUsdStageBase<FDummyRefPtrType>;
+	template class FUsdStageBase<FDummyWeakPtrType>;
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE

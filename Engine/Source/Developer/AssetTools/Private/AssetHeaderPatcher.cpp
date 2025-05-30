@@ -1038,7 +1038,7 @@ void FAssetHeaderPatcher::Reset()
 	Status = EResult::NotStarted;
 	bCancelled = false;
 }
-void FAssetHeaderPatcher::SetContext(FContext InContext)
+void FAssetHeaderPatcher::SetContext(const FContext& InContext)
 {
 	checkf(!IsPatching(), TEXT("Cannot set the patcher context while patching"));
 	Context = InContext;

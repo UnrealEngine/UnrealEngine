@@ -194,7 +194,7 @@ struct UE_DEPRECATED(5.6, "Use FPropertyBindingPath instead") STATETREEMODULE_AP
 
 
 USTRUCT()
-struct UE_DEPRECATED(all, "Use FPropertyBindingPath instead.") STATETREEMODULE_API FStateTreeEditorPropertyPath
+struct UE_DEPRECATED(all, "Use FPropertyBindingPath instead.") FStateTreeEditorPropertyPath
 {
 	GENERATED_BODY()
 

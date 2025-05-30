@@ -29,6 +29,9 @@ namespace UE::Audio::Insights
 		}
 	} // namespace LogDashboardViewFactoryPrivate
 
+	FLogDashboardViewFactory::FLogDashboardViewFactory() = default;
+	FLogDashboardViewFactory::~FLogDashboardViewFactory() = default;
+
 	FName FLogDashboardViewFactory::GetName() const
 	{
 		return "Log";

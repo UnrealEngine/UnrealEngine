@@ -24,6 +24,8 @@ namespace
 	const FName ShowTextureResolutionBundle = "ShowTextureResolution";
 }
 
+UE_DEFINE_COMMANDS_TLS(FEditorViewportCommands)
+
 FEditorViewportCommands::FEditorViewportCommands()
 	: TCommands<FEditorViewportCommands>
 	(

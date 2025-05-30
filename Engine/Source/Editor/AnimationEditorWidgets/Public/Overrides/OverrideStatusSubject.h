@@ -5,6 +5,8 @@
 #include "Templates/SharedPointerFwd.h"
 #include "SOverrideStatusWidget.h"
 
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
 class FPropertyPath;
 struct FOverrideStatusSubject;
 
@@ -75,19 +77,19 @@ private:
 /**
  * A single object used within an override widget - the object is identified by a weak object pointer and a potential sub object key.
  */
-struct ANIMATIONEDITORWIDGETS_API FOverrideStatusObject
+struct FOverrideStatusObject
 {
 public:
 
-	FOverrideStatusObject();
-	FOverrideStatusObject(const UObject* InObject, const FName& InKey = NAME_None);
+	UE_API FOverrideStatusObject();
+	UE_API FOverrideStatusObject(const UObject* InObject, const FName& InKey = NAME_None);
 
-	FName GetFName() const;
-	bool IsValid() const;
-	const UObject* GetObject() const;
-	const FName& GetKey() const;
+	UE_API FName GetFName() const;
+	UE_API bool IsValid() const;
+	UE_API const UObject* GetObject() const;
+	UE_API const FName& GetKey() const;
 
-	bool operator==(const FOverrideStatusObject& InOther) const;
+	UE_API bool operator==(const FOverrideStatusObject& InOther) const;
 
 	template<typename T>
 	FOverrideStatusObjectHandle<T> GetHandle() const
@@ -106,21 +108,21 @@ private:
  * This class also offers helper template functions to facilitate the interaction between the list
  * of subject object and the user interface layer.
  */
-struct ANIMATIONEDITORWIDGETS_API FOverrideStatusSubject
+struct FOverrideStatusSubject
 {
 public:
-	FOverrideStatusSubject(const TArray<FOverrideStatusObject>& InObjects, const TSharedPtr<const FPropertyPath>& InPropertyPath, const FName& InCategory);
-	FOverrideStatusSubject(const FOverrideStatusObject& InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None);
-	FOverrideStatusSubject(const UObject* InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None, const FName& InKey = NAME_None);
+	UE_API FOverrideStatusSubject(const TArray<FOverrideStatusObject>& InObjects, const TSharedPtr<const FPropertyPath>& InPropertyPath, const FName& InCategory);
+	UE_API FOverrideStatusSubject(const FOverrideStatusObject& InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None);
+	UE_API FOverrideStatusSubject(const UObject* InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None, const FName& InKey = NAME_None);
 
 	// returns true if any of the objects within the subject is still valid
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// returns the number of objects
-	int32 Num() const;
+	UE_API int32 Num() const;
 
 	// array access operator 
-	const FOverrideStatusObject& operator [](int32 InIndex) const;
+	UE_API const FOverrideStatusObject& operator [](int32 InIndex) const;
 
 	// array handle access
 	template<typename T>
@@ -134,22 +136,22 @@ public:
 	TArray<FOverrideStatusObject>::RangedForConstIteratorType end() const { return Objects.end(); }
 
 	// returns true if this subject contains a property path
-	bool HasPropertyPath() const;
+	UE_API bool HasPropertyPath() const;
 
 	// getter for the property path
-	const TSharedPtr<const FPropertyPath>& GetPropertyPath() const;
+	UE_API const TSharedPtr<const FPropertyPath>& GetPropertyPath() const;
 
 	// getter for the propery path string (uses a cache inside and is faster than GetPropertyPath()->ToString())
-	const FString& GetPropertyPathString(const TCHAR* Separator = TEXT("->")) const;
+	UE_API const FString& GetPropertyPathString(const TCHAR* Separator = TEXT("->")) const;
 
 	// returns true if this subject is linked to a category
-	bool HasCategory() const;
+	UE_API bool HasCategory() const;
 
 	// getter for category
-	const FName& GetCategory() const;
+	UE_API const FName& GetCategory() const;
 
 	// returns true if a given object is part of the subject
-	bool Contains(const FOverrideStatusObject& InObject) const;
+	UE_API bool Contains(const FOverrideStatusObject& InObject) const;
 
 	// returns true if the subject contains an object of type ObjectType
 	template<typename ObjectType>
@@ -183,7 +185,7 @@ public:
 	}
 
 	// returns the index of a given object or INDEX_NONE
-	int32 Find(const FOverrideStatusObject& InObject) const;
+	UE_API int32 Find(const FOverrideStatusObject& InObject) const;
 
 	// returns the index of a given object or INDEX_NONE,
 	// the match is determined based on the given predicate 
@@ -284,3 +286,5 @@ private:
 	mutable TOptional<FString> LastSeparator;
 	mutable TOptional<FString> LastPropertyPathString;
 };
+
+#undef UE_API

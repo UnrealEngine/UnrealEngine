@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FExtender;
 class FWorkspaceItem;
 
@@ -23,80 +25,80 @@ namespace Insights { class IInsightsManager; }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Major tab IDs for Insights tools */
-struct TRACEINSIGHTS_API FInsightsManagerTabs
+struct FInsightsManagerTabs
 {
-	static const FName StartPageTabId; // DEPRECATED
-	static const FName TraceStoreTabId; // DEPRECATED: see FInsightsFrontendTabs::TraceStoreTabId
-	static const FName ConnectionTabId; // DEPRECATED: see FInsightsFrontendTabs::ConnectionTabId
-	static const FName LauncherTabId; // DEPRECATED
+	static UE_API const FName StartPageTabId; // DEPRECATED
+	static UE_API const FName TraceStoreTabId; // DEPRECATED: see FInsightsFrontendTabs::TraceStoreTabId
+	static UE_API const FName ConnectionTabId; // DEPRECATED: see FInsightsFrontendTabs::ConnectionTabId
+	static UE_API const FName LauncherTabId; // DEPRECATED
 
-	static const FName SessionInfoTabId;
-	static const FName TimingProfilerTabId;
-	static const FName LoadingProfilerTabId;
-	static const FName MemoryProfilerTabId;
-	static const FName NetworkingProfilerTabId;
+	static UE_API const FName SessionInfoTabId;
+	static UE_API const FName TimingProfilerTabId;
+	static UE_API const FName LoadingProfilerTabId;
+	static UE_API const FName MemoryProfilerTabId;
+	static UE_API const FName NetworkingProfilerTabId;
 
-	static const FName AutomationWindowTabId;
-	static const FName MessageLogTabId;
-	static const FName TraceControlTabId;
+	static UE_API const FName AutomationWindowTabId;
+	static UE_API const FName MessageLogTabId;
+	static UE_API const FName TraceControlTabId;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Tab IDs for the timing profiler */
-struct TRACEINSIGHTS_API FTimingProfilerTabs
+struct FTimingProfilerTabs
 {
 	// Tab identifiers
-	static const FName ToolbarID; // DEPRECATED
-	static const FName FramesTrackID;
-	static const FName TimingViewID;
-	static const FName TimersID;
-	static const FName CallersID;
-	static const FName CalleesID;
-	static const FName StatsCountersID;
-	static const FName LogViewID;
+	static UE_API const FName ToolbarID; // DEPRECATED
+	static UE_API const FName FramesTrackID;
+	static UE_API const FName TimingViewID;
+	static UE_API const FName TimersID;
+	static UE_API const FName CallersID;
+	static UE_API const FName CalleesID;
+	static UE_API const FName StatsCountersID;
+	static UE_API const FName LogViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTS_API FMemoryProfilerTabs
+struct FMemoryProfilerTabs
 {
 	// Tab identifiers
-	static const FName TimingViewID;
-	static const FName MemInvestigationViewID;
-	static const FName MemTagTreeViewID;
-	static const FName MemAllocTableTreeViewID; // base id
-	static const FName ModulesViewID;
+	static UE_API const FName TimingViewID;
+	static UE_API const FName MemInvestigationViewID;
+	static UE_API const FName MemTagTreeViewID;
+	static UE_API const FName MemAllocTableTreeViewID; // base id
+	static UE_API const FName ModulesViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTS_API FLoadingProfilerTabs
+struct FLoadingProfilerTabs
 {
 	// Tab identifiers
-	static const FName TimingViewID;
-	static const FName EventAggregationTreeViewID;
-	static const FName ObjectTypeAggregationTreeViewID;
-	static const FName PackageDetailsTreeViewID;
-	static const FName ExportDetailsTreeViewID;
-	static const FName RequestsTreeViewID;
+	static UE_API const FName TimingViewID;
+	static UE_API const FName EventAggregationTreeViewID;
+	static UE_API const FName ObjectTypeAggregationTreeViewID;
+	static UE_API const FName PackageDetailsTreeViewID;
+	static UE_API const FName ExportDetailsTreeViewID;
+	static UE_API const FName RequestsTreeViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTS_API FNetworkingProfilerTabs
+struct FNetworkingProfilerTabs
 {
 	// Tab identifiers
-	static const FName PacketViewID;
-	static const FName PacketContentViewID;
-	static const FName NetStatsViewID;
-	static const FName NetStatsCountersViewID;
+	static UE_API const FName PacketViewID;
+	static UE_API const FName PacketContentViewID;
+	static UE_API const FName NetStatsViewID;
+	static UE_API const FName NetStatsCountersViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Configuration for an Insights major tab */
-struct TRACEINSIGHTS_API FInsightsMajorTabConfig
+struct FInsightsMajorTabConfig
 {
 	FInsightsMajorTabConfig()
 		: Layout(nullptr)
@@ -148,7 +150,7 @@ struct TRACEINSIGHTS_API FInsightsMajorTabConfig
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Combination of extenders applied to the individual major tabs within Insights */
-struct TRACEINSIGHTS_API FInsightsMajorTabExtender
+struct FInsightsMajorTabExtender
 {
 	FInsightsMajorTabExtender(TSharedPtr<FTabManager>& InTabManager, TSharedRef<FWorkspaceItem> InWorkspaceGroup)
 		: MenuExtender(MakeShared<FExtender>())
@@ -187,12 +189,12 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnRegisterMajorTabExtensions, FInsightsMajo
 /** Delegate invoked when a major tab is created */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInsightsMajorTabCreated, FName /*MajorTabId*/, TSharedRef<FTabManager> /*TabManager*/)
 
-class TRACEINSIGHTS_API IInsightsComponent;
+class IInsightsComponent;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Interface for an Unreal Insights module. */
-class TRACEINSIGHTS_API IUnrealInsightsModule : public IModuleInterface
+class IUnrealInsightsModule : public IModuleInterface
 {
 public:
 	virtual ~IUnrealInsightsModule()
@@ -344,7 +346,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API IInsightsComponent
+class IInsightsComponent
 {
 public:
 	/** Initializes this component. Called by TraceInsights module when this component is registered. */
@@ -367,3 +369,5 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

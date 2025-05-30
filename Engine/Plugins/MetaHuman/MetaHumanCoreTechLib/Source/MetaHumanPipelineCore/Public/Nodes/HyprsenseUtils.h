@@ -10,9 +10,11 @@ MH_DISABLE_EIGEN_WARNINGS
 #include "Eigen/Dense"
 MH_ENABLE_WARNINGS
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
-	class METAHUMANPIPELINECORE_API FHyprsenseUtils
+	class FHyprsenseUtils
 	{
 	protected:
 
@@ -38,11 +40,13 @@ namespace UE::MetaHuman::Pipeline
 		uint32 DetectorInputSizeX = 300;
 		uint32 DetectorInputSizeY = 300;
 
-		Matrix23f GetTransformFromBbox(const Bbox& InBbox, int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, float InRotation, bool bInFlip, PartType InPartType) const;
+		UE_API Matrix23f GetTransformFromBbox(const Bbox& InBbox, int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, float InRotation, bool bInFlip, PartType InPartType) const;
 
-		TArray<float> WarpAffineBilinear(const uint8* InSrcImage, int32 InSrcWidth, int32 InSrcHeight, const Matrix23f& InTransform, int32 InTargetWidth, int32 InTargetHeight, bool bInIsDetector) const;
+		UE_API TArray<float> WarpAffineBilinear(const uint8* InSrcImage, int32 InSrcWidth, int32 InSrcHeight, const Matrix23f& InTransform, int32 InTargetWidth, int32 InTargetHeight, bool bInIsDetector) const;
 
-		TArray<Bbox> HardNMS(const TArray<float>& InScores, const TArray<float>& InBoxes, float InIouThreshold, float InProbThreshold, int32 InTotalSize, int32 InTopK = -1) const;
-		float IOU(const Bbox& InBox1, const Bbox& InBox2) const;
+		UE_API TArray<Bbox> HardNMS(const TArray<float>& InScores, const TArray<float>& InBoxes, float InIouThreshold, float InProbThreshold, int32 InTotalSize, int32 InTopK = -1) const;
+		UE_API float IOU(const Bbox& InBox1, const Bbox& InBox2) const;
 	};
 };
+
+#undef UE_API

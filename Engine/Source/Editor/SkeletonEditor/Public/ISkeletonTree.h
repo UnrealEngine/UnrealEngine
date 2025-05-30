@@ -95,15 +95,15 @@ struct FSkeletonTreeArgs
 };
 
 /** Interface used to deal with skeleton editing UI */
-class SKELETONEDITOR_API ISkeletonTree : public SCompoundWidget
+class ISkeletonTree : public SCompoundWidget
 {
 public:
 	struct Columns
 	{
-		static const FName Name;
-		static const FName Retargeting;
-		static const FName BlendProfile;
-		static const FName DebugVisualization;
+		static SKELETONEDITOR_API const FName Name;
+		static SKELETONEDITOR_API const FName Retargeting;
+		static SKELETONEDITOR_API const FName BlendProfile;
+		static SKELETONEDITOR_API const FName DebugVisualization;
 	};
 
 	static const FName DebugVisualizationOptionsName() { return Columns::DebugVisualization; };

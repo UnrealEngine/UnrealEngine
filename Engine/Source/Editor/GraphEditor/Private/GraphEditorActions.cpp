@@ -13,6 +13,8 @@
 
 #define LOCTEXT_NAMESPACE "GraphEditorCommands"
 
+UE_DEFINE_COMMANDS_TLS(FGraphEditorCommandsImpl)
+
 void FGraphEditorCommandsImpl::RegisterCommands()
 {
 	UI_COMMAND( ReconstructNodes, "Refresh Nodes", "Refreshes nodes", EUserInterfaceActionType::Button, FInputChord() )

@@ -7,6 +7,8 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/CoreRedirects/CoreRedirectsContext.h"
 
+#define UE_API ASSETTOOLS_API
+
 /**
  * Delegate called on when patch operation completes
  * @param	SrcFilePath		Path of file being read for patching
@@ -14,7 +16,7 @@
  */
 DECLARE_DELEGATE_TwoParams(FAssetHeaderPatcherCompletionDelegate, const FString& /*SrcFilePath*/, const FString& /*DstFilePath*/)
 
-UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
+UE_INTERNAL struct FAssetHeaderPatcher
 {
 	static const EUnrealEngineObjectUE5Version MinimumSupportedUE5FileVersion = EUnrealEngineObjectUE5Version::ADD_SOFTOBJECTPATH_LIST;
 
@@ -34,7 +36,7 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 		ErrorEmptyRequireSection,
 	};
 
-	UE_INTERNAL struct ASSETTOOLS_API FContext
+	UE_INTERNAL struct FContext
 	{
 		FContext() = default;
 
@@ -50,7 +52,7 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 		 * @param InSrcAndDstPackagePaths Map of all long package names (/Root/Folder/Package) to be patched and to which new name they should be patched to.
 		 * @param bInGatherDependentPackages If true (default), upon creating the context GatherDependentPackages() will be called.
 		 **/
-		FContext(const TMap<FString, FString>& InSrcAndDstPackagePaths, const bool bInGatherDependentPackages = true);
+		UE_API FContext(const TMap<FString, FString>& InSrcAndDstPackagePaths, const bool bInGatherDependentPackages = true);
 
 		/**
 		 * Context used for patching. Contains all information for how object and package references
@@ -67,7 +69,7 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 		 * @param InSrcAndDstFilePaths Map of filepaths for files to be patched and where to write the patched version to
 		 * @param InMountPointReplacements Map of root mountpoints (name only, no "/" prefix or suffix) to replace when patching
 		 **/
-		FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements);
+		UE_API FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements);
 
 		/*
 		* Returns the mapping of source long package names to destination package paths used when patching.
@@ -83,11 +85,11 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 	protected:
 		friend FAssetHeaderPatcher;
 
-		void AddVerseMounts();
-		void GatherDependentPackages();
-		void GenerateFilePathsFromPackagePaths();
-		void GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir);
-		void GenerateAdditionalRemappings();
+		UE_API void AddVerseMounts();
+		UE_API void GatherDependentPackages();
+		UE_API void GenerateFilePathsFromPackagePaths();
+		UE_API void GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir);
+		UE_API void GenerateAdditionalRemappings();
 	
 		TArray<FString> VerseMountPoints;
 		TMap<FString, FString> PackagePathRenameMap;
@@ -104,13 +106,13 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 	};
 
 	FAssetHeaderPatcher() = default;
-	FAssetHeaderPatcher(FContext InContext) { SetContext(InContext); }
+	FAssetHeaderPatcher(const FContext& InContext) { SetContext(InContext); }
 	
 	/*
 	* Resets the patcher state and sets a new patching context.
 	* It is an error to call while patching is already in progress.
 	*/
-	void SetContext(FContext InContext);
+	UE_API void SetContext(const FContext& InContext);
 
 	/*
 	* Schedules the reading of source files determined by the patcher context, as well as the writing of the patched versions
@@ -119,8 +121,8 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 	* @param InOutNumFilesToPatch Optional value to know how many files are expected to be read/written during patching
 	* @param InOutNumFilesPatched Optional value used to know how the patcher is progressing (useful for progress bars)
 	*/
-	UE::Tasks::FTask PatchAsync(int32* InOutNumFilesToPatch = nullptr, int32* InOutNumFilesPatched = nullptr);
-	UE::Tasks::FTask PatchAsync(int32* InOutNumFilesToPatch, int32* InOutNumFilesPatched, FAssetHeaderPatcherCompletionDelegate InOnSuccess, FAssetHeaderPatcherCompletionDelegate InOnError);
+	UE_API UE::Tasks::FTask PatchAsync(int32* InOutNumFilesToPatch = nullptr, int32* InOutNumFilesPatched = nullptr);
+	UE_API UE::Tasks::FTask PatchAsync(int32* InOutNumFilesToPatch, int32* InOutNumFilesPatched, FAssetHeaderPatcherCompletionDelegate InOnSuccess, FAssetHeaderPatcherCompletionDelegate InOnError);
 
 	/*
 	* Returns the status of any inflight patching operations. In the case of multiple errors, the last seen error will be reported.
@@ -207,10 +209,10 @@ UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 	 * @param InContext Context for how the patching will be performed. Contains all remapping information to the patcher.
 	 * @return Success patching was successful and the InDstAsset package was written. Returns an error status otherwise.
 	 **/
-	static EResult DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext);
+	static UE_API EResult DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext);
 
 private:
-	void Reset();
+	UE_API void Reset();
 
 	FContext Context;
 
@@ -224,3 +226,5 @@ private:
 	std::atomic<bool> bCancelled = false;
 };
 UE_INTERNAL ASSETTOOLS_API FString LexToString(FAssetHeaderPatcher::EResult InResult);
+
+#undef UE_API

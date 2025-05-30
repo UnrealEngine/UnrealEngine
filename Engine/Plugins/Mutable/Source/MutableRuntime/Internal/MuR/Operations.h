@@ -1121,7 +1121,7 @@ namespace mu
 	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& program, OP::ADDRESS at, const TFunctionRef<void(OP::ADDRESS)> );
 
 	//!
-	MUTABLERUNTIME_API inline EOpType GetSwitchForType( EDataType d )
+	inline EOpType GetSwitchForType( EDataType d )
     {
         switch (d)
         {
