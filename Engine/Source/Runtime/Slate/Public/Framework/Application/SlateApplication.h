@@ -319,7 +319,7 @@ public:
 	static FSlateApplication& Get()
 	{
 		check( CurrentApplication.IsValid() );
-		check( IsInGameThread() || IsInSlateThread() || IsInAsyncLoadingThread() );
+		check( IsInGameThread() || IsInSlateThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread() );
 		return *CurrentApplication;
 	}
 

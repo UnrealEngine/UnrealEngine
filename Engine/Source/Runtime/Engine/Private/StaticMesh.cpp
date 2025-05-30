@@ -6951,7 +6951,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 
 #if WITH_EDITOR
 	// Don't try to finish compilation while still in the loader as we can't possibly have our mesh being compiled if it has not been loaded yet.
-	if (!IsInAsyncLoadingThread())
+	if (!IsInAsyncLoadingThread() && !IsInParallelLoadingThread())
 	{
 		// Since UPROPERTY are accessed directly by offset during serialization instead of using accessors, 
 		// the protection put in place to automatically finish compilation if a locked property is accessed will not work. 

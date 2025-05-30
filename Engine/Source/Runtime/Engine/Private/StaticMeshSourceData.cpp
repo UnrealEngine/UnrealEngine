@@ -394,7 +394,7 @@ void FStaticMeshSourceModel::SerializeBulkData(FArchive& Ar, UObject* Owner)
 		if (StaticMeshDescriptionBulkData == nullptr)
 		{
 			// For now, we assume that serialization will only occur on the game thread
-			ensure(IsInGameThread() || IsInAsyncLoadingThread());
+			ensure(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 			StaticMeshDescriptionBulkData = NewObject<UStaticMeshDescriptionBulkData>(Owner, NAME_None, RF_Transactional);
 		}
 	}

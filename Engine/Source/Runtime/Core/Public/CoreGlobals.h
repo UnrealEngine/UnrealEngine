@@ -645,6 +645,7 @@ enum class ETaskTag : int32
 	EParallelRenderingThread	= ERenderingThread | EParallelThread,
 	EParallelGameThread			= EGameThread | EParallelThread,
 	EParallelRhiThread			= ERhiThread | EParallelThread,
+	EParallelLoadingThread		= EAsyncLoadingThread | EParallelThread,
 };
 
 ENUM_CLASS_FLAGS(ETaskTag);
@@ -722,6 +723,9 @@ extern CORE_API bool IsInGameThread();
 
 /** @return True if called from the game thread in a parallel for. */
 extern CORE_API bool IsInParallelGameThread();
+
+/** @return True if called from a parallel loading thread task. */
+extern CORE_API bool IsInParallelLoadingThread();
 
 /** @return True if called from a worker thread. */
 extern CORE_API bool IsInWorkerThread();

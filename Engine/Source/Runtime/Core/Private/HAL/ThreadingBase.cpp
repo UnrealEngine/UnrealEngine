@@ -205,6 +205,11 @@ CORE_API bool IsInParallelGameThread()
 	return FTaskTagScope::IsCurrentTag(ETaskTag::EParallelGameThread);
 }
 
+CORE_API bool IsInParallelLoadingThread()
+{
+	return FTaskTagScope::IsCurrentTag(ETaskTag::EParallelLoadingThread);
+}
+
 CORE_API bool IsInWorkerThread()
 {
 	return LowLevelTasks::FScheduler::Get().IsWorkerThread();
