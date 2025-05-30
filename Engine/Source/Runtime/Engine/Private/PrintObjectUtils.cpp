@@ -15,7 +15,6 @@
 #if WITH_EDITORONLY_DATA
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
-#include "UObject/PropertyStateTracking.h"
 #endif
 
 namespace UE
