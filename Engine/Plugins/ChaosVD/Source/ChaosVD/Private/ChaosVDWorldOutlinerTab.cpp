@@ -55,6 +55,11 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	Params.bShowRowHandleColumn = false;
 	Params.bUseDefaultObservers = false; // CVD uses custom observers to time slice addition and removal currently
 
+	Params.ColumnQueryDescription =
+		Select()
+			.ReadOnly<FVisibleInEditorColumn>()
+		.Compile();
+
 	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 	{
 		if(const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn *>(InColumnData))
@@ -108,18 +113,6 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	using namespace UE::Editor::DataStorage;
 	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
-	static QueryHandle ColumnQuery = Storage->RegisterQuery(
-	Select()
-		.ReadOnly<FVisibleInEditorColumn>()
-	.Compile());
-
-	FSceneOutlinerTedsQueryBinder::GetInstance().RegisterTreeItemIDDealiaser(TedsOutliner, FTreeItemIDDealiaser::CreateLambda([](RowHandle RowHandle)
-	{
-		return FSceneOutlinerTreeItemID(RowHandle);
-	}));
-
-	FSceneOutlinerTedsQueryBinder::GetInstance().AssignQuery(ColumnQuery, TedsOutliner, Params.CellWidgetPurpose, Params.LabelWidgetPurpose);
-	
 	SceneOutlinerWidget = TedsOutliner;
 
 	// TODO: There is an issue where the actors created with CVD's world, do not appear until the outliner does a new query (by searching something for example)
