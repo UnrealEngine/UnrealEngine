@@ -373,9 +373,6 @@ public:
 	/** Returns true if the location is within one of this water body's exclusion volumes */
 	WATER_API bool IsWorldLocationInExclusionVolume(const FVector& InWorldLocation) const;
 
-	UE_DEPRECATED(5.5, "Use UpdateComponentVisibility")
-	WATER_API virtual void UpdateComponentVisibility(bool bAllowWaterZoneRebuild);
-
 	/** Updates the bVisible/bHiddenInGame flags on the component and eventually the child renderable components (e.g. custom water body) */
 	WATER_API void UpdateVisibility();
 
@@ -697,7 +694,7 @@ protected:
 	UPROPERTY(Category = BakedSimulation, AdvancedDisplay, VisibleAnywhere)
 	TWeakObjectPtr<UBakedShallowWaterSimulationComponent> BakedShallowWaterSim;
 
-	/**  Override to disable use of the baked shallow water simulation for collisons and other uses */
+	/**  Override to disable use of the baked shallow water simulation for collisions and other uses */
 	UPROPERTY(Category = BakedSimulation, AdvancedDisplay, EditAnywhere)
 	bool bUseBakedSimForQueriesAndPhysics = true;
 

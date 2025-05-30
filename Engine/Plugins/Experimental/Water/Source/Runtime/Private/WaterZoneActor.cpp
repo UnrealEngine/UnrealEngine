@@ -838,36 +838,6 @@ bool AWaterZone::GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter
 	return bHasValidZoneLocation;
 }
 
-bool AWaterZone::GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const
-{
-	const UWorld* World = GetWorld();
-
-	check(World != nullptr);
-
-	bool bHasValidZoneLocation = false;
-	FVector Center = GetActorLocation();
-
-	if (const FWaterViewExtension* WaterViewExtension = UWaterSubsystem::GetWaterViewExtension(World))
-	{
-		bHasValidZoneLocation = WaterViewExtension->GetZoneLocation(this, PlayerIndex, Center);
-	}
-	
-	const FVector WaterInfoHalfExtents = GetDynamicWaterInfoExtent() / 2.;
-	OutBounds = FBox(Center - WaterInfoHalfExtents, Center + WaterInfoHalfExtents);
-
-	return bHasValidZoneLocation;
-}
-
-FVector AWaterZone::GetDynamicWaterInfoCenter() const
-{
-	// The following index assume that there is no split screen and will request the position of the first player's water view.
-	// This call is a temporary fallback and is deprecated in favor of the overload which takes a specific player view.
-	constexpr int32 PlayerIndex = 0;
-	FVector Center;
-	GetDynamicWaterInfoCenter(PlayerIndex, Center);
-	return Center;
-}
-
 void AWaterZone::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
 {
 	OnLevelChanged(InLevel, InWorld);

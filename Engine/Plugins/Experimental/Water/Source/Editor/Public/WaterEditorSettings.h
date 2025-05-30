@@ -234,11 +234,6 @@ public:
 
 	bool GetShouldUpdateWaterMeshDuringInteractiveChanges() const { return bUpdateWaterMeshDuringInteractiveChanges; }
 
-	UE_DEPRECATED(5.5, "Use GetShouldUpdateLandscapeDuringInteractiveChanges")
-	bool GetUpdateLandscapeDuringInteractiveChanges() const { return false; }
-	UE_DEPRECATED(5.5, "Use GetShouldUpdateWaterMeshDuringInteractiveChanges")
-	bool GetUpdateWaterMeshDuringInteractiveChanges() const { return bUpdateWaterMeshDuringInteractiveChanges; }
-	
 public:
 	/** The texture group to use for generated textures such as the combined velocity and height texture */
 	UPROPERTY(EditAnywhere, config, Category = Rendering)

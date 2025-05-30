@@ -1130,12 +1130,6 @@ ALandscapeProxy* UWaterBodyComponent::FindLandscape() const
 	return Landscape.Get();
 }
 
-// Deprecated
-void UWaterBodyComponent::UpdateComponentVisibility(bool bAllowWaterZoneRebuild)
-{
-	UpdateVisibility();
-}
-
 void UWaterBodyComponent::UpdateVisibility()
 {
 	if (UWorld* World = GetWorld())
