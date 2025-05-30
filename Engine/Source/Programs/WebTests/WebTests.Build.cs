@@ -36,6 +36,7 @@ public class WebTests : TestModuleRules
 				"ApplicationCore",
 				"Core",
 				"HTTP",
+				"SSL",
 				"HTTPServer",
 				"WebSockets",
 				"Json"

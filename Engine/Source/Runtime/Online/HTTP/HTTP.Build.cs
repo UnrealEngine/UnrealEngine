@@ -27,6 +27,14 @@ public class HTTP : ModuleRules
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Android);
 		}
 	}
+	protected virtual bool bPlatformCurlReuseConnectionEnabledByDefault
+	{
+		get
+		{
+			return bPlatformSupportsLibCurl || bPlatformSupportsXCurl;
+		}
+	}
+
 	protected virtual bool bPlatformSupportsXCurl { get { return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl; } }
 	protected virtual bool bPlatformSupportsCurlMultiSocket { get { return !bPlatformSupportsXCurl; } }
 	protected virtual bool bPlatformSupportsVerbConnect { get { return !bPlatformSupportsXCurl; } }
@@ -109,6 +117,7 @@ public class HTTP : ModuleRules
 		}
 
 		PrivateDefinitions.Add("UE_HTTP_EVENT_LOOP_ENABLE_CHANCE_BY_DEFAULT=" + (bPlatformEventLoopEnabledByDefault ? "100" : "0"));
+		PrivateDefinitions.Add("UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT=" + (bPlatformCurlReuseConnectionEnabledByDefault ? "1" : "0"));
 		PrivateDefinitions.Add("UE_HTTP_SUPPORT_TO_INCREASE_MAX_REQUESTS_AT_RUNTIME=" + (bPlatformSupportToIncreaseMaxRequestsAtRuntime ? "1" : "0"));
 		PrivateDefinitions.Add("UE_HTTP_SOCKET_TEST_COMMAND_ENABLED=" + (bPlatformSupportsSocketTestCommand ? "1" : "0"));
 		PrivateDefinitions.Add("WITH_CURL_LIBCURL =" + (bPlatformSupportsLibCurl ? "1" : "0"));

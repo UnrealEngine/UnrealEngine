@@ -34,7 +34,6 @@ public:
 	{
 		FCurlRequestOptions()
 			:	bVerifyPeer(true)
-			,	bDontReuseConnections(false)
 			,	bAcceptCompressedContent(true)
 			,	MaxHostConnections(0)
 			,	BufferSize(64*1024)
@@ -45,9 +44,6 @@ public:
 
 		/** Whether or not should verify peer certificate (disable to allow self-signed certs) */
 		bool bVerifyPeer;
-
-		/** Forbid reuse connections (for debugging purposes, since normally it's faster to reuse) */
-		bool bDontReuseConnections;
 
 		/** Allow servers to send compressed content.  Can have a very small cpu cost, and huge bandwidth and response time savings from correctly configured servers. */
 		bool bAcceptCompressedContent;

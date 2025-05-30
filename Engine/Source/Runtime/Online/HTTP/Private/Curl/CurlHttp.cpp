@@ -34,6 +34,8 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 	ECVF_SaveForNextBoot
 );
 
+extern TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled;
+
 #if WITH_SSL
 static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 {
@@ -152,7 +154,7 @@ FCurlHttpRequest::FCurlHttpRequest()
 		curl_easy_setopt(EasyHandle, CURLOPT_NOPROXY, TCHAR_TO_ANSI(*HttpNoProxy));
 	}
 
-	if (FCurlHttpManager::CurlRequestOptions.bDontReuseConnections)
+	if (!CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread())
 	{
 		curl_easy_setopt(EasyHandle, CURLOPT_FORBID_REUSE, 1L);
 	}

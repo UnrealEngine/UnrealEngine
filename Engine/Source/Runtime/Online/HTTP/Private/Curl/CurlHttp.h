@@ -222,6 +222,14 @@ public:
 	 */
 	virtual ~FCurlHttpRequest();
 
+protected:
+	/**
+	 * Perform the game-thread setup of the request
+	 *
+	 * @return true if the request was successfully setup
+	 */
+	virtual bool SetupRequest() override;
+
 private:
 
 	/**
@@ -330,13 +338,6 @@ private:
 	 * @return must return 0
 	 */
 	size_t DebugCallback(CURL * Handle, curl_infotype DebugInfoType, char * DebugInfo, size_t DebugInfoSize);
-
-	/**
-	 * Perform the game-thread setup of the request
-	 *
-	 * @return true if the request was successfully setup
-	 */
-	virtual bool SetupRequest() override;
 
 	virtual void AbortRequest() override;
 

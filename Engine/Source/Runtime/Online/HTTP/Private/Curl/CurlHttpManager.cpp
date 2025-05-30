@@ -44,6 +44,13 @@ CURLSH* FCurlHttpManager::GShareHandle = nullptr;
 
 FCurlHttpManager::FCurlRequestOptions FCurlHttpManager::CurlRequestOptions;
 
+TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled(
+	TEXT("http.CurlReuseConnectionEnabled"),
+	UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT,
+	TEXT("Whether to reuse connection by default"),
+	ECVF_SaveForNextBoot
+);
+
 // set functions that will init the memory
 namespace LibCryptoMemHooks
 {
@@ -233,18 +240,6 @@ void FCurlHttpManager::InitCurl()
 		UE_LOG(LogInit, Fatal, TEXT("Could not initialize libcurl (result=%d), HTTP transfers will not function properly."), (int32)InitResult);
 	}
 
-	// Init curl request options
-	bool bForbidReuse = false;
-	if (GConfig->GetBool(TEXT("HTTP.Curl"), TEXT("bForbidReuse"), bForbidReuse, GEngineIni))
-	{
-		CurlRequestOptions.bDontReuseConnections = bForbidReuse;
-	}
-	// If set on the command line for debugging this overrides the setting from the .ini file.
-	if (FParse::Param(FCommandLine::Get(), TEXT("noreuseconn")))
-	{
-		CurlRequestOptions.bDontReuseConnections = true;
-	}
-
 #if WITH_SSL
 	// Set default verify peer value based on availability of certificates
 	CurlRequestOptions.bVerifyPeer = SslModule.GetCertificateManager().HasCertificatesAvailable();
@@ -324,9 +319,9 @@ void FCurlHttpManager::FCurlRequestOptions::Log()
 		UE_LOG(LogInit, Log, TEXT(" - HttpProxyAddress = '%s'"), *ProxyAddress);
 	}
 
-	UE_LOG(LogInit, Log, TEXT(" - bDontReuseConnections = %s  - Libcurl will %sreuse connections"),
-		bDontReuseConnections ? TEXT("true") : TEXT("false"),
-		bDontReuseConnections ? TEXT("NOT ") : TEXT("")
+	UE_LOG(LogInit, Log, TEXT(" - CVarHttpCurlReuseConnectionEnabled = %s  - Libcurl will %sreuse connections"),
+		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
+		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("") : TEXT("NOT ")
 		);
 
 	UE_LOG(LogInit, Log, TEXT(" - MaxHostConnections = %d  - Libcurl will %slimit the number of connections to a host"),

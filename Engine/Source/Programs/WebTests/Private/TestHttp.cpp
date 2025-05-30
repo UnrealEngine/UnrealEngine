@@ -20,6 +20,7 @@
 #include "TestMacros/Assertions.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "catch2/generators/catch_generators.hpp"
+#include "Ssl.h"
 
 /**
  *  HTTP Tests
@@ -63,6 +64,7 @@ public:
 		if (bVeryVerbose)
 		{
 			LogHttp.SetVerbosity(ELogVerbosity::VeryVerbose);
+			LogSsl.SetVerbosity(ELogVerbosity::VeryVerbose);
 		}
 	}
 
@@ -76,6 +78,7 @@ public:
 		if (!bVeryVerbose)
 		{
 			LogHttp.SetVerbosity(ELogVerbosity::Error);
+			LogSsl.SetVerbosity(ELogVerbosity::Error);
 		}
 	}
 
@@ -84,6 +87,7 @@ public:
 		if (OldVerbosity != LogHttp.GetVerbosity())
 		{
 			LogHttp.SetVerbosity(OldVerbosity);
+			LogSsl.SetVerbosity(OldVerbosity);
 		}
 	}
 
@@ -479,6 +483,55 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTT
 		REQUIRE(HttpResponse != nullptr);
 	});
 	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG)
+{
+	TArray<FString> Urls{
+		TEXT("https://www.unrealengine.com/"),
+		TEXT("https://www.epicgames.com/"),
+		TEXT("https://www.fortnite.com/"),
+		TEXT("https://www.fallguys.com/"),
+		TEXT("https://www.rocketleague.com/"),
+		TEXT("https://www.fab.com/"),
+		TEXT("https://www.google.com/"),
+		TEXT("https://www.amazon.com/"),
+		TEXT("https://www.microsoft.com/")
+	};
+
+	for (int i = 0; i < 3; ++i)
+	{
+		for (const FString& Url : Urls)
+		{
+			TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+			HttpRequest->SetVerb(TEXT("GET"));
+			HttpRequest->SetURL(Url);
+
+			//HttpRequest->SetOption(HttpRequestOptions::HttpVersion, FHttpConstants::VERSION_2TLS);
+
+			HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+				CHECK(bSucceeded);
+			});
+			HttpRequest->ProcessRequest();
+		}
+	}
+
+	for (const FString& Url : Urls)
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+			HttpRequest->SetVerb(TEXT("GET"));
+			HttpRequest->SetURL(Url);
+
+			//HttpRequest->SetOption(HttpRequestOptions::HttpVersion, FHttpConstants::VERSION_2TLS);
+
+			HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+				CHECK(bSucceeded);
+			});
+			HttpRequest->ProcessRequest();
+		}
+	}
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error through CVar", HTTP_TAG)
