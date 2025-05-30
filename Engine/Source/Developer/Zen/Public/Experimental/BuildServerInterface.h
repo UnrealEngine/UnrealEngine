@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/CircularBuffer.h"
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/StringFwd.h"
@@ -72,6 +73,9 @@ private:
 		std::atomic<bool> bCancelRequested = false;
 
 		FRWLock Lock;
+		const uint32 RecentOutputLinesCapacity = 16;
+		TCircularBuffer<FString> RecentOutputLines = TCircularBuffer<FString>(RecentOutputLinesCapacity);
+		uint32 NextOutputLineIndex = 0;
 		FString Output;
 		EBuildTransferStatus Status = EBuildTransferStatus::Queued;
 		int ReturnCode;

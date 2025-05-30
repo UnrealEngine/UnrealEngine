@@ -377,12 +377,11 @@ FBuildServiceInstance::FBuildTransfer::GetDescription() const
 	}
 
 	FReadScopeLock _(BuildTransferCommand->Lock);
-	int32 Index = 0;
-	if (BuildTransferCommand->Output.FindLastChar(TCHAR('\n'), Index))
+	if (BuildTransferCommand->NextOutputLineIndex == 0)
 	{
-		return BuildTransferCommand->Output.RightChop(Index+1);
+		return FString();
 	}
-	return BuildTransferCommand->Output;
+	return BuildTransferCommand->RecentOutputLines[BuildTransferCommand->RecentOutputLines.GetPreviousIndex(BuildTransferCommand->NextOutputLineIndex)];
 }
 
 FBuildServiceInstance::EBuildTransferStatus
@@ -760,8 +759,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(TransferCommand, [TransferCommand](FString Output)
 		{
 			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->Output += TEXT("\n");
-			TransferCommand->Output += Output;
+			TransferCommand->RecentOutputLines[TransferCommand->NextOutputLineIndex++] = MoveTemp(Output);
 		});
 
 		{
