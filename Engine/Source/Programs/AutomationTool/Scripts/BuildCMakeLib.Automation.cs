@@ -17,6 +17,7 @@ using System.Runtime.InteropServices;
 // This could be improved by loading the configuration (per lib, and per lib+platform) for each lib, either from a .cs or an .ini and aligning those values with the Build.cs.
 // Additionally this is adapted from the BuildPhysX automation script, so some of this could be aligned there as well.
 [Help("Builds a third party library using the CMake build system.")]
+[Help("TargetLibRoot", "Override the path to the library's root dir.")]
 [Help("TargetLib", "Specify the target library to build.")]
 [Help("TargetLibVersion", "Specify the target library version to build.")]
 [Help("TargetLibSourcePath", "Override the path to source, if external to the engine. (eg. -TargetLibSourcePath=path). Default is empty.")]
@@ -40,6 +41,7 @@ public sealed class BuildCMakeLib : BuildCommand
 	{
 		public string Name = "";
 		public string Version = "";
+		public string RootDir = "";
 		public string SourcePath = "";
 		public string BinOutputPath = "";
 		public string LibOutputPath = "";
@@ -100,11 +102,19 @@ public sealed class BuildCMakeLib : BuildCommand
 
 		private DirectoryReference GetTargetLibRootDirectory(TargetLib TargetLib)
 		{
+			if (!string.IsNullOrEmpty(TargetLib.RootDir))
+			{
+				return new DirectoryReference(TargetLib.RootDir);
+			}
 			return DirectoryReference.Combine(PlatformEngineRoot, "Source", "ThirdParty", TargetLib.Name, TargetLib.Version);
 		}
 
 		private DirectoryReference GetTargetLibBaseRootDirectory(TargetLib TargetLib)
 		{
+			if (!string.IsNullOrEmpty(TargetLib.RootDir))
+			{
+				return new DirectoryReference(TargetLib.RootDir);
+			}
 			return DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Source", "ThirdParty", TargetLib.Name, TargetLib.Version);
 		}
 
@@ -467,6 +477,7 @@ public sealed class BuildCMakeLib : BuildCommand
 
 		TargetLib.Name = ParseParamValue("TargetLib", "");
 		TargetLib.Version = ParseParamValue("TargetLibVersion", "");
+		TargetLib.RootDir = ParseParamValue("TargetRootDir", "");
 		TargetLib.SourcePath = ParseParamValue("TargetLibSourcePath", "");
 		TargetLib.BinOutputPath = ParseParamValue("BinOutputPath", "Binaries");
 		TargetLib.LibOutputPath = ParseParamValue("LibOutputPath", "");

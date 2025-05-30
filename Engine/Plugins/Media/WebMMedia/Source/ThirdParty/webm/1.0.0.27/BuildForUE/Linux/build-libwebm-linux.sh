@@ -1,4 +1,7 @@
 #!/bin/sh
+
+# TODO: This no longer works, it needs to be modified to use UAT's BuildCMakeLib target.
+
 # Needs to be run on a Linux installation
 
 #####################

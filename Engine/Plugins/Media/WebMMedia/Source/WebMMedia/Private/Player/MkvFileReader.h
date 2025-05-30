@@ -9,7 +9,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 
 THIRD_PARTY_INCLUDES_START
-#include "mkvparser/mkvparser.h"
+#include "mkvparser.hpp"
 THIRD_PARTY_INCLUDES_END
 
 class FMkvFileReader : public mkvparser::IMkvReader

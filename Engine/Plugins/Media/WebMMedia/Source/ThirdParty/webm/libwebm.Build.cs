@@ -5,29 +5,29 @@ using System.IO;
 
 public class LibWebM : ModuleRules
 {
+    protected readonly string Version = "1.0.0.27";
+    protected string VersionPath { get => Path.Combine(ModuleDirectory, Version); }
+    protected string LibraryPath { get => Path.Combine(VersionPath, "lib"); }
+    protected string LibraryName { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? "libwebm.lib" : (Target.LinkType == TargetLinkType.Monolithic ? "libwebm.a" : "libwebm_fPIC.a"); }
+    protected string BuildConfig { get => Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release"; }
+
 	public LibWebM(ReadOnlyTargetRules Target) : base(Target)
 	{
-		Type = ModuleType.External;
+        Type = ModuleType.External;
 
-		string RootPath = ModuleDirectory;
+        PublicSystemIncludePaths.Add(VersionPath);
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-		{
-			string LibPath = RootPath + "/lib/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
-
-			string LibFileName = "libwebm.lib";
-			PublicAdditionalLibraries.Add(Path.Combine(LibPath, LibFileName));
-		}
+        {
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, BuildConfig, LibraryName));
+        }
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
-		{
-			PublicAdditionalLibraries.Add(RootPath + "/lib/Unix/" + Target.Architecture.LinuxName + ((Target.LinkType == TargetLinkType.Monolithic) ? "/libwebm" : "/libwebm_fPIC") + ".a");
-		}
+        {
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Unix", Target.Architecture.LinuxName, LibraryName));
+        }
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
-		{
-			PublicAdditionalLibraries.Add(RootPath + "/lib/Mac" + ((Target.LinkType == TargetLinkType.Monolithic) ? "/libwebm" : "/libwebm_fPIC") + ".a");
-		}
-
-		string IncludePath = RootPath + "/include";
-		PublicSystemIncludePaths.Add(IncludePath);
+        {
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", LibraryName));
+        }
 	}
 }

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+# TODO: This no longer works, it needs to be modified to use UAT's BuildCMakeLib target.
+
 ## 
 ## Most of the following script is intended to be consistent for building all Mac 
 ## third-party source. The sequence of steps are -
