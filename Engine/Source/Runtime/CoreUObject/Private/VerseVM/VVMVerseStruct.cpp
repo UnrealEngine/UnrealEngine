@@ -17,6 +17,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollectionSchema.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #endif
 
 UVerseStruct::UVerseStruct(
@@ -85,6 +86,18 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 			Environment->TryBindVniType(&Class->GetPackage(), this);
 #endif
 		}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if ((VerseClassFlags & VCLASS_Tuple) != EVerseClassFlags::VCLASS_None)
+		{
+			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+
+			FUtf8String MangledNameString = GetFName().ToUtf8String();
+			Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
+			Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
+			TupleType->AddUStruct(Context, GetPackage(), this);
+		}
+#endif
 	}
 }
 

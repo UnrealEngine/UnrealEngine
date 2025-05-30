@@ -2054,9 +2054,9 @@ class FInterpreter
 		}
 		else if (VTupleType* Tuple = Type.DynamicCast<VTupleType>())
 		{
-			for (uint32 Index = 0; Index < Tuple->NumElements; Index++)
+			for (TWriteBarrier<VValue>& Element : Tuple->GetElements())
 			{
-				FOpResult Result = RequireTypeConcrete(Tuple->GetElementTypes()[Index].Follow(), ClassesVisited);
+				FOpResult Result = RequireTypeConcrete(Element.Follow(), ClassesVisited);
 				if (!Result.IsReturn())
 				{
 					return Result;

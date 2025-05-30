@@ -5,6 +5,7 @@
 
 #include "Async/ExternalMutex.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMType.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -14,7 +15,7 @@ class UVerseStruct;
 namespace Verse
 {
 
-struct VPackage;
+struct VProgram;
 struct VPropertyType;
 
 struct VTupleType : VType
@@ -22,47 +23,51 @@ struct VTupleType : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VUniqueString& GetUEMangledName() const { return *UEMangledName.Get(); }
+	VUniqueString& GetMangledName() const { return *MangledName.Get(); }
+	TArrayView<TWriteBarrier<VValue>> GetElements() { return {Elements, NumElements}; }
+
 	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
+	COREUOBJECT_API void AddUStruct(FAllocationContext, UPackage* Package, UVerseStruct* Struct);
 
-	static VTupleType& New(FAllocationContext Context, VUniqueString& UEMangledName, TArrayView<VValue> ElementTypes)
-	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTupleType) + ElementTypes.Num() * sizeof(TWriteBarrier<VValue>))) VTupleType(Context, UEMangledName, ElementTypes);
-	}
+	COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
 
-	uint32 NumElements;
-	TWriteBarrier<VValue>* GetElementTypes() { return (TWriteBarrier<VValue>*)((char*)this + sizeof(*this)); }
+	static constexpr bool SerializeIdentity = false;
+	static void SerializeLayout(FAllocationContext Context, VTupleType*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	VTupleType(FAllocationContext Context, VUniqueString& InUEMangledName, TArrayView<VValue> ElementTypes)
+	VTupleType(FAllocationContext Context, VUniqueString& InMangledName, int32 InNumElements)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
-		, NumElements(ElementTypes.Num())
-		, UEMangledName(Context, InUEMangledName)
+		, MangledName(Context, InMangledName)
+		, NumElements(InNumElements)
 	{
-		TWriteBarrier<VValue>* ElementStorage = GetElementTypes();
-		for (uint32 Index = 0; Index < NumElements; ++Index)
+		for (int32 Index = 0; Index < NumElements; ++Index)
 		{
-			new (&ElementStorage[Index]) TWriteBarrier<VValue>(Context, ElementTypes[Index]);
+			new (&Elements[Index]) TWriteBarrier<VValue>();
 		}
 	}
 
 	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
 
-	TWriteBarrier<VUniqueString> UEMangledName;
+	TWriteBarrier<VUniqueString> MangledName;
 
-	struct FUStructMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VPackage>, TWriteBarrier<VValue>, /*bInAllowDuplicateKeys*/ false>
+	struct FUStructMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VValue>, TWriteBarrier<VValue>, /*bInAllowDuplicateKeys*/ false>
 	{
 		static bool Matches(KeyInitType A, KeyInitType B) { return A == B; }
-		static bool Matches(KeyInitType A, VPackage* B) { return A.Get() == B; }
-		static uint32 GetKeyHash(KeyInitType Key) { return ::PointerHash(Key.Get()); }
-		static uint32 GetKeyHash(VPackage* Key) { return ::PointerHash(Key); }
+		static bool Matches(KeyInitType A, UPackage* B) { return A.Get() == B; }
+		static uint32 GetKeyHash(KeyInitType Key) { return ::PointerHash(Key.Get().AsUObject()); }
+		static uint32 GetKeyHash(UPackage* Key) { return ::PointerHash(Key); }
 	};
-	TMap<TWriteBarrier<VPackage>, TWriteBarrier<VValue>, FDefaultSetAllocator, FUStructMapKeyFuncs> AssociatedUStructs;
+	TMap<TWriteBarrier<VValue>, TWriteBarrier<VValue>, FDefaultSetAllocator, FUStructMapKeyFuncs> AssociatedUStructs;
+
+	int32 NumElements;
+	TWriteBarrier<VValue> Elements[];
 };
 
 inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
 {
-	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Scope}))
+	UPackage* Package = Scope->GetOrCreateUPackage(Context);
+	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Package}))
 	{
 		return CastChecked<UVerseStruct>(Entry->Get().AsUObject());
 	}

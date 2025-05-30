@@ -5,6 +5,7 @@
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
@@ -18,12 +19,61 @@ TGlobalTrivialEmergentTypePtr<&VTupleType::StaticCppClassInfo> VTupleType::Globa
 template <typename TVisitor>
 void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
-	Visitor.Visit(GetElementTypes(), NumElements, TEXT("ElementTypes"));
+	Visitor.Visit(MangledName, TEXT("MangledName"));
+	Visitor.Visit(Elements, NumElements, TEXT("Elements"));
 
 	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
+}
+
+void VTupleType::SerializeLayout(FAllocationContext Context, VTupleType*& This, FStructuredArchiveVisitor& Visitor)
+{
+	FUtf8String MangledNameString;
+	int32 NumElements = 0;
+	if (!Visitor.IsLoading())
+	{
+		MangledNameString = This->MangledName->AsStringView();
+		NumElements = This->NumElements;
+	}
+
+	Visitor.Visit(MangledNameString, TEXT("MangledName"));
+	Visitor.Visit(NumElements, TEXT("NumElements"));
+	if (Visitor.IsLoading())
+	{
+		VUniqueString& MangledName = VUniqueString::New(Context, MangledNameString);
+		bool bNew = false;
+		This = &VTupleType::New(Context, *GlobalProgram, MangledName, NumElements, bNew);
+	}
+}
+
+void VTupleType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	// This will run regardless of whether this is the first package to deserialize this tuple,
+	// but that's okay because they're the same element types for all packages.
+	Visitor.Visit(Elements, NumElements, TEXT("Elements"));
+}
+
+VTupleType& VTupleType::New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew)
+{
+	if (VTupleType* TupleTypeEntry = Program.LookupTupleType(Context, InMangledName))
+	{
+		bOutNew = false;
+		return *TupleTypeEntry;
+	}
+	bOutNew = true;
+
+	size_t NumBytes = offsetof(VTupleType, Elements) + InNumElements * sizeof(Elements[0]);
+	VTupleType* TupleType = new (Context.Allocate(FHeap::DestructorSpace, NumBytes)) VTupleType(Context, InMangledName, InNumElements);
+	Program.AddTupleType(Context, InMangledName, *TupleType);
+	return *TupleType;
+}
+
+void VTupleType::AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct)
+{
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	AssociatedUStructs.Add({Context, Package}, {Context, Struct});
 }
 
 UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
@@ -35,12 +85,8 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 	UPackage* Package = Scope->GetOrCreateUPackage(Context);
 
 	// Create the UE struct
-	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(GetUEMangledName().AsStringView()), RF_Public /* | RF_Transient*/);
-	{
-		UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
-		UE::TUniqueLock Lock(ExternalMutex);
-		AssociatedUStructs.Add({Context, Scope}, {Context, UeStruct});
-	}
+	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(MangledName->AsStringView()), RF_Public /* | RF_Transient*/);
+	AddUStruct(Context, Package, UeStruct);
 
 	UeStruct->VerseClassFlags |= VCLASS_Tuple;
 
@@ -50,9 +96,9 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 
 	// Generate properties
 	FField::FLinkedListBuilder PropertyListBuilder(&UeStruct->ChildProperties);
-	for (uint32 Index = 0; Index < NumElements; ++Index)
+	for (int32 Index = 0; Index < NumElements; ++Index)
 	{
-		VValue TypeValue = GetElementTypes()[Index].Follow();
+		VValue TypeValue = Elements[Index].Follow();
 		V_DIE_IF(TypeValue.IsPlaceholder());
 
 		VType& ElementType = TypeValue.StaticCast<VType>();

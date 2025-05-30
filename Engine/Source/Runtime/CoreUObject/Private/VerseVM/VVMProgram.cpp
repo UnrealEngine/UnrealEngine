@@ -23,7 +23,7 @@ void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPack
 	{
 		// Register tuple types used by the added package
 		Package.ForEachUsedTupleType([Context, this](VTupleType* UsedTupleType) {
-			AddTupleType(Context, UsedTupleType->GetUEMangledName(), *UsedTupleType);
+			AddTupleType(Context, UsedTupleType->GetMangledName(), *UsedTupleType);
 		});
 
 		// Register imports used by the added package

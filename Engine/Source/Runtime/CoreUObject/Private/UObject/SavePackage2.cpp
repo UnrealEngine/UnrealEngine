@@ -1838,10 +1838,31 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 				// TODO: This may make more sense behind something like GetPreloadCellDependencies
 				Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-				if (Export.Object->IsA(UVerseClass::StaticClass()) || Export.Object->IsA(UVerseStruct::StaticClass()))
+				Verse::VClass* Class = nullptr;
+				if (UVerseClass* VerseClass = Cast<UVerseClass>(Export.Object))
+				{
+					Class = VerseClass->Class.Get();
+					check(Class != nullptr);
+				}
+				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Export.Object))
+				{
+					Class = VerseStruct->Class.Get();
+					if ((VerseStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+					{
+						check(Class == nullptr);
+						FUtf8String MangledNameString = VerseStruct->GetFName().ToUtf8String();
+						Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
+						Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[TupleType]);
+					}
+					else
+					{
+						check(Class != nullptr);
+					}
+				}
+				if (Class != nullptr)
 				{
 					// VClass is used to construct VShape during linking.
-					Verse::VClass* Class = CastChecked<UVerseClass>(Export.Object)->Class.Get();
 					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Class]);
 
 					// Native members are bound via the VPackage during linking.
