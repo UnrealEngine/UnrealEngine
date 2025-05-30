@@ -53,7 +53,9 @@ struct HComponentVisProxy : public HHitProxy
 
 	virtual FTypedElementHandle GetElementHandle() const override
 	{
-		return UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component.Get());
+		return Component.IsValid() ? 
+			UEngineElementsLibrary::AcquireEditorComponentElementHandle(Component.Get()) :
+			FTypedElementHandle();
 	}
 
 	TWeakObjectPtr<const UActorComponent> Component;
