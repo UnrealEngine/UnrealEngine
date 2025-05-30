@@ -186,7 +186,7 @@
 
 
 #if !defined(__RADDETECTED__)
-  #error "radtypes.h did not detect your platform."
+  #error "egttypes.h did not detect your platform."
 #endif
 
 // ========================================================
