@@ -4,15 +4,19 @@
 
 #include "SAdvancedPreviewDetailsTab.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 // Custom subclass of SAdvancedPreviewDetailsTab that allows invalidating the cached state of the SettingsView when the preview scene changes
-class CHAOSCLOTHASSETEDITOR_API SChaosClothEditorAdvancedPreviewDetailsTab : public SAdvancedPreviewDetailsTab
+class SChaosClothEditorAdvancedPreviewDetailsTab : public SAdvancedPreviewDetailsTab
 {
 public:
 
-	SChaosClothEditorAdvancedPreviewDetailsTab();
-	virtual ~SChaosClothEditorAdvancedPreviewDetailsTab() override;
+	UE_API SChaosClothEditorAdvancedPreviewDetailsTab();
+	UE_API virtual ~SChaosClothEditorAdvancedPreviewDetailsTab() override;
 
 private:
 
 	FDelegateHandle PropertyChangedDelegateHandle;
 };
+
+#undef UE_API

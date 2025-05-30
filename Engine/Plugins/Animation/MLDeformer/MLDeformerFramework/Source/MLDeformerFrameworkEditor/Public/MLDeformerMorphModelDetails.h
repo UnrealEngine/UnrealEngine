@@ -6,6 +6,8 @@
 #include "MLDeformerGeomCacheModelDetails.h"
 #include "IDetailCustomization.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class IDetailLayoutBuilder;
 class UMLDeformerMorphModel;
 
@@ -17,17 +19,17 @@ namespace UE::MLDeformer
 	 * The detail customization for models inherited from the UMLDeformerMorphModel class.
 	 * You can inherit the detail customization for your own model from this class if your model inherited from the UMLDeformerMorphModel class.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerMorphModelDetails
+	class FMLDeformerMorphModelDetails
 		: public FMLDeformerGeomCacheModelDetails
 	{
 	public:
 		// ILayoutDetails overrides.
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+		UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 		// ~END ILayoutDetails overrides.
 
 		// FMLDeformerModelDetails overrides.
-		virtual void CreateCategories() override;
-		virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
+		UE_API virtual void CreateCategories() override;
+		UE_API virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
 		// ~END FMLDeformerModelDetails overrides.
 
 	protected:
@@ -43,7 +45,7 @@ namespace UE::MLDeformer
 		 * 
 		 * @return Returns true if an error should be displayed in the UI about this issue.
 		 */
-		bool ShouldShowShadingError() const;
+		UE_API bool ShouldShowShadingError() const;
 
 	protected:
 		/** A pointer to the morph model. This is updated when UpdateMemberPointers is called. */
@@ -56,3 +58,5 @@ namespace UE::MLDeformer
 		IDetailCategoryBuilder* MorphTargetCategoryBuilder = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

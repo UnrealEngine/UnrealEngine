@@ -4,6 +4,8 @@
 
 #include "PaperImporterSettings.generated.h"
 
+#define UE_API PAPER2DEDITOR_API
+
 class UTexture;
 enum TextureCompressionSettings : int;
 enum TextureGroup : int;
@@ -47,8 +49,8 @@ enum class ESpriteInitMaterialType : uint8
 /**
  * Implements the settings for imported Paper2D assets, such as sprite sheet textures.
  */
-UCLASS(config=Editor, defaultconfig)
-class PAPER2DEDITOR_API UPaperImporterSettings : public UObject
+UCLASS(MinimalAPI, config=Editor, defaultconfig)
+class UPaperImporterSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -115,45 +117,47 @@ protected:
 	FSoftObjectPath LitDefaultOpaqueMaterialName;
 
 public:
-	UPaperImporterSettings();
+	UE_API UPaperImporterSettings();
 
 	// Should the source texture be scanned when creating new tile maps (from a tile set or via importing) to determine the appropriate material? (if false, the Default Masked Material is always used)
 	bool ShouldPickBestMaterialWhenCreatingTileMaps() const { return bPickBestMaterialWhenCreatingTileMaps; }
 
 	// Removes the suffix from the specified name if it matches something in BaseMapTextureSuffixes
-	FString RemoveSuffixFromBaseMapName(const FString& InName) const;
+	UE_API FString RemoveSuffixFromBaseMapName(const FString& InName) const;
 
 	// Generates names to test for a normal map using NormalMapTextureSuffixes
-	void GenerateNormalMapNamesToTest(const FString& InRoot, TArray<FString>& InOutNames) const;
+	UE_API void GenerateNormalMapNamesToTest(const FString& InRoot, TArray<FString>& InOutNames) const;
 
 	// Applies the compression settings to the specified texture
-	void ApplyTextureSettings(UTexture2D* Texture) const;
+	UE_API void ApplyTextureSettings(UTexture2D* Texture) const;
 
 	// Fills out the sprite init parameters with the default settings given the desired material type and lighting mode (which can both be automatic)
 	// Note: This should be called after the texture has been set, as that will be analyzed if the lighting/material type flags are set to automatic
-	void ApplySettingsForSpriteInit(FSpriteAssetInitParameters& InitParams, ESpriteInitMaterialLightingMode LightingMode = ESpriteInitMaterialLightingMode::Automatic, ESpriteInitMaterialType MaterialTypeMode = ESpriteInitMaterialType::Automatic) const;
+	UE_API void ApplySettingsForSpriteInit(FSpriteAssetInitParameters& InitParams, ESpriteInitMaterialLightingMode LightingMode = ESpriteInitMaterialLightingMode::Automatic, ESpriteInitMaterialType MaterialTypeMode = ESpriteInitMaterialType::Automatic) const;
 
 	// Fills out the tile map with the default settings given the desired material type and lighting mode (which can both be automatic)
-	void ApplySettingsForTileMapInit(UPaperTileMap* TileMap, UPaperTileSet* DefaultTileSet = nullptr, ESpriteInitMaterialLightingMode LightingMode = ESpriteInitMaterialLightingMode::Automatic, ESpriteInitMaterialType MaterialTypeMode = ESpriteInitMaterialType::Automatic, bool bCreateEmptyLayer = true) const;
+	UE_API void ApplySettingsForTileMapInit(UPaperTileMap* TileMap, UPaperTileSet* DefaultTileSet = nullptr, ESpriteInitMaterialLightingMode LightingMode = ESpriteInitMaterialLightingMode::Automatic, ESpriteInitMaterialType MaterialTypeMode = ESpriteInitMaterialType::Automatic, bool bCreateEmptyLayer = true) const;
 
 	// Analyzes the specified texture in the Offset..Offset+Dimensions region and returns the best kind of material
 	// to represent the alpha content in the texture (typically masked or translucent, but can return opaque if bAnalysisCanUseOpaque is true
 	// Note: Will return Automatic if the texture is null.
-	ESpriteInitMaterialType AnalyzeTextureForDesiredMaterialType(UTexture* Texture, const FIntPoint& Offset, const FIntPoint& Dimensions) const;
+	UE_API ESpriteInitMaterialType AnalyzeTextureForDesiredMaterialType(UTexture* Texture, const FIntPoint& Offset, const FIntPoint& Dimensions) const;
 
 	// Returns the default translucent material
-	UMaterialInterface* GetDefaultTranslucentMaterial(bool bLit) const;
+	UE_API UMaterialInterface* GetDefaultTranslucentMaterial(bool bLit) const;
 
 	// Returns the default opaque material
-	UMaterialInterface* GetDefaultOpaqueMaterial(bool bLit) const;
+	UE_API UMaterialInterface* GetDefaultOpaqueMaterial(bool bLit) const;
 
 	// Returns the default masked material
-	UMaterialInterface* GetDefaultMaskedMaterial(bool bLit) const;
+	UE_API UMaterialInterface* GetDefaultMaskedMaterial(bool bLit) const;
 
 	// Returns the default material for the specified material type.
 	// Input should be Masked, Opaque, or Translucent.  Automatic and LeaveAsIs will be treated like masked!
-	UMaterialInterface* GetDefaultMaterial(ESpriteInitMaterialType MaterialType, bool bUseLitMaterial) const;
+	UE_API UMaterialInterface* GetDefaultMaterial(ESpriteInitMaterialType MaterialType, bool bUseLitMaterial) const;
 
 	// Returns the default pixels/uu setting
 	float GetDefaultPixelsPerUnrealUnit() const { return DefaultPixelsPerUnrealUnit; }
 };
+
+#undef UE_API

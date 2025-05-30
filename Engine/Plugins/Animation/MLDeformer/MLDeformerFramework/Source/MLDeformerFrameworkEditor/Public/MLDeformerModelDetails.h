@@ -7,6 +7,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "Input/Reply.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class IDetailLayoutBuilder;
 class USkeleton;
 class IDetailCategoryBuilder;
@@ -25,23 +27,23 @@ namespace UE::MLDeformer
 	 * likely inherit from other classes such as FMLDeformerGeomCacheModelDetails or FMLDeformerMorphModelDetails. 
 	 * Those classes are also inherited from this one though.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerModelDetails
+	class FMLDeformerModelDetails
 		: public IDetailCustomization
 	{
 	public:
 		// ILayoutDetails overrides.
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+		UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 		// ~END ILayoutDetails overrides.
 
 		/**
 		 * Update the class member pointers, which includes the pointer to the model, and its editor model.
 		 * @param Objects The array of objects that the detail customization is showing.
 		 */
-		virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects);
+		UE_API virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects);
 
 		/**
 		 * Create the categories that we can add properties to. This will update the category member pointers. */
-		virtual void CreateCategories();
+		UE_API virtual void CreateCategories();
 
 		/**
 		 * Add the target mesh property. For example the FMLDeformerGeomCacheModelDetails class will add the geometry cache property here. */
@@ -66,7 +68,7 @@ namespace UE::MLDeformer
 		virtual void AddCurveInputErrors() {}
 
 		/** Add the property that shows the input animations. */
-		virtual void AddTrainingInputAnims();
+		UE_API virtual void AddTrainingInputAnims();
 
 		/** Add training input flags, which basically are things like the check boxes that specify whether bones or curves (or both) should be included. */
 		virtual void AddTrainingInputFlags() {}
@@ -91,7 +93,7 @@ namespace UE::MLDeformer
 
 	protected:
 		/** The filter that only shows anim sequences that are compatible with the given skeleton. */
-		bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
+		UE_API bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
 
 		/** Executed when we press the Animated Bones Only button. */
 		UE_DEPRECATED(5.4, "This method will be removed.")
@@ -127,3 +129,5 @@ namespace UE::MLDeformer
 		IDetailCategoryBuilder* LODSettingsCategoryBuilder = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class FWorkflowCentricApplication;
 class IPersonaPreviewScene;
 
@@ -16,17 +18,17 @@ namespace UE::MLDeformer
 	 * The application mode for the ML Deformer editor.
 	 * This defines the layout of the UI. It basically spawns all the tabs, such as the viewport, details panels, etc.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerApplicationMode
+	class FMLDeformerApplicationMode
 		: public FApplicationMode
 	{
 	public:
 		/** The name of this mode. */
-		static FName ModeName;
+		static UE_API FName ModeName;
 
-		FMLDeformerApplicationMode(TSharedRef<FWorkflowCentricApplication> InHostingApp, TSharedRef<IPersonaPreviewScene> InPreviewScene);
+		UE_API FMLDeformerApplicationMode(TSharedRef<FWorkflowCentricApplication> InHostingApp, TSharedRef<IPersonaPreviewScene> InPreviewScene);
 
 		// FApplicationMode overrides.
-		virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+		UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 		// ~END FApplicationMode overrides.
 
 	protected:
@@ -38,3 +40,5 @@ namespace UE::MLDeformer
 	};
 
 }	// namespace UE::MLDeformer
+
+#undef UE_API

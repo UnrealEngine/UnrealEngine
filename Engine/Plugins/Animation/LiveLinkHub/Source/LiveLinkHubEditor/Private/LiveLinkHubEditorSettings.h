@@ -9,8 +9,8 @@
 /**
  * Settings for LiveLinkHub in editor.
  */
-UCLASS(config = Editor, defaultconfig)
-class LIVELINKHUBEDITOR_API ULiveLinkHubEditorSettings : public UObject
+UCLASS(MinimalAPI, config = Editor, defaultconfig)
+class ULiveLinkHubEditorSettings : public UObject
 {
 public:
 	GENERATED_BODY()

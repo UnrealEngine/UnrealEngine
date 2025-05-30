@@ -9,15 +9,17 @@
 #include "BakingAnimationKeySettings.h"
 #include "ControlRigSnapSettings.generated.h"
 
+#define UE_API CONTROLRIGEDITOR_API
 
-UCLASS(config = EditorPerProjectUserSettings)
-class CONTROLRIGEDITOR_API UControlRigSnapSettings : public UObject
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UControlRigSnapSettings : public UObject
 {
 
 public:
 	GENERATED_BODY()
 
-	UControlRigSnapSettings();
+	UE_API UControlRigSnapSettings();
 
 	/** When snapping keep offset, If false snap completely */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Snap Settings", meta = (ToolTip = "When snapping keep offset, if false snap completely"))
@@ -50,3 +52,4 @@ public:
 };
 
 
+#undef UE_API

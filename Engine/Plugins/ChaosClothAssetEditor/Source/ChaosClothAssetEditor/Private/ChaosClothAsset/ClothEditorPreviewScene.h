@@ -6,6 +6,8 @@
 #include "Math/Transform.h"
 #include "ClothEditorPreviewScene.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 class UChaosClothAsset;
 class USkeletalMesh;
 class UChaosClothComponent;
@@ -24,8 +26,8 @@ DECLARE_EVENT(UChaosClothPreviewSceneDescription, FClothPreviewSceneDescriptionC
 ///
 /// The UChaosClothPreviewSceneDescription is a description of the Preview scene contents, intended to be editable in an FAdvancedPreviewSettingsWidget
 /// 
-UCLASS()
-class CHAOSCLOTHASSETEDITOR_API UChaosClothPreviewSceneDescription : public UObject
+UCLASS(MinimalAPI)
+class UChaosClothPreviewSceneDescription : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -37,7 +39,7 @@ public:
 		SetFlags(RF_Transactional);
 	}
 
-	void SetPreviewScene(UE::Chaos::ClothAsset::FChaosClothPreviewScene* PreviewScene);
+	UE_API void SetPreviewScene(UE::Chaos::ClothAsset::FChaosClothPreviewScene* PreviewScene);
 
 	/* Whether the preview viewport should pause animation and simulation while Play In Editor (PIE) or Simulate In Editor is active */
 	UPROPERTY(EditAnywhere, Transient, Category = "Viewport")
@@ -83,11 +85,11 @@ public:
 	UPROPERTY(Transient)
 	bool bValidSelectionForTransform = false;
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 private:
 
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 
 	UE::Chaos::ClothAsset::FChaosClothPreviewScene* PreviewScene;
 };
@@ -98,52 +100,52 @@ namespace UE::Chaos::ClothAsset
 ///
 /// FChaosClothPreviewScene is the actual Preview scene, with contents specified by the SceneDescription
 /// 
-class CHAOSCLOTHASSETEDITOR_API FChaosClothPreviewScene : public FAdvancedPreviewScene
+class FChaosClothPreviewScene : public FAdvancedPreviewScene
 {
 public:
 
-	FChaosClothPreviewScene(FPreviewScene::ConstructionValues ConstructionValues);
-	virtual ~FChaosClothPreviewScene();
+	UE_API FChaosClothPreviewScene(FPreviewScene::ConstructionValues ConstructionValues);
+	UE_API virtual ~FChaosClothPreviewScene();
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	const UChaosClothPreviewSceneDescription* GetPreviewSceneDescription() const { return PreviewSceneDescription; }
 	UChaosClothPreviewSceneDescription* GetPreviewSceneDescription() { return PreviewSceneDescription; }
 
-	void SetClothAsset(UChaosClothAsset* Asset);
+	UE_API void SetClothAsset(UChaosClothAsset* Asset);
 
 	// Update Scene in response to the SceneDescription changing
-	void SceneDescriptionPropertyChanged(const FName& PropertyName);
+	UE_API void SceneDescriptionPropertyChanged(const FName& PropertyName);
 
-	UAnimSingleNodeInstance* GetPreviewAnimInstance();
-	const UAnimSingleNodeInstance* const GetPreviewAnimInstance() const;
+	UE_API UAnimSingleNodeInstance* GetPreviewAnimInstance();
+	UE_API const UAnimSingleNodeInstance* const GetPreviewAnimInstance() const;
 
-	UChaosClothComponent* GetClothComponent();
-	const UChaosClothComponent* GetClothComponent() const;
+	UE_API UChaosClothComponent* GetClothComponent();
+	UE_API const UChaosClothComponent* GetClothComponent() const;
 	
-	const USkeletalMeshComponent* GetSkeletalMeshComponent() const;
+	UE_API const USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
 	/** Set the scene's ModeManager, which is mainly used to track selected components */
-	void SetModeManager(const TSharedPtr<FAssetEditorModeManager>& InClothPreviewEditorModeManager);
+	UE_API void SetModeManager(const TSharedPtr<FAssetEditorModeManager>& InClothPreviewEditorModeManager);
 
-	void SetGizmoDataBinder(TSharedPtr<FTransformGizmoDataBinder> InDataBinder);
+	UE_API void SetGizmoDataBinder(TSharedPtr<FTransformGizmoDataBinder> InDataBinder);
 
 private:
 
-	virtual void Tick(float DeltaT) override;
+	UE_API virtual void Tick(float DeltaT) override;
 
 	// Create the PreviewAnimationInstance if the AnimationAsset and SkeletalMesh both exist, and set the animation to run on the SkeletalMeshComponent
-	void UpdateSkeletalMeshAnimation();
+	UE_API void UpdateSkeletalMeshAnimation();
 
 	// Attach the cloth component to the skeletal mesh component, if it exists
-	void UpdateClothComponentAttachment();
+	UE_API void UpdateClothComponentAttachment();
 
-	bool IsComponentSelected(const UPrimitiveComponent* InComponent);
+	UE_API bool IsComponentSelected(const UPrimitiveComponent* InComponent);
 
-	void SaveAnimationState();
-	void RestoreSavedAnimationState();
-	void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
-	void HandleReimportManagerPostReimport(UObject* ReimportedObject, bool bWasSuccessful);
+	UE_API void SaveAnimationState();
+	UE_API void RestoreSavedAnimationState();
+	UE_API void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+	UE_API void HandleReimportManagerPostReimport(UObject* ReimportedObject, bool bWasSuccessful);
 
 	TObjectPtr<UChaosClothPreviewSceneDescription> PreviewSceneDescription;
 
@@ -171,3 +173,4 @@ private:
 };
 } // namespace UE::Chaos::ClothAsset
 
+#undef UE_API

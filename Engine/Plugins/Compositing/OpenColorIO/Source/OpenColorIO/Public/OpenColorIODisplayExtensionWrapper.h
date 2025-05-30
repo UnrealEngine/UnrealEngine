@@ -7,12 +7,14 @@
 
 #include "OpenColorIODisplayExtensionWrapper.generated.h"
 
+#define UE_API OPENCOLORIO_API
+
 /** 
  * This Blueprintable object can hold an OCIO Scene View Extension. 
  * You can change its OCIO config, and specify the context in which you want it to be active on.
  */
-UCLASS(Blueprintable, meta = (DisplayName = "OpenColorIO Display Extension Wrapper"))
-class OPENCOLORIO_API UOpenColorIODisplayExtensionWrapper : public UObject
+UCLASS(MinimalAPI, Blueprintable, meta = (DisplayName = "OpenColorIO Display Extension Wrapper"))
+class UOpenColorIODisplayExtensionWrapper : public UObject
 {
 	GENERATED_BODY()
 
@@ -20,38 +22,38 @@ public:
 
 	// Gets the display extension OCIO configuration.
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get OpenColorIO Configuration"), Category = "OpenColorIO")
-	FOpenColorIODisplayConfiguration GetOpenColorIOConfiguration() const;
+	UE_API FOpenColorIODisplayConfiguration GetOpenColorIOConfiguration() const;
 
 	// Sets the display extension OCIO configuration.
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Set OpenColorIO Configuration"), Category = "OpenColorIO")
-	void SetOpenColorIOConfiguration(FOpenColorIODisplayConfiguration InDisplayConfiguration);
+	UE_API void SetOpenColorIOConfiguration(FOpenColorIODisplayConfiguration InDisplayConfiguration);
 
 	// Sets a single activation function. Will remove any others.
 	UFUNCTION(BlueprintCallable, Category = "OpenColorIO")
-	void SetSceneExtensionIsActiveFunction(const FSceneViewExtensionIsActiveFunctor& IsActiveFunction);
+	UE_API void SetSceneExtensionIsActiveFunction(const FSceneViewExtensionIsActiveFunctor& IsActiveFunction);
 
 	// Sets an array of activation functions. Will remove any others.
 	UFUNCTION(BlueprintCallable, Category = "OpenColorIO")
-	void SetSceneExtensionIsActiveFunctions(const TArray<FSceneViewExtensionIsActiveFunctor>& IsActiveFunctions);
+	UE_API void SetSceneExtensionIsActiveFunctions(const TArray<FSceneViewExtensionIsActiveFunctor>& IsActiveFunctions);
 
 	// Removes the extension.
 	UFUNCTION(BlueprintCallable, Category = "OpenColorIO")
-	void RemoveSceneExtension();
+	UE_API void RemoveSceneExtension();
 
 	// Creates an instance of this object, configured with the given arguments (OCIO and activation function).
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Create OpenColorIO Display Extension"), Category = "OpenColorIO")
-	static UOpenColorIODisplayExtensionWrapper* CreateOpenColorIODisplayExtension(
+	static UE_API UOpenColorIODisplayExtensionWrapper* CreateOpenColorIODisplayExtension(
 		FOpenColorIODisplayConfiguration InDisplayConfiguration, 
 		const FSceneViewExtensionIsActiveFunctor& IsActiveFunction);
 
 	// Creates an instance of this object, configured for use in game with the given OCIO configuration.
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Create In-Game OpenColorIO Display Extension"), Category = "OpenColorIO")
-	static UOpenColorIODisplayExtensionWrapper* CreateInGameOpenColorIODisplayExtension(
+	static UE_API UOpenColorIODisplayExtensionWrapper* CreateInGameOpenColorIODisplayExtension(
 		FOpenColorIODisplayConfiguration InDisplayConfiguration);
 private:
 
 	// Creates OCIO Extension if it doesn't exist. 
-	void CreateDisplayExtensionIfNotExists();
+	UE_API void CreateDisplayExtensionIfNotExists();
 
 private:
 
@@ -60,3 +62,4 @@ private:
 };
 
 
+#undef UE_API

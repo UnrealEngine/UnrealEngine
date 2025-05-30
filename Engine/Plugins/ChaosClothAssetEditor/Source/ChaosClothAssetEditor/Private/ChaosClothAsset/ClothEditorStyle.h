@@ -5,24 +5,28 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 namespace UE::Chaos::ClothAsset
 {
 /**
  * Slate style set for Cloth Editor
  */
-class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorStyle
+class FChaosClothAssetEditorStyle
 	: public FSlateStyleSet
 {
 public:
-	const static FName StyleName;
+	UE_API const static FName StyleName;
 
 	/** Access the singleton instance for this style set */
-	static FChaosClothAssetEditorStyle& Get();
+	static UE_API FChaosClothAssetEditorStyle& Get();
 
 private:
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
 
-	FChaosClothAssetEditorStyle();
-	~FChaosClothAssetEditorStyle();
+	UE_API FChaosClothAssetEditorStyle();
+	UE_API ~FChaosClothAssetEditorStyle();
 };
 } // namespace UE::Chaos::ClothAsset
+
+#undef UE_API

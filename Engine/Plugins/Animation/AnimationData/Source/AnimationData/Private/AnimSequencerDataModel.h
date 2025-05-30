@@ -9,6 +9,8 @@
 
 #include "AnimSequencerDataModel.generated.h"
 
+#define UE_API ANIMATIONDATA_API
+
 class UControlRig;
 class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
@@ -30,26 +32,26 @@ struct FAnimationCurveMetaData
 	FString Comment;
 };
 
-UCLASS()
-class ANIMATIONDATA_API UAnimationSequencerDataModel : public UMovieSceneSequence, public IAnimationDataModel
+UCLASS(MinimalAPI)
+class UAnimationSequencerDataModel : public UMovieSceneSequence, public IAnimationDataModel
 {
 private:
 	GENERATED_BODY()
 public:
-	static int32 RetainFloatCurves;
-	static int32 ValidationMode;
-	static int32 UseDirectFKControlRigMode;
-	static int32 LazyRigHierarchyInitializationMode;
+	static UE_API int32 RetainFloatCurves;
+	static UE_API int32 ValidationMode;
+	static UE_API int32 UseDirectFKControlRigMode;
+	static UE_API int32 LazyRigHierarchyInitializationMode;
 	
 	/** Begin UObject overrides*/
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual bool IsEditorOnly() const override { return true; }
 #if WITH_EDITOR
-	virtual void WillNeverCacheCookedPlatformDataAgain() override;
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void WillNeverCacheCookedPlatformDataAgain() override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 	/** End UObject overrides */
 
@@ -57,73 +59,73 @@ public:
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override {}
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override { return false; }
 	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override {}
-	virtual UMovieScene* GetMovieScene() const override;
-	virtual UObject* GetParentObject(UObject* Object) const override;
+	UE_API virtual UMovieScene* GetMovieScene() const override;
+	UE_API virtual UObject* GetParentObject(UObject* Object) const override;
 	virtual void UnbindPossessableObjects(const FGuid& ObjectId) override {}
 	virtual void UnbindObjects(const FGuid& ObjectId, const TArray<UObject*>& InObjects, UObject* Context) override {}
 	virtual void UnbindInvalidObjects(const FGuid& ObjectId, UObject* Context) override {}
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 	/** End UMovieSceneSequence overrides */
 	
 	/** Begin IAnimationDataModel overrides*/
-	virtual double GetPlayLength() const override;
-	virtual int32 GetNumberOfFrames() const override;	
-	virtual int32 GetNumberOfKeys() const override;
-	virtual FFrameRate GetFrameRate() const override;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS	
+	UE_API virtual double GetPlayLength() const override;
+	UE_API virtual int32 GetNumberOfFrames() const override;	
+	UE_API virtual int32 GetNumberOfKeys() const override;
+	UE_API virtual FFrameRate GetFrameRate() const override;
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS	
 	virtual const TArray<FBoneAnimationTrack>& GetBoneAnimationTracks() const override;
-	virtual const FBoneAnimationTrack& GetBoneTrackByIndex(int32 TrackIndex) const override;
-	virtual const FBoneAnimationTrack& GetBoneTrackByName(FName TrackName) const override;
-	virtual const FBoneAnimationTrack* FindBoneTrackByName(FName Name) const override;
-	virtual const FBoneAnimationTrack* FindBoneTrackByIndex(int32 BoneIndex) const override;
-	virtual int32 GetBoneTrackIndex(const FBoneAnimationTrack& Track) const override;
-	virtual int32 GetBoneTrackIndexByName(FName TrackName) const override;	
-	virtual bool IsValidBoneTrackIndex(int32 TrackIndex) const override;
-	virtual int32 GetNumBoneTracks() const override;
-	virtual void GetBoneTrackNames(TArray<FName>& OutNames) const override;
-	virtual const FAnimCurveBase* FindCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FFloatCurve* FindFloatCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FTransformCurve* FindTransformCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FRichCurve* FindRichCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API virtual const FBoneAnimationTrack& GetBoneTrackByIndex(int32 TrackIndex) const override;
+	UE_API virtual const FBoneAnimationTrack& GetBoneTrackByName(FName TrackName) const override;
+	UE_API virtual const FBoneAnimationTrack* FindBoneTrackByName(FName Name) const override;
+	UE_API virtual const FBoneAnimationTrack* FindBoneTrackByIndex(int32 BoneIndex) const override;
+	UE_API virtual int32 GetBoneTrackIndex(const FBoneAnimationTrack& Track) const override;
+	UE_API virtual int32 GetBoneTrackIndexByName(FName TrackName) const override;	
+	UE_API virtual bool IsValidBoneTrackIndex(int32 TrackIndex) const override;
+	UE_API virtual int32 GetNumBoneTracks() const override;
+	UE_API virtual void GetBoneTrackNames(TArray<FName>& OutNames) const override;
+	UE_API virtual const FAnimCurveBase* FindCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FFloatCurve* FindFloatCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FTransformCurve* FindTransformCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FRichCurve* FindRichCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsValidBoneTrackName(const FName& TrackName) const override;
-	virtual FTransform GetBoneTrackTransform(FName TrackName, const FFrameNumber& FrameNumber) const override;
-	virtual void GetBoneTrackTransforms(FName TrackName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& OutTransforms) const override;	
-	virtual void GetBoneTrackTransforms(FName TrackName, TArray<FTransform>& OutTransforms) const override;
-	virtual void GetBoneTracksTransform(const TArray<FName>& TrackNames, const FFrameNumber& FrameNumber, TArray<FTransform>& OutTransforms) const override;	
-	virtual FTransform EvaluateBoneTrackTransform(FName TrackName, const FFrameTime& FrameTime, const EAnimInterpolationType& Interpolation) const override;	
-	virtual const FAnimationCurveData& GetCurveData() const override;
-	virtual int32 GetNumberOfTransformCurves() const override;
-	virtual int32 GetNumberOfFloatCurves() const override;
-	virtual const TArray<struct FFloatCurve>& GetFloatCurves() const override;
-	virtual const TArray<struct FTransformCurve>& GetTransformCurves() const override;
-	virtual const FAnimCurveBase& GetCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FFloatCurve& GetFloatCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FTransformCurve& GetTransformCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual const FRichCurve& GetRichCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
-	virtual TArrayView<const FAnimatedBoneAttribute> GetAttributes() const override;
-	virtual int32 GetNumberOfAttributes() const override;
-	virtual int32 GetNumberOfAttributesForBoneIndex(const int32 BoneIndex) const override;
-	virtual void GetAttributesForBone(const FName& BoneName, TArray<const FAnimatedBoneAttribute*>& OutBoneAttributes) const override;
-	virtual const FAnimatedBoneAttribute& GetAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier) const override;
-	virtual const FAnimatedBoneAttribute* FindAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier) const override;
-	virtual UAnimSequence* GetAnimationSequence() const override;
+	UE_API virtual FTransform GetBoneTrackTransform(FName TrackName, const FFrameNumber& FrameNumber) const override;
+	UE_API virtual void GetBoneTrackTransforms(FName TrackName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& OutTransforms) const override;	
+	UE_API virtual void GetBoneTrackTransforms(FName TrackName, TArray<FTransform>& OutTransforms) const override;
+	UE_API virtual void GetBoneTracksTransform(const TArray<FName>& TrackNames, const FFrameNumber& FrameNumber, TArray<FTransform>& OutTransforms) const override;	
+	UE_API virtual FTransform EvaluateBoneTrackTransform(FName TrackName, const FFrameTime& FrameTime, const EAnimInterpolationType& Interpolation) const override;	
+	UE_API virtual const FAnimationCurveData& GetCurveData() const override;
+	UE_API virtual int32 GetNumberOfTransformCurves() const override;
+	UE_API virtual int32 GetNumberOfFloatCurves() const override;
+	UE_API virtual const TArray<struct FFloatCurve>& GetFloatCurves() const override;
+	UE_API virtual const TArray<struct FTransformCurve>& GetTransformCurves() const override;
+	UE_API virtual const FAnimCurveBase& GetCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FFloatCurve& GetFloatCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FTransformCurve& GetTransformCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual const FRichCurve& GetRichCurve(const FAnimationCurveIdentifier& CurveIdentifier) const override;
+	UE_API virtual TArrayView<const FAnimatedBoneAttribute> GetAttributes() const override;
+	UE_API virtual int32 GetNumberOfAttributes() const override;
+	UE_API virtual int32 GetNumberOfAttributesForBoneIndex(const int32 BoneIndex) const override;
+	UE_API virtual void GetAttributesForBone(const FName& BoneName, TArray<const FAnimatedBoneAttribute*>& OutBoneAttributes) const override;
+	UE_API virtual const FAnimatedBoneAttribute& GetAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier) const override;
+	UE_API virtual const FAnimatedBoneAttribute* FindAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier) const override;
+	UE_API virtual UAnimSequence* GetAnimationSequence() const override;
 	virtual FAnimDataModelModifiedEvent& GetModifiedEvent() override { return ModifiedEvent; }
-	virtual FGuid GenerateGuid(const FGuidGenerationSettings& InSettings) const override;
+	UE_API virtual FGuid GenerateGuid(const FGuidGenerationSettings& InSettings) const override;
 #if WITH_EDITOR
-	virtual FString GenerateDebugStateString() const override;
+	UE_API virtual FString GenerateDebugStateString() const override;
 #endif
-	virtual TScriptInterface<IAnimationDataController> GetController() override;
-	virtual IAnimationDataModel::FModelNotifier& GetNotifier() override;
+	UE_API virtual TScriptInterface<IAnimationDataController> GetController() override;
+	UE_API virtual IAnimationDataModel::FModelNotifier& GetNotifier() override;
 	virtual FAnimDataModelModifiedDynamicEvent& GetModifiedDynamicEvent() override { return ModifiedEventDynamic; }
-    virtual void Evaluate(FAnimationPoseData& InOutPoseData, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const override;
+    UE_API virtual void Evaluate(FAnimationPoseData& InOutPoseData, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const override;
 	virtual bool HasBeenPopulated() const override { return bPopulated; }
-	virtual void IterateBoneKeys(const FName& BoneName, TFunction<bool(const FVector3f& Pos, const FQuat4f&, const FVector3f, const FFrameNumber&)> IterationFunction) const override;
+	UE_API virtual void IterateBoneKeys(const FName& BoneName, TFunction<bool(const FVector3f& Pos, const FQuat4f&, const FVector3f, const FFrameNumber&)> IterationFunction) const override;
 protected:
-	virtual void OnNotify(const EAnimDataModelNotifyType& NotifyType, const FAnimDataModelNotifPayload& Payload) override final;
+	UE_API virtual void OnNotify(const EAnimDataModelNotifyType& NotifyType, const FAnimDataModelNotifPayload& Payload) override final;
 
 	virtual void LockEvaluationAndModification() const override final
 	{
@@ -147,40 +149,40 @@ protected:
 	/** End IAnimationDataModel overrides */
 	
 	/** Controller helper functionality */
-	FTransformCurve* FindMutableTransformCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
-	FFloatCurve* FindMutableFloatCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
-	FAnimCurveBase* FindMutableCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
-	FRichCurve* GetMutableRichCurve(const FAnimationCurveIdentifier& CurveIdentifier);
+	UE_API FTransformCurve* FindMutableTransformCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
+	UE_API FFloatCurve* FindMutableFloatCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
+	UE_API FAnimCurveBase* FindMutableCurveById(const FAnimationCurveIdentifier& CurveIdentifier);
+	UE_API FRichCurve* GetMutableRichCurve(const FAnimationCurveIdentifier& CurveIdentifier);
 
-	void RegenerateLegacyCurveData();
-	void UpdateLegacyCurveData();
+	UE_API void RegenerateLegacyCurveData();
+	UE_API void UpdateLegacyCurveData();
 
-	void ValidateData() const;
-	void ValidateSequencerData() const;
-	void ValidateControlRigData() const;
-	void ValidateLegacyAgainstControlRigData() const;
+	UE_API void ValidateData() const;
+	UE_API void ValidateSequencerData() const;
+	UE_API void ValidateControlRigData() const;
+	UE_API void ValidateLegacyAgainstControlRigData() const;
 	
-	void GeneratePoseData(UControlRig* ControlRig, FAnimationPoseData& InOutPoseData, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const;
-	void EvaluateTrack(UMovieSceneControlRigParameterTrack* CR_Track, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const;
+	UE_API void GeneratePoseData(UControlRig* ControlRig, FAnimationPoseData& InOutPoseData, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const;
+	UE_API void EvaluateTrack(UMovieSceneControlRigParameterTrack* CR_Track, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const;
 
-	UMovieSceneControlRigParameterTrack* GetControlRigTrack() const;
-	UMovieSceneControlRigParameterSection* GetFKControlRigSection() const;
-	URigHierarchy* GetControlRigHierarchy() const;
-	USkeleton* GetSkeleton() const;
-	void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false) const;
-	UControlRig* GetControlRig() const;
+	UE_API UMovieSceneControlRigParameterTrack* GetControlRigTrack() const;
+	UE_API UMovieSceneControlRigParameterSection* GetFKControlRigSection() const;
+	UE_API URigHierarchy* GetControlRigHierarchy() const;
+	UE_API USkeleton* GetSkeleton() const;
+	UE_API void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false) const;
+	UE_API UControlRig* GetControlRig() const;
 	
-	void IterateTransformControlCurve(const FName& BoneName, TFunction<void(const FTransform&, const FFrameNumber&)> IterationFunction, const TArray<FFrameNumber>* InFrameNumbers = nullptr) const;
-	void GenerateTransformKeysForControl(const FName& BoneName, TArray<FTransform>& InOutTransforms, TArray<FFrameNumber>& InOutFrameNumbers) const;
-	void RemoveOutOfDateControls() const;
+	UE_API void IterateTransformControlCurve(const FName& BoneName, TFunction<void(const FTransform&, const FFrameNumber&)> IterationFunction, const TArray<FFrameNumber>* InFrameNumbers = nullptr) const;
+	UE_API void GenerateTransformKeysForControl(const FName& BoneName, TArray<FTransform>& InOutTransforms, TArray<FFrameNumber>& InOutFrameNumbers) const;
+	UE_API void RemoveOutOfDateControls() const;
 	
-	void GenerateTransformKeysForControl(const FName& BoneName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& InOutTransforms) const;
-	void ClearControlRigData();
+	UE_API void GenerateTransformKeysForControl(const FName& BoneName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& InOutTransforms) const;
+	UE_API void ClearControlRigData();
 private:	
 	template <typename HasherType>
 	void GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const;
 
-	void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const;
+	UE_API void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const;
 	
 	/** Dynamic delegate event allows scripting to register to any broadcast-ed notify. */
 	UPROPERTY(BlueprintAssignable, Transient, Category = AnimationDataModel, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
@@ -220,3 +222,4 @@ private:
 };
 
 
+#undef UE_API

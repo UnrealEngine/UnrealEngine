@@ -6,23 +6,25 @@
 
 #include "NearestNeighborEditorHelpers.generated.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 class UAnimSequence;
-UCLASS(Blueprintable)
-class NEARESTNEIGHBORMODELEDITOR_API UNearestNeighborAnimStream : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UNearestNeighborAnimStream : public UObject
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	void Init(USkeleton* InSkeleton);
+	UE_API void Init(USkeleton* InSkeleton);
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	bool AppendFrames(const UAnimSequence* Anim, TArray<int32> Frames);
+	UE_API bool AppendFrames(const UAnimSequence* Anim, TArray<int32> Frames);
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	bool ToAnim(UAnimSequence* OutAnim) const;
+	UE_API bool ToAnim(UAnimSequence* OutAnim) const;
 
 private:
 	TObjectPtr<USkeleton> Skeleton;
@@ -32,22 +34,22 @@ private:
 };
 
 class UGeometryCache;
-UCLASS(Blueprintable)
-class NEARESTNEIGHBORMODELEDITOR_API UNearestNeighborGeometryCacheStream : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UNearestNeighborGeometryCacheStream : public UObject
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	void Init(const UGeometryCache* InTemplateCache);
+	UE_API void Init(const UGeometryCache* InTemplateCache);
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	bool AppendFrames(const UGeometryCache* Cache, TArray<int32> Frames);
+	UE_API bool AppendFrames(const UGeometryCache* Cache, TArray<int32> Frames);
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	bool ToGeometryCache(UGeometryCache* OutCache);
+	UE_API bool ToGeometryCache(UGeometryCache* OutCache);
 
 private:
 	const UGeometryCache* TemplateCache = nullptr;
@@ -55,3 +57,5 @@ private:
 	TArray<int32> TemplateTrackNumVertices;
 	TArray<TArray<TArray<FVector3f>>> TrackToFrameToPositions;
 };
+
+#undef UE_API

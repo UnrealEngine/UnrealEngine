@@ -4,18 +4,22 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 namespace UE::MLDeformer
 {
 	/**
 	 * The editor style class that describes specific UI style related settings for the ML Deformer editor.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorStyle
+	class FMLDeformerEditorStyle
 		: public FSlateStyleSet
 	{
 	public:
-		FMLDeformerEditorStyle();
-		~FMLDeformerEditorStyle();
+		UE_API FMLDeformerEditorStyle();
+		UE_API ~FMLDeformerEditorStyle();
 
-		static FMLDeformerEditorStyle& Get();
+		static UE_API FMLDeformerEditorStyle& Get();
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

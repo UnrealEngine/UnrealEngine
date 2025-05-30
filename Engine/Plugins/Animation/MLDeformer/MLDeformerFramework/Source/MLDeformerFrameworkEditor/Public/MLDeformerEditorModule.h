@@ -6,6 +6,8 @@
 #include "Modules/ModuleInterface.h"
 #include "MLDeformerModelRegistry.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 namespace UE::MLDeformer
 {
 	namespace TrainingDataProcessor
@@ -18,13 +20,13 @@ namespace UE::MLDeformer
 	 * This registers the editor mode and custom property customizations.
 	 * It also contains the model registry, which you will use to register your custom models to the editor.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorModule
+	class FMLDeformerEditorModule
 		: public IModuleInterface
 	{
 	public:
 		// IModuleInterface overrides.
-		virtual void StartupModule() override;
-		virtual void ShutdownModule() override;
+		UE_API virtual void StartupModule() override;
+		UE_API virtual void ShutdownModule() override;
 		// ~END IModuleInterface overrides.
 
 		/**
@@ -47,3 +49,5 @@ namespace UE::MLDeformer
 		FMLDeformerEditorModelRegistry ModelRegistry;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

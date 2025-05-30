@@ -8,13 +8,15 @@
 #include "Styling/SlateWidgetStyle.h"
 #include "TweenSliderStyle.generated.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 USTRUCT()
-struct TWEENINGUTILSEDITOR_API FTweenPointStyle
+struct FTweenPointStyle
 {
 	GENERATED_BODY()
 	
-	FTweenPointStyle();
-	explicit FTweenPointStyle(
+	UE_API FTweenPointStyle();
+	UE_API explicit FTweenPointStyle(
 		const FVector2D& InNormalSize, const FVector2D& InHoveredSize, const FVector2D& InPressedSize, const FVector2D& InHitSize
 		);
 	
@@ -43,25 +45,25 @@ struct TWEENINGUTILSEDITOR_API FTweenPointStyle
 	FVector2D HitTestSize = { 10.0, 12.0 };
 	FTweenPointStyle& SetHitTestSize( const FVector2D& InSize ){ HitTestSize = InSize; return *this; }
 	
-	void GetResources(TArray<const FSlateBrush*>& OutBrushes) const;
+	UE_API void GetResources(TArray<const FSlateBrush*>& OutBrushes) const;
 };
 
 /** Style for STweenSlider */
 USTRUCT()
-struct TWEENINGUTILSEDITOR_API FTweenSliderStyle : public FSlateWidgetStyle
+struct FTweenSliderStyle : public FSlateWidgetStyle
 {
 	GENERATED_BODY()
 
-	FTweenSliderStyle();
+	UE_API FTweenSliderStyle();
 
 	//~ Begin FSlateWidgetStyle Interface
-	virtual void GetResources(TArray<const FSlateBrush*>& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray<const FSlateBrush*>& OutBrushes) const override;
 	//~ End FSlateWidgetStyle Interface
 	
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; }
 	
-	static const FTweenSliderStyle& GetDefault();
+	static UE_API const FTweenSliderStyle& GetDefault();
 	
 	/** The dimensions of the slider. */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -138,3 +140,5 @@ struct TWEENINGUTILSEDITOR_API FTweenSliderStyle : public FSlateWidgetStyle
 	FMargin IconPadding;
 	FTweenSliderStyle& SetIconPadding( const FMargin& InIconPadding ){ IconPadding = InIconPadding; return *this; }
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "Framework/Commands/Commands.h"
 
+#define UE_API NEURALMORPHMODELEDITOR_API
+
 class SWidget;
 
 namespace UE::MLDeformer
@@ -67,7 +69,7 @@ namespace UE::NeuralMorphModel
 	};
 
 
-	class NEURALMORPHMODELEDITOR_API SNeuralMorphBoneGroupsWidget
+	class SNeuralMorphBoneGroupsWidget
 		: public STreeView<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>>
 	{
 	public:
@@ -76,32 +78,32 @@ namespace UE::NeuralMorphModel
 		SLATE_ARGUMENT(TSharedPtr<UE::MLDeformer::SMLDeformerInputWidget>, InputWidget)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
-		void BindCommands(TSharedPtr<FUICommandList> CommandList);
-		void Refresh();
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API void BindCommands(TSharedPtr<FUICommandList> CommandList);
+		UE_API void Refresh();
 
-		FText GetSectionTitle() const;
-		int32 GetNumSelectedGroups() const;
-		TSharedPtr<UE::MLDeformer::SMLDeformerInputWidget> GetInputWidget() const;
+		UE_API FText GetSectionTitle() const;
+		UE_API int32 GetNumSelectedGroups() const;
+		UE_API TSharedPtr<UE::MLDeformer::SMLDeformerInputWidget> GetInputWidget() const;
 
 	private:
-		void AddElement(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> Element, TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ParentElement);	
-		void HandleGetChildrenForTree(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> InItem, TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>>& OutChildren);	
-		void OnSelectionChanged(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> Selection, ESelectInfo::Type SelectInfo);
-		const TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>>& GetRootElements() const;
-		FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-		TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-		TSharedPtr<SWidget> CreateContextMenuWidget() const;
+		UE_API void AddElement(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> Element, TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ParentElement);	
+		UE_API void HandleGetChildrenForTree(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> InItem, TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>>& OutChildren);	
+		UE_API void OnSelectionChanged(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> Selection, ESelectInfo::Type SelectInfo);
+		UE_API const TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>>& GetRootElements() const;
+		UE_API FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FNeuralMorphBoneGroupsTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		UE_API TSharedPtr<SWidget> CreateContextMenuWidget() const;
 
-		void UpdateTreeElements();
-		void RefreshTree(bool bBroadcastPropertyChanged);
-		bool BroadcastModelPropertyChanged(const FName PropertyName);
-		TSharedPtr<SWidget> CreateContextWidget() const;
+		UE_API void UpdateTreeElements();
+		UE_API void RefreshTree(bool bBroadcastPropertyChanged);
+		UE_API bool BroadcastModelPropertyChanged(const FName PropertyName);
+		UE_API TSharedPtr<SWidget> CreateContextWidget() const;
 
-		void OnCreateBoneGroup();
-		void OnDeleteSelectedItems();
-		void OnClearBoneGroups();
-		void OnAddBoneToGroup();
+		UE_API void OnCreateBoneGroup();
+		UE_API void OnDeleteSelectedItems();
+		UE_API void OnClearBoneGroups();
+		UE_API void OnAddBoneToGroup();
 
 	private:
 		TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>> RootElements;
@@ -111,3 +113,5 @@ namespace UE::NeuralMorphModel
 	};
 
 }	// namespace UE::NeuralMorphModel
+
+#undef UE_API

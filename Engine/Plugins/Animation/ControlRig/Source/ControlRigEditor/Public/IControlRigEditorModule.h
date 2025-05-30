@@ -10,6 +10,8 @@
 #include "ClassViewerModule.h"
 #include "ClassViewerFilter.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogControlRigEditor, Log, All);
 
 class IToolkitHost;
@@ -18,15 +20,15 @@ class UControlRigGraphNode;
 class UControlRigGraphSchema;
 class FConnectionDrawingPolicy;
 
-class CONTROLRIGEDITOR_API FControlRigClassFilter : public IClassViewerFilter
+class FControlRigClassFilter : public IClassViewerFilter
 {
 public:
-	FControlRigClassFilter(bool bInCheckSkeleton, bool bInCheckAnimatable, bool bInCheckInversion, USkeleton* InSkeleton);
-	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
-	virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;	
+	UE_API FControlRigClassFilter(bool bInCheckSkeleton, bool bInCheckAnimatable, bool bInCheckInversion, USkeleton* InSkeleton);
+	UE_API virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
+	UE_API virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;	
 
 private:
-	bool MatchesFilter(const FAssetData& AssetData);
+	UE_API bool MatchesFilter(const FAssetData& AssetData);
 
 private:
 	bool bFilterAssetBySkeleton;
@@ -58,3 +60,5 @@ public:
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigBlueprint* Blueprint) = 0;
 
 };
+
+#undef UE_API

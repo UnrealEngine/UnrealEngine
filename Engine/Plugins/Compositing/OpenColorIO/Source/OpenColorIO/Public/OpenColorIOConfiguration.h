@@ -9,6 +9,8 @@
 #include "OpenColorIOColorSpace.h"
 #include "OpenColorIOConfiguration.generated.h"
 
+#define UE_API OPENCOLORIO_API
+
 
 class FOpenColorIOWrapperConfig;
 class FOpenColorIOTransformResource;
@@ -23,116 +25,116 @@ namespace ERHIFeatureLevel { enum Type : int; }
 /**
  * Asset to manage allowed OpenColorIO color spaces. This will create required transform objects.
  */
-UCLASS(BlueprintType, meta = (DisplayName = "OpenColorIO Configuration"))
-class OPENCOLORIO_API UOpenColorIOConfiguration : public UObject
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "OpenColorIO Configuration"))
+class UOpenColorIOConfiguration : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UOpenColorIOConfiguration(const FObjectInitializer& ObjectInitializer);
+	UE_API UOpenColorIOConfiguration(const FObjectInitializer& ObjectInitializer);
 
 public:
 
 	/** Check if the transform resources (shader & optionally lookup textures) are ready for use. */
-	bool IsTransformReady(const FOpenColorIOColorConversionSettings& InSettings);
+	UE_API bool IsTransformReady(const FOpenColorIOColorConversionSettings& InSettings);
 
 	/** Get the shader and optionally lookup texture resources to be used by the color transform render pass specified by the settings parameter. */
-	bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources);
+	UE_API bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources);
 
 	UE_DEPRECATED(5.6, "This method is deprecated, please use the one with an array of textures instead.")
-	bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources);
+	UE_API bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources);
 	
 	/** Check if this configuration contains a transform from the specified source & destination color spaces. */
-	bool HasTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
+	UE_API bool HasTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
 	
 	/** Check if this configuration contains a transform from the specified source color space & view destination. */
-	bool HasTransform(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection);
+	UE_API bool HasTransform(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection);
 
 	/** Check if this configuration contains a color space. */
-	bool HasDesiredColorSpace(const FOpenColorIOColorSpace& ColorSpace) const;
+	UE_API bool HasDesiredColorSpace(const FOpenColorIOColorSpace& ColorSpace) const;
 
 	/** Check if this configuration contains a display-view. */
-	bool HasDesiredDisplayView(const FOpenColorIODisplayView& DisplayView) const;
+	UE_API bool HasDesiredDisplayView(const FOpenColorIODisplayView& DisplayView) const;
 
 	/** Check if this configuration is valid. (TODO: Rename to avoid confusion with config validation calls provided by the library.) */
-	bool Validate() const;
+	UE_API bool Validate() const;
 
 	/** Apply the color transform in-place to the specified image. */
-	bool TransformColor(const FOpenColorIOColorConversionSettings& InSettings, FLinearColor& InOutColor) const;
+	UE_API bool TransformColor(const FOpenColorIOColorConversionSettings& InSettings, FLinearColor& InOutColor) const;
 
 	/** Apply the color transform in-place to the specified image. */
-	bool TransformImage(const FOpenColorIOColorConversionSettings& InSettings, const FImageView& InOutImage) const;
+	UE_API bool TransformImage(const FOpenColorIOColorConversionSettings& InSettings, const FImageView& InOutImage) const;
 
 	/** Apply the color transform from the source image to the destination image. (The destination FImageView is const but what it points at is not.) */
-	bool TransformImage(const FOpenColorIOColorConversionSettings& InSettings, const FImageView& SrcImage, const FImageView& DestImage) const;
+	UE_API bool TransformImage(const FOpenColorIOColorConversionSettings& InSettings, const FImageView& SrcImage, const FImageView& DestImage) const;
 
 	/** This forces to reload colorspaces and corresponding shaders if those are not loaded already. */
 	UFUNCTION(BlueprintCallable, Category = "OpenColorIO")
-	void ReloadExistingColorspaces(bool bForce = false);
+	UE_API void ReloadExistingColorspaces(bool bForce = false);
 
 	/*
 	* This method is called by directory watcher when any file or folder is changed in the 
 	* directory where raw ocio config is located.
 	*/
-	void ConfigPathChangedEvent(const TArray<FFileChangeData>& InFileChanges, const FString InFileMountPath);
+	UE_API void ConfigPathChangedEvent(const TArray<FFileChangeData>& InFileChanges, const FString InFileMountPath);
 
 	/**
 	 * Get the private wrapper implementation of the OCIO config.
 	 */
-	FOpenColorIOWrapperConfig* GetConfigWrapper() const;
+	UE_API FOpenColorIOWrapperConfig* GetConfigWrapper() const;
 	
 	/**
 	 * Get or create the private wrapper implementation of the OCIO config.
 	 * Useful for non-editor modes where the config isn't automatically loaded.
 	 */
-	FOpenColorIOWrapperConfig* GetOrCreateConfigWrapper();
+	UE_API FOpenColorIOWrapperConfig* GetOrCreateConfigWrapper();
 	
 	/** Find the color transform object that corresponds to the specified settings, nullptr if not found. */
-	TObjectPtr<const UOpenColorIOColorTransform> FindTransform(const FOpenColorIOColorConversionSettings& InSettings) const;
+	UE_API TObjectPtr<const UOpenColorIOColorTransform> FindTransform(const FOpenColorIOColorConversionSettings& InSettings) const;
 
 protected:
 
-	void CreateColorTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
-	void CreateColorTransform(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection);
+	UE_API void CreateColorTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
+	UE_API void CreateColorTransform(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection);
 
-	void CleanupTransforms();
+	UE_API void CleanupTransforms();
 
 	/** Same as above except user can specify the path manually. */
-	void StartDirectoryWatch(const FString& FilePath);
+	UE_API void StartDirectoryWatch(const FString& FilePath);
 
 	/** Stop watching the current directory. */
-	void StopDirectoryWatch();
+	UE_API void StopDirectoryWatch();
 
 public:
 
 	//~ Begin UObject interface
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext RegistryTagsContext) const override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext RegistryTagsContext) const override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 
 private:
 
 	/** Load the config file to initialize the configuration wrapper object. Automatically called internally. */
-	void LoadConfiguration();
+	UE_API void LoadConfiguration();
 
 	/** Obtain the hash of the config and additional dependent state such as library version, working color space and context. */
-	bool GetHash(FString& OutHash) const;
+	UE_API bool GetHash(FString& OutHash) const;
 
 #if WITH_EDITOR
 	/** This method resets the status of Notification dialog and reacts depending on user's choice. */
-	void OnToastCallback(bool bInReloadColorspaces);
+	UE_API void OnToastCallback(bool bInReloadColorspaces);
 #endif
 
 public:
@@ -181,3 +183,4 @@ private:
 	FString ConfigHash;
 };
 
+#undef UE_API

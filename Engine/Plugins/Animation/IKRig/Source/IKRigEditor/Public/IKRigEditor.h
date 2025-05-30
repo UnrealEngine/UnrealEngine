@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-class IKRIGEDITOR_API FIKRigEditor : public IModuleInterface
+#define UE_API IKRIGEDITOR_API
+
+class FIKRigEditor : public IModuleInterface
 {
 public:
-	void StartupModule() override;
-	void ShutdownModule() override;
+	UE_API void StartupModule() override;
+	UE_API void ShutdownModule() override;
 
 private:
 	TSharedPtr<class FAssetTypeActions_AnimationAssetRetarget> RetargetAnimationAssetAction;
@@ -20,3 +22,5 @@ private:
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIKRigEditor, Warning, All);
+
+#undef UE_API

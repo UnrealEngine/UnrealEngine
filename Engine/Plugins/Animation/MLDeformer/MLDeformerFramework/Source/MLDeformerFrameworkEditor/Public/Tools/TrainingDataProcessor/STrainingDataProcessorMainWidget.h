@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class IDetailsView;
 
 namespace UE::MLDeformer::TrainingDataProcessor
@@ -18,31 +20,31 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	 * This widget is basically what's inside the tab when this tool opens.
 	 * It contains a detail view and generate button.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API STrainingDataProcessorMainWidget final : public SCompoundWidget, public FEditorUndoClient, public FNotifyHook
+	class STrainingDataProcessorMainWidget final : public SCompoundWidget, public FEditorUndoClient, public FNotifyHook
 	{
 	public:
 		SLATE_BEGIN_ARGS(STrainingDataProcessorMainWidget) { }
 			SLATE_ARGUMENT(TObjectPtr<UMLDeformerModel>, Model)
 		SLATE_END_ARGS()
 
-		virtual ~STrainingDataProcessorMainWidget() override;
-		void Construct(const FArguments& InArgs);
+		UE_API virtual ~STrainingDataProcessorMainWidget() override;
+		UE_API void Construct(const FArguments& InArgs);
 
 		//~ Begin FEditorUndoClient overrides.
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
+		UE_API virtual void PostUndo(bool bSuccess) override;
+		UE_API virtual void PostRedo(bool bSuccess) override;
 		//~ End FEditorUndoClient overrides.
 
 		//~ Begin FNotifyHook overrides.
-		virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+		UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 		//~ End FNotifyHook overrides.
 
 	private:
-		FReply OnGenerateButtonClicked() const;
-		bool IsValidConfiguration() const;
-		bool IsObjectOfInterest(UObject* Object) const;
-		void OnAssetModified(UObject* Object) const;
-		void Refresh() const;
+		UE_API FReply OnGenerateButtonClicked() const;
+		UE_API bool IsValidConfiguration() const;
+		UE_API bool IsObjectOfInterest(UObject* Object) const;
+		UE_API void OnAssetModified(UObject* Object) const;
+		UE_API void Refresh() const;
 
 	private:
 		/** The details view that shows the properties of our UMLDeformerTrainingDataProcessorSettings. */
@@ -55,3 +57,5 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		FDelegateHandle ObjectModifiedHandle;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

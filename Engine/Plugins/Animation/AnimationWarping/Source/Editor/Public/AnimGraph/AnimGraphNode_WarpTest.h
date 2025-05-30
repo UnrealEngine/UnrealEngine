@@ -6,10 +6,12 @@
 #include "BoneControllers/AnimNode_WarpTest.h"
 #include "AnimGraphNode_WarpTest.generated.h"
 
+#define UE_API ANIMATIONWARPINGEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
-UCLASS(Experimental)
-class ANIMATIONWARPINGEDITOR_API UAnimGraphNode_WarpTest : public UAnimGraphNode_Base
+UCLASS(MinimalAPI, Experimental)
+class UAnimGraphNode_WarpTest : public UAnimGraphNode_Base
 {
 	GENERATED_UCLASS_BODY()
 
@@ -18,8 +20,10 @@ class ANIMATIONWARPINGEDITOR_API UAnimGraphNode_WarpTest : public UAnimGraphNode
 
 public:
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	// End of UEdGraphNode interface
 };
+
+#undef UE_API

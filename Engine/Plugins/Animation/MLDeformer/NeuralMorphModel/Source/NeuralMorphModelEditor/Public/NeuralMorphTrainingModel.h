@@ -7,18 +7,20 @@
 #include "MLDeformerGeomCacheTrainingModel.h"
 #include "NeuralMorphTrainingModel.generated.h"
 
+#define UE_API NEURALMORPHMODELEDITOR_API
+
 /**
  * The training model for the neural morph model.
  * This class is our link to the Python training.
  */
-UCLASS(Blueprintable)
-class NEURALMORPHMODELEDITOR_API UNeuralMorphTrainingModel
+UCLASS(MinimalAPI, Blueprintable)
+class UNeuralMorphTrainingModel
 	: public UMLDeformerGeomCacheTrainingModel
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
+	UE_API virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
 
 	/**
 	 * Main training function, with implementation in python.
@@ -26,20 +28,22 @@ public:
 	 * @see UMLDeformerTrainingModel
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Training Model")
-	int32 Train() const;
+	UE_API int32 Train() const;
 
 	UFUNCTION(BlueprintPure, Category = "Training Model")
-	int32 GetNumBoneGroups() const;
+	UE_API int32 GetNumBoneGroups() const;
 
 	UFUNCTION(BlueprintPure, Category = "Training Model")
-	int32 GetNumCurveGroups() const;
+	UE_API int32 GetNumCurveGroups() const;
 
 	UFUNCTION(BlueprintPure, Category = "Training Model")
-	TArray<int32> GenerateBoneGroupIndices() const;
+	UE_API TArray<int32> GenerateBoneGroupIndices() const;
 
 	UFUNCTION(BlueprintPure, Category = "Training Model")
-	TArray<int32> GenerateCurveGroupIndices() const;
+	UE_API TArray<int32> GenerateCurveGroupIndices() const;
 
 	UFUNCTION(BlueprintPure, Category = "Training Model")
-	TArray<float> GetMorphTargetMasks() const;
+	UE_API TArray<float> GetMorphTargetMasks() const;
 };
+
+#undef UE_API

@@ -5,10 +5,12 @@
 #include "BoneControllers/AnimNode_FootPlacement.h"
 #include "AnimGraphNode_FootPlacement.generated.h"
 
+#define UE_API ANIMATIONWARPINGEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
-UCLASS(Experimental)
-class ANIMATIONWARPINGEDITOR_API UAnimGraphNode_FootPlacement : public UAnimGraphNode_SkeletalControlBase
+UCLASS(MinimalAPI, Experimental)
+class UAnimGraphNode_FootPlacement : public UAnimGraphNode_SkeletalControlBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -17,14 +19,16 @@ class ANIMATIONWARPINGEDITOR_API UAnimGraphNode_FootPlacement : public UAnimGrap
 
 public:
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	// End of UEdGraphNode interface
 
 protected:
 	// UAnimGraphNode_SkeletalControlBase interface
-	virtual FText GetControllerDescription() const override;
+	UE_API virtual FText GetControllerDescription() const override;
 	virtual const FAnimNode_SkeletalControlBase* GetNode() const override { return &Node; }
 	// End of UAnimGraphNode_SkeletalControlBase interface
 };
+
+#undef UE_API

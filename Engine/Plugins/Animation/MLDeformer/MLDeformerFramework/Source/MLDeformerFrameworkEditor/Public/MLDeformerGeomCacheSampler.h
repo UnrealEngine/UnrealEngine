@@ -9,6 +9,8 @@
 #include "UObject/ObjectPtr.h"
 #include "GeometryCacheMeshData.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UGeometryCacheComponent;
 class UGeometryCache;
 
@@ -20,14 +22,14 @@ namespace UE::MLDeformer
 	 * The input data sampler, which is used to sample vertex positions from geometry caches.
 	 * It can then also calculate deltas between the sampled skeletal mesh data and geometry cache data.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerGeomCacheSampler
+	class FMLDeformerGeomCacheSampler
 		: public FMLDeformerSampler
 	{
 	public:
 		// FVertexDeltaSampler overrides.
-		virtual void Init(FMLDeformerEditorModel* InModel, int32 InAnimIndex) override;
-		virtual void Sample(int32 AnimFrameIndex) override;
-		virtual float GetTimeAtFrame(int32 InAnimFrameIndex) const override;
+		UE_API virtual void Init(FMLDeformerEditorModel* InModel, int32 InAnimIndex) override;
+		UE_API virtual void Sample(int32 AnimFrameIndex) override;
+		UE_API virtual float GetTimeAtFrame(int32 InAnimFrameIndex) const override;
 		// ~END FVertexDeltaSampler overrides.
 
 		/**
@@ -86,3 +88,5 @@ namespace UE::MLDeformer
 		FMLDeformerGetGeomCacheEvent GetGeometryCacheEvent;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

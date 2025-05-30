@@ -9,6 +9,8 @@
 
 #include "IKRetargetDetails.generated.h"
 
+#define UE_API IKRIGEDITOR_API
+
 class UDebugSkelMeshComponent;
 
 enum class EIKRetargetTransformType : int8
@@ -19,8 +21,8 @@ enum class EIKRetargetTransformType : int8
 	Bone,
 };
 
-UCLASS(config = Engine, hidecategories = UObject)
-class IKRIGEDITOR_API UIKRetargetBoneDetails : public UObject
+UCLASS(MinimalAPI, config = Engine, hidecategories = UObject)
+class UIKRetargetBoneDetails : public UObject
 {
 	GENERATED_BODY()
 
@@ -45,12 +47,12 @@ public:
 
 #if WITH_EDITOR
 
-	FEulerTransform GetTransform(EIKRetargetTransformType TransformType, const bool bLocalSpace) const;
-	bool IsComponentRelative(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType) const;
-	void OnComponentRelativeChanged(ESlateTransformComponent::Type Component, bool bIsRelative, EIKRetargetTransformType TransformType);
-	void OnCopyToClipboard(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType) const;
-	void OnPasteFromClipboard(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType);
-	void OnNumericValueCommitted(
+	UE_API FEulerTransform GetTransform(EIKRetargetTransformType TransformType, const bool bLocalSpace) const;
+	UE_API bool IsComponentRelative(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType) const;
+	UE_API void OnComponentRelativeChanged(ESlateTransformComponent::Type Component, bool bIsRelative, EIKRetargetTransformType TransformType);
+	UE_API void OnCopyToClipboard(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType) const;
+	UE_API void OnPasteFromClipboard(ESlateTransformComponent::Type Component, EIKRetargetTransformType TransformType);
+	UE_API void OnNumericValueCommitted(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
@@ -59,14 +61,14 @@ public:
 		EIKRetargetTransformType TransformType,
 		bool bIsCommit);
 
-	TOptional<FVector::FReal> GetNumericValue(
+	UE_API TOptional<FVector::FReal> GetNumericValue(
 		EIKRetargetTransformType TransformType,
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent);
 	
 	/** Method to react to changes of numeric values in the widget */
-	static void OnMultiNumericValueCommitted(
+	static UE_API void OnMultiNumericValueCommitted(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
@@ -83,7 +85,7 @@ public:
 
 private:
 
-	void CommitValueAsRelativeOffset(
+	UE_API void CommitValueAsRelativeOffset(
 		UIKRetargeterController* AssetController,
 		const FReferenceSkeleton& RefSkeleton,
 		const ERetargetSourceOrTarget SourceOrTarget,
@@ -95,7 +97,7 @@ private:
 		FVector::FReal Value,
 		bool bShouldTransact);
 
-	void CommitValueAsBoneSpace(
+	UE_API void CommitValueAsBoneSpace(
 		UIKRetargeterController* AssetController,
 		const FReferenceSkeleton& RefSkeleton,
 		const ERetargetSourceOrTarget SourceOrTarget,
@@ -107,9 +109,9 @@ private:
 		FVector::FReal Value,
 		bool bShouldTransact);
 
-	static TOptional<FVector::FReal> CleanRealValue(TOptional<FVector::FReal> InValue);
+	static UE_API TOptional<FVector::FReal> CleanRealValue(TOptional<FVector::FReal> InValue);
 	
-	bool IsRootBone() const;
+	UE_API bool IsRootBone() const;
 
 	bool BoneRelative[3] = { false, true, false };
 	bool RelativeOffsetTransformRelative[3] = { false, true, false };
@@ -166,3 +168,5 @@ private:
 
 	TArray<TObjectPtr<UIKRetargetBoneDetails>> Bones;
 };
+
+#undef UE_API

@@ -19,6 +19,6 @@ class IChaosVDSelectableObject
 	GENERATED_BODY()
 
 public:
-	CHAOSVD_API virtual void HandleSelected() PURE_VIRTUAL(IChaosVDSelectionAware::HandleSelected);
-	CHAOSVD_API virtual void HandleDeSelected() PURE_VIRTUAL(IChaosVDSelectionAware::HandleUnSelected);
+	virtual void HandleSelected() PURE_VIRTUAL(IChaosVDSelectionAware::HandleSelected);
+	virtual void HandleDeSelected() PURE_VIRTUAL(IChaosVDSelectionAware::HandleUnSelected);
 };

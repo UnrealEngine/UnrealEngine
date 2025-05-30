@@ -5,6 +5,8 @@
 #include "EditorFramework/AssetImportData.h"
 #include "TileMapAssetImportData.generated.h"
 
+#define UE_API PAPER2DEDITOR_API
+
 class UPaperTileSet;
 
 USTRUCT()
@@ -25,13 +27,15 @@ struct FTileSetImportMapping
 /**
  * Base class for import data and options used when importing a tile map
  */
-UCLASS()
-class PAPER2DEDITOR_API UTileMapAssetImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UTileMapAssetImportData : public UAssetImportData
 {
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY()
 	TArray<FTileSetImportMapping> TileSetMap;
 
-	static UTileMapAssetImportData* GetImportDataForTileMap(class UPaperTileMap* TileMap);
+	static UE_API UTileMapAssetImportData* GetImportDataForTileMap(class UPaperTileMap* TileMap);
 };
+
+#undef UE_API

@@ -15,6 +15,8 @@
 #include "MeshDescription.h"
 #include "MLDeformerEditorModel.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerModel;
 class UMLDeformerInputInfo;
 class AAnimationEditorPreviewActor;
@@ -71,7 +73,7 @@ namespace UE::MLDeformer
 	 * In most cases you will want to inherit your own editor model from either FMLDeformerGeomCacheEditorModel or FMLDeformerMorphModelEditorModel though.
 	 * These classes will already implement a lot of base functionality in case you work with geometry caches as ground truth data etc.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorModel
+	class FMLDeformerEditorModel
 		: public TSharedFromThis<FMLDeformerEditorModel>
 		, public FGCObject
 	{
@@ -80,7 +82,7 @@ namespace UE::MLDeformer
 		 * The editor model initialization settings.
 		 * This is used in the Init call.
 		 */
-		struct MLDEFORMERFRAMEWORKEDITOR_API InitSettings
+		struct InitSettings
 		{
 			FMLDeformerEditorToolkit* Editor = nullptr;
 			UMLDeformerModel* Model = nullptr;
@@ -90,10 +92,10 @@ namespace UE::MLDeformer
 		 * The destructor, which unregisters the instance of this editor model from the model registry.
 		 * It also deletes the editor actors and unregisters from the OnPostEditChangeProperty delegate.
 		 */
-		virtual ~FMLDeformerEditorModel() override;
+		UE_API virtual ~FMLDeformerEditorModel() override;
 
 		// FGCObject overrides.
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override { return TEXT("FMLDeformerEditorModel"); }
 		// ~END FGCObject overrides.
 
@@ -102,7 +104,7 @@ namespace UE::MLDeformer
 		 * This includes the skeletal mesh, input animations, and shared visualization settings.
 		 * @param SourceEditorModel The source model to copy the shared settings from.
 		 */
-		virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel);
+		UE_API virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel);
 
 		/**
 		 * Change the skeletal mesh on a specific skeletal mesh component.
@@ -115,7 +117,7 @@ namespace UE::MLDeformer
 		 * @param SkelMeshComponent The skeletal mesh component to change the mesh for.
 		 * @param Mesh The new mesh to use.
 		 */
-		static void ChangeSkeletalMeshOnComponent(USkeletalMeshComponent* SkelMeshComponent, USkeletalMesh* Mesh);
+		static UE_API void ChangeSkeletalMeshOnComponent(USkeletalMeshComponent* SkelMeshComponent, USkeletalMesh* Mesh);
 
 		/**
 		 * Get the number of training frames.
@@ -123,7 +125,7 @@ namespace UE::MLDeformer
 		 * For example this could return the number of frames inside your geometry cache.
 		 * @return The number of frames in the training data.
 		 */
-		virtual int32 GetNumTrainingFrames() const;
+		UE_API virtual int32 GetNumTrainingFrames() const;
 
 		/**
 		 * Updates the number of available training frames as returned by GetNumTrainingFrames().
@@ -131,7 +133,7 @@ namespace UE::MLDeformer
 		 * So this must be the sum of all frames of all enabled training input animations.
 		 * This should not take into account the maximum number of frames we want to train with.
 		 */
-		virtual void UpdateNumTrainingFrames();
+		UE_API virtual void UpdateNumTrainingFrames();
 
 		/**
 		 * Launch the training. This gets executed when the Train button is pressed.
@@ -164,7 +166,7 @@ namespace UE::MLDeformer
 		 * 
 		 * @return The training result.
 		 */
-		virtual ETrainingResult Train();
+		UE_API virtual ETrainingResult Train();
 
 		// Optional overrides.
 		/**
@@ -172,7 +174,7 @@ namespace UE::MLDeformer
 		 * This will mainly create the delta sampler, editor input info and some other things.
 		 * @param Settings The initialization settings.
 		 */
-		virtual void Init(const InitSettings& Settings);
+		UE_API virtual void Init(const InitSettings& Settings);
 
 		/**
 		 * Create the editor actors. These are the actors that will appear in the viewport of the asset editor.
@@ -182,23 +184,23 @@ namespace UE::MLDeformer
 		 * Nothing prevents you from adding more or less actors though.
 		 * @param InPersonaPreviewScene The persona scene.
 		 */
-		virtual void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+		UE_API virtual void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
 
 		/**
 		 * Clears the world, which basically means it removes all the editor actors and engine actors from the editor world.
 		 */
-		virtual void ClearWorld();
+		UE_API virtual void ClearWorld();
 
 		/**
 		 * Clears the Persona preview scene. Resetting the preview mesh, preview mesh component etc.
 		 */
-		virtual void ClearPersonaPreviewScene();
+		UE_API virtual void ClearPersonaPreviewScene();
 
 		/**
 		 * Clear both the world and preview scene.
 		 * This calls ClearWorld and ClearPersonaPreviewScene.
 		 */
-		virtual void ClearWorldAndPersonaPreviewScene();
+		UE_API virtual void ClearWorldAndPersonaPreviewScene();
 
 		/**
 		 * Create an actor in the editor viewport.
@@ -208,7 +210,7 @@ namespace UE::MLDeformer
 		 * @param Settings The creation settings for the editor actor you are creating.
 		 * @return A pointer to the editor actor object that was created.
 		 */
-		virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const;
+		UE_API virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const;
 
 		UE_DEPRECATED(5.4, "This method will be removed. Please use the CreateSamplerObject that returns a shared pointer instead.")
 		virtual FMLDeformerSampler* CreateSampler() const { return nullptr; }
@@ -219,7 +221,7 @@ namespace UE::MLDeformer
 		 * A geometry cache based editor model would create a new FMLDeformerGeomCacheSampler for example.
 		 * @return A pointer to the newly created sampler.
 		 */
-		virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const;
+		UE_API virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const;
 
 		/**
 		 * Get the number of training input animations.
@@ -227,7 +229,7 @@ namespace UE::MLDeformer
 		 * This data is fed into the training process.
 		 * @return The number of training input anims.
 		 */
-		virtual int32 GetNumTrainingInputAnims() const;
+		UE_API virtual int32 GetNumTrainingInputAnims() const;
 
 		/**
 		 * Get a given training input animation.
@@ -236,55 +238,55 @@ namespace UE::MLDeformer
 		 * @param Index The training input animation to get.
 		 * @see GetNumTrainingInputAnims
 		 */
-		virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const;
+		UE_API virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const;
 
 		/**
 		 * Update the timeline's training input animation list.
 		 * This is the list of animations that show inside the timeline when in training mode.
 		 * Each training input animation pair needs some name that is shown inside the timeline.
 		 */
-		virtual void UpdateTimelineTrainingAnimList();
+		UE_API virtual void UpdateTimelineTrainingAnimList();
 
 		/**
 		 * Get the time in seconds, for a given frame in the training data.
 		 * @param FrameNumber The frame number to get the time in seconds for.
 		 * @return The time offset of this frame, in seconds.
 		 */
-		virtual double GetTrainingTimeAtFrame(int32 FrameNumber) const;
+		UE_API virtual double GetTrainingTimeAtFrame(int32 FrameNumber) const;
 
 		/**
 		 * Get the training data frame number for a specific time offset in seconds.
 		 * @param TimeInSeconds The time offset, in seconds, to get the frame number for.
 		 * @return The frame number for this time offset.
 		 */
-		virtual int32 GetTrainingFrameAtTime(double TimeInSeconds) const;
+		UE_API virtual int32 GetTrainingFrameAtTime(double TimeInSeconds) const;
 
 		/**
 		 * Get the time in seconds, for a given frame in the test data.
 		 * @param FrameNumber The frame number to get the time in seconds for.
 		 * @return The time offset of this frame, in seconds.
 		 */
-		virtual double GetTestTimeAtFrame(int32 FrameNumber) const;
+		UE_API virtual double GetTestTimeAtFrame(int32 FrameNumber) const;
 
 		/**
 		 * Get the test data frame number for a specific time offset in seconds.
 		 * @param TimeInSeconds The time offset, in seconds, to get the frame number for.
 		 * @return The frame number for this time offset.
 		 */
-		virtual int32 GetTestFrameAtTime(double TimeInSeconds) const;
+		UE_API virtual int32 GetTestFrameAtTime(double TimeInSeconds) const;
 
 		/**
 		 * Get the total number of frames in the test anim sequence.
 		 * @return The number of frames.
 		 */
-		virtual int32 GetNumTestFrames() const;
+		UE_API virtual int32 GetNumTestFrames() const;
 
 		/**
 		 * Tick the editor viewport.
 		 * @param ViewportClient The editor viewport client object.
 		 * @param DeltaTime The delta time of this tick, in seconds.
 		 */
-		virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
+		UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
 
 		/**
 		 * Create the linear skinned actor that is used as training base.
@@ -293,7 +295,7 @@ namespace UE::MLDeformer
 		 * The default implementation will directly set the persona actor and preview mesh and component to this actor.
 		 * @param InPersonaPreviewScene The personal preview scene.
 		 */
-		virtual void CreateTrainingLinearSkinnedActor(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+		UE_API virtual void CreateTrainingLinearSkinnedActor(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
 
 		/**
 		 * Create the linear skinned test actor.
@@ -301,7 +303,7 @@ namespace UE::MLDeformer
 		 * An editor actor needs to be created by this method.
 		 * @param World The world to create the actor in.
 		 */
-		virtual void CreateTestLinearSkinnedActor(UWorld* World);
+		UE_API virtual void CreateTestLinearSkinnedActor(UWorld* World);
 
 		/**
 		 * Create the test ML Deformed actor.
@@ -310,13 +312,13 @@ namespace UE::MLDeformer
 		 * An editor actor needs to be created by this method.
 		 * @param World The world to create the actor in.
 		 */
-		virtual void CreateTestMLDeformedActor(UWorld* World);
+		UE_API virtual void CreateTestMLDeformedActor(UWorld* World);
 
 		/**
 		 * Create the compare actors for the testing mode.
 		 * @param World The world to create the actors in.
 		 */
-		virtual void CreateTestCompareActors(UWorld* World);
+		UE_API virtual void CreateTestCompareActors(UWorld* World);
 
 		/**
 		 * Check if this model is compatible with a specific deformer asset.
@@ -325,13 +327,13 @@ namespace UE::MLDeformer
 		 * @param Deformer The deformer asset to check against.
 		 * @return Returns true if the specified asset is compatible with this one, otherwise false is returned.
 		 */
-		virtual bool IsCompatibleDeformer(UMLDeformerAsset* Deformer) const;
+		UE_API virtual bool IsCompatibleDeformer(UMLDeformerAsset* Deformer) const;
 
 		/**
 		 * Update the mesh offset factors, which is basically controlling where to place the actors in the scene.
 		 * The spacing between the characters is the mesh offset factor multiplied by the mesh spacing.
 		 */
-		virtual void UpdateMeshOffsetFactors();
+		UE_API virtual void UpdateMeshOffsetFactors();
 
 		/**
 		 * Create the training ground truth actor.
@@ -356,38 +358,38 @@ namespace UE::MLDeformer
 		 * For example when they click the timeline in the editor, or enter a specific frame number.
 		 * This happens only in training mode.
 		 */
-		virtual void OnTrainingDataFrameChanged();
+		UE_API virtual void OnTrainingDataFrameChanged();
 
 		/**
 		 * Update the transforms of all the editor actors.
 		 * This should apply the mesh offsets to space the actors in the world/viewport.
 		 */
-		virtual void UpdateActorTransforms();
+		UE_API virtual void UpdateActorTransforms();
 
 		/**
 		 * Update the visibility status of the editor actors.
 		 * This should hide test actors when the editor is in training mode for example, and the other way around.
 		 */
-		virtual void UpdateActorVisibility();
+		UE_API virtual void UpdateActorVisibility();
 
 		/**
 		 * Update the visibility of the labels, as well as their positions.
 		 * For example labels of invisible actors should be made invisible as well.
 		 */
-		virtual void UpdateLabels();
+		UE_API virtual void UpdateLabels();
 
 		/**
 		 * This is called when training data inputs change.
 		 * This includes changing things such as the Skeletal Mesh, training anim sequence and target mesh.
 		 * It will re-initialize the components. For example a skeletal mesh change will update the skeletal mesh component to the new mesh.
 		 */
-		virtual void OnInputAssetsChanged();
+		UE_API virtual void OnInputAssetsChanged();
 
 		/**
 		 * This is executed after the input assets have changed.
 		 * On default this will refresh the deformer graphs, update the timeline ranges, select the right frames, modify the training button ready state, etc.
 		 */
-		virtual void OnPostInputAssetChanged();
+		UE_API virtual void OnPostInputAssetChanged();
 
 		/**
 		 * This is called whenever a property value changes in the UI.
@@ -395,7 +397,7 @@ namespace UE::MLDeformer
 		 * You can overload this and call the base class method inside it, and then handle your own model specific property changes.
 		 * @param PropertyChangedEvent The event information object that contains info about the property change.
 		 */
-		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
+		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
 
 		/**
 		 * This is called before undo is called on the model.
@@ -411,13 +413,13 @@ namespace UE::MLDeformer
 		 * This is called whenever a transaction happened on the model.
 		 * @param Event Information about the event.
 		 */
-		virtual void OnPostTransacted(const FTransactionObjectEvent& Event);
+		UE_API virtual void OnPostTransacted(const FTransactionObjectEvent& Event);
 
 		/**
 		 * Executed when the user presses the play button in the timeline.
 		 * On default this will start playing the anim sequence related to whether we are in training or testing mode.
 		 */
-		virtual void OnPlayPressed();
+		UE_API virtual void OnPlayPressed();
 
 		/**
 		 * This is called just before we start the training process.
@@ -432,7 +434,7 @@ namespace UE::MLDeformer
 		 * @param bUsePartiallyTrainedWhenAborted When the user aborts training, they can get offered to use the partially trained neural network. This boolean 
 		 *                                        specifies whether they picked "Yes" (true) or "No" (false) to that question.
 		 */
-		virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted);
+		UE_API virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted);
 
 		/**
 		 * This is executed when the training process got aborted by the user.
@@ -450,14 +452,14 @@ namespace UE::MLDeformer
 		 * The same goes in testing mode, if we are in testing mode it will only return true when the test anim sequence is playing.
 		 * @return Returns true whether the mode specific animation sequence is playing.
 		 */
-		virtual bool IsPlayingAnim() const;
+		UE_API virtual bool IsPlayingAnim() const;
 
 		/**
 		 * Check whether our anim sequence is playing forward or backward.
 		 * Just like the IsPlayingAnim method, it is specific to the mode we are in.
 		 * @return Returns true when we are playing the animation forwards, and not backward.
 		 */
-		virtual bool IsPlayingForward() const;
+		UE_API virtual bool IsPlayingForward() const;
 
 		/**
 		 * Get the current playback position of our training mode.
@@ -465,7 +467,7 @@ namespace UE::MLDeformer
 		 * So if you have a geometry cache or so specified as target mesh, it would extract the current time value from that.
 		 * @return The time offset, in seconds, of our training data.
 		 */
-		virtual double CalcTrainingTimelinePosition() const;
+		UE_API virtual double CalcTrainingTimelinePosition() const;
 
 		/**
 		 * Calculate the test mode timeline position.
@@ -473,7 +475,7 @@ namespace UE::MLDeformer
 		 * So if you have a geometry cache or so specified as test ground truth, it would extract the current time value from that.
 		 * @return The time offset, in seconds, of our test data.
 		 */
-		virtual double CalcTestTimelinePosition() const;
+		UE_API virtual double CalcTestTimelinePosition() const;
 
 		/**
 		 * This is executed when the timeline has been scrubbed.
@@ -481,7 +483,7 @@ namespace UE::MLDeformer
 		 * @param NewScrubTime This is the new time value, in seconds.
 		 * @param bIsScrubbing Specifies whether the user is scrubbing or just clicked.
 		 */
-		virtual void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);
+		UE_API virtual void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);
 
 		/**
 		 * Update the playback speed of the test data.
@@ -489,7 +491,7 @@ namespace UE::MLDeformer
 		 * it will update the play speed. For example a linear skinned mesh will update its skeletal mesh component's play speed, while
 		 * a geometry cache ground truth actor would update the play speed set on the geometry cache component.
 		 */
-		virtual void UpdateTestAnimPlaySpeed();
+		UE_API virtual void UpdateTestAnimPlaySpeed();
 
 		/**
 		 * Clamp the current training frame index to be in a valid range.
@@ -497,7 +499,7 @@ namespace UE::MLDeformer
 		 * So if the training data contains 100 frames, so index 0..99, and we set the TrainingFrameNumber member to 500, this method
 		 * will turn that into 99.
 		 */
-		virtual void ClampCurrentTrainingFrameIndex();
+		UE_API virtual void ClampCurrentTrainingFrameIndex();
 
 		/**
 		 * Clamp the current test frame index to be in a valid range.
@@ -505,7 +507,7 @@ namespace UE::MLDeformer
 		 * So if the test data contains 100 frames, so index 0..99, and we set the TestingFrameNumber member to 500, this method
 		 * will turn that into 99.
 		 */
-		virtual void ClampCurrentTestFrameIndex();
+		UE_API virtual void ClampCurrentTestFrameIndex();
 
 		/**
 		 * Get the total number of frames used for training, but limited by the maximum number of training frames we have setup.
@@ -513,7 +515,7 @@ namespace UE::MLDeformer
 		 * If the number of training frames is 10000 but we set the max number of training frames to 1 million, then it will still return only 10000.
 		 * @return The number of frames we should be training on.
 		 */
-		virtual int32 GetNumFramesForTraining() const;
+		UE_API virtual int32 GetNumFramesForTraining() const;
 
 		/**
 		 * Go to a given frame in the training data.
@@ -521,7 +523,7 @@ namespace UE::MLDeformer
 		 * @param FrameNumber The training frame to go to. This will automatically be clamped to a valid range in case it goes out of bounds.
 		 * @param bIsScrubbing This is set to true when we are scrubbing the timeline. It is set to false when the mouse button is released.
 		 */
-		virtual void SetTrainingFrame(int32 FrameNumber, bool bIsScrubbing);
+		UE_API virtual void SetTrainingFrame(int32 FrameNumber, bool bIsScrubbing);
 
 		UE_DEPRECATED(5.5, "Please use the SetTrainingFrame that takes a bIsScrubbing parameter.")
 		virtual void SetTrainingFrame(int32 FrameNumber) { SetTrainingFrame(FrameNumber, false); }
@@ -532,7 +534,7 @@ namespace UE::MLDeformer
 		 * @param FrameNumber The test frame to go to. This will automatically be clamped to a valid range in case it goes out of bounds.
 		 * @param bIsScrubbing This is set to true when we are scrubbing the timeline. It is set to false when the mouse button is released.
 		 */
-		virtual void SetTestFrame(int32 FrameNumber, bool bIsScrubbing);
+		UE_API virtual void SetTestFrame(int32 FrameNumber, bool bIsScrubbing);
 
 		UE_DEPRECATED(5.5, "Please use the SetTestFrame that takes a bIsScrubbing parameter.")
 		virtual void SetTestFrame(int32 FrameNumber) { SetTestFrame(FrameNumber, false); }
@@ -544,7 +546,7 @@ namespace UE::MLDeformer
 		 * @param Viewport The viewport object.
 		 * @param PDI The draw primitive interface used for drawing things.
 		 */
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
+		UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
 
 		/**
 		 * Update the state that is used to decide whether the Train button in the UI is enabled or not.
@@ -557,7 +559,7 @@ namespace UE::MLDeformer
 		 * Get the text that we should display as overlay on top of the asset editor viewport.
 		 * @return The text, or an empty text object if there is nothing to show.
 		 */
-		virtual FText GetOverlayText() const;
+		UE_API virtual FText GetOverlayText() const;
 
 		/**
 		 * Initialize the input information, which basically describes what the inputs to the neural network are going to be.
@@ -567,31 +569,31 @@ namespace UE::MLDeformer
 		 * compatibility checks when applying this ML Deformer onto some character.
 		 * @param InputInfo The input info object to initialize.
 		 */
-		virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo);
+		UE_API virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo);
 
 		/**
 		 * Call the SetupComponent on every ML Deformer component on our editor actors and update the compatibility status of the deformer components.
 		 * This gets triggered when some input assets change.
 		 */
-		virtual void RefreshMLDeformerComponents();
+		UE_API virtual void RefreshMLDeformerComponents();
 
 		/**
 		 * Create the heat map material for this model.
 		 * This updates the HeatMapMaterial member.
 		 */
-		virtual void CreateHeatMapMaterial();
+		UE_API virtual void CreateHeatMapMaterial();
 
 		/**
 		 * Create the heat map deformer graph for this model.
 		 * This updates the HeatMapDeformerGraph member.
 		 */
-		virtual void CreateHeatMapDeformerGraph();
+		UE_API virtual void CreateHeatMapDeformerGraph();
 
 		/**
 		 * Create the heat map assets for this model.
 		 * This calls CreateHeatMapMaterial and CreateHeatMapDeformerGraph on default.
 		 */
-		virtual void CreateHeatMapAssets();
+		UE_API virtual void CreateHeatMapAssets();
 
 		/**
 		 * Get the heat map deformer that should currently be used (when heatmaps are enabled).
@@ -600,33 +602,33 @@ namespace UE::MLDeformer
 		 * make it return the appropriate deformer graph for skinning method that is currently used.
 		 * @return Returns a pointer to the mesh deformer to use when heatmaps are enabled.
 		 */
-		virtual UMeshDeformer* GetActiveHeatMapDeformer() const;
+		UE_API virtual UMeshDeformer* GetActiveHeatMapDeformer() const;
 
 		/**
 		 * Specify whether the heat map material should be enabled or not.
 		 * This will activate the heat map visualization, or deactivate it.
 		 * @param bEnabled Set to true to enable heat map mode.
 		 */
-		virtual void SetHeatMapMaterialEnabled(bool bEnabled);
+		UE_API virtual void SetHeatMapMaterialEnabled(bool bEnabled);
 
 		/**
 		 * Load the default Optimus deformer graph to use on the skeletal mesh when using this model.
 		 * @return The mesh deformer graph.
 		 */
-		virtual UMeshDeformer* LoadDefaultDeformerGraph() const;
+		UE_API virtual UMeshDeformer* LoadDefaultDeformerGraph() const;
 
 		/**
 		 * This makes sure that the deformer graph selected in the visualization settings is not a nullptr.
 		 * If the current graph hasn't been set, it will assign the default deformer graph to it.
 		 */
-		virtual void SetDefaultDeformerGraphIfNeeded();
+		UE_API virtual void SetDefaultDeformerGraphIfNeeded();
 
 		/**
 		 * This applies the right mesh deformer to the editor actors that have an ML Deformer component on them.
 		 * Basically this just ensures that the heat map deformer graph is active when this is enabled. Otherwise the default
 		 * mesh deformer is used.
 		 */
-		virtual void UpdateDeformerGraph();
+		UE_API virtual void UpdateDeformerGraph();
 
 		/**
 		 * Executed when the maximum number of LOD levels changed.
@@ -640,7 +642,7 @@ namespace UE::MLDeformer
 		 * So this will update the internal state of the Sampler member. It will use the current training frame number to sample from.
 		 * If this number is somehow out of range it will automatically clamp it to be inside a valid range.
 		 */
-		virtual void SampleDeltas();
+		UE_API virtual void SampleDeltas();
 
 		/**
 		 * Load the trained network from an onnx file.
@@ -655,7 +657,7 @@ namespace UE::MLDeformer
 		 * Where "intermediatedir" is your project's Intermediate folder. And "YourModel" is the name of your runtime model class.
 		 * So if you have a model class named UFancyModel, on default this method will return "<intermediatedir>/FancyModel/FancyModel.onnx"
 		 */
-		virtual FString GetTrainedNetworkOnnxFile() const;
+		UE_API virtual FString GetTrainedNetworkOnnxFile() const;
 
 		/**
 		 * Check whether our model is trained or not.
@@ -669,31 +671,31 @@ namespace UE::MLDeformer
 		 * In training mode this is the training target actor, while in test mode it is the test ground truth actor.
 		 * @return A pointer to the ground truth actor depending on whether we're in test or training mode.
 		 */
-		virtual FMLDeformerEditorActor* GetTimelineEditorActor() const;
+		UE_API virtual FMLDeformerEditorActor* GetTimelineEditorActor() const;
 
 		/**
 		 * Get the path to the heat map material asset.
 		 * @return The path to the heat map asset.
 		 */
-		virtual FString GetHeatMapMaterialPath() const;
+		UE_API virtual FString GetHeatMapMaterialPath() const;
 
 		/**
 		 * Get the path to the heat map deformer graph asset, when using linear skinning.
 		 * @return The path to the heat map deformer graph asset.
 		 */
-		virtual FString GetHeatMapDeformerGraphPath() const;
+		UE_API virtual FString GetHeatMapDeformerGraphPath() const;
 
 		/**
 		 * Get the path to the heat map deformer graph asset, when using dual quaternion skinning.
 		 * @return The path to the heat map deformer graph asset.
 		 */
-		virtual FString GetHeatMapDeformerGraphDualQuatPath() const;
+		UE_API virtual FString GetHeatMapDeformerGraphDualQuatPath() const;
 
 		/**
 		 * Refresh the contents of the input widget.
 		 * This includes the bone and curve list contents.
 		 */
-		virtual void RefreshInputWidget();
+		UE_API virtual void RefreshInputWidget();
 
 		/**
 		 * Create the input widget.
@@ -702,10 +704,10 @@ namespace UE::MLDeformer
 		 * This can be useful when you want to add new types of inputs to your model.
 		 * @return A shared pointer to the input widget that will appear in the UI.
 		 */
-		virtual TSharedPtr<SMLDeformerInputWidget> CreateInputWidget();
+		UE_API virtual TSharedPtr<SMLDeformerInputWidget> CreateInputWidget();
 
 		/** Update the persona preview scene's actor, skeletal mesh component, mesh and anim asset. These are based on the current visualization mode. */
-		virtual void UpdatePreviewScene();
+		UE_API virtual void UpdatePreviewScene();
 
 		/**
 		 * Generate the normals for a given morph target.
@@ -718,7 +720,7 @@ namespace UE::MLDeformer
 		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CalcMorphTargetNormals instead.")
-		virtual void GenerateNormalsForMorphTarget(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
+		UE_API virtual void GenerateNormalsForMorphTarget(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
 
 		/**
 		 * Called whenever the actor to debug has been changed.
@@ -726,13 +728,13 @@ namespace UE::MLDeformer
 		 * When debugging gets disabled, this will contain a nullptr.
 		 * @param DebugActor The new actor we want to debug.
 		 */
-		virtual void OnDebugActorChanged(TObjectPtr<AActor> DebugActor);
+		UE_API virtual void OnDebugActorChanged(TObjectPtr<AActor> DebugActor);
 
 		/** 
 		 * Apply the transforms of the actor we debug to the editor actors in our world.
 		 * @param DebugActorComponentSpaceTransforms The component space transforms from the actor we are debugging.
 		 */
-		virtual void ApplyDebugActorTransforms(const TArray<FTransform>& DebugActorComponentSpaceTransforms);
+		UE_API virtual void ApplyDebugActorTransforms(const TArray<FTransform>& DebugActorComponentSpaceTransforms);
 
 		/**
 		 * Update the character's pose in paint mode.
@@ -743,7 +745,7 @@ namespace UE::MLDeformer
 		 * @param bFullUpdate When set to true, this can internally update the acceleration structures, which is slow. When set to false it can quickly update the visual mesh
 		 *                    It is still important to once call it with bFullUpdate set to true though, before you start painting.
 		 */
-		virtual void UpdatePaintModePose(bool bFullUpdate=true);
+		UE_API virtual void UpdatePaintModePose(bool bFullUpdate=true);
 
 		/**
 		 * Debug draw helpers inside the PIE viewport that highlight debuggable actors.
@@ -751,7 +753,7 @@ namespace UE::MLDeformer
 		 * Also it will render the actor names.
 		 * NOTE: This renders inside the PIE viewport, not our own MLD asset editor viewport.
 		 */
-		virtual void DrawPIEDebugActors();
+		UE_API virtual void DrawPIEDebugActors();
 
 		/**
 		 * Check whether this model supports a per training input animation vertex mask.
@@ -764,7 +766,7 @@ namespace UE::MLDeformer
 		 * Update LOD levels of the actors in editor world.
 		 * This can be used to for example sync the LOD levels of the compare actors with the main actor.
 		 */
-		virtual void UpdateActorLODs();
+		UE_API virtual void UpdateActorLODs();
 
 		/**
 		 * This should update the list of available training devices.
@@ -801,68 +803,68 @@ namespace UE::MLDeformer
 		virtual void UpdateTrainingDeviceList() {}
 
 		/** Apply the transforms of the debug actor to the actors in the asset editor world. This will internally call ApplyDebugActorTransforms(DebugActorComponentSpaceTransforms). */
-		void ApplyDebugActorTransforms();
+		UE_API void ApplyDebugActorTransforms();
 
 		/** Invalidate the memory usage, so it gets updated in the UI again. */
-		void UpdateMemoryUsage();
+		UE_API void UpdateMemoryUsage();
 
 		/** Get the currently active training input animation sequence, which is the one that the viewport is showing the timeline for in training mode. */
-		UAnimSequence* GetActiveTrainingInputAnimSequence() const;
+		UE_API UAnimSequence* GetActiveTrainingInputAnimSequence() const;
 
 		/** Get the current view range. */
-		TRange<double> GetViewRange() const;
+		UE_API TRange<double> GetViewRange() const;
 
 		/** Set the current view range. */
-		void SetViewRange(TRange<double> InRange);
+		UE_API void SetViewRange(TRange<double> InRange);
 
 		/** Get the working range of the model's data. */
-		TRange<double> GetWorkingRange() const;
+		UE_API TRange<double> GetWorkingRange() const;
 
 		/** Get the playback range of the model's data. */
-		TRange<FFrameNumber> GetPlaybackRange() const;
+		UE_API TRange<FFrameNumber> GetPlaybackRange() const;
 
 		/** Get the current scrub position. */
-		FFrameNumber GetTickResScrubPosition() const;
+		UE_API FFrameNumber GetTickResScrubPosition() const;
 
 		/** Get how many ticks there are per frame. */
-		int32 GetTicksPerFrame() const;
+		UE_API int32 GetTicksPerFrame() const;
 
 		/** Get the current scrub time. */
-		float GetScrubTime() const;
+		UE_API float GetScrubTime() const;
 
 		/** Set the current scrub position. */
 		UE_DEPRECATED(5.5, "Please use the SetScrubPosition which takes a bIsScrubbing parameter.")
-		void SetScrubPosition(FFrameTime NewScrubPosition);
-		void SetScrubPosition(FFrameTime NewScrubPosition, bool bIsScrubbing);
+		UE_API void SetScrubPosition(FFrameTime NewScrubPosition);
+		UE_API void SetScrubPosition(FFrameTime NewScrubPosition, bool bIsScrubbing);
 
 		/** Set the current scrub position. */
 		UE_DEPRECATED(5.5, "Please use the SetScrubPosition which takes a bIsScrubbing parameter.")
-		void SetScrubPosition(FFrameNumber NewScrubPosition);
-		void SetScrubPosition(FFrameNumber NewScrubPosition, bool bIsScrubbing);
+		UE_API void SetScrubPosition(FFrameNumber NewScrubPosition);
+		UE_API void SetScrubPosition(FFrameNumber NewScrubPosition, bool bIsScrubbing);
 
 		/** Set if frames are displayed. */
-		void SetDisplayFrames(bool bDisplayFrames);
+		UE_API void SetDisplayFrames(bool bDisplayFrames);
 
 		/** Is the timeline displaying frames rather than seconds? */
-		bool IsDisplayingFrames() const;
+		UE_API bool IsDisplayingFrames() const;
 
 		/** Handle the timeline changes when our model changes. */
-		void HandleModelChanged();
+		UE_API void HandleModelChanged();
 
 		/** Handle the timeline changes required when changing the visualization mode, so when we switch between training and testing mode. */
-		void HandleVizModeChanged(EMLDeformerVizMode Mode);
+		UE_API void HandleVizModeChanged(EMLDeformerVizMode Mode);
 
 		/** Handle the view range being changed. */
-		void HandleViewRangeChanged(TRange<double> InRange);
+		UE_API void HandleViewRangeChanged(TRange<double> InRange);
 
 		/** Handle the working range being changed. */
-		void HandleWorkingRangeChanged(TRange<double> InRange);
+		UE_API void HandleWorkingRangeChanged(TRange<double> InRange);
 
 		/** Get the framerate specified by the anim sequence. */
-		double GetFrameRate() const;
+		UE_API double GetFrameRate() const;
 
 		/** Get the tick resolution we are displaying at. */
-		int32 GetTickResolution() const;
+		UE_API int32 GetTickResolution() const;
 
 		/** Get a pointer to the ML Deformer editor tookit. Cannot be a nullptr. */
 		FMLDeformerEditorToolkit* GetEditor() const { return Editor; }
@@ -871,20 +873,20 @@ namespace UE::MLDeformer
 		UMLDeformerModel* GetModel() const { return Model.Get(); }
 
 		/** Get a pointer to the world that our editor is displaying. Cannot be nullptr. */
-		UWorld* GetWorld() const;
+		UE_API UWorld* GetWorld() const;
 
 		/** Get all the created editor actors. */
 		const TArray<FMLDeformerEditorActor*>& GetEditorActors() const { return EditorActors; }
 
 		/** Find an editor actor with a specific ID, or return nullptr when not found. */
-		FMLDeformerEditorActor* FindEditorActor(int32 ActorTypeID) const;
+		UE_API FMLDeformerEditorActor* FindEditorActor(int32 ActorTypeID) const;
 
 		/** Check whether we are ready to train. The Train button in the UI will be enabled or disabled based on this return value. */
 		bool IsReadyForTraining() const { return bIsReadyForTraining; }
 
 		/** Get the sampler we use to calculate vertex deltas when we are in training mdoe and enable deltas. */
 		UE_DEPRECATED(5.4, "Please use GetSamplerForTrainingAnim instead.")
-		FMLDeformerSampler* GetSampler() const;
+		UE_API FMLDeformerSampler* GetSampler() const;
 
 		/**
 		 * Get the vertex delta sampler for a given training input animation.
@@ -911,27 +913,27 @@ namespace UE::MLDeformer
 		 * Check whether the vertex counts of the skeletal mesh have changed compared to the one we have trained on.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetBaseAssetChangedErrorText() const;
+		UE_API FText GetBaseAssetChangedErrorText() const;
 
 		/**
 		 * Check whether the vertex map has changed or not.
 		 * This basically checks whether the vertex order has changed.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetVertexMapChangedErrorText() const;
+		UE_API FText GetVertexMapChangedErrorText() const;
 
 		/**
 		 * Check for errors in the inputs. This basically checks if there are bones or curves to train on.
 		 * If there aren't any it will give some error.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetInputsErrorText() const;
+		UE_API FText GetInputsErrorText() const;
 
 		/**
 		 * Check for incompatible skeletons between the skeletal mesh and anim sequence skeleton.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetIncompatibleSkeletonErrorText(const USkeletalMesh* InSkelMesh, const UAnimSequence* InAnimSeq) const;
+		UE_API FText GetIncompatibleSkeletonErrorText(const USkeletalMesh* InSkelMesh, const UAnimSequence* InAnimSeq) const;
 
 		/**
 		 * Check to see if the skeletal mesh has to be reimported because it misses some newly added data.
@@ -939,14 +941,14 @@ namespace UE::MLDeformer
 		 * to make the ML Deformer work properly.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetSkeletalMeshNeedsReimportErrorText() const;
+		UE_API FText GetSkeletalMeshNeedsReimportErrorText() const;
 
 		/**
 		 * Check whether the vertex count in the target mesh has changed or not.
 		 * If this is the case you would need to re-train the model.
 		 * @return An error string if there is an error, otherwise an empty text object is returned.
 		 */
-		FText GetTargetAssetChangedErrorText() const;
+		UE_API FText GetTargetAssetChangedErrorText() const;
 
 		/**
 		 * Get the editor's input info object.
@@ -959,45 +961,45 @@ namespace UE::MLDeformer
 		/**
 		 * Update the editor's input info based on the current UI settings.
 		 */
-		void UpdateEditorInputInfo();
+		UE_API void UpdateEditorInputInfo();
 
 		/**
 		 * This will call OnInputAssetsChanged first, followed by OnPostInputAssetChanged.
 		 * It then will update the editor only flags for the assets, and then forces a refresh of the model details panel and optionally also the visualization settings panel.
 		 * @param bRefreshVizSettings Set to true if you want the visualization settings details panel to also refresh.
 		 */
-		void TriggerInputAssetChanged(bool bRefreshVizSettings=false);
+		UE_API void TriggerInputAssetChanged(bool bRefreshVizSettings=false);
 
 		/**
 		 * Initialize the bone include list of the runtime model to the set of bones that are animated.
 		 * A bone is seen as animated if its animation data has keyframes that have a different value than the first keyframe.
 		 * So if the bone's animation data has 1000 keyframes, and they are all the same value, it won't see it as animated.
 		 */
-		void InitBoneIncludeListToAnimatedBonesOnly();
+		UE_API void InitBoneIncludeListToAnimatedBonesOnly();
 
 		/**
 		 * Initialize the curve include list of the runtime model to the set of curves that are animated.
 		 * A curve is seen as animated if its animation data has keyframes that have a different value than the first keyframe.
 		 * So if the curve's animation data has 1000 keyframes, and they are all the same value, it won't see it as animated.
 		 */
-		void InitCurveIncludeListToAnimatedCurvesOnly();
+		UE_API void InitCurveIncludeListToAnimatedCurvesOnly();
 
 		/**
 		 * Add all animated bones to the bone include list.
 		 */
-		void AddAnimatedBonesToBonesIncludeList();
+		UE_API void AddAnimatedBonesToBonesIncludeList();
 
 		/**
 		 * Add all animated curves to the curve include list.
 		 */
-		void AddAnimatedCurvesToCurvesIncludeList();
+		UE_API void AddAnimatedCurvesToCurvesIncludeList();
 
 		/**
 		 * Get the number of curves on a specific skeletal mesh.
 		 * @param SkelMesh The skeletal mesh to get the curves count from.
 		 * @return The number of curves found on the skeletal mesh.
 		 */
-		int32 GetNumCurvesOnSkeletalMesh(USkeletalMesh* SkelMesh) const;
+		UE_API int32 GetNumCurvesOnSkeletalMesh(USkeletalMesh* SkelMesh) const;
 
 		/**
 		 * Get the currently desired training frame number.
@@ -1010,7 +1012,7 @@ namespace UE::MLDeformer
 		 * Check whether our training data frame number changed.
 		 * We have a TrainingFrameNumber and a CurrentTrainingFrame. If they don't match it will call OnTrainingDataFrameChanged.
 		 */
-		void CheckTrainingDataFrameChanged();
+		UE_API void CheckTrainingDataFrameChanged();
 
 		/**
 		 * Debug draw specific morph targets using lines and points.
@@ -1023,14 +1025,14 @@ namespace UE::MLDeformer
 		 * @param DrawOffset An offset to perform the debug draw at.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::DebugDrawMorphTargets instead.")
-		void DrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
+		UE_API void DrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
 
 		/**
 		 * Find the ML Deformer component of a given editor actor.
 		 * @param ActorID The actor ID to get the component for.
 		 * @return A pointer to the ML Deformer component, if it exists on the actor, otherwise nullptr is returned.
 		 */
-		UMLDeformerComponent* FindMLDeformerComponent(int32 ActorID = ActorID_Test_MLDeformed) const;
+		UE_API UMLDeformerComponent* FindMLDeformerComponent(int32 ActorID = ActorID_Test_MLDeformed) const;
 
 		/**
 		 * Correct floating point errors that can cause issues when sampling animation using step timing.
@@ -1039,24 +1041,24 @@ namespace UE::MLDeformer
 		 * @param FrameRate The frame rate for conversion.
 		 * @return A corrected frame time, which is equal to FrameTimeForFrameNumber unless a floating point error means the floor is not equal to the FrameNumber.
 		 */
-		static float CorrectedFrameTime(int32 FrameNumber, float FrameTimeForFrameNumber, FFrameRate FrameRate);
+		static UE_API float CorrectedFrameTime(int32 FrameNumber, float FrameTimeForFrameNumber, FFrameRate FrameRate);
 
 		TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const				{ return InputWidget; }
 		void SetInputWidget(const TSharedPtr<SMLDeformerInputWidget>& Widget)	{ InputWidget = Widget; }
 
-		FMLDeformerSampler* GetSamplerForActiveAnim() const;
+		UE_API FMLDeformerSampler* GetSamplerForActiveAnim() const;
 
-		void SetActiveTrainingInputAnimIndex(int32 Index);
-		int32 GetActiveTrainingInputAnimIndex() const;
+		UE_API void SetActiveTrainingInputAnimIndex(int32 Index);
+		UE_API int32 GetActiveTrainingInputAnimIndex() const;
 
 		/** Mark the deltas to be updated on next Tick. */
-		void InvalidateDeltas();
+		UE_API void InvalidateDeltas();
 
 		/** 
 		 * Find the float based vertex attributes on the skeletal map that have a given name.
 		 * You can check whether the attribute data has been found using ReturnedValue.IsValid().
 		 */
-		TVertexAttributesConstRef<float> FindVertexAttributes(FName AttributeName) const;
+		UE_API TVertexAttributesConstRef<float> FindVertexAttributes(FName AttributeName) const;
 
 		/** Are we scrubbing on the timeline? */
 		bool IsScrubbingTimeline() const									{ return bIsScrubbingTimeline; }
@@ -1065,7 +1067,7 @@ namespace UE::MLDeformer
 		const TArray<TSharedPtr<FName>>& GetVertexAttributeNames() const	{ return VertexAttributeNames; }
 
 		/** Update the vertex attribute names array as returned by GetVertexAttributeNames(). This is some array that can be used for UI elements like combo boxes. */
-		void UpdateVertexAttributeNames();
+		UE_API void UpdateVertexAttributeNames();
 
 		/**
 		 * Request a call to TriggerInputAssetsChanged on the next tick, so not directly.
@@ -1074,22 +1076,22 @@ namespace UE::MLDeformer
 		void RequestTriggerInputAssetsChangedNextTick()						{ bNeedsAssetReinit = true; }
 
 	protected:
-		virtual void CreateSamplers();
+		UE_API virtual void CreateSamplers();
 
-		void AddAnimatedBonesToBonesIncludeList(const UAnimSequence* AnimSequence);
-		void AddAnimatedCurvesToCurvesIncludeList(const UAnimSequence* AnimSequence);
+		UE_API void AddAnimatedBonesToBonesIncludeList(const UAnimSequence* AnimSequence);
+		UE_API void AddAnimatedCurvesToCurvesIncludeList(const UAnimSequence* AnimSequence);
 
 		/**
 		 * Executed when a property changes by a change in the UI.
 		 * This internally calls OnPropertyChanged.
 		 */
-		void OnPostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+		UE_API void OnPostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 
 		/**
 		 * Trigger a PostEditChangeProperty using a ValueSet event type, on the model, which will also trigger the OnPostEditChangeProperty.
 		 * @param PropertyName The name of the property to trigger it for.
 		 */
-		void BroadcastPropertyChanged(const FName PropertyName);
+		UE_API void BroadcastPropertyChanged(const FName PropertyName);
 
 		/**
 		 * Called whenever an engine object is being modified.
@@ -1098,19 +1100,19 @@ namespace UE::MLDeformer
 		 * The default implementation of this method will check for changes in the skeletal mesh and training and test anim sequence.
 		 * If you want to check more things (your target mesh), you need to check for that.
 		 */
-		virtual void OnObjectModified(UObject* Object);
+		UE_API virtual void OnObjectModified(UObject* Object);
 
 		/**
 		 * Delete all editor actors.
 		 * This does not actually delete the actors in the world.
 		 * You can call ClearWorld to include that.
 		 */
-		void DeleteEditorActors();
+		UE_API void DeleteEditorActors();
 
 		/**
 		 * Set the names of the anim sequences in the timeline. 
 		 */
-		void SetTimelineAnimNames(const TArray<TSharedPtr<FMLDeformerTrainingInputAnimName>>& AnimNames);
+		UE_API void SetTimelineAnimNames(const TArray<TSharedPtr<FMLDeformerTrainingInputAnimName>>& AnimNames);
 
 		/**
 		 * Perform some basic checks to see if the editor can be ready to train the model.
@@ -1118,11 +1120,11 @@ namespace UE::MLDeformer
 		 * It can be called inside the UpdateIsReadyForTrainingState method, which can then do additional checks afterwards.
 		 * @return Returns true when at least the basic required inputs have been selected, false if not.
 		 */
-		bool IsEditorReadyForTrainingBasicChecks();
+		UE_API bool IsEditorReadyForTrainingBasicChecks();
 
 		/** Zero all deltas with a length equal to, or smaller than the threshold value. */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::ZeroDeltasByLengthThreshold instead.")
-		void ZeroDeltasByThreshold(TArray<FVector3f>& Deltas, float Threshold);
+		UE_API void ZeroDeltasByThreshold(TArray<FVector3f>& Deltas, float Threshold);
 
 		/**
 		 * Generate engine morph targets from a set of deltas.
@@ -1137,7 +1139,7 @@ namespace UE::MLDeformer
 		 * @param bInvertMaskChannel Specifies whether the weight mask should be inverted or not.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CreateMorphTargets instead.")
-		void CreateEngineMorphTargets(
+		UE_API void CreateEngineMorphTargets(
 			TArray<UMorphTarget*>& OutMorphTargets,
 			const TArray<FVector3f>& Deltas,
 			const FString& NamePrefix = TEXT("MorphTarget_"),
@@ -1155,7 +1157,7 @@ namespace UE::MLDeformer
 		 * @param MorphErrorTolerance The error tolerance for the delta compression, in cm. Higher values compress better but can result in artifacts.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CompressMorphTargets instead.")
-		void CompressEngineMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD = 0, float MorphErrorTolerance = 0.01f);
+		UE_API void CompressEngineMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD = 0, float MorphErrorTolerance = 0.01f);
 
 		/**
 		 * Calculate the normals for each vertex, given the triangle data and positions.
@@ -1166,50 +1168,50 @@ namespace UE::MLDeformer
 		 * @param OutNormals The array that will contain the normals. This will automatically be resized internally by this method.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CalcVertexNormals instead.")
-		void CalcMeshNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
+		UE_API void CalcMeshNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
 
 		/**
 		 * Get the base actor depending on the currently active mode (train or test mode).
 		 * The base actor is the linear-skinned one.
 		 * @return A pointer to the linear skinned actor in either test or training mode.
 		 */
-		FMLDeformerEditorActor* GetVisualizationModeBaseActor() const;
+		UE_API FMLDeformerEditorActor* GetVisualizationModeBaseActor() const;
 
 		/**
 		 * Get the animation sequence, either the test or training one, depending on in which mode we are in.
 		 * This can return a nullptr if no anim sequence has been set up yet.
 		 * @return A pointer to the test sequence when we are in test mode, or the training anim sequence if we are in training mode.
 		 */
-		const UAnimSequence* GetAnimSequence() const;
+		UE_API const UAnimSequence* GetAnimSequence() const;
 
 		/**
 		 * Calculate the current timeline position offset, of the currently selected frame.
 		 * This depends on whether we are in test or training mode.
 		 * @return The timeline offset, in seconds.
 		 */
-		double CalcTimelinePosition() const;
+		UE_API double CalcTimelinePosition() const;
 
 		/**
 		 * Update the timeline related ranges, based on the length of the training or testing data.
 		 */
-		void UpdateRanges();
+		UE_API void UpdateRanges();
 
-		void AddCompareActor(int32 ArrayIndex);
-		void RemoveCompareActor(int32 ArrayIndex);
-		void RemoveAllCompareActors();
-		void UpdateCompareActorLabels();		
+		UE_API void AddCompareActor(int32 ArrayIndex);
+		UE_API void RemoveCompareActor(int32 ArrayIndex);
+		UE_API void RemoveAllCompareActors();
+		UE_API void UpdateCompareActorLabels();		
 
-		int32 CalcNumValidCompareActorsPriorTo(int32 CompareActorIndex) const;
-		virtual bool IsAnimIndexValid(int32 AnimIndex) const;
+		UE_API int32 CalcNumValidCompareActorsPriorTo(int32 CompareActorIndex) const;
+		UE_API virtual bool IsAnimIndexValid(int32 AnimIndex) const;
 
-		void UpdateLODMappings();
+		UE_API void UpdateLODMappings();
 
 		/**
 		 * Update whether we force to use step interpolation on the ML Deformed model or not.
 		 * Step interpolation is needed when we are enabled heatmaps and have a ground truth mesh and are in ground truth heatmap mode.
 		 * This will modify the AnimInstance's ForceStepInterpolation state on just the ML Deformed model. It can also disable it when needed.
 		 */
-		void UpdateStepInterpolationMode();
+		UE_API void UpdateStepInterpolationMode();
 
 		/**
 		 * Because of some technical reasons we cannot display a correct ground truth heat map at the moment while playing an animation.
@@ -1217,7 +1219,7 @@ namespace UE::MLDeformer
 		 * This method will look whether we are having heatmaps enabled or not, and if we are playing or not and if we're in ground truth mode.
 		 * It then disables or enables the heatmap material based on the current state.
 		 */
-		void UpdateHeatMapMaterialBasedOnMode();
+		UE_API void UpdateHeatMapMaterialBasedOnMode();
 
 	protected:
 		struct FLODInfo
@@ -1355,3 +1357,5 @@ namespace UE::MLDeformer
 		return static_cast<ETrainingResult>(ReturnCode);
 	}
 }	// namespace UE::MLDeformer
+
+#undef UE_API

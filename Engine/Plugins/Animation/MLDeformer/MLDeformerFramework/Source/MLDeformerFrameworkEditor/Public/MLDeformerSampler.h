@@ -6,6 +6,8 @@
 #include "MLDeformerModel.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UDebugSkelMeshComponent;
 class UGeometryCacheComponent;
 class UWorld;
@@ -34,19 +36,19 @@ namespace UE::MLDeformer
 	 * This class can sample bone rotations, curve values and vertex deltas.
 	 * It does this by creating two temp actors, one with skeletal mesh component and one with geom cache component.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerSampler
+	class FMLDeformerSampler
 	{
 	public:
-		virtual ~FMLDeformerSampler();
+		UE_API virtual ~FMLDeformerSampler();
 
 		/** Call Init whenever assets or other relevant settings change. */
 		UE_DEPRECATED(5.4, "Please switch to using Init(Model, AnimIndex) instead.")
-		virtual void Init(FMLDeformerEditorModel* Model);
+		UE_API virtual void Init(FMLDeformerEditorModel* Model);
 
-		virtual void Init(FMLDeformerEditorModel* Model, int32 AnimIndex);
+		UE_API virtual void Init(FMLDeformerEditorModel* Model, int32 AnimIndex);
 
 		/** Call this every time the frame changes. This will update all buffer contents. */
-		virtual void Sample(int32 AnimFrameIndex);
+		UE_API virtual void Sample(int32 AnimFrameIndex);
 
 		/** Get the time in seconds, at a given frame index. */
 		virtual float GetTimeAtFrame(int32 InAnimFrameIndex) const		{ return 0.0f; }
@@ -90,10 +92,10 @@ namespace UE::MLDeformer
 		bool IsInitialized() const										{ return SkelMeshActor.Get() != nullptr; }
 
 		/** Get the number of bones. */
-		int32 GetNumBones() const;
+		UE_API int32 GetNumBones() const;
 
 		/** Calculate the memory usage of the sampler. */
-		SIZE_T CalcMemUsagePerFrameInBytes() const;
+		UE_API SIZE_T CalcMemUsagePerFrameInBytes() const;
 		UDebugSkelMeshComponent* GetSkeletalMeshComponent() { return SkeletalMeshComponent; }
 
 		/**
@@ -106,42 +108,42 @@ namespace UE::MLDeformer
 		int32 GetNumFloatsPerCurve() const								{ return NumFloatsPerCurve; }
 
 		/** Get the skinned positions for a given LOD level. */
-		void ExtractSkinnedPositions(int32 LODIndex, TArray<FVector3f>& OutPositions);
+		UE_API void ExtractSkinnedPositions(int32 LODIndex, TArray<FVector3f>& OutPositions);
 
 	protected:
 		/** Create the actors used for sampling. This creates two actors, one for the base skeletal mesh and one for the target mesh. */
-		virtual void CreateActors();
+		UE_API virtual void CreateActors();
 
 		/** Register the target mesh components. */
 		UE_DEPRECATED(5.4, "Please create your target component inside the overloaded Init method instead.")
 		virtual void RegisterTargetComponents() {}
 
 		/** Extract the skinned vertex positions, of the skeletal mesh. */
-		void ExtractSkinnedPositions(int32 LODIndex, TArray<FMatrix44f>& InBoneMatrices, TArray<FVector3f>& TempPositions, TArray<FVector3f>& OutPositions) const;
+		UE_API void ExtractSkinnedPositions(int32 LODIndex, TArray<FMatrix44f>& InBoneMatrices, TArray<FVector3f>& TempPositions, TArray<FVector3f>& OutPositions) const;
 
 		/** Extract the unskinned vertex positions, of the skeletal mesh. */
-		void ExtractUnskinnedPositions(int32 LODIndex, TArray<FVector3f>& OutPositions) const;
+		UE_API void ExtractUnskinnedPositions(int32 LODIndex, TArray<FVector3f>& OutPositions) const;
 
 		/** Calculate the inverse skinning transform, which is used to convert from post-skinning to pre-skinning space. */
-		FMatrix44f CalcInverseSkinningTransform(int32 VertexIndex, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
+		UE_API FMatrix44f CalcInverseSkinningTransform(int32 VertexIndex, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
 
 		/** Calculate the delta using dual quaternions, taking a world space delta vector as input. */
-		FVector3f CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
+		UE_API FVector3f CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
 
 		/** Create a new actor with a specific name, in a specified world. */
-		AActor* CreateNewActor(UWorld* InWorld, const FName& Name) const;
+		UE_API AActor* CreateNewActor(UWorld* InWorld, const FName& Name) const;
 
 		/** Update the skeletal mesh component's play position, and refresh its bone transforms internally. */
-		void UpdateSkeletalMeshComponent();
+		UE_API void UpdateSkeletalMeshComponent();
 
 		/** Update the skinned vertex positions. */
-		void UpdateSkinnedPositions();
+		UE_API void UpdateSkinnedPositions();
 
 		/** Update the bone rotation buffers. */
-		void UpdateBoneRotations();
+		UE_API void UpdateBoneRotations();
 
 		/** Update the curve value buffers. */
-		void UpdateCurveValues();
+		UE_API void UpdateCurveValues();
 
 	protected:
 		/** The vertex delta editor model used to sample. */
@@ -213,3 +215,5 @@ namespace UE::MLDeformer
 		EMLDeformerSkinningMode SkinningMode = EMLDeformerSkinningMode::Linear;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

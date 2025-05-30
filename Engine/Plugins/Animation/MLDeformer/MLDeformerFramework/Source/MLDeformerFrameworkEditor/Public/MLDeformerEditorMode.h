@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "IPersonaEditMode.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerVizSettings;
 
 namespace UE::MLDeformer
@@ -16,25 +18,25 @@ namespace UE::MLDeformer
 	 * The ML Deformer Persona editor mode.
 	 * This handles ticking and rendering of the render viewport and camera focus.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorMode
+	class FMLDeformerEditorMode
 		: public IPersonaEditMode
 	{
 	public:
 		/** The name of the mode. */
-		static FName ModeName;
+		static UE_API FName ModeName;
 
 		void SetEditorToolkit(FMLDeformerEditorToolkit* InToolkit) { DeformerEditorToolkit = InToolkit; }
 
 		// IPersonaEditMode overrides.
-		virtual bool GetCameraTarget(FSphere& OutTarget) const override;
-		virtual class IPersonaPreviewScene& GetAnimPreviewScene() const override;
+		UE_API virtual bool GetCameraTarget(FSphere& OutTarget) const override;
+		UE_API virtual class IPersonaPreviewScene& GetAnimPreviewScene() const override;
 		virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugInfo) const override {}
 		// ~END IPersonaEditMode overrides.
 
 		// FEdMode overrides.
-		virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-		virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
+		UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
+		UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+		UE_API virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 		virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 		virtual bool AllowWidgetMove() override { return false; }
 		virtual bool ShouldDrawWidget() const override { return false; }
@@ -46,3 +48,5 @@ namespace UE::MLDeformer
 		FMLDeformerEditorToolkit* DeformerEditorToolkit = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

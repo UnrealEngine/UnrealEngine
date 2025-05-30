@@ -15,8 +15,8 @@ namespace UE::MLDeformer
 	class FMLDeformerEditorToolkit;
 };
 
-UCLASS(Blueprintable)
-class NEARESTNEIGHBORMODELEDITOR_API UNearestNeighborStatsData : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UNearestNeighborStatsData : public UObject
 {
 	GENERATED_BODY()
 public:

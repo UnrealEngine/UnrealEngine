@@ -5,6 +5,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 template<typename OptionalType> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
@@ -16,7 +18,7 @@ enum class ETweenScaleMode : uint8;
  * It bridges the STweenSlider, which acts as the view, and the model, FTweenModel, by interchanging data between them.
  * Acts as view in a Model-View-Controller architecture.
  */
-class TWEENINGUTILSEDITOR_API STweenView : public SCompoundWidget
+class STweenView : public SCompoundWidget
 {
 public:
 
@@ -32,19 +34,21 @@ public:
 		SLATE_ATTRIBUTE(TOptional<float>, OverrideSliderPosition)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
 	/** The model that these controls are driving */
 	TAttribute<FTweenModel*> TweenModelAttr;
 	
-	ETweenScaleMode GetBarRenderMode() const;
+	UE_API ETweenScaleMode GetBarRenderMode() const;
 	
-	void OnDragStarted() const;
-	void OnDragEnded() const;
-	void OnDragValueUpdated(float Value) const;
-	void OnPointPicked(float Value) const;
-	float MapSliderValueToBlendValue(float Value) const;
+	UE_API void OnDragStarted() const;
+	UE_API void OnDragEnded() const;
+	UE_API void OnDragValueUpdated(float Value) const;
+	UE_API void OnPointPicked(float Value) const;
+	UE_API float MapSliderValueToBlendValue(float Value) const;
 };
 }
+
+#undef UE_API

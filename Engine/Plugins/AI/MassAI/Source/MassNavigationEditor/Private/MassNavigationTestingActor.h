@@ -9,54 +9,56 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassNavigationTestingActor.generated.h"
 
+#define UE_API MASSNAVIGATIONEDITOR_API
+
 class AZoneGraphData;
 class UZoneGraphTestingComponent;
 class UZoneGraphSubsystem;
 class AMassNavigationTestingActor;
 
 #if UE_ENABLE_DEBUG_DRAWING
-class MASSNAVIGATIONEDITOR_API FMassNavigationTestingSceneProxy final : public FDebugRenderSceneProxy
+class FMassNavigationTestingSceneProxy final : public FDebugRenderSceneProxy
 {
 public:
-	FMassNavigationTestingSceneProxy(const UPrimitiveComponent& InComponent);
+	UE_API FMassNavigationTestingSceneProxy(const UPrimitiveComponent& InComponent);
 	
-	virtual SIZE_T GetTypeHash() const override;
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
-	virtual uint32 GetMemoryFootprint(void) const override;
+	UE_API virtual SIZE_T GetTypeHash() const override;
+	UE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	UE_API virtual uint32 GetMemoryFootprint(void) const override;
 };
 #endif // UE_ENABLE_DEBUG_DRAWING
 
 /** Component for testing MassMovement functionality. */
-UCLASS(ClassGroup = Debug)
-class MASSNAVIGATIONEDITOR_API UMassNavigationTestingComponent : public UDebugDrawComponent
+UCLASS(MinimalAPI, ClassGroup = Debug)
+class UMassNavigationTestingComponent : public UDebugDrawComponent
 {
 	GENERATED_BODY()
 public:
-	UMassNavigationTestingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMassNavigationTestingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
+	UE_API virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
 #endif
 
-	void UpdateTests();
-	void PinLane();
-	void ClearPinnedLane();
+	UE_API void UpdateTests();
+	UE_API void PinLane();
+	UE_API void ClearPinnedLane();
 
 protected:
 
 #if WITH_EDITOR
-	void OnZoneGraphDataBuildDone(const struct FZoneGraphBuildData& BuildData);
+	UE_API void OnZoneGraphDataBuildDone(const struct FZoneGraphBuildData& BuildData);
 #endif
-	void OnZoneGraphDataChanged(const AZoneGraphData* ZoneGraphData);
+	UE_API void OnZoneGraphDataChanged(const AZoneGraphData* ZoneGraphData);
 
 #if WITH_EDITOR
 	FDelegateHandle OnDataChangedHandle;
@@ -98,24 +100,26 @@ protected:
 };
 
 /** Debug actor to visually test zone graph. */
-UCLASS(hidecategories = (Actor, Input, Collision, Rendering, Replication, Partition, HLOD, Cooking))
-class MASSNAVIGATIONEDITOR_API AMassNavigationTestingActor : public AActor
+UCLASS(MinimalAPI, hidecategories = (Actor, Input, Collision, Rendering, Replication, Partition, HLOD, Cooking))
+class AMassNavigationTestingActor : public AActor
 {
 	GENERATED_BODY()
 public:
-	AMassNavigationTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API AMassNavigationTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 #if WITH_EDITOR
-	virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Default")
-	void PinLane();
+	UE_API void PinLane();
 	
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Default")
-	void ClearPinnedLane();
+	UE_API void ClearPinnedLane();
 
 protected:
 	UPROPERTY(Category = Default, VisibleAnywhere, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UMassNavigationTestingComponent> DebugComp;
 };
+
+#undef UE_API

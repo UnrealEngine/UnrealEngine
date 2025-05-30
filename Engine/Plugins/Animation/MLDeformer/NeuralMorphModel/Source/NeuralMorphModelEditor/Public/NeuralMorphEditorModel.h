@@ -6,6 +6,8 @@
 #include "MLDeformerMorphModelEditorModel.h"
 #include "NeuralMorphModel.h"
 
+#define UE_API NEURALMORPHMODELEDITOR_API
+
 class UNeuralMorphModel;
 
 namespace UE::MLDeformer
@@ -20,35 +22,35 @@ namespace UE::NeuralMorphModel
 	/**
 	 * The editor model related to the neural morph model's runtime class (UNeuralMorphModel).
 	 */
-	class NEURALMORPHMODELEDITOR_API FNeuralMorphEditorModel
+	class FNeuralMorphEditorModel
 		: public FMLDeformerMorphModelEditorModel
 	{
 	public:
 		// We need to implement this static MakeInstance method.
-		static FMLDeformerEditorModel* MakeInstance();
+		static UE_API FMLDeformerEditorModel* MakeInstance();
 
 		// FGCObject overrides.
 		virtual FString GetReferencerName() const override		{ return TEXT("FNeuralMorphEditorModel"); }
 		// ~END FGCObject overrides.
 	
 		// FMLDeformerEditorModel overrides.
-		virtual void Init(const InitSettings& Settings) override;
-		virtual ETrainingResult Train() override;
-		virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo) override;
-		virtual FText GetOverlayText() const override;
-		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
-		virtual TSharedPtr<SMLDeformerInputWidget> CreateInputWidget() override;
-		virtual void OnPostInputAssetChanged() override;
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+		UE_API virtual void Init(const InitSettings& Settings) override;
+		UE_API virtual ETrainingResult Train() override;
+		UE_API virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo) override;
+		UE_API virtual FText GetOverlayText() const override;
+		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
+		UE_API virtual TSharedPtr<SMLDeformerInputWidget> CreateInputWidget() override;
+		UE_API virtual void OnPostInputAssetChanged() override;
+		UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 		virtual bool GetSupportsPerTrainingInputAnimVertexMask() const override	{ return true; }
-		virtual void UpdateTrainingDeviceList() override;
-		virtual UMeshDeformer* GetActiveHeatMapDeformer() const override;
-		virtual void UpdateIsReadyForTrainingState() override;
-		virtual bool LoadTrainedNetwork() const override;
+		UE_API virtual void UpdateTrainingDeviceList() override;
+		UE_API virtual UMeshDeformer* GetActiveHeatMapDeformer() const override;
+		UE_API virtual void UpdateIsReadyForTrainingState() override;
+		UE_API virtual bool LoadTrainedNetwork() const override;
 		// ~END FMLDeformerEditorModel overrides.
 
 		// FMLDeformerMorphModelEditorModel overrides.
-		virtual const TArrayView<const float> GetMaskForMorphTarget(int32 MorphTargetIndex) const override;
+		UE_API virtual const TArrayView<const float> GetMaskForMorphTarget(int32 MorphTargetIndex) const override;
 		virtual bool IsInputMaskingSupported() const override	{ return true; }
 		// ~FMLDeformerMorphModelEditorModel overrides.
 
@@ -64,33 +66,33 @@ namespace UE::NeuralMorphModel
 		 * This will modify the item mask buffer as returned by UMLDeformerMorphModel::GetInputItemMaskBuffer().
 		 * @param OutMaskBuffer The mask buffer to write to. This will automatically be resized.
 		 */
-		void BuildMaskBuffer(TArray<float>& OutMaskBuffer);
+		UE_API void BuildMaskBuffer(TArray<float>& OutMaskBuffer);
 
 		/** Rebuild the mask buffer. */
-		void RebuildEditorMaskInfo();
+		UE_API void RebuildEditorMaskInfo();
 
 		/**
 		 * Generate a unique name for a bone group.
 		 * @return The unique name.
 		 */
-		FName GenerateUniqueBoneGroupName() const;
+		UE_API FName GenerateUniqueBoneGroupName() const;
 
 		/**
 		 * Generate a unique name for a curve group.
 		 * @return The unique name.
 		 */
-		FName GenerateUniqueCurveGroupName() const;
+		UE_API FName GenerateUniqueCurveGroupName() const;
 
 		/**
 		 * Remove mask infos for bones that do not exist in the bone include list.
 		 */
-		void RemoveNonExistingMaskInfos();
+		UE_API void RemoveNonExistingMaskInfos();
 
 		/** Clear all bone mask infos. */
-		void ResetBoneMaskInfos();
+		UE_API void ResetBoneMaskInfos();
 
 		/** Clear all bone group mask infos. */
-		void ResetBoneGroupMaskInfos();
+		UE_API void ResetBoneGroupMaskInfos();
 
 		/**
 		 * Generate bone mask infos for all bones in the bone input list.
@@ -102,7 +104,7 @@ namespace UE::NeuralMorphModel
 		 * However we don't want the mask to be too large either, as that costs performance and memory usage.
 		 * @param HierarchyDepth The hierarchy depth to use, which should be a value of 1 or above.
 		 */
-		void GenerateBoneMaskInfos(int32 HierarchyDepth);
+		UE_API void GenerateBoneMaskInfos(int32 HierarchyDepth);
 
 		/**
 		 * Generate the mask infos for all bone groups. 
@@ -110,7 +112,7 @@ namespace UE::NeuralMorphModel
 		 * @param HierarchyDepth The hierarchy depth to use, which should be a value of 1 or above.
 		 * @see GenerateBoneMaskInfos
 		 */
-		void GenerateBoneGroupMaskInfos(int32 HierarchyDepth);
+		UE_API void GenerateBoneGroupMaskInfos(int32 HierarchyDepth);
 
 		/**
 		 * Generate the mask info for a given bone.
@@ -119,7 +121,7 @@ namespace UE::NeuralMorphModel
 		 * @param HierarchyDepth The hierarchy depth to use, which should be a value of 1 or above.
 		 * @see GenerateBoneMaskInfos
 		 */
-		void GenerateBoneMaskInfo(int32 InputInfoBoneIndex, int32 HierarchyDepth);
+		UE_API void GenerateBoneMaskInfo(int32 InputInfoBoneIndex, int32 HierarchyDepth);
 
 		/**
 		 * Generate the mask info for a given bone group.
@@ -128,7 +130,7 @@ namespace UE::NeuralMorphModel
 		 * @param HierarchyDepth The hierarchy depth to use, which should be a value of 1 or above.
 		 * @see GenerateBoneMaskInfos
 		 */
-		void GenerateBoneGroupMaskInfo(int32 InputInfoBoneGroupIndex, int32 HierarchyDepth);
+		UE_API void GenerateBoneGroupMaskInfo(int32 InputInfoBoneGroupIndex, int32 HierarchyDepth);
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		UE_DEPRECATED(5.5, "Please use the FMLDeformerMorphModelEditorModel::ApplyMaskInfoToBuffer that takes an FMLDeformerMaskInfo as mask info type.")
@@ -158,7 +160,7 @@ namespace UE::NeuralMorphModel
 		 *        So if you have 10 bones, and 5 curves, and the MaskItemIndex is value 12, it will draw the mask for the third curve, because items [0..9] would be for the bones, and [10..14] for the curves.
 		 * @param DrawOffset The offset in world space units to draw the mask at.
 		 */
-		void DebugDrawItemMask(FPrimitiveDrawInterface* PDI, int32 MaskItemIndex, const FVector& DrawOffset);
+		UE_API void DebugDrawItemMask(FPrimitiveDrawInterface* PDI, int32 MaskItemIndex, const FVector& DrawOffset);
 
 	private:
 		/**
@@ -170,9 +172,11 @@ namespace UE::NeuralMorphModel
 		 * @param RefSkel The reference skeleton we use to find child nodes.
 		 * @param SkelBoneIndices The input and output array of indices inside the reference skeleton. This method potentially adds new entries to this array.
 		 */
-		void AddTwistBones(const FReferenceSkeleton& RefSkel, TArray<int32>& SkelBoneIndices);
+		UE_API void AddTwistBones(const FReferenceSkeleton& RefSkel, TArray<int32>& SkelBoneIndices);
 
 	protected:
 		int32 MaskVizItemIndex = INDEX_NONE;
 	};
 }	// namespace UE::NeuralMorphModel
+
+#undef UE_API

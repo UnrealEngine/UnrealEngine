@@ -4,16 +4,20 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 namespace UE::NearestNeighborModel
 {
-	class NEARESTNEIGHBORMODELEDITOR_API FNearestNeighborModelEditorStyle
+	class FNearestNeighborModelEditorStyle
 		: public FSlateStyleSet
 	{
 	public:
-		FNearestNeighborModelEditorStyle();
-		virtual ~FNearestNeighborModelEditorStyle();
+		UE_API FNearestNeighborModelEditorStyle();
+		UE_API virtual ~FNearestNeighborModelEditorStyle();
 
-		static FNearestNeighborModelEditorStyle& Get();
+		static UE_API FNearestNeighborModelEditorStyle& Get();
 	};
 
 }	// namespace UE::NearestNeighborModel
+
+#undef UE_API

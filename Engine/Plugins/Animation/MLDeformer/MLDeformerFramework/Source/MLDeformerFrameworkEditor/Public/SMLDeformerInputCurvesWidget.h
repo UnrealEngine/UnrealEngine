@@ -11,6 +11,8 @@
 #include "UObject/NameTypes.h"
 #include "Styling/SlateColor.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeletalMesh;
 
 namespace UE::MLDeformer
@@ -35,11 +37,11 @@ namespace UE::MLDeformer
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerInputCurveListElement
+	class FMLDeformerInputCurveListElement
 		: public TSharedFromThis<FMLDeformerInputCurveListElement>
 	{
 	public:
-		TSharedRef<ITableRow> MakeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMLDeformerInputCurveListElement> InTreeElement, TSharedPtr<SMLDeformerInputCurveListWidget> InTreeWidget);
+		UE_API TSharedRef<ITableRow> MakeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMLDeformerInputCurveListElement> InTreeElement, TSharedPtr<SMLDeformerInputCurveListWidget> InTreeWidget);
 
 	public:
 		FName Name;
@@ -47,21 +49,21 @@ namespace UE::MLDeformer
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerInputCurveListRowWidget 
+	class SMLDeformerInputCurveListRowWidget 
 		: public STableRow<TSharedPtr<FMLDeformerInputCurveListElement>>
 	{
 	public:
-		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMLDeformerInputCurveListElement> InElement, TSharedPtr<SMLDeformerInputCurveListWidget> InListView);
+		UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMLDeformerInputCurveListElement> InElement, TSharedPtr<SMLDeformerInputCurveListWidget> InListView);
 
 	private:
 		TWeakPtr<FMLDeformerInputCurveListElement> WeakElement;
-		FText GetName() const;
+		UE_API FText GetName() const;
 
 		friend class SMLDeformerInputCurveListWidget; 
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerInputCurveListWidget
+	class SMLDeformerInputCurveListWidget
 		: public SListView<TSharedPtr<FMLDeformerInputCurveListElement>>
 	{
 		SLATE_BEGIN_ARGS(SMLDeformerInputCurveListWidget) {}
@@ -69,17 +71,17 @@ namespace UE::MLDeformer
 		SLATE_END_ARGS()
 
 	public:
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 		const TArray<TSharedPtr<FMLDeformerInputCurveListElement>>& GetElements() const	{ return Elements; }
-		void AddElement(TSharedPtr<FMLDeformerInputCurveListElement> Element);
-		void RefreshElements(const TArray<FName>& CurveNames, USkeletalMesh* SkeletalMesh);
+		UE_API void AddElement(TSharedPtr<FMLDeformerInputCurveListElement> Element);
+		UE_API void RefreshElements(const TArray<FName>& CurveNames, USkeletalMesh* SkeletalMesh);
 
 	private:
-		TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMLDeformerInputCurveListElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-		FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-		TSharedPtr<SWidget> OnContextMenuOpening() const;
-		void SortElements();
-		void OnSelectionChanged(TSharedPtr<FMLDeformerInputCurveListElement> Selection, ESelectInfo::Type SelectInfo);
+		UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMLDeformerInputCurveListElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		UE_API FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API TSharedPtr<SWidget> OnContextMenuOpening() const;
+		UE_API void SortElements();
+		UE_API void OnSelectionChanged(TSharedPtr<FMLDeformerInputCurveListElement> Selection, ESelectInfo::Type SelectInfo);
 
 	private:
 		TArray<TSharedPtr<FMLDeformerInputCurveListElement>> Elements;
@@ -87,7 +89,7 @@ namespace UE::MLDeformer
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerInputCurvesWidget
+	class SMLDeformerInputCurvesWidget
 		: public SCompoundWidget
 	{
 		friend class SMLDeformerInputCurveListWidget;
@@ -98,22 +100,22 @@ namespace UE::MLDeformer
 		SLATE_END_ARGS()
 
 	public:
-		void Construct(const FArguments& InArgs);
-		void Refresh();
-		void BindCommands(TSharedPtr<FUICommandList> CommandList);
-		FText GetSectionTitle() const;
-		TSharedPtr<SMLDeformerInputCurveListWidget> GetListWidget() const;
-		TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const;
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API void Refresh();
+		UE_API void BindCommands(TSharedPtr<FUICommandList> CommandList);
+		UE_API FText GetSectionTitle() const;
+		UE_API TSharedPtr<SMLDeformerInputCurveListWidget> GetListWidget() const;
+		UE_API TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const;
 
 	private:
-		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshList(bool bBroadCastPropertyChanged=true);
-		bool BroadcastModelPropertyChanged(const FName PropertyName);
+		UE_API void OnFilterTextChanged(const FText& InFilterText);
+		UE_API void RefreshList(bool bBroadCastPropertyChanged=true);
+		UE_API bool BroadcastModelPropertyChanged(const FName PropertyName);
 
-		void OnAddInputCurves();
-		void OnDeleteInputCurves();
-		void OnClearInputCurves();
-		void OnAddAnimatedCurves();
+		UE_API void OnAddInputCurves();
+		UE_API void OnDeleteInputCurves();
+		UE_API void OnClearInputCurves();
+		UE_API void OnAddAnimatedCurves();
 
 	private:
 		TSharedPtr<SMLDeformerInputWidget> InputWidget;
@@ -125,3 +127,4 @@ namespace UE::MLDeformer
 
 }	// namespace UE::MLDeformer
 
+#undef UE_API

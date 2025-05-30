@@ -7,6 +7,8 @@
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeletalMesh;
 
 namespace UE::MLDeformer
@@ -14,21 +16,21 @@ namespace UE::MLDeformer
 	/**
 	 * The curve reference property detail customization.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerCurveReferenceCustomization
+	class FMLDeformerCurveReferenceCustomization
 		: public IPropertyTypeCustomization
 	{
 	public:
-		static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+		static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 		// IPropertyTypeCustomization overrides.
-		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {}
 		// ~END IPropertyTypeCustomization overrides.
 
 	protected:
-		void SetSkeleton(TSharedRef<IPropertyHandle> StructPropertyHandle);
-		virtual void SetPropertyHandle(TSharedRef<IPropertyHandle> StructPropertyHandle);
-		TSharedPtr<IPropertyHandle> FindStructMemberProperty(TSharedRef<IPropertyHandle> PropertyHandle, const FName& PropertyName);
+		UE_API void SetSkeleton(TSharedRef<IPropertyHandle> StructPropertyHandle);
+		UE_API virtual void SetPropertyHandle(TSharedRef<IPropertyHandle> StructPropertyHandle);
+		UE_API TSharedPtr<IPropertyHandle> FindStructMemberProperty(TSharedRef<IPropertyHandle> PropertyHandle, const FName& PropertyName);
 
 		/** Property to change after curve has been picked. */
 		TSharedPtr<IPropertyHandle> CurveNameProperty = nullptr;
@@ -37,8 +39,10 @@ namespace UE::MLDeformer
 		TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
 	private:
-		virtual void OnCurveSelectionChanged(const FString& Name);
-		virtual FString OnGetSelectedCurve() const;
-		virtual USkeletalMesh* OnGetSkeletalMesh() const;
+		UE_API virtual void OnCurveSelectionChanged(const FString& Name);
+		UE_API virtual FString OnGetSelectedCurve() const;
+		UE_API virtual USkeletalMesh* OnGetSkeletalMesh() const;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

@@ -36,8 +36,8 @@ struct FStructureDetailsViewArgs;
 
 enum class EChaosVDLoadRecordedDataMode : uint8;
 
-UCLASS()
-class CHAOSVD_API UChaosVDMainToolbarMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UChaosVDMainToolbarMenuContext : public UObject
 {
 	GENERATED_BODY()
 

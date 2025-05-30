@@ -37,13 +37,13 @@ public:
 
 	CHAOSVD_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	CHAOSVD_API FChaosVDSettingChanged& OnSettingsChanged() { return SettingsChangedDelegate; }
+	FChaosVDSettingChanged& OnSettingsChanged() { return SettingsChangedDelegate; }
 
 	CHAOSVD_API virtual void PostEditUndo() override;
 
 	CHAOSVD_API virtual void OverridePerObjectConfigSection(FString& SectionName) override;
 
-	CHAOSVD_API FStringView GetConfigSectionName()
+	FStringView GetConfigSectionName()
 	{
 		return OverrideConfigSectionName;
 	}

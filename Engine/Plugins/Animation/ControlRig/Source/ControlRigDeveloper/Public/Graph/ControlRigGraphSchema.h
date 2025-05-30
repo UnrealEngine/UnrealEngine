@@ -10,14 +10,16 @@
 
 #include "ControlRigGraphSchema.generated.h"
 
+#define UE_API CONTROLRIGDEVELOPER_API
+
 class UControlRigBlueprint;
 class UControlRigGraph;
 class UControlRigGraphNode;
 class UControlRigGraphNode_Unit;
 class UControlRigGraphNode_Property;
 
-UCLASS()
-class CONTROLRIGDEVELOPER_API UControlRigGraphSchema : public URigVMEdGraphSchema
+UCLASS(MinimalAPI)
+class UControlRigGraphSchema : public URigVMEdGraphSchema
 {
 	GENERATED_BODY()
 
@@ -26,12 +28,14 @@ public:
 	static inline const FLazyName GraphName_ControlRig = FLazyName(TEXT("Rig"));
 
 public:
-	UControlRigGraphSchema();
+	UE_API UControlRigGraphSchema();
 
 	// UEdGraphSchema interface
-	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
+	UE_API virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
 
 	// URigVMEdGraphSchema interface
 	virtual const FLazyName& GetRootGraphName() const override { return GraphName_ControlRig; }
-	virtual bool IsRigVMDefaultEvent(const FName& InEventName) const override;
+	UE_API virtual bool IsRigVMDefaultEvent(const FName& InEventName) const override;
 };
+
+#undef UE_API

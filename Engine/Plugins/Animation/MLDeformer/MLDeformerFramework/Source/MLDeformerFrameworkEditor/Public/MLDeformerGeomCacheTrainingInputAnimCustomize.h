@@ -8,6 +8,8 @@
 #include "DetailWidgetRow.h"
 #include "AssetRegistry/AssetData.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeleton;
 class UMLDeformerGeomCacheModel;
 
@@ -19,19 +21,21 @@ namespace UE::MLDeformer
 	 * That struct is shown in the list of training input animations in the details panel.
 	 * @see FMLDeformerGeomCacheTrainingInputAnim
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerGeomCacheTrainingInputAnimCustomization
+	class FMLDeformerGeomCacheTrainingInputAnimCustomization
 		: public IPropertyTypeCustomization
 	{
 	public:
-		static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+		static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 		// IPropertyTypeCustomization overrides.
-		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 		// ~END IPropertyTypeCustomization overrides.
 
 	private:
-		bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
-		UMLDeformerGeomCacheModel* FindMLDeformerModel(TSharedRef<IPropertyHandle> StructPropertyHandle) const;
+		UE_API bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
+		UE_API UMLDeformerGeomCacheModel* FindMLDeformerModel(TSharedRef<IPropertyHandle> StructPropertyHandle) const;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

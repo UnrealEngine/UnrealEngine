@@ -14,7 +14,7 @@ namespace TraceServices
 	struct FSessionInfo;
 } // namespace TraceServices
 
-class AUDIOINSIGHTS_API IAudioInsightsTraceModule : public TraceServices::IModule
+class IAudioInsightsTraceModule : public TraceServices::IModule
 {
 public:
 	virtual void AddTraceProvider(TSharedPtr<UE::Audio::Insights::FTraceProviderBase> TraceProvider) = 0;

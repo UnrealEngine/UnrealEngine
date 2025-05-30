@@ -8,12 +8,14 @@
 #include "SRigHierarchyTagWidget.h"
 #include "Settings/ControlRigSettings.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 class SSearchBox;
 class SRigHierarchyTreeView;
 class SRigHierarchyItem;
 class FRigTreeElement;
 
-struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
+struct FRigTreeDisplaySettings
 {
 	FRigTreeDisplaySettings()
 	{
@@ -105,7 +107,7 @@ typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnMouseButtonClick FOnRigTreeMo
 typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnMouseButtonDoubleClick FOnRigTreeMouseButtonDoubleClick;
 typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnSetExpansionRecursive FOnRigTreeSetExpansionRecursive;
 
-struct CONTROLRIGEDITOR_API FRigTreeDelegates
+struct FRigTreeDelegates
 {
 	FOnGetRigTreeHierarchy OnGetHierarchy;
 	FOnGetRigTreeDisplaySettings OnGetDisplaySettings;
@@ -217,7 +219,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		}
 	}
 
-	static FRigTreeDisplaySettings DefaultDisplaySettings;
+	static UE_API FRigTreeDisplaySettings DefaultDisplaySettings;
 	bool bIsChangingRigHierarchy;
 };
 
@@ -439,3 +441,5 @@ private:
 	TSharedPtr<SRigHierarchyTreeView> TreeView;
 	float MaxHeight = 0.f;
 };
+
+#undef UE_API

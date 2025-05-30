@@ -13,7 +13,7 @@ namespace UE::NeuralMorphModel
 	 * We do not have to do anything else. We still need this class in order to do our
 	 * detail customization correctly. Just using the Morph Model directly would cause issues.
 	 */
-	class NEURALMORPHMODELEDITOR_API FNeuralMorphModelVizSettingsDetails
+	class FNeuralMorphModelVizSettingsDetails
 		: public UE::MLDeformer::FMLDeformerMorphModelVizSettingsDetails
 	{
 	public:

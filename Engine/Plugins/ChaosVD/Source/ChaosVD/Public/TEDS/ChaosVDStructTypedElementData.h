@@ -7,15 +7,17 @@
 #include "Elements/Framework/TypedElementOwnerStore.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 
+#define UE_API CHAOSVD_API
+
 class FStructOnScope;
 
 namespace Chaos::VD::TypedElementDataUtil
 {
 	static const FName NAME_CVD_StructDataElement = FName("CVD_StructDataElement");
 
-	struct CHAOSVD_API FStructTypedElementData
+	struct FStructTypedElementData
 	{
-		UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FStructTypedElementData);
+		UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FStructTypedElementData, UE_API);
 
 		UStruct* TypeInfo = nullptr;
 		void* RawData = nullptr;
@@ -23,7 +25,7 @@ namespace Chaos::VD::TypedElementDataUtil
 		template<typename StructDataType>
 		StructDataType* GetData() const;
 
-		TSharedPtr<FStructOnScope> GetDataAsStructScope() const;
+		UE_API TSharedPtr<FStructOnScope> GetDataAsStructScope() const;
 	};
 
 	extern TTypedElementOwnerStore<FStructTypedElementData, void*> GCVDTypedStructDataElementOwnerStore;
@@ -102,3 +104,4 @@ inline FString GetTypedElementDebugId< Chaos::VD::TypedElementDataUtil::FStructT
 }
 
 
+#undef UE_API

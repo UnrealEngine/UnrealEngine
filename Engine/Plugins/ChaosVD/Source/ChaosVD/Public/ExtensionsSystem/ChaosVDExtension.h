@@ -23,9 +23,9 @@ class FChaosVDExtension : public IModularFeature
 {
 public:
 
-	CHAOSVD_API FChaosVDExtension() = default;
+	FChaosVDExtension() = default;
 
-	CHAOSVD_API virtual ~FChaosVDExtension() = default;
+	virtual ~FChaosVDExtension() = default;
 
 	/** FName used as Type within CVD Extension system */
 	FName GetExtensionType() const

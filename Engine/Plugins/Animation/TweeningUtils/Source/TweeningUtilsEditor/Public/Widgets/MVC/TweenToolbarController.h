@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,6 +8,8 @@
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
+
+#define UE_API TWEENINGUTILSEDITOR_API
 
 class FText;
 class FToolBarBuilder;
@@ -32,7 +34,7 @@ class FTweenModel;
  * - Slider: Adjusts the blend value and updates the FTweenModel
  * - Overshoot: Toggle button for changing the overshoot property on FTweenModel
  */
-class TWEENINGUTILSEDITOR_API FTweenToolbarController : public FNoncopyable
+class FTweenToolbarController : public FNoncopyable
 {
 public:
 	
@@ -41,12 +43,12 @@ public:
 	 * @param InTweenFunctions The functions that can be selected
 	 * @param InInitialTweenModelIndex Index of the tween model to initially be selected.
 	 */
-	explicit FTweenToolbarController(
+	UE_API explicit FTweenToolbarController(
 		const TSharedRef<FUICommandList>& InCommandList,
 		const TSharedRef<ITweenModelContainer>& InTweenFunctions,
 		int32 InInitialTweenModelIndex = 0
 		);
-	~FTweenToolbarController();
+	UE_API ~FTweenToolbarController();
 
 	struct FMakeWidgetArgs
 	{
@@ -69,10 +71,10 @@ public:
 	 * @param ToolbarBuilder The toolbar to add the widgets to
 	 * @param InArgs Optional additional args to control how the widget should be constructed.
 	 */
-	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
+	UE_API void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
 
 	/** Sets the currently selected tween model. Asserts that the tween model is contained in TweenModels. */
-	void SetSelectedTweenModel(FTweenModel& InTweenModel);
+	UE_API void SetSelectedTweenModel(FTweenModel& InTweenModel);
 
 	/** @return Gets the currently selected tween model */
 	FTweenModel& GetSelectedTweenModel() const { return *SelectedTweenModel; }
@@ -99,19 +101,21 @@ private:
 	FOnTweenFunctionChanged OnTweenFunctionChangedDelegate;
 
 	/** Creates the drop-down list for selecting the tween mode. */
-	TSharedRef<SWidget> MakeTweenModeMenu() const;
-	FText GetLabelForComboBox() const;
-	FText GetToolTipForComboBox() const;
-	FSlateIcon GetIconForComboBox() const;
+	UE_API TSharedRef<SWidget> MakeTweenModeMenu() const;
+	UE_API FText GetLabelForComboBox() const;
+	UE_API FText GetToolTipForComboBox() const;
+	UE_API FSlateIcon GetIconForComboBox() const;
 	
-	void SetTweenModel(FTweenModel* InTweenModel);
-	bool IsTweenModelSelected(FTweenModel* InTweenModel) const;
+	UE_API void SetTweenModel(FTweenModel* InTweenModel);
+	UE_API bool IsTweenModelSelected(FTweenModel* InTweenModel) const;
 	
-	void ToggleOvershootMode() const;
-	bool IsOvershootModeEnabled() const;
-	FSlateIcon GetOvershootModeIcon() const;
+	UE_API void ToggleOvershootMode() const;
+	UE_API bool IsOvershootModeEnabled() const;
+	UE_API FSlateIcon GetOvershootModeIcon() const;
 	
-	const FSlateBrush* GetIconForSlider() const;
-	FLinearColor GetColorForSlider() const;
+	UE_API const FSlateBrush* GetIconForSlider() const;
+	UE_API FLinearColor GetColorForSlider() const;
 };
 }
+
+#undef UE_API

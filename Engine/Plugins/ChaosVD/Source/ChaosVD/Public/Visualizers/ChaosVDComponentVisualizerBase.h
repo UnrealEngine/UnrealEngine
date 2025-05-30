@@ -13,6 +13,8 @@
 #include "Widgets/SChaosVDEnumFlagsMenu.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API CHAOSVD_API
+
 class SChaosVDMainTab;
 class FChaosVDSolverDataSelection;
 struct FChaosVDSolverDataSelectionHandle;
@@ -31,9 +33,9 @@ struct FChaosVDVisualizationContext
 };
 
 /** Custom Hit Proxy for debug drawn particle data */
-struct CHAOSVD_API HChaosVDComponentVisProxy : public HComponentVisProxy
+struct HChaosVDComponentVisProxy : public HComponentVisProxy
 {
-	DECLARE_HIT_PROXY()
+	DECLARE_HIT_PROXY( UE_API )
 
 	HChaosVDComponentVisProxy(const UActorComponent* InComponent, const TSharedPtr<FChaosVDSolverDataSelectionHandle>& InDataSelectionHandle)
 		: HComponentVisProxy(InComponent), DataSelectionHandle(InDataSelectionHandle)
@@ -67,7 +69,7 @@ protected:
 	/** Called when the menu for this visualizer (if any) can be registered. And does so if implemented.
 	 * This needs to be manually called in the constructor of ech visualizer
 	 */
-	CHAOSVD_API virtual void RegisterVisualizerMenus() = 0;
+	virtual void RegisterVisualizerMenus() = 0;
 
 	/** Returns true if this visualizer can handle a click in the viewport
 	 */
@@ -111,3 +113,5 @@ void FChaosVDComponentVisualizerBase::CreateGenericVisualizerMenu(FName MenuToEx
 		CreateVisualizationOptionsMenuSections<ObjectSettingsType, VisualizationFlagsType>(Menu, SectionName, InSectionLabel, InFlagsMenuLabel, InFlagsMenuTooltip, FlagsMenuIcon, InSettingsMenuLabel, InSettingsMenuTooltip);
 	}
 }
+
+#undef UE_API

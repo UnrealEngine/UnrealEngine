@@ -8,6 +8,8 @@
 
 #include "MovieSceneLiveLinkTrackRecorder.generated.h"
 
+#define UE_API LIVELINKSEQUENCER_API
+
 class UMovieSceneTrackRecorderSettings;
 
 
@@ -21,42 +23,42 @@ class UMovieSceneLiveLinkTrack;
 class ULevelSequence;
 
 
-UCLASS(BlueprintType)
-class LIVELINKSEQUENCER_API UMovieSceneLiveLinkTrackRecorder : public UMovieSceneTrackRecorder
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieSceneLiveLinkTrackRecorder : public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 public:
 	virtual ~UMovieSceneLiveLinkTrackRecorder() = default;
 
 	// UMovieSceneTrackRecorder Interface
-	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
-	virtual void FinalizeTrackImpl() override;
-	virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
+	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual void FinalizeTrackImpl() override;
+	UE_API virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override { return Cast<UMovieSceneSection>(MovieSceneSection.Get()); }
-	virtual void StopRecordingImpl() override;
+	UE_API virtual void StopRecordingImpl() override;
 	virtual void SetSavedRecordingDirectory(const FString& InDirectory)
 	{
 		Directory = InDirectory;
 	}
-	virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
+	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
 
 
 public:
 	//we don't call UMovieSceneTrackRecorder::CreateTrack or CreateTrackImpl since that expects an  ObjectToRecord and a GUID which isn't needed.
-	void CreateTrack(UMovieScene* InMovieScene, const FName& InSubjectName, bool bInSaveSubjectSettings, bool bInAlwaysUseTimecode, bool bDiscardSamplesBeforeStart, UMovieSceneTrackRecorderSettings* InSettingsObject);
-	void AddContentsToFolder(UMovieSceneFolder* InFolder);
+	UE_API void CreateTrack(UMovieScene* InMovieScene, const FName& InSubjectName, bool bInSaveSubjectSettings, bool bInAlwaysUseTimecode, bool bDiscardSamplesBeforeStart, UMovieSceneTrackRecorderSettings* InSettingsObject);
+	UE_API void AddContentsToFolder(UMovieSceneFolder* InFolder);
 	void SetReduceKeys(bool bInReduce) { bReduceKeys = bInReduce; }
 
 	/** Tell the recorder to write the take track using the recorded times. */
-	void ProcessRecordedTimes(ULevelSequence *InLevelSequence);
+	UE_API void ProcessRecordedTimes(ULevelSequence *InLevelSequence);
 private:
 
-	UMovieSceneLiveLinkTrack* DoesLiveLinkTrackExist(const FName& TrackName, const TSubclassOf<ULiveLinkRole>& InTrackRole);
+	UE_API UMovieSceneLiveLinkTrack* DoesLiveLinkTrackExist(const FName& TrackName, const TSubclassOf<ULiveLinkRole>& InTrackRole);
 
-	void CreateTracks();
+	UE_API void CreateTracks();
 
-	void OnStaticDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkStaticDataStruct& InStaticData);
-	void OnFrameDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkFrameDataStruct& InFrameData);
+	UE_API void OnStaticDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkStaticDataStruct& InStaticData);
+	UE_API void OnFrameDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkFrameDataStruct& InFrameData);
 private:
 
 	/** Name of Subject To Record */
@@ -111,3 +113,5 @@ private:
 	/** Pairs of recorded times with the corresponding timecode.*/
 	TArray<TPair<FQualifiedFrameTime, FQualifiedFrameTime>> RecordedTimes;
 };
+
+#undef UE_API

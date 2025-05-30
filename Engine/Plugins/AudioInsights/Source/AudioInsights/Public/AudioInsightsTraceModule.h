@@ -11,6 +11,8 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API AUDIOINSIGHTS_API
+
 namespace UE::Audio::Insights
 {
 	class FRewindDebuggerAudioInsightsRuntime : public IRewindDebuggerRuntimeExtension
@@ -19,17 +21,17 @@ namespace UE::Audio::Insights
 		virtual void RecordingStarted() override;
 	};
 
-	class AUDIOINSIGHTS_API FTraceModule : public IAudioInsightsTraceModule
+	class FTraceModule : public IAudioInsightsTraceModule
 	{
 	public:
-		FTraceModule();
+		UE_API FTraceModule();
 		virtual ~FTraceModule() = default;
 
 		//~ Begin TraceServices::IModule interface
-		virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
-		virtual void OnAnalysisBegin(TraceServices::IAnalysisSession& Session) override;
-		virtual void GetLoggers(TArray<const TCHAR *>& OutLoggers) override;
-		virtual void GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory) override;
+		UE_API virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
+		UE_API virtual void OnAnalysisBegin(TraceServices::IAnalysisSession& Session) override;
+		UE_API virtual void GetLoggers(TArray<const TCHAR *>& OutLoggers) override;
+		UE_API virtual void GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory) override;
 		virtual const TCHAR* GetCommandLineArgument() override { return TEXT("audiotrace"); }
 		//~ End TraceServices::IModule interface
 
@@ -39,42 +41,42 @@ namespace UE::Audio::Insights
 			return StaticCastSharedPtr<TraceProviderType>(TraceProviders.FindRef(TraceProviderType::GetName_Static()));
 		}
 
-		virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
+		UE_API virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
 
-		virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) override;
-		virtual bool IsTraceAnalysisActive() const override;
-		virtual void StopTraceAnalysis() override;
-		virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) override;
+		UE_API virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) override;
+		UE_API virtual bool IsTraceAnalysisActive() const override;
+		UE_API virtual void StopTraceAnalysis() override;
+		UE_API virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) override;
 
-		virtual bool AudioChannelsCanBeManuallyEnabled() const override;
+		UE_API virtual bool AudioChannelsCanBeManuallyEnabled() const override;
 
 #if !WITH_EDITOR
-		virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
-		virtual void RequestChannelUpdate() override;
-		virtual void ResetTicker() override;
-		virtual bool TraceControllerIsAvailable() const override;
+		UE_API virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
+		UE_API virtual void RequestChannelUpdate() override;
+		UE_API virtual void ResetTicker() override;
+		UE_API virtual bool TraceControllerIsAvailable() const override;
 #endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
 		FOnAnalysisStarting OnAnalysisStarting;
 
 	private:
-		static const FName GetName();
+		static UE_API const FName GetName();
 
-		static void DisableAllTraceChannels();
-		bool EnableAudioInsightsTraceChannels();
+		static UE_API void DisableAllTraceChannels();
+		UE_API bool EnableAudioInsightsTraceChannels();
 
-		void DisableAudioInsightsTraceChannels() const;
+		UE_API void DisableAudioInsightsTraceChannels() const;
 
-		void CacheCurrentlyEnabledTraceChannels();
-		void RestoreCachedChannels() const;
+		UE_API void CacheCurrentlyEnabledTraceChannels();
+		UE_API void RestoreCachedChannels() const;
 
 #if !WITH_EDITOR
-		const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
-		bool GetAudioTracesAreEnabled() const;
-		void SendDiscoveryRequestToTraceController() const;
+		UE_API const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
+		UE_API bool GetAudioTracesAreEnabled() const;
+		UE_API void SendDiscoveryRequestToTraceController() const;
 
-		bool Tick(float DeltaTime);
+		UE_API bool Tick(float DeltaTime);
 #endif
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
@@ -95,3 +97,5 @@ namespace UE::Audio::Insights
 #endif
 	};
 } // namespace UE::Audio::Insights
+
+#undef UE_API

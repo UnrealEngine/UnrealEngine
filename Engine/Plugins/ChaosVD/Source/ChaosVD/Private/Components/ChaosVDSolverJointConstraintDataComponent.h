@@ -5,11 +5,15 @@
 #include "ChaosVDConstraintDataComponent.h"
 #include "ChaosVDSolverJointConstraintDataComponent.generated.h"
 
+#define UE_API CHAOSVD_API
 
-UCLASS()
-class CHAOSVD_API UChaosVDSolverJointConstraintDataComponent : public UChaosVDConstraintDataComponent
+
+UCLASS(MinimalAPI)
+class UChaosVDSolverJointConstraintDataComponent : public UChaosVDConstraintDataComponent
 {
 	GENERATED_BODY()
 
-	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
+	UE_API virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
 };
+
+#undef UE_API

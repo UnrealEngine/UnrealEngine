@@ -13,6 +13,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 class FLiveLinkClient;
 struct FLiveLinkSourceUIEntry;
 class FLiveLinkSourcesView;
@@ -168,40 +170,40 @@ public:
 	}
 };
 
-class LIVELINKEDITOR_API FLiveLinkSubjectsView : public TSharedFromThis<FLiveLinkSubjectsView>
+class FLiveLinkSubjectsView : public TSharedFromThis<FLiveLinkSubjectsView>
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnSubjectSelectionChanged, FLiveLinkSubjectUIEntryPtr, ESelectInfo::Type);
 
-	FLiveLinkSubjectsView(FOnSubjectSelectionChanged InOnSubjectSelectionChanged, const TSharedPtr<FUICommandList>& InCommandList, TAttribute<bool> bInReadOnly);
+	UE_API FLiveLinkSubjectsView(FOnSubjectSelectionChanged InOnSubjectSelectionChanged, const TSharedPtr<FUICommandList>& InCommandList, TAttribute<bool> bInReadOnly);
 
 	// Helper functions for building the subject tree UI
-	TSharedRef<ITableRow> MakeTreeRowWidget(FLiveLinkSubjectUIEntryPtr InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(FLiveLinkSubjectUIEntryPtr InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 	// Get a subjectsview's children
-	void GetChildrenForInfo(FLiveLinkSubjectUIEntryPtr InInfo, TArray< FLiveLinkSubjectUIEntryPtr >& OutChildren);
+	UE_API void GetChildrenForInfo(FLiveLinkSubjectUIEntryPtr InInfo, TArray< FLiveLinkSubjectUIEntryPtr >& OutChildren);
 	// Handle subject selection changed
-	void OnSubjectSelectionChanged(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
+	UE_API void OnSubjectSelectionChanged(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
 	// Handler for the subject tree context menu opening
-	TSharedPtr<SWidget> OnOpenVirtualSubjectContextMenu(TSharedPtr<FUICommandList> InCommandList);
+	UE_API TSharedPtr<SWidget> OnOpenVirtualSubjectContextMenu(TSharedPtr<FUICommandList> InCommandList);
 	// Return whether a subject can be removed
-	bool CanRemoveSubject() const;
+	UE_API bool CanRemoveSubject() const;
 	// Refresh the list of subjects using the livelink client.
-	void RefreshSubjects();
+	UE_API void RefreshSubjects();
 	// Return whether a subject can be paused
-	bool CanPauseSubject() const;
+	UE_API bool CanPauseSubject() const;
 	// Pauses/Unpauses a subject
-	void HandlePauseSubject();
+	UE_API void HandlePauseSubject();
 
 private:
 	// Create the subjects tree view
-	void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
+	UE_API void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
 
 	/** Get the label for the pause subject context menu entry. */
-	FText GetPauseSubjectLabel() const;
+	UE_API FText GetPauseSubjectLabel() const;
 	/** Get the tooltip for the pause subject context menu entry. */
-	FText GetPauseSubjectToolTip() const;
+	UE_API FText GetPauseSubjectToolTip() const;
 	/** Returns whether the selected subject is paused. */
-	bool IsSelectedSubjectPaused() const;
+	UE_API bool IsSelectedSubjectPaused() const;
 
 public:
 	// Subject tree widget
@@ -250,3 +252,5 @@ public:
 	// Returns whether the panel is in read-only mode.
 	TAttribute<bool> bReadOnly;
 };
+
+#undef UE_API

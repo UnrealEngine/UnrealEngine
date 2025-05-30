@@ -8,8 +8,8 @@
 
 
 /** Derive from this class to define additional UProperties that participate in session serialization. */
-UCLASS(Abstract)
-class LIVELINKHUB_API ULiveLinkHubSessionExtraData : public UObject
+UCLASS(MinimalAPI, Abstract)
+class ULiveLinkHubSessionExtraData : public UObject
 {
 	GENERATED_BODY()
 };

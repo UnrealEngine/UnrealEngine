@@ -9,6 +9,8 @@
 #include "ChaosClothAsset/ClothPatternVertexType.h"
 #include "ClothEditorMode.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 class FEditorViewportClient;
@@ -46,86 +48,86 @@ class UPreviewGeometry;
  * We put things in a mode instead of directly into the asset editor in case we want to someday use the mode
  * in multiple asset editors.
  */
-UCLASS(Transient)
-class CHAOSCLOTHASSETEDITOR_API UChaosClothAssetEditorMode final : public UBaseCharacterFXEditorMode
+UCLASS(MinimalAPI, Transient)
+class UChaosClothAssetEditorMode final : public UBaseCharacterFXEditorMode
 {
 	GENERATED_BODY()
 
 public:
 
-	const static FEditorModeID EM_ChaosClothAssetEditorModeId;
+	UE_API const static FEditorModeID EM_ChaosClothAssetEditorModeId;
 
-	UChaosClothAssetEditorMode();
+	UE_API UChaosClothAssetEditorMode();
 
 	// Bounding box for selected rest space mesh components
-	FBox SelectionBoundingBox() const;
+	UE_API FBox SelectionBoundingBox() const;
 
 	// Bounding box for sim space meshes
-	FBox PreviewBoundingBox() const;
+	UE_API FBox PreviewBoundingBox() const;
 
-	void SetConstructionViewMode(UE::Chaos::ClothAsset::EClothPatternVertexType InMode);
-	UE::Chaos::ClothAsset::EClothPatternVertexType GetConstructionViewMode() const;
-	bool CanChangeConstructionViewModeTo(UE::Chaos::ClothAsset::EClothPatternVertexType NewViewMode) const;
+	UE_API void SetConstructionViewMode(UE::Chaos::ClothAsset::EClothPatternVertexType InMode);
+	UE_API UE::Chaos::ClothAsset::EClothPatternVertexType GetConstructionViewMode() const;
+	UE_API bool CanChangeConstructionViewModeTo(UE::Chaos::ClothAsset::EClothPatternVertexType NewViewMode) const;
 
-	void ToggleConstructionViewWireframe();
-	bool CanSetConstructionViewWireframeActive() const;
+	UE_API void ToggleConstructionViewWireframe();
+	UE_API bool CanSetConstructionViewWireframeActive() const;
 	bool IsConstructionViewWireframeActive() const
 	{
 		return bConstructionViewWireframe;
 	}
 
-	void ToggleConstructionViewSeams();
-	bool CanSetConstructionViewSeamsActive() const;
+	UE_API void ToggleConstructionViewSeams();
+	UE_API bool CanSetConstructionViewSeamsActive() const;
 	bool IsConstructionViewSeamsActive() const
 	{
 		return bConstructionViewSeamsVisible;
 	}
 
-	void ToggleConstructionViewSeamsCollapse();
-	bool CanSetConstructionViewSeamsCollapse() const;
+	UE_API void ToggleConstructionViewSeamsCollapse();
+	UE_API bool CanSetConstructionViewSeamsCollapse() const;
 	bool IsConstructionViewSeamsCollapseActive() const
 	{
 		return bConstructionViewSeamsCollapse;
 	}
 
-	void TogglePatternColor();
-	bool CanSetPatternColor() const;
+	UE_API void TogglePatternColor();
+	UE_API bool CanSetPatternColor() const;
 	bool IsPatternColorActive() const
 	{
 		return bPatternColors;
 	}
 
-	void ToggleConstructionViewSurfaceNormals();
-	bool CanSetConstructionViewSurfaceNormalsActive() const;
+	UE_API void ToggleConstructionViewSurfaceNormals();
+	UE_API bool CanSetConstructionViewSurfaceNormalsActive() const;
 	bool IsConstructionViewSurfaceNormalsActive() const
 	{
 		return bConstructionViewNormalsVisible;
 	}
 
-	void ToggleMeshStats();
-	bool CanSetMeshStats() const;
+	UE_API void ToggleMeshStats();
+	UE_API bool CanSetMeshStats() const;
 	bool IsMeshStatsActive() const
 	{
 		return bMeshStats;
 	}
 
 	// Simulation controls
-	void SoftResetSimulation();
-	void HardResetSimulation();
-	void SuspendSimulation();
-	void ResumeSimulation();
-	bool IsSimulationSuspended() const;
-	void SetEnableSimulation(bool bEnabled);
-	bool IsSimulationEnabled() const;
+	UE_API void SoftResetSimulation();
+	UE_API void HardResetSimulation();
+	UE_API void SuspendSimulation();
+	UE_API void ResumeSimulation();
+	UE_API bool IsSimulationSuspended() const;
+	UE_API void SetEnableSimulation(bool bEnabled);
+	UE_API bool IsSimulationEnabled() const;
 
-	int32 GetConstructionViewTriangleCount() const;
-	int32 GetConstructionViewVertexCount() const;
+	UE_API int32 GetConstructionViewTriangleCount() const;
+	UE_API int32 GetConstructionViewVertexCount() const;
 
 	// LODIndex == INDEX_NONE is LOD Auto
-	void SetLODModel(int32 LODIndex);
-	bool IsLODModelSelected(int32 LODIndex) const;
-	int32 GetLODModel() const;
-	int32 GetNumLODs() const;
+	UE_API void SetLODModel(int32 LODIndex);
+	UE_API bool IsLODModelSelected(int32 LODIndex) const;
+	UE_API int32 GetLODModel() const;
+	UE_API int32 GetNumLODs() const;
 
 	TObjectPtr<UEditorInteractiveToolsContext> GetActiveToolsContext()
 	{
@@ -138,70 +140,70 @@ private:
 	friend class UE::Chaos::ClothAsset::FChaosClothAssetEditorModeToolkit;
 
 	// UEdMode
-	virtual void Enter() final;
-	virtual void Exit() override;
-	virtual void ModeTick(float DeltaTime) override;
-	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
-	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void CreateToolkit() override;
-	virtual void BindCommands() override;
+	UE_API virtual void Enter() final;
+	UE_API virtual void Exit() override;
+	UE_API virtual void ModeTick(float DeltaTime) override;
+	UE_API virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
+	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void CreateToolkit() override;
+	UE_API virtual void BindCommands() override;
 
 	// (We don't actually override MouseEnter, etc, because things get forwarded to the input
 	// router via FEditorModeTools, and we don't have any additional input handling to do at the mode level.)
 
 	// UBaseCharacterFXEditorMode
-	virtual void AddToolTargetFactories() override;
-	virtual void RegisterTools() override;
-	virtual void CreateToolTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) override;
-	virtual void InitializeTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) override;
+	UE_API virtual void AddToolTargetFactories() override;
+	UE_API virtual void RegisterTools() override;
+	UE_API virtual void CreateToolTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) override;
+	UE_API virtual void InitializeTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) override;
 
 	// Gets the tool target requirements for the mode. The resulting targets undergo further processing
 	// to turn them into the input objects that tools get (since these need preview meshes, etc).
-	static const FToolTargetTypeRequirements& GetToolTargetRequirements();
+	static UE_API const FToolTargetTypeRequirements& GetToolTargetRequirements();
 
 	// Use this function to register tools rather than UEdMode::RegisterTool() because we need to specify the ToolsContext
-	void RegisterClothTool(TSharedPtr<FUICommandInfo> UICommand, 
+	UE_API void RegisterClothTool(TSharedPtr<FUICommandInfo> UICommand, 
 		FString ToolIdentifier, 
 		UInteractiveToolBuilder* Builder,
 		const IChaosClothAssetEditorToolBuilder* ClothToolBuilder,
 		UEditorInteractiveToolsContext* UseToolsContext, 
 		EToolsContextScope ToolScope = EToolsContextScope::Default);
 
-	void RegisterAddNodeCommand(TSharedPtr<FUICommandInfo> AddNodeCommand, const FName& NewNodeType, TSharedPtr<FUICommandInfo> StartToolCommand);
+	UE_API void RegisterAddNodeCommand(TSharedPtr<FUICommandInfo> AddNodeCommand, const FName& NewNodeType, TSharedPtr<FUICommandInfo> StartToolCommand);
 
-	void SetPreviewScene(UE::Chaos::ClothAsset::FChaosClothPreviewScene* PreviewScene);
+	UE_API void SetPreviewScene(UE::Chaos::ClothAsset::FChaosClothPreviewScene* PreviewScene);
 
 	// Bounding box for rest space meshes
-	virtual FBox SceneBoundingBox() const override;
+	UE_API virtual FBox SceneBoundingBox() const override;
 
-	void SetRestSpaceViewportClient(TWeakPtr<UE::Chaos::ClothAsset::FChaosClothEditorRestSpaceViewportClient, ESPMode::ThreadSafe> ViewportClient);
-	void RefocusRestSpaceViewportClient();
-	void FirstTimeFocusRestSpaceViewport();
+	UE_API void SetRestSpaceViewportClient(TWeakPtr<UE::Chaos::ClothAsset::FChaosClothEditorRestSpaceViewportClient, ESPMode::ThreadSafe> ViewportClient);
+	UE_API void RefocusRestSpaceViewportClient();
+	UE_API void FirstTimeFocusRestSpaceViewport();
 
 	// intended to be called by the toolkit when selected node in the Dataflow graph changes
-	void SetSelectedClothCollection(TSharedPtr<FManagedArrayCollection> Collection, TSharedPtr<FManagedArrayCollection> InputCollection = nullptr, bool bDeferDynamicMeshInitForTool = false);
+	UE_API void SetSelectedClothCollection(TSharedPtr<FManagedArrayCollection> Collection, TSharedPtr<FManagedArrayCollection> InputCollection = nullptr, bool bDeferDynamicMeshInitForTool = false);
 
 	// gets the currently selected cloth collection, as specified by the toolkit
-	TSharedPtr<FManagedArrayCollection> GetClothCollection();
-	TSharedPtr<FManagedArrayCollection> GetInputClothCollection();
+	UE_API TSharedPtr<FManagedArrayCollection> GetClothCollection();
+	UE_API TSharedPtr<FManagedArrayCollection> GetInputClothCollection();
 
-	void SetDataflowContext(TWeakPtr<UE::Dataflow::FEngineContext> InDataflowContext);
-	void SetDataflowGraphEditor(TSharedPtr<SDataflowGraphEditor> InGraphEditor);
+	UE_API void SetDataflowContext(TWeakPtr<UE::Dataflow::FEngineContext> InDataflowContext);
+	UE_API void SetDataflowGraphEditor(TSharedPtr<SDataflowGraphEditor> InGraphEditor);
 	
-	void StartToolForSelectedNode(const UObject* SelectedNode);
-	void OnDataflowNodeDeleted(const TSet<UObject*>& DeletedNodes);
+	UE_API void StartToolForSelectedNode(const UObject* SelectedNode);
+	UE_API void OnDataflowNodeDeleted(const TSet<UObject*>& DeletedNodes);
 
 	/**
 	* Return the single selected node in the Dataflow Graph Editor only if it has an output of the specified type
 	* If there is not a single node selected, or if it does not have the specified output, return null
 	*/
-	UEdGraphNode* GetSingleSelectedNodeWithOutputType(const FName& SelectedNodeOutputTypeName) const;
+	UE_API UEdGraphNode* GetSingleSelectedNodeWithOutputType(const FName& SelectedNodeOutputTypeName) const;
 
 	/**
 	 * Create a node with the specified type in the graph
 	*/
-	UEdGraphNode* CreateNewNode(const FName& NewNodeTypeName);
+	UE_API UEdGraphNode* CreateNewNode(const FName& NewNodeTypeName);
 
 	/** Create a node with the specified type, then connect it to the output of the specified UpstreamNode.
 	* If the specified output of the upstream node is already connected to another node downstream, we first break
@@ -221,17 +223,17 @@ private:
 	* @param NewNodeConnectionName The name of the input/output connection on our new node that will be connected
 	* @return The newly-created node
 	*/
-	UEdGraphNode* CreateAndConnectNewNode(const FName& NewNodeTypeName,	UEdGraphNode& UpstreamNode,	const FName& ConnectionTypeName, const FName& NewNodeConnectionName);
+	UE_API UEdGraphNode* CreateAndConnectNewNode(const FName& NewNodeTypeName,	UEdGraphNode& UpstreamNode,	const FName& ConnectionTypeName, const FName& NewNodeConnectionName);
 
-	void AddNode(FName NewNodeType);
-	bool CanAddNode(FName NewNodeType) const;
+	UE_API void AddNode(FName NewNodeType);
+	UE_API bool CanAddNode(FName NewNodeType) const;
 
 
-	void InitializeContextObject();
-	void UpdateContextObject(const TSharedPtr<FManagedArrayCollection>& Collection);
-	void DeleteContextObject();
+	UE_API void InitializeContextObject();
+	UE_API void UpdateContextObject(const TSharedPtr<FManagedArrayCollection>& Collection);
+	UE_API void DeleteContextObject();
 
-	bool IsComponentSelected(const UPrimitiveComponent* InComponent);
+	UE_API bool IsComponentSelected(const UPrimitiveComponent* InComponent);
 
 	// Rest space wireframe. They have to get ticked to be able to respond to setting changes. 
 	UPROPERTY()
@@ -272,7 +274,7 @@ private:
 	// Whether the rest space viewport should focus on the rest space mesh on the next tick
 	bool bShouldFocusRestSpaceView = true;
 
-	void RestSpaceViewportResized(FViewport* RestspaceViewport, uint32 Unused);
+	UE_API void RestSpaceViewportResized(FViewport* RestspaceViewport, uint32 Unused);
 
 	UE::Chaos::ClothAsset::EClothPatternVertexType ConstructionViewMode;
 
@@ -291,16 +293,16 @@ private:
 	bool bConstructionViewSeamsVisible = false;
 	bool bShouldRestoreConstructionViewSeams = false;
 	bool bConstructionViewSeamsCollapse = false;
-	void InitializeSeamDraw();
+	UE_API void InitializeSeamDraw();
 
 	bool bConstructionViewNormalsVisible = false;
-	void InitializeSurfaceNormalDraw();
+	UE_API void InitializeSurfaceNormalDraw();
 
 	bool bPatternColors = false;
 	bool bMeshStats = false;
 
 	// Create dynamic mesh components from the cloth component's rest space info
-	void ReinitializeDynamicMeshComponents();
+	UE_API void ReinitializeDynamicMeshComponents();
 
 	// Simulation controls
 	bool bShouldResetSimulation = false;
@@ -328,3 +330,4 @@ private:
 	FDateTime LastToolStartTimestamp;
 };
 
+#undef UE_API

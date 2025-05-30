@@ -8,8 +8,8 @@
 /**
  * Reflection UObject being observed in the details view panel of the debugger
  */
-UCLASS()
-class POSESEARCHEDITOR_API UPoseSearchDebuggerReflection : public UObject
+UCLASS(MinimalAPI)
+class UPoseSearchDebuggerReflection : public UObject
 {
 	GENERATED_BODY()
 

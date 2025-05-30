@@ -6,7 +6,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 
 /** MassNavigation Editor public interface */
-class MASSNAVIGATIONEDITOR_API IMassNavigationEditor : public FAssetEditorToolkit
+class IMassNavigationEditor : public FAssetEditorToolkit
 {
 public:
 

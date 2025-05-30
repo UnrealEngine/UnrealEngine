@@ -19,6 +19,6 @@ class IChaosVDPooledObject
 	GENERATED_BODY()
 
 public:
-	CHAOSVD_API virtual void OnAcquired() PURE_VIRTUAL(IChaosVDPooledObject::OnAcquired)
-	CHAOSVD_API virtual void OnDisposed() PURE_VIRTUAL(IChaosVDPooledObject::OnDisposed)
+	virtual void OnAcquired() PURE_VIRTUAL(IChaosVDPooledObject::OnAcquired)
+	virtual void OnDisposed() PURE_VIRTUAL(IChaosVDPooledObject::OnDisposed)
 };

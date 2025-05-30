@@ -6,24 +6,28 @@
 
 #include "LiveLinkBlueprintVirtualSubjectFactory.generated.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 class ULiveLinkRole;
 
-UCLASS(hidecategories = Object)
-class LIVELINKEDITOR_API ULiveLinkBlueprintVirtualSubjectFactory : public UBlueprintFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class ULiveLinkBlueprintVirtualSubjectFactory : public UBlueprintFactory
 {
 	GENERATED_BODY()
 	
 public:
-	ULiveLinkBlueprintVirtualSubjectFactory();
+	UE_API ULiveLinkBlueprintVirtualSubjectFactory();
 
 	UPROPERTY(BlueprintReadWrite, Category = "Live Link Blueprint Virtual Subject Factory")
 	TSubclassOf<ULiveLinkRole> Role;
 
 	//~ Begin UFactory Interface
-	virtual FText GetDisplayName() const override;
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
-	virtual bool ShouldShowInNewMenu() const override;
-	virtual uint32 GetMenuCategories() const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
+	UE_API virtual bool ShouldShowInNewMenu() const override;
+	UE_API virtual uint32 GetMenuCategories() const override;
 	//~ Begin UFactory Interface
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "NearestNeighborTrainingModel.generated.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 namespace UE::NearestNeighborModel
 {
 	class FNearestNeighborEditorModel;
@@ -19,27 +21,27 @@ class UNearestNeighborModel;
 class UNearestNeighborStatsData;
 class UNearestNeighborModelInstance;
 
-UCLASS(Blueprintable)
-class NEARESTNEIGHBORMODELEDITOR_API UNearestNeighborTrainingModel
+UCLASS(MinimalAPI, Blueprintable)
+class UNearestNeighborTrainingModel
 	: public UMLDeformerGeomCacheTrainingModel
 {
 	GENERATED_BODY()
 
 public:
-	virtual ~UNearestNeighborTrainingModel();
-	virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
+	UE_API virtual ~UNearestNeighborTrainingModel();
+	UE_API virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
-	int32 Train() const;
+	UE_API int32 Train() const;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
-	int32 UpdateNearestNeighborData();
+	UE_API int32 UpdateNearestNeighborData();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
-	int32 KmeansClusterPoses(const UNearestNeighborKMeansData* KMeansData);
+	UE_API int32 KmeansClusterPoses(const UNearestNeighborKMeansData* KMeansData);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python")
-	bool GetNeighborStats(const UNearestNeighborStatsData* StatsData);
+	UE_API bool GetNeighborStats(const UNearestNeighborStatsData* StatsData);
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python")
@@ -50,41 +52,43 @@ protected:
 
 private:
 	UFUNCTION(BlueprintPure, Category = "Python")
-	int32 GetNumFramesAnimSequence(const UAnimSequence* Anim) const;
+	UE_API int32 GetNumFramesAnimSequence(const UAnimSequence* Anim) const;
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	int32 GetNumFramesGeometryCache(const UGeometryCache* GeometryCache) const;
+	UE_API int32 GetNumFramesGeometryCache(const UGeometryCache* GeometryCache) const;
 	
 	UFUNCTION(BlueprintPure, Category = "Python")
-	const USkeleton* GetModelSkeleton(const UMLDeformerModel* Model) const;
+	UE_API const USkeleton* GetModelSkeleton(const UMLDeformerModel* Model) const;
 	
 	UFUNCTION(BlueprintPure, Category = "Python")
-	UNearestNeighborModel* GetNearestNeighborModel() const;
+	UE_API UNearestNeighborModel* GetNearestNeighborModel() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	bool SetCustomSamplerData(UAnimSequence* Anim, UGeometryCache* Cache = nullptr);
+	UE_API bool SetCustomSamplerData(UAnimSequence* Anim, UGeometryCache* Cache = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	bool CustomSample(int32 Frame);
+	UE_API bool CustomSample(int32 Frame);
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	bool SetCustomSamplerDataFromSection(int32 SectionIndex);
+	UE_API bool SetCustomSamplerDataFromSection(int32 SectionIndex);
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	TArray<float> GetUnskinnedVertexPositions();
+	UE_API TArray<float> GetUnskinnedVertexPositions();
 
 	UFUNCTION(BlueprintPure, Category = "Python")
-	TArray<int32> GetMeshIndexBuffer();
+	UE_API TArray<int32> GetMeshIndexBuffer();
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	UNearestNeighborModelInstance* CreateModelInstance();
+	UE_API UNearestNeighborModelInstance* CreateModelInstance();
 
 	UFUNCTION(BlueprintCallable, Category = "Python")
-	void DestroyModelInstance(UNearestNeighborModelInstance* ModelInstance);
+	UE_API void DestroyModelInstance(UNearestNeighborModelInstance* ModelInstance);
 
-	void SetNewCustomSampler();
-	UNearestNeighborModel* GetCastModel() const;
-	UE::NearestNeighborModel::FNearestNeighborEditorModel* GetCastEditorModel() const;
+	UE_API void SetNewCustomSampler();
+	UE_API UNearestNeighborModel* GetCastModel() const;
+	UE_API UE::NearestNeighborModel::FNearestNeighborEditorModel* GetCastEditorModel() const;
 
 	TUniquePtr<UE::NearestNeighborModel::FNearestNeighborGeomCacheSampler> CustomSampler;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 #include "ConstraintsManager.h"
 #include "Misc/NotifyHook.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 class UTickableTransformConstraint;
 class AActor;
 class SConstraintsCreationWidget;
@@ -217,7 +219,7 @@ private:
 * Constraint List Shared by Edit Widget and Bake Widget
 */
 
-class CONTROLRIGEDITOR_API FBaseConstraintListWidget : public FEditorUndoClient
+class FBaseConstraintListWidget : public FEditorUndoClient
 {
 public:
 
@@ -233,20 +235,20 @@ public:
 	};
 public:
 
-	virtual ~FBaseConstraintListWidget() override;
+	UE_API virtual ~FBaseConstraintListWidget() override;
 	/* FEditorUndoClient interface */
-	virtual void PostUndo(bool bSuccess);
-	virtual void PostRedo(bool bSuccess);
+	UE_API virtual void PostUndo(bool bSuccess);
+	UE_API virtual void PostRedo(bool bSuccess);
 	/* End FEditorUndoClient interface */
 
 	/** Invalidates the constraint list for further rebuild. */
-	virtual void InvalidateConstraintList();
+	UE_API virtual void InvalidateConstraintList();
 
 	/** Rebuild the constraint list based on the current selection. */
-	virtual int32 RefreshConstraintList();
+	UE_API virtual int32 RefreshConstraintList();
 
 	/** Triggers a constraint list invalidation when selection in the level viewport. */
-	void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
+	UE_API void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
 
 	/** Which constraints to show  */
 	EShowConstraints GetShowConstraints() const { return ShowConstraints; }
@@ -258,8 +260,8 @@ public:
 			InvalidateConstraintList();
 		}
 	}
-	FText GetShowConstraintsText(EShowConstraints Index) const;
-	FText GetShowConstraintsTooltip(EShowConstraints Index) const;
+	UE_API FText GetShowConstraintsText(EShowConstraints Index) const;
+	UE_API FText GetShowConstraintsTooltip(EShowConstraints Index) const;
 
 protected:
 	/** Types */
@@ -267,8 +269,8 @@ protected:
 	using ConstraintItemListView = SListView< ItemSharedPtr >;
 
 
-	void RegisterSelectionChanged();
-	void UnregisterSelectionChanged();
+	UE_API void RegisterSelectionChanged();
+	UE_API void UnregisterSelectionChanged();
 
 	/** List view that shows constraint types*/
 	TSharedPtr< ConstraintItemListView > ListView;
@@ -283,7 +285,7 @@ protected:
 
 public:
 
-	static EShowConstraints ShowConstraints;
+	static UE_API EShowConstraints ShowConstraints;
 
 };
 
@@ -291,80 +293,80 @@ public:
  * SConstraintsEditionWidget
  */
 
-class CONTROLRIGEDITOR_API SConstraintsEditionWidget : public SCompoundWidget, public FBaseConstraintListWidget
+class SConstraintsEditionWidget : public SCompoundWidget, public FBaseConstraintListWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SConstraintsEditionWidget)	{}
 	SLATE_END_ARGS()
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Override for SWidget::Tick */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/**  */
-	bool CanMoveUp(const TSharedPtr<FEditableConstraintItem>& Item) const;
-	bool CanMoveDown(const TSharedPtr<FEditableConstraintItem>& Item) const;
+	UE_API bool CanMoveUp(const TSharedPtr<FEditableConstraintItem>& Item) const;
+	UE_API bool CanMoveDown(const TSharedPtr<FEditableConstraintItem>& Item) const;
 
 	/**  */
-	void MoveItemUp(const TSharedPtr<FEditableConstraintItem>& Item);
-	void MoveItemDown(const TSharedPtr<FEditableConstraintItem>& Item);
+	UE_API void MoveItemUp(const TSharedPtr<FEditableConstraintItem>& Item);
+	UE_API void MoveItemDown(const TSharedPtr<FEditableConstraintItem>& Item);
 
 	/**  */
-	void RemoveItem(const TSharedPtr<FEditableConstraintItem>& Item);
+	UE_API void RemoveItem(const TSharedPtr<FEditableConstraintItem>& Item);
 
 	// FBaseConstraintListWidget overrides
-	virtual void InvalidateConstraintList() override;
+	UE_API virtual void InvalidateConstraintList() override;
 
 	/** Notify from sequencer changed. */
-	void SequencerChanged(const TWeakPtr<ISequencer>& InNewSequencer);
+	UE_API void SequencerChanged(const TWeakPtr<ISequencer>& InNewSequencer);
 
 	/** Resets the selected parent data. */
-	void ResetParent();
+	UE_API void ResetParent();
 
 	/** Returns the parent that has been set using the chooser widget. */
-	const FConstrainable& GetParent() const;
-	bool IsParentValid() const;
+	UE_API const FConstrainable& GetParent() const;
+	UE_API bool IsParentValid() const;
 
 private:
 
 	/** Updates the current constrainable parent data. */
-	void UpdateParent(AActor* InActor);
+	UE_API void UpdateParent(AActor* InActor);
 
 	/** Constrainable parent data to be sued to create a new constraint. */
 	FConstrainable ConstrainableParent;
 
 	/** Widgets to set the constrainable parent without using the picker. */
-	TSharedRef<SWidget> OnGetParentMenuContent();
-	TSharedPtr<SComboButton> GetActorChooserWidget();
-	TSharedRef<SWidget> GetUseSelectedActorWidget();
-	void OnParentMenuOpenChanged(bool bOpened);
+	UE_API TSharedRef<SWidget> OnGetParentMenuContent();
+	UE_API TSharedPtr<SComboButton> GetActorChooserWidget();
+	UE_API TSharedRef<SWidget> GetUseSelectedActorWidget();
+	UE_API void OnParentMenuOpenChanged(bool bOpened);
 	
 	/** Generates a widget for the specified item */
-	TSharedRef<ITableRow> OnGenerateWidgetForItem(ItemSharedPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateWidgetForItem(ItemSharedPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Types */
 	using ItemSharedPtr = TSharedPtr<FEditableConstraintItem>;
 	using ConstraintItemListView = SListView< ItemSharedPtr >;
 
 	/** @todo documentation. */
-	TSharedPtr< SWidget > CreateContextMenu();
-	void OnItemDoubleClicked(ItemSharedPtr InItem);
+	UE_API TSharedPtr< SWidget > CreateContextMenu();
+	UE_API void OnItemDoubleClicked(ItemSharedPtr InItem);
 
-	FReply OnBakeClicked();
+	UE_API FReply OnBakeClicked();
 
-	void UpdateSequencer();
+	UE_API void UpdateSequencer();
 
 	//sequencer and it's time
 	TWeakPtr<ISequencer> WeakSequencer;
-	bool SequencerTimeChanged();
+	UE_API bool SequencerTimeChanged();
 	FQualifiedFrameTime SequencerLastTime;
 
 	TSharedPtr<SComboButton> ActorSelectionButtons;
 };
 
 /** Widget allowing baking of constraints */
-class CONTROLRIGEDITOR_API SConstraintBakeWidget : public SCompoundWidget, public FBaseConstraintListWidget
+class SConstraintBakeWidget : public SCompoundWidget, public FBaseConstraintListWidget
 {
 public:
 
@@ -375,27 +377,27 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<ISequencer>, Sequencer)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	virtual ~SConstraintBakeWidget() override {}
 
-	FReply OpenDialog(bool bModal = true);
-	void CloseDialog();
+	UE_API FReply OpenDialog(bool bModal = true);
+	UE_API void CloseDialog();
 
 	//SWidget overrides
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	//FBaseConstraintListWidget overrides
-	virtual int32 RefreshConstraintList() override;
+	UE_API virtual int32 RefreshConstraintList() override;
 
 private:
-	void BakeSelected();
+	UE_API void BakeSelected();
 
 	/** Generates a widget for the specified item */
-	TSharedRef<ITableRow> OnGenerateWidgetForItem(ItemSharedPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateWidgetForItem(ItemSharedPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	TSharedPtr<ISequencer> Sequencer;
 	//static to be reused
-	static TOptional<FBakingAnimationKeySettings> BakeConstraintSettings;
+	static UE_API TOptional<FBakingAnimationKeySettings> BakeConstraintSettings;
 	//structonscope for details panel
 	TSharedPtr < TStructOnScope<FBakingAnimationKeySettings>> Settings;
 	TWeakPtr<SWindow> DialogWindow;
@@ -424,3 +426,5 @@ private:
 	TSharedPtr<FEditableConstraintItem> ConstraintItem;
 	TWeakPtr<SConstraintBakeWidget> ConstraintsWidget;
 };
+
+#undef UE_API

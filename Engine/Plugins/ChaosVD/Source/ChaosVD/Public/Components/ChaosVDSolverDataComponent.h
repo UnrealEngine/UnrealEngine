@@ -17,7 +17,7 @@ class UChaosVDSolverDataComponent : public UActorComponent
 {
 	GENERATED_BODY()
 public:
-	CHAOSVD_API virtual void ClearData() PURE_VIRTUAL(UChaosVDSolverDataComponent::ClearData);
+	virtual void ClearData() PURE_VIRTUAL(UChaosVDSolverDataComponent::ClearData);
 	CHAOSVD_API virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr);
 
 	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData) {}

@@ -6,18 +6,22 @@
 #include "PaperFlipbook.h"
 #include "PaperFlipbookFactory.generated.h"
 
+#define UE_API PAPER2DEDITOR_API
+
 /**
  * Factory for flipbooks
  */
 
-UCLASS()
-class PAPER2DEDITOR_API UPaperFlipbookFactory : public UFactory
+UCLASS(MinimalAPI)
+class UPaperFlipbookFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	TArray<FPaperFlipbookKeyFrame> KeyFrames;
 
 	// UFactory interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	// End of UFactory interface
 };
+
+#undef UE_API

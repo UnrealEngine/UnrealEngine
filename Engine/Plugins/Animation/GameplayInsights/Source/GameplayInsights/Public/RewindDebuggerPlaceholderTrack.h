@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "RewindDebuggerTrack.h"
 
-class GAMEPLAYINSIGHTS_API FRewindDebuggerPlaceholderTrack : public RewindDebugger::FRewindDebuggerTrack
+class FRewindDebuggerPlaceholderTrack : public RewindDebugger::FRewindDebuggerTrack
 {
 public:
 	FRewindDebuggerPlaceholderTrack(const FName& InObjectName, const FText& InDisplayName)

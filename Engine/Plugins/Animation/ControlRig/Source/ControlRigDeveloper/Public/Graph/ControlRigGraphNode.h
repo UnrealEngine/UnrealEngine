@@ -14,6 +14,8 @@
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "ControlRigGraphNode.generated.h"
 
+#define UE_API CONTROLRIGDEVELOPER_API
+
 class FBlueprintActionDatabaseRegistrar;
 class UEdGraph;
 struct FSlateIcon;
@@ -23,8 +25,8 @@ struct FSearchTagDataPair;
 #endif
 
 /** Base class for animation ControlRig-related nodes */
-UCLASS()
-class CONTROLRIGDEVELOPER_API UControlRigGraphNode : public URigVMEdGraphNode
+UCLASS(MinimalAPI)
+class UControlRigGraphNode : public URigVMEdGraphNode
 {
 	GENERATED_BODY()
 
@@ -39,13 +41,13 @@ class CONTROLRIGDEVELOPER_API UControlRigGraphNode : public URigVMEdGraphNode
 
 public:
 
-	UControlRigGraphNode();
+	UE_API UControlRigGraphNode();
 
 #if WITH_EDITOR
 #if WITH_RIGVMLEGACYEDITOR
-	void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<FSearchTagDataPair>& OutTaggedMetaData) const;
+	UE_API void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<FSearchTagDataPair>& OutTaggedMetaData) const;
 #else
-	void AddRigVMPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const;
+	UE_API void AddRigVMPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const;
 #endif
 #endif
 
@@ -59,3 +61,5 @@ private:
 	friend class UControlRigIfNodeSpawner;
 	friend class UControlRigSelectNodeSpawner;
 };
+
+#undef UE_API

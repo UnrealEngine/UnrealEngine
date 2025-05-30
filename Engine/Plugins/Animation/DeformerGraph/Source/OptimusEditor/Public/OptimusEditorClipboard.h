@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 
+#define UE_API OPTIMUSEDITOR_API
+
 
 class UClass;
 class UObject;
@@ -12,22 +14,24 @@ class UOptimusNodeGraph;
 class UOptimusNode;
 
 
-class OPTIMUSEDITOR_API FOptimusEditorClipboard
+class FOptimusEditorClipboard
 {
 public:
-	static void SetClipboardFromNodes(const TArray<UOptimusNode*>& InNodes);
+	static UE_API void SetClipboardFromNodes(const TArray<UOptimusNode*>& InNodes);
 
 	// Creates a self-contained 
-	static UOptimusNodeGraph* GetGraphFromClipboardContent(
+	static UE_API UOptimusNodeGraph* GetGraphFromClipboardContent(
 		UPackage* InTargetPackage
 		);
 
-	static bool HasValidClipboardContent();
+	static UE_API bool HasValidClipboardContent();
 
 private:
-	static bool CanCreateObjectsFromText(const TCHAR* InBuffer);
+	static UE_API bool CanCreateObjectsFromText(const TCHAR* InBuffer);
 
-	static bool ProcessObjectBuffer(UPackage* InPackage, UObject* InRootOuter, const TCHAR* InBuffer);
-	static bool CanCreateClass(const UClass* ObjectClass);
-	static bool ProcessPostCreateObject(UObject* InRootOuter, UObject* InNewObject);
+	static UE_API bool ProcessObjectBuffer(UPackage* InPackage, UObject* InRootOuter, const TCHAR* InBuffer);
+	static UE_API bool CanCreateClass(const UClass* ObjectClass);
+	static UE_API bool ProcessPostCreateObject(UObject* InRootOuter, UObject* InNewObject);
 };
+
+#undef UE_API

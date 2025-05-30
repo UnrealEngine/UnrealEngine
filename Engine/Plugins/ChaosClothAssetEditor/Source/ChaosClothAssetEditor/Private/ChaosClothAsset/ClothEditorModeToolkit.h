@@ -4,6 +4,8 @@
 
 #include "BaseCharacterFXEditorModeToolkit.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 class UEditorInteractiveToolsContext;
 class SChaosClothAssetEditorRestSpaceViewport;
 class SChaosClothAssetEditor3DViewport;
@@ -17,27 +19,29 @@ class SBaseCharacterFXEditorViewport;
  */
 namespace UE::Chaos::ClothAsset
 {
-class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorModeToolkit : public FBaseCharacterFXEditorModeToolkit
+class FChaosClothAssetEditorModeToolkit : public FBaseCharacterFXEditorModeToolkit
 {
 public:
 
-	void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode);
+	UE_API void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode);
 
-	virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const override;
+	UE_API virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const override;
 
-	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 
 	// IToolkit
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
 
-	void SetRestSpaceViewportWidget(TWeakPtr<SChaosClothAssetEditorRestSpaceViewport>);
+	UE_API void SetRestSpaceViewportWidget(TWeakPtr<SChaosClothAssetEditorRestSpaceViewport>);
 
 private:
 
-	UEditorInteractiveToolsContext* GetCurrentToolsContext();
+	UE_API UEditorInteractiveToolsContext* GetCurrentToolsContext();
 
 	TWeakPtr<SChaosClothAssetEditorRestSpaceViewport> RestSpaceViewportWidget;
 };
 } // namespace UE::Chaos::ClothAsset
+
+#undef UE_API

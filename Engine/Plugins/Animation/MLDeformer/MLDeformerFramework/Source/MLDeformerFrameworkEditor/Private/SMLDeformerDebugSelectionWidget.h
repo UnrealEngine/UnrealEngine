@@ -8,6 +8,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Containers/UnrealString.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UWorld;
 class AActor;
 
@@ -33,7 +35,7 @@ namespace UE::MLDeformer
 	/**
 	 * 
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerDebugSelectionWidget
+	class SMLDeformerDebugSelectionWidget
 		: public SCompoundWidget
 	{
 	public:
@@ -41,24 +43,24 @@ namespace UE::MLDeformer
 		SLATE_ARGUMENT(FMLDeformerEditorToolkit*, MLDeformerEditor)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/** Refresh the list of debuggable actors in the combobox. */
-		void Refresh();
+		UE_API void Refresh();
 
 		/** Get the current actor we're debugging, or a nullptr when debugging is disabled. */
-		AActor* GetDebugActor() const;
+		UE_API AActor* GetDebugActor() const;
 
 		const TArray<TSharedPtr<FMLDeformerDebugActor>>& GetActors() const { return Actors; }
 
 	private:
-		TSharedRef<SWidget> OnGenerateActorComboBoxItemWidget(TSharedPtr<FMLDeformerDebugActor> Item);
-		TArray<TSharedPtr<FMLDeformerDebugActor>> GetDebugActorsForWorld(TObjectPtr<UWorld> World) const;
-		FText GetComboBoxText() const;
-		void OnActorSelectionChanged(TSharedPtr<FMLDeformerDebugActor> Item, ESelectInfo::Type SelectInfo);
-		void RefreshActorList();
-		void UpdateDebugActorSelectedFlags();
-		bool IsDebuggingDisabled() const;
+		UE_API TSharedRef<SWidget> OnGenerateActorComboBoxItemWidget(TSharedPtr<FMLDeformerDebugActor> Item);
+		UE_API TArray<TSharedPtr<FMLDeformerDebugActor>> GetDebugActorsForWorld(TObjectPtr<UWorld> World) const;
+		UE_API FText GetComboBoxText() const;
+		UE_API void OnActorSelectionChanged(TSharedPtr<FMLDeformerDebugActor> Item, ESelectInfo::Type SelectInfo);
+		UE_API void RefreshActorList();
+		UE_API void UpdateDebugActorSelectedFlags();
+		UE_API bool IsDebuggingDisabled() const;
 
 	private:
 		/** The combobox that contains the actor names. */
@@ -78,3 +80,5 @@ namespace UE::MLDeformer
 	};
 
 }	// namespace UE::MLDeformer
+
+#undef UE_API

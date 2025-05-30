@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "MLDeformerGeomCacheVizSettingsDetails.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerMorphModel;
 class UMLDeformerMorphModelVizSettings;
 
@@ -13,18 +15,18 @@ namespace UE::MLDeformer
 	/**
 	 * The visualization settings for models inherited from the UMLDeformerMorphModel class.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerMorphModelVizSettingsDetails
+	class FMLDeformerMorphModelVizSettingsDetails
 		: public FMLDeformerGeomCacheVizSettingsDetails
 	{
 	public:
 		// FMLDeformerVizSettingsDetails overrides.
-		virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
-		virtual void AddAdditionalSettings() override;
+		UE_API virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
+		UE_API virtual void AddAdditionalSettings() override;
 		// ~END FMLDeformerVizSettingsDetails overrides.
 
 	protected:
 		/** Is the morph target visualization option/checkbox enabled? */
-		bool IsMorphTargetsEnabled() const;
+		UE_API bool IsMorphTargetsEnabled() const;
 
 		/** A pointer to the runtime morph model. This is updated when UpdateMemberPointers is called. */
 		TObjectPtr<UMLDeformerMorphModel> MorphModel = nullptr;
@@ -33,3 +35,5 @@ namespace UE::MLDeformer
 		TObjectPtr<UMLDeformerMorphModelVizSettings> MorphModelVizSettings = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

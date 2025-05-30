@@ -8,7 +8,7 @@
 
 
 
-class CHAOSCLOTHASSETEDITORTOOLS_API FMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
+class FMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
 {
 public:
 
@@ -40,8 +40,8 @@ public:
 // Erase Brush
 // 
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UWeightMapEraseBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UWeightMapEraseBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -74,8 +74,8 @@ public:
 // Paint Brush
 // 
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UWeightMapPaintBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UWeightMapPaintBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 
@@ -119,8 +119,8 @@ public:
 // Smooth Brush
 // 
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UWeightMapSmoothBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UWeightMapSmoothBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 

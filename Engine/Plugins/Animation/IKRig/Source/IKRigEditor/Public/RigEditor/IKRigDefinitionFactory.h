@@ -7,30 +7,32 @@
 #include "Factories/Factory.h"
 #include "IKRigDefinitionFactory.generated.h"
 
+#define UE_API IKRIGEDITOR_API
+
 class SWindow;
 
-UCLASS(BlueprintType, hidecategories=Object)
-class IKRIGEDITOR_API UIKRigDefinitionFactory : public UFactory
+UCLASS(MinimalAPI, BlueprintType, hidecategories=Object)
+class UIKRigDefinitionFactory : public UFactory
 {
 	GENERATED_BODY()
 
 public:
 
-	UIKRigDefinitionFactory();
+	UE_API UIKRigDefinitionFactory();
 
 	// UFactory interface
-	virtual UObject* FactoryCreateNew(
+	UE_API virtual UObject* FactoryCreateNew(
         UClass* Class,
         UObject* InParent,
         FName InName,
         EObjectFlags InFlags,
         UObject* Context,
         FFeedbackContext* Warn) override;
-	virtual FText GetDisplayName() const override;
-	virtual uint32 GetMenuCategories() const override;
-	virtual FText GetToolTip() const override;
-	virtual FString GetDefaultNewAssetName() const override;
-	virtual bool ShouldShowInNewMenu() const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual uint32 GetMenuCategories() const override;
+	UE_API virtual FText GetToolTip() const override;
+	UE_API virtual FString GetDefaultNewAssetName() const override;
+	UE_API virtual bool ShouldShowInNewMenu() const override;
 	// END UFactory interface
 
 	/**
@@ -39,5 +41,7 @@ public:
 	 * @param InAssetName The name of the new asset (ie "IK_MyNewRig")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "IK Rig", DisplayName="Create New IK Rig Asset")
-	static UIKRigDefinition* CreateNewIKRigAsset(const FString& InPackagePath, const FString& InAssetName);
+	static UE_API UIKRigDefinition* CreateNewIKRigAsset(const FString& InPackagePath, const FString& InAssetName);
 };
+
+#undef UE_API

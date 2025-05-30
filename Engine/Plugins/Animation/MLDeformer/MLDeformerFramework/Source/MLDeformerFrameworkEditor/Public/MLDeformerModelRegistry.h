@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerModel;
 
 
@@ -21,13 +23,13 @@ namespace UE::MLDeformer
 	 * You typically do this in your editor module's StartupModule method. And you unregister it again in the editor module's ShutdownModule method.
 	 * Models can have priorities. The one model with the highest priority level will be the model that is created by default when creating a new ML Deformer asset.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorModelRegistry
+	class FMLDeformerEditorModelRegistry
 	{
 		friend class FMLDeformerEditorToolkit;
 		friend class FMLDeformerEditorModel;
 
 	public:
-		~FMLDeformerEditorModelRegistry();
+		UE_API ~FMLDeformerEditorModelRegistry();
 
 		/**
 		 * Register a new model. This is needed to make the model appear inside the UI of the editor as selectable model.
@@ -38,86 +40,86 @@ namespace UE::MLDeformer
 		 * @param ModelPriority The priority level of this model. The model with the highest priority is created by default when creating a new ML Deformer Asset.
 		 *        If there is a model with the same priority level already, and it happens to be the highest priority model, then this new model will take over as priority model.
 		 */
-		void RegisterEditorModel(UClass* ModelType, FOnGetEditorModelInstance Delegate, int32 ModelPriority = 0);
+		UE_API void RegisterEditorModel(UClass* ModelType, FOnGetEditorModelInstance Delegate, int32 ModelPriority = 0);
 
 		/**
 		 * Unregister the editor model.
 		 * Call this method in your editor module's ShutdownModule call.
 		 * @param ModelType The model type to unregister, for example UNeuralMorphModel::StaticClass().
 		 */
-		void UnregisterEditorModel(const UClass* ModelType);
+		UE_API void UnregisterEditorModel(const UClass* ModelType);
 
 		/**
 		 * Get the editor model related to a given runtime model. 
 		 * @param Model The runtime model to get the editor model object for.
 		 * @return A pointer to the editor model object for this specific runtime model instance, or nullptr when not found.
 		 */
-		FMLDeformerEditorModel* GetEditorModel(UMLDeformerModel* Model);
+		UE_API FMLDeformerEditorModel* GetEditorModel(UMLDeformerModel* Model);
 
 		/**
 		 * Get the number of registered models.
 		 * @return The number of models that have been registered through RegisterEditorModel.
 		 */
-		int32 GetNumRegisteredModels() const;
+		UE_API int32 GetNumRegisteredModels() const;
 
 		/**
 		 * Get the number of instanced models.
 		 * @return The number of instanced models.
 		 */
-		int32 GetNumInstancedModels() const;
+		UE_API int32 GetNumInstancedModels() const;
 
 		/**
 		 * Get the highest priority runtime model class.
 		 * The model with the highest priority is created by default when creating a new ML Deformer Asset.
 		 * @return Returns the model class of the highest priority model, or nullptr when there are none.
 		 */
-		UClass* GetHighestPriorityModel() const;
+		UE_API UClass* GetHighestPriorityModel() const;
 
 		/**
 		 * Get the priority level for a given runtime model type.
 		 * @param ModelType The runtime model type, for example UNeuralMorphModel::StaticClass().
 		 * @return The model priority level, or if it cannot be found it will return MIN_int32.
 		 */
-		int32 GetPriorityForModel(UClass* ModelType) const;
+		UE_API int32 GetPriorityForModel(UClass* ModelType) const;
 
 		/**
 		 * Get the read-only map of registered models.
 		 * @return The map of registered models that have been registered through RegisterEditorModel.
 		 */
-		const TMap<UClass*, FOnGetEditorModelInstance>& GetRegisteredModels() const;
+		UE_API const TMap<UClass*, FOnGetEditorModelInstance>& GetRegisteredModels() const;
 
 		/**
 		 * Get the read-only map that maps instanced models with their editor models.
 		 * @return The map that provides the editor model for a specific runtime model.
 		 */
-		const TMap<UMLDeformerModel*, FMLDeformerEditorModel*>& GetModelInstances() const;
+		UE_API const TMap<UMLDeformerModel*, FMLDeformerEditorModel*>& GetModelInstances() const;
 
 		/**
 		 * Get the highest priority model index into the map.
 		 * It is the 'index'-th item in the array that you can iterate by doing something like: for (auto& Item : Map).
 		 * @return The highest priority model index.
 		 */
-		int32 GetHighestPriorityModelIndex() const;
+		UE_API int32 GetHighestPriorityModelIndex() const;
 
 	private:
 		/**
 		 * Update the highest priority model by looking at the priority map.
 		 * This updates the value returned by GetHighestPriorityModel().
 		 */
-		void UpdateHighestPriorityModel();
+		UE_API void UpdateHighestPriorityModel();
 
 		/**
 		 * Remove a given editor model instance.
 		 * @param EditorModel A pointer to the editor model to remove.
 		 */
-		void RemoveEditorModelInstance(FMLDeformerEditorModel* EditorModel);
+		UE_API void RemoveEditorModelInstance(FMLDeformerEditorModel* EditorModel);
 
 		/**
 		 * Create a new editor model for a given runtime model.
 		 * @param Model The runtime model object to create an editor model for.
 		 * @return A pointer to the newly created editor model.
 		 */
-		FMLDeformerEditorModel* CreateEditorModel(UMLDeformerModel* Model);
+		UE_API FMLDeformerEditorModel* CreateEditorModel(UMLDeformerModel* Model);
 
 	private:
 		/** A map that maps runtime model types with a function that creates its editor model. */
@@ -133,3 +135,5 @@ namespace UE::MLDeformer
 		UClass* HighestPriorityModelType = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

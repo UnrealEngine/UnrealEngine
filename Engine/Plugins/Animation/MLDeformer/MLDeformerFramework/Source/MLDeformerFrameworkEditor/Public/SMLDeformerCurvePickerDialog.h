@@ -10,6 +10,8 @@
 #include "Framework/Commands/Commands.h"
 #include "MLDeformerEditorStyle.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeleton;
 class USkeletalMesh;
 
@@ -71,7 +73,7 @@ namespace UE::MLDeformer
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerCurvePickerDialog
+	class SMLDeformerCurvePickerDialog
 		: public SCustomDialog
 	{
 	public:
@@ -86,22 +88,22 @@ namespace UE::MLDeformer
 		SLATE_ARGUMENT(bool, AllowMultiSelect)					// Set to false to allow the user to only select one curve, or true to allow for multiple.
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/**
 		 * Get the array of picked curves names.
 		 * This will be an empty list when nothing got selected, which means we basically cancelled.
 		 * @return The array of selected curves names. Empty if cancelled or if no curves were there to begin with.
 		 */
-		const TArray<FName>& GetPickedCurveNames() const;
+		UE_API const TArray<FName>& GetPickedCurveNames() const;
 
 	private:
-		TSharedRef<SMLDeformerCurvePickerListView> CreateListWidget();
-		FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-		void OnOkClicked();
-		void OnCancelClicked();
-		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshListElements() const;
+		UE_API TSharedRef<SMLDeformerCurvePickerListView> CreateListWidget();
+		UE_API FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API void OnOkClicked();
+		UE_API void OnCancelClicked();
+		UE_API void OnFilterTextChanged(const FText& InFilterText);
+		UE_API void RefreshListElements() const;
 
 	private:
 		TSharedPtr<SMLDeformerCurvePickerListView> CurveListView;
@@ -114,3 +116,5 @@ namespace UE::MLDeformer
 		bool bAllowMultiSelect = true;
 	};
 }
+
+#undef UE_API

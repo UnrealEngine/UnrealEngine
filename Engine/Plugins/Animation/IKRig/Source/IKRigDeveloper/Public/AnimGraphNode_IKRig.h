@@ -9,6 +9,8 @@
 
 #include "AnimGraphNode_IKRig.generated.h"
 
+#define UE_API IKRIGDEVELOPER_API
+
 class FPrimitiveDrawInterface;
 class USkeletalMeshComponent;
 
@@ -83,8 +85,8 @@ private:
 };
 
 // Editor node for IKRig 
-UCLASS()
-class IKRIGDEVELOPER_API UAnimGraphNode_IKRig : public UAnimGraphNode_CustomProperty
+UCLASS(MinimalAPI)
+class UAnimGraphNode_IKRig : public UAnimGraphNode_CustomProperty
 {
 	GENERATED_BODY()
 
@@ -94,29 +96,29 @@ class IKRIGDEVELOPER_API UAnimGraphNode_IKRig : public UAnimGraphNode_CustomProp
 public:
 
 	UAnimGraphNode_IKRig() = default;
-	virtual ~UAnimGraphNode_IKRig();
+	UE_API virtual ~UAnimGraphNode_IKRig();
 	
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void CreateCustomPins(TArray<UEdGraphPin*>* InOldPins) override;
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void CreateCustomPins(TArray<UEdGraphPin*>* InOldPins) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	UE_API virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
 	// End of UEdGraphNode interface
 
 	// UAnimGraphNode_Base interface
-	virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* AnimNode) override;
-	virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const override;
-	virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
+	UE_API virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* AnimNode) override;
+	UE_API virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const override;
+	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
 	// End of UAnimGraphNode_Base interface
 
 	// UK2Node interface
-	UObject* GetJumpTargetForDoubleClick() const;
+	UE_API UObject* GetJumpTargetForDoubleClick() const;
 	// END UK2Node
 
 	// Begin UObject Interface.
-	virtual void PostLoad() override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditUndo() override;
 	// End UObject Interface.
 
 	virtual bool NeedsToSpecifyValidTargetClass() const override { return false; }
@@ -129,25 +131,27 @@ protected:
 private:
 
 	// set pin's default value based on the FIKRigGoal default struct
-	static void SetPinDefaultValue(UEdGraphPin* InPin, const FName& InPropertyName);
+	static UE_API void SetPinDefaultValue(UEdGraphPin* InPin, const FName& InPropertyName);
 
 	// create custom pins from exposed goals as defined in the rig definition asset 
-	void CreateCustomPinsFromValidAsset();
+	UE_API void CreateCustomPinsFromValidAsset();
 
 	// recreate custom pins from old pins if the rig definition asset is not completely loaded
-	void CreateCustomPinsFromUnloadedAsset(TArray<UEdGraphPin*>* InOldPins);
+	UE_API void CreateCustomPinsFromUnloadedAsset(TArray<UEdGraphPin*>* InOldPins);
 
 	// Handle to the registered delegate
 	FDelegateHandle OnAssetPropertyChangedHandle;
 
 	// Global callback to anticipate on changes to the asset / goals
-	bool NeedsUpdate(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent) const;
-	void OnPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
-	void BindPropertyChanges();
+	UE_API bool NeedsUpdate(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent) const;
+	UE_API void OnPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void BindPropertyChanges();
 
 	// update the goals' array within the anim node based on the asset
-	void UpdateGoalsFromAsset();
+	UE_API void UpdateGoalsFromAsset();
 
 	// setup goal based on it's asset definition 
-	static void SetupGoal(const UIKRigEffectorGoal* InAssetGoal, FIKRigGoal& OutGoal);
+	static UE_API void SetupGoal(const UIKRigEffectorGoal* InAssetGoal, FIKRigGoal& OutGoal);
 };
+
+#undef UE_API

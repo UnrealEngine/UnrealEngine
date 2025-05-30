@@ -5,6 +5,8 @@
 #include "BaseCharacterFXEditor.h"
 #include "ClothEditor.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 /** 
  * The actual asset editor class doesn't have that much in it, intentionally. 
  * 
@@ -18,14 +20,16 @@
  * on the left.
  */
 
-UCLASS()
-class CHAOSCLOTHASSETEDITOR_API UChaosClothAssetEditor : public UBaseCharacterFXEditor
+UCLASS(MinimalAPI)
+class UChaosClothAssetEditor : public UBaseCharacterFXEditor
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
+	UE_API virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosClothAssetEditor, Log, All);
+
+#undef UE_API

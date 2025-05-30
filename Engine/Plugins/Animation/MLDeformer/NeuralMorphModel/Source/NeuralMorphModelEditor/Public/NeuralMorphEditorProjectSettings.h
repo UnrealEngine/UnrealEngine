@@ -6,23 +6,25 @@
 #include "Engine/DeveloperSettings.h"
 #include "NeuralMorphEditorProjectSettings.generated.h"
 
+#define UE_API NEURALMORPHMODELEDITOR_API
 
-UCLASS(config = EditorPerProjectUserSettings)
-class NEURALMORPHMODELEDITOR_API UNeuralMorphEditorProjectSettings
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UNeuralMorphEditorProjectSettings
 	: public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	static const UNeuralMorphEditorProjectSettings* Get();
+	static UE_API const UNeuralMorphEditorProjectSettings* Get();
 
 	// UDeveloperSettings overrides
 	virtual FName GetContainerName() const	{ return FName("Project"); }
 	virtual FName GetCategoryName() const	{ return FName("Plugins"); }
 	virtual FName GetSectionName() const	{ return FName("Neural Morph Model"); }
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 	// ~END UDeveloperSettings overrides
 
@@ -36,3 +38,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Bone and Bone Group masking")
 	FString TwistBoneFilter = TEXT("twist");
 };
+
+#undef UE_API

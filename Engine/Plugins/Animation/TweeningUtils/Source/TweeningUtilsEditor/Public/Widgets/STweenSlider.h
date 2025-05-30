@@ -9,6 +9,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 template<typename T> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
@@ -25,7 +27,7 @@ struct FSliderWidgetData;
  *	- I is the Icon and the bit behind it is the SliderIconBackground. Together, they form a button.
  *	- + is a point on the scale.
  */
-class TWEENINGUTILSEDITOR_API STweenSlider : public SLeafWidget
+class STweenSlider : public SLeafWidget
 {
 public:
 	
@@ -70,7 +72,7 @@ public:
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
@@ -95,30 +97,32 @@ private:
 	FMapSliderValueToBlendValue MapSliderValueToBlendValueDelegate;
 	
 	//~ Begin SLeafWidget Interface
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual void OnFinishedPointerInput() override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual TSharedPtr<IToolTip> GetToolTip() override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual void OnFinishedPointerInput() override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual TSharedPtr<IToolTip> GetToolTip() override;
 	//~ End SLeafWidget Interface
 
 	/** Updates LastMousePositionOnSliderBar. */
-	void UpdateLastMousePositionOnSlider(const FGeometry& InGeometry, const FVector2D& InMousePos);
+	UE_API void UpdateLastMousePositionOnSlider(const FGeometry& InGeometry, const FVector2D& InMousePos);
 
-	bool IsMouseDown() const;
-	bool IsDragging() const;
+	UE_API bool IsMouseDown() const;
+	UE_API bool IsDragging() const;
 
 	void OnStartDragOp() const;
 
 	/** If the user is currently hovering a point, set the blend value to that point's value.  */
-	void HandlePickValueOfCurrentlyHoveredPoint(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) const;
+	UE_API void HandlePickValueOfCurrentlyHoveredPoint(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) const;
 
 	/** Gets the tooltip text for what is currently being hovered. */
-	FText GetToolTipText() const;
+	UE_API FText GetToolTipText() const;
 };
 }
+
+#undef UE_API

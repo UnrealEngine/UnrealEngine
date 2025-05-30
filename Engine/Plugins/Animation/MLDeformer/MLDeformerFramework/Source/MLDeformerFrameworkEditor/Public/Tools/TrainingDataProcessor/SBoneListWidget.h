@@ -12,6 +12,8 @@
 #include "Styling/SlateColor.h"
 #include "EditorUndoClient.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeleton;
 class FUICommandList;
 class FNotifyHook;
@@ -35,10 +37,10 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FBoneTreeWidgetElement final : public TSharedFromThis<FBoneTreeWidgetElement>
+	class FBoneTreeWidgetElement final : public TSharedFromThis<FBoneTreeWidgetElement>
 	{
 	public:
-		TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FBoneTreeWidgetElement> InTreeElement,
+		UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FBoneTreeWidgetElement> InTreeElement,
 		                                        TSharedPtr<SBoneTreeWidget> InTreeWidget);
 
 	public:
@@ -48,39 +50,39 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneTreeRowWidget final : public STableRow<TSharedPtr<FBoneTreeWidgetElement>>
+	class SBoneTreeRowWidget final : public STableRow<TSharedPtr<FBoneTreeWidgetElement>>
 	{
 	public:
-		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedRef<FBoneTreeWidgetElement>& InTreeElement,
+		UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedRef<FBoneTreeWidgetElement>& InTreeElement,
 		               const TSharedPtr<SBoneTreeWidget>& InTreeView);
 
 	private:
 		TWeakPtr<FBoneTreeWidgetElement> TreeElement;
-		FText GetName() const;
+		UE_API FText GetName() const;
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneTreeWidget final : public STreeView<TSharedPtr<FBoneTreeWidgetElement>>
+	class SBoneTreeWidget final : public STreeView<TSharedPtr<FBoneTreeWidgetElement>>
 	{
 		SLATE_BEGIN_ARGS(SBoneTreeWidget) { }
 			SLATE_ARGUMENT(TSharedPtr<SBoneListWidget>, BoneListWidget)
 		SLATE_END_ARGS()
 
 	public:
-		void Construct(const FArguments& InArgs);
-		void RefreshElements(const TArray<FName>& BoneNames, const FReferenceSkeleton* RefSkeleton, const FString& FilterText);
-		TArray<FName> ExtractAllElementNames() const;
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API void RefreshElements(const TArray<FName>& BoneNames, const FReferenceSkeleton* RefSkeleton, const FString& FilterText);
+		UE_API TArray<FName> ExtractAllElementNames() const;
 		const TArray<TSharedPtr<FBoneTreeWidgetElement>>& GetRootElements() const { return RootElements; }
 
 	private:
-		virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 		
-		static void RecursiveAddNames(const FBoneTreeWidgetElement& Element, TArray<FName>& OutNames);
-		TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FBoneTreeWidgetElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-		TSharedPtr<SWidget> OnContextMenuOpening() const;
-		static TSharedPtr<FBoneTreeWidgetElement> FindParentElementForBone(FName BoneName, const FReferenceSkeleton& RefSkeleton, const TMap<FName, TSharedPtr<FBoneTreeWidgetElement>>& NameToElementMap);
-		void RecursiveSortElements(const TSharedPtr<FBoneTreeWidgetElement>& Element);
-		static void HandleGetChildrenForTree(TSharedPtr<FBoneTreeWidgetElement> InItem, TArray<TSharedPtr<FBoneTreeWidgetElement>>& OutChildren);
+		static UE_API void RecursiveAddNames(const FBoneTreeWidgetElement& Element, TArray<FName>& OutNames);
+		UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FBoneTreeWidgetElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		UE_API TSharedPtr<SWidget> OnContextMenuOpening() const;
+		static UE_API TSharedPtr<FBoneTreeWidgetElement> FindParentElementForBone(FName BoneName, const FReferenceSkeleton& RefSkeleton, const TMap<FName, TSharedPtr<FBoneTreeWidgetElement>>& NameToElementMap);
+		UE_API void RecursiveSortElements(const TSharedPtr<FBoneTreeWidgetElement>& Element);
+		static UE_API void HandleGetChildrenForTree(TSharedPtr<FBoneTreeWidgetElement> InItem, TArray<TSharedPtr<FBoneTreeWidgetElement>>& OutChildren);
 
 	private:
 		TArray<TSharedPtr<FBoneTreeWidgetElement>> RootElements;
@@ -98,7 +100,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	 * It works directly on a TArray<FName> as source. You can use the GetBoneNames event to provide this array.
 	 * You can use some of the delegates to listen for changes to the array.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneListWidget final : public SCompoundWidget, public FEditorUndoClient
+	class SBoneListWidget final : public SCompoundWidget, public FEditorUndoClient
 	{
 		SLATE_BEGIN_ARGS(SBoneListWidget) {}
 			SLATE_ARGUMENT(TWeakObjectPtr<USkeleton>, Skeleton)
@@ -110,29 +112,29 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		SLATE_END_ARGS()
 
 	public:
-		virtual ~SBoneListWidget() override;
+		UE_API virtual ~SBoneListWidget() override;
 
-		void Construct(const FArguments& InArgs, FNotifyHook* InNotifyHook);
-		void Refresh() const;
-		TSharedPtr<SBoneTreeWidget> GetTreeWidget() const;
-		TSharedPtr<FUICommandList> GetCommandList() const;
+		UE_API void Construct(const FArguments& InArgs, FNotifyHook* InNotifyHook);
+		UE_API void Refresh() const;
+		UE_API TSharedPtr<SBoneTreeWidget> GetTreeWidget() const;
+		UE_API TSharedPtr<FUICommandList> GetCommandList() const;
 
 	private:
 		// FEditorUndoClient overrides.
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
+		UE_API virtual void PostUndo(bool bSuccess) override;
+		UE_API virtual void PostRedo(bool bSuccess) override;
 		// ~END FEditorUndoClient overrides.
 
-		void BindCommands(const TSharedPtr<FUICommandList>& InCommandList);
-		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshTree() const;
-		FReply OnAddBonesButtonClicked() const;
-		FReply OnClearBonesButtonClicked() const;
-		void NotifyPropertyChanged() const;
+		UE_API void BindCommands(const TSharedPtr<FUICommandList>& InCommandList);
+		UE_API void OnFilterTextChanged(const FText& InFilterText);
+		UE_API void RefreshTree() const;
+		UE_API FReply OnAddBonesButtonClicked() const;
+		UE_API FReply OnClearBonesButtonClicked() const;
+		UE_API void NotifyPropertyChanged() const;
 
-		void OnAddBones() const;
-		void OnRemoveBones() const;
-		void OnClearBones() const;
+		UE_API void OnAddBones() const;
+		UE_API void OnRemoveBones() const;
+		UE_API void OnClearBones() const;
 
 	private:
 		TSharedPtr<SBoneTreeWidget> TreeWidget;
@@ -147,3 +149,5 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		FBoneListWidgetGetBoneNames GetBoneNames;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

@@ -4,16 +4,18 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API CHAOSCLOTHASSETTOOLS_API
+
 namespace UE::Chaos::ClothAsset
 {
 	/**
 	 * Editor style setting up the cloth asset icons in editor.
 	 */
-	class CHAOSCLOTHASSETTOOLS_API FClothAssetEditorStyle final : public FSlateStyleSet
+	class FClothAssetEditorStyle final : public FSlateStyleSet
 	{
 	public:
-		FClothAssetEditorStyle();
-		virtual ~FClothAssetEditorStyle() override;
+		UE_API FClothAssetEditorStyle();
+		UE_API virtual ~FClothAssetEditorStyle() override;
 
 	public:
 		static FClothAssetEditorStyle& Get()
@@ -31,6 +33,8 @@ namespace UE::Chaos::ClothAsset
 		}
 
 	private:
-		static TOptional<FClothAssetEditorStyle> Singleton;
+		static UE_API TOptional<FClothAssetEditorStyle> Singleton;
 	};
 }  // End namespace UE::Chaos::ClothAsset
+
+#undef UE_API

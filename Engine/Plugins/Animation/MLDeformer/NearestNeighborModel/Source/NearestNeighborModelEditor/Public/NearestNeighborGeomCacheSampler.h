@@ -5,6 +5,8 @@
 #include "MLDeformerGeomCacheSampler.h"
 #include "NearestNeighborModelHelpers.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 class UAnimSequence;
 class UGeometryCache;
 class UNearestNeighborTrainingModel;
@@ -13,12 +15,12 @@ namespace UE::NearestNeighborModel
 {
 	class FNearestNeighborEditorModel;
 
-	class NEARESTNEIGHBORMODELEDITOR_API FNearestNeighborGeomCacheSampler
+	class FNearestNeighborGeomCacheSampler
 		: public UE::MLDeformer::FMLDeformerGeomCacheSampler
 	{
 	public:
 		// FMLDeformerGeomCacheSampler overrides
-		virtual void Sample(int32 InAnimFrameIndex) override;
+		UE_API virtual void Sample(int32 InAnimFrameIndex) override;
 		// ~END FMLDeformerGeomCacheSampler overrides
 
 		/** This will set the SkeletalMeshComponent with custom Anim and GeometryCacheComponent with custom Cache. 
@@ -26,25 +28,27 @@ namespace UE::NearestNeighborModel
 		 * Using this function will break Sample(). Call CustomSample() instead.
 		 * Do NOT use this function on EditorModel Samplers. 
 		 */ 
-		void Customize(UAnimSequence* Anim, UGeometryCache* Cache = nullptr);
+		UE_API void Customize(UAnimSequence* Anim, UGeometryCache* Cache = nullptr);
 
 		/**
 		 * Sample function used with Customize
 		 * @return true if sampling is successful
 		 */
-		bool CustomSample(int32 Frame);
+		UE_API bool CustomSample(int32 Frame);
 
 		/**
 		 * Get the Mesh Index Buffer of the skeletal mesh object used by the model.
 		 * 
 		 * @return A flattened array of the index buffer.
 		 */
-		TArray<uint32> GetMeshIndexBuffer() const;
+		UE_API TArray<uint32> GetMeshIndexBuffer() const;
 
 	private:
-		void SampleDualQuaternionDeltas(int32 InAnimFrameIndex);
-		EOpFlag GenerateMeshMappings();
-		EOpFlag CheckMeshMappingsEmpty() const;
-		FVector3f CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
+		UE_API void SampleDualQuaternionDeltas(int32 InAnimFrameIndex);
+		UE_API EOpFlag GenerateMeshMappings();
+		UE_API EOpFlag CheckMeshMappingsEmpty() const;
+		UE_API FVector3f CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
 	};
 }
+
+#undef UE_API

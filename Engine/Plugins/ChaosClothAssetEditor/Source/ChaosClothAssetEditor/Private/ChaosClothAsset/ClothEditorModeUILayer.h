@@ -5,19 +5,21 @@
 #include "BaseCharacterFXEditorModeUILayer.h"
 #include "ClothEditorModeUILayer.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 /** Interchange layer to manage built in tab locations within the editor's layout. **/
-UCLASS()
-class CHAOSCLOTHASSETEDITOR_API UChaosClothAssetEditorUISubsystem : public UAssetEditorUISubsystem
+UCLASS(MinimalAPI)
+class UChaosClothAssetEditorUISubsystem : public UAssetEditorUISubsystem
 {
 	GENERATED_BODY()
 public:
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	virtual void RegisterLayoutExtensions(FLayoutExtender& Extender) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual void RegisterLayoutExtensions(FLayoutExtender& Extender) override;
 
 	// Identifier for the Layout extension in ChaosClothAssetEditorToolkit's StandaloneDefaultLayout
-	static const FName EditorSidePanelAreaName;
+	static UE_API const FName EditorSidePanelAreaName;
 
 };
 
@@ -28,3 +30,4 @@ public:
 	FChaosClothAssetEditorModeUILayer(const IToolkitHost* InToolkitHost) : FBaseCharacterFXEditorModeUILayer(InToolkitHost) {}
 };
 
+#undef UE_API

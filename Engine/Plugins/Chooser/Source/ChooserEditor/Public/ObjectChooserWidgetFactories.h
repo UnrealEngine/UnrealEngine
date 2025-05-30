@@ -8,6 +8,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "StructViewerModule.h"
 
+#define UE_API CHOOSEREDITOR_API
+
 class UChooserTable;
 struct FChooserColumnBase;
 
@@ -20,27 +22,29 @@ namespace UE::ChooserEditor
 	typedef TFunction<TSharedRef<SWidget>(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged)> FChooserWidgetCreator;
 	typedef TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)> FColumnWidgetCreator;
 
-	class CHOOSEREDITOR_API FObjectChooserWidgetFactories
+	class FObjectChooserWidgetFactories
 	{
 	public:
 
-		static TSharedPtr<SWidget> CreateWidget(bool bReadOnly, UObject* TransactionObject, UScriptStruct* DataBaseType, FInstancedStruct* Data, UClass* ResultBaseClass,
+		static UE_API TSharedPtr<SWidget> CreateWidget(bool bReadOnly, UObject* TransactionObject, UScriptStruct* DataBaseType, FInstancedStruct* Data, UClass* ResultBaseClass,
 												FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(), FText NullValueDisplayText = FText());
 		
-		static TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged());
-		static TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, const UScriptStruct* BaseType, void* Value, const UStruct* ValueType, UClass* ResultBaseClass,
+		static UE_API TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged());
+		static UE_API TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, const UScriptStruct* BaseType, void* Value, const UStruct* ValueType, UClass* ResultBaseClass,
 										const FOnStructPicked& CreateClassCallback, TSharedPtr<SBorder>* InnerWidget = nullptr, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(),
 										FText NullValueDisplayText = FText());
 		
-		static TSharedPtr<SWidget> CreateColumnWidget(FChooserColumnBase* Column, const UStruct* ColumnType, UChooserTable* Chooser, int Row); // todo: chooser should be a UObject
+		static UE_API TSharedPtr<SWidget> CreateColumnWidget(FChooserColumnBase* Column, const UStruct* ColumnType, UChooserTable* Chooser, int Row); // todo: chooser should be a UObject
 		
-		static void RegisterWidgets();
+		static UE_API void RegisterWidgets();
 
-		static void RegisterWidgetCreator(const UStruct* Type, FChooserWidgetCreator Creator);
-		static void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
+		static UE_API void RegisterWidgetCreator(const UStruct* Type, FChooserWidgetCreator Creator);
+		static UE_API void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
 		
 	private:
-		static TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
-		static TMap<const UStruct*, FChooserWidgetCreator> ChooserWidgetCreators;
+		static UE_API TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
+		static UE_API TMap<const UStruct*, FChooserWidgetCreator> ChooserWidgetCreators;
 	};
 }
+
+#undef UE_API

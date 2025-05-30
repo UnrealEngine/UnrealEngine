@@ -14,7 +14,7 @@ class FOptimusEditorClipboard;
 class IOptimusEditor;
 class UOptimusDeformer;
 
-class OPTIMUSEDITOR_API IOptimusEditorModule
+class IOptimusEditorModule
 	: public IModuleInterface
 //	, public IHasMenuExtensibility
 //	, public IHasToolBarExtensibility,

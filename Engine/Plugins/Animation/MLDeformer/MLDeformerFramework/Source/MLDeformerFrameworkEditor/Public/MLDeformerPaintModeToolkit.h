@@ -6,6 +6,8 @@
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class IToolkitHost;
 class STextBlock;
 class SButton;
@@ -14,40 +16,40 @@ namespace UE::MLDeformer
 {
 	class FMLDeformerEditorToolkit;
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerPaintModeToolkit
+	class FMLDeformerPaintModeToolkit
 		: public FModeToolkit
 	{
 	public:
-		virtual ~FMLDeformerPaintModeToolkit() override;
+		UE_API virtual ~FMLDeformerPaintModeToolkit() override;
 	
 		// IToolkit overrides
-		virtual void Init(const TSharedPtr<IToolkitHost>& InToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
-		virtual FName GetToolkitFName() const override;
-		virtual FText GetBaseToolkitName() const override;
+		UE_API virtual void Init(const TSharedPtr<IToolkitHost>& InToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
+		UE_API virtual FName GetToolkitFName() const override;
+		UE_API virtual FText GetBaseToolkitName() const override;
 		virtual TSharedPtr<SWidget> GetInlineContent() const override			{ return ToolkitWidget; }
 
 		// FModeToolkit overrides
-		virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-		virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-		virtual FText GetActiveToolDisplayName() const override;
-		virtual FText GetActiveToolMessage() const override;
+		UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+		UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+		UE_API virtual FText GetActiveToolDisplayName() const override;
+		UE_API virtual FText GetActiveToolMessage() const override;
 
 		void SetMLDeformerEditor(FMLDeformerEditorToolkit* Editor)				{ MLDeformerEditor = Editor; }
 		UE::MLDeformer::FMLDeformerEditorToolkit* GetMLDeformerEditor() const	{ return MLDeformerEditor; }
 
 	private:
-		void PostNotification(const FText& Message);
-		void ClearNotification();
+		UE_API void PostNotification(const FText& Message);
+		UE_API void ClearNotification();
 
-		void PostWarning(const FText& Message);
-		void ClearWarning();
+		UE_API void PostWarning(const FText& Message);
+		UE_API void ClearWarning();
 
-		void UpdateActiveToolProperties(UInteractiveTool* Tool);
+		UE_API void UpdateActiveToolProperties(UInteractiveTool* Tool);
 
-		void RegisterPalettes();
+		UE_API void RegisterPalettes();
 		FDelegateHandle ActivePaletteChangedHandle;
 
-		void MakeToolAcceptCancelWidget();
+		UE_API void MakeToolAcceptCancelWidget();
 
 		FText ActiveToolName;
 		FText ActiveToolMessage;
@@ -65,3 +67,5 @@ namespace UE::MLDeformer
 		TSharedPtr<STextBlock> ToolWarningArea;
 	};
 } // namespace UE::MLDeformer
+
+#undef UE_API

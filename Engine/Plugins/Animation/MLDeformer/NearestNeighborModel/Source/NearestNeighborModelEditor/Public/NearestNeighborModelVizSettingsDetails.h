@@ -4,20 +4,24 @@
 
 #include "MLDeformerMorphModelVizSettingsDetails.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 namespace UE::NearestNeighborModel
 {
 	class FNearestNeighborEditorModel;
-	class NEARESTNEIGHBORMODELEDITOR_API FNearestNeighborModelVizSettingsDetails
+	class FNearestNeighborModelVizSettingsDetails
 		: public UE::MLDeformer::FMLDeformerMorphModelVizSettingsDetails
 	{
 	public:
 		/** Makes a new instance of this detail layout class for a specific detail view requesting it. */
-		static TSharedRef<IDetailCustomization> MakeInstance();
-		virtual void AddAdditionalSettings() override;
+		static UE_API TSharedRef<IDetailCustomization> MakeInstance();
+		UE_API virtual void AddAdditionalSettings() override;
 
 	private:
-		void AddTrainingMeshAdditionalSettings();
-		void AddLiveAdditionalSettings();
-		FNearestNeighborEditorModel* GetCastEditorModel() const;
+		UE_API void AddTrainingMeshAdditionalSettings();
+		UE_API void AddLiveAdditionalSettings();
+		UE_API FNearestNeighborEditorModel* GetCastEditorModel() const;
 	};
 }	// namespace UE::NearestNeighborModel
+
+#undef UE_API

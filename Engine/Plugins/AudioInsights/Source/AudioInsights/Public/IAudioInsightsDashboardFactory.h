@@ -8,7 +8,7 @@
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API IDashboardFactory
+	class IDashboardFactory
 	{
 	public:
 		virtual ~IDashboardFactory() = default;

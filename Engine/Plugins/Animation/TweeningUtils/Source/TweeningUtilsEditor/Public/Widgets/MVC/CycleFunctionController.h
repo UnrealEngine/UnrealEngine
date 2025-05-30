@@ -7,6 +7,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FUICommandInfo;
 class FUICommandList;
 
@@ -16,7 +18,7 @@ class FTweenModel;
 class ITweenModelContainer;
 
 /** Cycles through functions on a tween model. */
-class TWEENINGUTILSEDITOR_API FCycleFunctionController : public FNoncopyable
+class FCycleFunctionController : public FNoncopyable
 {
 public:
 
@@ -29,7 +31,7 @@ public:
 	 * @param InCommandList The command list to add / remove the command to / from.
 	 * @param InCycleCommand The command that cycles the function
 	 */
-	explicit FCycleFunctionController(
+	UE_API explicit FCycleFunctionController(
 		TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
 		const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
 		FHandleTweenChange InHandleTweenChange,
@@ -37,13 +39,13 @@ public:
 		TSharedPtr<FUICommandInfo> InCycleCommand
 		);
 	/** Version that defauls the cycle command to FTweenUtilsCommands::ChangeAnimSliderTool. */
-	explicit FCycleFunctionController(
+	UE_API explicit FCycleFunctionController(
 		TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
 		const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
 		FHandleTweenChange InHandleTweenChange,
 		const TSharedRef<FUICommandList>& InCommandList
 		); 
-	virtual ~FCycleFunctionController();
+	UE_API virtual ~FCycleFunctionController();
 	
 private:
 	
@@ -60,6 +62,8 @@ private:
 	const TSharedPtr<FUICommandInfo> CycleCommand;
 	
 	/** Sets the next tween function. */
-	void CycleToNextFunction();
+	UE_API void CycleToNextFunction();
 };
 }
+
+#undef UE_API

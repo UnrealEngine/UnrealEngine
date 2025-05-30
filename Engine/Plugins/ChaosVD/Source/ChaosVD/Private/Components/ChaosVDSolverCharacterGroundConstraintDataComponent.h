@@ -5,16 +5,20 @@
 #include "ChaosVDConstraintDataComponent.h"
 #include "ChaosVDSolverCharacterGroundConstraintDataComponent.generated.h"
 
-UCLASS()
-class CHAOSVD_API UChaosVDSolverCharacterGroundConstraintDataComponent : public UChaosVDConstraintDataComponent
+#define UE_API CHAOSVD_API
+
+UCLASS(MinimalAPI)
+class UChaosVDSolverCharacterGroundConstraintDataComponent : public UChaosVDConstraintDataComponent
 {
 	GENERATED_BODY()
 public:
-	virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr) override;
+	UE_API virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr) override;
 
-	virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
+	UE_API virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
 
-	void HandleSceneUpdated();
+	UE_API void HandleSceneUpdated();
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 };
+
+#undef UE_API

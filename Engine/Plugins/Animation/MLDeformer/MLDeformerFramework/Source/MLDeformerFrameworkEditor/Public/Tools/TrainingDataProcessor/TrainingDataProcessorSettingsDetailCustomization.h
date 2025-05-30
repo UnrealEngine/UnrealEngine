@@ -6,6 +6,8 @@
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerModel;
 class UMLDeformerTrainingDataProcessorSettings;
 class USkeleton;
@@ -16,26 +18,28 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	/**
 	 * The detail customization class for the UMLDeformerTrainingDataProcessorSettings class.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FTrainingDataProcessorSettingsDetailCustomization final : public IDetailCustomization
+	class FTrainingDataProcessorSettingsDetailCustomization final : public IDetailCustomization
 	{
 	public:
-		static TSharedRef<IDetailCustomization> MakeInstance();
+		static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+		UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 	private:
-		EVisibility GetNoInputBonesWarningVisibility() const;
-		EVisibility GetNoFramesWarningVisibility() const;
-		EVisibility GetSkeletonMismatchErrorVisibility() const;
+		UE_API EVisibility GetNoInputBonesWarningVisibility() const;
+		UE_API EVisibility GetNoFramesWarningVisibility() const;
+		UE_API EVisibility GetSkeletonMismatchErrorVisibility() const;
 		
-		FReply OnCreateNewButtonClicked() const;
-		int32 GetTotalNumInputFrames() const;
-		bool FilterAnimSequences(const FAssetData& AssetData) const;
+		UE_API FReply OnCreateNewButtonClicked() const;
+		UE_API int32 GetTotalNumInputFrames() const;
+		UE_API bool FilterAnimSequences(const FAssetData& AssetData) const;
 		
-		static void Refresh(IDetailLayoutBuilder* DetailBuilder);
-		static FString FindDefaultAnimSequencePath(const UMLDeformerModel* Model);
+		static UE_API void Refresh(IDetailLayoutBuilder* DetailBuilder);
+		static UE_API FString FindDefaultAnimSequencePath(const UMLDeformerModel* Model);
 
 	private:
 		TWeakObjectPtr<UMLDeformerTrainingDataProcessorSettings> TrainingDataProcessorSettings;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

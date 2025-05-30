@@ -7,26 +7,28 @@
 
 #include "AnimGraphNode_LiveLinkPose.generated.h"
 
+#define UE_API LIVELINKGRAPHNODE_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 
 
-UCLASS()
-class LIVELINKGRAPHNODE_API UAnimGraphNode_LiveLinkPose : public UAnimGraphNode_Base
+UCLASS(MinimalAPI)
+class UAnimGraphNode_LiveLinkPose : public UAnimGraphNode_Base
 {
 	GENERATED_BODY()
 
 public:
 
 	//~ UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetMenuCategory() const;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetMenuCategory() const;
 	//~ End of UEdGraphNode
 
 	//~ Begin UK2Node interface
-	virtual void ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeChanges) override;
-	virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	UE_API virtual void ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeChanges) override;
+	UE_API virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
 	//~ End UK2Node interface
 
 public:
@@ -35,3 +37,5 @@ public:
 	FAnimNode_LiveLinkPose Node;
 
 };
+
+#undef UE_API

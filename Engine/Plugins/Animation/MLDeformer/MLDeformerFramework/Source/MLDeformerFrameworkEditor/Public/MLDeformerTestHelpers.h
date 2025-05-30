@@ -5,6 +5,8 @@
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerAsset;
 class UMLDeformerModel;
 
@@ -14,22 +16,22 @@ namespace UE::MLDeformer
 	class FMLDeformerEditorModelRegistry;
 
 	/** A scoped ML Deformer editor, which auto closes the window on destruction. */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerScopedEditor
+	class FMLDeformerScopedEditor
 	{
 	public:
 		FMLDeformerScopedEditor() = delete;
 		FMLDeformerScopedEditor(const FMLDeformerScopedEditor&) = delete;
 		FMLDeformerScopedEditor(FMLDeformerScopedEditor&&) = delete;
-		FMLDeformerScopedEditor(FMLDeformerEditorToolkit* InEditor);
-		FMLDeformerScopedEditor(UMLDeformerAsset* Asset);
-		FMLDeformerScopedEditor(const FString& AssetName);
-		~FMLDeformerScopedEditor();	// Auto close the editor window.
-		bool IsValid() const;
-		void SetCloseEditor(bool bCloseOnDestroy);
-		FMLDeformerEditorToolkit* Get() const;
+		UE_API FMLDeformerScopedEditor(FMLDeformerEditorToolkit* InEditor);
+		UE_API FMLDeformerScopedEditor(UMLDeformerAsset* Asset);
+		UE_API FMLDeformerScopedEditor(const FString& AssetName);
+		UE_API ~FMLDeformerScopedEditor();	// Auto close the editor window.
+		UE_API bool IsValid() const;
+		UE_API void SetCloseEditor(bool bCloseOnDestroy);
+		UE_API FMLDeformerEditorToolkit* Get() const;
 		FMLDeformerEditorToolkit* operator = (const FMLDeformerScopedEditor&) = delete;
 		FMLDeformerEditorToolkit* operator = (const FMLDeformerScopedEditor&&) = delete;
-		FMLDeformerEditorToolkit* operator ->() const;
+		UE_API FMLDeformerEditorToolkit* operator ->() const;
 
 	private:
 		FMLDeformerEditorToolkit* Editor = nullptr;
@@ -37,7 +39,7 @@ namespace UE::MLDeformer
 	};
 
 	/** Some helper functions for testing ML Deformer related things. */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerTestHelpers
+	class FMLDeformerTestHelpers
 	{
 	public:
 		/**
@@ -46,7 +48,7 @@ namespace UE::MLDeformer
 		 * @param Asset A pointer to the asset to open an editor for.
 		 * @return A pointer to the editor toolkit, or nullptr when it didn't succeed.
 		 */
-		static FMLDeformerEditorToolkit* OpenAssetEditor(UMLDeformerAsset* Asset);
+		static UE_API FMLDeformerEditorToolkit* OpenAssetEditor(UMLDeformerAsset* Asset);
 
 		/**
 		 * Open the asset editor for a given ML Deformer asset, by its package name.
@@ -55,7 +57,7 @@ namespace UE::MLDeformer
 		 * @param Asset The package name, for example something like: "/MLDeformerFramework/Tests/MLD_Rampage.MLD_Rampage".
 		 * @return A pointer to the editor toolkit, or nullptr when it didn't succeed.
 		 */
-		static FMLDeformerEditorToolkit* OpenAssetEditor(const FString& AssetName);
+		static UE_API FMLDeformerEditorToolkit* OpenAssetEditor(const FString& AssetName);
 
 		/**
 		 * Post an edit change event for a given property in the Model class.
@@ -63,6 +65,8 @@ namespace UE::MLDeformer
 		 * @param PropertyName The name of the property (the class member name).
 		 * @return Returns true if successfully emitted the PostEditChangeProperty call, or false if the property cannot be found.
 		 */
-		static bool PostModelPropertyChanged(UMLDeformerModel* Model, const FName PropertyName);
+		static UE_API bool PostModelPropertyChanged(UMLDeformerModel* Model, const FName PropertyName);
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

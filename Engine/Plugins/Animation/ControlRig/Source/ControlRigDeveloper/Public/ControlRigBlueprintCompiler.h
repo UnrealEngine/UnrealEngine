@@ -4,15 +4,17 @@
 
 #include "RigVMBlueprintCompiler.h"
 
-class CONTROLRIGDEVELOPER_API FControlRigBlueprintCompiler : public FRigVMBlueprintCompiler
+#define UE_API CONTROLRIGDEVELOPER_API
+
+class FControlRigBlueprintCompiler : public FRigVMBlueprintCompiler
 {
 public:
 	/** IBlueprintCompiler interface */
-	virtual bool CanCompile(const UBlueprint* Blueprint) override;
-	virtual void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
+	UE_API virtual bool CanCompile(const UBlueprint* Blueprint) override;
+	UE_API virtual void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
 };
 
-class CONTROLRIGDEVELOPER_API FControlRigBlueprintCompilerContext : public FRigVMBlueprintCompilerContext
+class FControlRigBlueprintCompilerContext : public FRigVMBlueprintCompilerContext
 {
 public:
 	FControlRigBlueprintCompilerContext(UBlueprint* SourceSketch, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompilerOptions)
@@ -21,6 +23,8 @@ public:
 	}
 
 	// FKismetCompilerContext interface
-	virtual void SpawnNewClass(const FString& NewClassName) override;
-	virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject) override;
+	UE_API virtual void SpawnNewClass(const FString& NewClassName) override;
+	UE_API virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject) override;
 };
+
+#undef UE_API

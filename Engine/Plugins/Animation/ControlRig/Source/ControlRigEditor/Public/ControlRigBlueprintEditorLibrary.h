@@ -13,6 +13,8 @@
 #include "RigVMEditorBlueprintLibrary.h"
 #include "ControlRigBlueprintEditorLibrary.generated.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 UENUM(BlueprintType)
 enum class ECastToControlRigBlueprintCases : uint8
 {
@@ -20,44 +22,45 @@ enum class ECastToControlRigBlueprintCases : uint8
 	CastFailed
 };
 
-UCLASS(BlueprintType, meta=(ScriptName="ControlRigBlueprintLibrary"))
-class CONTROLRIGEDITOR_API UControlRigBlueprintEditorLibrary : public URigVMEditorBlueprintLibrary
+UCLASS(MinimalAPI, BlueprintType, meta=(ScriptName="ControlRigBlueprintLibrary"))
+class UControlRigBlueprintEditorLibrary : public URigVMEditorBlueprintLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint", Meta = (ExpandEnumAsExecs = "Branches"))
-	static void CastToControlRigBlueprint(
+	static UE_API void CastToControlRigBlueprint(
 		UObject* Object, 
 		ECastToControlRigBlueprintCases& Branches,
 		UControlRigBlueprint*& AsControlRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	static void SetPreviewMesh(UControlRigBlueprint* InRigBlueprint, USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true);
+	static UE_API void SetPreviewMesh(UControlRigBlueprint* InRigBlueprint, USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true);
 	
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static USkeletalMesh* GetPreviewMesh(UControlRigBlueprint* InRigBlueprint);
+	static UE_API USkeletalMesh* GetPreviewMesh(UControlRigBlueprint* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	static void RequestControlRigInit(UControlRigBlueprint* InRigBlueprint);
+	static UE_API void RequestControlRigInit(UControlRigBlueprint* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static TArray<UControlRigBlueprint*> GetCurrentlyOpenRigBlueprints();
+	static UE_API TArray<UControlRigBlueprint*> GetCurrentlyOpenRigBlueprints();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static TArray<UStruct*> GetAvailableRigUnits();
+	static UE_API TArray<UStruct*> GetAvailableRigUnits();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static URigHierarchy* GetHierarchy(UControlRigBlueprint* InRigBlueprint);
+	static UE_API URigHierarchy* GetHierarchy(UControlRigBlueprint* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static URigHierarchyController* GetHierarchyController(UControlRigBlueprint* InRigBlueprint);
+	static UE_API URigHierarchyController* GetHierarchyController(UControlRigBlueprint* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintCallable, Category = "Control Rig Blueprint")
-	static void SetupAllEditorMenus();
+	static UE_API void SetupAllEditorMenus();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static TArray<FRigModuleDescription> GetAvailableRigModules();
+	static UE_API TArray<FRigModuleDescription> GetAvailableRigModules();
 };
 
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "MLDeformerMasking.h"
 #include "Rendering/ColorVertexBuffer.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerMorphModel;
 class UMLDeformerMorphModelVizSettings;
 
@@ -17,27 +19,27 @@ namespace UE::MLDeformer
 	/**
 	 * The editor model related to the runtime UMLDeformerMorphModel class, or models inherited from that.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerMorphModelEditorModel
+	class FMLDeformerMorphModelEditorModel
 		: public FMLDeformerGeomCacheEditorModel
 	{
 	public:
 		// We need to implement this static MakeInstance method.
-		static FMLDeformerEditorModel* MakeInstance();
+		static UE_API FMLDeformerEditorModel* MakeInstance();
 
 		// FGCObject overrides.
 		virtual FString GetReferencerName() const override { return TEXT("FMLDeformerMorphModelEditorModel"); }
 		// ~END FGCObject overrides.
 
 		// FMLDeformerEditorModel overrides.
-		virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
-		virtual FString GetHeatMapDeformerGraphPath() const override;
-		virtual FString GetHeatMapDeformerGraphDualQuatPath() const override;
-		virtual void OnPreTraining() override;
-		virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override;
-		virtual void OnMaxNumLODsChanged() override;
-		virtual void OnObjectModified(UObject* Object) override;
+		UE_API virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
+		UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
+		UE_API virtual FString GetHeatMapDeformerGraphPath() const override;
+		UE_API virtual FString GetHeatMapDeformerGraphDualQuatPath() const override;
+		UE_API virtual void OnPreTraining() override;
+		UE_API virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override;
+		UE_API virtual void OnMaxNumLODsChanged() override;
+		UE_API virtual void OnObjectModified(UObject* Object) override;
 		// ~END FMLDeformerEditorModel overrides.
 
 		/**
@@ -53,7 +55,7 @@ namespace UE::MLDeformer
 		 * Get the mask buffer for a given morph target.
 		 * @param MorphTargetIndex The morph target index, excluding the first 'means' morph target that we always have, so 0 would mean the actual first real morph target.
 		 */
-		virtual const TArrayView<const float> GetMaskForMorphTarget(int32 MorphTargetIndex) const;
+		UE_API virtual const TArrayView<const float> GetMaskForMorphTarget(int32 MorphTargetIndex) const;
 
 		/**
 		 * Check if input masking is supported in this model.
@@ -61,7 +63,7 @@ namespace UE::MLDeformer
 		 * On default this is disabled.
 		 * @return Returns true if supported, or false otherwise.
 		 */
-		virtual bool IsInputMaskingSupported() const;
+		UE_API virtual bool IsInputMaskingSupported() const;
 
 		/**
 		 * Fill the mask buffer for a given item with a specific value.
@@ -70,7 +72,7 @@ namespace UE::MLDeformer
 		 * @param MaskBuffer The mask buffer to write to. The mask buffer view has Model->GetBaseNumVerts() elements.
 		 * @param Value The value to write for all vertices.
 		 */
-		void FillMaskValues(TArrayView<float> ItemMaskBuffer, float Value) const;
+		UE_API void FillMaskValues(TArrayView<float> ItemMaskBuffer, float Value) const;
 
 		/**
 		 * Add bone influences to the mask.
@@ -78,10 +80,10 @@ namespace UE::MLDeformer
 		 * @param SkeletonBoneIndex The bone index inside our reference skeleton.
 		 * @param MaskBuffer The mask buffer to write to.
 		 */
-		void ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer);
+		UE_API void ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer);
 
 		UE_DEPRECATED(5.4, "Please use the RecursiveAddBoneToMaskUpwards that doesn't take the VirtualParentTable as parameter.")
-		void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
+		UE_API void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
 		/**
 		 * Recursively add bone masks for this bone and its parents.
@@ -92,10 +94,10 @@ namespace UE::MLDeformer
 		 * @param OutBoneAdded The list of bones that we already added to the mask. Bones that are in this list will not be added to the mask again.
 		 * @param CurHierarchyDepth The current recursive hierarchy depth. This is used to track how deep we are when moving up the hierarchy. A value of 1 means we are currently adding the parent of the initial bone.
 		 */
-		void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
+		UE_API void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
 		UE_DEPRECATED(5.4, "Please use the RecursiveAddBoneToMaskDownwards that doesn't take the VirtualParentTable as parameter.")
-		void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
+		UE_API void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
 		/**
 		 * Recursively add bone masks for this bone and its children.
@@ -106,7 +108,7 @@ namespace UE::MLDeformer
 		 * @param OutBoneAdded The list of bones that we already added to the mask. Bones that are in this list will not be added to the mask again.
 		 * @param CurHierarchyDepth The current recursive hierarchy depth. This is used to track how deep we are when moving down the hierarchy. A value of 1 means we are currently adding a child node of the initial bone.
 		 */
-		void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
+		UE_API void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
 		/**
 		 * Add any required bone to the mask.
@@ -118,7 +120,7 @@ namespace UE::MLDeformer
 		 * @param OutBonesAdded The list of bones we added to the mask. This list can contain items already. Bones that are already in the list won't be added to the mask again.
 		 */
 		UE_DEPRECATED(5.4, "This method will be removed.")
-		void AddRequiredBones(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded);
+		UE_API void AddRequiredBones(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded);
 
 		/**
 		 * Find the virtual parent for a given bone.
@@ -130,7 +132,7 @@ namespace UE::MLDeformer
 		 * @see BuildVirtualParentTable.
 		 */
 		UE_DEPRECATED(5.4, "This method will be removed.")
-		int32 FindVirtualParentIndex(const FReferenceSkeleton& RefSkel, int32 BoneIndex, const TArray<FName>& IncludedBoneNames) const;
+		UE_API int32 FindVirtualParentIndex(const FReferenceSkeleton& RefSkel, int32 BoneIndex, const TArray<FName>& IncludedBoneNames) const;
 
 		/**
 		 * Build a mapping table that tells us the virtual parent for each bone in the ref skeleton.
@@ -143,7 +145,7 @@ namespace UE::MLDeformer
 		 * @return Returns a mapping array with the length of number of bones in the reference skeleton. Each array element contains a bone index inside the reference skeleton as well.
 		 */
 		UE_DEPRECATED(5.4, "This method will be removed.")
-		TArray<int32> BuildVirtualParentTable(const FReferenceSkeleton& RefSkel, const TArray<FName>& IncludedBoneNames) const;
+		UE_API TArray<int32> BuildVirtualParentTable(const FReferenceSkeleton& RefSkel, const TArray<FName>& IncludedBoneNames) const;
 
 		/**
 		 * Apply the mask info to the mask buffer of floats.
@@ -151,7 +153,7 @@ namespace UE::MLDeformer
 		 * @param MaskInfo The mask info object to apply to the float mask buffer.
 		 * @param ItemMaskBuffer The mask buffer for this item. This should be an array view of size NumBaseMeshVerts.
 		 */
-		void ApplyMaskInfoToBuffer(const USkeletalMesh* SkeletalMesh, const FMLDeformerMaskInfo& MaskInfo, TArrayView<float> ItemMaskBuffer);
+		UE_API void ApplyMaskInfoToBuffer(const USkeletalMesh* SkeletalMesh, const FMLDeformerMaskInfo& MaskInfo, TArrayView<float> ItemMaskBuffer);
 
 		/**
 		 * Apply a generated mask to a specific vertex attribute.
@@ -162,14 +164,14 @@ namespace UE::MLDeformer
 		 * @param MaskInfo The mask info object that we generate the mask from.
 		 * @param AttributeRef The output vertex attributes to write to.
 		 */
-		void ApplyGeneratedMaskToVertexAttributes(USkeletalMesh* SkeletalMesh, FMLDeformerMaskInfo& MaskInfo, TVertexAttributesRef<float> AttributeRef);
+		UE_API void ApplyGeneratedMaskToVertexAttributes(USkeletalMesh* SkeletalMesh, FMLDeformerMaskInfo& MaskInfo, TVertexAttributesRef<float> AttributeRef);
 
 		// Helpers.
-		UMLDeformerMorphModel* GetMorphModel() const;
-		UMLDeformerMorphModelVizSettings* GetMorphModelVizSettings() const;
+		UE_API UMLDeformerMorphModel* GetMorphModel() const;
+		UE_API UMLDeformerMorphModelVizSettings* GetMorphModelVizSettings() const;
 
 	protected:
-		void TransferMorphTargets(TArray<UMorphTarget*> MorphTargetsLODZero);
+		UE_API void TransferMorphTargets(TArray<UMorphTarget*> MorphTargetsLODZero);
 
 		/**
 		 * Initialize a set of engine morph targets and compress them to GPU friendly buffers.
@@ -178,20 +180,20 @@ namespace UE::MLDeformer
 		 * the first morph target, etc. In other words, the layout is: [morph0_deltas][morph1_deltas][morph2_deltas][...].
 		 * @param Deltas The deltas for all morph targets concatenated. So the number of items in this array is a multiple of Model->GetNumBaseVerts().
 		 */
-		virtual void InitEngineMorphTargets(const TArray<FVector3f>& Deltas);
+		UE_API virtual void InitEngineMorphTargets(const TArray<FVector3f>& Deltas);
 
 		/**
 		 * Clamp the current morph target number inside the visualization settings to a valid range.
 		 * This won't let the number of the morph target that we are visualizing go above the total number of morph targets.
 		 */
-		void ClampMorphTargetNumber();
+		UE_API void ClampMorphTargetNumber();
 
 		/**
 		 * Update the morph target error values. This assigns an error value for each morph target.
 		 * Internally this calls SetMorphTargetsErrorOrder to set the actual order and errors.
 		 * @param MorphTargets The morph targets to calculate the errors and order for.
 		 */
-		void UpdateMorphErrorValues(TArrayView<UMorphTarget*> MorphTargets);
+		UE_API void UpdateMorphErrorValues(TArrayView<UMorphTarget*> MorphTargets);
 
 		/**
 		 * Calculate the normals for a given morph target.
@@ -204,10 +206,10 @@ namespace UE::MLDeformer
 		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
 		 */
 		UE_DEPRECATED(5.3, "Please use the CalcMorphTargetNormals method that takes more parameters.")
-		virtual void CalcMorphTargetNormals(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
+		UE_API virtual void CalcMorphTargetNormals(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
 
 		UE_DEPRECATED(5.5, "Please use the CalcMorphTaretNormals that takes an array named GlobalMaskWeights.")
-		virtual void CalcMorphTargetNormals(
+		UE_API virtual void CalcMorphTargetNormals(
 			int32 LOD,
 			const USkeletalMesh* SkelMesh,
 			int32 MorphTargetIndex,
@@ -235,7 +237,7 @@ namespace UE::MLDeformer
 		 * @param GlobalMaskWeights The array of weights, one for each render vertex.
 		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
 		 */
-		virtual void CalcMorphTargetNormals(
+		UE_API virtual void CalcMorphTargetNormals(
 			int32 LOD,
 			const USkeletalMesh* SkelMesh,
 			int32 MorphTargetIndex,
@@ -259,10 +261,10 @@ namespace UE::MLDeformer
 		 * @param MorphTargetIndex The morph target number to visualize.
 		 * @param DrawOffset An offset to perform the debug draw at.
 		 */
-		void DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
+		UE_API void DebugDrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset);
 
 		/** Zero all deltas with a length equal to, or smaller than the threshold value. */
-		void ZeroDeltasByLengthThreshold(TArray<FVector3f>& Deltas, float Threshold);
+		UE_API void ZeroDeltasByLengthThreshold(TArray<FVector3f>& Deltas, float Threshold);
 
 		/**
 		 * Generate engine morph targets from a set of deltas.
@@ -278,7 +280,7 @@ namespace UE::MLDeformer
 		 * @param MaskBuffer An optional mask buffer that contains 'Model->GetNumBaseMeshVerts() * (MorphModel->GetNumMorphTargets() - 1)' number of floats. Deltas will be multiplied by this value. 
 		 *        When the mask buffer is an empty array, it will be ignored.
 		 */
-		void CreateMorphTargets(
+		UE_API void CreateMorphTargets(
 			TArray<UMorphTarget*>& OutMorphTargets,
 			const TArray<FVector3f>& Deltas,
 			const FString& NamePrefix = TEXT("MorphTarget_"),
@@ -295,7 +297,7 @@ namespace UE::MLDeformer
 		 * @param LOD The LOD index to generate the morphs for.
 		 * @param MorphErrorTolerance The error tolerance for the delta compression, in cm. Higher values compress better but can result in artifacts.
 		 */
-		void CompressMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD = 0, float MorphErrorTolerance = 0.01f);
+		UE_API void CompressMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD = 0, float MorphErrorTolerance = 0.01f);
 
 		/**
 		 * Calculate the normals for each vertex, given the triangle data and positions.
@@ -305,7 +307,7 @@ namespace UE::MLDeformer
 		 * @param VertexMap For each render vertex, an imported vertex number. For example, for a cube these indices go from 0..7.
 		 * @param OutNormals The array that will contain the normals. This will automatically be resized internally by this method.
 		 */
-		void CalcVertexNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
+		UE_API void CalcVertexNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const;
 
 		/**
 		 * Process and filter a vertex delta position and normal and apply scaling to it.
@@ -319,10 +321,10 @@ namespace UE::MLDeformer
 		 * @param GlobalMaskWeight The global weight value for this vertex. This global mask / weight is used to disable the deformer in specific regions on the mesh, for example where the head or neck connects with the body.
 		 * @return Returns true if this vertex should be included in the morph target, or false if it has been filtered out based on the provided delta threshold.
 		 */
-		bool ProcessVertexDelta(FVector3f& OutScaledDelta, FVector3f& OutScaledDeltaNormal, const FVector3f RawDelta, const FVector3f RawDeltaNormal, float DeltaThreshold, float MorphMaskWeight, float GlobalMaskWeight) const;
+		UE_API bool ProcessVertexDelta(FVector3f& OutScaledDelta, FVector3f& OutScaledDeltaNormal, const FVector3f RawDelta, const FVector3f RawDeltaNormal, float DeltaThreshold, float MorphMaskWeight, float GlobalMaskWeight) const;
 
 		UE_DEPRECATED(5.5, "Please use the CalcGlobalMaskWeights method instead")
-		float CalcGlobalMaskWeight(int32 RenderVertexIndex, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
+		UE_API float CalcGlobalMaskWeight(int32 RenderVertexIndex, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
 
 		/**
 		 * Calculate the global mask weight for a specific render vertex, using a color buffer and specified mask channel settings.
@@ -332,7 +334,7 @@ namespace UE::MLDeformer
 		 * @param bInvertMaskChannel Set to true when we should invert the weight value.
 		 * @return An array with a weight per render vertex. A value of 1.0 is returned when the mask channel is set to disable the mask. The return value is always between 0 and 1.
 		 */
-		TArray<float> CalcGlobalMaskWeights(const TArray<int32>& VertexMap, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
+		UE_API TArray<float> CalcGlobalMaskWeights(const TArray<int32>& VertexMap, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
 
 		/**
 		 * Tell the editor model that we should update the mask buffer on the next Tick call.
@@ -356,3 +358,5 @@ namespace UE::MLDeformer
 		bool bNeedsRebuildMaskInfo = false;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

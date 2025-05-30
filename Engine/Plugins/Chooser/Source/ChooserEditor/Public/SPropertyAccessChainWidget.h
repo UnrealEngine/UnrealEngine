@@ -7,13 +7,15 @@
 #include "IHasContext.h"
 #include "ChooserPropertyAccess.h"
 
+#define UE_API CHOOSEREDITOR_API
+
 namespace UE::ChooserEditor
 {
 DECLARE_DELEGATE(FPropertyAccessChainChanged)
 
 		
 // Wrapper widget for Property access widget, which can update when the target Class changes
-class CHOOSEREDITOR_API SPropertyAccessChainWidget : public SCompoundWidget
+class SPropertyAccessChainWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SPropertyAccessChainWidget)
@@ -29,21 +31,21 @@ public:
             
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs);
-	virtual ~SPropertyAccessChainWidget();
+	UE_API void Construct( const FArguments& InArgs);
+	UE_API virtual ~SPropertyAccessChainWidget();
 	
 	// Assign result from Property Access Widget to an FChooserPropertyBinding (Helper for OnAddBinding implementations)
-	static void SetPropertyBinding(IHasContextClass* HasContext, const TArray<FBindingChainElement>& InBindingChain, FChooserPropertyBinding& OutPropertyBinding);
+	static UE_API void SetPropertyBinding(IHasContextClass* HasContext, const TArray<FBindingChainElement>& InBindingChain, FChooserPropertyBinding& OutPropertyBinding);
 
 private:
-	TSharedRef<SWidget> CreatePropertyAccessWidget();
-	void UpdateWidget();
-	void ContextClassChanged();
+	UE_API TSharedRef<SWidget> CreatePropertyAccessWidget();
+	UE_API void UpdateWidget();
+	UE_API void ContextClassChanged();
 		
 	FString TypeFilter;
 	FString AlternateTypeFilter;
 	FString BindingColor;
-	FDelegateHandle ContextClassChangedHandle();
+	UE_API FDelegateHandle ContextClassChangedHandle();
 	IHasContextClass* ContextClassOwner = nullptr;
 	FOnAddBinding OnAddBinding;
 	FPropertyAccessChainChanged OnValueChanged;
@@ -53,3 +55,5 @@ private:
 	
 
 }
+
+#undef UE_API

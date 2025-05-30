@@ -16,7 +16,7 @@ class UOpenColorIOConfiguration;
  * Members are populated by data coming from a config file.
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "OpenColorIO Color Space"))
-struct OPENCOLORIO_API FOpenColorIOColorSpace
+struct FOpenColorIOColorSpace
 {
 	GENERATED_BODY()
 
@@ -30,7 +30,7 @@ public:
 	FOpenColorIOColorSpace(FOpenColorIOColorSpace&&) = default;
 	FOpenColorIOColorSpace& operator=(const FOpenColorIOColorSpace&) = default;
 	FOpenColorIOColorSpace& operator=(FOpenColorIOColorSpace&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	OPENCOLORIO_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Create and initialize a new instance.
@@ -60,7 +60,7 @@ public:
 	FString Description;
 
 	/** Delimiter used in the OpenColorIO library to make family hierarchies */
-	static const TCHAR* FamilyDelimiter;
+	static OPENCOLORIO_API const TCHAR* FamilyDelimiter;
 
 public:
 	bool operator==(const FOpenColorIOColorSpace& Other) const { return Other.ColorSpaceName == ColorSpaceName; }
@@ -70,20 +70,20 @@ public:
 	 * Get the string representation of this color space.
 	 * @return ColorSpace name. 
 	 */
-	FString ToString() const;
+	OPENCOLORIO_API FString ToString() const;
 
 	/** Return true if the index and name have been set properly */
-	bool IsValid() const;
+	OPENCOLORIO_API bool IsValid() const;
 
 	/** Reset members to default/empty values. */
-	void Reset();
+	OPENCOLORIO_API void Reset();
 
 	/** 
 	 * Return the family name at the desired depth level 
 	 * @param InDepth Desired depth in the family string. 0 == First layer. 
 	 * @return FamilyName at the desired depth. Empty string if depth level doesn't exist.
 	 */
-	FString GetFamilyNameAtDepth(int32 InDepth) const;
+	OPENCOLORIO_API FString GetFamilyNameAtDepth(int32 InDepth) const;
 };
 
 
@@ -99,7 +99,7 @@ enum class EOpenColorIOViewTransformDirection : uint8
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "OpenColorIO Display View"))
-struct OPENCOLORIO_API FOpenColorIODisplayView
+struct FOpenColorIODisplayView
 {
 	GENERATED_BODY()
 
@@ -110,7 +110,7 @@ public:
 	/**
 	 * Create and initialize a new instance.
 	 */
-	FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName, const FString& InDescription = FString());
+	OPENCOLORIO_API FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName, const FString& InDescription = FString());
 
 	/** Display name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorSpace)
@@ -124,13 +124,13 @@ public:
 	UPROPERTY()
 	FString Description;
 
-	FString ToString() const;
+	OPENCOLORIO_API FString ToString() const;
 
 	/** Return true if the index and name have been set properly */
-	bool IsValid() const;
+	OPENCOLORIO_API bool IsValid() const;
 
 	/** Reset members to default/empty values. */
-	void Reset();
+	OPENCOLORIO_API void Reset();
 
 public:
 	bool operator==(const FOpenColorIODisplayView& Other) const { return Other.Display == Display && Other.View == View; }
@@ -141,7 +141,7 @@ public:
  * Identifies a OCIO ColorSpace conversion.
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "OpenColorIO Color Conversion Settings"))
-struct OPENCOLORIO_API FOpenColorIOColorConversionSettings
+struct FOpenColorIOColorConversionSettings
 {
 	GENERATED_BODY()
 
@@ -149,7 +149,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnConversionSettingsChange);
 
 	/** Default constructor. */
-	FOpenColorIOColorConversionSettings();
+	OPENCOLORIO_API FOpenColorIOColorConversionSettings();
 
 	/** The source color space name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorSpace)
@@ -173,35 +173,35 @@ public:
 
 public:
 
-	void PostSerialize(const FArchive& Ar);
+	OPENCOLORIO_API void PostSerialize(const FArchive& Ar);
 
 	/**
 	 * Get a string representation of this conversion.
 	 * @return String representation, i.e. "ConfigurationAssetName - SourceColorSpace to DestinationColorSpace".
 	 */
-	FString ToString() const;
+	OPENCOLORIO_API FString ToString() const;
 
 	/**
 	 * Returns true if the source and destination color spaces are found in the configuration file
 	 */
-	bool IsValid() const;
+	OPENCOLORIO_API bool IsValid() const;
 
 	/** Returns a string representing the settings' source */
-	FString GetSourceString() const;
+	OPENCOLORIO_API FString GetSourceString() const;
 
 	/** Returns a string representing the settings' destination */
-	FString GetDestinationString() const;
+	OPENCOLORIO_API FString GetDestinationString() const;
 
 	/**
 	* Reset members to default/empty values.
 	* @param InDepth Desired depth in the family string. 0 == First layer. 
 	*/
-	void Reset(bool bResetConfigurationSource = false);
+	OPENCOLORIO_API void Reset(bool bResetConfigurationSource = false);
 
 	/**
 	* Ensure that the selected source and destination color spaces are valid, resets them otherwise.
 	*/
-	void ValidateColorSpaces();
+	OPENCOLORIO_API void ValidateColorSpaces();
 
 	bool operator==(const FOpenColorIOColorConversionSettings& Other) const { return Equals(Other); }
 	bool operator!=(const FOpenColorIOColorConversionSettings& Other) const { return !Equals(Other); }
@@ -217,7 +217,7 @@ public:
 	}
 	
 	/** Whether or not these settings are of the display-view type. */
-	bool IsDisplayView() const;
+	OPENCOLORIO_API bool IsDisplayView() const;
 };
 
 template<> struct TStructOpsTypeTraits<FOpenColorIOColorConversionSettings> : public TStructOpsTypeTraitsBase2<FOpenColorIOColorConversionSettings>
@@ -232,7 +232,7 @@ template<> struct TStructOpsTypeTraits<FOpenColorIOColorConversionSettings> : pu
  * Identifies an OCIO Display look configuration 
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "OpenColorIO Display Configuration"))
-struct OPENCOLORIO_API FOpenColorIODisplayConfiguration
+struct FOpenColorIODisplayConfiguration
 {
 	GENERATED_BODY()
 
@@ -248,8 +248,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorSpace)
 	FOpenColorIOColorConversionSettings ColorConfiguration;
 
-	bool Serialize(FArchive& Ar);
-	void PostSerialize(const FArchive& Ar);
+	OPENCOLORIO_API bool Serialize(FArchive& Ar);
+	OPENCOLORIO_API void PostSerialize(const FArchive& Ar);
 
 	/** Determines if this DisplayConfiguration is the same as another.*/
 	bool Equals(const FOpenColorIODisplayConfiguration& Other) const

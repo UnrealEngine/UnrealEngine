@@ -12,24 +12,26 @@
 #include "EdGraph/RigVMEdGraph.h"
 #include "ControlRigGraph.generated.h"
 
+#define UE_API CONTROLRIGDEVELOPER_API
+
 class UControlRigBlueprint;
 class UControlRigGraphSchema;
 class UControlRig;
 class URigVMController;
 struct FRigCurveContainer;
 
-UCLASS()
-class CONTROLRIGDEVELOPER_API UControlRigGraph : public URigVMEdGraph
+UCLASS(MinimalAPI)
+class UControlRigGraph : public URigVMEdGraph
 {
 	GENERATED_BODY()
 
 public:
-	UControlRigGraph();
+	UE_API UControlRigGraph();
 
 	/** Set up this graph */
-	virtual void InitializeFromBlueprint(URigVMBlueprint* InBlueprint) override;
+	UE_API virtual void InitializeFromBlueprint(URigVMBlueprint* InBlueprint) override;
 
-	virtual bool HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
+	UE_API virtual bool HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
 
 #if WITH_EDITOR
 
@@ -62,17 +64,17 @@ public:
 		return GetElementNameList(ERigElementType::Socket);
 	}
 
-	virtual const TArray<TSharedPtr<FRigVMStringWithTag>>* GetNameListForWidget(const FString& InWidgetName) const override;
+	UE_API virtual const TArray<TSharedPtr<FRigVMStringWithTag>>* GetNameListForWidget(const FString& InWidgetName) const override;
 
-	void CacheNameLists(URigHierarchy* InHierarchy, const FRigVMDrawContainer* DrawContainer, TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries);
-	const TArray<TSharedPtr<FRigVMStringWithTag>>* GetElementNameList(ERigElementType InElementType = ERigElementType::Bone) const;
-	const TArray<TSharedPtr<FRigVMStringWithTag>>* GetElementNameList(URigVMPin* InPin = nullptr) const;
-	const TArray<TSharedPtr<FRigVMStringWithTag>> GetSelectedElementsNameList() const;
-	const TArray<TSharedPtr<FRigVMStringWithTag>>* GetDrawingNameList(URigVMPin* InPin = nullptr) const;
-	const TArray<TSharedPtr<FRigVMStringWithTag>>* GetShapeNameList(URigVMPin* InPin = nullptr) const;
+	UE_API void CacheNameLists(URigHierarchy* InHierarchy, const FRigVMDrawContainer* DrawContainer, TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries);
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>>* GetElementNameList(ERigElementType InElementType = ERigElementType::Bone) const;
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>>* GetElementNameList(URigVMPin* InPin = nullptr) const;
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>> GetSelectedElementsNameList() const;
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>>* GetDrawingNameList(URigVMPin* InPin = nullptr) const;
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>>* GetShapeNameList(URigVMPin* InPin = nullptr) const;
 
-	FReply HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue);
-	FReply HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue);
+	UE_API FReply HandleGetSelectedClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue);
+	UE_API FReply HandleBrowseClicked(URigVMEdGraph* InEdGraph, URigVMPin* InPin, FString InDefaultValue);
 
 private:
 
@@ -155,7 +157,7 @@ private:
 	TArray<TSharedPtr<FRigVMStringWithTag>> ShapeNameList;
 	int32 LastHierarchyTopologyVersion;
 
-	static TArray<TSharedPtr<FRigVMStringWithTag>> EmptyElementNameList;
+	static UE_API TArray<TSharedPtr<FRigVMStringWithTag>> EmptyElementNameList;
 
 #endif
 
@@ -169,3 +171,5 @@ inline bool UControlRigGraph::IncludeElementInNameList<FRigControlElement>(const
 {
 	return !InElement->IsAnimationChannel();
 }
+
+#undef UE_API

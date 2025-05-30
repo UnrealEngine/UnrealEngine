@@ -5,6 +5,8 @@
 #include "IPropertyTypeCustomization.h"
 #include "PropertyHandle.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerTrainingDataProcessorSettings;
 class USkeleton;
 
@@ -14,23 +16,25 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	 * The property detail customization for a list of bones.
 	 * This is a detail customization for the type FMLDeformerTrainingDataProcessorBoneList.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FBoneListCustomization : public IPropertyTypeCustomization
+	class FBoneListCustomization : public IPropertyTypeCustomization
 	{
 	public:
-		static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+		static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 		//~ Begin IPropertyTypeCustomization overrides.
-		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow,
+		UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow,
 		                             IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder,
 		                               IPropertyTypeCustomizationUtils& StructCustomizationUtils) override { }
 		// ~End IPropertyTypeCustomization overrides.
 
 	private:
-		TArray<FName>* GetBoneNames() const;
+		UE_API TArray<FName>* GetBoneNames() const;
 
 	private:
 		TSharedPtr<IPropertyUtilities> PropertyUtilities;
 		TSharedPtr<IPropertyHandle> StructProperty;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

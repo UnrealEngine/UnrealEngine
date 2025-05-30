@@ -8,6 +8,8 @@
 #include "Framework/SlateDelegates.h"
 #include "Framework/Commands/UICommandList.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class SWidget;
 class FMenuBuilder;
 class SVerticalBox;
@@ -18,7 +20,7 @@ namespace UE::MLDeformer
 	class SMLDeformerInputCurvesWidget;
 	class FMLDeformerEditorModel;
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerInputWidget
+	class SMLDeformerInputWidget
 		: public SCompoundWidget
 	{
 	public:
@@ -26,23 +28,23 @@ namespace UE::MLDeformer
 		SLATE_ARGUMENT(FMLDeformerEditorModel*, EditorModel)
 		SLATE_END_ARGS()
 
-		struct MLDEFORMERFRAMEWORKEDITOR_API FSectionInfo
+		struct FSectionInfo
 		{
 			TAttribute<FText> PlusButtonTooltip;
 			TAttribute<FText> SectionTitle;
 			FOnClicked PlusButtonPressed;
 		};
 
-		void Construct(const FArguments& InArgs);
-		void AddSection(TSharedPtr<SWidget> Widget, const FSectionInfo& SectionInfo);
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API void AddSection(TSharedPtr<SWidget> Widget, const FSectionInfo& SectionInfo);
 
-		TSharedPtr<FUICommandList> GetBonesCommandList() const;
-		TSharedPtr<FUICommandList> GetCurvesCommandList() const;
+		UE_API TSharedPtr<FUICommandList> GetBonesCommandList() const;
+		UE_API TSharedPtr<FUICommandList> GetCurvesCommandList() const;
 
 		/**
 		 * Refresh all sub-widget contents.
 		 */
-		virtual void Refresh();
+		UE_API virtual void Refresh();
 
 		virtual void AddInputBonesMenuItems(FMenuBuilder& MenuBuilder) {}
 		virtual void AddInputBonesPlusIconMenuItems(FMenuBuilder& MenuBuilder) {}
@@ -59,23 +61,23 @@ namespace UE::MLDeformer
 		virtual void OnDeleteInputCurves(const TArray<FName>& Names) {}
 		virtual void OnAddAnimatedCurves() {}
 
-		virtual void ClearSelectionForAllWidgetsExceptThis(TSharedPtr<SWidget> ExceptThisWidget);
+		UE_API virtual void ClearSelectionForAllWidgetsExceptThis(TSharedPtr<SWidget> ExceptThisWidget);
 		virtual void OnSelectInputBone(FName BoneName) {}
 		virtual void OnSelectInputCurve(FName BoneName) {}
 
-		virtual TSharedPtr<SWidget> GetExtraBonePickerWidget();
+		UE_API virtual TSharedPtr<SWidget> GetExtraBonePickerWidget();
 
 		// Registers the commands that are being executed by the different widgets.
-		static void RegisterCommands();
-		static void UnregisterCommands();
+		static UE_API void RegisterCommands();
+		static UE_API void UnregisterCommands();
 
 	protected:
-		void AddSectionSeparator();
-		void CreateBonesWidget();
-		void CreateCurvesWidget();
+		UE_API void AddSectionSeparator();
+		UE_API void CreateBonesWidget();
+		UE_API void CreateCurvesWidget();
 
-		FReply ShowCurvesPlusIconContextMenu();
-		FReply ShowBonesPlusIconContextMenu();
+		UE_API FReply ShowCurvesPlusIconContextMenu();
+		UE_API FReply ShowBonesPlusIconContextMenu();
 
 	protected:
 		TSharedPtr<SMLDeformerInputBonesWidget> InputBonesWidget;
@@ -86,3 +88,5 @@ namespace UE::MLDeformer
 		FMLDeformerEditorModel* EditorModel = nullptr;
 	};
 }
+
+#undef UE_API

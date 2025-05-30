@@ -6,6 +6,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "RHIFwd.h"
 
+#define UE_API OPENCOLORIO_API
+
 struct FOpenColorIOColorConversionSettings;
 class FOpenColorIOTransformResource;
 class FRDGBuilder;
@@ -20,7 +22,7 @@ class UTextureRenderTarget2D;
 class UWorld;
 
 /** Resources needed by the FOpenColorIORendering pass function. */
-struct OPENCOLORIO_API FOpenColorIORenderPassResources
+struct FOpenColorIORenderPassResources
 {
 	/** Color transform pass (generated) shader. */
 	FOpenColorIOTransformResource* ShaderResource = nullptr;
@@ -44,7 +46,7 @@ enum class EOpenColorIOTransformAlpha : uint32
 };
 
 /** Entry point to trigger OpenColorIO conversion rendering */
-class OPENCOLORIO_API FOpenColorIORendering
+class FOpenColorIORendering
 {
 public:
 	FOpenColorIORendering() = delete;
@@ -58,7 +60,7 @@ public:
 	 * @param OutRenderTarget RenderTarget where to draw the input texture in the destination color space
 	 * @return True if a rendering command to apply the transform was queued.
 	 */
-	static bool ApplyColorTransform(UWorld* InWorld, const FOpenColorIOColorConversionSettings& InSettings, UTexture* InTexture, UTextureRenderTarget2D* OutRenderTarget);
+	static UE_API bool ApplyColorTransform(UWorld* InWorld, const FOpenColorIOColorConversionSettings& InSettings, UTexture* InTexture, UTextureRenderTarget2D* OutRenderTarget);
 
 
 	/**
@@ -68,7 +70,7 @@ public:
 	 * @param InFeatureLevel Rendering feature level
 	 * @return FOpenColorIORenderPassResources Render pass resources to be enqueue-copied onto the render thread.
 	 */
-	static FOpenColorIORenderPassResources GetRenderPassResources(const FOpenColorIOColorConversionSettings& InSettings, ERHIFeatureLevel::Type InFeatureLevel);
+	static UE_API FOpenColorIORenderPassResources GetRenderPassResources(const FOpenColorIOColorConversionSettings& InSettings, ERHIFeatureLevel::Type InFeatureLevel);
 
 	/**
 	 * Applies the color transform RDG pass with the provided resources.
@@ -82,7 +84,7 @@ public:
 	 * @param InGamma Display gamma
 	 * @param TransformAlpha Whether to unpremult/invert before applying the color transform
 	 */
-	static void AddPass_RenderThread(
+	static UE_API void AddPass_RenderThread(
 		FRDGBuilder& GraphBuilder,
 		FScreenPassViewInfo ViewInfo,
 		ERHIFeatureLevel::Type FeatureLevel,
@@ -102,7 +104,7 @@ public:
 	 * @param InPassInfo OpenColorIO shader and texture resources
 	 * @param TransformAlpha Whether to unpremult/invert before applying the color transform
 	 */
-	static void AddPass_RenderThread(
+	static UE_API void AddPass_RenderThread(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& View,
 		const FScreenPassTexture& Input,
@@ -113,8 +115,10 @@ public:
 	/** 
 	* This function sets up provided view and related family to properly support OCIO. 
 	*/
-	static void PrepareView(FSceneViewFamily& InViewFamily, FSceneView& InView);
+	static UE_API void PrepareView(FSceneViewFamily& InViewFamily, FSceneView& InView);
 	
 	UE_DEPRECATED(5.6, "This constant is deprecated, please use UTextureRenderTarget::GetDefaultDisplayGamma() instead.")
-	static float DefaultDisplayGamma;
+	static UE_API float DefaultDisplayGamma;
 };
+
+#undef UE_API

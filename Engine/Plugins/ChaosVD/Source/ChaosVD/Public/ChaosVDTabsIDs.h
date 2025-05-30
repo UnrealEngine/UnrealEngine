@@ -4,25 +4,29 @@
 
 #include "UObject/NameTypes.h"
 
+#define UE_API CHAOSVD_API
+
 /** Built-in CVD tab IDs */
-class CHAOSVD_API FChaosVDTabID
+class FChaosVDTabID
 {
 public:
 
-	static const FName ChaosVisualDebuggerTab;
-	static const FName PlaybackViewport;
-	static const FName WorldOutliner;
-	static const FName DetailsPanel;
-	static const FName IndependentDetailsPanel1;
-	static const FName IndependentDetailsPanel2;
-	static const FName IndependentDetailsPanel3;
-	static const FName IndependentDetailsPanel4;
-	static const FName OutputLog;
-	static const FName SolversTrack;
-	static const FName StatusBar;
-	static const FName CollisionDataDetails;
-	static const FName SceneQueryDataDetails;
-	static const FName ConstraintsInspector;
-	static const FName SceneQueryBrowser;
-	static const FName RecordedOutputLog;
+	static UE_API const FName ChaosVisualDebuggerTab;
+	static UE_API const FName PlaybackViewport;
+	static UE_API const FName WorldOutliner;
+	static UE_API const FName DetailsPanel;
+	static UE_API const FName IndependentDetailsPanel1;
+	static UE_API const FName IndependentDetailsPanel2;
+	static UE_API const FName IndependentDetailsPanel3;
+	static UE_API const FName IndependentDetailsPanel4;
+	static UE_API const FName OutputLog;
+	static UE_API const FName SolversTrack;
+	static UE_API const FName StatusBar;
+	static UE_API const FName CollisionDataDetails;
+	static UE_API const FName SceneQueryDataDetails;
+	static UE_API const FName ConstraintsInspector;
+	static UE_API const FName SceneQueryBrowser;
+	static UE_API const FName RecordedOutputLog;
 };
+
+#undef UE_API

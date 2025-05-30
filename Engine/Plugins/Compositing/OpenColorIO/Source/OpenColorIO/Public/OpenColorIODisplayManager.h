@@ -7,24 +7,26 @@
 #include "CoreMinimal.h"
 #include "OpenColorIOColorSpace.h"
 
+#define UE_API OPENCOLORIO_API
+
 class FOpenColorIODisplayExtension;
 class FViewportClient;
 
-class OPENCOLORIO_API FOpenColorIODisplayManager : public TSharedFromThis<FOpenColorIODisplayManager>
+class FOpenColorIODisplayManager : public TSharedFromThis<FOpenColorIODisplayManager>
 {
 public:
 
 	/** Will return the configuration associated to the desired viewport or create one if it's not tracked */
-	FOpenColorIODisplayConfiguration& FindOrAddDisplayConfiguration(FViewportClient* InViewportClient);
+	UE_API FOpenColorIODisplayConfiguration& FindOrAddDisplayConfiguration(FViewportClient* InViewportClient);
 
 	/** Returns the configuration for a given viewport if it was found, nullptr otherwise */
-	const FOpenColorIODisplayConfiguration* GetDisplayConfiguration(const FViewportClient* InViewportClient) const;
+	UE_API const FOpenColorIODisplayConfiguration* GetDisplayConfiguration(const FViewportClient* InViewportClient) const;
 
 	/** Remove display configuration associated with this viewport */
-	bool RemoveDisplayConfiguration(const FViewportClient* InViewportClient);
+	UE_API bool RemoveDisplayConfiguration(const FViewportClient* InViewportClient);
 
 	/** Whether or not InViewport has a display configuration linked to it */
-	bool IsTrackingViewport(const FViewportClient* InViewportClient) const;
+	UE_API bool IsTrackingViewport(const FViewportClient* InViewportClient) const;
 
 protected:
 
@@ -32,3 +34,4 @@ protected:
 	TArray<TSharedPtr<FOpenColorIODisplayExtension, ESPMode::ThreadSafe>> DisplayExtensions;
 };
 
+#undef UE_API

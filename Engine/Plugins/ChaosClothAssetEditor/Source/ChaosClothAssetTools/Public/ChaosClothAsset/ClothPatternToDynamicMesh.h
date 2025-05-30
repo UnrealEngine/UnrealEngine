@@ -5,6 +5,8 @@
 #include "ClothPatternVertexType.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOSCLOTHASSETTOOLS_API
+
 
 namespace UE::Geometry { class FDynamicMesh3; }
 class UChaosClothAsset;
@@ -21,11 +23,11 @@ namespace UE::Chaos::ClothAsset
 * Use MaterialOffset to specify an offset into the material group ID, and run a Fix up on any triangles without valid material IDs.
 * When MaterialOffset is INDEX_NONE, no offset is applied and nbo fix up is run. 
 */
-class CHAOSCLOTHASSETTOOLS_API FClothPatternToDynamicMesh
+class FClothPatternToDynamicMesh
 {
 public:
 
-	void Convert(
+	UE_API void Convert(
 		const TSharedRef<const FManagedArrayCollection> ClothCollection,
 		int32 PatternIndex,
 		EClothPatternVertexType VertexDataType,
@@ -33,7 +35,7 @@ public:
 		bool bDisableAttributes = false,
 		int32 MaterialOffset = INDEX_NONE);
 
-	void Convert(
+	UE_API void Convert(
 		const UChaosClothAsset* ClothAssetMeshIn,
 		int32 LODIndex,
 		int32 PatternIndex,
@@ -44,3 +46,4 @@ public:
 
 }	// namespace UE::Chaos::ClothAsset
 
+#undef UE_API

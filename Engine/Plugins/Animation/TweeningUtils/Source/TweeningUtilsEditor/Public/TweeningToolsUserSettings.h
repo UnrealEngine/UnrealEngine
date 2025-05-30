@@ -8,13 +8,15 @@
 #include "UObject/NameTypes.h"
 #include "TweeningToolsUserSettings.generated.h"
 
-UCLASS(Config=EditorPerProjectUserSettings)
-class TWEENINGUTILSEDITOR_API UTweeningToolsUserSettings : public UObject
+#define UE_API TWEENINGUTILSEDITOR_API
+
+UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
+class UTweeningToolsUserSettings : public UObject
 {
 	GENERATED_BODY()
 public:
 
-	static UTweeningToolsUserSettings* Get();
+	static UE_API UTweeningToolsUserSettings* Get();
 
 	/** Sets the preferred tween function for the given feature. */
 	void SetPreferredTweenFunction(FName InFeatureKey, FString InNewPreferredFunction)
@@ -35,3 +37,5 @@ private:
 	UPROPERTY(Config)
 	TMap<FName, FString> PreferredTweenFunction;
 };
+
+#undef UE_API

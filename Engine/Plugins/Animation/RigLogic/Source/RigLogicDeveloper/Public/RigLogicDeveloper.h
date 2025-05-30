@@ -5,11 +5,15 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API RIGLOGICDEVELOPER_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogRigLogicDeveloper, Log, All);
 
-class RIGLOGICDEVELOPER_API FRigLogicDeveloperModule : public IModuleInterface 
+class FRigLogicDeveloperModule : public IModuleInterface 
 {
 public:
-	void StartupModule() override;
-	void ShutdownModule() override;
+	UE_API void StartupModule() override;
+	UE_API void ShutdownModule() override;
 };
+
+#undef UE_API

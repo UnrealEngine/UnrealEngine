@@ -9,7 +9,7 @@
 
 
 USTRUCT(BlueprintType)
-struct CONTROLRIGEDITOR_API FRigSpacePickerBakeSettings
+struct FRigSpacePickerBakeSettings
 {
 	GENERATED_BODY();
 

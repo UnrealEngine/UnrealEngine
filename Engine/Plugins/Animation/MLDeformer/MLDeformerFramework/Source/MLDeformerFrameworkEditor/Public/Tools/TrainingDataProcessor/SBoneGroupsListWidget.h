@@ -11,6 +11,8 @@
 #include "Styling/SlateColor.h"
 #include "EditorUndoClient.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class USkeleton;
 class FUICommandList;
 class FNotifyHook;
@@ -35,10 +37,10 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FBoneGroupTreeElement final : public TSharedFromThis<FBoneGroupTreeElement>
+	class FBoneGroupTreeElement final : public TSharedFromThis<FBoneGroupTreeElement>
 	{
 	public:
-		static TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable,
+		static UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable,
 		                                               const TSharedRef<FBoneGroupTreeElement>& InTreeElement,
 		                                               const TSharedPtr<SBoneGroupsTreeWidget>& InTreeWidget);
 
@@ -54,14 +56,14 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneGroupTreeRowWidget final : public STableRow<TSharedPtr<FBoneGroupTreeElement>>
+	class SBoneGroupTreeRowWidget final : public STableRow<TSharedPtr<FBoneGroupTreeElement>>
 	{
 	public:
-		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedRef<FBoneGroupTreeElement>& InTreeElement,
+		UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, const TSharedRef<FBoneGroupTreeElement>& InTreeElement,
 		               const TSharedPtr<SBoneGroupsTreeWidget>& InTreeView);
 
 	private:
-		FText GetName() const;
+		UE_API FText GetName() const;
 
 	private:
 		TWeakPtr<FBoneGroupTreeElement> WeakTreeElement;
@@ -69,7 +71,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	};
 
 
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneGroupsTreeWidget final : public STreeView<TSharedPtr<FBoneGroupTreeElement>>
+	class SBoneGroupsTreeWidget final : public STreeView<TSharedPtr<FBoneGroupTreeElement>>
 	{
 	public:
 		friend class SBoneGroupsListWidget;
@@ -81,24 +83,24 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			SLATE_ARGUMENT(TSharedPtr<SBoneGroupsListWidget>, BoneGroupsWidget)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
-		void Refresh();
-		int32 GetNumSelectedGroups() const;
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API void Refresh();
+		UE_API int32 GetNumSelectedGroups() const;
 
 	private:
 		//~ Begin STreeView overrides.
-		virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 		//~ End STreeView overrides.
 
-		void AddElement(const TSharedPtr<FBoneGroupTreeElement>& Element, const TSharedPtr<FBoneGroupTreeElement>& ParentElement);
-		const TArray<TSharedPtr<FBoneGroupTreeElement>>& GetRootElements() const;
-		TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FBoneGroupTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-		TSharedPtr<SWidget> CreateContextMenuWidget() const;
-		void UpdateTreeElements();
-		void RefreshTree();
+		UE_API void AddElement(const TSharedPtr<FBoneGroupTreeElement>& Element, const TSharedPtr<FBoneGroupTreeElement>& ParentElement);
+		UE_API const TArray<TSharedPtr<FBoneGroupTreeElement>>& GetRootElements() const;
+		UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FBoneGroupTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		UE_API TSharedPtr<SWidget> CreateContextMenuWidget() const;
+		UE_API void UpdateTreeElements();
+		UE_API void RefreshTree();
 
-		static void HandleGetChildrenForTree(TSharedPtr<FBoneGroupTreeElement> InItem, TArray<TSharedPtr<FBoneGroupTreeElement>>& OutChildren);
-		static TSharedPtr<SWidget> CreateContextWidget();
+		static UE_API void HandleGetChildrenForTree(TSharedPtr<FBoneGroupTreeElement> InItem, TArray<TSharedPtr<FBoneGroupTreeElement>>& OutChildren);
+		static UE_API TSharedPtr<SWidget> CreateContextWidget();
 
 	private:
 		TArray<TSharedPtr<FBoneGroupTreeElement>> RootElements;
@@ -113,7 +115,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	 * We see a bone group as a list of bone names. Multiple bone groups can exist. If you need only one list of bones
 	 * then you can use the bone SBoneListWidget instead.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SBoneGroupsListWidget final : public SCompoundWidget, public FEditorUndoClient
+	class SBoneGroupsListWidget final : public SCompoundWidget, public FEditorUndoClient
 	{
 		friend class SBoneGroupsTreeWidget;
 
@@ -127,32 +129,32 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		SLATE_END_ARGS()
 
 	public:
-		virtual ~SBoneGroupsListWidget() override;
+		UE_API virtual ~SBoneGroupsListWidget() override;
 
-		void Construct(const FArguments& InArgs, FNotifyHook* InNotifyHook);
+		UE_API void Construct(const FArguments& InArgs, FNotifyHook* InNotifyHook);
 
 	private:
 		//~ Begin FEditorUndoClient overrides.
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
+		UE_API virtual void PostUndo(bool bSuccess) override;
+		UE_API virtual void PostRedo(bool bSuccess) override;
 		//~ End FEditorUndoClient overrides.
 
-		void BindCommands(const TSharedPtr<FUICommandList>& InCommandList);
-		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshTree() const;
-		FReply OnAddButtonClicked() const;
-		FReply OnClearButtonClicked() const;
+		UE_API void BindCommands(const TSharedPtr<FUICommandList>& InCommandList);
+		UE_API void OnFilterTextChanged(const FText& InFilterText);
+		UE_API void RefreshTree() const;
+		UE_API FReply OnAddButtonClicked() const;
+		UE_API FReply OnClearButtonClicked() const;
 
-		TSharedPtr<SBoneGroupsTreeWidget> GetTreeWidget() const;
-		TSharedPtr<FUICommandList> GetCommandList() const;
-		TArray<FMLDeformerTrainingDataProcessorBoneGroup>* GetBoneGroupsValues() const;
-		TWeakObjectPtr<USkeleton> GetSkeleton() const;
-		const FString& GetFilterText() const;
+		UE_API TSharedPtr<SBoneGroupsTreeWidget> GetTreeWidget() const;
+		UE_API TSharedPtr<FUICommandList> GetCommandList() const;
+		UE_API TArray<FMLDeformerTrainingDataProcessorBoneGroup>* GetBoneGroupsValues() const;
+		UE_API TWeakObjectPtr<USkeleton> GetSkeleton() const;
+		UE_API const FString& GetFilterText() const;
 
-		void OnCreateBoneGroup() const;
-		void OnDeleteSelectedItems() const;
-		void OnClearBoneGroups() const;
-		void OnAddBoneToGroup() const;
+		UE_API void OnCreateBoneGroup() const;
+		UE_API void OnDeleteSelectedItems() const;
+		UE_API void OnClearBoneGroups() const;
+		UE_API void OnAddBoneToGroup() const;
 
 	private:
 		TSharedPtr<SBoneGroupsTreeWidget> TreeWidget;
@@ -164,3 +166,5 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		FNotifyHook* NotifyHook = nullptr;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

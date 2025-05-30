@@ -4,6 +4,8 @@
 
 #include "MLDeformerEditorActor.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerComponent;
 class UGeometryCacheComponent;
 
@@ -13,25 +15,25 @@ namespace UE::MLDeformer
 	 * An editor actor with a geometry cache component on it.
 	 * This can for example be used as ground truth viewport actors.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerGeomCacheActor
+	class FMLDeformerGeomCacheActor
 		: public FMLDeformerEditorActor
 	{
 	public:
-		FMLDeformerGeomCacheActor(const FConstructSettings& Settings);
+		UE_API FMLDeformerGeomCacheActor(const FConstructSettings& Settings);
 
 		void SetGeometryCacheComponent(UGeometryCacheComponent* Component)	{ GeomCacheComponent = Component; }
 		UGeometryCacheComponent* GetGeometryCacheComponent() const			{ return GeomCacheComponent; }
 
 		// FMLDeformerEditorActor overrides.
-		virtual void SetVisibility(bool bIsVisible) override;
-		virtual bool IsVisible() const override;
-		virtual bool HasVisualMesh() const override;
-		virtual void SetPlayPosition(float TimeInSeconds, bool bAutoPause = true) override;
-		virtual float GetPlayPosition() const override;
-		virtual void SetPlaySpeed(float PlaySpeed) override;
-		virtual void Pause(bool bPaused) override;
-		virtual bool IsPlaying() const override;
-		virtual FBox GetBoundingBox() const override;
+		UE_API virtual void SetVisibility(bool bIsVisible) override;
+		UE_API virtual bool IsVisible() const override;
+		UE_API virtual bool HasVisualMesh() const override;
+		UE_API virtual void SetPlayPosition(float TimeInSeconds, bool bAutoPause = true) override;
+		UE_API virtual float GetPlayPosition() const override;
+		UE_API virtual void SetPlaySpeed(float PlaySpeed) override;
+		UE_API virtual void Pause(bool bPaused) override;
+		UE_API virtual bool IsPlaying() const override;
+		UE_API virtual FBox GetBoundingBox() const override;
 		// ~END FMLDeformerEditorActor overrides.
 
 	protected:
@@ -39,3 +41,5 @@ namespace UE::MLDeformer
 		TObjectPtr<UGeometryCacheComponent> GeomCacheComponent = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

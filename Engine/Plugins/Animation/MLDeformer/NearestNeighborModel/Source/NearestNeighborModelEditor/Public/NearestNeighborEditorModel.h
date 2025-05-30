@@ -8,6 +8,8 @@
 #include "NearestNeighborModelHelpers.h"
 #include "Types/SlateEnums.h"
 
+#define UE_API NEARESTNEIGHBORMODELEDITOR_API
+
 class UMLDeformerComponent;
 class UNearestNeighborModelSection;
 class USkeletalMesh;
@@ -21,7 +23,7 @@ namespace UE::NearestNeighborModel
 	class FNearestNeighborEditorModelActor;
 	class FVertexMapSelector;
 
-	class NEARESTNEIGHBORMODELEDITOR_API FNearestNeighborEditorModel
+	class FNearestNeighborEditorModel
 		: public UE::MLDeformer::FMLDeformerMorphModelEditorModel
 	{
 	public:
@@ -29,62 +31,62 @@ namespace UE::NearestNeighborModel
 		using FMLDeformerSampler = UE::MLDeformer::FMLDeformerSampler;
 
 		// We need to implement this static MakeInstance method.
-		static FMLDeformerEditorModel* MakeInstance();
+		static UE_API FMLDeformerEditorModel* MakeInstance();
 
 		// FGCObject overrides.
 		virtual FString GetReferencerName() const override { return TEXT("FNearestNeighborEditorModel"); }
 		// ~END FGCObject overrides.
 
 		// FMLDeformerEditorModel overrides.
-		virtual void Init(const InitSettings& Settings) override;
-		virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const override;
-		virtual void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override;
-		virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-		virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo) override;
-		virtual ETrainingResult Train() override;
-		virtual bool LoadTrainedNetwork() const override;
-		virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override;
-		virtual void UpdateTimelineTrainingAnimList() override;
-		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
-		virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override;
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-		virtual void UpdateTrainingDeviceList() override;
-		virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
+		UE_API virtual void Init(const InitSettings& Settings) override;
+		UE_API virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const override;
+		UE_API virtual void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override;
+		UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
+		UE_API virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo) override;
+		UE_API virtual ETrainingResult Train() override;
+		UE_API virtual bool LoadTrainedNetwork() const override;
+		UE_API virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override;
+		UE_API virtual void UpdateTimelineTrainingAnimList() override;
+		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
+		UE_API virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override;
+		UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+		UE_API virtual void UpdateTrainingDeviceList() override;
+		UE_API virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
 		// ~END FMLDeformerEditorModel overrides.
 		
 		// UMLDeformerMorphModelEditorModel overrides.
 		virtual bool IsMorphWeightClampingSupported() const override	{ return false; }	// We already do input clamping, so output clamping really isn't needed.
 		// ~END UMLDeformerMorphModelEditorModel overrides.
 
-		void OnUpdateClicked();
-		void ClearReferences();
+		UE_API void OnUpdateClicked();
+		UE_API void ClearReferences();
 
-		FVertexMapSelector* GetVertexMapSelector() const;
-		FVertVizSelector* GetVertVizSelector() const;
+		UE_API FVertexMapSelector* GetVertexMapSelector() const;
+		UE_API FVertVizSelector* GetVertVizSelector() const;
 
 	protected:
-		virtual void CreateSamplers() override;
-		virtual bool IsAnimIndexValid(int32 Index) const override; 
+		UE_API virtual void CreateSamplers() override;
+		UE_API virtual bool IsAnimIndexValid(int32 Index) const override; 
 
 	private:
 		static constexpr int32 DefaultState = INDEX_NONE; 
 
 		// Some helpers that cast to this model's variants of some classes.
-		UNearestNeighborModel* GetCastModel() const;
-		UNearestNeighborModelVizSettings* GetCastVizSettings() const;
-		UMLDeformerComponent* GetTestMLDeformerComponent() const;
-		USkeletalMeshComponent* GetTestSkeletalMeshComponent() const;
-		UNearestNeighborModelInstance* GetTestNearestNeighborModelInstance() const;
-		void CreateDefaultSection();
+		UE_API UNearestNeighborModel* GetCastModel() const;
+		UE_API UNearestNeighborModelVizSettings* GetCastVizSettings() const;
+		UE_API UMLDeformerComponent* GetTestMLDeformerComponent() const;
+		UE_API USkeletalMeshComponent* GetTestSkeletalMeshComponent() const;
+		UE_API UNearestNeighborModelInstance* GetTestNearestNeighborModelInstance() const;
+		UE_API void CreateDefaultSection();
 
-		EOpFlag Update();
-		EOpFlag CheckNetwork();
-		EOpFlag UpdateNearestNeighborData();
-		EOpFlag UpdateMorphDeltas();
-		void UpdateNearestNeighborIds();
+		UE_API EOpFlag Update();
+		UE_API EOpFlag CheckNetwork();
+		UE_API EOpFlag UpdateNearestNeighborData();
+		UE_API EOpFlag UpdateMorphDeltas();
+		UE_API void UpdateNearestNeighborIds();
 
-		FNearestNeighborEditorModelActor* CreateNearestNeighborActor(UWorld* World) const;
-		void UpdateNearestNeighborActor(FNearestNeighborEditorModelActor& Actor) const;
+		UE_API FNearestNeighborEditorModelActor* CreateNearestNeighborActor(UWorld* World) const;
+		UE_API void UpdateNearestNeighborActor(FNearestNeighborEditorModelActor& Actor) const;
 	
 		FNearestNeighborEditorModelActor* NearestNeighborActor = nullptr;	// This should be only set in CreateActors() and is automatically deleted by the base class.
 		TUniquePtr<FVertexMapSelector> VertexMapSelector;
@@ -124,3 +126,5 @@ namespace UE::NearestNeighborModel
 		TArray<TSharedPtr<FString>> Options;
 	};
 }	// namespace UE::NearestNeighborModel
+
+#undef UE_API

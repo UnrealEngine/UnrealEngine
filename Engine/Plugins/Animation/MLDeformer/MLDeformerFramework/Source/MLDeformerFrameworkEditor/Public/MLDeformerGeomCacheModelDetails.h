@@ -6,6 +6,8 @@
 #include "MLDeformerModelDetails.h"
 #include "IDetailCustomization.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class IDetailLayoutBuilder;
 class UMLDeformerGeomCacheModel;
 class UGeometryCache;
@@ -22,13 +24,13 @@ namespace UE::MLDeformer
 	 * It will automatically insert some error when the geom cache doesn't match the animation sequence etc.
 	 * If your model inherits from a UMLDeformerGeomCacheModel then you can also inherit your model detail customization from this FMLDeformerGeomCacheModelDetails class.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerGeomCacheModelDetails
+	class FMLDeformerGeomCacheModelDetails
 		: public FMLDeformerModelDetails
 	{
 	public:
 		// FMLDeformerModelDetails overrides.
-		virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
-		virtual void AddTrainingInputAnims() override;
+		UE_API virtual bool UpdateMemberPointers(const TArray<TWeakObjectPtr<UObject>>& Objects) override;
+		UE_API virtual void AddTrainingInputAnims() override;
 		// ~END FMLDeformerModelDetails overrides.
 
 	protected:
@@ -44,3 +46,5 @@ namespace UE::MLDeformer
 		FMLDeformerGeomCacheEditorModel* GeomCacheEditorModel = nullptr;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

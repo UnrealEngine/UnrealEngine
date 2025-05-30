@@ -12,6 +12,8 @@
 #include "EditorUndoClient.h"
 #include "RigSpacePickerBakeSettings.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 class IMenu;
 
 DECLARE_DELEGATE_RetVal_TwoParams(FRigElementKey, FRigSpacePickerGetActiveSpace, URigHierarchy*, const FRigElementKey&);
@@ -22,7 +24,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(TArray<FRigElementKeyWithLabel>, FRigSpacePick
 DECLARE_DELEGATE_RetVal_ThreeParams(FReply, SRigSpacePickerOnBake, URigHierarchy*, TArray<FRigElementKey> /* Controls */, FRigSpacePickerBakeSettings);
 
 /** Widget allowing picking of a space source for space switching */
-class CONTROLRIGEDITOR_API SRigSpacePickerWidget : public SCompoundWidget, public FEditorUndoClient
+class SRigSpacePickerWidget : public SCompoundWidget, public FEditorUndoClient
 {
 public:
 
@@ -61,17 +63,17 @@ public:
 		SLATE_EVENT(FOnClicked, OnBakeButtonClicked )
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SRigSpacePickerWidget() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SRigSpacePickerWidget() override;
 
-	void SetControls(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
+	UE_API void SetControls(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
 
-	FReply OpenDialog(bool bModal = true);
-	void CloseDialog();
+	UE_API FReply OpenDialog(bool bModal = true);
+	UE_API void CloseDialog();
 	
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	URigHierarchy* GetHierarchy() const
 	{
@@ -86,16 +88,16 @@ public:
 	const URigHierarchy* GetHierarchyConst() const { return GetHierarchy(); }
 	
 	const TArray<FRigElementKey>& GetControls() const { return ControlKeys; }
-	const TArray<FRigElementKey>& GetActiveSpaces() const;
-	const TArray<FRigElementKeyWithLabel>& GetDefaultSpaces() const;
-	TArray<FRigElementKeyWithLabel> GetSpaceList(bool bIncludeDefaultSpaces = false) const;
+	UE_API const TArray<FRigElementKey>& GetActiveSpaces() const;
+	UE_API const TArray<FRigElementKeyWithLabel>& GetDefaultSpaces() const;
+	UE_API TArray<FRigElementKeyWithLabel> GetSpaceList(bool bIncludeDefaultSpaces = false) const;
 	FRigSpacePickerActiveSpaceChanged& OnActiveSpaceChanged() { return ActiveSpaceChangedEvent; }
 	FRigSpacePickerSpaceListChanged& OnSpaceListChanged() { return SpaceListChangedEvent; }
-	void RefreshContents();
+	UE_API void RefreshContents();
 
 	// FEditorUndoClient interface
-	virtual void PostUndo(bool bSuccess);
-	virtual void PostRedo(bool bSuccess);
+	UE_API virtual void PostUndo(bool bSuccess);
+	UE_API virtual void PostRedo(bool bSuccess);
 	// End FEditorUndoClient interface
 	
 private:
@@ -107,7 +109,7 @@ private:
 		ESpacePickerType_Item
 	};
 
-	void AddSpacePickerRow(
+	UE_API void AddSpacePickerRow(
 		TSharedPtr<SVerticalBox> InListBox,
 		ESpacePickerType InType,
 		const FRigElementKey& InKey,
@@ -116,34 +118,34 @@ private:
 		const FText& InTitle,
 		FOnClicked OnClickedDelegate);
 
-	void RepopulateItemSpaces();
-	void ClearListBox(TSharedPtr<SVerticalBox> InListBox);
-	void UpdateActiveSpaces();
-	bool IsValidKey(const FRigElementKey& InKey) const;
-	bool IsDefaultSpace(const FRigElementKey& InKey) const;
+	UE_API void RepopulateItemSpaces();
+	UE_API void ClearListBox(TSharedPtr<SVerticalBox> InListBox);
+	UE_API void UpdateActiveSpaces();
+	UE_API bool IsValidKey(const FRigElementKey& InKey) const;
+	UE_API bool IsDefaultSpace(const FRigElementKey& InKey) const;
 
-	FReply HandleParentSpaceClicked();
-	FReply HandleWorldSpaceClicked();
-	FReply HandleElementSpaceClicked(FRigElementKey InKey);
-	FReply HandleSpaceMoveUp(FRigElementKey InKey);
-	FReply HandleSpaceMoveDown(FRigElementKey InKey);
-	void HandleSpaceDelete(FRigElementKey InKey);
+	UE_API FReply HandleParentSpaceClicked();
+	UE_API FReply HandleWorldSpaceClicked();
+	UE_API FReply HandleElementSpaceClicked(FRigElementKey InKey);
+	UE_API FReply HandleSpaceMoveUp(FRigElementKey InKey);
+	UE_API FReply HandleSpaceMoveDown(FRigElementKey InKey);
+	UE_API void HandleSpaceDelete(FRigElementKey InKey);
 
 public:
 	
-	FReply HandleAddElementClicked();
-	bool IsRestricted() const;
+	UE_API FReply HandleAddElementClicked();
+	UE_API bool IsRestricted() const;
 
 private:
 
-	bool IsSpaceMoveUpEnabled(FRigElementKey InKey) const;
-	bool IsSpaceMoveDownEnabled(FRigElementKey InKey) const;
+	UE_API bool IsSpaceMoveUpEnabled(FRigElementKey InKey) const;
+	UE_API bool IsSpaceMoveDownEnabled(FRigElementKey InKey) const;
 
-	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	UE_API void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
-	FSlateColor GetButtonColor(ESpacePickerType InType, FRigElementKey InKey) const;
-	FRigElementKey GetActiveSpace_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
-	TArray<FRigElementKeyWithLabel> GetCurrentParents_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
+	UE_API FSlateColor GetButtonColor(ESpacePickerType InType, FRigElementKey InKey) const;
+	UE_API FRigElementKey GetActiveSpace_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
+	UE_API TArray<FRigElementKeyWithLabel> GetCurrentParents_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
 	
 	FRigSpacePickerActiveSpaceChanged ActiveSpaceChangedEvent;
 	FRigSpacePickerSpaceListChanged SpaceListChangedEvent;
@@ -177,13 +179,13 @@ private:
 	FDelegateHandle ActiveSpaceChangedWindowHandle;
 	FRigTreeDisplaySettings HierarchyDisplaySettings;
 
-	static FRigElementKey InValidKey;
+	static UE_API FRigElementKey InValidKey;
 
 	/** Unregisters any current pending selection active timer. */
-	void UnregisterPendingSelection();
+	UE_API void UnregisterPendingSelection();
 	
 	/** Updates the selected controls array and rebuilds the spaces list. */
-	void UpdateSelection(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
+	UE_API void UpdateSelection(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
 
 	/** Controls selection currently pending. */
 	TWeakPtr<FActiveTimerHandle> PendingSelectionHandle;
@@ -192,7 +194,7 @@ private:
 class ISequencer;
 
 /** Widget allowing baking controls from one space to another */
-class CONTROLRIGEDITOR_API SRigSpacePickerBakeWidget : public SCompoundWidget
+class SRigSpacePickerBakeWidget : public SCompoundWidget
 {
 public:
 
@@ -210,11 +212,11 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	virtual ~SRigSpacePickerBakeWidget() override {}
 
-	FReply OpenDialog(bool bModal = true);
-	void CloseDialog();
+	UE_API FReply OpenDialog(bool bModal = true);
+	UE_API void CloseDialog();
 
 private:
 
@@ -228,3 +230,5 @@ private:
 	TSharedPtr<SRigSpacePickerWidget> SpacePickerWidget;
 	TSharedPtr<IStructureDetailsView> DetailsView;
 };
+
+#undef UE_API

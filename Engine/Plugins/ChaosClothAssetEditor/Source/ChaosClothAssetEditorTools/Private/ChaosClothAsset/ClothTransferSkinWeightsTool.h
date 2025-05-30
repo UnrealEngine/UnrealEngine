@@ -7,6 +7,8 @@
 #include "Transforms/TransformGizmoDataBinder.h"
 #include "ClothTransferSkinWeightsTool.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITORTOOLS_API
+
 
 class UClothTransferSkinWeightsTool;
 class USkeletalMesh;
@@ -19,8 +21,8 @@ class USkeletalMeshComponent;
 class FTransformGizmoDataBinder;
 struct FChaosClothAssetTransferSkinWeightsNode;
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothTransferSkinWeightsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UClothTransferSkinWeightsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -41,8 +43,8 @@ public:
 	bool bHideSourceMesh = false;
 };
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothTransferSkinWeightsTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UClothTransferSkinWeightsTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
@@ -51,26 +53,26 @@ private:
 	friend class UClothTransferSkinWeightsToolBuilder;
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual bool HasAccept() const override { return true; }
 	virtual bool HasCancel() const override { return true; }
-	virtual bool CanAccept() const override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 	
-	void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowContextObject);
+	UE_API void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowContextObject);
 
-	FTransform TransformFromProperties() const;
-	void SetSRTPropertiesFromTransform(const FTransform& Transform) const;
+	UE_API FTransform TransformFromProperties() const;
+	UE_API void SetSRTPropertiesFromTransform(const FTransform& Transform) const;
 
-	void UpdateSourceMesh(TObjectPtr<USkeletalMesh> Mesh);
+	UE_API void UpdateSourceMesh(TObjectPtr<USkeletalMesh> Mesh);
 
-	void OpFinishedCallback(const UE::Geometry::FDynamicMeshOperator* Op);
+	UE_API void OpFinishedCallback(const UE::Geometry::FDynamicMeshOperator* Op);
 
-	void PreviewMeshUpdatedCallback(UMeshOpPreviewWithBackgroundCompute* Preview);
+	UE_API void PreviewMeshUpdatedCallback(UMeshOpPreviewWithBackgroundCompute* Preview);
 
 
 	UPROPERTY(Transient)
@@ -103,3 +105,4 @@ private:
 };
 
 
+#undef UE_API

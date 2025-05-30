@@ -9,8 +9,8 @@
 /**
  * Editor preferences settings for LiveLink.
  */
-UCLASS(config = EditorPerProjectUserSettings)
-class LIVELINKEDITOR_API ULiveLinkEditorSettings : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class ULiveLinkEditorSettings : public UObject
 {
 	GENERATED_BODY()
 

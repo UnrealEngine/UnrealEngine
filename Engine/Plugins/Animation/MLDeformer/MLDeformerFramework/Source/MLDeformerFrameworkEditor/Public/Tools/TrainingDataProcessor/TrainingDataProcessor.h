@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "MLDeformerTrainingDataProcessorSettings.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 struct FReferenceSkeleton;
 class USkeleton;
 
@@ -16,7 +18,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	 * After that it can remix the poses based on a set of bone groups. Basically the keyframes of the
 	 * bones inside the groups get shuffled. So all the bones in the bone group will change together.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FTrainingDataProcessor final
+	class FTrainingDataProcessor final
 	{
 	public:
 		/**
@@ -26,22 +28,22 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		 * @param Skeleton The skeleton to use when sampling animations and apply the transforms on in the output animation.
 		 * @return Returns true if successful, or false if not. Errors will be logged in case false is returned. 
 		 */
-		bool Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton);
+		UE_API bool Execute(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton* Skeleton);
 
 	private:
-		void Clear();
-		bool SampleFrames(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton& Skeleton);
-		TArray<int32> FindBestFrameIndices(int32 MaxNumFrames, const FReferenceSkeleton& RefSkeleton) const;
-		bool RemixPoses(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton);
-		bool SaveAnimationDataInAnimSequence(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton, const TArray<int32>& FramesToInclude);
-		int32 GetNumFrames() const;
-		TArrayView<FTransform3f> GetFrameTransforms(int32 FrameIndex);
-		TConstArrayView<FTransform3f> GetFrameTransforms(int32 FrameIndex) const;
-		TConstArrayView<FTransform3f> GetFrameTransforms(const TArray<FTransform3f>& Transforms, int32 FrameIndex) const;
-		TConstArrayView<FTransform3f> GetRefPoseTransforms() const;
-		double CalculateMeanError(TConstArrayView<FTransform3f> PoseA, TConstArrayView<FTransform3f> PoseB) const;
-		double CalculateMeanError(int32 PreviousPoseIndex, int32 CurrentPoseIndex) const;
-		static FTransform3f GetRefPoseTransform(const FReferenceSkeleton& RefSkeleton, FName BoneName);
+		UE_API void Clear();
+		UE_API bool SampleFrames(const UMLDeformerTrainingDataProcessorSettings& Settings, const USkeleton& Skeleton);
+		UE_API TArray<int32> FindBestFrameIndices(int32 MaxNumFrames, const FReferenceSkeleton& RefSkeleton) const;
+		UE_API bool RemixPoses(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton);
+		UE_API bool SaveAnimationDataInAnimSequence(const UMLDeformerTrainingDataProcessorSettings& Settings, const FReferenceSkeleton& RefSkeleton, const TArray<int32>& FramesToInclude);
+		UE_API int32 GetNumFrames() const;
+		UE_API TArrayView<FTransform3f> GetFrameTransforms(int32 FrameIndex);
+		UE_API TConstArrayView<FTransform3f> GetFrameTransforms(int32 FrameIndex) const;
+		UE_API TConstArrayView<FTransform3f> GetFrameTransforms(const TArray<FTransform3f>& Transforms, int32 FrameIndex) const;
+		UE_API TConstArrayView<FTransform3f> GetRefPoseTransforms() const;
+		UE_API double CalculateMeanError(TConstArrayView<FTransform3f> PoseA, TConstArrayView<FTransform3f> PoseB) const;
+		UE_API double CalculateMeanError(int32 PreviousPoseIndex, int32 CurrentPoseIndex) const;
+		static UE_API FTransform3f GetRefPoseTransform(const FReferenceSkeleton& RefSkeleton, FName BoneName);
 		
 	private:
 		/**
@@ -74,3 +76,5 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		FAnimFrameData AnimFrameData;
 	};
 } // namespace UE::MLDeformer::TrainingDataProcessor
+
+#undef UE_API

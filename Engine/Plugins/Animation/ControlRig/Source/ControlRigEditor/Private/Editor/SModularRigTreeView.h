@@ -27,7 +27,7 @@ typedef STableRow<TSharedPtr<FModularRigTreeElement>>::FOnCanAcceptDrop FOnModul
 typedef STableRow<TSharedPtr<FModularRigTreeElement>>::FOnAcceptDrop FOnModularRigTreeAcceptDrop;
 typedef STreeView<TSharedPtr<FModularRigTreeElement>>::FOnSelectionChanged FOnModularRigTreeSelectionChanged;
 
-struct CONTROLRIGEDITOR_API FModularRigTreeDelegates
+struct FModularRigTreeDelegates
 {
 public:
 	

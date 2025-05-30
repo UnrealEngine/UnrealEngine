@@ -5,6 +5,8 @@
 #include "ActorForWorldTransforms.h"
 #include "MovieSceneBinding.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 class UControlRig;
 class UWorld;
 class ISequencer;
@@ -82,7 +84,7 @@ struct  FFrameTimeByIndex
 };
 
 //Array of transforms, that maybe be sparse with only some transforms set
-struct CONTROLRIGEDITOR_API FArrayOfTransforms
+struct FArrayOfTransforms
 {
 	TArray<FTransform> Transforms;
 	void SetNum(int32 InNum)
@@ -98,7 +100,7 @@ struct CONTROLRIGEDITOR_API FArrayOfTransforms
 		return Transforms[Index];
 	}
 	//interpolate with sparse set of indices
-	FTransform Interp(const FFrameNumber& InTime, const TArray<int32>& ValidIndices, const TArray<FFrameNumber>& ValidTimes);
+	UE_API FTransform Interp(const FFrameNumber& InTime, const TArray<int32>& ValidIndices, const TArray<FFrameNumber>& ValidTimes);
 };
 
 // An 'Actor'(which may be an AActor/SceneComponent/Socket) and a set of sparse world transforms with corrensonding parent transforms
@@ -157,14 +159,14 @@ struct FControlRigAndWorldTransforms
 	TMap<FName, TSharedPtr<FArrayOfTransforms>> ControlAndWorldTransforms; //one for each control in the FControlRigAndWorldTransform
 };
 
-struct CONTROLRIGEDITOR_API FSetTransformHelpers
+struct FSetTransformHelpers
 {
 	//get a copy of a transform and possibly use it to set a constrainted transform on a control, if this happens it returns true
-	static bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	static UE_API bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
 	//set a control transform, will set a constrainted transform if one is needed, otherwise will just set a normal one.
-	static void SetControlTransform(const FEulerTransform& EulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	static UE_API void SetControlTransform(const FEulerTransform& EulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
 	//set a set of tranfsorms on an scene component, will handle constraints
-	static bool SetActorTransform(ISequencer* Sequencer, USceneComponent* SceneComponent, UMovieScene3DTransformSection* TransformSection, const TArray<FFrameNumber>& Frames,
+	static UE_API bool SetActorTransform(ISequencer* Sequencer, USceneComponent* SceneComponent, UMovieScene3DTransformSection* TransformSection, const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& WorldTransformsToSnapTo, const TArray<FTransform>& ParentWorldTransforms);
 
 };
@@ -173,18 +175,18 @@ struct CONTROLRIGEDITOR_API FSetTransformHelpers
 //This is somewhat similar to what you would calculate with a DAG to figure out dependencies but since we don't have a DAG we need to do this manually by walking parents/tracks.
 //It will also calcualate the corresponding UMovieSceneSignedObject FGuid signatures, which will then be used to determine if we need to recalculate an objects tranforms, like
 //with motion trails since some downstream dependency has changed.
-struct CONTROLRIGEDITOR_API FSequencerTransformDependencies
+struct FSequencerTransformDependencies
 {
 	//Get the list of tracks in the moviescene with this binding that may effect the final transform of something in the binding.
 	//Currently it will return a set of trnasform, control rig, attachment, path and  skeletal anim tracks.
-	static TArray<UMovieSceneTrack*> GetTransformAffectingTracks(UMovieScene* InMovieScene, const FMovieSceneBinding& Binding);
+	static UE_API TArray<UMovieSceneTrack*> GetTransformAffectingTracks(UMovieScene* InMovieScene, const FMovieSceneBinding& Binding);
 
 	//Main function to calculate the dependencies for an actor and a set of tracks under that actor
-	void CalculateDependencies(ISequencer* InSequencer, AActor* InActor, TArray<UMovieSceneTrack*>& InTracks);
+	UE_API void CalculateDependencies(ISequencer* InSequencer, AActor* InActor, TArray<UMovieSceneTrack*>& InTracks);
 	//Compare 2 set of dependencies to see if they have changed.
-	bool Compare(FSequencerTransformDependencies& CopyInIfDifferent) const;
+	UE_API bool Compare(FSequencerTransformDependencies& CopyInIfDifferent) const;
 	//Copy other set of dependencies to this one
-	void CopyFrom(const FSequencerTransformDependencies& Other);
+	UE_API void CopyFrom(const FSequencerTransformDependencies& Other);
 	//If setup or not
 	bool IsEmpty() const { return Tracks.Num() == 0; }
 public:
@@ -196,17 +198,17 @@ public:
 	//Non sequencer actors that this object depends upon
 	TSet<AActor*> NonSequencerActors;
 private:
-	FMovieSceneBinding GetBindingFromTrack(UMovieScene* InMovieScene, UMovieSceneTrack* Track);
-	void CalculateTrackDependents(ISequencer* InSequencer, UMovieSceneTrack* InTrack);
+	UE_API FMovieSceneBinding GetBindingFromTrack(UMovieScene* InMovieScene, UMovieSceneTrack* Track);
+	UE_API void CalculateTrackDependents(ISequencer* InSequencer, UMovieSceneTrack* InTrack);
 	//Add a track to the set of calculated onces and recursively get it's dependencies
-	void AddTrack(ISequencer* InSequencer, UMovieSceneTrack* InTrack);
+	UE_API void AddTrack(ISequencer* InSequencer, UMovieSceneTrack* InTrack);
 
 };
 
-struct CONTROLRIGEDITOR_API FEvalHelpers
+struct FEvalHelpers
 {
 	//The main evaluation function to use a sparse set of times and caclculate their world transforms for a set of sequencer actors/control rigs.
-	static bool CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const FFrameTimeByIndex& FrameTimeByIndex,
+	static UE_API bool CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const FFrameTimeByIndex& FrameTimeByIndex,
 		const TArray<int32>& Indices, TArray<FActorAndWorldTransforms>& Actors, TMap<UControlRig*, FControlRigAndWorldTransforms>& ControlRigs,
 		const TSet<const UMovieSceneTrack*>& DependentTracks);
 };
@@ -217,3 +219,4 @@ struct CONTROLRIGEDITOR_API FEvalHelpers
 } // namespace AIE
 } // namespace UE
 
+#undef UE_API

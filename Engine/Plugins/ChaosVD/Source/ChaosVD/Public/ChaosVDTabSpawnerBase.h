@@ -21,7 +21,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDTabDestroyed, TSharedRef<SDockTab>)
 class FChaosVDTabSpawnerBase
 {
 public:
-	CHAOSVD_API virtual ~FChaosVDTabSpawnerBase() = default;
+	virtual ~FChaosVDTabSpawnerBase() = default;
 
 	CHAOSVD_API FChaosVDTabSpawnerBase(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget);
 
@@ -29,7 +29,7 @@ public:
 	 * Handles a spawn request for this tab. It controls how and what contents this tab will have
 	 * @param Args Arguments about the spawn request
 	 */
-	CHAOSVD_API virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) = 0;
+	virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) = 0;
 
 	/**
 	 * Handles a tab being spawned by this spawner being closed
@@ -44,13 +44,13 @@ public:
 	CHAOSVD_API virtual void HandleTabSpawned(TSharedRef<SDockTab> InTabSpawned);
 
 	/** Event called when the tab is spawned */
-	CHAOSVD_API FChaosVDTabSpawned& OnTabSpawned()
+	FChaosVDTabSpawned& OnTabSpawned()
 	{
 		return TabSpawnedDelegate;
 	}
 	
 	/** Event called when the tab this spawner created is destroyed */
-	CHAOSVD_API FChaosVDTabDestroyed& OnTabDestroyed()
+	FChaosVDTabDestroyed& OnTabDestroyed()
 	{
 		return TabDestroyedDelegate;
 	}

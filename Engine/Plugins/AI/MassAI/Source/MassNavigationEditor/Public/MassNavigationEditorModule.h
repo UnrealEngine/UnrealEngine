@@ -13,12 +13,12 @@
 
 class IMassNavigationEditor;
 
-class MASSNAVIGATIONEDITOR_API FMassNavigationEditorModule : public IModuleInterface
+class FMassNavigationEditorModule : public IModuleInterface
 {
 public:
 	// Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	MASSNAVIGATIONEDITOR_API virtual void StartupModule() override;
+	MASSNAVIGATIONEDITOR_API virtual void ShutdownModule() override;
 	// End IModuleInterface
 
 private:

@@ -6,19 +6,23 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "InsightsSkeletalMeshComponent.generated.h"
 
+#define UE_API GAMEPLAYINSIGHTSEDITOR_API
+
 class IAnimationProvider;
 struct FSkeletalMeshPoseMessage;
 struct FSkeletalMeshInfo;
 
-UCLASS(Hidden)
-class GAMEPLAYINSIGHTSEDITOR_API UInsightsSkeletalMeshComponent : public USkeletalMeshComponent
+UCLASS(MinimalAPI, Hidden)
+class UInsightsSkeletalMeshComponent : public USkeletalMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 	// Set this component up from a provider & message
-	void SetPoseFromProvider(const IAnimationProvider& InProvider, const FSkeletalMeshPoseMessage& InMessage, const FSkeletalMeshInfo& SkeletalMeshInfo);
+	UE_API void SetPoseFromProvider(const IAnimationProvider& InProvider, const FSkeletalMeshPoseMessage& InMessage, const FSkeletalMeshInfo& SkeletalMeshInfo);
 
 	// USkeletalMeshComponent interface
-	virtual void InitAnim(bool bForceReInit) override;
+	UE_API virtual void InitAnim(bool bForceReInit) override;
 };
+
+#undef UE_API

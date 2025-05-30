@@ -42,7 +42,7 @@ enum class EControlRigType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIGDEVELOPER_API FModuleReferenceData
+struct FModuleReferenceData
 {
 	GENERATED_BODY()
 
@@ -69,48 +69,48 @@ public:
 	FSoftClassPath ReferencedModule;
 };
 
-UCLASS(BlueprintType, meta=(IgnoreClassThumbnail))
-class CONTROLRIGDEVELOPER_API UControlRigBlueprint : public URigVMBlueprint, public IInterface_PreviewMeshProvider, public IRigHierarchyProvider
+UCLASS(MinimalAPI, BlueprintType, meta=(IgnoreClassThumbnail))
+class UControlRigBlueprint : public URigVMBlueprint, public IInterface_PreviewMeshProvider, public IRigHierarchyProvider
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	UControlRigBlueprint();
+	CONTROLRIGDEVELOPER_API UControlRigBlueprint();
 
 	//  --- IRigVMClientHost interface ---
 	virtual UClass* GetRigVMSchemaClass() const override { return UControlRigSchema::StaticClass(); }
 	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
-	virtual UClass* GetRigVMEdGraphClass() const override;
-	virtual UClass* GetRigVMEdGraphNodeClass() const override;
-	virtual UClass* GetRigVMEdGraphSchemaClass() const override;
-	virtual UClass* GetRigVMEditorSettingsClass() const override;
+	CONTROLRIGDEVELOPER_API virtual UClass* GetRigVMEdGraphClass() const override;
+	CONTROLRIGDEVELOPER_API virtual UClass* GetRigVMEdGraphNodeClass() const override;
+	CONTROLRIGDEVELOPER_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
+	CONTROLRIGDEVELOPER_API virtual UClass* GetRigVMEditorSettingsClass() const override;
 
 	// URigVMBlueprint interface
 	virtual UClass* GetRigVMBlueprintGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
+	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
-	virtual const FLazyName& GetPanelPinFactoryName() const override;
+	CONTROLRIGDEVELOPER_API virtual const FLazyName& GetPanelPinFactoryName() const override;
 	static inline const FLazyName ControlRigPanelNodeFactoryName = FLazyName(TEXT("FControlRigGraphPanelPinFactory"));
-	virtual IRigVMEditorModule* GetEditorModule() const override;
+	CONTROLRIGDEVELOPER_API virtual IRigVMEditorModule* GetEditorModule() const override;
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	CONTROLRIGDEVELOPER_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 
 	// UBlueprint interface
-	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
+	CONTROLRIGDEVELOPER_API virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
 	virtual bool SupportedByDefaultBlueprintFactory() const override { return false; }
 	virtual bool IsValidForBytecodeOnlyRecompile() const override { return false; }
-	virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostLoad() override;
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
-	virtual bool RequiresForceLoadMembers(UObject* InObject) const override;
+	CONTROLRIGDEVELOPER_API virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	CONTROLRIGDEVELOPER_API virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	CONTROLRIGDEVELOPER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	CONTROLRIGDEVELOPER_API virtual void PostLoad() override;
+	CONTROLRIGDEVELOPER_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	CONTROLRIGDEVELOPER_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	CONTROLRIGDEVELOPER_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
+	CONTROLRIGDEVELOPER_API virtual bool RequiresForceLoadMembers(UObject* InObject) const override;
 
 	virtual bool SupportsGlobalVariables() const override { return true; }
 	virtual bool SupportsLocalVariables() const override { return !IsModularRig(); }
@@ -119,15 +119,15 @@ public:
 
 
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	CONTROLRIGDEVELOPER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CONTROLRIGDEVELOPER_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 #endif	// #if WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	UClass* GetControlRigClass() const;
+	CONTROLRIGDEVELOPER_API UClass* GetControlRigClass() const;
 
-	bool IsModularRig() const;
+	CONTROLRIGDEVELOPER_API bool IsModularRig() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	UControlRig* CreateControlRig() { return Cast<UControlRig>(CreateRigVMHost()); }
@@ -137,42 +137,42 @@ public:
 
 	/** IInterface_PreviewMeshProvider interface */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
+	CONTROLRIGDEVELOPER_API virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	virtual USkeletalMesh* GetPreviewMesh() const override;
+	CONTROLRIGDEVELOPER_API virtual USkeletalMesh* GetPreviewMesh() const override;
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
-	bool IsControlRigModule() const;
+	CONTROLRIGDEVELOPER_API bool IsControlRigModule() const;
 
 #if WITH_EDITORONLY_DATA
 	
 	bool CanTurnIntoControlRigModule_Blueprint(bool InAutoConvertHierarchy = false) const { return CanTurnIntoControlRigModule(InAutoConvertHierarchy); }
 
-	bool CanTurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage = nullptr) const;
+	CONTROLRIGDEVELOPER_API bool CanTurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage = nullptr) const;
 
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "TurnIntoControlRigModule", ScriptName = "TurnIntoControlRigModule"), Category = "Control Rig Blueprint")
 	bool TurnIntoControlRigModule_Blueprint() { return TurnIntoControlRigModule(); }
 
-	bool TurnIntoControlRigModule(bool InAutoConvertHierarchy = false, FString* OutErrorMessage = nullptr);
+	CONTROLRIGDEVELOPER_API bool TurnIntoControlRigModule(bool InAutoConvertHierarchy = false, FString* OutErrorMessage = nullptr);
 
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "CanTurnIntoStandaloneRig", ScriptName = "CanTurnIntoStandaloneRig"), Category = "Control Rig Blueprint")
 	bool CanTurnIntoStandaloneRig_Blueprint() const { return CanTurnIntoStandaloneRig(); }
 
-	bool CanTurnIntoStandaloneRig(FString* OutErrorMessage = nullptr) const;
+	CONTROLRIGDEVELOPER_API bool CanTurnIntoStandaloneRig(FString* OutErrorMessage = nullptr) const;
 
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "TurnIntoStandaloneRig", ScriptName = "TurnIntoStandaloneRig"), Category = "Control Rig Blueprint")
 	bool TurnIntoStandaloneRig_Blueprint() { return TurnIntoStandaloneRig(); }
 
-	bool TurnIntoStandaloneRig(FString* OutErrorMessage = nullptr);
+	CONTROLRIGDEVELOPER_API bool TurnIntoStandaloneRig(FString* OutErrorMessage = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	TArray<URigVMNode*> ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements = true);
+	CONTROLRIGDEVELOPER_API TArray<URigVMNode*> ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements = true);
 
 #endif // WITH_EDITORONLY_DATA
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
-	UTexture2D* GetRigModuleIcon() const;
+	CONTROLRIGDEVELOPER_API UTexture2D* GetRigModuleIcon() const;
 
 	DECLARE_EVENT_OneParam(UControlRigBlueprint, FOnRigTypeChanged, UControlRigBlueprint*);
 
@@ -210,42 +210,42 @@ public:
 	TMap<FRigElementKey, FRigElementKeyCollection> ArrayConnectionMap;
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
-	TArray<FModuleReferenceData> FindReferencesToModule() const;
+	CONTROLRIGDEVELOPER_API TArray<FModuleReferenceData> FindReferencesToModule() const;
 
-	static EControlRigType GetRigType(const FAssetData& InAsset);
-	static TArray<FSoftObjectPath> GetReferencesToRigModule(const FAssetData& InModuleAsset);
+	static CONTROLRIGDEVELOPER_API EControlRigType GetRigType(const FAssetData& InAsset);
+	static CONTROLRIGDEVELOPER_API TArray<FSoftObjectPath> GetReferencesToRigModule(const FAssetData& InModuleAsset);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	void UpdateExposedModuleConnectors() const;
+	CONTROLRIGDEVELOPER_API void UpdateExposedModuleConnectors() const;
 
 #if WITH_EDITOR
-	TArray<FOverrideStatusSubject> GetOverrideSubjects() const;
-	uint32 GetOverrideSubjectsHash() const;
+	CONTROLRIGDEVELOPER_API TArray<FOverrideStatusSubject> GetOverrideSubjects() const;
+	CONTROLRIGDEVELOPER_API uint32 GetOverrideSubjectsHash() const;
 #endif
 	
 protected:
 
-	TArray<FModuleReferenceData> GetModuleReferenceData() const;
+	CONTROLRIGDEVELOPER_API TArray<FModuleReferenceData> GetModuleReferenceData() const;
 
 	FOnRigTypeChanged OnRigTypeChangedDelegate;
 	
-	bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
-	bool ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
+	CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+	CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
 
-	void UpdateConnectionMapFromModel();
+	CONTROLRIGDEVELOPER_API void UpdateConnectionMapFromModel();
 
 	/** Asset searchable information about exposed public functions on this rig */
 	UPROPERTY(AssetRegistrySearchable)
 	TArray<FRigVMOldPublicFunctionData> PublicFunctions_DEPRECATED;
 
-	virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO) override;
+	CONTROLRIGDEVELOPER_API virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO) override;
 
 public:
 
-	virtual void SetupPinRedirectorsForBackwardsCompatibility() override;
+	CONTROLRIGDEVELOPER_API virtual void SetupPinRedirectorsForBackwardsCompatibility() override;
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	static TArray<UControlRigBlueprint*> GetCurrentlyOpenRigBlueprints();
+	static CONTROLRIGDEVELOPER_API TArray<UControlRigBlueprint*> GetCurrentlyOpenRigBlueprints();
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -254,7 +254,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries;
 
-	const FControlRigShapeDefinition* GetControlShapeByName(const FName& InName) const;
+	CONTROLRIGDEVELOPER_API const FControlRigShapeDefinition* GetControlShapeByName(const FName& InName) const;
 
 	UPROPERTY(transient, DuplicateTransient, meta = (DisplayName = "VM Statistics", DisplayAfter = "VMCompileSettings"))
 	FRigVMStatistics Statistics_DEPRECATED;
@@ -265,19 +265,19 @@ public:
 
 #if WITH_EDITOR
 	/** Remove a transient / temporary control used to interact with a pin */
-	FName AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
+	CONTROLRIGDEVELOPER_API FName AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
 	/** Remove a transient / temporary control used to interact with a pin */
-	FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
+	CONTROLRIGDEVELOPER_API FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
 	/** Remove a transient / temporary control used to interact with a bone */
-	FName AddTransientControl(const FRigElementKey& InElement);
+	CONTROLRIGDEVELOPER_API FName AddTransientControl(const FRigElementKey& InElement);
 
 	/** Remove a transient / temporary control used to interact with a bone */
-	FName RemoveTransientControl(const FRigElementKey& InElement);
+	CONTROLRIGDEVELOPER_API FName RemoveTransientControl(const FRigElementKey& InElement);
 
 	/** Removes all  transient / temporary control used to interact with pins */
-	void ClearTransientControls();
+	CONTROLRIGDEVELOPER_API void ClearTransientControls();
 
 #endif
 
@@ -301,10 +301,10 @@ public:
 	FModularRigModel ModularRigModel;
 
 	UFUNCTION(BlueprintCallable, Category = "Modules")
-	UModularRigController* GetModularRigController();
+	CONTROLRIGDEVELOPER_API UModularRigController* GetModularRigController();
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	void RecompileModularRig();
+	CONTROLRIGDEVELOPER_API void RecompileModularRig();
 
 	UPROPERTY(AssetRegistrySearchable)
 	EControlRigType ControlRigType;
@@ -347,34 +347,34 @@ public:
 
 private:
 
-	static TArray<UControlRigBlueprint*> sCurrentlyOpenedRigBlueprints;
+	static CONTROLRIGDEVELOPER_API TArray<UControlRigBlueprint*> sCurrentlyOpenedRigBlueprints;
 
-	virtual void PathDomainSpecificContentOnLoad() override;
-	virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders) override;
-	void PatchRigElementKeyCacheOnLoad();
-	void PatchPropagateToChildren();
+	CONTROLRIGDEVELOPER_API virtual void PathDomainSpecificContentOnLoad() override;
+	CONTROLRIGDEVELOPER_API virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders) override;
+	CONTROLRIGDEVELOPER_API void PatchRigElementKeyCacheOnLoad();
+	CONTROLRIGDEVELOPER_API void PatchPropagateToChildren();
 
 protected:
-	virtual void CreateMemberVariablesOnLoad() override;
-	virtual void PatchVariableNodesOnLoad() override;
+	CONTROLRIGDEVELOPER_API virtual void CreateMemberVariablesOnLoad() override;
+	CONTROLRIGDEVELOPER_API virtual void PatchVariableNodesOnLoad() override;
 
 public:
-	void UpdateElementKeyRedirector(UControlRig* InControlRig) const;
-	void PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const;
-	void PropagatePoseFromBPToInstances() const;
-	void PropagateHierarchyFromBPToInstances() const;
-	void PropagateDrawInstructionsFromBPToInstances() const;
-	void PropagatePropertyFromBPToInstances(FRigElementKey InRigElement, const FProperty* InProperty) const;
-	void PropagatePropertyFromInstanceToBP(FRigElementKey InRigElement, const FProperty* InProperty, UControlRig* InInstance) const;
-	void PropagateModuleHierarchyFromBPToInstances() const;
-	void UpdateModularDependencyDelegates();
-	void OnModularDependencyVMCompiled(UObject* InBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext);
-	void OnModularDependencyChanged(URigVMBlueprint* InBlueprint);
-	void RequestConstructionOnAllModules();
-	void RefreshModuleVariables();
-	void RefreshModuleVariables(const FRigModuleReference* InModule);
-	void RefreshModuleConnectors();
-	void RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy = true);
+	CONTROLRIGDEVELOPER_API void UpdateElementKeyRedirector(UControlRig* InControlRig) const;
+	CONTROLRIGDEVELOPER_API void PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const;
+	CONTROLRIGDEVELOPER_API void PropagatePoseFromBPToInstances() const;
+	CONTROLRIGDEVELOPER_API void PropagateHierarchyFromBPToInstances() const;
+	CONTROLRIGDEVELOPER_API void PropagateDrawInstructionsFromBPToInstances() const;
+	CONTROLRIGDEVELOPER_API void PropagatePropertyFromBPToInstances(FRigElementKey InRigElement, const FProperty* InProperty) const;
+	CONTROLRIGDEVELOPER_API void PropagatePropertyFromInstanceToBP(FRigElementKey InRigElement, const FProperty* InProperty, UControlRig* InInstance) const;
+	CONTROLRIGDEVELOPER_API void PropagateModuleHierarchyFromBPToInstances() const;
+	CONTROLRIGDEVELOPER_API void UpdateModularDependencyDelegates();
+	CONTROLRIGDEVELOPER_API void OnModularDependencyVMCompiled(UObject* InBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext);
+	CONTROLRIGDEVELOPER_API void OnModularDependencyChanged(URigVMBlueprint* InBlueprint);
+	CONTROLRIGDEVELOPER_API void RequestConstructionOnAllModules();
+	CONTROLRIGDEVELOPER_API void RefreshModuleVariables();
+	CONTROLRIGDEVELOPER_API void RefreshModuleVariables(const FRigModuleReference* InModule);
+	CONTROLRIGDEVELOPER_API void RefreshModuleConnectors();
+	CONTROLRIGDEVELOPER_API void RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy = true);
 
 	/**
 	* Returns the modified event, which can be used to 
@@ -399,27 +399,27 @@ private:
 	int32 ModulesRecompilationBracket = 0;
 
 
-	void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
-	void HandleHierarchyElementKeyChanged(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
-	void HandleHierarchyComponentKeyChanged(const FRigComponentKey& InOldKey, const FRigComponentKey& InNewKey);
+	CONTROLRIGDEVELOPER_API void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	CONTROLRIGDEVELOPER_API void HandleHierarchyElementKeyChanged(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
+	CONTROLRIGDEVELOPER_API void HandleHierarchyComponentKeyChanged(const FRigComponentKey& InOldKey, const FRigComponentKey& InNewKey);
 
-	void HandleRigModulesModified(EModularRigNotification InNotification, const FRigModuleReference* InModule);
+	CONTROLRIGDEVELOPER_API void HandleRigModulesModified(EModularRigNotification InNotification, const FRigModuleReference* InModule);
 
 #if WITH_EDITOR
-	virtual void HandlePackageDone() override;
-	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
+	CONTROLRIGDEVELOPER_API virtual void HandlePackageDone() override;
+	CONTROLRIGDEVELOPER_API virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
 #endif
 
-	void UpdateConnectionMapAfterRename(const FString& InOldModuleName);
+	CONTROLRIGDEVELOPER_API void UpdateConnectionMapAfterRename(const FString& InOldModuleName);
 
 	// Class used to temporarily cache all 
 	// current control values and reapply them
 	// on destruction
-	class CONTROLRIGDEVELOPER_API FControlValueScope
+	class FControlValueScope
 	{
 	public: 
-		FControlValueScope(UControlRigBlueprint* InBlueprint);
-		~FControlValueScope();
+		CONTROLRIGDEVELOPER_API FControlValueScope(UControlRigBlueprint* InBlueprint);
+		CONTROLRIGDEVELOPER_API ~FControlValueScope();
 
 	private:
 

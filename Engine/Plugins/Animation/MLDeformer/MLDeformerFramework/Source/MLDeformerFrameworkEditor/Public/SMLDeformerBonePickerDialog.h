@@ -10,6 +10,8 @@
 #include "Framework/Commands/Commands.h"
 #include "MLDeformerEditorStyle.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 struct FReferenceSkeleton;
 
 namespace UE::MLDeformer
@@ -75,7 +77,7 @@ namespace UE::MLDeformer
 	 * A bone picker dialog window.
 	 * This allows users to select one or more bones.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerBonePickerDialog
+	class SMLDeformerBonePickerDialog
 		: public SCustomDialog
 	{
 	public:
@@ -92,24 +94,24 @@ namespace UE::MLDeformer
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, ExtraWidget)		// An optional extra widget shown on top, next to the search field.
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/**
 		 * Get the array of picked bone names.
 		 * This will be an empty list when nothing got selected, which means we basically cancelled.
 		 * @return The array of selected bone names. Empty if cancelled or if no bones were there to begin with.
 		 */
-		const TArray<FName>& GetPickedBoneNames() const;
+		UE_API const TArray<FName>& GetPickedBoneNames() const;
 
 	private:
-		TSharedRef<SMLDeformerBonePickerTreeWidget> CreateBoneTree();
-		FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-		void OnOkClicked();
-		void OnCancelClicked();
-		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshBoneTreeElements() const;
-		void SelectInitialItems();
-		void SelectInitialItemsRecursive(const TSharedPtr<FMLDeformerBonePickerTreeElement>& Item);
+		UE_API TSharedRef<SMLDeformerBonePickerTreeWidget> CreateBoneTree();
+		UE_API FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API void OnOkClicked();
+		UE_API void OnCancelClicked();
+		UE_API void OnFilterTextChanged(const FText& InFilterText);
+		UE_API void RefreshBoneTreeElements() const;
+		UE_API void SelectInitialItems();
+		UE_API void SelectInitialItemsRecursive(const TSharedPtr<FMLDeformerBonePickerTreeElement>& Item);
 
 	private:
 		TSharedPtr<SMLDeformerBonePickerTreeWidget> BoneTreeWidget;
@@ -124,3 +126,5 @@ namespace UE::MLDeformer
 		FString FilterText;	
 	};
 }
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 namespace UE::MLDeformer
 {
 	class FMLDeformerEditorModel;
@@ -21,7 +23,7 @@ namespace UE::MLDeformer
 	 * When using a vertex attribute, you can pick which attribute to use, or create a new one.
 	 * Creating a new attribute will pop up the SMLDeformerNewVertexAttributeDialog.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SMLDeformerMaskConfigDialog
+	class SMLDeformerMaskConfigDialog
 		: public SCustomDialog
 	{
 	public:
@@ -30,7 +32,7 @@ namespace UE::MLDeformer
 		SLATE_EVENT(FOnSetNewVertexAttributeValues, OnSetNewVertexAttributeValues)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, FMLDeformerEditorModel* InEditorModel);
+		UE_API void Construct(const FArguments& InArgs, FMLDeformerEditorModel* InEditorModel);
 
 		/**
 		 * This returns the mask info object how it was setup in the dialog.
@@ -39,10 +41,10 @@ namespace UE::MLDeformer
 		const FMLDeformerMaskInfo& GetMaskInfo() const { return MaskInfo; }
 
 	private:
-		void UpdateAttributeNames();
-		TSharedPtr<SWidget> CreateMeshAttributeModeWidget();
-		TSharedPtr<FString> MaskModeEnumToString(EMLDeformerMaskingMode MaskMode) const;
-		FReply OnCreateVertexAttributeClicked();
+		UE_API void UpdateAttributeNames();
+		UE_API TSharedPtr<SWidget> CreateMeshAttributeModeWidget();
+		UE_API TSharedPtr<FString> MaskModeEnumToString(EMLDeformerMaskingMode MaskMode) const;
+		UE_API FReply OnCreateVertexAttributeClicked();
 
 	private:
 		TArray<FName> AttributeNames;
@@ -54,3 +56,5 @@ namespace UE::MLDeformer
 	};
 
 }	// namespace UE::MLDeformer
+
+#undef UE_API

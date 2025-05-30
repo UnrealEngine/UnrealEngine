@@ -9,6 +9,8 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#define UE_API AUDIOINSIGHTS_API
+
 class IAudioInsightsTraceModule;
 
 namespace UE::Audio::Insights
@@ -17,7 +19,7 @@ namespace UE::Audio::Insights
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
 
-class AUDIOINSIGHTS_API IAudioInsightsModule : public IAudioInsightsModuleInterface
+class IAudioInsightsModule : public IAudioInsightsModuleInterface
 {
 public:
 	virtual void RegisterDashboardViewFactory(TSharedRef<UE::Audio::Insights::IDashboardViewFactory> InDashboardFactory) = 0;
@@ -25,14 +27,16 @@ public:
 
 	virtual ::Audio::FDeviceId GetDeviceId() const = 0;
 
-	virtual IAudioInsightsTraceModule& GetTraceModule() override;
+	UE_API virtual IAudioInsightsTraceModule& GetTraceModule() override;
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 
-	static IAudioInsightsModule& GetChecked();
+	static UE_API IAudioInsightsModule& GetChecked();
 
 #ifdef WITH_EDITOR
-	static IAudioInsightsModule& GetEditorChecked();
+	static UE_API IAudioInsightsModule& GetEditorChecked();
 #endif
 
 };
+
+#undef UE_API

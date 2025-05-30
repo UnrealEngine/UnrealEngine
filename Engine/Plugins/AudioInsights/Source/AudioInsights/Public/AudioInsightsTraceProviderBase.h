@@ -20,16 +20,16 @@
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
+	class FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
 	{
 	public:
 		FTraceProviderBase() = delete;
-		explicit FTraceProviderBase(FName InName);
+		AUDIOINSIGHTS_API explicit FTraceProviderBase(FName InName);
 
-		virtual ~FTraceProviderBase();
+		AUDIOINSIGHTS_API virtual ~FTraceProviderBase();
 
 		virtual Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) = 0;
-		FName GetName() const;
+		AUDIOINSIGHTS_API FName GetName() const;
 
 		virtual void Reset()
 		{
@@ -74,17 +74,17 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 	protected:
-		class AUDIOINSIGHTS_API FTraceAnalyzerBase : public Trace::IAnalyzer
+		class FTraceAnalyzerBase : public Trace::IAnalyzer
 		{
 		public:
-			FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider);
+			AUDIOINSIGHTS_API FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider);
 			virtual ~FTraceAnalyzerBase() = default;
 
-			virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
+			AUDIOINSIGHTS_API virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 
 		protected:
-			virtual bool OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
-			virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			AUDIOINSIGHTS_API virtual bool OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			AUDIOINSIGHTS_API virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 
 			template <typename TProviderType>
 			TProviderType& GetProvider()

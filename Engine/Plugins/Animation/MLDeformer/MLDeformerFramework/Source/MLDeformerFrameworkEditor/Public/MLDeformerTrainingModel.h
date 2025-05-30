@@ -7,6 +7,8 @@
 #include "UObject/ObjectPtr.h"
 #include "MLDeformerTrainingModel.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerModel;
 
 namespace UE::MLDeformer
@@ -55,8 +57,8 @@ namespace UE::MLDeformer
  * Keep in mind that in Unreal Engine all python code is lower case. So a "Train" method inside c++ will need to be called "train" inside the python code.
  * Or if you have something called "PerformMyTraining" it will need to be called "perform_my_training" inside Python.
  */
-UCLASS(Blueprintable)
-class MLDEFORMERFRAMEWORKEDITOR_API UMLDeformerTrainingModel
+UCLASS(MinimalAPI, Blueprintable)
+class UMLDeformerTrainingModel
 	: public UObject
 {
 	GENERATED_BODY()
@@ -67,31 +69,31 @@ public:
 	 * This is automatically called by the editor.
 	 * @param InEditorModel The pointer to the editor model that this is a training model for.
 	 */
-	virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel);
+	UE_API virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel);
 
 	/** Get the runtime ML Deformer model object. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-	UMLDeformerModel* GetModel() const;
+	UE_API UMLDeformerModel* GetModel() const;
 
 	/** Get the number of input transforms. This is the number of bones. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-	int32 GetNumberSampleTransforms() const;
+	UE_API int32 GetNumberSampleTransforms() const;
 
 	/** Get number of input curves. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-	int32 GetNumberSampleCurves() const;
+	UE_API int32 GetNumberSampleCurves() const;
 
 	/** Get the number of vertex deltas. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-	int32 GetNumberSampleDeltas() const;
+	UE_API int32 GetNumberSampleDeltas() const;
 
 	/** Get the number of samples in this data set. This is the number of sample frames we want to train on. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-    int32 NumSamples() const;
+    UE_API int32 NumSamples() const;
 
 	/** This will make the sampling start again from the beginning. This can be used if you have to iterate multiple times over the data set. */
 	UFUNCTION(BlueprintCallable, Category = "Training Data")
-    void ResetSampling();
+    UE_API void ResetSampling();
 
 	/** 
 	 * Set the current sample frame. This will internally call the SampleFrame method, which will update the deltas, curve values and bone rotations. 
@@ -101,14 +103,14 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "Please use NextSample instead.")
 	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Please use NextSample instead."))
-	bool SetCurrentSampleIndex(int32 Index);
+	UE_API bool SetCurrentSampleIndex(int32 Index);
 
 	/**
 	 * Take the next sample. This will update the deltas, curve values and bone rotation arrays with values sampled at the next frame.
 	 * This will return false when there is something wrong or we sampled more times than NumSamples() returns.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Training Data")
-	bool NextSample();
+	UE_API bool NextSample();
 
 	/** 
 	 * Check whether we need to resample the inputs and outputs, or if we can use a cached version. 
@@ -116,23 +118,23 @@ public:
 	 * @return Returns true when we need to regenerate any cached data, otherwise false is returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Training Data")
-	bool GetNeedsResampling() const;
+	UE_API bool GetNeedsResampling() const;
 
 	/** Specify whether we need to resample any cached data or not, because our input assets, or any other relevant settings changed that would invalidate the cached data. */
 	UFUNCTION(BlueprintCallable, Category = "Training Data")
-	void SetNeedsResampling(bool bNeedsResampling);
+	UE_API void SetNeedsResampling(bool bNeedsResampling);
 
 	/** Set the number of floats per curve. On default this is one. */
 	UFUNCTION(BlueprintCallable, Category = "Training Data")
-	void SetNumFloatsPerCurve(int32 NumFloatsPerCurve);
+	UE_API void SetNumFloatsPerCurve(int32 NumFloatsPerCurve);
 
 	/** Get the names of all valid training animation masks. They are valid when they are used, the anim is enabled, and the attribute exists on the skeletal mesh. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-    TArray<FName> GetTrainingInputAnimMasks() const;
+    UE_API TArray<FName> GetTrainingInputAnimMasks() const;
 
 	/** Get the per vertex data for a given mask name. The mask name must be one that is present in the array returned by GetTrainingInputAnimMasks. */
 	UFUNCTION(BlueprintPure, Category = "Training Data")
-	TArray<float> GetTrainingInputAnimMaskData(FName MaskName) const;
+	UE_API TArray<float> GetTrainingInputAnimMaskData(FName MaskName) const;
 
 	/** 
 	 * For each sample we took, this contains the index inside the mask as returned by the GetTrainingInputAnimMasks() array.
@@ -142,24 +144,24 @@ public:
 
 	/** Set the list of possible training devices. */
 	UFUNCTION(BlueprintCallable, Category = "Training Model")
-	void SetDeviceList(const TArray<FString>& DeviceNames, int32 PreferredDeviceIndex);
+	UE_API void SetDeviceList(const TArray<FString>& DeviceNames, int32 PreferredDeviceIndex);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Training Model")
-	void UpdateAvailableDevices() const;
+	UE_API void UpdateAvailableDevices() const;
 
 protected:
 	/** This updates the sample deltas, curves, and bone rotations. */
 	UE_DEPRECATED(5.4, "Please use UMLDeformerTrainingModel::SampleNextFrame() instead.")
-    virtual bool SampleFrame(int32 Index);
+    UE_API virtual bool SampleFrame(int32 Index);
 
 	/** Sample the next frame in the sequence of samples. */
-	virtual bool SampleNextFrame();
+	UE_API virtual bool SampleNextFrame();
 
 	/** Change the pointer to the editor model. */
-	void SetEditorModel(UE::MLDeformer::FMLDeformerEditorModel* InModel);
+	UE_API void SetEditorModel(UE::MLDeformer::FMLDeformerEditorModel* InModel);
 
 	/** Get a pointer to the editor model. */ 
-	UE::MLDeformer::FMLDeformerEditorModel* GetEditorModel() const;
+	UE_API UE::MLDeformer::FMLDeformerEditorModel* GetEditorModel() const;
 
 	/**
 	 * Find the next input animation to sample from.
@@ -174,7 +176,7 @@ protected:
 	 * Get the mask index for a given input training animation.
 	 * @see GetTrainingInputAnimMasks.
 	 */
-	int32 GetMaskIndexForAnimIndex(int32 AnimIndex) const;
+	UE_API int32 GetMaskIndexForAnimIndex(int32 AnimIndex) const;
 
 public:
 	// The delta values per vertex for this sample. This is updated after NextSample is called. Contains an xyz (3 floats) for each vertex.
@@ -214,5 +216,7 @@ protected:
 	TArray<FName> MaskNames;
 
 	/** The default mask name. */
-	static FName DefaultMaskName;
+	static UE_API FName DefaultMaskName;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 
 class IEditableSkeleton;
 class SComboButton;
@@ -19,7 +21,7 @@ class SComboButton;
 DECLARE_DELEGATE_OneParam(FOnBoneSelectionChanged, FName);
 DECLARE_DELEGATE_RetVal(FName, FGetSelectedBone);
 
-class LIVELINKEDITOR_API SLiveLinkBoneTreeMenu : public SCompoundWidget
+class SLiveLinkBoneTreeMenu : public SCompoundWidget
 {
 public:
 	/** Storage object for bone hierarchy */
@@ -45,32 +47,32 @@ public:
 	*
 	* @param	InArgs	The declaration data for this widget
 	*/
-	void Construct(const FArguments& InArgs, TOptional<FLiveLinkSkeletonStaticData> SkeletonStaticData);
+	UE_API void Construct(const FArguments& InArgs, TOptional<FLiveLinkSkeletonStaticData> SkeletonStaticData);
 
 	/** Get the filter text widget, e.g. for focus */
-	TSharedPtr<SWidget> GetFilterTextWidget();
+	UE_API TSharedPtr<SWidget> GetFilterTextWidget();
 
 private:
 	/** SWidget interface */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** Using the current filter, repopulate the tree view */
-	void RebuildBoneList(const FName& SelectedBone);
+	UE_API void RebuildBoneList(const FName& SelectedBone);
 
 	/** Make a single tree row widget */
-	TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FBoneNameInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FBoneNameInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Get the children for the provided bone info */
-	void GetChildrenForInfo(TSharedPtr<FBoneNameInfo> InInfo, TArray< TSharedPtr<FBoneNameInfo> >& OutChildren);
+	UE_API void GetChildrenForInfo(TSharedPtr<FBoneNameInfo> InInfo, TArray< TSharedPtr<FBoneNameInfo> >& OutChildren);
 
 	/** Called when the user changes the search filter */
-	void OnFilterTextChanged(const FText& InFilterText);
+	UE_API void OnFilterTextChanged(const FText& InFilterText);
 
 	/** Handle the tree view selection changing */
-	void OnSelectionChanged(TSharedPtr<SLiveLinkBoneTreeMenu::FBoneNameInfo> BoneInfo, ESelectInfo::Type SelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<SLiveLinkBoneTreeMenu::FBoneNameInfo> BoneInfo, ESelectInfo::Type SelectInfo);
 
 	/** Select a specific bone, helper for UI handler functions */
-	void SelectBone(TSharedPtr<SLiveLinkBoneTreeMenu::FBoneNameInfo> BoneInfo);
+	UE_API void SelectBone(TSharedPtr<SLiveLinkBoneTreeMenu::FBoneNameInfo> BoneInfo);
 	
 	/** Tree info entries for bone picker */
 	TArray<TSharedPtr<FBoneNameInfo>> SkeletonTreeInfo;
@@ -93,7 +95,7 @@ private:
 	FLiveLinkSkeletonStaticData SkeletonStaticData;
 };
 
-class LIVELINKEDITOR_API SLiveLinkBoneSelectionWidget : public SCompoundWidget
+class SLiveLinkBoneSelectionWidget : public SCompoundWidget
 {
 public: 
 
@@ -114,23 +116,23 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, const FLiveLinkSubjectKey& InSubjectKey);
+	UE_API void Construct(const FArguments& InArgs, const FLiveLinkSubjectKey& InSubjectKey);
 
 	/** Set the subject for which we will list the bones. */
-	void SetSubject(const FLiveLinkSubjectKey& InSubjectKey);
+	UE_API void SetSubject(const FLiveLinkSubjectKey& InSubjectKey);
 
 	/** Utility method to create fake static data from a frame translator. */
-	FLiveLinkSkeletonStaticData MakeStaticDataFromTranslator(const FLiveLinkSubjectKey& SubjectKey) const;
+	UE_API FLiveLinkSkeletonStaticData MakeStaticDataFromTranslator(const FLiveLinkSubjectKey& SubjectKey) const;
 
 private: 
 
 	/** Creates the combo button menu when clicked */
-	TSharedRef<SWidget> CreateSkeletonWidgetMenu();
+	UE_API TSharedRef<SWidget> CreateSkeletonWidgetMenu();
 	/** Called when the user selects a bone name */
-	void OnSelectionChanged(FName BoneName);
+	UE_API void OnSelectionChanged(FName BoneName);
 
 	/** Gets the current bone name, used to get the right name for the combo button */
-	FText GetCurrentBoneName() const;
+	UE_API FText GetCurrentBoneName() const;
 
 	/** Base combo button */
 	TSharedPtr<SComboButton> BonePickerButton;
@@ -142,3 +144,5 @@ private:
 	FOnBoneSelectionChanged OnBoneSelectionChanged;
 	FGetSelectedBone OnGetSelectedBone;
 };
+
+#undef UE_API

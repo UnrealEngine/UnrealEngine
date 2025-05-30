@@ -6,23 +6,25 @@
 #include "ThumbnailRendering/SkeletalMeshThumbnailRenderer.h"
 #include "IKRetargeterThumbnailRenderer.generated.h"
 
+#define UE_API IKRIGEDITOR_API
+
 class FCanvas;
 class FRenderTarget;
 class ASkeletalMeshActor;
 enum class ERetargetSourceOrTarget : uint8;
 
-class IKRIGEDITOR_API FIKRetargeterThumbnailScene : public FThumbnailPreviewScene
+class FIKRetargeterThumbnailScene : public FThumbnailPreviewScene
 {
 public:
 	
-	FIKRetargeterThumbnailScene();
+	UE_API FIKRetargeterThumbnailScene();
 
 	// sets the retargeter to use in the next CreateView()
-	void SetSkeletalMeshes(USkeletalMesh* SourceMesh, USkeletalMesh* TargetMesh) const;
+	UE_API void SetSkeletalMeshes(USkeletalMesh* SourceMesh, USkeletalMesh* TargetMesh) const;
 
 protected:
 	// FThumbnailPreviewScene implementation
-	virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const override;
+	UE_API virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const override;
 
 private:
 	// the skeletal mesh actors used to display all skeletal mesh thumbnails
@@ -54,3 +56,4 @@ protected:
 	TObjectInstanceThumbnailScene<FIKRetargeterThumbnailScene, 128> ThumbnailSceneCache;
 };
 
+#undef UE_API

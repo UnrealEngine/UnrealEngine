@@ -10,6 +10,8 @@
 
 #include "IKRigEditorController.generated.h"
 
+#define UE_API IKRIGEDITOR_API
+
 class SIKRigAssetBrowser;
 class SIKRigOutputLog;
 class UIKRigAnimInstance;
@@ -31,8 +33,8 @@ enum EIKRigSelectionType : int8
 	RetargetChains,
 };
 
-UCLASS(config = Engine, hidecategories = UObject)
-class IKRIGEDITOR_API UIKRigBoneDetails : public UObject
+UCLASS(MinimalAPI, config = Engine, hidecategories = UObject)
+class UIKRigBoneDetails : public UObject
 {
 	GENERATED_BODY()
 
@@ -61,11 +63,11 @@ public:
 
 #if WITH_EDITOR
 
-	TOptional<FTransform> GetTransform(EIKRigTransformType::Type TransformType) const;
-	bool IsComponentRelative(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType) const;
-	void OnComponentRelativeChanged(ESlateTransformComponent::Type Component, bool bIsRelative, EIKRigTransformType::Type TransformType);
-	void OnCopyToClipboard(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType) const;
-	void OnPasteFromClipboard(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType);
+	UE_API TOptional<FTransform> GetTransform(EIKRigTransformType::Type TransformType) const;
+	UE_API bool IsComponentRelative(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType) const;
+	UE_API void OnComponentRelativeChanged(ESlateTransformComponent::Type Component, bool bIsRelative, EIKRigTransformType::Type TransformType);
+	UE_API void OnCopyToClipboard(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType) const;
+	UE_API void OnPasteFromClipboard(ESlateTransformComponent::Type Component, EIKRigTransformType::Type TransformType);
 
 	template <typename DataType>
 	void GetContentFromData(const DataType& InData, FString& Content) const
@@ -77,8 +79,8 @@ public:
 	
 private:
 	
-	static bool CurrentTransformRelative[3];
-	static bool ReferenceTransformRelative[3];
+	static UE_API bool CurrentTransformRelative[3];
+	static UE_API bool ReferenceTransformRelative[3];
 };
 
 enum class EChainSide
@@ -286,3 +288,5 @@ struct FIKRigSolverTypeAndName
 	FText NiceName;
 	UScriptStruct* SolverType;
 };
+
+#undef UE_API

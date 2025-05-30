@@ -21,7 +21,7 @@ namespace UE::MLDeformer
 class UNearestNeighborKMeansData;
 
 USTRUCT(BlueprintType)
-struct NEARESTNEIGHBORMODELEDITOR_API FNearestNeighborKMeansInputData
+struct FNearestNeighborKMeansInputData
 {
 	GENERATED_BODY()
 public:
@@ -36,8 +36,8 @@ public:
 };
 
 
-UCLASS(Blueprintable)
-class NEARESTNEIGHBORMODELEDITOR_API UNearestNeighborKMeansData : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UNearestNeighborKMeansData : public UObject
 {
 	GENERATED_BODY()
 public:

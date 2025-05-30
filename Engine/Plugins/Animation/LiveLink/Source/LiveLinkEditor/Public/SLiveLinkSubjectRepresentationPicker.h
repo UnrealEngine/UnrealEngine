@@ -9,6 +9,8 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 class ULiveLinkPreset;
 namespace ESelectInfo { enum Type : int; }
 namespace ETextCommit { enum Type : int; }
@@ -31,7 +33,7 @@ DECLARE_DELEGATE_OneParam(FOnGetSubjects, TArray<FLiveLinkSubjectKey>& /**OutSub
 /**
  * A widget which allows the user to enter a subject name or discover it from a drop menu.
  */
-class LIVELINKEDITOR_API SLiveLinkSubjectRepresentationPicker : public SCompoundWidget
+class SLiveLinkSubjectRepresentationPicker : public SCompoundWidget
 {
 public:
 	struct FLiveLinkSourceSubjectRole
@@ -106,34 +108,34 @@ public:
 	/**
 	 * Slate widget construction method
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/**
 	 * Access the current value of this picker
 	 */
-	FLiveLinkSourceSubjectRole GetCurrentValue() const;
+	UE_API FLiveLinkSourceSubjectRole GetCurrentValue() const;
 
 private:
-	FText GetSourceNameValueText() const;
-	FText GetSubjectNameValueText() const;
-	const FSlateBrush* GetRoleIcon() const;
-	FText GetRoleText() const;
+	UE_API FText GetSourceNameValueText() const;
+	UE_API FText GetSubjectNameValueText() const;
+	UE_API const FSlateBrush* GetRoleIcon() const;
+	UE_API FText GetRoleText() const;
 
-	TSharedRef<SWidget> BuildMenu();
-	FText GetPresetSelectedText() const;
-	FSlateColor GetSelectPresetForegroundColor() const;
-	FReply ClearCurrentPreset();
-	bool HasCurrentPreset() const;
+	UE_API TSharedRef<SWidget> BuildMenu();
+	UE_API FText GetPresetSelectedText() const;
+	UE_API FSlateColor GetSelectPresetForegroundColor() const;
+	UE_API FReply ClearCurrentPreset();
+	UE_API bool HasCurrentPreset() const;
 	
-	TSharedRef<ITableRow> MakeSubjectRepListViewWidget(FLiveLinkSubjectRepresentationPickerEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const;
-	void OnSubjectRepListSelectionChanged(FLiveLinkSubjectRepresentationPickerEntryPtr Entry, ESelectInfo::Type SelectionType);
+	UE_API TSharedRef<ITableRow> MakeSubjectRepListViewWidget(FLiveLinkSubjectRepresentationPickerEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const;
+	UE_API void OnSubjectRepListSelectionChanged(FLiveLinkSubjectRepresentationPickerEntryPtr Entry, ESelectInfo::Type SelectionType);
 
-	TSharedRef<SWidget> BuildPresetSubMenu();
-	void NewPresetSelected(const FAssetData& AssetData);
-	void OnComboTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
-	void SetValue(const FLiveLinkSourceSubjectRole& InValue);
+	UE_API TSharedRef<SWidget> BuildPresetSubMenu();
+	UE_API void NewPresetSelected(const FAssetData& AssetData);
+	UE_API void OnComboTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
+	UE_API void SetValue(const FLiveLinkSourceSubjectRole& InValue);
 
-	void BuildSubjectRepDataList();
+	UE_API void BuildSubjectRepDataList();
 
 private:
 	TWeakObjectPtr<ULiveLinkPreset> SelectedLiveLinkPreset;
@@ -152,3 +154,5 @@ private:
 	/** Delegate used to retrieve a custom list of subjects. */
 	FOnGetSubjects GetSubjectsDelegate;
 };
+
+#undef UE_API

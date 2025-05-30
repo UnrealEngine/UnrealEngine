@@ -9,21 +9,23 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
 /** Recomputes all keys output values such that the curve is effectively shifted to left and right without modifying the keys' input values. */
-class TWEENINGUTILSEDITOR_API FCurveTimeOffsetTweenModel : public FTweenModel, public FNoncopyable
+class FCurveTimeOffsetTweenModel : public FTweenModel, public FNoncopyable
 {
 public:
 
-	explicit FCurveTimeOffsetTweenModel(TAttribute<TWeakPtr<FCurveEditor>> InWeakCurveEditor);
+	UE_API explicit FCurveTimeOffsetTweenModel(TAttribute<TWeakPtr<FCurveEditor>> InWeakCurveEditor);
 	
 	//~ Begin FTweenModel Interface
-	virtual void StartBlendOperation() override;
-	virtual void StopBlendOperation() override;
-	virtual void BlendValues(float InNormalizedValue) override;
+	UE_API virtual void StartBlendOperation() override;
+	UE_API virtual void StopBlendOperation() override;
+	UE_API virtual void BlendValues(float InNormalizedValue) override;
 	//~ Begin FTweenModel Interface
 
 protected:
@@ -39,3 +41,4 @@ protected:
 };
 }
 
+#undef UE_API

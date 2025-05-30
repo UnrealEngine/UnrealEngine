@@ -4,11 +4,15 @@
 
 #include "Modules/ModuleInterface.h"
 
-class MASSAIBEHAVIOREDITOR_API FMassAIBehaviorEditorModule : public IModuleInterface
+#define UE_API MASSAIBEHAVIOREDITOR_API
+
+class FMassAIBehaviorEditorModule : public IModuleInterface
 {
 public:
 	//~ Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	//~ End IModuleInterface
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "Styling/SlateTypes.h"
 
+#define UE_API CONTROLRIGDEVELOPER_API
+
 struct FRigVMVariableMappingInfo;
 struct FOptionalPinFromProperty;
 class IDetailLayoutBuilder;
@@ -14,7 +16,7 @@ class UClass;
 class USkeleton;
 class UControlRig;
 
-struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
+struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 {
 	DECLARE_DELEGATE_RetVal(USkeleton*, FOnGetTargetSkeleton);
 	DECLARE_DELEGATE_RetVal(UClass*, FOnGetTargetClass);
@@ -22,10 +24,10 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 	DECLARE_DELEGATE_ThreeParams(FOnVariableMappingChanged, const FName& /*PathName*/, const FName& /*Curve*/, bool /*bInput*/);
 
 	FControlRigIOMapping() = delete;
-	FControlRigIOMapping(TMap<FName, FName>& InInputMapping, TMap<FName, FName>& InOutputMapping, TArray<FOptionalPinFromProperty>& InCustomPinProperties);
-	virtual ~FControlRigIOMapping();
+	UE_API FControlRigIOMapping(TMap<FName, FName>& InInputMapping, TMap<FName, FName>& InOutputMapping, TArray<FOptionalPinFromProperty>& InCustomPinProperties);
+	UE_API virtual ~FControlRigIOMapping();
 
-	struct CONTROLRIGDEVELOPER_API FControlsInfo
+	struct FControlsInfo
 	{
 		FName Name;
 		FString DisplayName;
@@ -35,11 +37,11 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 	};
 
 	// Helper enabling quering controls in editor from a Control Rig class
-	struct CONTROLRIGDEVELOPER_API FRigControlsData
+	struct FRigControlsData
 	{
 		FRigControlsData() = default;
 
-		const TArray<FControlsInfo>& GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const;
+		UE_API const TArray<FControlsInfo>& GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const;
 
 	private:
 		// Controls data
@@ -47,7 +49,7 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 		mutable TArray<FControlsInfo> ControlsInfo;
 	};
 
-	bool CreateVariableMappingWidget(IDetailLayoutBuilder& DetailBuilder);
+	UE_API bool CreateVariableMappingWidget(IDetailLayoutBuilder& DetailBuilder);
 
 	const TMap<FName, FRigVMExternalVariable>& GetInputVariables() const
 	{
@@ -58,9 +60,9 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 		return OutputVariables;
 	}
 
-	const TArray<FControlRigIOMapping::FControlsInfo>& GetControls() const;
+	UE_API const TArray<FControlRigIOMapping::FControlsInfo>& GetControls() const;
 
-	void RebuildExposedProperties();
+	UE_API void RebuildExposedProperties();
 
 	FOnGetTargetSkeleton& GetOnGetTargetSkeletonDelegate()
 	{
@@ -82,10 +84,10 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 		return OnVariableMappingChangedDelegate;
 	}
 
-	bool IsInputProperty(const FName& PropertyName) const;
+	UE_API bool IsInputProperty(const FName& PropertyName) const;
 
-	void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
-	FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
+	UE_API void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
+	UE_API FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
 
 	void SetIgnoreVariablesWithNoMemory(bool bIgnore) { bIgnoreVariablesWithNoMemory = bIgnore; }
 
@@ -105,27 +107,29 @@ private:
 	bool bIgnoreVariablesWithNoMemory = false;
 
 	// property related things
-	static void GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutParameters);
+	static UE_API void GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutParameters);
 
 	TMap<FName, FRigVMExternalVariable> InputVariables;
 	TMap<FName, FRigVMExternalVariable> OutputVariables;
 
 	// pin option related
-	bool IsPropertyExposeEnabled(FName PropertyName) const;
-	ECheckBoxState IsPropertyExposed(FName PropertyName) const;
-	void OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName);
+	UE_API bool IsPropertyExposeEnabled(FName PropertyName) const;
+	UE_API ECheckBoxState IsPropertyExposed(FName PropertyName) const;
+	UE_API void OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName);
 
 #if WITH_EDITOR
 	// SRigVMVariableMappingWidget related
-	void OnVariableMappingChanged(const FName& PathName, const FName& Curve, bool bInput);
-	FName GetVariableMapping(const FName& PathName, bool bInput);
-	void GetAvailableMapping(const FName& PathName, TArray<FName>& OutArray, bool bInput);
-	void CreateVariableMapping(const FString& FilteredText, TArray< TSharedPtr<FRigVMVariableMappingInfo> >& OutArray, bool bInput);
+	UE_API void OnVariableMappingChanged(const FName& PathName, const FName& Curve, bool bInput);
+	UE_API FName GetVariableMapping(const FName& PathName, bool bInput);
+	UE_API void GetAvailableMapping(const FName& PathName, TArray<FName>& OutArray, bool bInput);
+	UE_API void CreateVariableMapping(const FString& FilteredText, TArray< TSharedPtr<FRigVMVariableMappingInfo> >& OutArray, bool bInput);
 #endif
 
-	bool IsAvailableToMapToCurve(const FName& PropertyName, bool bInput) const;
-	const FControlsInfo* FindControlElement(const FName& InControlName) const;
+	UE_API bool IsAvailableToMapToCurve(const FName& PropertyName, bool bInput) const;
+	UE_API const FControlsInfo* FindControlElement(const FName& InControlName) const;
 
-	const UClass* GetTargetClass() const;
-	USkeleton* GetTargetSkeleton() const;
+	UE_API const UClass* GetTargetClass() const;
+	UE_API USkeleton* GetTargetSkeleton() const;
 };
+
+#undef UE_API

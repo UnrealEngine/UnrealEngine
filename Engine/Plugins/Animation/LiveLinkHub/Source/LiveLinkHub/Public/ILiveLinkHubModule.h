@@ -5,7 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "Modules/ModuleInterface.h"
 
-class LIVELINKHUB_API ILiveLinkHubModule : public IModuleInterface
+class ILiveLinkHubModule : public IModuleInterface
 {
 public:
 	UE_DEPRECATED(5.6, "There's no need to call this method anymore, it's now handled by StartupModule and ShutdownModule.")

@@ -5,11 +5,15 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-class DNACALIBMODULE_API FDNACalibModule : public IModuleInterface
+#define UE_API DNACALIBMODULE_API
+
+class FDNACalibModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 };
+
+#undef UE_API

@@ -7,12 +7,14 @@
 #include "TweenMouseSlidingController.h"
 #include "TweenToolbarController.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FUICommandList;
 
 namespace UE::TweeningUtilsEditor
 {
 /** Holds functionality that may be reused across modules to add tweening widgets to a toolbar. */
-struct TWEENINGUTILSEDITOR_API FTweenControllers
+struct FTweenControllers
 {
 	/** Manages the toolbar widget */
 	FTweenToolbarController ToolbarController;
@@ -28,7 +30,7 @@ struct TWEENINGUTILSEDITOR_API FTweenControllers
 	 * @param InTweenModels Contains all tween models that can be selected by the tweening widgets
 	 * @param UserPreferredFunctionContext Optional. The config key under which the selected tween function is saved. The function currently saved under this key will be the first one to be selected.
 	 */
-	explicit FTweenControllers(
+	UE_API explicit FTweenControllers(
 		const TSharedRef<FUICommandList>& InCommandList,
 		const TSharedRef<ITweenModelContainer>& InTweenModels,
 		FName UserPreferredFunctionContext = NAME_None
@@ -36,3 +38,4 @@ struct TWEENINGUTILSEDITOR_API FTweenControllers
 };
 }
 
+#undef UE_API

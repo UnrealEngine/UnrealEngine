@@ -9,6 +9,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Views/STableRow.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class SComboButton;
 class SSearchBox;
 class USkeletalMesh;
@@ -25,7 +27,7 @@ namespace UE::MLDeformer
 	/**
 	 * The curve picker widget for the ML Deformer editor.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API SCurvePickerWidget
+	class SCurvePickerWidget
 		: public SCompoundWidget
 	{
 	public:
@@ -34,16 +36,16 @@ namespace UE::MLDeformer
 		SLATE_EVENT(FOnGetSkeletalMesh, OnGetSkeletalMesh)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		TSharedPtr<SSearchBox> GetFilterTextWidget() const { return SearchBox; }
 
 	private:
-		void RefreshListItems();
-		void FilterAvailableCurves();
-		void HandleSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionType);
-		void HandleFilterTextChanged(const FText& InFilterText);
-		TSharedRef<ITableRow> HandleGenerateRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+		UE_API void RefreshListItems();
+		UE_API void FilterAvailableCurves();
+		UE_API void HandleSelectionChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionType);
+		UE_API void HandleFilterTextChanged(const FText& InFilterText);
+		UE_API TSharedRef<ITableRow> HandleGenerateRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	private:
 		/** Delegate fired when a curve name is picked. */
@@ -102,3 +104,5 @@ namespace UE::MLDeformer
 		FText SelectedCurve;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

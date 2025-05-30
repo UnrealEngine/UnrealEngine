@@ -6,7 +6,11 @@
 #include "VisualGraphUtils.h"
 #include "Rigs/RigHierarchy.h"
 
-struct CONTROLRIGDEVELOPER_API FControlRigVisualGraphUtils
+#define UE_API CONTROLRIGDEVELOPER_API
+
+struct FControlRigVisualGraphUtils
 {
-	static FString DumpRigHierarchyToDotGraph(URigHierarchy* InHierarchy, const FName& InEventName = NAME_None);
+	static UE_API FString DumpRigHierarchyToDotGraph(URigHierarchy* InHierarchy, const FName& InEventName = NAME_None);
 };
+
+#undef UE_API

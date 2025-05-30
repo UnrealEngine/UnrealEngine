@@ -6,6 +6,8 @@
 #include "MouseSlidingController.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FUICommandInfo;
 class FUICommandList;
 
@@ -14,7 +16,7 @@ namespace UE::TweeningUtilsEditor
 class FTweenModel;
 
 /** Specialization that sends blend values to a tween model based on how far the mouse is moved. */
-class TWEENINGUTILSEDITOR_API FTweenMouseSlidingController : public FMouseSlidingController
+class FTweenMouseSlidingController : public FMouseSlidingController
 {
 public:
 	
@@ -25,7 +27,7 @@ public:
 	 * @param InCommandList The command list to bind / unbind the command with.
 	 * @param InDragSliderCommand The command that triggers detection of mouse movement.
 	 */
-	explicit FTweenMouseSlidingController(
+	UE_API explicit FTweenMouseSlidingController(
 		TAttribute<float> InMaxSlideWidthAttr,
 		TAttribute<FTweenModel*> InTweenModelAttr,
 		const TSharedRef<FUICommandList>& InCommandList,
@@ -35,7 +37,7 @@ public:
 	 * Version that defaults to using the commands from FTweeningUtilsCommands.
 	 * The slider width is based on the size of the slider in the toolbar(= value from FTweeningUtilsStyle).
 	 */
-	explicit FTweenMouseSlidingController(
+	UE_API explicit FTweenMouseSlidingController(
 		TAttribute<FTweenModel*> InTweenModelAttr,
 		const TSharedRef<FUICommandList>& InCommandList
 	);
@@ -51,8 +53,10 @@ private:
 	/** The current slider position that is being driven by the mouse. Range [-1,1]. */
 	TOptional<float> CurrentSliderPosition;
 
-	void OnSliderStartMove();
-	void OnSliderEndMove();
-	void OnSliderMove(float InValue);
+	UE_API void OnSliderStartMove();
+	UE_API void OnSliderEndMove();
+	UE_API void OnSliderMove(float InValue);
 };
 }
+
+#undef UE_API

@@ -9,8 +9,8 @@
 class ULiveLinkControllerBase;
 
 /** Abstract based for movie scene track recorders that can record LiveLink Controllers */
-UCLASS(Abstract)
-class LIVELINKSEQUENCER_API UMovieSceneLiveLinkControllerTrackRecorder : public UMovieSceneTrackRecorder
+UCLASS(MinimalAPI, Abstract)
+class UMovieSceneLiveLinkControllerTrackRecorder : public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 

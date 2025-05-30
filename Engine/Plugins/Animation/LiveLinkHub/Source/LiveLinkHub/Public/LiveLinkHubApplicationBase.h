@@ -28,10 +28,10 @@ public:
 	virtual ~FLiveLinkHubApplicationBase() {}
 
 	/** Add a LiveLinkHub application mode. */
-	LIVELINKHUB_API virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode) = 0;
+	virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode) = 0;
 
 	/** Push tab factories for the given mode. */
-	LIVELINKHUB_API virtual void PushTabFactories(const class FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode) = 0;
+	virtual void PushTabFactories(const class FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode) = 0;
 };
 
 

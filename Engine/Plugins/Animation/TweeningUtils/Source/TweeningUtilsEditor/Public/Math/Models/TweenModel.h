@@ -10,7 +10,7 @@ namespace UE::TweeningUtilsEditor
  * Implements the logic of tweening some values: it could be curves, it could be control rig models.
  * Acts as model in a Model-View-Controller architecture.
  */
-class TWEENINGUTILSEDITOR_API FTweenModel
+class FTweenModel
 {
 public:
 

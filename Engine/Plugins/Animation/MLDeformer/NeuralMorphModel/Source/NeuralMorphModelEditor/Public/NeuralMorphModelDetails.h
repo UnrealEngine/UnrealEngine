@@ -6,6 +6,8 @@
 #include "MLDeformerMorphModelDetails.h"
 #include "IDetailCustomization.h"
 
+#define UE_API NEURALMORPHMODELEDITOR_API
+
 class IDetailLayoutBuilder;
 
 namespace UE::NeuralMorphModel
@@ -13,15 +15,17 @@ namespace UE::NeuralMorphModel
 	/**
 	 * The detail customization for the neural morph model.
 	 */
-	class NEURALMORPHMODELEDITOR_API FNeuralMorphModelDetails
+	class FNeuralMorphModelDetails
 		: public UE::MLDeformer::FMLDeformerMorphModelDetails
 	{
 	public:
 		/** Makes a new instance of this detail layout class for a specific detail view requesting it. */
-		static TSharedRef<IDetailCustomization> MakeInstance();
+		static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 		// ILayoutDetails overrides.
-		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+		UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 		// ~END ILayoutDetails overrides.
 	};
 }	// namespace UE::NeuralMorphModel
+
+#undef UE_API

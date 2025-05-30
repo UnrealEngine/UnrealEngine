@@ -11,22 +11,24 @@
 #include "ControlRig.h"
 #include "ControlRigBlueprintFactory.generated.h"
 
-UCLASS(HideCategories=Object)
-class CONTROLRIGEDITOR_API UControlRigBlueprintFactory : public UFactory
+#define UE_API CONTROLRIGEDITOR_API
+
+UCLASS(MinimalAPI, HideCategories=Object)
+class UControlRigBlueprintFactory : public UFactory
 {
 	GENERATED_BODY()
 
 public:
-	UControlRigBlueprintFactory();
+	UE_API UControlRigBlueprintFactory();
 
 	// The parent class of the created blueprint
 	UPROPERTY(EditAnywhere, Category="Control Rig Factory", meta=(AllowAbstract = ""))
 	TSubclassOf<UControlRig> ParentClass;
 
 	// UFactory Interface
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 
 	/**
 	 * Create a new control rig asset within the contents space of the project.
@@ -34,7 +36,7 @@ public:
 	 * @param bModularRig If true the rig will be created as a modular rig
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	static UControlRigBlueprint* CreateNewControlRigAsset(const FString& InDesiredPackagePath, const bool bModularRig = false);
+	static UE_API UControlRigBlueprint* CreateNewControlRigAsset(const FString& InDesiredPackagePath, const bool bModularRig = false);
 
 	/**
 	 * Create a new control rig asset within the contents space of the project
@@ -43,6 +45,7 @@ public:
 	 * @param bModularRig If true the rig will be created as a modular rig
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	static UControlRigBlueprint* CreateControlRigFromSkeletalMeshOrSkeleton(UObject* InSelectedObject, const bool bModularRig = false);
+	static UE_API UControlRigBlueprint* CreateControlRigFromSkeletalMeshOrSkeleton(UObject* InSelectedObject, const bool bModularRig = false);
 };
 
+#undef UE_API

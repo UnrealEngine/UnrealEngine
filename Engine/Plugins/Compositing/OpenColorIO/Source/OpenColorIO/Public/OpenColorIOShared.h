@@ -314,29 +314,29 @@ private:
 /**
  * FOpenColorIOTransformResource represents a OpenColorIO color transform to the shader compilation process
  */
-class OPENCOLORIO_API FOpenColorIOTransformResource
+class FOpenColorIOTransformResource
 {
 public:
 
 	/**
 	 * Minimal initialization constructor.
 	 */
-	FOpenColorIOTransformResource();
+	OPENCOLORIO_API FOpenColorIOTransformResource();
 
 	/**
 	 * Destructor
 	 */
-	virtual ~FOpenColorIOTransformResource();
+	OPENCOLORIO_API virtual ~FOpenColorIOTransformResource();
 
 	/**
 	 * Caches the shaders for this color transform with no static parameters on the given platform.
 	 * This is used by UOpenColorIOColorTransform
 	 */
-	bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
-	bool CacheShaders(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
+	OPENCOLORIO_API bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
+	OPENCOLORIO_API bool CacheShaders(const FOpenColorIOShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 
 	/** Returns the shader parameter metadata for the generated shader (built-in FOpenColorIOPixelShaderParameters, followed by dynamic textures & samplers). */
-	TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> GetShaderParamMetadata() const;
+	OPENCOLORIO_API TSharedPtr<const FShaderParametersMetadata, ESPMode::ThreadSafe> GetShaderParamMetadata() const;
 
 	/**
 	 * Should the shader for this color transform with the given platform, shader type and vertex
@@ -347,20 +347,20 @@ public:
 	 *
 	 * @return true if the shader should be compiled
 	 */
-	virtual bool ShouldCache(EShaderPlatform InPlatform, const FShaderType* InShaderType) const;
+	OPENCOLORIO_API virtual bool ShouldCache(EShaderPlatform InPlatform, const FShaderType* InShaderType) const;
 
-	void SerializeShaderMap(FArchive& Ar);
+	OPENCOLORIO_API void SerializeShaderMap(FArchive& Ar);
 
 	/** Releases this color transform's shader map.  Must only be called on ColorTransforms not exposed to the rendering thread! */
-	void ReleaseShaderMap();
+	OPENCOLORIO_API void ReleaseShaderMap();
 
 	/** Discards loaded shader maps if the application can't render */
-	void DiscardShaderMap();
+	OPENCOLORIO_API void DiscardShaderMap();
 
-	void GetDependentShaderTypes(EShaderPlatform InPlatform, TArray<FShaderType*>& OutShaderTypes) const;
-	virtual void GetShaderMapId(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, FOpenColorIOShaderMapId& OutId) const;
+	OPENCOLORIO_API void GetDependentShaderTypes(EShaderPlatform InPlatform, TArray<FShaderType*>& OutShaderTypes) const;
+	OPENCOLORIO_API virtual void GetShaderMapId(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, FOpenColorIOShaderMapId& OutId) const;
 
-	void Invalidate();
+	OPENCOLORIO_API void Invalidate();
 
 	/**
 	 * Should shaders compiled for this color transform be saved to disk?
@@ -371,12 +371,12 @@ public:
 	/**
 	 * Cancels all outstanding compilation jobs
 	 */
-	void CancelCompilation();
+	OPENCOLORIO_API void CancelCompilation();
 
 	/**
 	 * Blocks until compilation has completed. Returns immediately if a compilation is not outstanding.
 	 */
-	void FinishCompilation();
+	OPENCOLORIO_API void FinishCompilation();
 #endif // WITH_EDITOR
 
 	/**
@@ -384,7 +384,7 @@ public:
 	 *
 	 * @return returns true if compilation is complete false otherwise
 	 */
-	bool IsCompilationFinished() const;
+	OPENCOLORIO_API bool IsCompilationFinished() const;
 
 	// Accessors.
 	const TArray<FString>& GetCompileErrors() const { return CompileErrors; }
@@ -416,7 +416,7 @@ public:
 	}
 
 	/** Note: SetGameThreadShaderMap must also be called with the same value, but from the game thread. */
-	void SetRenderingThreadShaderMap(FOpenColorIOShaderMap* InShaderMap);
+	OPENCOLORIO_API void SetRenderingThreadShaderMap(FOpenColorIOShaderMap* InShaderMap);
 
 #if WITH_EDITOR
 	void AddCompileId(uint32 InIdentifier) 
@@ -439,7 +439,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	void RemoveOutstandingCompileId(const int32 InOldOutstandingCompileShaderMapId);
+	OPENCOLORIO_API void RemoveOutstandingCompileId(const int32 InOldOutstandingCompileShaderMapId);
 #endif // WITH_EDITOR
 
 	/**
@@ -466,7 +466,7 @@ public:
 	) { }
 
 	// Note: Takes ownership of the shader parameter metadata.
-	void SetupResource(
+	OPENCOLORIO_API void SetupResource(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const FString& InShaderCodeHash,
 		const FString& InShadercode,
@@ -507,14 +507,14 @@ public:
 	};
 
 	
-	bool IsSame(const FOpenColorIOShaderMapId& InId) const;
+	OPENCOLORIO_API bool IsSame(const FOpenColorIOShaderMapId& InId) const;
 
 protected:
 #if WITH_EDITOR
 	/**
 	 * Fills the passed array with IDs of shader maps unfinished compilation jobs.
 	 */
-	void GetShaderMapIDsWithUnfinishedCompilation(TArray<int32>& OutShaderMapIds);
+	OPENCOLORIO_API void GetShaderMapIDsWithUnfinishedCompilation(TArray<int32>& OutShaderMapIds);
 #endif // WITH_EDITOR
 
 	void SetFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel)
@@ -575,7 +575,7 @@ private:
 	/**
 	 * Compiles this color transform for InPlatform, storing the result in OutShaderMap if the compile was synchronous
 	 */
-	bool BeginCompileShaderMap(
+	OPENCOLORIO_API bool BeginCompileShaderMap(
 		const FOpenColorIOShaderMapId& InShaderMapId,
 		EShaderPlatform InPlatform, 
 		TRefCountPtr<class FOpenColorIOShaderMap>& OutShaderMap, 
@@ -583,7 +583,7 @@ private:
 		bool bSynchronous = false);
 
 	/** Populates OutEnvironment with defines needed to compile shaders for this color transform. */
-	void SetupShaderCompilationEnvironment(
+	OPENCOLORIO_API void SetupShaderCompilationEnvironment(
 		EShaderPlatform InPlatform,
 		FShaderCompilerEnvironment& OutEnvironment
 		) const;

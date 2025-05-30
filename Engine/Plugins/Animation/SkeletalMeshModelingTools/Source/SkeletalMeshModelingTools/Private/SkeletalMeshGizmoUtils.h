@@ -8,6 +8,8 @@
 
 #include "SkeletalMeshGizmoUtils.generated.h"
 
+#define UE_API SKELETALMESHMODELINGTOOLS_API
+
 class UInteractiveToolsContext;
 class UInteractiveToolManager;
 class UTransformGizmo;
@@ -50,17 +52,17 @@ namespace SkeletalMeshGizmoUtils
  * be used to update skeletal mesh infos using a Gizmo.
  */
 
-UCLASS()
-class SKELETALMESHMODELINGTOOLS_API USkeletalMeshGizmoWrapper : public USkeletalMeshGizmoWrapperBase
+UCLASS(MinimalAPI)
+class USkeletalMeshGizmoWrapper : public USkeletalMeshGizmoWrapperBase
 {
 	GENERATED_BODY()
 public:
-	virtual void Initialize(const FTransform& InTransform = FTransform::Identity, const EToolContextCoordinateSystem& InTransformMode = EToolContextCoordinateSystem::Local) override;
-	virtual void HandleBoneTransform(FGetTransform GetTransformFunc, FSetTransform SetTransformFunc) override;
-	virtual void Clear() override;
+	UE_API virtual void Initialize(const FTransform& InTransform = FTransform::Identity, const EToolContextCoordinateSystem& InTransformMode = EToolContextCoordinateSystem::Local) override;
+	UE_API virtual void HandleBoneTransform(FGetTransform GetTransformFunc, FSetTransform SetTransformFunc) override;
+	UE_API virtual void Clear() override;
 
-	virtual bool CanInteract() const override;
-	virtual bool IsGizmoHit(const FInputDeviceRay& PressPos) const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual bool IsGizmoHit(const FInputDeviceRay& PressPos) const override;
 
 	UPROPERTY()
 	TObjectPtr<UTransformGizmo> TransformGizmo;
@@ -73,24 +75,26 @@ public:
  * (see UCombinedTransformGizmoContextObject for more details)
  */
 
-UCLASS()
-class SKELETALMESHMODELINGTOOLS_API USkeletalMeshGizmoContextObject : public USkeletalMeshGizmoContextObjectBase
+UCLASS(MinimalAPI)
+class USkeletalMeshGizmoContextObject : public USkeletalMeshGizmoContextObjectBase
 {
 	GENERATED_BODY()
 
 public:
 
 	// builder identifiers for transform gizmo
-	static const FString& TransformBuilderIdentifier();
+	static UE_API const FString& TransformBuilderIdentifier();
 	
-	void RegisterGizmosWithManager(UInteractiveToolManager* InToolManager);
-	void UnregisterGizmosWithManager(UInteractiveToolManager* InToolManager);
+	UE_API void RegisterGizmosWithManager(UInteractiveToolManager* InToolManager);
+	UE_API void UnregisterGizmosWithManager(UInteractiveToolManager* InToolManager);
 
-	virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr, IGizmoStateTarget* InStateTarget = nullptr) override;
+	UE_API virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr, IGizmoStateTarget* InStateTarget = nullptr) override;
 
 private:
 	
-	static const FGizmoCustomization& GetGizmoCustomization();
+	static UE_API const FGizmoCustomization& GetGizmoCustomization();
 	
 	bool bGizmosRegistered = false;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "LiveLinkTypes.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 namespace ETextCommit { enum Type : int; }
 struct FPropertyChangedEvent;
 
@@ -13,7 +15,7 @@ class IDetailsView;
 class FLiveLinkClient;
 class IStructureDetailsView;
 
-class LIVELINKEDITOR_API SLiveLinkDataView : public SCompoundWidget
+class SLiveLinkDataView : public SCompoundWidget
 {
 private:
 	using Super = SCompoundWidget;
@@ -25,11 +27,11 @@ public:
 	SLATE_ATTRIBUTE(bool, ReadOnly)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, FLiveLinkClient* InClient);
+	UE_API void Construct(const FArguments& Args, FLiveLinkClient* InClient);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void SetSubjectKey(FLiveLinkSubjectKey InSubjectKey);
+	UE_API void SetSubjectKey(FLiveLinkSubjectKey InSubjectKey);
 	FLiveLinkSubjectKey GetSubjectKey() const { return SubjectKey; }
 
 	void SetRefreshDelay(double DelaySeconds) { UpdateDelay = DelaySeconds; }
@@ -43,9 +45,9 @@ private:
 		FrameData,
 	};
 
-	void OnPropertyChanged(const FPropertyChangedEvent& InEvent);
-	int32 GetDetailWidgetIndex() const;
-	void OnSelectDetailWidget(EDetailType InDetailType);
+	UE_API void OnPropertyChanged(const FPropertyChangedEvent& InEvent);
+	UE_API int32 GetDetailWidgetIndex() const;
+	UE_API void OnSelectDetailWidget(EDetailType InDetailType);
 	bool IsSelectedDetailWidget(EDetailType InDetailType) const { return InDetailType == DetailType; }
 	bool CanEditRefreshDelay() const { return DetailType != EDetailType::Property; }
 	void SetRefreshDelayInternal(double InDelaySeconds, ETextCommit::Type) { SetRefreshDelay(InDelaySeconds); }
@@ -60,3 +62,5 @@ private:
 	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 	TSharedPtr<IDetailsView> SettingsDetailsView;
 };
+
+#undef UE_API

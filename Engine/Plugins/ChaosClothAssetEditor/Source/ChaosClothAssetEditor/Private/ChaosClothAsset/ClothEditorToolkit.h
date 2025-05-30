@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowObjectInterface.h"
 #include "ChaosClothAsset/ClothEditorPreviewScene.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 template<typename T> class SComboBox;
 class SClothCollectionOutliner;
 class UDataflow;
@@ -27,7 +29,7 @@ struct FClothSimulationNodeDetailExtender;
 
 namespace UE::Dataflow
 {
-	class CHAOSCLOTHASSETEDITOR_API FClothAssetDataflowContext final : public TEngineContext<FContextSingle>
+	class FClothAssetDataflowContext final : public TEngineContext<FContextSingle>
 	{
 	public:
 		DATAFLOW_CONTEXT_INTERNAL(TEngineContext<FContextSingle>, FClothAssetDataflowContext);
@@ -48,103 +50,103 @@ namespace UE::Chaos::ClothAsset
  * initializing the Cloth mode.
  * Thus, the FChaosClothAssetEditorToolkit ends up being the central place for the Cloth Asset Editor setup.
  */
-class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook
+class FChaosClothAssetEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook
 {
 public:
 
-	explicit FChaosClothAssetEditorToolkit(UAssetEditor* InOwningAssetEditor);
-	virtual ~FChaosClothAssetEditorToolkit();
+	UE_API explicit FChaosClothAssetEditorToolkit(UAssetEditor* InOwningAssetEditor);
+	UE_API virtual ~FChaosClothAssetEditorToolkit();
 
-	TSharedPtr<UE::Dataflow::FEngineContext> GetDataflowContext() const;
-	const UDataflow* GetDataflow() const;
+	UE_API TSharedPtr<UE::Dataflow::FEngineContext> GetDataflowContext() const;
+	UE_API const UDataflow* GetDataflow() const;
 
 private:
 
-	static const FName ClothPreviewTabID;
-	static const FName OutlinerTabID;
-	static const FName PreviewSceneDetailsTabID;
-	static const FName SimulationVisualizationTabID;
+	static UE_API const FName ClothPreviewTabID;
+	static UE_API const FName OutlinerTabID;
+	static UE_API const FName PreviewSceneDetailsTabID;
+	static UE_API const FName SimulationVisualizationTabID;
 
 	// FTickableEditorObject
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override { return true; }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 
 	// FBaseCharacterFXEditorToolkit
-	virtual FEditorModeID GetEditorModeId() const override;
-	virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode) override;
-	virtual void CreateEditorModeUILayer() override;
+	UE_API virtual FEditorModeID GetEditorModeId() const override;
+	UE_API virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode) override;
+	UE_API virtual void CreateEditorModeUILayer() override;
 
 	// FBaseAssetToolkit
-	virtual void CreateWidgets() override;
-	virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
-	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	UE_API virtual void CreateWidgets() override;
+	UE_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
+	UE_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 
 	// FAssetEditorToolkit
-	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
-	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
-	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
-	virtual void OnClose() override;
+	UE_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
+	UE_API virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
+	UE_API virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	UE_API virtual void OnClose() override;
 
-	virtual void PostInitAssetEditor() override;
-	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
-	virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
-	virtual bool ShouldReopenEditorForSavedAsset(const UObject* Asset) const override;
-	virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
-	virtual void OnAssetsSavedAs(const TArray<UObject*>& SavedObjects) override;
+	UE_API virtual void PostInitAssetEditor() override;
+	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	UE_API virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
+	UE_API virtual bool ShouldReopenEditorForSavedAsset(const UObject* Asset) const override;
+	UE_API virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
+	UE_API virtual void OnAssetsSavedAs(const TArray<UObject*>& SavedObjects) override;
 
 	// IAssetEditorInstance
 	virtual bool IsPrimaryEditor() const override { return true; };
 
 	// IToolkit
-	virtual FText GetToolkitName() const override;
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 
 	// FNotifyHook
-	virtual void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
+	UE_API virtual void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
 
 	// Return the cloth asset held by the Cloth Editor
-	UChaosClothAsset* GetAsset() const;
-	UDataflow* GetDataflow();
+	UE_API UChaosClothAsset* GetAsset() const;
+	UE_API UDataflow* GetDataflow();
 	
-	TSharedRef<SDockTab> SpawnTab_ClothPreview(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Outliner(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_ClothPreview(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_Outliner(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
 
-	void InitDetailsViewPanel();
-	void OnFinishedChangingAssetProperties(const FPropertyChangedEvent&);
+	UE_API void InitDetailsViewPanel();
+	UE_API void OnFinishedChangingAssetProperties(const FPropertyChangedEvent&);
 
-	void OnClothAssetChanged();
-	void InvalidateViews();
+	UE_API void OnClothAssetChanged();
+	UE_API void InvalidateViews();
 
 	// Dataflow
-	void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output);
-	TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget();
-	void ReinitializeGraphEditorWidget();
-	TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
+	UE_API void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output);
+	UE_API TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget();
+	UE_API void ReinitializeGraphEditorWidget();
+	UE_API TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
 
-	TSharedPtr<FManagedArrayCollection> GetClothCollectionIfPossible(const TSharedPtr<FDataflowNode> InDataflowNode, const TSharedPtr<UE::Dataflow::FEngineContext> Context);
-	TSharedPtr<FManagedArrayCollection> GetInputClothCollectionIfPossible(const TSharedPtr<FDataflowNode> InDataflowNode, const TSharedPtr<UE::Dataflow::FEngineContext> Context);
-	TSharedPtr<FDataflowNode> GetSelectedDataflowNode();
-	TSharedPtr<const FDataflowNode> GetSelectedDataflowNode() const;
+	UE_API TSharedPtr<FManagedArrayCollection> GetClothCollectionIfPossible(const TSharedPtr<FDataflowNode> InDataflowNode, const TSharedPtr<UE::Dataflow::FEngineContext> Context);
+	UE_API TSharedPtr<FManagedArrayCollection> GetInputClothCollectionIfPossible(const TSharedPtr<FDataflowNode> InDataflowNode, const TSharedPtr<UE::Dataflow::FEngineContext> Context);
+	UE_API TSharedPtr<FDataflowNode> GetSelectedDataflowNode();
+	UE_API TSharedPtr<const FDataflowNode> GetSelectedDataflowNode() const;
 
 	// DataflowEditorActions
-	void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-	bool OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage) const;
-	void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode) const;
-	void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
-	void OnNodeDeleted(const TSet<UObject*>& DeletedNodes);
-	void OnNodeSingleClicked(UObject* ClickedNode) const;
+	UE_API void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API bool OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage) const;
+	UE_API void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode) const;
+	UE_API void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
+	UE_API void OnNodeDeleted(const TSet<UObject*>& DeletedNodes);
+	UE_API void OnNodeSingleClicked(UObject* ClickedNode) const;
 
 	// Delegates
-	void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+	UE_API void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 
 	/** Scene in which the 3D sim space preview meshes live. Ownership shared with AdvancedPreviewSettingsWidget*/
 	TSharedPtr<FChaosClothPreviewScene> ClothPreviewScene;
@@ -171,11 +173,11 @@ private:
 	FDelegateHandle OnNodeInvalidatedDelegateHandle;
 	FGuid SelectedDataflowNodeGuid;
 
-	static const FName GraphCanvasTabId;
+	static UE_API const FName GraphCanvasTabId;
 	TSharedPtr<SDockTab> GraphEditorTab;
 	TSharedPtr<SDataflowGraphEditor> GraphEditor;
 
-	static const FName NodeDetailsTabId;
+	static UE_API const FName NodeDetailsTabId;
 	TSharedPtr<SDockTab> NodeDetailsTab;
 	TSharedPtr<IStructureDetailsView> NodeDetailsEditor;
 	TSharedPtr<FClothSimulationNodeDetailExtender> NodeDetailsExtender;
@@ -186,3 +188,5 @@ private:
 	FTickCommands TickCommands;
 };
 } // namespace UE::Chaos::ClothAsset
+
+#undef UE_API

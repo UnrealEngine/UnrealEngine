@@ -7,6 +7,8 @@
 #include "SCommonEditorViewportToolbarBase.h"
 #include "SBaseCharacterFXEditorViewport.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 namespace UE::Chaos::ClothAsset
 {
 class FChaosClothPreviewScene;
@@ -16,7 +18,7 @@ class SClothAnimationScrubPanel;
 /**
  * Viewport used for 3D preview in cloth editor. Has a custom toolbar overlay at the top.
  */
-class CHAOSCLOTHASSETEDITOR_API SChaosClothAssetEditor3DViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
+class SChaosClothAssetEditor3DViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
 
 public:
@@ -27,19 +29,20 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, ToolkitCommandList)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+	UE_API void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
 
 	// SAssetEditorViewport
-	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
-	virtual bool IsVisible() const override;
+	UE_API virtual void BindCommands() override;
+	UE_API virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	UE_API virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
+	UE_API virtual bool IsVisible() const override;
 
-	virtual void OnFocusViewportToSelection() override;
+	UE_API virtual void OnFocusViewportToSelection() override;
 
 	// ICommonEditorViewportToolbarInfoProvider
-	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
-	virtual TSharedPtr<FExtender> GetExtenders() const override;
+	UE_API virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
+	UE_API virtual TSharedPtr<FExtender> GetExtenders() const override;
 	virtual void OnFloatingButtonClicked() override {}
 
 private:
@@ -48,16 +51,18 @@ private:
 	// Use SEditorViewport::CommandList if we want command hotkeys to only be active when the mouse is in this viewport.
 	TSharedPtr<FUICommandList> ToolkitCommandList;
 
-	TWeakPtr<UE::Chaos::ClothAsset::FChaosClothPreviewScene> GetPreviewScene();
-	TWeakPtr<const UE::Chaos::ClothAsset::FChaosClothPreviewScene> GetPreviewScene() const;
+	UE_API TWeakPtr<UE::Chaos::ClothAsset::FChaosClothPreviewScene> GetPreviewScene();
+	UE_API TWeakPtr<const UE::Chaos::ClothAsset::FChaosClothPreviewScene> GetPreviewScene() const;
 
-	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
+	UE_API virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	
-	FText GetViewportDisplayString() const;
+	UE_API FText GetViewportDisplayString() const;
 
-	float GetViewMinInput() const;
-	float GetViewMaxInput() const;
-	EVisibility GetAnimControlVisibility() const;
+	UE_API float GetViewMinInput() const;
+	UE_API float GetViewMaxInput() const;
+	UE_API EVisibility GetAnimControlVisibility() const;
 		 
 
 };
+
+#undef UE_API

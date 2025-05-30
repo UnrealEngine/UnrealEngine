@@ -9,44 +9,46 @@
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "ChaosClothAsset/ClothPatternVertexType.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 class UInputBehaviorSet;
 class UPointLightComponent;
 
 namespace UE::Chaos::ClothAsset
 {
 
-class CHAOSCLOTHASSETEDITOR_API FChaosClothEditorRestSpaceViewportClient : public FEditorViewportClient, public IInputBehaviorSource
+class FChaosClothEditorRestSpaceViewportClient : public FEditorViewportClient, public IInputBehaviorSource
 {
 public:
 
-	FChaosClothEditorRestSpaceViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene = nullptr, const TWeakPtr<SEditorViewport>& InEditorViewportWidget = nullptr);
+	UE_API FChaosClothEditorRestSpaceViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene = nullptr, const TWeakPtr<SEditorViewport>& InEditorViewportWidget = nullptr);
 
 	virtual ~FChaosClothEditorRestSpaceViewportClient() = default;
 
 	// IInputBehaviorSource
-	virtual const UInputBehaviorSet* GetInputBehaviors() const override;
+	UE_API virtual const UInputBehaviorSet* GetInputBehaviors() const override;
 
 	// FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
-	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 
-	virtual bool ShouldOrbitCamera() const override;
+	UE_API virtual bool ShouldOrbitCamera() const override;
 
-	void SetConstructionViewMode(EClothPatternVertexType InViewMode);
-	EClothPatternVertexType GetConstructionViewMode() const;
+	UE_API void SetConstructionViewMode(EClothPatternVertexType InViewMode);
+	UE_API EClothPatternVertexType GetConstructionViewMode() const;
 
-	void SetEditorViewportWidget(TWeakPtr<SEditorViewport> InEditorViewportWidget);
-	void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
+	UE_API void SetEditorViewportWidget(TWeakPtr<SEditorViewport> InEditorViewportWidget);
+	UE_API void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
 
-	float GetCameraPointLightIntensity() const;
-	void SetCameraPointLightIntensity(float Intensity);
+	UE_API float GetCameraPointLightIntensity() const;
+	UE_API void SetCameraPointLightIntensity(float Intensity);
 
 private:
 
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
-	void UpdateBehaviorsForCurrentViewMode();
+	UE_API void UpdateBehaviorsForCurrentViewMode();
 
 	TObjectPtr<UPointLightComponent> CameraPointLight;
 
@@ -66,3 +68,5 @@ private:
 	FViewportCameraTransform SavedInactiveViewTransform;
 };
 } // namespace UE::Chaos::ClothAsset
+
+#undef UE_API

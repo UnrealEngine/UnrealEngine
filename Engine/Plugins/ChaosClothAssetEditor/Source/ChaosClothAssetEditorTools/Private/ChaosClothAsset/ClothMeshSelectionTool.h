@@ -6,6 +6,8 @@
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ClothMeshSelectionTool.generated.h"
 
+#define UE_API CHAOSCLOTHASSETEDITORTOOLS_API
+
 class UPolygonSelectionMechanic;
 class UDataflowContextObject;
 class UPreviewMesh;
@@ -41,8 +43,8 @@ private:
 };
 
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothMeshSelectionToolActions :  public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UClothMeshSelectionToolActions :  public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -52,7 +54,7 @@ public:
 
 	void Initialize(UClothMeshSelectionTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EClothMeshSelectionToolActions Action);
+	UE_API void PostAction(EClothMeshSelectionToolActions Action);
 
 	UFUNCTION(CallInEditor, Category = Selection)
 	void GrowSelection()
@@ -80,8 +82,8 @@ public:
 
 };
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothMeshSelectionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UClothMeshSelectionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -101,12 +103,12 @@ public:
 
 private:
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 };
 
-UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothMeshSelectionTool : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UClothMeshSelectionTool : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
@@ -114,24 +116,24 @@ private:
 
 	friend class UClothMeshSelectionToolBuilder;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// IInteractiveToolCameraFocusAPI implementation
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
-	void SetDataflowContextObject(TObjectPtr<UDataflowContextObject> InDataflowContextObject);
+	UE_API void SetDataflowContextObject(TObjectPtr<UDataflowContextObject> InDataflowContextObject);
 
-	bool GetSelectedNodeInfo(FString& OutMapName, UE::Geometry::FGroupTopologySelection& OutSelection, EChaosClothAssetSelectionOverrideType& OutOverrideType);
-	void UpdateSelectedNode();
+	UE_API bool GetSelectedNodeInfo(FString& OutMapName, UE::Geometry::FGroupTopologySelection& OutSelection, EChaosClothAssetSelectionOverrideType& OutOverrideType);
+	UE_API void UpdateSelectedNode();
 
 	UPROPERTY()
 	TObjectPtr<UClothMeshSelectionToolProperties> ToolProperties;
@@ -158,9 +160,9 @@ private:
 
 public:
 
-	virtual void RequestAction(EClothMeshSelectionToolActions ActionType);
+	UE_API virtual void RequestAction(EClothMeshSelectionToolActions ActionType);
 
-	void NotifyTargetChanged();
+	UE_API void NotifyTargetChanged();
 
 	UPROPERTY()
 	TObjectPtr<UClothMeshSelectionToolActions> ActionsProps;
@@ -168,8 +170,9 @@ public:
 private:
 	bool bHavePendingAction = false;
 	EClothMeshSelectionToolActions PendingAction;
-	virtual void ApplyAction(EClothMeshSelectionToolActions ActionType);
+	UE_API virtual void ApplyAction(EClothMeshSelectionToolActions ActionType);
 
-	void InitializeSculptMeshFromTarget();
+	UE_API void InitializeSculptMeshFromTarget();
 };
 
+#undef UE_API

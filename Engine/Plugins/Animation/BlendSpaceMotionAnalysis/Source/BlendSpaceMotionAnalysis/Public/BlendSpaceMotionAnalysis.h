@@ -7,6 +7,8 @@
 #include "LocomotionAnalysis.h"
 #include "BlendSpaceMotionAnalysis.generated.h"
 
+#define UE_API BLENDSPACEMOTIONANALYSIS_API
+
 //======================================================================================================================
 UCLASS()
 class UCachedMotionAnalysisProperties : public UCachedAnalysisProperties
@@ -18,9 +20,11 @@ public:
 };
 
 //======================================================================================================================
-class BLENDSPACEMOTIONANALYSIS_API FBlendSpaceMotionAnalysis : public IModuleInterface 
+class FBlendSpaceMotionAnalysis : public IModuleInterface 
 {
 public:
-	void StartupModule() override;
-	void ShutdownModule() override;
+	UE_API void StartupModule() override;
+	UE_API void ShutdownModule() override;
 };
+
+#undef UE_API

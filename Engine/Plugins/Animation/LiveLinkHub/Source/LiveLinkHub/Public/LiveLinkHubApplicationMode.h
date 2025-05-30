@@ -8,6 +8,8 @@
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+#define UE_API LIVELINKHUB_API
+
 struct FSlateIcon;
 class FToolBarBuilder;
 class FWorkflowCentricApplication;
@@ -15,25 +17,25 @@ class FLiveLinkHubApplicationBase;
 class SWidget;
 
 /** Factory used by external plugins to register custom LiveLinkHub layouts. */
-class LIVELINKHUB_API ILiveLinkHubApplicationModeFactory : public IModularFeature
+class ILiveLinkHubApplicationModeFactory : public IModularFeature
 {
 public:
 	/** Name of the modular feature. */
-	static const FName ModularFeatureName;
+	static UE_API const FName ModularFeatureName;
 
 
 	UE_DEPRECATED(5.6, "Use CreateLiveLinkHubAppMode.")
-	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp);
+	UE_API virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp);
 
 	/** Instantiate an application mode so LiveLinkHub can register it and display it in its Layout Selector. */
 	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateLiveLinkHubAppMode(TSharedPtr<FLiveLinkHubApplicationBase> InApp) = 0;
 };
 
-class LIVELINKHUB_API FLiveLinkHubApplicationMode : public FApplicationMode
+class FLiveLinkHubApplicationMode : public FApplicationMode
 {
 public:
 	/** Name of the File menu extension point. Can be used to insert menus before/after in the main menu bar. */
-	static const FName FileMenuExtensionPoint;
+	static UE_API const FName FileMenuExtensionPoint;
 
 	/** Get the icon for this mode. */
 	virtual FSlateIcon GetModeIcon() const { return FSlateIcon(); }
@@ -42,7 +44,7 @@ public:
 	const FText& GetDisplayName() const { return DisplayName; }
 
 	/** Method used to gather the toolbar widgets that should be visible when this mode is active. */
-	TArray<TSharedRef<SWidget>> GetToolbarWidgets();
+	UE_API TArray<TSharedRef<SWidget>> GetToolbarWidgets();
 
 	/** Get the name of this layout. */
 	FName GetLayoutName()
@@ -76,11 +78,11 @@ public:
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() { return {}; }
 
 protected:
-	FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FLiveLinkHubApplicationBase> InApp);
+	UE_API FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FLiveLinkHubApplicationBase> InApp);
 
 	//~ Begin FApplicationMode interface
-	virtual void PostActivateMode() override;
-	virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
+	UE_API virtual void PreDeactivateMode() override;
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override
 	{
 		if (!bRegisteredTabFactories)
@@ -118,3 +120,5 @@ private:
 	/** Keeps track of whether or not the tab factories were registered, so we don't end up with duplicate tab spawners for this mode. */
 	bool bRegisteredTabFactories = false;
 };
+
+#undef UE_API

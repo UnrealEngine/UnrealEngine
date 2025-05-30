@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,12 +9,14 @@
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
 /** Unbroken chain of keys. */
-struct TWEENINGUTILSEDITOR_API FContiguousKeys
+struct FContiguousKeys
 {
 	/** Indices of keys to blend */
 	const TArray<int32> Indices;
@@ -34,7 +36,7 @@ struct TWEENINGUTILSEDITOR_API FContiguousKeys
  * Stores all key positions as they were before the blend, and all the chains of keys that are supposed to be blended.
  * You can use this type independently from FContiguousKeyMapping. For example, you can use this to call TweeningUtilsEditor::TweenRange directly.
  */
-struct TWEENINGUTILSEDITOR_API FBlendRangesData
+struct FBlendRangesData
 {
 	const TArray<FVector2d> AllKeyPositions;
 
@@ -74,28 +76,28 @@ struct TWEENINGUTILSEDITOR_API FBlendRangesData
 	/** @return The key after the blend range defined by InKeys */
 	const FVector2d& GetAfterBlendRange(const FContiguousKeys& InKeys) const;
 
-	void AddBlendRange(const TArray<int32>& InContiguousKeyIndices);
+	UE_API void AddBlendRange(const TArray<int32>& InContiguousKeyIndices);
 };
 	
 /** Information for blending a map of curves and the keys in it to blend. Saves the old key values for the duration of the blend.*/
-struct TWEENINGUTILSEDITOR_API FContiguousKeyMapping
+struct FContiguousKeyMapping
 {
 	/** Holds the corresponding key handles for all the keys. */
-	struct TWEENINGUTILSEDITOR_API FContiguousKeysArray : FBlendRangesData
+	struct FContiguousKeysArray : FBlendRangesData
 	{
 		const TArray<FKeyHandle> AllKeyHandles;
 		
 		explicit FContiguousKeysArray(const TArray<FKeyHandle>& InAllKeyHandles, const TArray<FVector2d>& InAllKeyPositions)
 			: FBlendRangesData(InAllKeyPositions) , AllKeyHandles(InAllKeyHandles) {}
 		
-		void AddBlendRange(const TArray<int32>& ContiguousKeyIndices);
+		UE_API void AddBlendRange(const TArray<int32>& ContiguousKeyIndices);
 	};
 
 	FContiguousKeyMapping() = default;
-	explicit FContiguousKeyMapping(const FCurveEditor& InCurveEditor);
+	UE_API explicit FContiguousKeyMapping(const FCurveEditor& InCurveEditor);
 
 	/** Appends keys from the given curve.*/
-	void Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend);
+	UE_API void Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend);
 
 	TMap<FCurveModelID, FContiguousKeysArray> KeyMap;
 };
@@ -140,3 +142,5 @@ inline const FVector2d& FBlendRangesData::GetAfterBlendRange(const FContiguousKe
 	return AllKeyPositions[AfterIndex];
 }
 }
+
+#undef UE_API

@@ -9,22 +9,24 @@
 
 #include "OpenColorIOSettings.generated.h"
 
+#define UE_API OPENCOLORIO_API
+
 /**
  * Rendering settings.
  */
-UCLASS(config = Engine, defaultconfig)
-class OPENCOLORIO_API UOpenColorIOSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UOpenColorIOSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UOpenColorIOSettings();
+	UE_API UOpenColorIOSettings();
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FName GetSectionName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FName GetSectionName() const override;
 #endif
 	//~ End UDeveloperSettings interface
 
@@ -48,3 +50,5 @@ public:
 		ConfigRestartRequired = true))
 	uint8 bSupportInverseViewTransforms : 1;
 };
+
+#undef UE_API

@@ -4,12 +4,14 @@
 
 #include "Containers/Map.h"
 
+#define UE_API PAPER2DEDITOR_API
+
 class UPaperSprite;
 
 //////////////////////////////////////////////////////////////////////////
 // FPaperFlipbookHelpers
 
-class PAPER2DEDITOR_API FPaperFlipbookHelpers
+class FPaperFlipbookHelpers
 {
 public:
 	// Try and best guess split up the sprites into multiple flipbooks based on names
@@ -20,12 +22,14 @@ public:
 	// Sprites array contains valid sprites
 	// SpriteNames contains an array of sprite names (parallel to Sprites)
 	// or, an empty array if Sprite->GetName() is to be used.
-	static void ExtractFlipbooksFromSprites(TMap<FString, TArray<UPaperSprite*> >& OutSpriteFlipbookMap, const TArray<UPaperSprite*>& Sprites, const TArray<FString>& SpriteNames);
+	static UE_API void ExtractFlipbooksFromSprites(TMap<FString, TArray<UPaperSprite*> >& OutSpriteFlipbookMap, const TArray<UPaperSprite*>& Sprites, const TArray<FString>& SpriteNames);
 
 private:
 
-	static FString GetCleanerSpriteName(const FString& Name);
-	static bool ExtractSpriteNumber(const FString& String, FString& BareString, int32& Number);
+	static UE_API FString GetCleanerSpriteName(const FString& Name);
+	static UE_API bool ExtractSpriteNumber(const FString& String, FString& BareString, int32& Number);
 
 	FPaperFlipbookHelpers() {}
 };
+
+#undef UE_API

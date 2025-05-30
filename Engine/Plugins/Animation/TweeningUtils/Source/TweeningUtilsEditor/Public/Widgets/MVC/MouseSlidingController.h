@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API TWEENINGUTILSEDITOR_API
+
 class FUICommandInfo;
 class FUICommandList;
 class ICursor;
@@ -35,7 +37,7 @@ class FTweenModel;
  *		- to the right by 125 Slate units (exceeds the max sliding by 25 units) > OnSliderMovedDelegate is invoked with 1.0 (clamped).
  *		- to the left by 25 Slate units > OnSliderMovedDelegate is invoked with -0.25.
  */
-class TWEENINGUTILSEDITOR_API FMouseSlidingController : public FNoncopyable
+class FMouseSlidingController : public FNoncopyable
 {
 	friend FMouseSlidingInputProcessor;
 public:
@@ -45,12 +47,12 @@ public:
 	 * @param InCommandList The command list to add / remove the command to / from.
 	 * @param InDragSliderCommand The command that triggers detection of mouse movement.
 	 */
-	FMouseSlidingController(
+	UE_API FMouseSlidingController(
 		TAttribute<float> InMaxSlideWidthAttr,
 		const TSharedRef<FUICommandList>& InCommandList,
 		TSharedPtr<FUICommandInfo> InDragSliderCommand
 		);
-	virtual ~FMouseSlidingController();
+	UE_API virtual ~FMouseSlidingController();
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FMoveSliderDelegate, float /*InNormalizedRange*/);
 	/** Invoked every tick the slider is moved. The event is throttled, so there's at most one invocation per tick. */
@@ -98,17 +100,19 @@ private:
 	FSimpleMulticastDelegate OnStopSlidingDelegate;
 
 	/** Once DragSliderCommand has triggered, start listening for mouse down events. */
-	void StartListeningForMouseEvents();
+	UE_API void StartListeningForMouseEvents();
 	/** Once DragSliderCommand is released, stop listening for mouse down events.  */
-	void StopListeningForMouseEvents(ICursor& InCursor);
+	UE_API void StopListeningForMouseEvents(ICursor& InCursor);
 
 	/** Starts sliding from mouse position and locks the mouse; emits OnUpdateSliding calls. Called once DragSliderCommand and LMB are both down. */
-	void StartSliding(const FVector2D& InInitialScreenLocation, ICursor& InCursor);
+	UE_API void StartSliding(const FVector2D& InInitialScreenLocation, ICursor& InCursor);
 	/** Stops emiting emitting OnUpdateSliding calls. Unlocks the cursor. Called once either DragSliderCommand or LMB are released. */
-	void StopSliding(ICursor& InCursor);
+	UE_API void StopSliding(ICursor& InCursor);
 	/** Emits a OnUpdateSliding call. Called once per frame while sliding is active. */
-	void UpdateSliding(const FVector2D& InScreenLocation);
+	UE_API void UpdateSliding(const FVector2D& InScreenLocation);
 };
 
 	
 }
+
+#undef UE_API

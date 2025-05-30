@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "MLDeformerEditorModel.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UMLDeformerGeomCacheModel;
 class UMLDeformerGeomCacheVizSettings;
 
@@ -18,7 +20,7 @@ namespace UE::MLDeformer
 	 * This editor model automatically handles sampling of the geometry caches to calculate deltas.
 	 * It also handles the creation of ground truth models with a geometry cache on them.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerGeomCacheEditorModel
+	class FMLDeformerGeomCacheEditorModel
 		: public FMLDeformerEditorModel
 	{
 	public:
@@ -27,30 +29,30 @@ namespace UE::MLDeformer
 		// ~END FGCObject overrides.
 
 		// FMLDeformerEditorModel overrides.
-		virtual void Init(const InitSettings& Settings) override;
-		virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
-		virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const override;
-		virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const override;
-		virtual void CreateTrainingGroundTruthActor(UWorld* World) override;
-		virtual void CreateTestGroundTruthActor(UWorld* World) override;
-		virtual int32 GetNumTrainingInputAnims() const override;
-		virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override;
-		virtual void UpdateNumTrainingFrames() override;
-		virtual void UpdateIsReadyForTrainingState() override;
-		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
-		virtual void OnInputAssetsChanged() override;
-		virtual void OnObjectModified(UObject* Object) override;
-		virtual ETrainingResult Train() override;
+		UE_API virtual void Init(const InitSettings& Settings) override;
+		UE_API virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel) override;
+		UE_API virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const override;
+		UE_API virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const override;
+		UE_API virtual void CreateTrainingGroundTruthActor(UWorld* World) override;
+		UE_API virtual void CreateTestGroundTruthActor(UWorld* World) override;
+		UE_API virtual int32 GetNumTrainingInputAnims() const override;
+		UE_API virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const override;
+		UE_API virtual void UpdateNumTrainingFrames() override;
+		UE_API virtual void UpdateIsReadyForTrainingState() override;
+		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
+		UE_API virtual void OnInputAssetsChanged() override;
+		UE_API virtual void OnObjectModified(UObject* Object) override;
+		UE_API virtual ETrainingResult Train() override;
 		// ~END FMLDeformerEditorModel overrides.
 		
 		// Helpers.
 		UE_DEPRECATED(5.4, "Please use GetSamplerForTrainingAnim() or GetSamplerForActiveAnim() instead and cast those manually.")
 		FMLDeformerGeomCacheSampler* GetGeomCacheSampler() const { return nullptr; }
 
-		UMLDeformerGeomCacheModel* GetGeomCacheModel() const;
-		UMLDeformerGeomCacheVizSettings* GetGeomCacheVizSettings() const;
-		FMLDeformerGeomCacheActor* FindGeomCacheEditorActor(int32 ID) const;
-		UGeometryCache* GetActiveGeometryCache() const;
+		UE_API UMLDeformerGeomCacheModel* GetGeomCacheModel() const;
+		UE_API UMLDeformerGeomCacheVizSettings* GetGeomCacheVizSettings() const;
+		UE_API FMLDeformerGeomCacheActor* FindGeomCacheEditorActor(int32 ID) const;
+		UE_API UGeometryCache* GetActiveGeometryCache() const;
 
 
 	protected:
@@ -66,6 +68,8 @@ namespace UE::MLDeformer
 		 * @param LabelText The text of the label.
 		 * @param bIsTrainingActor Set this to true when the actor is an actor to be used in training mode, or set to false when it is to be used in testing mode.
 		 */
-		void CreateGeomCacheActor(UWorld* World, int32 ActorID, const FName& Name, UGeometryCache* GeomCache, FLinearColor LabelColor, FLinearColor WireframeColor, const FText& LabelText, bool bIsTrainingActor);
+		UE_API void CreateGeomCacheActor(UWorld* World, int32 ActorID, const FName& Name, UGeometryCache* GeomCache, FLinearColor LabelColor, FLinearColor WireframeColor, const FText& LabelText, bool bIsTrainingActor);
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

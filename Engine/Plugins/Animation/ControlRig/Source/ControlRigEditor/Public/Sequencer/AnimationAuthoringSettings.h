@@ -7,8 +7,10 @@
 
 #include "AnimationAuthoringSettings.generated.h"
 
-UCLASS(config=EditorPerProjectUserSettings, meta = (DisplayName = "Animation Authoring Settings"))
-class CONTROLRIGEDITOR_API UAnimationAuthoringSettings : public UDeveloperSettings
+#define UE_API CONTROLRIGEDITOR_API
+
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "Animation Authoring Settings"))
+class UAnimationAuthoringSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -19,7 +21,9 @@ public:
 	bool bAutoKeyOnRelease = true;
     
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings,  const UAnimationAuthoringSettings*);
-	static FOnUpdateSettings OnSettingsChange;
+	static UE_API FOnUpdateSettings OnSettingsChange;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };
+
+#undef UE_API

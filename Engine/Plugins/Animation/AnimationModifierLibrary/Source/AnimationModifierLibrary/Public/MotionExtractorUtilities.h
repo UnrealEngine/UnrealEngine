@@ -6,14 +6,16 @@
 #include "UObject/Package.h"
 #include "MotionExtractorUtilities.generated.h"
 
+#define UE_API ANIMATIONMODIFIERLIBRARY_API
+
 class UAnimSequence;
 enum class EMotionExtractor_Axis : uint8;
 enum class EMotionExtractor_MotionType : uint8;
 struct FBoneContainer;
 struct FCompactPoseBoneIndex;
 
-UCLASS(meta=(ScriptName="MotionExtractorUtilityLibrary"))
-class ANIMATIONMODIFIERLIBRARY_API UMotionExtractorUtilityLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="MotionExtractorUtilityLibrary"))
+class UMotionExtractorUtilityLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ public:
 	* @param Axis				   Which axis/axes the motion for this curve was extracted from
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Motion Extractor Utility")
-	static FName GenerateCurveName(
+	static UE_API FName GenerateCurveName(
 		FName BoneName,
 		EMotionExtractor_MotionType MotionType,
 		EMotionExtractor_Axis Axis);
@@ -42,7 +44,7 @@ public:
 	* @param Axis				   Which axis/axes to extract motion from
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Motion Extractor Utility")
-	static float GetDesiredValue(
+	static UE_API float GetDesiredValue(
 		const FTransform& BoneTransform,
 		const FTransform& LastBoneTransform,
 		float DeltaTime,
@@ -57,7 +59,7 @@ public:
 	* @param SampleRate				Sample rate of the animation. It's recommended to use high values if the animation has very sudden direction changes.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Motion Extractor Utility")
-	static TArray<FVector2D> GetStoppedRangesFromRootMotion(const UAnimSequence* AnimSequence, float StopSpeedThreshold = 10.0f, float SampleRate = 120.0f);
+	static UE_API TArray<FVector2D> GetStoppedRangesFromRootMotion(const UAnimSequence* AnimSequence, float StopSpeedThreshold = 10.0f, float SampleRate = 120.0f);
 
 	/**
 	* Returns the ranges (X/Start to Y/End) in the specified animation sequence where the animation is considered moving.
@@ -67,14 +69,16 @@ public:
 	* @param SampleRate				Sample rate of the animation. It's recommended to use high values if the animation has very sudden direction changes.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Motion Extractor Utility")
-	static TArray<FVector2D> GetMovingRangesFromRootMotion(const UAnimSequence* AnimSequence, float StopSpeedThreshold = 10.0f, float SampleRate = 120.0f);
+	static UE_API TArray<FVector2D> GetMovingRangesFromRootMotion(const UAnimSequence* AnimSequence, float StopSpeedThreshold = 10.0f, float SampleRate = 120.0f);
 
 	/** 
 	* Helper function to extract the pose for a given bone at a given time
 	* IMPORTANT: This function expects you to add a MemMark (FMemMark Mark(FMemStack::Get());) at the correct scope if you are using it from outside world's tick
 	*/
-	static FTransform ExtractBoneTransform(UAnimSequence* Animation, const FBoneContainer& BoneContainer, FCompactPoseBoneIndex CompactPoseBoneIndex, float Time, bool bComponentSpace);
+	static UE_API FTransform ExtractBoneTransform(UAnimSequence* Animation, const FBoneContainer& BoneContainer, FCompactPoseBoneIndex CompactPoseBoneIndex, float Time, bool bComponentSpace);
 
 	/** Helper function to calculate the magnitude of a vector only considering a specific axis or axes */
-	static double CalculateMagnitude(const FVector& Vector, EMotionExtractor_Axis Axis);
+	static UE_API double CalculateMagnitude(const FVector& Vector, EMotionExtractor_Axis Axis);
 };
+
+#undef UE_API

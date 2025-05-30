@@ -15,6 +15,8 @@
 #include "Math/Color.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 struct FMenuEntryParams;
 class FTabManager;
 class IDetailsView;
@@ -33,7 +35,7 @@ namespace UE::MLDeformer
 	}
 
 	class FMLDeformerEditorToolkit;
-	class MLDEFORMERFRAMEWORKEDITOR_API FToolsMenuExtender
+	class FToolsMenuExtender
 	{
 	public:
 		virtual ~FToolsMenuExtender() {}
@@ -45,7 +47,7 @@ namespace UE::MLDeformer
 	 * The ML Deformer asset editor toolkit.
 	 * This is the editor that opens when you double click an ML Deformer asset.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorToolkit :
+	class FMLDeformerEditorToolkit :
 		public FPersonaAssetEditorToolkit,
 		public IHasPersonaToolkit,
 		public FGCObject,
@@ -56,54 +58,54 @@ namespace UE::MLDeformer
 		friend class FMLDeformerApplicationMode;
 		friend struct FMLDeformerVizSettingsTabSummoner;
 
-		~FMLDeformerEditorToolkit();
+		UE_API ~FMLDeformerEditorToolkit();
 
 		/** Initialize the asset editor. This will register the application mode, init the preview scene, etc. */
-		void InitAssetEditor(
+		UE_API void InitAssetEditor(
 			const EToolkitMode::Type Mode,
 			const TSharedPtr<IToolkitHost>& InitToolkitHost,
 			UMLDeformerAsset* InDeformerAsset);
 
 		// FAssetEditorToolkit overrides.
-		virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
-		virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
-		virtual FName GetToolkitFName() const override;
-		virtual FText GetBaseToolkitName() const override;
-		virtual FText GetToolkitName() const override;
-		virtual FLinearColor GetWorldCentricTabColorScale() const override;
-		virtual FString GetWorldCentricTabPrefix() const override;
-		virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
-		virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
+		UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
+		UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
+		UE_API virtual FName GetToolkitFName() const override;
+		UE_API virtual FText GetBaseToolkitName() const override;
+		UE_API virtual FText GetToolkitName() const override;
+		UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+		UE_API virtual FString GetWorldCentricTabPrefix() const override;
+		UE_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
+		UE_API virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
 		// ~END FAssetEditorToolkit overrides.
 
 		// FGCObject overrides.
 		virtual FString GetReferencerName() const override							{ return TEXT("FMLDeformerEditorToolkit"); }
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		// ~END FGCObject overrides.
 
 		// FTickableEditorObject overrides.
-		virtual void Tick(float DeltaTime) override;
+		UE_API virtual void Tick(float DeltaTime) override;
 		virtual ETickableTickType GetTickableTickType() const override				{ return ETickableTickType::Always; }
-		virtual TStatId GetStatId() const override;
+		UE_API virtual TStatId GetStatId() const override;
 		// ~END FTickableEditorObject overrides.
 
 		// FEditorUndoClient overrides.
-		void PostUndo(bool bSuccess) override;
-		void PostRedo(bool bSuccess) override;
+		UE_API void PostUndo(bool bSuccess) override;
+		UE_API void PostRedo(bool bSuccess) override;
 		// ~END FEditorUndoClient overrides.
 
 		// IHasPersonaToolkit overrides.
-		virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override;
+		UE_API virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override;
 		IPersonaToolkit* GetPersonaToolkitPointer() const							{ return PersonaToolkit.Get(); }
 		// ~END IHasPersonaToolkit overrides.
 
 		void SetVizSettingsDetailsView(TSharedPtr<IDetailsView> InDetailsView)		{ VizSettingsDetailsView = InDetailsView; }
-		IDetailsView* GetVizSettingsDetailsView() const;
+		UE_API IDetailsView* GetVizSettingsDetailsView() const;
 
-		IDetailsView* GetModelDetailsView() const;
+		UE_API IDetailsView* GetModelDetailsView() const;
 
-		void SetTimeSlider(TSharedPtr<SMLDeformerTimeline> InTimeSlider);
-		SMLDeformerTimeline* GetTimeSlider() const;
+		UE_API void SetTimeSlider(TSharedPtr<SMLDeformerTimeline> InTimeSlider);
+		UE_API SMLDeformerTimeline* GetTimeSlider() const;
 
 		UMLDeformerAsset* GetDeformerAsset() const									{ return DeformerAsset.Get(); }
 		FMLDeformerEditorModel* GetActiveModel()									{ return ActiveModel.Get(); }
@@ -114,15 +116,15 @@ namespace UE::MLDeformer
 
 		void SetNeedsPaintModeDisable(bool bNeedsDisable)							{ bNeedsPaintModeDisable = bNeedsDisable; }
 
-		double CalcTimelinePosition() const;
-		void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);
-		void UpdateTimeSliderRange();
-		void SetTimeSliderRange(double StartTime, double EndTime);
+		UE_API double CalcTimelinePosition() const;
+		UE_API void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);
+		UE_API void UpdateTimeSliderRange();
+		UE_API void SetTimeSliderRange(double StartTime, double EndTime);
 
-		void EnablePaintMode();
-		void DisablePaintMode();
-		bool IsDefaultModeActive() const;
-		bool IsPaintModeActive() const;
+		UE_API void EnablePaintMode();
+		UE_API void DisablePaintMode();
+		UE_API bool IsDefaultModeActive() const;
+		UE_API bool IsPaintModeActive() const;
 
 		bool IsInitialized() const { return bIsInitialized; }
 
@@ -132,65 +134,65 @@ namespace UE::MLDeformer
 		 * @param bForceChange Force changing to this model? This will suppress any UI popups.
 		 * @return Returns true in case we successfully switched model types, or otherwise false is returned.
 		 */
-		bool SwitchModelType(UClass* ModelType, bool bForceChange);
+		UE_API bool SwitchModelType(UClass* ModelType, bool bForceChange);
 
 		/**
 		 * Switch the editor's visualization mode.
 		 * This essentially allows you to switch the UI between testing and training modes.
 		 * @param Mode The mode to switch to.
 		 */
-		void SwitchVizMode(EMLDeformerVizMode Mode);
+		UE_API void SwitchVizMode(EMLDeformerVizMode Mode);
 
-		bool Train(bool bSuppressDialogs);
-		bool IsTrainButtonEnabled() const;
-		bool IsTraining() const;
+		UE_API bool Train(bool bSuppressDialogs);
+		UE_API bool IsTrainButtonEnabled() const;
+		UE_API bool IsTraining() const;
 
 		/** Get the actor we want to debug, if any. Returns a nullptr when we don't want to debug anything. */
-		AActor* GetDebugActor() const;
+		UE_API AActor* GetDebugActor() const;
 
 		/** Get the component space transforms of the actor we want to debug. Returns an empty array if GetDebugActor returns a nullptr. */
-		TArray<FTransform> GetDebugActorComponentSpaceTransforms() const;
+		UE_API TArray<FTransform> GetDebugActorComponentSpaceTransforms() const;
 
-		void ZoomOnActors();
+		UE_API void ZoomOnActors();
 
 		TSharedPtr<SMLDeformerDebugSelectionWidget> GetDebugWidget() const { return DebugWidget; }
 
-		static void AddToolsMenuExtender(TUniquePtr<FToolsMenuExtender> Extender);
-		static TConstArrayView<TUniquePtr<FToolsMenuExtender>> GetToolsMenuExtenders();
+		static UE_API void AddToolsMenuExtender(TUniquePtr<FToolsMenuExtender> Extender);
+		static UE_API TConstArrayView<TUniquePtr<FToolsMenuExtender>> GetToolsMenuExtenders();
 
 	private:
 		UE_DEPRECATED(5.3, "Please use the OnModelChanged that takes two parameters instead.")
-		void OnModelChanged(int Index);
-		void OnModelChanged(int Index, bool bForceChange);
+		UE_API void OnModelChanged(int Index);
+		UE_API void OnModelChanged(int Index, bool bForceChange);
 
 		UE_DEPRECATED(5.3, "Please use the SwitchVizMode instead.")
-		void OnVizModeChanged(EMLDeformerVizMode Mode);
+		UE_API void OnVizModeChanged(EMLDeformerVizMode Mode);
 
 		/* Toolbar related. */
-		void ExtendToolbar();
-		void FillToolbar(FToolBarBuilder& ToolbarBuilder);
+		UE_API void ExtendToolbar();
+		UE_API void FillToolbar(FToolBarBuilder& ToolbarBuilder);
 
 		/** Preview scene setup. */
-		void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
-		void HandleViewportCreated(const TSharedRef<IPersonaViewport>& InPersonaViewport);
-		void HandleDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);
-		void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent);
+		UE_API void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+		UE_API void HandleViewportCreated(const TSharedRef<IPersonaViewport>& InPersonaViewport);
+		UE_API void HandleDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);
+		UE_API void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent);
 
 		/** Helpers. */
-		void ShowNotification(const FText& Message, SNotificationItem::ECompletionState State, bool PlaySound) const;
-		FText GetOverlayText() const;
-		void OnSwitchedVisualizationMode();
-		bool HandleTrainingResult(ETrainingResult TrainingResult, double TrainingDuration, bool& bOutUsePartiallyTrained, bool bSuppressDialogs, bool& bOutSuccess);
-		FText GetActiveModelName() const;
-		FText GetCurrentVizModeName() const;
-		FText GetVizModeName(EMLDeformerVizMode Mode) const;
-		void ShowNoModelsWarningIfNeeded();
-		EVisibility GetDebuggingVisibility() const;
-		FSlateIcon GetTrainingStatusIcon() const;
+		UE_API void ShowNotification(const FText& Message, SNotificationItem::ECompletionState State, bool PlaySound) const;
+		UE_API FText GetOverlayText() const;
+		UE_API void OnSwitchedVisualizationMode();
+		UE_API bool HandleTrainingResult(ETrainingResult TrainingResult, double TrainingDuration, bool& bOutUsePartiallyTrained, bool bSuppressDialogs, bool& bOutSuccess);
+		UE_API FText GetActiveModelName() const;
+		UE_API FText GetCurrentVizModeName() const;
+		UE_API FText GetVizModeName(EMLDeformerVizMode Mode) const;
+		UE_API void ShowNoModelsWarningIfNeeded();
+		UE_API EVisibility GetDebuggingVisibility() const;
+		UE_API FSlateIcon GetTrainingStatusIcon() const;
 
-		TSharedRef<SWidget> GenerateModelButtonContents(TSharedRef<FUICommandList> InCommandList);
-		TSharedRef<SWidget> GenerateVizModeButtonContents(TSharedRef<FUICommandList> InCommandList);
-		TSharedRef<SWidget> GenerateToolsMenuContents(TSharedRef<FUICommandList> InCommandList);
+		UE_API TSharedRef<SWidget> GenerateModelButtonContents(TSharedRef<FUICommandList> InCommandList);
+		UE_API TSharedRef<SWidget> GenerateVizModeButtonContents(TSharedRef<FUICommandList> InCommandList);
+		UE_API TSharedRef<SWidget> GenerateToolsMenuContents(TSharedRef<FUICommandList> InCommandList);
 
 
 	private:
@@ -235,9 +237,11 @@ namespace UE::MLDeformer
 		bool bNeedsPaintModeDisable = false;
 
 		/** Extenders for Tools menu */
-		static TArray<TUniquePtr<FToolsMenuExtender>> ToolsMenuExtenders;
+		static UE_API TArray<TUniquePtr<FToolsMenuExtender>> ToolsMenuExtenders;
 
 		/** Mutex for adding extenders */
-		static FCriticalSection ExtendersMutex;
+		static UE_API FCriticalSection ExtendersMutex;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

@@ -8,10 +8,12 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CHAOSINSIGHTSANALYSIS_API
+
 namespace ChaosInsightsAnalysis
 {
 
-	struct CHAOSINSIGHTSANALYSIS_API FLockRegion
+	struct FLockRegion
 	{
 		// Time that the caller attempted to take the lock
 		double BeginTime = std::numeric_limits<double>::infinity();
@@ -41,25 +43,25 @@ namespace ChaosInsightsAnalysis
 		bool bIsWrite = false;
 	};
 
-	class CHAOSINSIGHTSANALYSIS_API FLockRegionLane
+	class FLockRegionLane
 	{
 		friend class FLockRegionProvider;
 
 	public:
-		FLockRegionLane(TraceServices::ILinearAllocator& InAllocator);
+		UE_API FLockRegionLane(TraceServices::ILinearAllocator& InAllocator);
 
-		int32 Num() const;
+		UE_API int32 Num() const;
 
-		bool ForEachRegionInRange(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FLockRegion&)> Callback) const;
+		UE_API bool ForEachRegionInRange(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FLockRegion&)> Callback) const;
 
 	private:
 		TraceServices::TPagedArray<FLockRegion> Regions;
 	};
 
-	class CHAOSINSIGHTSANALYSIS_API ILockRegionProvider : public TraceServices::IProvider
+	class ILockRegionProvider : public TraceServices::IProvider
 	{
 	public:
-		virtual ~ILockRegionProvider() override;
+		UE_API virtual ~ILockRegionProvider() override;
 
 		virtual uint64 GetRegionCount() const = 0;
 		virtual int32 GetLaneCount() const = 0;
@@ -88,3 +90,5 @@ namespace ChaosInsightsAnalysis
 	CHAOSINSIGHTSANALYSIS_API IEditableLockRegionProvider& EditRegionProvider(TraceServices::IAnalysisSession& Session);
 
 } // namespace TimingRegionsAnalysis
+
+#undef UE_API

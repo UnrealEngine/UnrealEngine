@@ -14,7 +14,7 @@ namespace UE::Audio::Insights
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
 
-class AUDIOINSIGHTS_API IAudioInsightsModuleInterface : public IModuleInterface
+class IAudioInsightsModuleInterface : public IModuleInterface
 {
 public:
 	virtual void RegisterDashboardViewFactory(TSharedRef<UE::Audio::Insights::IDashboardViewFactory> InDashboardFactory) = 0;

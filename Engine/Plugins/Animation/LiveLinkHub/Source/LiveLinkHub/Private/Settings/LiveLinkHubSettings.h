@@ -10,28 +10,30 @@
 
 #include "LiveLinkHubSettings.generated.h"
 
+#define UE_API LIVELINKHUB_API
+
 /**
  * Settings for LiveLinkHub.
  */
-UCLASS(config=Engine, defaultconfig)
-class LIVELINKHUB_API ULiveLinkHubSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class ULiveLinkHubSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	ULiveLinkHubSettings();
+	UE_API ULiveLinkHubSettings();
 	
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	
 	/** Parse templates and set example output fields. */
-	void CalculateExampleOutput();
+	UE_API void CalculateExampleOutput();
 
 	/** Get the naming tokens for Live Link Hub. */
-	TObjectPtr<ULiveLinkHubNamingTokens> GetNamingTokens() const;
+	UE_API TObjectPtr<ULiveLinkHubNamingTokens> GetNamingTokens() const;
 	
 protected:
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 	
 public:
@@ -119,8 +121,8 @@ private:
 /**
  * User Settings for LiveLinkHub.
  */
-UCLASS(config = EditorPerProjectUserSettings)
-class LIVELINKHUB_API ULiveLinkHubUserSettings : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class ULiveLinkHubUserSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -133,3 +135,5 @@ public:
 	UPROPERTY(config)
 	FString LastConfigDirectory;
 };
+
+#undef UE_API

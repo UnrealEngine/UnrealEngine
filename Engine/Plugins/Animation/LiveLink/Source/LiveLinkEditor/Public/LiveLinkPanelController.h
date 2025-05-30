@@ -8,6 +8,8 @@
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API LIVELINKEDITOR_API
+
 class IDetailsView;
 class FLiveLinkClient;
 struct FLiveLinkSourceUIEntry;
@@ -25,11 +27,11 @@ typedef TSharedPtr<FLiveLinkSubjectUIEntry> FLiveLinkSubjectUIEntryPtr;
 
 
 /** Handles callback connections between the sources, subjects and details views. */
-class LIVELINKEDITOR_API FLiveLinkPanelController : public TSharedFromThis<FLiveLinkPanelController>
+class FLiveLinkPanelController : public TSharedFromThis<FLiveLinkPanelController>
 {
 public:
-	FLiveLinkPanelController(TAttribute<bool> bInReadOnly = false);
-	~FLiveLinkPanelController();
+	UE_API FLiveLinkPanelController(TAttribute<bool> bInReadOnly = false);
+	UE_API ~FLiveLinkPanelController();
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubjectSelectionChanged, const FLiveLinkSubjectKey&);
 	/** Subject Selection changed callback. */
@@ -40,35 +42,35 @@ public:
 
 private:
 	// Bind live link commands 
-	void BindCommands();
+	UE_API void BindCommands();
 	// Handles the source collection changing.
-	void OnSourcesChangedHandler();
+	UE_API void OnSourcesChangedHandler();
 	// Handles the subject collection changing.
-	void OnSubjectsChangedHandler();
+	UE_API void OnSubjectsChangedHandler();
 	// Remove all sources command handlers
-	bool HasSource() const;
+	UE_API bool HasSource() const;
 	// Handles the remove source command.
-	void HandleRemoveSource();
+	UE_API void HandleRemoveSource();
 	// Handles the remove all sources command.
-	void HandleRemoveAllSources();
+	UE_API void HandleRemoveAllSources();
 	// Returns whether a source could be removed.
-	bool CanRemoveSource() const;
+	UE_API bool CanRemoveSource() const;
 	// Returns whether a subject can be removed.
-	bool CanRemoveSubject() const;
+	UE_API bool CanRemoveSubject() const;
 	// Returns whethera subject can be paused
-	bool CanPauseSubject() const;
+	UE_API bool CanPauseSubject() const;
 	// Pauses/Unpauses a subject.
-	void HandlePauseSubject();
+	UE_API void HandlePauseSubject();
 	// Handles the remove subject command.
-	void HandleRemoveSubject();
+	UE_API void HandleRemoveSubject();
 	// Recreates the source list data behind the list view.
-	void RebuildSourceList();
+	UE_API void RebuildSourceList();
 	// Recreates the subject list data behind the tree view.
-	void RebuildSubjectList();
+	UE_API void RebuildSubjectList();
 	// Handles source selection changing.
-	void OnSourceSelectionChangedHandler(FLiveLinkSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const;
+	UE_API void OnSourceSelectionChangedHandler(FLiveLinkSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const;
 	// Hadnles subject selection changing.
-	void OnSubjectSelectionChangedHandler(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
+	UE_API void OnSubjectSelectionChangedHandler(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo);
 
 	// Sources and subjects live in different tabs in LiveLink Hub.
 	bool bSeparateSourcesSubjects = false;
@@ -95,3 +97,5 @@ public:
 	// Delegate called when the subject selection changes
 	FOnSubjectSelectionChanged SubjectSelectionChangedDelegate;
 };
+
+#undef UE_API

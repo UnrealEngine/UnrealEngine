@@ -14,7 +14,7 @@
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API FSlateStyle final : public FSlateStyleSet
+	class FSlateStyle final : public FSlateStyleSet
 	{
 	public:
 		static FSlateStyle& Get()

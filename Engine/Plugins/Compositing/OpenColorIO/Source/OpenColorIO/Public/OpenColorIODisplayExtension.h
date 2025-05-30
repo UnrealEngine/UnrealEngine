@@ -9,6 +9,8 @@
 #include "OpenColorIORendering.h"
 #include "UObject/GCObject.h"
 
+#define UE_API OPENCOLORIO_API
+
 
 class FViewportClient;
 class FSceneViewFamily;
@@ -18,24 +20,24 @@ class FSceneViewFamily;
 /** 
  * View extension applying an OCIO Display Look to the viewport we're attached to
  */
-class OPENCOLORIO_API FOpenColorIODisplayExtension : public FSceneViewExtensionBase, public FGCObject
+class FOpenColorIODisplayExtension : public FSceneViewExtensionBase, public FGCObject
 {
 public:
 
-	FOpenColorIODisplayExtension(const FAutoRegister& AutoRegister, FViewportClient* AssociatedViewportClient = nullptr);
+	UE_API FOpenColorIODisplayExtension(const FAutoRegister& AutoRegister, FViewportClient* AssociatedViewportClient = nullptr);
 	
 	//~ Begin ISceneViewExtension interface	
 	virtual int32 GetPriority() const override { return OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY; }
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
+	UE_API virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
 
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
-	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
+	UE_API virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
+	UE_API virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 	//~End ISceneVIewExtension interface
 
-	FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs);
+	UE_API FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs);
 
 	//~Begin FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FOpenColorIODisplayExtension");
@@ -67,3 +69,4 @@ private:
 };
 
 
+#undef UE_API

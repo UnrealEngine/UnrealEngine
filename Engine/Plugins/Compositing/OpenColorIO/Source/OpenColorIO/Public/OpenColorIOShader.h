@@ -54,10 +54,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOpenColorIOInvalidShaderParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-class OPENCOLORIO_API FOpenColorIOInvalidPixelShader : public FGlobalShader
+class FOpenColorIOInvalidPixelShader : public FGlobalShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FOpenColorIOInvalidPixelShader);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FOpenColorIOInvalidPixelShader, OPENCOLORIO_API);
 	SHADER_USE_PARAMETER_STRUCT(FOpenColorIOInvalidPixelShader, FGlobalShader);
 
 	using FParameters = FOpenColorIOInvalidShaderParameters;

@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "GameFramework/Actor.h"
 
+#define UE_API MLDEFORMERFRAMEWORKEDITOR_API
+
 class UDebugSkelMeshComponent;
 class UTextRenderComponent;
 class UMLDeformerComponent;
@@ -44,13 +46,13 @@ namespace UE::MLDeformer
 	 * can create components on it.
 	 * It also contains some methods to control visibility and playback, among some other helper methods.
 	 */
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerEditorActor
+	class FMLDeformerEditorActor
 	{
 	public:
 		/**
 		 * The construction settings, which can be used as info when creating new components.
 		 */
-		struct MLDEFORMERFRAMEWORKEDITOR_API FConstructSettings
+		struct FConstructSettings
 		{
 			/** The UE actor object that we should add components to. */
 			AActor* Actor = nullptr;
@@ -74,22 +76,22 @@ namespace UE::MLDeformer
 			bool bIsTrainingActor = false;
 		};
 
-		FMLDeformerEditorActor(const FConstructSettings& Settings);
-		virtual ~FMLDeformerEditorActor();
+		UE_API FMLDeformerEditorActor(const FConstructSettings& Settings);
+		UE_API virtual ~FMLDeformerEditorActor();
 
 		// Main methods you can override.
-		virtual void SetVisibility(bool bIsVisible);
-		virtual bool IsVisible() const;
-		virtual void SetPlayPosition(float TimeInSeconds, bool bAutoPause = true);
-		virtual float GetPlayPosition() const;
-		virtual void SetPlaySpeed(float PlaySpeed);
-		virtual float GetPlaySpeed();
+		UE_API virtual void SetVisibility(bool bIsVisible);
+		UE_API virtual bool IsVisible() const;
+		UE_API virtual void SetPlayPosition(float TimeInSeconds, bool bAutoPause = true);
+		UE_API virtual float GetPlayPosition() const;
+		UE_API virtual void SetPlaySpeed(float PlaySpeed);
+		UE_API virtual float GetPlaySpeed();
 
-		virtual FBox GetBoundingBox() const;
-		virtual void Pause(bool bPaused);
-		virtual bool IsPlaying() const;
-		virtual bool IsGroundTruthActor() const;
-		virtual bool HasVisualMesh() const;
+		UE_API virtual FBox GetBoundingBox() const;
+		UE_API virtual void Pause(bool bPaused);
+		UE_API virtual bool IsPlaying() const;
+		UE_API virtual bool IsGroundTruthActor() const;
+		UE_API virtual bool HasVisualMesh() const;
 
 		AActor* GetActor() const													{ return Actor; }
 		int32 GetTypeID() const														{ return TypeID; }
@@ -107,7 +109,7 @@ namespace UE::MLDeformer
 		void SetActorTypeInstanceIndex(int32 Index)									{ ActorTypeInstanceIndex = Index; }
 
 	protected:
-		UTextRenderComponent* CreateLabelComponent(AActor* InActor, FLinearColor Color, const FText& Text) const;
+		UE_API UTextRenderComponent* CreateLabelComponent(AActor* InActor, FLinearColor Color, const FText& Text) const;
 
 	protected:
 		/**
@@ -141,3 +143,5 @@ namespace UE::MLDeformer
 		bool bIsTrainingActor = true;
 	};
 } // namespace UE::MLDeformer
+
+#undef UE_API

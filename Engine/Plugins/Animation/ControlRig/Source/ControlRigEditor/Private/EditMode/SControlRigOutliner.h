@@ -14,6 +14,8 @@
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Widgets/SBoxPanel.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 
 class ISequencer;
 class SExpandableArea;
@@ -34,7 +36,7 @@ typedef STreeView<TSharedPtr<FMultiRigTreeElement>>::FOnSetExpansionRecursive FO
 
 uint32 GetTypeHash(const FMultiRigData& Data);
 
-struct CONTROLRIGEDITOR_API FMultiRigTreeDelegates
+struct FMultiRigTreeDelegates
 {
 	FOnGetRigTreeDisplaySettings OnGetDisplaySettings;
 	FOnMultiRigTreeSelectionChanged OnSelectionChanged;
@@ -79,7 +81,7 @@ struct CONTROLRIGEDITOR_API FMultiRigTreeDelegates
 		OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
 	}
 
-	static FRigTreeDisplaySettings DefaultDisplaySettings;
+	static UE_API FRigTreeDisplaySettings DefaultDisplaySettings;
 	bool bIsChangingRigHierarchy;
 };
 
@@ -377,3 +379,5 @@ private:
 	//set of control rigs we are bound too and need to clear delegates from
 	TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
 };
+
+#undef UE_API

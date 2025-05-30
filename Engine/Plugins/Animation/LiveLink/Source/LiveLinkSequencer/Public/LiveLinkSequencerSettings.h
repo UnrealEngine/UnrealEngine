@@ -8,6 +8,8 @@
 
 #include "LiveLinkSequencerSettings.generated.h"
 
+#define UE_API LIVELINKSEQUENCER_API
+
 class ULiveLinkControllerBase;
 class UMovieSceneLiveLinkControllerTrackRecorder;
 
@@ -15,17 +17,17 @@ class UMovieSceneLiveLinkControllerTrackRecorder;
 /**
  * Settings for LiveLink Sequence Editor
  */
-UCLASS(config=Game)
-class LIVELINKSEQUENCER_API ULiveLinkSequencerSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game)
+class ULiveLinkSequencerSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FName GetSectionName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FName GetSectionName() const override;
 #endif
 	//~ End UDeveloperSettings interface
 
@@ -35,3 +37,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink", meta = (AllowAbstract = "false"))
 	TMap<TSubclassOf<ULiveLinkControllerBase>, TSubclassOf<UMovieSceneLiveLinkControllerTrackRecorder>> DefaultTrackRecordersForController;
 };
+
+#undef UE_API

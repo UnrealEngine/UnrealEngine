@@ -7,11 +7,13 @@
 #include "Factories/Factory.h"
 #include "PoseSearchDatabaseFactory.generated.h"
 
+#define UE_API POSESEARCHEDITOR_API
+
 struct FAssetData;
 class SWindow;
 
-UCLASS()
-class POSESEARCHEDITOR_API UPoseSearchDatabaseFactory : public UFactory
+UCLASS(MinimalAPI)
+class UPoseSearchDatabaseFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
@@ -21,10 +23,12 @@ class POSESEARCHEDITOR_API UPoseSearchDatabaseFactory : public UFactory
 	TSharedPtr<SWindow> PickerWindow;
 
 	// UFactory interface
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual FString GetDefaultNewAssetName() const override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual FString GetDefaultNewAssetName() const override;
 	// End of UFactory interface
 
-	void OnTargetSchemaSelected(const FAssetData& SelectedAsset);
+	UE_API void OnTargetSchemaSelected(const FAssetData& SelectedAsset);
 };
+
+#undef UE_API

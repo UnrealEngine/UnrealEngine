@@ -15,7 +15,7 @@ namespace TraceServices
 	class IAnalysisSession;
 }
 
-class GAMEPLAYINSIGHTS_API IGameplayInsightsModule
+class IGameplayInsightsModule
 	: public IModuleInterface
 {
 public:
