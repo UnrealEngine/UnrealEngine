@@ -17,14 +17,6 @@ enum class ELandscapeNotificationType
 
 struct FLandscapeNotification
 {
-	enum class UE_DEPRECATED(5.5, "Use ELandscapeNotificationType") EType : uint8
-	{
-		ShadingModelInvalid = 0,
-		LandscapeTextureResourcesNotReady,
-		LandscapeBrushResourcesNotReady,
-		GrassRendering,
-	};
-
 	using FConditionCallback = TFunction<bool(void)>;
 	using FUpdateTextCallback = TFunction<void(FText&)>;
 

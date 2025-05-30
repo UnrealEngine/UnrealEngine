@@ -12520,24 +12520,6 @@ ULandscapeEditLayerBase* ALandscape::GetEditLayerInternal(int32 InLayerIndex)
 	return nullptr;
 }
 
-// Deprecated
-const FLandscapeLayer* ALandscape::GetLayer(int32 InLayerIndex) const
-{
-	return GetLayerConst(InLayerIndex);
-}
-
-// Deprecated
-const FLandscapeLayer* ALandscape::GetLayer(const FGuid& InLayerGuid) const
-{
-	return GetLayerConst(InLayerGuid);
-}
-
-// Deprecated
-const FLandscapeLayer* ALandscape::GetLayer(const FName& InLayerName) const
-{
-	return GetLayerConst(InLayerName);
-}
-
 TArrayView<const FLandscapeLayer> ALandscape::GetLayersConst() const
 { 
 	return MakeArrayView(LandscapeEditLayers); 
@@ -12687,15 +12669,6 @@ TArray<ULandscapeEditLayerBase*> ALandscape::GetEditLayersOfType(const TSubclass
 int32 ALandscape::GetLayerIndex(FName InLayerName) const
 {
 	return LandscapeEditLayers.IndexOfByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InLayerName; });
-}
-
-// Deprecated
-void ALandscape::ForEachLayer(TFunctionRef<void(struct FLandscapeLayer&)> Fn)
-{
-	for (FLandscapeLayer& Layer : LandscapeEditLayers)
-	{
-		Fn(Layer);
-	}
 }
 
 void ALandscape::ForEachLayerConst(TFunctionRef<bool(const FLandscapeLayer&)> Fn)
@@ -13064,23 +13037,6 @@ void ALandscape::ShowAllLayers()
 	}
 }
 
-// Deprecated
-void ALandscape::SetLandscapeSplinesReservedLayer(int32 InLayerIndex)
-{
-}
-
-// Deprecated
-const FLandscapeLayer* ALandscape::GetLandscapeSplinesReservedLayer() const
-{
-	return FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
-}
-
-// Deprecated
-FLandscapeLayer* ALandscape::GetLandscapeSplinesReservedLayer()
-{
-	return const_cast<FLandscapeLayer*>(FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()));
-}
-
 LANDSCAPE_API extern bool GDisableUpdateLandscapeMaterialInstances;
 
 uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
@@ -13231,12 +13187,6 @@ FScopedSetLandscapeEditingLayer::~FScopedSetLandscapeEditingLayer()
 	}
 }
 
-// Deprecated
-bool ALandscape::IsEditingLayerReservedForSplines() const
-{
-	return false;
-}
-
 void ALandscape::SetEditingLayer(const FGuid& InLayerGuid)
 {
 	ensure(CanHaveLayersContent());
@@ -13361,29 +13311,6 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	NewLayer.EditLayer->SetBackPointer(this);
 	NewLayer.EditLayer->SetName(GenerateUniqueLayerName(InName), /*bInModify = */true);
 
-	OnLayerCreatedInternal(NewLayer.EditLayer);
-	return LayerIndex;
-}
-
-// Deprecated : use DuplicateLayerAndMoveBrushes 
-int32 ALandscape::CreateLayerFrom(const FLandscapeLayer& InLayer)
-{
-	if (IsMaxLayersReached() || !CanHaveLayersContent())
-	{
-		return INDEX_NONE;
-	}
-
-	// Cannot create a layer whose Guid is already taken : 
-	if (GetLayerConst(InLayer.EditLayer->GetGuid()) != nullptr)
-	{
-		return INDEX_NONE;
-	}
-
-	check(InLayer.EditLayer != nullptr);
-
-	int32 LayerIndex = LandscapeEditLayers.Add(InLayer);
-	FLandscapeLayer& NewLayer = LandscapeEditLayers[LayerIndex];
-	NewLayer.EditLayer = DuplicateObject<ULandscapeEditLayerBase>(InLayer.EditLayer, this, MakeUniqueObjectName(this, InLayer.EditLayer->GetClass()));
 	OnLayerCreatedInternal(NewLayer.EditLayer);
 	return LayerIndex;
 }

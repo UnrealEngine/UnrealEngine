@@ -211,11 +211,11 @@ struct FLandscapeComponentGrassData
 
 	// Guid per material instance in the hierarchy between the assigned landscape material (instance) and the root UMaterial
 	// used to detect changes to material instance parameters or the root material that could affect the grass maps
-	UE_DEPRECATED(5.5, "GenerationHash is now used") 
+	UE_DEPRECATED(all, "GenerationHash is now used") 
 	TArray<FGuid, TInlineAllocator<2>> MaterialStateIds_DEPRECATED;
 	// cached component rotation when material world-position-offset is used,
 	// as this will affect the direction of world-position-offset deformation (included in the HeightData below)
-	UE_DEPRECATED(5.5, "GenerationHash is now used") 
+	UE_DEPRECATED(all, "GenerationHash is now used") 
 	FQuat RotationForWPO_DEPRECATED;
 
 	// Variable used to detect when grass data needs to be regenerated:
@@ -448,7 +448,7 @@ class ULandscapeComponent : public UPrimitiveComponent
 	TArray<FLandscapeComponentMaterialOverride> OverrideMaterials_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.5, "MaterialInstance has been deprecated, use MaterialInstances instead.")
+	UE_DEPRECATED(all, "MaterialInstance has been deprecated, use MaterialInstances instead.")
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceConstant> MaterialInstance_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
@@ -495,7 +495,7 @@ class ULandscapeComponent : public UPrimitiveComponent
 	TArray<double> MipToMipMaxDeltas;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "CollisionComponent has been deprecated and will be removed in a future version")
+	UE_DEPRECATED(all, "CollisionComponent has been deprecated")
 	UPROPERTY()
 	TLazyObjectPtr<ULandscapeHeightfieldCollisionComponent> CollisionComponent_DEPRECATED;
 #endif // !WITH_EDITORONLY_DATA
@@ -619,10 +619,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=LandscapeComponent)
 	int32 LODBias;
 
-	UE_DEPRECATED(5.5, "StateId is unused and will be removed in a future version")
-	UPROPERTY()
-	FGuid StateId;
-
 	/** When the component has registered a heightmap texture edge fixup,
 	  * a reference to the edge fixup and the group are stored here for easy access
 	  *  (the fixup is also referenced via the heightmap AssetUserDatas,
@@ -634,7 +630,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/**	Legacy irrelevant lights */
-	UE_DEPRECATED(5.5, "IrrelevantLights is officially deprecated now and will be removed in a future version")
+	UE_DEPRECATED(all, "IrrelevantLights is officially deprecated now")
 	UPROPERTY()
 	TArray<FGuid> IrrelevantLights_DEPRECATED;
 
@@ -672,11 +668,11 @@ public:
 	UPROPERTY(Transient)
 	uint32 LastSavedPhysicalMaterialHash;
 
-	UE_DEPRECATED(5.5, "MobileMaterialInterface has been deprecated and will be removed in a future version")
+	UE_DEPRECATED(all, "MobileMaterialInterface has been deprecated and will be removed in a future version")
 	UPROPERTY(NonPIEDuplicateTransient)
 	TObjectPtr<UMaterialInterface> MobileMaterialInterface_DEPRECATED;
 
-    UE_DEPRECATED(5.5, "MobileCombinationMaterialInstance has been deprecated and will be removed in a future version")
+    UE_DEPRECATED(all, "MobileCombinationMaterialInstance has been deprecated and will be removed in a future version")
 	UPROPERTY(NonPIEDuplicateTransient)
 	TObjectPtr<UMaterialInstanceConstant> MobileCombinationMaterialInstance_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
@@ -1176,12 +1172,6 @@ public:
 	void FinalizePhysicalMaterial(bool bInImmediatePhysicsRebuild);
 	/** Update collision component physical materials from render task results. */
 	void UpdateCollisionPhysicalMaterialData(TArray<UPhysicalMaterial*> const& InPhysicalMaterials, TArray<uint8> const& InMaterialIds);
-
-	/**
-	 * Create weightmaps for this component for the layers specified in the WeightmapLayerAllocations array, works in the landscape current edit layer when InCanUseEditingWeightmap is true
-	 */
-	UE_DEPRECATED(5.5, "Use the new prototype of ReallocateWeightmaps : note : this is very internal stuff, normally, you shouldn't have to use this function at all")
-	LANDSCAPE_API void ReallocateWeightmaps(FLandscapeEditDataInterface* DataInterface = nullptr, bool InCanUseEditingWeightmap = true, bool InSaveToTransactionBuffer = true, bool InForceReallocate = false, ALandscapeProxy* InTargetProxy = nullptr, TArray<UTexture*>* OutNewCreatedTextures = nullptr);
 
 	/**
 	 * Create weightmaps for this component for the layers specified in the WeightmapLayerAllocations array, works in the specified edit layer

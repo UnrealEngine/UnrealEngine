@@ -95,20 +95,13 @@ struct FLandscapeInfoLayerSettings
 	}
 
 	LANDSCAPE_API FLandscapeInfoLayerSettings(ULandscapeLayerInfoObject* InLayerInfo, ALandscapeProxy* InProxy);
-
 	LANDSCAPE_API FLandscapeInfoLayerSettings(FName InPlaceholderLayerName, ALandscapeProxy* InProxy);
 
 	LANDSCAPE_API FName GetLayerName() const;
 
 #if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS	
-	UE_DEPRECATED(5.5, "This property has been deprecated, please use the GetTargetLayerSettings instead")
-	LANDSCAPE_API FLandscapeEditorLayerSettings& GetEditorSettings() const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings() const;
-
-#endif
+#endif // WITH_EDITORONLY_DATA
 };
 
 UCLASS(Transient)
@@ -233,14 +226,8 @@ public:
 	LANDSCAPE_API void UpdateAllAddCollisions();
 	LANDSCAPE_API void UpdateAddCollision(FIntPoint LandscapeKey);
 
-	UE_DEPRECATED(5.5, "This property has been deprecated, please use the GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) instead")
-	LANDSCAPE_API FLandscapeTargetLayerSettings& GetLayerEditorSettings(ULandscapeLayerInfoObject* LayerInfo) const;
-	
 	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const;
 
-	UE_DEPRECATED(5.5, "This property has been deprecated, please use the CreateTargetLayerSettingsFor instead")
-	void CreateLayerEditorSettingsFor(ULandscapeLayerInfoObject* LayerInfo) {}
-	
 	LANDSCAPE_API void CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* LayerInfo);
 
 	LANDSCAPE_API ULandscapeLayerInfoObject* GetLayerInfoByName(FName LayerName, ALandscapeProxy* Owner = nullptr) const;

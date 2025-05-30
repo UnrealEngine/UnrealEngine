@@ -384,14 +384,6 @@ public:
 	* @return the index of the newly-created layer
 	*/
 	LANDSCAPE_API int32 CreateLayer(FName InName = NAME_None, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass = TSubclassOf<ULandscapeEditLayerBase>(), bool bInIgnoreLayerCountLimit = false);
-
-	/** 
-	* Creates a new edit layer by copying all the settings from the layer passed in parameter
-	* @Param InLayer edit layer to copy from
-	* @return the index of the newly-created layer
-	*/
-	UE_DEPRECATED(5.5, "Use DuplicateLayerAndMoveBrushes")
-	LANDSCAPE_API int32 CreateLayerFrom(const FLandscapeLayer& InLayer);
 	LANDSCAPE_API void CreateDefaultLayer();
 
 	LANDSCAPE_API void CopyOldDataToDefaultLayer();
@@ -445,18 +437,7 @@ public:
 	LANDSCAPE_API uint8 GetLayerCount() const;
 	UE_DEPRECATED(5.6, "Use GetLayersConst")
 	TArrayView<const FLandscapeLayer> GetLayers() const { return MakeArrayView(LandscapeEditLayers); }
-	UE_DEPRECATED(5.5, "This has moved to private (GetLayerInternal), use the appropriate setters to mutate the edit layer")
-	FLandscapeLayer* GetLayer(int32 InLayerIndex) { return nullptr; }
-	UE_DEPRECATED(5.5, "Use GetLayerConst")
-	LANDSCAPE_API const FLandscapeLayer* GetLayer(int32 InLayerIndex) const;
-	UE_DEPRECATED(5.5, "Use GetLayerConst")
-	LANDSCAPE_API const FLandscapeLayer* GetLayer(const FGuid& InLayerGuid) const;
-	UE_DEPRECATED(5.5, "Use GetLayerConst")
-	LANDSCAPE_API const FLandscapeLayer* GetLayer(const FName& InLayerName) const;
 
-	UE_DEPRECATED(5.5, "Use ForEachLayerConst")
-	LANDSCAPE_API void ForEachLayer(TFunctionRef<void(FLandscapeLayer&)> Fn);
-	
 	/**
 	 * Runs the given function on each edit layer, with the possibility of early exit
 	 * Most easily used with a lambda as follows:
@@ -486,15 +467,6 @@ public:
 	LANDSCAPE_API void UpdateLandscapeSplines(const FGuid& InLayerGuid = FGuid(), bool bInUpdateOnlySelected = false, bool bInForceUpdateAllCompoments = false);
 	LANDSCAPE_API void SetSelectedEditLayerIndex(const int32 InEditLayerIndex);
 	LANDSCAPE_API const int32 GetSelectedEditLayerIndex() const;
-
-	UE_DEPRECATED(5.5, "Use CreateLayer with a ULandscapeEditLayerSplines instead")
-	LANDSCAPE_API void SetLandscapeSplinesReservedLayer(int32 InLayerIndex);
-	UE_DEPRECATED(5.5, "Use FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()) instead")
-	LANDSCAPE_API struct FLandscapeLayer* GetLandscapeSplinesReservedLayer();
-	UE_DEPRECATED(5.5, "Use FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()) instead")
-	LANDSCAPE_API const struct FLandscapeLayer* GetLandscapeSplinesReservedLayer() const;
-	UE_DEPRECATED(5.5, "Use FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()).Guid == GetEditingLayer() instead")
-	LANDSCAPE_API bool IsEditingLayerReservedForSplines() const;
 
 	UE_DEPRECATED(5.6, "Use ULandscapeEditLayerSplines GetWeightmapLayerAllocationBlend().Find instead")
 	LANDSCAPE_API bool IsLayerBlendSubstractive(int32 InLayerIndex, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj) const;
@@ -682,7 +654,7 @@ public:
 	FOnEditLayersMergedDelegate::RegistrationType& OnEditLayersMerged() const { return OnEditLayersMergedDelegate; }
 
 	/** Target Landscape Layer for Landscape Splines */
-	UE_DEPRECATED(5.5, "This has been refactored into the generic ULandscapeEditLayerBase system. Please check for the presence of a ULandscapeEditLayerSplines layer instead")
+	UE_DEPRECATED(all, "This has been refactored into the generic ULandscapeEditLayerBase system. Please check for the presence of a ULandscapeEditLayerSplines layer instead")
 	UPROPERTY()
 	FGuid LandscapeSplinesTargetLayerGuid_DEPRECATED;
 	
@@ -703,7 +675,7 @@ public:
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonPIEDuplicateTransient)
 	bool bWarnedGlobalMergeDimensionsExceeded = false;
 
-	UE_DEPRECATED(5.5, "This property has moved to private. Use the public accessors instead")
+	UE_DEPRECATED(all, "This property has moved to private. Use the public accessors instead")
 	UPROPERTY()
 	TArray<FLandscapeLayer> LandscapeLayers_DEPRECATED;
 

@@ -113,7 +113,7 @@ struct FLandscapeTargetLayerSettings
 };
 
 USTRUCT()
-struct UE_DEPRECATED(5.5, "FLandscapeEditorLayerSettings is deprecated; please use FLandscapeTargetLayerSettings instead")  FLandscapeEditorLayerSettings
+struct UE_DEPRECATED(all, "FLandscapeEditorLayerSettings is deprecated; please use FLandscapeTargetLayerSettings instead")  FLandscapeEditorLayerSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -498,11 +498,11 @@ public:
 	int32 MaxLODLevel;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Unused property : will be removed in a future version")
+	UE_DEPRECATED(all, "Unused property, replaced by LOD0DistributionSetting and LODDistributionSetting")
 	UPROPERTY()
 	float LODDistanceFactor_DEPRECATED;
 
-	UE_DEPRECATED(5.5, "Unused property : will be removed in a future version")
+	UE_DEPRECATED(all, "Unused property, replaced by LOD0DistributionSetting and LODDistributionSetting")
 	UPROPERTY()
 	TEnumAsByte<ELandscapeLODFalloff::Type> LODFalloff_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
@@ -844,7 +844,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	uint32 bBakeMaterialPositionOffsetIntoCollision:1;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Unused property : will be removed in a future version")
+	UE_DEPRECATED(all, "TargetLayers will be used instead")
 	UPROPERTY()
 	TArray<TObjectPtr<ULandscapeLayerInfoObject>> EditorCachedLayerInfos_DEPRECATED;
 
@@ -856,7 +856,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FGuid ReimportDestinationLayerGuid;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "TargetLayers will be used instead")
+	UE_DEPRECATED(all, "TargetLayers will be used instead")
 	UPROPERTY()
 	TArray<FLandscapeEditorLayerSettings> EditorLayerSettings_DEPRECATED;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1076,9 +1076,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 NumNaniteRequiredComponents() const { return FMath::DivideAndRoundUp(LandscapeComponents.Num(), NaniteMaxComponents); }
 
 	TArray<ULandscapeComponent*> GatherSourceComponentsForNaniteComponent(int32 NaniteComponentIndex) const;
-
-	UE_DEPRECATED(5.5, "This version of HasLayer is deprecated.  Use HasTargetLayer(ULandscapeLayerInfoObject* LayerInfoObject) instead.")
-	bool HasLayer(ULandscapeLayerInfoObject* LayerInfoObject) const;
 #endif	//WITH_EDITOR
 
 	bool AreNaniteComponentsValid(const FGuid& InProxyContentId) const;
@@ -1390,11 +1387,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API static ULandscapeMaterialInstanceConstant* GetLayerThumbnailMIC(UMaterialInterface* LandscapeMaterial, FName LayerName, UTexture2D* ThumbnailWeightmap, UTexture2D* ThumbnailHeightmap, ALandscapeProxy* Proxy);
 
 	/** Import the given Height/Weight data into this landscape */
-	UE_DEPRECATED(5.5, "Use the new method prototype which takes a TArrayView parameter for import layers")
-	LANDSCAPE_API void Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY, int32 InNumSubsections, int32 InSubsectionSizeQuads, const TMap<FGuid, TArray<uint16>>& InImportHeightData,
-		const TCHAR* const InHeightmapFileName, const TMap<FGuid, TArray<FLandscapeImportLayerInfo>>& InImportMaterialLayerInfos, ELandscapeImportAlphamapType InImportMaterialLayerType, 
-		const TArray<struct FLandscapeLayer>* InImportLayers = nullptr);
-
 	LANDSCAPE_API void Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY, int32 InNumSubsections, int32 InSubsectionSizeQuads, const TMap<FGuid, TArray<uint16>>& InImportHeightData,
 		const TCHAR* const InHeightmapFileName, const TMap<FGuid, TArray<FLandscapeImportLayerInfo>>& InImportMaterialLayerInfos, ELandscapeImportAlphamapType InImportMaterialLayerType,
 		const TArrayView<const struct FLandscapeLayer>& InImportLayers);

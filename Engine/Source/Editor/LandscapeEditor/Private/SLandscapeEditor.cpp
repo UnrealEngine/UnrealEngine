@@ -31,7 +31,7 @@ namespace UE::Landscape::Private {
 	static FAutoConsoleVariableRef CVarEnableRetopoTool(
 		TEXT("landscape.EnableRetopologizeTool"),
 		bEnableRetopoTool,
-		TEXT("Enable the Retopologize tool.  The tool will be fully deprecated in UE5.6, but this cvar will enable it for 5.5"),
+		TEXT("Enable the Retopologize tool.  The tool will be fully deprecated in UE5.7, but this cvar will enable it for 5.6"),
 		ECVF_Default
 	);
 }

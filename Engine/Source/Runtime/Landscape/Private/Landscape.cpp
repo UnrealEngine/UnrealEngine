@@ -4015,26 +4015,12 @@ FName FLandscapeInfoLayerSettings::GetLayerName() const
 	return LayerName;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FLandscapeEditorLayerSettings& FLandscapeInfoLayerSettings::GetEditorSettings() const
-{
-	static FLandscapeEditorLayerSettings DeprecatedSettings;
-	return DeprecatedSettings;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 const FLandscapeTargetLayerSettings& FLandscapeInfoLayerSettings::GetTargetLayerSettings() const
 {
 	check(LayerInfoObj);
 
 	ULandscapeInfo* LandscapeInfo = Owner->GetLandscapeInfo();
 	return LandscapeInfo->GetTargetLayerSettings(LayerInfoObj);
-}
-
-FLandscapeTargetLayerSettings& ULandscapeInfo::GetLayerEditorSettings(ULandscapeLayerInfoObject* LayerInfo) const
-{
-	static FLandscapeTargetLayerSettings DeprecatedSettings;
-	return DeprecatedSettings;
 }
 
 const FLandscapeTargetLayerSettings& ULandscapeInfo::GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const
@@ -6911,11 +6897,6 @@ void ALandscapeProxy::EnableNaniteComponents(bool bInNaniteActive)
 }
 
 #if WITH_EDITOR
-bool ALandscapeProxy::HasLayer(ULandscapeLayerInfoObject* LayerInfoObject) const
-{
-	return TargetLayers.FindKey(FLandscapeTargetLayerSettings(LayerInfoObject)) == nullptr;
-}
-
 bool ALandscapeProxy::RemoveTargetLayer(const FName& Name,  bool bPostEditChange)
 {
 	Modify();
