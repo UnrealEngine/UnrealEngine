@@ -22,6 +22,7 @@ namespace UE::Editor::DataStorage
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
+		DefaultExpansionState = InArgs._DefaultExpansionState;
 		
 		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
 
@@ -249,6 +250,8 @@ namespace UE::Editor::DataStorage
 
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
+		TreeView->SetItemExpansion(InItem, DefaultExpansionState.Get() == EExpansionState::Expanded);
+
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef())
 				.Item(InItem);
 	}

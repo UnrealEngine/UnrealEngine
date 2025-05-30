@@ -38,6 +38,13 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		
+		enum class EExpansionState : uint8
+		{
+			Collapsed,
+			Expanded,
+			Invalid,
+		};
+
 		// Delegate fired when the selection in the table viewer changes
 		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
 
@@ -70,6 +77,9 @@ namespace UE::Editor::DataStorage
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		// Empty = simply show the column headers instead of a message
 		SLATE_ATTRIBUTE(FText, EmptyRowsMessage)
+
+		// Whether all rows start as collapsed or expanded by default
+		SLATE_ARGUMENT(EExpansionState, DefaultExpansionState)
 
 		SLATE_END_ARGS()
 
@@ -143,6 +153,8 @@ namespace UE::Editor::DataStorage
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;
+
+		TAttribute<EExpansionState> DefaultExpansionState;
 
 		// A specialized query stack node to only contain the top level rows present in the actual query stack we are using.
 		TUniquePtr<QueryStack::FRowFilterNode<FTableRowParentColumn>> HierarchyNode;
