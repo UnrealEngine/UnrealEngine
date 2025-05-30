@@ -2221,7 +2221,7 @@ TSharedRef<SWidget> STableTreeView::CreateGroupingMenuWidget(const FTreeNodeGrou
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::AddGroupingMenuEntries(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping, TFunctionRef<bool(const FTreeNodeGrouping&)> FilterFunc)
+void STableTreeView::AddGroupingMenuEntries(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping, TFunction<bool(const FTreeNodeGrouping&)> FilterFunc)
 {
 	for (const TSharedPtr<FTreeNodeGrouping>& Grouping : AvailableGroupings)
 	{
@@ -2286,7 +2286,7 @@ void STableTreeView::BuildGroupingSubMenu(FMenuBuilder& MenuBuilder, EGroupingMe
 
 		if (bSubMenuForUniqueValuesGroupings)
 		{
-			TFunctionRef<bool(const FTreeNodeGrouping&)> FilterByUniqueValue = [](const FTreeNodeGrouping& Grouping)
+			TFunction<bool(const FTreeNodeGrouping&)> FilterByUniqueValue = [](const FTreeNodeGrouping& Grouping)
 				{
 					return Grouping.Is<FTreeNodeGroupingByUniqueValue>();
 				};
@@ -2302,7 +2302,7 @@ void STableTreeView::BuildGroupingSubMenu(FMenuBuilder& MenuBuilder, EGroupingMe
 
 		if (bSubMenuForPathBreakdownGroupings)
 		{
-			TFunctionRef<bool(const FTreeNodeGrouping&)> FilterByPathBreakdown = [](const FTreeNodeGrouping& Grouping)
+			TFunction<bool(const FTreeNodeGrouping&)> FilterByPathBreakdown = [](const FTreeNodeGrouping& Grouping)
 				{
 					return Grouping.Is<FTreeNodeGroupingByPathBreakdown>();
 				};
