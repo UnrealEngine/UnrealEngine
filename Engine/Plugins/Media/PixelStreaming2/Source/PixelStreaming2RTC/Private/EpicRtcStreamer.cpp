@@ -30,7 +30,6 @@
 #include "UtilsString.h"
 #include "UtilsCodecs.h"
 #include "VideoProducerBackBuffer.h"
-#include "VideoProducerMediaCapture.h"
 #include "RTCInputHandler.h"
 #include "PixelStreaming2Common.h"
 #include "EpicRtcAudioCapturer.h"
@@ -171,11 +170,6 @@ namespace UE::PixelStreaming2
 		InputHandler->OnSendMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSendMessage);
 
 		VideoCapturer->OnFrameCapturerCreated.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnFrameCapturerCreated);
-
-		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
-		{
-			Delegates->OnUseMediaCaptureChanged.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnUseMediaCaptureChanged);
-		}
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 		{
@@ -349,32 +343,6 @@ namespace UE::PixelStreaming2
 		FString Descriptor;
 		Ar << Descriptor;
 		SendAllPlayersMessage(MessageName, Descriptor);
-	}
-
-	void FEpicRtcStreamer::OnUseMediaCaptureChanged(IConsoleVariable* CVar)
-	{
-		TSharedPtr<IPixelStreaming2VideoProducer> VideoProducer = VideoCapturer->GetVideoProducer();
-		if (!VideoProducer)
-		{
-			return;
-		}
-
-		FString Identifier = VideoProducer->ToString();
-		// If the identifier is not one of these two types, it means it was user created so we don't want to
-		// override it
-		if (Identifier != VideoProducerIdentifiers::FVideoProducerMediaCapture && Identifier != VideoProducerIdentifiers::FVideoProducerBackBuffer)
-		{
-			return;
-		}
-
-		if (CVar->GetBool())
-		{
-			SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
-		}
-		else
-		{
-			SetVideoProducer(FVideoProducerBackBuffer::Create());
-		}
 	}
 
 	EpicRtcBitrate FEpicRtcStreamer::GetBitrates() const
@@ -2007,14 +1975,7 @@ namespace UE::PixelStreaming2
 		// the video producer in order to not tax their GPU unnecessarily
 		if (!UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread().IsEmpty())
 		{
-			if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
-			{
-				NewStreamer->SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
-			}
-			else
-			{
-				NewStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
-			}
+			NewStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
 		}
 
 		return NewStreamer;
