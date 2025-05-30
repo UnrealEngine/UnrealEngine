@@ -2315,12 +2315,6 @@ bool UMaterialExpression::ContainsInputLoopInternal(const FContainsInputLoopInte
 	return false;
 }
 
-int32 UMaterialExpression::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	Compiler->Error(TEXT("Unsupported material expression."));
-	return INDEX_NONE;
-}
-
 bool UMaterialExpression::IsUsingNewHLSLGenerator() const
 {
 	if (Material)

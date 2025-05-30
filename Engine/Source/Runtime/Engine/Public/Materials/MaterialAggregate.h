@@ -56,7 +56,7 @@ struct FMaterialAggregateAttribute
 	EMaterialAggregateAttributeType Type = EMaterialAggregateAttributeType::Float4;
 
 	// The nested aggregate reference, used only if TypeKind is Aggregate.
-	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute, meta=(EditCondition="TypeKind == EMaterialAggregateAttributeTypeKind::Aggregate", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute, meta=(EditCondition="Type == EMaterialAggregateAttributeType::Aggregate", EditConditionHides))
 	TObjectPtr<UMaterialAggregate> Aggregate{};
 
 #if WITH_EDITOR
