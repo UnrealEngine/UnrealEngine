@@ -728,6 +728,19 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
+		public void LinkEventMatcher6()
+		{
+			string[] lines =
+			[
+				@"clang++: error: clang frontend command failed due to signal (use -v to see invocation)"
+			];
+
+			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
+			Assert.AreEqual(1, logEvents.Count);
+			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker);
+		}
+
+		[TestMethod]
 		public void MacLinkErrorMatcher()
 		{
 			string[] lines =

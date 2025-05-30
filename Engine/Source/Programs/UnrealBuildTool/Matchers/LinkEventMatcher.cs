@@ -19,10 +19,10 @@ namespace UnrealBuildTool.Matchers
 			@"^(\s*)Undefined symbols for architecture");
 
 		static readonly Regex s_ldClangPattern = new Regex(
-			@"^\s*(ld|ld.lld|lld-link|clang):");
+			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):");
 
 		static readonly Regex s_ldClangErrorPattern = new Regex(
-			@"^\s*(ld|ld.lld|lld-link):\s+error:\s+(?<error>.+)$");
+			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):\s+error:\s+(?<error>.+)$");
 
 		static readonly Regex s_ldMultiplyDefinedPattern = new Regex(
 			@"(?<severity>error): L\d+: symbol `(?<symbol>[^`]+)' multiply defined$");
