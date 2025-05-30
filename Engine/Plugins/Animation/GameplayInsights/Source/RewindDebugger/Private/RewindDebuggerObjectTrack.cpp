@@ -78,6 +78,19 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 		});
 }
 
+TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetDetailsViewInternal()
+{
+	if (PrimaryChildTrack.IsValid())
+	{
+		if (TSharedPtr<SWidget> DetailsViewOverride = PrimaryChildTrack->GetDetailsView())
+		{
+			return DetailsViewOverride;
+		}
+	}
+
+	return TSharedPtr<SWidget>();
+}
+
 TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 {
 	if (PrimaryChildTrack.IsValid())
