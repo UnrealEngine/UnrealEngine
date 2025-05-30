@@ -497,8 +497,9 @@ FDataflowInstance::~FDataflowInstance()
 	if (Owner)
 	{
 		FDataflowAssetDelegates::OnVariablesChanged.RemoveAll(Owner.Get());
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnOwnerPropertyChangedHandle);
 	}
+	// make sure we remove this outside of the Owner check in case of the Owner changed value since construction
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnOwnerPropertyChangedHandle);
 #endif
 }
 
