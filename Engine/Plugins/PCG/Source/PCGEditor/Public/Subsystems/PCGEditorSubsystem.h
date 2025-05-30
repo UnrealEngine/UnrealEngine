@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "EditorSubsystem.h"
 #include "TickableEditorObject.h"
 
@@ -11,13 +9,19 @@
 
 #include "PCGEditorSubsystem.generated.h"
 
+struct FPCGEditorDefaultExecutionSourceParams;
+class UPCGEditorDefaultExecutionSource;
+
 UCLASS(MinimalAPI)
 class UPCGEditorSubsystem : public UEditorSubsystem, public IPCGBaseSubsystem, public FTickableEditorObject
 {
 	GENERATED_BODY()
-
+	
+public:
 	PCGEDITOR_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	PCGEDITOR_API virtual void Deinitialize() override;
+
+	PCGEDITOR_API UPCGEditorDefaultExecutionSource* CreateEditorExecutionSource(const FPCGEditorDefaultExecutionSourceParams& InParams);
 
 protected:
 	//** FTickableEditorObject Interface
@@ -26,5 +30,3 @@ protected:
 	PCGEDITOR_API virtual TStatId GetStatId() const override;
 	//~ END FTickableEditorObject Interface
 };
-
-#endif // WITH_EDITOR

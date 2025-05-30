@@ -2,6 +2,8 @@
 
 #include "Subsystems/PCGEditorSubsystem.h"
 
+#include "Editor/PCGEditorDefaultExecutionSource.h"
+
 #if WITH_EDITOR
 
 void UPCGEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -14,6 +16,18 @@ void UPCGEditorSubsystem::Deinitialize()
 {
 	IPCGBaseSubsystem::DeinitializeBaseSubsystem();
 	Super::Deinitialize();
+}
+
+UPCGEditorDefaultExecutionSource* UPCGEditorSubsystem::CreateEditorExecutionSource(const FPCGEditorDefaultExecutionSourceParams& InParams)
+{
+	if (!InParams.Graph)
+	{
+		return nullptr;
+	}
+
+	UPCGEditorDefaultExecutionSource* NewSource = NewObject<UPCGEditorDefaultExecutionSource>(this);
+	NewSource->Initialize(InParams);
+	return NewSource;
 }
 
 void UPCGEditorSubsystem::Tick(float DeltaTime)

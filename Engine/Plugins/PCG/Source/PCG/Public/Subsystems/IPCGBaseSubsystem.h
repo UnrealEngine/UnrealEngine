@@ -12,6 +12,8 @@
 
 #include "UObject/ObjectKey.h"
 
+#include "IPCGBaseSubsystem.generated.h"
+
 class UPCGComputeGraph;
 class UPCGData;
 class UPCGGraph;
@@ -31,12 +33,17 @@ class UWorld;
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGSourceGenerationDone, IPCGBaseSubsystem*, IPCGGraphExecutionSource*, EPCGGenerationStatus);
 #endif // WITH_EDITOR
 
+UINTERFACE()
+class UPCGBaseSubsystem : public UInterface
+{
+	GENERATED_BODY()
+};
+
 class IPCGBaseSubsystem
 {
+	GENERATED_BODY()
 
 public:
-	virtual ~IPCGBaseSubsystem() = default;
-
 	virtual UWorld* GetSubsystemWorld() const { return nullptr; }
 
 	PCG_API void InitializeBaseSubsystem();
