@@ -48,6 +48,12 @@ struct FMassStandingSteeringFragment : public FMassFragment
 	bool bEnteredFromMoveAction = false;
 };
 
+/** Tag used to prevent steering from generating a slowdown force. */
+USTRUCT()
+struct FMassSteerToMoveTargetPreventSlowdownTag : public FMassTag
+{
+	GENERATED_BODY()
+};
 
 /** Steering related movement parameters. */
 USTRUCT()
@@ -63,6 +69,10 @@ struct FMassMovingSteeringParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Moving", meta = (ClampMin = "0", ForceUnits="s"))
 	float LookAheadTime = 1.0f;
 
+	/** When using FMassSteerToMoveTargetPreventSlowdownTag, maximum distance at which slowdown reduction is applied. */
+	UPROPERTY(EditAnywhere, Category = "Moving", meta = (ClampMin = "0", ForceUnits="s"))
+	float SteeringPreventSlowdownAttenuationDistance = 50.f;
+	
 	/** Allow directional and catchup speed variance. */
 	UPROPERTY(EditAnywhere, Category = "Moving")
 	bool bAllowSpeedVariance = true;

@@ -74,6 +74,7 @@ void UMassSteerToMoveTargetProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassMovingSteeringParameters>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassStandingSteeringParameters>(EMassFragmentPresence::All);
+	EntityQuery.AddTagRequirement<FMassSteerToMoveTargetPreventSlowdownTag>(EMassFragmentPresence::Optional);
 	
 #if WITH_MASSGAMEPLAY_DEBUG
 	EntityQuery.DebugEnableEntityOwnerLogging();
@@ -102,7 +103,8 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 		const FMassMovementParameters& MovementParams = Context.GetConstSharedFragment<FMassMovementParameters>();
 		const FMassMovingSteeringParameters& MovingSteeringParams = Context.GetConstSharedFragment<FMassMovingSteeringParameters>();
 		const FMassStandingSteeringParameters& StandingSteeringParams = Context.GetConstSharedFragment<FMassStandingSteeringParameters>();
-		bool bIsCodeDriven = Context.DoesArchetypeHaveTag<FMassCodeDrivenMovementTag>();
+		const bool bIsCodeDriven = Context.DoesArchetypeHaveTag<FMassCodeDrivenMovementTag>();
+		const bool bPreventSteeringSlowdown = Context.DoesArchetypeHaveTag<FMassSteerToMoveTargetPreventSlowdownTag>();
 
 		const FVector::FReal SteerK = 1. / MovingSteeringParams.ReactionTime;
 		const float DeltaTime = Context.GetDeltaTimeSeconds();
@@ -120,6 +122,8 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			const FTransform& Transform = TransformFragment.GetTransform();;
+
+			FVector::FReal SlowdownScale = 1;
 
 			// Calculate velocity for steering.
 			const FVector CurrentLocation = Transform.GetLocation();
@@ -230,6 +234,23 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				// the difference between current desired velocity and target desired velocity.
 				// We dont want to read the actual agent velocity directly since this can create a feedback loop for animated characters
 				Force.Value = SteerK * (Steering.DesiredVelocity - DesiredMovement.DesiredVelocity); // Goal force
+
+				// Apply only if DesiredVelocity is above or equal to DefaultDesiredSpeed, else we want the steering force to slow us down to the desired speed.
+				if (bPreventSteeringSlowdown && DesiredMovement.DesiredVelocity.Size() <= MovementParams.DefaultDesiredSpeed)
+				{
+					const FVector::FReal DistanceToMoveTarget = FVector::Dist(CurrentLocation, MoveTarget.Center);
+					const FVector::FReal ExtraDistance = FMath::Max(0, DistanceToMoveTarget - (1.1*LookAheadDistance)); // Multiplied by 1.1 to add some buffer
+					SlowdownScale = 1 - FMath::Clamp(ExtraDistance/MovingSteeringParams.SteeringPreventSlowdownAttenuationDistance, 0, 1);
+
+					// Make sure the steering force does not reduce DesiredMovement.DesiredVelocity.
+					const FVector DesiredVelocityNormal = DesiredMovement.DesiredVelocity.GetSafeNormal();
+					const FVector::FReal ProjectedForceSize = Force.Value.Dot(DesiredVelocityNormal);
+					if (ProjectedForceSize < 0)
+					{
+						// The force is slowing the entity, avoid that.
+						Force.Value += SlowdownScale * FMath::Abs(ProjectedForceSize) * DesiredVelocityNormal;
+					}
+				}
 			}
 			else if (MoveTarget.GetCurrentAction() == EMassMovementAction::Stand)
 			{
@@ -399,6 +420,14 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				// Display Force
 				UE_VLOG_SEGMENT_THICK(LogOwner, LogMassNavigation, Log, CurrentLocation + ZOffset, CurrentLocation + Force.Value + ZOffset, FColor::Emerald, /*Thickness*/4,
 					TEXT("Steering Force %.1f"), Force.Value.Length());
+
+				// Display slowdown scale as a bigger circle when near 0.
+				constexpr FVector::FReal SlowdownScaleDisplayThreshold = 0.95; 
+				if (SlowdownScale < SlowdownScaleDisplayThreshold)
+				{
+					UE_VLOG_CIRCLE_THICK(this, LogMassNavigation, Log, CurrentLocation, FVector::UpVector, (1-SlowdownScale)*100, FColor::Red, /*Thickness*/2,
+						TEXT("Slowdown scale: %.0f"), SlowdownScale);
+				}
 			}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 			
