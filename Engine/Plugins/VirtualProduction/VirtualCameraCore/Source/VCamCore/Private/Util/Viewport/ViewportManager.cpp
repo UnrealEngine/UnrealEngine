@@ -71,7 +71,7 @@ namespace UE::VCamCore
 		{
 			return;
 		}
-		UE_LOG(LogVCamCore, Log,
+		UE_LOG(LogVCamCore, Verbose,
 			TEXT("Refreshing viewport locks: bHasRequestedLockRefresh=%d, bHasRequestedResolutionRefresh=%d"),
 			bHasRequestedLockRefresh, bHasRequestedResolutionRefresh
 			);
