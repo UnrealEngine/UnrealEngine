@@ -14,6 +14,7 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "ISceneOutliner.h"
 #include "SceneOutlinerHelpers.h"
+#include "TedsOutlinerHelpers.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SBox.h"
@@ -43,12 +44,9 @@ TSharedPtr<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateWidget(UE::Edit
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
+	
 	if (DataStorage->IsRowAvailable(TargetRow))
 	{
-		FAttributeBinder Binder(TargetRow, DataStorage);
-
-		
-
 		return SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
@@ -265,13 +263,7 @@ TWeakPtr<ISceneOutlinerTreeItem> FOutlinerFolderLabelWidgetConstructor::GetTreeI
 	{
 		if (TSharedPtr<ISceneOutliner> Outliner = TedsOutlinerColumn->Outliner.Pin())
 		{
-			FSceneOutlinerTedsQueryBinder& Binder = FSceneOutlinerTedsQueryBinder::GetInstance();
-          
-			if (FTreeItemIDDealiaser Dealiaser = Binder.GetTreeItemIDDealiaser(Outliner);
-			   Dealiaser.IsBound())
-			{
-				return Outliner->GetTreeItem(Dealiaser.Execute(TargetRow));
-			}
+			return UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), TargetRow);
 		}
 	}
 

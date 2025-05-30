@@ -48,6 +48,7 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 	Params.QueryDescription = RowQueryDescription;
 	Params.bUseDefaultTedsFilters = false;
 	Params.bShowRowHandleColumn = false;
+	Params.ColumnQueryDescription = ColumnQueryDescription;
 
 	// Add outliner filter queries
 	UE::Editor::DataStorage::FQueryDescription SimulationFilterQuery =
@@ -81,17 +82,9 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 		return new FDataflowOutlinerMode(Params, ConstructionScene, SimulationScene);
 	});
 	
-	UE::Editor::DataStorage::QueryHandle InitialColumnQuery = GetMutableDataStorageFeature<ICoreProvider>(
-		UE::Editor::DataStorage::StorageFeatureName)->RegisterQuery(MoveTemp(ColumnQueryDescription));
 
 	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
 	OutlinerWidget = SNew(SSceneOutliner, InitOptions);
-	
-	FSceneOutlinerTedsQueryBinder::GetInstance().AssignQuery(InitialColumnQuery, OutlinerWidget, Params.CellWidgetPurpose, Params.HeaderWidgetPurpose);
-	FSceneOutlinerTedsQueryBinder::GetInstance().RegisterTreeItemIDDealiaser(OutlinerWidget, FTreeItemIDDealiaser::CreateLambda([](RowHandle RowHandle)
-	{
-		return FSceneOutlinerTreeItemID(RowHandle);
-	}));
 
 	return OutlinerWidget;
 }

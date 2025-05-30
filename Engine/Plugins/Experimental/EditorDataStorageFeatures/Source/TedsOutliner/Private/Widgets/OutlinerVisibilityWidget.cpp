@@ -17,6 +17,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "ISceneOutliner.h"
 #include "ActorTreeItem.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 
 #define LOCTEXT_NAMESPACE "OutlinerVisibilityWidget"
@@ -361,14 +362,7 @@ FSceneOutlinerTreeItemPtr STedsVisibilityWidget::GetTreeItem(RowHandle InRow) co
 		return nullptr;
 	}
 
-	FSceneOutlinerTedsQueryBinder& Binder = FSceneOutlinerTedsQueryBinder::GetInstance();
-	if (FTreeItemIDDealiaser Dealiaser = Binder.GetTreeItemIDDealiaser(Outliner); Dealiaser.IsBound())
-	{
-		FSceneOutlinerTreeItemID ID = Dealiaser.Execute(InRow);
-		return Outliner->GetTreeItem(ID);
-	}
-
-	return nullptr;
+	return UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), InRow);
 }
 
 UE::Editor::DataStorage::ICoreProvider* STedsVisibilityWidget::GetDataStorage()

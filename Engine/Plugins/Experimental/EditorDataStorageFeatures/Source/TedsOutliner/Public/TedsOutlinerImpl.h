@@ -96,6 +96,9 @@ struct FTedsOutlinerParams
 
 	// The query description that will be used to populate rows in the TEDS-Outliner
 	DataStorage::FQueryDescription QueryDescription;
+
+	// The query description that will be used to populate the initial columns in the Teds Outliner
+	DataStorage::FQueryDescription ColumnQueryDescription;
 	
 	// TEDS queries that will be used to create filters in this Outliner
 	// TEDS-Outliner TODO: Can we consolidate this with the SceneOutliner API to create filters? Currently has to be separate because FTEDSOutlinerFilter
@@ -217,6 +220,12 @@ protected:
 	// Check if this row can be displayed in this table viewer
 	bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
 
+	// Register this Teds Outliner with TEDS
+	void RegisterTedsOutliner();
+
+	void ClearColumns() const;
+	void RegenerateColumns();
+
 protected:
 	// TEDS Storage Constructs
 	DataStorage::ICoreProvider* Storage{ nullptr };
@@ -227,6 +236,9 @@ protected:
 
 	// The purpose to use when generating widgets for row/column pairs through TEDS UI
 	DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
+	
+	// The purpose to use when generating widgets for headers pairs through TEDS UI
+	DataStorage::IUiProvider::FPurposeID HeaderWidgetPurpose;
 
 	// The purpose to use when generating widgets for the "Item Label" column through TEDS UI
 	DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose;
@@ -290,5 +302,11 @@ protected:
 	// Addition and Label Updates are deferred because they access data storage implicitly
 	// Deletion is currently not deferred to work nicely with object lifecycles in some cases - but can be once everything goes through the query stack
 	TSet<DataStorage::RowHandle> RowsPendingLabelUpdate;
+
+	// The Row Handle associated with this outliner
+	DataStorage::RowHandle OutlinerRowHandle = DataStorage::InvalidRowHandle;
+
+	// The columns currently being displayed by the Teds Outliner
+	TArray<FName> AddedColumns;
 };
 } // namsepace UE::Editor::Outliner
