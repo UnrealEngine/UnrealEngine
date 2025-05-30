@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Gauntlet;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -20,6 +19,7 @@ namespace UE
 		private const string CookingInProgressPattern = @"Cooked\s+packages\s+\d+\s+Packages\s+Remain\s+\d+\s+Total\s+\d+";
 		private const string CookingCompletePattern = "Cook by the book total time in tick";
 		private string[] CookErrors;
+		private ICookedContentProvider ContentProvider;
 
 		protected const string CookingCompleteKey = "The cooking process is complete";
 		protected const string CookingInProgressKey = "The cooking process is in progress";
@@ -85,6 +85,7 @@ namespace UE
 			Checker.AddValidation(CookingContentIsPlacedCorrectlyKey, IsCookedContentPlacedCorrectly);
 
 			InitEditorLogStreamParser();
+			SetupContentProvider();
 		}
 
 		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
@@ -113,6 +114,19 @@ namespace UE
 
 			UnrealTestRole EditorRole = Config.RequireRole(UnrealTargetRole.Editor);
 			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName}";
+		}
+
+		private void SetupContentProvider()
+		{
+			ContentProviderConfig Config = new ContentProviderConfig
+			{
+				TargetPlatform = GetTargetPlatform(),
+				TargetPlatformName = GetTargetPlatformName(),
+				ProjectName = Context.Options.Project
+			};
+
+			CookedContentProviderFactory ContentProviderFactory = new CookedContentProviderFactory(Config);
+			ContentProvider = ContentProviderFactory.GetProvider();
 		}
 
 		private void InitEditorLogStreamParser()
@@ -174,33 +188,7 @@ namespace UE
 
 		protected virtual ContentFolder GetExpectedCookedContent()
 		{
-			string TargetPlatformName = GetTargetPlatformName();
-
-			ContentFolder CookedContent = new ContentFolder(TargetPlatformName)
-			{
-				SubFolders =
-				[
-					new ContentFolder("Engine")
-					{
-						SubFolders = new List<ContentFolder>
-						{
-							new("Content"),
-							new("Plugins")
-						},
-						Files = ["GlobalShaderCache-PCD3D_SM5.bin", "GlobalShaderCache-VULKAN_SM6.bin", "GlobalShaderCache-PCD3D_SM6.bin"]
-					},
-					new ContentFolder(Context.Options.Project)
-					{
-						SubFolders = new List<ContentFolder>
-						{
-							new("Content"),
-							new("Metadata"),
-							new("Plugins")
-						},
-						Files = new List<string>{ "AssetRegistry.bin" }
-					}
-				]
-			};
+			ContentFolder CookedContent = ContentProvider.GetCookedContent();
 
 			return CookedContent;
 		}

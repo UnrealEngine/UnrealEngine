@@ -16,6 +16,7 @@ namespace UE
 	public class CookOnTheFly : UnrealTestNode<UnrealTestConfiguration>
 	{
 		string CookedProjectDirectoryPath;
+		string SavedCookedPath;
 		string CookedSettingsFilePath;
 		DateTime StartTime = DateTime.Now;
 		bool DeferredClientStarted = false;
@@ -84,14 +85,9 @@ namespace UE
 			UnrealTargetPlatform TargetPlatform = Context.GetRoleContext(Config.GetMainRequiredRole().Type).Platform;
 			CookedProjectDirectoryPath = Path.GetDirectoryName(Context.Options.ProjectPath.ToNormalizedPath());
 			string ProjectName = Context.Options.Project;
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
-			{
-				CookedSettingsFilePath = CookedProjectDirectoryPath + string.Format("\\Saved\\Cooked\\Windows\\{0}\\Metadata\\CookedSettings.txt", ProjectName);
-			}
-			else
-			{
-				CookedSettingsFilePath = CookedProjectDirectoryPath + string.Format("\\Saved\\Cooked\\{0}\\{1}\\Metadata\\CookedSettings.txt", TargetPlatform.ToString(), ProjectName);
-			}
+			string TargetPlatformName = UnrealHelpers.GetPlatformName(TargetPlatform, UnrealTargetRole.Editor, false);
+			SavedCookedPath = Path.Combine(CookedProjectDirectoryPath, "Saved", "Cooked");
+			CookedSettingsFilePath = Path.Combine(SavedCookedPath, TargetPlatformName, ProjectName, "Metadata", "CookedSettings.txt");
 
 			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 			string HostIP = UnrealHelpers.GetHostIpAddress();
@@ -231,7 +227,7 @@ namespace UE
 			{
 				string CookedSettingsFileText = File.ReadAllText(CookedSettingsFilePath);
 				string CookModeString = GetCookModeString();
-				DateTime CookedDirectoryLastModifiedTime = File.GetLastWriteTime(CookedProjectDirectoryPath + "\\Saved\\Cooked\\");
+				DateTime CookedDirectoryLastModifiedTime = File.GetLastWriteTime(SavedCookedPath);
 				if (CookedSettingsFileText.Contains(CookModeString) && (CookedDirectoryLastModifiedTime>StartTime))
 				{
 					Log.Info("Found '{0}'. The cook mode changed for the project", CookModeString);
