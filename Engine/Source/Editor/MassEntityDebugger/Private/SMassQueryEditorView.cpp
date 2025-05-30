@@ -137,6 +137,7 @@ namespace UE::MassDebugger
 		];
 
 		LoadQueriesFromDisk();
+		InDebuggerModel->RegisterQueryEditor(SharedThis(this));
 	}
 
 	void SQueryEditorView::OnRefresh()
@@ -197,6 +198,8 @@ namespace UE::MassDebugger
 		if (QueryListView.IsValid())
 		{
 			QueryListView->RequestListRefresh();
+			QueryListView->SetSelection(NewQuery);
+			QueryListView->RequestScrollIntoView(NewQuery);
 		}
 		return FReply::Handled();
 	}
@@ -245,9 +248,9 @@ namespace UE::MassDebugger
 	{
 	}
 
-	FEditableQuery FEditableQuery::FromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel)
+	void FEditableQuery::InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel)
 	{
-		FEditableQuery OutQuery;
+		FragmentRequirements.Reset();
 
 		for (const FMassFragmentRequirementDescription& Desc : InQuery.GetFragmentRequirements())
 		{
@@ -255,12 +258,12 @@ namespace UE::MassDebugger
 			Entry->StructType = Desc.StructType;
 			Entry->AccessMode = Desc.AccessMode;
 			Entry->Presence = Desc.Presence;
-			OutQuery.FragmentRequirements.Add(Entry);
+			FragmentRequirements.Add(Entry);
 		}
 
 		const FMassTagBitSet& AllTags = InQuery.GetRequiredAllTags();
 		const FMassTagBitSet& AnyTags = InQuery.GetRequiredAnyTags();
-		const FMassTagBitSet& OptTags = InQuery.GetRequiredOptionalTags();
+		const FMassTagBitSet& OptionalTags = InQuery.GetRequiredOptionalTags();
 		const FMassTagBitSet& NoneTags = InQuery.GetRequiredNoneTags();
 
 		for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : DebuggerModel.CachedTagData)
@@ -276,7 +279,7 @@ namespace UE::MassDebugger
 			{
 				Presence = EMassFragmentPresence::Any;
 			}
-			else if (OptTags.Contains(StructType))
+			else if (OptionalTags.Contains(StructType))
 			{
 				Presence = EMassFragmentPresence::Optional;
 			}
@@ -292,10 +295,8 @@ namespace UE::MassDebugger
 			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 			Entry->StructType = &StructType;
 			Entry->Presence = Presence;
-			OutQuery.TagRequirements.Add(Entry);
+			TagRequirements.Add(Entry);
 		}
-
-		return OutQuery;
 	}
 
 	FMassEntityQuery FEditableQuery::BuildEntityQuery(const TSharedRef<FMassEntityManager> EntityManager)
@@ -470,6 +471,23 @@ namespace UE::MassDebugger
 		return false;
 	}
 
+	void SQueryEditorView::ShowQuery(const FMassEntityQuery& InQuery, const FString& InQueryName)
+	{
+		if (TSharedPtr<FMassDebuggerModel> SharedModel = DebuggerModel.Pin())
+		{
+			TSharedPtr<FEditableQuery> NewQuery = MakeShared<FEditableQuery>();
+			NewQuery->Name = InQueryName;
+			NewQuery->InitFromEntityQuery(InQuery, *SharedModel);
+			QueryList.Add(NewQuery);
+			if (QueryListView.IsValid())
+			{
+				QueryListView->RequestListRefresh();
+				QueryListView->SetSelection(NewQuery);
+				QueryListView->RequestScrollIntoView(NewQuery);
+			}
+		}
+	}
+
 	FReply SQueryEditorView::OnSaveQuery()
 	{
 		if (!SelectedQuery.IsValid())
@@ -573,6 +591,8 @@ namespace UE::MassDebugger
 			if (QueryListView.IsValid())
 			{
 				QueryListView->RequestListRefresh();
+				QueryListView->SetSelection(NewQuery);
+				QueryListView->RequestScrollIntoView(NewQuery);
 			}
 		}
 		return FReply::Handled();

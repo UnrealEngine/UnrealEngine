@@ -11,6 +11,7 @@ class SMassQuery : public SCompoundWidget
 public:
 
 	SLATE_BEGIN_ARGS(SMassQuery){}
+		SLATE_ATTRIBUTE(FString, EditName)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerQueryData> InQueryData, TSharedRef<FMassDebuggerModel> InDebuggerModel);

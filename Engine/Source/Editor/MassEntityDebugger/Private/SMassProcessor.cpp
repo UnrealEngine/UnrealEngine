@@ -39,7 +39,6 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 			]
 		];
 	}
-#endif //WITH_MASSENTITY_DEBUG
 	
 	if (ProcessorData->ProcessorRequirements->IsEmpty())
 	{
@@ -60,6 +59,7 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		.AutoHeight()
 		[
 			SNew(SMassQuery, ProcessorData->ProcessorRequirements, InDebuggerModel)
+			.EditName(FString::Format(TEXT("{0}:{1}"), { ProcessorData->Label, ProcessorData->ProcessorRequirements->Label.ToString() }))
 		];
 	}
 
@@ -69,8 +69,11 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		.AutoHeight()
 		[
 			SNew(SMassQuery, QueryData, InDebuggerModel)
+			.EditName(FString::Format(TEXT("{0}:{1}"), { ProcessorData->Label, QueryData->Label.ToString()}))
 		];
 	}
+
+#endif //WITH_MASSENTITY_DEBUG
 
 	ChildSlot
 	[

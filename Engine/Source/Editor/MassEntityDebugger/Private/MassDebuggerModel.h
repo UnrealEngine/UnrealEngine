@@ -20,6 +20,11 @@ class UWorld;
 class SMassEntitiesView;
 class SMassDebugger;
 
+namespace UE::MassDebugger
+{
+	class SQueryEditorView;
+}
+
 enum class EMassDebuggerSelectionMode : uint8
 {
 	None,
@@ -54,6 +59,8 @@ struct FMassDebuggerQueryData
 	FMassExecutionRequirements ExecutionRequirements;
 	FText Label;
 	FText AdditionalInformation;
+
+	FMassEntityQuery SourceQuery;
 
 	int32 GetTotalBitsUsedCount();
 	bool IsEmpty() const;
@@ -242,6 +249,9 @@ struct FMassDebuggerModel
 	void ResetEntitiesViews();
 	TWeakPtr<SMassEntitiesView> ShowEntitiesView(int32 Index);
 
+	void RegisterQueryEditor(TSharedRef<UE::MassDebugger::SQueryEditorView> InQueryEditorView);
+	void ShowQueryInEditor(const FMassEntityQuery& InQuery, const FString& InQueryName);
+
 protected:
 	void StoreArchetypes(const FMassEntityManager& EntityManager, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);
 
@@ -294,6 +304,7 @@ public:
 protected:	
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
 	TArray<TWeakPtr<SMassEntitiesView>> EntityViews;
+	TWeakPtr<UE::MassDebugger::SQueryEditorView> QueryEditorView;
 	FName SelectedFragmentName;
 
 public:

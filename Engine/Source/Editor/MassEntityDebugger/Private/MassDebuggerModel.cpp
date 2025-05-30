@@ -13,6 +13,7 @@
 #include "MassArchetypeData.h"
 #include "Engine/World.h"
 #include "SMassEntitiesView.h"
+#include "SMassQueryEditorView.h"
 #include "SMassDebugger.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
@@ -119,6 +120,7 @@ FMassDebuggerQueryData::FMassDebuggerQueryData(const FMassEntityQuery& Query, co
 {
 #if WITH_MASSENTITY_DEBUG
 	FMassDebugger::GetQueryExecutionRequirements(Query, ExecutionRequirements);
+	SourceQuery = Query;
 #endif // WITH_MASSENTITY_DEBUG
 }
 
@@ -929,6 +931,24 @@ void FMassDebuggerModel::ResetEntitiesViews()
 		{
 			EntityViews[i].Pin()->ClearEntities();
 		}
+	}
+}
+
+void FMassDebuggerModel::RegisterQueryEditor(TSharedRef<UE::MassDebugger::SQueryEditorView> InQueryEditorView)
+{
+	QueryEditorView = InQueryEditorView;
+}
+
+void FMassDebuggerModel::ShowQueryInEditor(const FMassEntityQuery& InQuery, const FString& InQueryName)
+{
+	if (TSharedPtr<SMassDebugger> SharedDebugger = DebuggerWindow.Pin())
+	{
+		SharedDebugger->ShowQueryEditorView();
+	}
+
+	if (TSharedPtr<UE::MassDebugger::SQueryEditorView> SharedEditor = QueryEditorView.Pin())
+	{
+		SharedEditor->ShowQuery(InQuery, InQueryName);
 	}
 }
 

@@ -47,6 +47,8 @@ void SMassQuery::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerQue
 	QueryData = InQueryData;
 
 	FMassExecutionRequirements& ExecutionRequirements = InQueryData->ExecutionRequirements;
+	TWeakPtr<FMassDebuggerModel> WeakDebuggerModel = InDebuggerModel;
+	FString EditName = InArgs._EditName.IsSet() ? InArgs._EditName.Get() : InQueryData->Label.ToString();
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	static const FSlateBrush* ReadOnlyBrush = FMassDebuggerStyle::GetBrush("MassDebug.Fragment.ReadOnly");
@@ -54,10 +56,37 @@ void SMassQuery::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerQue
 	Box->AddSlot()
 	.AutoHeight()
 	[
-		SNew(SRichTextBlock)
-		.Text(InQueryData->Label)
-		.DecoratorStyleSet(&FAppStyle::Get())
-		.TextStyle(FAppStyle::Get(), "LargeText")
+        SNew(SHorizontalBox)
+
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .VAlign(VAlign_Center)
+        [
+            SNew(SRichTextBlock)
+            .Text(InQueryData->Label)
+            .DecoratorStyleSet(&FAppStyle::Get())
+            .TextStyle(FAppStyle::Get(), "LargeText")
+        ]
+        + SHorizontalBox::Slot()
+        .FillWidth(1.0f)
+        [
+            SNullWidget::NullWidget
+        ]
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .VAlign(VAlign_Center)
+        [
+            SNew(SButton)
+            .Text(LOCTEXT("OpenInQueryEditor", "Open In Query Editor"))
+            .OnClicked_Lambda([WeakDebuggerModel, QueryDataPtr = InQueryData, EditName]()
+            {
+				if(TSharedPtr<FMassDebuggerModel> SharedModel = WeakDebuggerModel.Pin())
+				{
+					SharedModel->ShowQueryInEditor(QueryDataPtr->SourceQuery, EditName);
+				}
+                return FReply::Handled();
+            })
+        ]
 	];
 
 	AddBitSetPair(Box, ExecutionRequirements.Fragments, TEXT("Fragments"), InDebuggerModel);

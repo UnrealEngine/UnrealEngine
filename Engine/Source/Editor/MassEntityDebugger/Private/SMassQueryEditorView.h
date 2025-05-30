@@ -27,7 +27,7 @@ namespace UE::MassDebugger
 		TSharedPtr<FJsonObject> SerializeToJson() const;	
 		bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
 		bool DeserializeFromJsonString(const FString& JsonString);
-		static FEditableQuery FromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel);
+		void InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel);
 		FString Name;
 		TArray<TSharedPtr<FFragmentEntry>> FragmentRequirements;
 		TArray<TSharedPtr<FFragmentEntry>> TagRequirements;
@@ -48,6 +48,8 @@ namespace UE::MassDebugger
 		{}
 		virtual void OnArchetypesSelected(TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>> SelectedArchetypes, ESelectInfo::Type SelectInfo) override
 		{}
+
+		void ShowQuery(const FMassEntityQuery& InQuery, const FString& InQueryName);
 
 		FReply OnSaveQuery();
 		FReply OnSaveAllQueries();
