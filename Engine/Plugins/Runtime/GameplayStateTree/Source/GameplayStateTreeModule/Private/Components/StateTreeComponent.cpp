@@ -424,9 +424,10 @@ void UStateTreeComponent::ValidateStateTreeReference()
 
 void UStateTreeComponent::SetStateTree(UStateTree* InStateTree)
 {
+	if (const UStateTree* ActiveStateTree = StateTreeRef.GetStateTree())
 	{
 		// Can't change the StateTreeRef on a running tree. It might change the instance data while running tasks.
-		FStateTreeReadOnlyExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
+		FStateTreeReadOnlyExecutionContext Context(GetOwner(), ActiveStateTree, InstanceData);
 		if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
 		{
 			STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
