@@ -139,6 +139,8 @@ private:
 
 	/** Queues a full Capture of the simulation on the next frame */
 	UE_API bool RecordingTimerTick(float DeltaTime);
+	
+	void HandleTraceConnectionEstablished();
 
 	/** Used to handle stop requests to the active trace session that were not done by us
 	 * That is a possible scenario because Trace is shared by other In-Editor tools
