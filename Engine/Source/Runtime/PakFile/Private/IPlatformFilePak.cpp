@@ -5572,7 +5572,7 @@ bool FPakPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) 
 		GetPakFolders(CmdLine, PakFolders);
 		if (!CheckIfPakFilesExist(Inner, PakFolders))
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("No Pak files were found when checking to make Pak Environment"));
+			UE_LOG(LogPakFile, Log, TEXT("No Pak files were found when checking to make Pak Environment"));
 		}
 		return true;
 	}
