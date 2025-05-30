@@ -277,6 +277,14 @@ class SCRIPTABLETOOLSFRAMEWORK_API UScriptableInteractiveToolPropertySet : publi
 	UScriptableInteractiveTool* GetOwningTool(
 		EToolsFrameworkOutcomePins& Outcome);
 
+	/** Toggle whether or not the named property should be displayed as a readonly field in the tool's details view. */
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool")
+	UPARAM(DisplayName = "Property Set") UScriptableInteractiveToolPropertySet* SetPropertyAsReadOnly(FString PropertyName, bool bReadOnly);
+
+	/** Toggle whether or not the named property should be displayed at all as a field in the tool's details view. */
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool")
+	UPARAM(DisplayName = "Property Set") UScriptableInteractiveToolPropertySet* SetPropertyAsHidden(FString PropertyName, bool bVisible);
+
 	virtual UWorld* GetWorld() const override;	// must implement this for WorldContextObject dependent BP functions to show.
 
 protected:
