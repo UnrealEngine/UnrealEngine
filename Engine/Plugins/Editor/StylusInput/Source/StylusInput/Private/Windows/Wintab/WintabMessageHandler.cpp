@@ -18,17 +18,24 @@
 #define ENABLE_DEBUG_EVENTS_FOR_PROXIMITY_CSRCHANGE_MESSAGES 0
 #define ENABLE_DEBUG_EVENTS_FOR_INFOCHANGE_MESSAGES 0
 #define ENABLE_DEBUG_EVENTS_FOR_PACKETEXT_MESSAGES 0
+#define ENABLE_DEBUG_EVENTS_FOR_INVALID_PACKETS 0
 
 namespace UE::StylusInput::Private::Wintab
 {
 FWintabMessageHandler::FWintabMessageHandler(IStylusInputInstance* Instance, FGetTabletContextCallback&& GetTabletContextCallback,
-                                             FGetStylusIDCallback&& GetStylusIDCallback, FUpdateWindowRectCallback&& UpdateWindowRectCallback)
+                                             FGetStylusIDCallback&& GetStylusIDCallback, FUpdateWindowRectCallback&& UpdateWindowRectCallback,
+                                             FUpdateTabletContextsCallback&& UpdateTabletContextsCallback)
 	: Instance(Instance)
 	, WintabAPI(FWintabAPI::GetInstance())
 	, GetTabletContextCallback(MoveTemp(GetTabletContextCallback))
 	, GetStylusIDCallback(MoveTemp(GetStylusIDCallback))
 	, UpdateWindowRectCallback(MoveTemp(UpdateWindowRectCallback))
+	, UpdateTabletContextsCallback(MoveTemp(UpdateTabletContextsCallback))
 {
+	check(this->GetTabletContextCallback.IsBound())
+	check(this->GetStylusIDCallback.IsBound())
+	check(this->UpdateWindowRectCallback.IsBound())
+	check(this->UpdateTabletContextsCallback.IsBound())
 }
 
 FWintabMessageHandler::~FWintabMessageHandler()
@@ -52,21 +59,31 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 				PACKET WintabPacket = {};
 				if (WintabAPI.WtPacket(reinterpret_cast<HCTX>(LParam), WParam, &WintabPacket))
 				{
+					if (bCursorChange)
+					{
+						ProcessCursorChange(static_cast<uint32>(LParam), &WintabPacket);
+					}
+
 					// Todo Process more than one packet? 
 
 					PacketStats.NewPacket(WintabPacket.pkSerialNumber);
 
 					const FStylusInputPacket Packet = ProcessPacket(static_cast<uint32>(LParam), &WintabPacket);
 
-					for (IStylusInputEventHandler* EventHandler : EventHandlers)
+					if (Packet.Type != EPacketType::Invalid)
 					{
-						EventHandler->OnPacket(Packet, Instance);
+						for (IStylusInputEventHandler* EventHandler : EventHandlers)
+						{
+							EventHandler->OnPacket(Packet, Instance);
+						}
 					}
 				}
 				else
 				{
 					PacketStats.InvalidPacket();
+#if ENABLE_DEBUG_EVENTS_FOR_INVALID_PACKETS
 					DebugEvent(FString::Format(TEXT("Failed to retrieve Wintab packet number {0}."), {WParam}));
+#endif
 				}
 			}
 
@@ -76,7 +93,7 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 	case WT_CTXOPEN:
 		{
 #if ENABLE_DEBUG_EVENTS_FOR_CONTEXT_OPEN_CLOSE_UPDATE_MESSAGES
-			DebugEvent("Received WT_CTXOPEN message.");
+			DebugEvent(FString::Format(TEXT("Received WT_CTXOPEN message (Context={0}, Status={1})."), {WParam, LParam}));
 #endif
 
 			bHandled = true;
@@ -85,7 +102,7 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 	case WT_CTXCLOSE:
 		{
 #if ENABLE_DEBUG_EVENTS_FOR_CONTEXT_OPEN_CLOSE_UPDATE_MESSAGES
-			DebugEvent("Received WT_CTXCLOSE message.");
+			DebugEvent(FString::Format(TEXT("Received WT_CTXCLOSE message (Context={0}, Status={1})."), {WParam, LParam}));
 #endif
 
 			bHandled = true;
@@ -94,7 +111,7 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 	case WT_CTXUPDATE:
 		{
 #if ENABLE_DEBUG_EVENTS_FOR_CONTEXT_OPEN_CLOSE_UPDATE_MESSAGES
-			DebugEvent("Received WT_CTXUPDATE message.");
+			DebugEvent(FString::Format(TEXT("Received WT_CTXUPDATE message (Context={0}, Status={1})."), {WParam, LParam}));
 #endif
 
 			bHandled = true;
@@ -103,7 +120,7 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 	case WT_CTXOVERLAP:
 		{
 #if ENABLE_DEBUG_EVENTS_FOR_CONTEXT_OVERLAP_MESSAGES
-			DebugEvent("Received WT_CTXOVERLAP message.");
+			DebugEvent(FString::Format(TEXT("Received WT_CTXOVERLAP message (Context={0}, Status={1})."), {WParam, LParam}));
 #endif
 
 			bHandled = true;
@@ -135,6 +152,8 @@ bool FWintabMessageHandler::ProcessMessage(const HWND Hwnd, const uint32 Msg, co
 #if ENABLE_DEBUG_EVENTS_FOR_INFOCHANGE_MESSAGES
 			DebugEvent(FString::Format(TEXT("Received WT_INFOCHANGE(Context={0}, Category={1}, Index={2}) message."), {WParam, LOWORD(LParam), HIWORD(LParam)}));
 #endif
+
+			UpdateTabletContextsCallback.Execute();
 
 			bHandled = true;
 			break;
@@ -212,12 +231,6 @@ void FWintabMessageHandler::DebugEvent(const FString& Message) const
 	}
 }
 
-const FPacketProperty* FWintabMessageHandler::GetPacketDescriptions(uint32 TabletContextID) const
-{
-	const FTabletContext& TabletContext = GetTabletContextCallback.Execute(TabletContextID);
-	return /*TabletContext ?*/ TabletContext.PacketProperties /*: nullptr*/;
-}
-
 void FWintabMessageHandler::ProcessCursorChange(const uint32 TabletContextID, const void *const WintabPacketPtr)
 {
 	const PACKET& WintabPacket = *static_cast<const PACKET*>(WintabPacketPtr);
@@ -243,27 +256,23 @@ void FWintabMessageHandler::ProcessCursorChange(const uint32 TabletContextID, co
 
 FStylusInputPacket FWintabMessageHandler::ProcessPacket(const uint32 TabletContextID, const void *const WintabPacketPtr)
 {
-	const PACKET& WintabPacket = *static_cast<const PACKET*>(WintabPacketPtr);
+	FStylusInputPacket Packet{TabletContextID};
 
-	if (bCursorChange)
+	if (const FTabletContext* TabletContext = GetTabletContextCallback.Execute(TabletContextID))
 	{
-		ProcessCursorChange(TabletContextID, WintabPacketPtr);
-	}
+		const PACKET& WintabPacket = *static_cast<const PACKET*>(WintabPacketPtr);
 
-	const FTabletContext& TabletContext = GetTabletContextCallback.Execute(TabletContextID);
+		const bool bPacketOnDigitizer = !static_cast<bool>(TabletContext->SupportedProperties & ETabletSupportedProperties::Z) || WintabPacket.pkZ == 0;
+		Packet.Type = bPacketOnDigitizer
+						  ? bLastPacketOnDigitizer ? EPacketType::OnDigitizer : EPacketType::StylusDown
+						  : bLastPacketOnDigitizer ? EPacketType::StylusUp : EPacketType::AboveDigitizer;
+		bLastPacketOnDigitizer = bPacketOnDigitizer;
 
-	FStylusInputPacket Packet{TabletContext.ID};
-
-	const bool bPacketOnDigitizer = !static_cast<bool>(TabletContext.SupportedProperties & ETabletSupportedProperties::Z) || WintabPacket.pkZ == 0;
-	Packet.Type = bPacketOnDigitizer
-					  ? bLastPacketOnDigitizer ? EPacketType::OnDigitizer : EPacketType::StylusDown
-					  : bLastPacketOnDigitizer ? EPacketType::StylusUp : EPacketType::AboveDigitizer;
-	bLastPacketOnDigitizer = bPacketOnDigitizer;
-
-	for (int32 Index = 0, Num = TabletContext.NumPacketProperties; Index < Num; ++Index)
-	{
-		const FPacketPropertyHandler& PropertyHandler = TabletContext.PacketPropertyHandlers[Index];
-		PropertyHandler.SetProperty(Packet, WintabPacket, PropertyHandler.SetPropertyData);
+		for (int32 Index = 0, Num = TabletContext->NumPacketProperties; Index < Num; ++Index)
+		{
+			const FPacketPropertyHandler& PropertyHandler = TabletContext->PacketPropertyHandlers[Index];
+			PropertyHandler.SetProperty(Packet, WintabPacket, PropertyHandler.SetPropertyData);
+		}
 	}
 
 	return Packet;

@@ -545,7 +545,8 @@ namespace UE::StylusInput::Private::Wintab
 		, MessageHandler(this,
 		                 FGetTabletContextCallback::CreateRaw(this, &FWintabInstance::GetTabletContextInternal),
 		                 FGetStylusIDCallback::CreateRaw(this, &FWintabInstance::GetStylusID),
-		                 FUpdateWindowRectCallback::CreateRaw(this, &FWintabInstance::UpdateWindowRect))
+		                 FUpdateWindowRectCallback::CreateRaw(this, &FWintabInstance::UpdateWindowRect),
+						 FUpdateTabletContextsCallback::CreateRaw(this, &FWintabInstance::UpdateTabletContexts))
 	{
 		if (FSlateApplication::IsInitialized())
 		{
@@ -555,18 +556,13 @@ namespace UE::StylusInput::Private::Wintab
 			}
 		}
 
+		UpdateWindowRect();
 	    UpdateTabletContexts();
     }
 
 	FWintabInstance::~FWintabInstance()
 	{
-		for (int32 Index = 0, NumIndices = TabletContexts.Num(); Index < NumIndices; ++Index)
-		{
-			if (!WintabAPI.WtClose(TabletContexts[Index]->WintabContextHandle))
-			{
-				UE_LOG(LogStylusInput, Error, TEXT("WintabInstance: Could not close Wintab context with handle %p."), TabletContexts[Index]->WintabContextHandle);
-			}
-		}
+		ClearTabletContexts();
 
 		if (FSlateApplication::IsInitialized())
 		{
@@ -574,6 +570,20 @@ namespace UE::StylusInput::Private::Wintab
 			{
 				static_cast<FWindowsApplication*>(WindowsApplication.Get())->RemoveMessageHandler(MessageHandler);
 			}
+		}
+
+		const FPacketStats& PacketStats = MessageHandler.GetPacketStats();
+
+		if (const uint32 NumInvalidPackets = PacketStats.GetNumInvalidPackets())
+		{
+			LogVerbose(LOG_PREAMBLE, FString::Format(
+						   TEXT("Wintab instance '{0}' encountered {1} invalid packets."), {FWintabInstance::GetName().ToString(), NumInvalidPackets}));
+		}
+
+		if (const uint32 NumLostPackets = PacketStats.GetNumLostPackets())
+		{
+			LogVerbose(LOG_PREAMBLE, FString::Format(
+						   TEXT("Wintab instance '{0}' encountered {1} lost packets."), {FWintabInstance::GetName().ToString(), NumLostPackets}));
 		}
 	}
 
@@ -629,7 +639,7 @@ namespace UE::StylusInput::Private::Wintab
 
 	float FWintabInstance::GetPacketsPerSecond(const EEventHandlerThread EventHandlerThread) const
 	{
-        return MessageHandler.GetPacketsPerSecond();
+        return MessageHandler.GetPacketStats().GetPacketsPerSecond();
     }
 
 	FText FWintabInstance::GetName()
@@ -637,9 +647,9 @@ namespace UE::StylusInput::Private::Wintab
 		return FText::Format(LOCTEXT("Wintab", "Wintab #{0}"), ID);
 	}
 
-	const FTabletContext& FWintabInstance::GetTabletContextInternal(const uint32 TabletContextID) const
+	const FTabletContext* FWintabInstance::GetTabletContextInternal(const uint32 TabletContextID) const
 	{
-		return *TabletContexts.Get(TabletContextID);
+		return TabletContexts.Get(TabletContextID).Get();
 	}
 
 	uint32 FWintabInstance::GetStylusID(const uint32 TabletContextID, uint32 CursorIndex)
@@ -766,9 +776,30 @@ namespace UE::StylusInput::Private::Wintab
 		return 0;
 	}
 
+	void FWintabInstance::ClearTabletContexts()
+	{
+		for (int32 Index = 0, NumIndices = TabletContexts.Num(); Index < NumIndices; ++Index)
+		{
+			const HCTX WintabContextHandle = TabletContexts[Index]->WintabContextHandle;
+
+			if (WintabAPI.WtClose(WintabContextHandle))
+			{
+				LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Closed Wintab context with handle {0}."),
+														 {HctxToUint32(WintabContextHandle)}));
+			}
+			else
+			{
+				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not close Wintab context with handle {0}."),
+													   {HctxToUint32(WintabContextHandle)}));
+			}
+		}
+
+		TabletContexts.Clear();
+	}
+
 	void FWintabInstance::UpdateTabletContexts()
 	{
-		UpdateWindowRect();
+		ClearTabletContexts();
 
 		UINT WintabContextIndex = 0;
 		LOGCONTEXTW WintabContext;
@@ -815,7 +846,7 @@ namespace UE::StylusInput::Private::Wintab
 				continue;
 			}
 
-			LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Added TabletContext for ID {0} [{1}, {2}]."), {
+			LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Added tablet context for ID {0} [{1}, {2}]."), {
 				                                         TabletContext.ID, TabletContext.Name , TabletContext.PlugAndPlayID
 			                                         }));
 

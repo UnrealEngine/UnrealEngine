@@ -36,23 +36,18 @@ namespace UE::StylusInput::Private::Wintab
 			++NumInvalidPackets;
 		}
 
-		void LostPackets()
-		{
-			++NumLostPackets;
-		}
-
 		float GetPacketsPerSecond() const
 		{
 			const uint32 Timestamp = FPlatformTime::Cycles();
 			return Timestamp - LatestTimestamp <= CyclesPerSecond ? PacketsPerSecond : 0.0f;
 		}
 
-		uint32 GetInvalidPackets() const
+		uint32 GetNumInvalidPackets() const
 		{
 			return NumInvalidPackets;
 		}
 
-		uint32 GetLostPackets() const
+		uint32 GetNumLostPackets() const
 		{
 			return NumLostPackets;
 		}

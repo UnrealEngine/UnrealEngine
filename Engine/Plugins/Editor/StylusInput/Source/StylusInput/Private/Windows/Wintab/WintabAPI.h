@@ -9,7 +9,6 @@
 #include <Containers/Array.h>
 #include <Containers/UnrealString.h>
 #include <Templates/UniquePtr.h>
-#include <Windows/WindowsPlatformProcess.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -154,9 +153,7 @@ namespace UE::StylusInput::Private::Wintab
 
 /*
  * TODO 
- * [ ] RealTimeStylus replace TimerTick value at earliest opportunity
- * [ ] DPI scaling?
- * [ ] Handle removing/adding tablet while running (evaluate WT_INFOCHANGE event)
+ * [X] Handle removing/adding tablet while running (evaluate WT_INFOCHANGE event)
  * [ ] PK_BUTTONS (plus RealtimeStylus buttons)
  * [ ] Queue size
  * [ ] Query multiple packets at once
@@ -165,7 +162,7 @@ namespace UE::StylusInput::Private::Wintab
  * [ ] Make available by default (with additional editor settings)
  * [ ] Propagate buttons data for both Wintab and Windows (StylusButtonDown/StylusButtonDown events)
  * [ ] Allegedly, some Wintab libraries don't handle relative button presses, so maybe switch to absolute?
- * [ ] Lost packet stats?
+ * [X] Lost packet stats?
  * [ ] RealTimeStylus StylusInRange and StylusOutOfRange events (re-evaluate stylus info?)
  */
 

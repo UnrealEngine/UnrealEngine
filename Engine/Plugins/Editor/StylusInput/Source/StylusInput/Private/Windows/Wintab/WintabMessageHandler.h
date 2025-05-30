@@ -22,15 +22,16 @@ namespace UE::StylusInput::Private::Wintab
 	class FWintabAPI;
 
 	DECLARE_DELEGATE_RetVal(const FWindowContext&, FGetWindowContextCallback);
-	DECLARE_DELEGATE_RetVal_OneParam(const FTabletContext&, FGetTabletContextCallback, uint32);
+	DECLARE_DELEGATE_RetVal_OneParam(const FTabletContext*, FGetTabletContextCallback, uint32);
 	DECLARE_DELEGATE_RetVal_TwoParams(uint32, FGetStylusIDCallback, uint32, UINT);
 	DECLARE_DELEGATE(FUpdateWindowRectCallback);
+	DECLARE_DELEGATE(FUpdateTabletContextsCallback);
 
 	class FWintabMessageHandler final : public IWindowsMessageHandler
 	{
 	public:
 		FWintabMessageHandler(IStylusInputInstance* Instance, FGetTabletContextCallback&& GetTabletContextCallback, FGetStylusIDCallback&& GetStylusIDCallback,
-		                      FUpdateWindowRectCallback&& UpdateWindowRectCallback);
+		                      FUpdateWindowRectCallback&& UpdateWindowRectCallback, FUpdateTabletContextsCallback&& UpdateTabletContextsCallback);
 		virtual ~FWintabMessageHandler();
 
 		virtual bool ProcessMessage(HWND Hwnd, uint32 Msg, WPARAM WParam, LPARAM LParam, int32& OutResult) override;
@@ -39,11 +40,10 @@ namespace UE::StylusInput::Private::Wintab
 		bool RemoveEventHandler(IStylusInputEventHandler* EventHandler);
 
 		uint32 GetCurrentStylusID() const { return CurrentStylusID; }
-		float GetPacketsPerSecond() const { return PacketStats.GetPacketsPerSecond(); }
+		const FPacketStats& GetPacketStats() const { return PacketStats; }
 
 	private:
 		void DebugEvent(const FString& Message) const;
-		const FPacketProperty* GetPacketDescriptions(uint32 TabletContextID) const;
 
 		void ProcessCursorChange(uint32 TabletContextID, const void* WintabPacketPtr);
 		FStylusInputPacket ProcessPacket(uint32 TabletContextID, const void* WintabPacketPtr);
@@ -53,6 +53,7 @@ namespace UE::StylusInput::Private::Wintab
 		FGetTabletContextCallback GetTabletContextCallback;
 		FGetStylusIDCallback GetStylusIDCallback;
 		FUpdateWindowRectCallback UpdateWindowRectCallback;
+		FUpdateTabletContextsCallback UpdateTabletContextsCallback;
 		TArray<IStylusInputEventHandler*> EventHandlers;
 		FPacketStats PacketStats;
 
