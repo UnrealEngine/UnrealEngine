@@ -15,7 +15,7 @@ public:
 	virtual FText GetSourceDisplayName() const override;
 	virtual FText GetSourceTooltip() const override;
 
-	virtual EMenuType GetMenuType() const override { return EMenuType::SubPanel; }
+	virtual EMenuType GetMenuType() const override { return EMenuType::MenuEntry; }
 	virtual TSharedPtr<SWidget> BuildCreationPanel(FOnLiveLinkSourceCreated OnLiveLinkSourceCreated) const override;
 	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const override;
 

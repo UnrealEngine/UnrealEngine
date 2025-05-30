@@ -50,7 +50,8 @@ class LIVELINKEDITOR_API SLiveLinkClientPanelToolbar : public SCompoundWidget, p
 
 private:
 	TSharedRef<SWidget> OnGenerateSourceMenu();
-	void RetrieveFactorySourcePanel(FMenuBuilder& MenuBuilder, int32 FactoryIndex);
+	/** Open a modal window that hosts the source factory widget. */
+	void OpenCreateMenuWindow(int32 FactoryIndex);
 	void ExecuteCreateSource(int32 FactoryIndex);
 	void OnSourceCreated(TSharedPtr<ILiveLinkSource> NewSource, FString ConnectionString, TSubclassOf<ULiveLinkSourceFactory> Factory);
 
@@ -71,6 +72,8 @@ private:
 private:
 	FLiveLinkClient* Client;
 
+	/** Source creation modal window. */
+	TSharedPtr<SWindow> SourceCreationWindow;
 	TWeakPtr<IMenu> AddSubjectMenu;
 	TWeakPtr<IMenu> VirtualSubjectMenu;
 	TWeakPtr<STextEntryPopup> VirtualSubjectPopup;
