@@ -197,6 +197,13 @@ struct FMassInNavigationObstacleGridTag : public FMassTag
 	GENERATED_BODY()
 };
 
+/** Tag used to prevent avoidance from generating backward movements */
+USTRUCT()
+struct FMassAvoidancePreventBackwardMovementTag : public FMassTag
+{
+	GENERATED_BODY()
+};
+
 /**
  * Shared Fragment holding the properties defining how a given entity should affect navigation data
  */

@@ -27,6 +27,8 @@ void UMassApplyForceProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 	EntityQuery.AddRequirement<FMassDesiredMovementFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassForceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
+
+	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
 }
 
 void UMassApplyForceProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -39,13 +41,16 @@ void UMassApplyForceProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
 		const TArrayView<FMassDesiredMovementFragment> MovementList = Context.GetMutableFragmentView<FMassDesiredMovementFragment>();
 
+		const FMassMovementParameters& MovementParams = Context.GetConstSharedFragment<FMassMovementParameters>();
+
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			FMassForceFragment& Force = ForceList[EntityIt];
 			FMassDesiredMovementFragment& DesiredMovement = MovementList[EntityIt];
 
 			// Update desired velocity from steering forces.
-			DesiredMovement.DesiredVelocity += Force.Value * DeltaTime;
+			const FVector DesiredVelocity  = DesiredMovement.DesiredVelocity + (Force.Value * DeltaTime);
+			DesiredMovement.DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MovementParams.MaxSpeed);
 
 			// Reset to zero after force is applied. Processors accumulate forces into the force fragment
 			Force.Value = FVector::ZeroVector;

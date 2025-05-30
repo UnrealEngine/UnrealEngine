@@ -18,16 +18,19 @@ struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 	{
 		FMassMovingAvoidanceParameters Copy = *this;
 		Copy.PredictiveAvoidanceTime = FMath::Max(Copy.PredictiveAvoidanceTime, KINDA_SMALL_NUMBER);
+		Copy.EnvironmentPredictiveAvoidanceTime = FMath::Max(Copy.EnvironmentPredictiveAvoidanceTime, KINDA_SMALL_NUMBER);
 		Copy.ObstacleSeparationDistance = FMath::Max(Copy.ObstacleSeparationDistance, KINDA_SMALL_NUMBER);
 		Copy.PredictiveAvoidanceDistance = FMath::Max(Copy.PredictiveAvoidanceDistance, KINDA_SMALL_NUMBER);
+		Copy.EnvironmentPredictiveAvoidanceDistance = FMath::Max(Copy.EnvironmentPredictiveAvoidanceDistance, KINDA_SMALL_NUMBER);
 		Copy.EnvironmentSeparationDistance = FMath::Max(Copy.EnvironmentSeparationDistance, KINDA_SMALL_NUMBER);
+		Copy.EnvironmentSeparationBehindEdgeDistanceScale = FMath::Max(Copy.EnvironmentSeparationBehindEdgeDistanceScale, KINDA_SMALL_NUMBER);
 		Copy.StartOfPathDuration = FMath::Max(Copy.StartOfPathDuration, KINDA_SMALL_NUMBER);
 		Copy.EndOfPathDuration = FMath::Max(Copy.EndOfPathDuration, KINDA_SMALL_NUMBER);
 
 		return Copy;
 	}
 
-	/** The distance at which neighbour agents are detected. Range: 200...600 */
+	/** The distance at which obstacle are detected. Range: 200...600 */
 	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = "0.0", ForceUnits="cm"))
 	float ObstacleDetectionDistance = 400.f;
 
@@ -76,10 +79,18 @@ struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Separation", meta = (ClampMin = "0", ForceUnits="cm"))
 	float EnvironmentSeparationDistance = 50.f;
 
+	/** Environment separation distance behind edge where separation force is applied. The scale is applied to AgentRadius. Range: 1..2 */
+	UPROPERTY(EditAnywhere, Category = "Separation", meta = (ClampMin = "0", ForceUnits="x"))
+	float EnvironmentSeparationBehindEdgeDistanceScale = 1.f;
+	
 	
 	/** How far in the future the agent reacts to collisions. Range: 1..3, Indoor humans 1.4, outdoor humans 2.4 (seconds). */
 	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0.1", ForceUnits="s"))
 	float PredictiveAvoidanceTime = 2.5f;
+
+	/** How far in the future the agent reacts to environment collisions. */
+	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0.1", ForceUnits="s"))
+	float EnvironmentPredictiveAvoidanceTime = 1.f;
 
 	/** Agent radius scale for anticipatory avoidance. Making the scale smaller makes the agent more eager to squeeze through other agents. Range: 0.5..1 */
 	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0", ForceUnits="x"))
@@ -89,6 +100,10 @@ struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0", ForceUnits="cm"))
 	float PredictiveAvoidanceDistance = 75.f;
 
+	/** Predictive environment avoidance force effect distance. The avoidance force is applied at the point in future where the agents are closest. The actual observed separation distance will be smaller. Range: 0..100 */
+	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0", ForceUnits="cm"))
+	float EnvironmentPredictiveAvoidanceDistance = 30.f;
+	
 	/** Predictive avoidance force stiffness between agents and obstacles. Range: 400..1000 N/cm */
 	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0"))
 	float ObstaclePredictiveAvoidanceStiffness = 700.f;
