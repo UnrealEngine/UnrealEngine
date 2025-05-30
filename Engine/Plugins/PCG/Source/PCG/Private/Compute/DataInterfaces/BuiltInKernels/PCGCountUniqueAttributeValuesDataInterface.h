@@ -27,6 +27,9 @@ public:
 public:
 	UPROPERTY()
 	FName AttributeToCountName;
+
+	UPROPERTY()
+	bool bEmitPerDataCounts = true;
 };
 
 UCLASS()
@@ -49,23 +52,17 @@ public:
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> Kernel;
 
-	UPROPERTY()
 	FName AttributeToCountName;
 
-	UPROPERTY()
 	int32 AttributeToCountId = INDEX_NONE;
 
-	UPROPERTY()
 	int32 OutputValueAttributeId = INDEX_NONE;
 
-	UPROPERTY()
 	int32 OutputCountAttributeId = INDEX_NONE;
 
-	UPROPERTY()
-	int32 MaxAttributeValue = INDEX_NONE;
+	bool bEmitPerDataCounts = true;
 
-	UPROPERTY()
-	TArray<int32> UniqueStringKeyValues;
+	int32 MaxAttributeValueAcrossAllData = INDEX_NONE;
 };
 
 class FPCGCountUniqueAttributeValuesProviderProxy : public FComputeDataProviderRenderProxy
@@ -76,8 +73,8 @@ public:
 		int32 AttributeToCountId = INDEX_NONE;
 		int32 OutputValueAttributeId = INDEX_NONE;
 		int32 OutputCountAttributeId = INDEX_NONE;
-		int32 MaxAttributeValue = INDEX_NONE;
-		TArray<int32> UniqueStringKeyValues;
+		bool bEmitPerDataCounts = true;
+		int32 MaxAttributeValueAcrossAllData = INDEX_NONE;
 	};
 
 	FPCGCountUniqueAttributeValuesProviderProxy(FCountUniqueValuesData_RenderThread InData)
@@ -86,7 +83,6 @@ public:
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
-	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
@@ -94,7 +90,4 @@ protected:
 	using FParameters = FPCGCountUniqueAttributeValuesDataInterfaceParameters;
 
 	FCountUniqueValuesData_RenderThread Data;
-
-	FRDGBufferRef AttributeValueToValueIndex = nullptr;
-	FRDGBufferSRVRef AttributeValueToValueIndexSRV = nullptr;
 };

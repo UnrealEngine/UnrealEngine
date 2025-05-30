@@ -43,7 +43,8 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 		FPCGKernelAttributeDesc AttributeDesc;
 		bool bConflictingTypesInData = false;
-		const bool bAttributePresent = InputDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
+		bool bPresentOnAllData = false;
+		const bool bAttributePresent = InputDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData, bPresentOnAllData);
 
 		if (!bAttributePresent)
 		{

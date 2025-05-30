@@ -17,34 +17,48 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
 
-	uint In_DataIndex, In_ElementIndex;
-	if (!In_GetThreadData(ThreadIndex, In_DataIndex, In_ElementIndex))
+	// Pre-job - if this thread maps to any element in the output, initialize the value key. The dispatch thread count will be large enough to ensure
+	// all output elements are initialized.
 	{
-		return;
+		uint Out_DataIndex;
+		uint Out_ElementIndex;
+		if (Out_GetThreadData(ThreadIndex, Out_DataIndex, Out_ElementIndex))
+		{
+			// Write value of attribute. We currently have an output element per possible string key value.
+ 			const int OutputValueAttributeId = CountUniqueValues_GetOutputValueAttributeId();
+ 			Out_SetInt(Out_DataIndex, Out_ElementIndex, OutputValueAttributeId, Out_ElementIndex);
+		}
 	}
 
-	if (In_IsPointRemoved(In_DataIndex, In_ElementIndex))
+	// Main job - one thread per input data element. Read the string key value and atomic increment the output counter.
 	{
-		return;
-	}
+		uint In_DataIndex, In_ElementIndex;
+		if (!In_GetThreadData(ThreadIndex, In_DataIndex, In_ElementIndex))
+		{
+			return;
+		}
 
-	const int AttributeToCountId = CountUniqueValues_GetAttributeToCountId();
+		if (In_IsPointRemoved(In_DataIndex, In_ElementIndex))
+		{
+			return;
+		}
 
-	const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		const int AttributeToCountId = CountUniqueValues_GetAttributeToCountId();
 
-	const uint Out_DataIndex = 0;
-	const uint Out_ElementIndex = CountUniqueValues_GetValueIndex(AttributeValue);
+		const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
 
-	// Write value of attribute.
-	const int OutputValueAttributeId = CountUniqueValues_GetOutputValueAttributeId();
-	Out_SetInt(Out_DataIndex, Out_ElementIndex, OutputValueAttributeId, AttributeValue);
+		const uint Out_DataIndex = CountUniqueValues_GetEmitPerDataCounts() ? In_DataIndex : 0;
+		const uint Out_ElementIndex = CountUniqueValues_GetValueIndex(Out_DataIndex, AttributeValue);
 
-	const int OutputCountAttributeId = CountUniqueValues_GetOutputCountAttributeId();
-	const int ValueIndex = CountUniqueValues_GetValueIndex(AttributeValue);
+		if (Out_ElementIndex == (uint)-1)
+		{
+			// Should not happen.
+			return;
+		}
 
-	// Increment count of this attribute.
-	if (ValueIndex != -1)
-	{
-		Out_AtomicAddInt(Out_DataIndex, ValueIndex, OutputCountAttributeId, 1);
+		const int OutputCountAttributeId = CountUniqueValues_GetOutputCountAttributeId();
+
+		// Increment count of this attribute.
+		Out_AtomicAddInt(Out_DataIndex, Out_ElementIndex, OutputCountAttributeId, 1);
 	}
 }

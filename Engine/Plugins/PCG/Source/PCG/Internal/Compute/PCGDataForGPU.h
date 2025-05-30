@@ -137,7 +137,7 @@ public:
 
 	void AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys);
 
-	void SetStringKeys(const TArrayView<int32>& InStringKeys);
+	void SetStringKeys(const TConstArrayView<int32>& InStringKeys);
 
 	bool operator==(const FPCGKernelAttributeDesc& Other) const;
 
@@ -216,7 +216,7 @@ struct FPCGDataCollectionDesc
 
 	/** Get description of first attribute with matching identifier in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
 	* with conflicting names are present. */
-	bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool &bOutConflictingTypesFound) const;
+	bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const;
 
 	bool ContainsAttributeOnAnyData(FPCGAttributeIdentifier InAttributeIdentifier) const;
 
@@ -224,6 +224,8 @@ struct FPCGDataCollectionDesc
 	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 	void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
+
+	int GetNumStringKeyValues(int32 InAttributeId) const;
 
 	/** Description of each data in this data collection. */
 	TArray<FPCGDataDesc> DataDescs;

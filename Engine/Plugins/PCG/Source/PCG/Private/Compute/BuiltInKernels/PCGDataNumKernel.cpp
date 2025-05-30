@@ -57,7 +57,8 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 		{
 			FPCGKernelAttributeDesc AttributeDesc;
 			bool bConflictingTypesFound = false;
-			if (OutputDataDesc->GetAttributeDesc(OutCountAttributeKey.Identifier, AttributeDesc, bConflictingTypesFound))
+			bool bPresentOnAllData = false;
+			if (OutputDataDesc->GetAttributeDesc(OutCountAttributeKey.Identifier, AttributeDesc, bConflictingTypesFound, bPresentOnAllData))
 			{
 				if (OutCountAttributeKey.Type == EPCGKernelAttributeType::Invalid)
 				{

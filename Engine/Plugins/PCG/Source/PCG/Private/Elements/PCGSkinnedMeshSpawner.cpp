@@ -59,6 +59,8 @@ void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& In
 		UPCGCountUniqueAttributeValuesKernel* CountKernel = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesKernel>(InObjectOuter);
 		CountKernel->Initialize(KernelParams);
 		CountKernel->SetAttributeName(MeshSelectorParameters->MeshAttribute.GetName());
+		// We operate across all input data rather than spawning for each input data separately.
+		CountKernel->SetEmitPerDataCounts(false);
 
 		OutKernels.Add(CountKernel);
 

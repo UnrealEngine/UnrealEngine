@@ -585,7 +585,8 @@ namespace PCGDataForGPUHelpers
 			// find in the input data similar to the CPU SM Spawner.
 			FPCGKernelAttributeDesc AttributeDesc;
 			bool bConflictingTypesInData = false;
-			InDataCollectionDescription->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
+			bool bPresentOnAllData = false;
+			InDataCollectionDescription->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData, bPresentOnAllData);
 
 			if (bConflictingTypesInData)
 			{
@@ -728,7 +729,7 @@ void FPCGKernelAttributeDesc::AddUniqueStringKeys(const TArray<int32>& InOtherSt
 	}
 }
 
-void FPCGKernelAttributeDesc::SetStringKeys(const TArrayView<int32>& InStringKeys)
+void FPCGKernelAttributeDesc::SetStringKeys(const TConstArrayView<int32>& InStringKeys)
 {
 	UniqueStringKeys = InStringKeys;
 }
@@ -1666,18 +1667,25 @@ void FPCGDataCollectionDesc::Combine(const FPCGDataCollectionDesc& Other)
 	DataDescs.Append(Other.DataDescs);
 }
 
-bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound) const
+bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const
 {
 	// Will be set to the type of the first attribute across all the data which has a matching name, and then is used to detect if subsequent
 	// attributes are found with conflicting type.
 	EPCGKernelAttributeType FoundType = EPCGKernelAttributeType::Invalid;
+	bOutPresentOnAllData = false;
+
+	bool bFoundOnAllData = true;
 
 	for (const FPCGDataDesc& DataDesc : DataDescs)
 	{
+		bool bFoundOnData = false;
+
 		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 		{
 			if (AttributeDesc.AttributeKey.Identifier == InAttributeIdentifier && ensure(AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::Invalid))
 			{
+				bFoundOnData = true;
+
 				if (FoundType == EPCGKernelAttributeType::Invalid)
 				{
 					// Take the first matching attribute.
@@ -1694,10 +1702,14 @@ bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttribut
 				}
 			}
 		}
+
+		bFoundOnAllData &= bFoundOnData;
 	}
 
 	// Signal no conflict found.
 	bOutConflictingTypesFound = false;
+
+	bOutPresentOnAllData = bFoundOnAllData;
 
 	// Signal attribute found or not.
 	return FoundType != EPCGKernelAttributeType::Invalid;
@@ -1736,6 +1748,14 @@ void FPCGDataCollectionDesc::GetUniqueStringKeyValues(int32 InAttributeId, TArra
 			}
 		}
 	}
+}
+
+int FPCGDataCollectionDesc::GetNumStringKeyValues(int32 InAttributeId) const
+{
+	TArray<int32> UniqueStringKeys;
+	GetUniqueStringKeyValues(InAttributeId, UniqueStringKeys);
+
+	return UniqueStringKeys.Num();
 }
 
 FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable)

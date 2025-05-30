@@ -2,7 +2,6 @@
 
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
@@ -10,11 +9,10 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/BuiltInKernels/PCGCountUniqueAttributeValuesDataInterface.h"
-#include "Elements/PCGStaticMeshSpawner.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
-#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 
 #include "ShaderCompilerCore.h"
+#include "Algo/MaxElement.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCountUniqueAttributeValuesKernel)
 
@@ -47,8 +45,9 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 
 		FPCGKernelAttributeDesc AttributeDesc;
 		bool bConflictingTypesFound = false;
-
-		if (!InputDataDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesFound))
+		bool bPresentOnAllData = false;
+		InputDataDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesFound, bPresentOnAllData);
+		if (!bPresentOnAllData)
 		{
 			if (!InputDataDesc->DataDescs.IsEmpty())
 			{
@@ -98,19 +97,51 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputDesc));
 
+	if (InputDesc.DataDescs.IsEmpty())
+	{
+		return true;
+	}
+
 	const int32 AttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
 
 	if (AttributeId != INDEX_NONE)
 	{
+		// Base data description object, copied N times below to populate the final description.
+		FPCGDataDesc CountDataDesc;
+		CountDataDesc.Type = EPCGDataType::Param;
+		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+
+		// Compute a set of (value, count) pairs across all data.
 		TArray<int32> UniqueStringKeyValues;
 		InputDesc.GetUniqueStringKeyValues(AttributeId, UniqueStringKeyValues);
 
-		FPCGDataDesc& OutputDataDesc = OutDataDesc.DataDescs.Emplace_GetRef();
-		OutputDataDesc.Type = EPCGDataType::Param;
-		OutputDataDesc.ElementCount = UniqueStringKeyValues.Num();
+		// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
+		const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
+		CountDataDesc.ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
 
-		OutputDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
-		OutputDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		if (bEmitPerDataCounts)
+		{
+			// Output data is array of (value, count) pairs for each data.
+			for (int InputIndex = 0; InputIndex < InputDesc.DataDescs.Num(); ++InputIndex)
+			{
+				const FPCGDataDesc& DataDesc = InputDesc.DataDescs[InputIndex];
+
+				// Data descriptions have multiple collection objects so worth to move last element for efficiency, otherwise copy.
+				if (InputIndex < InputDesc.DataDescs.Num() - 1)
+				{
+					OutDataDesc.DataDescs.Add(CountDataDesc);
+				}
+				else
+				{
+					OutDataDesc.DataDescs.Add(MoveTemp(CountDataDesc));
+				}
+			}
+		}
+		else
+		{
+			OutDataDesc.DataDescs.Add(MoveTemp(CountDataDesc));
+		}
 	}
 
 	return true;
@@ -118,20 +149,20 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 
 int UPCGCountUniqueAttributeValuesKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	int ThreadCount = 0;
-
-	// Execute a thread for every element in the input data.
-	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
-
-	if (ensure(OutputPinDesc))
+	if (const FPCGDataCollectionDesc* InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true); ensure(InputPinDesc))
 	{
-		for (const FPCGDataDesc& DataDesc : OutputPinDesc->DataDescs)
-		{
-			ThreadCount += DataDesc.ElementCount;
-		}
-	}
+		const int ElementCount = InputPinDesc->ComputeDataElementCount(EPCGDataType::Point);
 
-	return ThreadCount;
+		const int32 PartitionAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
+		const int ValueCount = (PartitionAttributeId != INDEX_NONE) ? InputPinDesc->GetNumStringKeyValues(PartitionAttributeId) : 0;
+
+		// One thread per element, but also make sure we have enough threads to write each unique attribute value (rather than leaving uninitialized).
+		return FMath::Max(ElementCount, ValueCount);
+	}
+	else
+	{
+		return 0;
+	}
 }
 
 bool UPCGCountUniqueAttributeValuesKernel::DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const
@@ -155,6 +186,7 @@ void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(F
 	TObjectPtr<UPCGCountUniqueAttributeValuesDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesDataInterface>(InObjectOuter);
 	KernelDI->ProducerKernel = this;
 	KernelDI->AttributeToCountName = AttributeName;
+	KernelDI->bEmitPerDataCounts = bEmitPerDataCounts;
 
 	OutDataInterfaces.Add(KernelDI);
 }
