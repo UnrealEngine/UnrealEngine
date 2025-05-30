@@ -748,42 +748,12 @@ void FD3D11DynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D11DynamicRHI::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTarget)
-{
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
-
-	check(!DrawingViewport);
-	DrawingViewport = Viewport;
-
-	// Set the render target and viewport.
-	if( RenderTarget == NULL )
-	{
-		RenderTarget = Viewport->GetBackBuffer();
-	}
-	FRHIRenderTargetView View(RenderTarget, ERenderTargetLoadAction::ELoad);
-	SetRenderTargets(1,&View,nullptr);
-
-	// Set an initially disabled scissor rect.
-	RHISetScissorRect(false,0,0,0,0);
-
-	FRHICustomPresent* CustomPresent = Viewport->GetCustomPresent();
-	if (CustomPresent)
-	{
-		CustomPresent->BeginDrawing();
-	}
-}
-
 void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
 {
 	++PresentCounter;
 	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
 
 	SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
-
-	check(DrawingViewport.GetReference() == Viewport);
-	DrawingViewport = NULL;
 
 	// Clear references the device might have to resources.
 	CurrentDepthTexture = NULL;

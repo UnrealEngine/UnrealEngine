@@ -430,7 +430,6 @@ FVulkanCommandListContextImmediate::FVulkanCommandListContextImmediate(FVulkanDe
 FVulkanDynamicRHI::FVulkanDynamicRHI()
 	: Instance(VK_NULL_HANDLE)
 	, Device(nullptr)
-	, DrawingViewport(nullptr)
 {
 	// This should be called once at the start 
 	check(IsInGameThread());
@@ -1241,27 +1240,12 @@ FVulkanTiming::FVulkanTiming(FVulkanQueue& InQueue)
 }
 #endif
 
-void FVulkanCommandListContext::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTargetRHI)
-{
-	//FRCLog::Printf(FString::Printf(TEXT("FVulkanCommandListContext::RHIBeginDrawingViewport\n")));
-	check(ViewportRHI);
-	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
-	FVulkanDynamicRHI::Get().DrawingViewport = Viewport;
-
-	FRHICustomPresent* CustomPresent = Viewport->GetCustomPresent();
-	if (CustomPresent)
-	{
-		CustomPresent->BeginDrawing();
-	}
-}
-
 void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, bool bPresent, bool bLockToVsync)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
 	//FRCLog::Printf(FString::Printf(TEXT("FVulkanCommandListContext::RHIEndDrawingViewport()")));
 	check(IsImmediate());
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
-	check(Viewport == FVulkanDynamicRHI::Get().DrawingViewport);
 
 	//#todo-rco: Unbind all pending state
 /*
@@ -1276,8 +1260,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	{
 		//#todo-rco: Check for r.FinishCurrentFrame
 	}
-
-	FVulkanDynamicRHI::Get().DrawingViewport = nullptr;
 }
 
 #if WITH_RHI_BREADCRUMBS

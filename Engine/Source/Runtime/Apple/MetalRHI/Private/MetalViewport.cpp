@@ -818,25 +818,6 @@ void FMetalDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FMetalRHICommandContext::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTargetRHI)
-{
-    MTL_SCOPED_AUTORELEASE_POOL;
-	FMetalViewport* Viewport = ResourceCast(ViewportRHI);
-	check(Viewport);
-
-	// Set the render target and viewport.
-	if (RenderTargetRHI)
-	{
-		FRHIRenderTargetView RTV(RenderTargetRHI, GIsEditor ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
-		SetRenderTargets(1, &RTV, nullptr);
-	}
-	else
-	{
-		FRHIRenderTargetView RTV(Viewport->GetBackBuffer(EMetalViewportAccessRHI), GIsEditor ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
-		SetRenderTargets(1, &RTV, nullptr);
-	}
-}
-
 void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
 {
     MTL_SCOPED_AUTORELEASE_POOL;

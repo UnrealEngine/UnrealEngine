@@ -922,11 +922,6 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 #endif
 }
 
-void FD3D12Adapter::SetDrawingViewport(FD3D12Viewport* InViewport)
-{
-	DrawingViewport = InViewport;
-}
-
 FD3D12TransientHeapCache& FD3D12Adapter::GetOrCreateTransientHeapCache()
 {
 	if (!TransientMemoryCache)
@@ -1531,7 +1526,6 @@ FD3D12Adapter::~FD3D12Adapter()
 	}
 
 	Viewports.Empty();
-	DrawingViewport = nullptr;
 
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{

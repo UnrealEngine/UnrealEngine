@@ -474,7 +474,6 @@ class FD3D12CommandContextBase : public IRHICommandContext, public FD3D12Adapter
 public:
 	FD3D12CommandContextBase(FD3D12Adapter* InParent, FRHIGPUMask InGPUMask);
 
-	void RHIBeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) final override;
 	void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
 
 	FRHIGPUMask GetGPUMask() const { return GPUMask; }

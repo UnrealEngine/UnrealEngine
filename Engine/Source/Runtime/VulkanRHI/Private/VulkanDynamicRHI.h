@@ -373,9 +373,6 @@ protected:
 	/** A list of all viewport RHIs that have been created. */
 	TArray<FVulkanViewport*> Viewports;
 
-	/** The viewport which is currently being drawn. */
-	TRefCountPtr<FVulkanViewport> DrawingViewport;
-
 	void CreateInstance();
 	void SelectDevice();
 

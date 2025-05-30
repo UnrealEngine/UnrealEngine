@@ -109,35 +109,6 @@ void FOpenGLDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FOpenGLDynamicRHI::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTarget)
-{
-	VERIFY_GL_SCOPE();
-
-	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
-
-	check(!DrawingViewport);
-	DrawingViewport = Viewport;
-
-	// Set the render target and viewport.
-	if (RenderTarget)
-	{
-		FRHIRenderTargetView RTV(RenderTarget, ERenderTargetLoadAction::ELoad);
-		SetRenderTargets(1, &RTV, nullptr);
-	}
-	else
-	{
-		FRHIRenderTargetView RTV(DrawingViewport->GetBackBuffer(), ERenderTargetLoadAction::ELoad);
-		SetRenderTargets(1, &RTV, nullptr);
-	}
-
-	if (IsValidRef(CustomPresent))
-	{
-		CustomPresent->BeginDrawing();
-	}
-}
-
 void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
 {
 	VERIFY_GL_SCOPE();
@@ -147,8 +118,6 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 	SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
 	{
 		FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
-
-		check(DrawingViewport.GetReference() == Viewport);
 
 		FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
 
@@ -168,8 +137,6 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 
 		// Always consider the Framebuffer in the rendering context dirty after the blit
 		ContextState.Framebuffer = -1;
-
-		DrawingViewport = NULL;
 
 		if (bNeedFinishFrame)
 		{

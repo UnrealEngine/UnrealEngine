@@ -47,13 +47,11 @@ static void Test_ClearTextureBeginCapture(FRHICommandListImmediate& RHICmdList)
 {
 	if (GBeginEndCaptureHack)
 	{
-		RHICmdList.BeginDrawingViewport(nullptr, nullptr);
 		RHICmdList.EndDrawingViewport(nullptr, true, false);
 		GDynamicRHI->RHIWaitForFlip(100000);
 		IRenderCaptureProvider::Get().CaptureFrame();
  		GDynamicRHI->RHISignalFlipEvent();
  		GDynamicRHI->RHIWaitForFlip(100000);
-		RHICmdList.BeginDrawingViewport(nullptr, nullptr);
 	}
 	else
 	{

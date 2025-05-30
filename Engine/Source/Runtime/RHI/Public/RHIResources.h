@@ -4200,6 +4200,7 @@ public:
 	virtual bool NeedsAdvanceBackbuffer() { return false; };
 
 	// Called from RHI thread when the engine begins drawing to the viewport.
+	UE_DEPRECATED(5.7, "FRHICustomPresent::BeginDrawing is deprecated and never called.")
 	virtual void BeginDrawing() {};
 
 	// Called from RHI thread to perform custom present.

@@ -730,41 +730,6 @@ void FD3D12DynamicRHI::RHITick(float DeltaTime)
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D12CommandContextBase::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTargetRHI)
-{
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
-
-	// Set the viewport.
-	check(!ParentAdapter->GetDrawingViewport());
-	ParentAdapter->SetDrawingViewport(Viewport);
-
-	if (RenderTargetRHI == nullptr)
-	{
-		RenderTargetRHI = Viewport->GetBackBuffer_RHIThread();
-	}
-
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIBeginDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)"),
-			ThreadName.GetCharArray().GetData(),
-			Viewport,
-			RenderTargetRHI,
-			GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
-		);
-	}
-#endif
-
-	FRHICustomPresent* CustomPresent = Viewport->GetCustomPresent();
-	if (CustomPresent)
-	{
-		CustomPresent->BeginDrawing();
-	}
-}
-
 void FD3D12CommandContextBase::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, bool bPresent, bool bLockToVsync)
 {
 	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
@@ -783,9 +748,6 @@ void FD3D12CommandContextBase::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, 
 #endif
 
 	SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
-
-	check(ParentAdapter->GetDrawingViewport() == Viewport);
-	ParentAdapter->SetDrawingViewport(nullptr);
 
 	bool bNativelyPresented = true;
 	if (bPresent)

@@ -1647,7 +1647,6 @@ static void ViewportEndDrawing(FRHICommandListImmediate& RHICmdList, FEndDrawing
 void FViewport::BeginRenderFrame(FRHICommandListImmediate& RHICmdList)
 {
 	check( IsInRenderingThread() );
-	RHICmdList.BeginDrawingViewport(GetViewportRHI(), FTextureRHIRef());
 	UpdateRenderTargetSurfaceRHIToCurrentBackBuffer();
 }
 

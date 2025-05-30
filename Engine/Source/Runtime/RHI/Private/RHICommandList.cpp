@@ -1900,24 +1900,6 @@ void FRHICommandListImmediate::UnStallRHIThread()
 	}
 }
 
-void FRHICommandListImmediate::BeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI)
-{
-	check(IsImmediate() && IsInRenderingThread());
-	if (Bypass())
-	{
-		GetContext().RHIBeginDrawingViewport(Viewport, RenderTargetRHI);
-		return;
-	}
-	ALLOC_COMMAND(FRHICommandBeginDrawingViewport)(Viewport, RenderTargetRHI);
-	if (!IsRunningRHIInSeparateThread())
-	{
-		// if we aren't running an RHIThread, there is no good reason to buffer this frame advance stuff and that complicates state management, so flush everything out now
-		QUICK_SCOPE_CYCLE_COUNTER(BeginDrawingViewport_Flush);
-		CSV_SCOPED_TIMING_STAT(RHITFlushes, BeginDrawingViewport);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-	}
-}
-
 void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync)
 {
 	// Make sure all prior graphics and async compute work has been submitted.

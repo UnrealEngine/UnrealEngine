@@ -220,8 +220,6 @@ public:
 	FORCEINLINE const FD3D12AdapterDesc& GetDesc() const { return Desc; }
 
 	FORCEINLINE TArray<FD3D12Viewport*>& GetViewports() { return Viewports; }
-	FORCEINLINE FD3D12Viewport* GetDrawingViewport() { return DrawingViewport; }
-	void SetDrawingViewport(FD3D12Viewport* InViewport);
 
 	FORCEINLINE int32 GetMaxDescriptorsForHeapType(ERHIDescriptorHeapType InHeapType) { return InHeapType == ERHIDescriptorHeapType::Sampler ? MaxSamplerDescriptors : MaxNonSamplerDescriptors; }
 
@@ -575,9 +573,6 @@ protected:
 
 	/** A list of all viewport RHIs that have been created. */
 	TArray<FD3D12Viewport*> Viewports;
-
-	/** The viewport which is currently being drawn. */
-	TRefCountPtr<FD3D12Viewport> DrawingViewport;
 
 	/** A Fence whose value increases every frame*/
 	TUniquePtr<FD3D12ManualFence> FrameFence;

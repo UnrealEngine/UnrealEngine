@@ -537,7 +537,6 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery  (FRHIRenderQuery* RenderQuery) final override;
 
-	virtual void RHIBeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) final override;
 	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
@@ -735,9 +734,6 @@ protected:
 
 	/** A list of all viewport RHIs that have been created. */
 	TArray<FD3D11Viewport*> Viewports;
-
-	/** The viewport which is currently being drawn. */
-	TRefCountPtr<FD3D11Viewport> DrawingViewport;
 
 	/** The feature level of the device. */
 	D3D_FEATURE_LEVEL FeatureLevel;

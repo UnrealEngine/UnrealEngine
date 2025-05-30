@@ -2517,7 +2517,7 @@ class FSceneVelocityData
 public:
 
 	/**
-	 * Must be called once per frame, even when there are multiple BeginDrawingViewports.
+	 * Must be called once per frame, even when there are multiple EndDrawingViewports.
 	 */
 	void StartFrame(FScene* Scene);
 

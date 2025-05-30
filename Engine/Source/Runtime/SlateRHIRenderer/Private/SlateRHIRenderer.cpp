@@ -970,8 +970,6 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 
 	FRHITexture* OptionalSDRBuffer = nullptr;
 
-	RHICmdList.BeginDrawingViewport(DrawPassOutputs.ViewportRHI, FTextureRHIRef());
-
 	if (GRHIGlobals.NeedsExtraTransitions)
 	{
 		RHICmdList.Transition(FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Unknown, ERHIAccess::Present));

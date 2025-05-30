@@ -18,7 +18,6 @@ class IRHIComputeContext;
 struct FComputedBSS;
 struct FComputedUniformBuffer;
 struct FMemory;
-struct FRHICommandBeginDrawingViewport;
 struct FRHICommandBeginRenderQuery;
 struct FRHICommandBuildLocalBoundShaderState;
 struct FRHICommandBuildLocalGraphicsPipelineState;
@@ -550,12 +549,6 @@ void FRHICommandSetBindingsOnShaderBindingTable::Execute(FRHICommandListBase& Cm
 	FRHIRayTracingPipelineState* RayTracingPipelineState = GetRHIRayTracingPipelineState(Pipeline);
 
 	INTERNAL_DECORATOR(RHISetBindingsOnShaderBindingTable)(SBT, RayTracingPipelineState, NumBindings, Bindings, BindingType);
-}
-
-void FRHICommandBeginDrawingViewport::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(BeginDrawingViewport);
-	INTERNAL_DECORATOR(RHIBeginDrawingViewport)(Viewport, RenderTargetRHI);
 }
 
 void FRHICommandEndDrawingViewport::Execute(FRHICommandListBase& CmdList)
