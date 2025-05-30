@@ -120,6 +120,7 @@ namespace HordeServer.Compute
 				UsePublicIp = request.Connection?.PreferPublicIp,
 				Encryption = ComputeService.ConvertEncryptionToProto(request.Connection?.Encryption),
 				InactivityTimeoutMs = request.Connection?.InactivityTimeoutMs,
+				UseUbaCache = request.UseUbaCache,
 				UserId = User.GetUserId(),
 			};
 
@@ -145,23 +146,24 @@ namespace HordeServer.Compute
 				responsePorts[name] = new ConnectionMetadataPort(crp.Port, crp.AgentPort);
 			}
 
-			AssignComputeResponse response = new AssignComputeResponse();
-			response.Ip = computeResource.Ip.ToString();
-			response.Port = computeResource.Ports[ConnectionMetadataPort.ComputeId].Port;
-			response.ConnectionMode = computeResource.ConnectionMode;
-			response.ConnectionAddress = computeResource.ConnectionAddress;
-			response.Ports = responsePorts;
-			response.Encryption = ComputeService.ConvertEncryptionFromProto(computeResource.Task.Encryption);
-			response.Nonce = StringUtils.FormatHexString(computeResource.Task.Nonce.Span);
-			response.Key = StringUtils.FormatHexString(computeResource.Task.Key.Span);
-			response.Certificate = StringUtils.FormatHexString(computeResource.Task.Certificate.Span);
-			response.ClusterId = clusterId;
-			response.AgentId = computeResource.AgentId;
-			response.AgentVersion = computeResource.AgentVersion;
-			response.LeaseId = computeResource.LeaseId;
-			response.Properties = computeResource.Properties;
-			response.Protocol = computeResource.Task.Protocol;
-
+			AssignComputeResponse response = new()
+			{
+				Ip = computeResource.Ip.ToString(), Port = computeResource.Ports[ConnectionMetadataPort.ComputeId].Port, ConnectionMode = computeResource.ConnectionMode,
+				ConnectionAddress = computeResource.ConnectionAddress,
+				Ports = responsePorts,
+				Encryption = ComputeService.ConvertEncryptionFromProto(computeResource.Task.Encryption),
+				Nonce = StringUtils.FormatHexString(computeResource.Task.Nonce.Span),
+				Key = StringUtils.FormatHexString(computeResource.Task.Key.Span),
+				Certificate = StringUtils.FormatHexString(computeResource.Task.Certificate.Span),
+				Uba = computeResource.Uba == null ? null : new UbaConfig(computeResource.Uba.CacheEndpoint, computeResource.Uba.CacheSessionKey),
+				ClusterId = clusterId,
+				AgentId = computeResource.AgentId,
+				AgentVersion = computeResource.AgentVersion,
+				LeaseId = computeResource.LeaseId,
+				Properties = computeResource.Properties,
+				Protocol = computeResource.Task.Protocol
+			};
+			
 			foreach (KeyValuePair<string, int> pair in computeResource.Task.Resources)
 			{
 				response.AssignedResources.Add(pair.Key, pair.Value);

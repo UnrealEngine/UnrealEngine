@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Text.RegularExpressions;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Compute;
@@ -19,8 +21,18 @@ namespace HordeServer.Tests.Compute
 	[TestClass]
 	public class ComputeServiceTest : BuildTestSetup
 	{
+		private class StubMessageHandler(HttpStatusCode statusCode, string content) : HttpMessageHandler
+		{
+			private string Content { get; set; } = content;
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				return Task.FromResult(new HttpResponseMessage(statusCode) { Content = new StringContent(Content) });
+			}
+		}
+		
 		private readonly ClusterId _cluster1 = new("cluster1");
 
+		#region Resource needs
 		[TestMethod]
 		public async Task ResourceNeedsMetricAsync()
 		{
@@ -173,6 +185,7 @@ namespace HordeServer.Tests.Compute
 			Assert.AreEqual(3, result["poolA"]);
 			Assert.AreEqual(2, result["poolB"]);
 		}
+		#endregion Resource needs
 
 		[TestMethod]
 		public async Task PoolNameTemplatingAsync()
@@ -312,6 +325,7 @@ namespace HordeServer.Tests.Compute
 			}
 		}
 
+		#region Cluster
 		[TestMethod]
 		[DataRow("11.0.0.1", "11.0.0.1", null, false)]
 		[DataRow("11.0.0.1", "11.0.0.1", "200.20.20.20", false)]
@@ -348,7 +362,9 @@ namespace HordeServer.Tests.Compute
 			await globalConfigCatchAll.PostLoadAsync(configOptions);
 			Assert.AreEqual(new ClusterId("catchAll"), ComputeService.FindBestComputeClusterId(globalConfigCatchAll, IPAddress.Parse("123.123.123.123")));
 		}
-
+		#endregion Cluster
+		
+		#region Connection
 		[TestMethod]
 		public async Task Connection_Direct_IpConnection_Async()
 		{
@@ -406,13 +422,42 @@ namespace HordeServer.Tests.Compute
 			Assert.AreEqual(new ComputeResourcePort(18656, 12000), cr.Ports["myPort"]);
 			Assert.AreEqual(new ComputeResourcePort(23151, 13000), cr.Ports["myOtherPort"]);
 		}
-
-		private async Task<ComputeService> CreateComputeServiceAsync(string? tunnelAddress, string pool, ComputeClusterConfig ccc)
+		
+		[TestMethod]
+		public async Task Connection_UbaCache_CacheServerDefined_Async()
 		{
+			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: "1.2.3.4:3333");
+			Assert.AreEqual("1.2.3.4:3333", cr!.Uba!.CacheEndpoint);
+			Assert.IsTrue(Regex.IsMatch(cr.Uba!.CacheSessionKey, "^[0-9a-fA-F]{32}$"));
+		}
+		
+		[TestMethod]
+		[Ignore] // Uncomment to manually test allocation with a local UBA cache server
+		public async Task Connection_UbaCache_RealServer_Async()
+		{
+			const string Endpoint = "localhost:7010";
+			ComputeResource? cr = await AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: Endpoint);
+			Assert.AreEqual(Endpoint, cr!.Uba!.CacheEndpoint);
+			Assert.IsTrue(Regex.IsMatch(cr.Uba!.CacheSessionKey, "^[0-9a-fA-F]{32}$"));
+		}
+		
+		[TestMethod]
+		public async Task Connection_UbaCache_CacheServerNotDefined_Async()
+		{
+			ComputeServiceException cse = await Assert.ThrowsExceptionAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaCacheEndpoint: null));
+			Assert.IsTrue(cse.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
+		}
+		
+		#endregion Connection
+		
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ignore to simplify test")]
+		private async Task<ComputeService> CreateComputeServiceWithAgentAsync(string? tunnelAddress, string pool, ComputeClusterConfig ccc, HttpClient? httpClient = null)
+		{
+			StubMessageHandler ubaCacheOk = new(HttpStatusCode.OK, "");
 			IOptionsMonitor<ComputeConfig> computeConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeConfig>>();
 			ComputeServerConfig ss = new() { ComputeTunnelAddress = tunnelAddress };
 			ComputeService cs = new(AgentCollection, ServiceProvider.GetRequiredService<IAgentScheduler>(), LogCollection, AgentService, AgentRelayService, GetRedisServiceSingleton(),
-				new TestOptionsMonitor<ComputeServerConfig>(ss), computeConfig, Clock, Tracer, Meter,
+				httpClient ?? new HttpClient(ubaCacheOk), new TestOptionsMonitor<ComputeServerConfig>(ss), computeConfig, Clock, Tracer, Meter,
 				NullLogger<ComputeService>.Instance);
 			await CreateAgentAsync(new PoolId(pool), properties: ["ComputeIp=11.0.0.1", "ComputePort=5000"]);
 			computeConfig.CurrentValue.Clusters = [ccc];
@@ -427,15 +472,18 @@ namespace HordeServer.Tests.Compute
 			bool usePublicIp = false,
 			string[]? relayIps = null,
 			string? tunnelAddress = null,
+			bool useUbaCache = false,
+			string? ubaCacheEndpoint = null,
 			ComputeProtocol protocol = ComputeProtocol.Latest,
 			string pool = "myPool")
 		{
-			await using ComputeService cs = await CreateComputeServiceAsync(tunnelAddress, pool, new ComputeClusterConfig { Id = _cluster1 });
+			await using ComputeService cs = await CreateComputeServiceWithAgentAsync(tunnelAddress, pool, new ComputeClusterConfig { Id = _cluster1, UbaCacheEndpoint = ubaCacheEndpoint });
 			AllocateResourceParams arp = new(_cluster1, protocol, new Requirements() { Pool = pool })
 			{
 				ConnectionMode = connectionMode,
 				Ports = ports ?? new Dictionary<string, int>(),
-				UsePublicIp = usePublicIp
+				UsePublicIp = usePublicIp,
+				UseUbaCache = useUbaCache
 			};
 			IPAddress[] defaultRelayIps = { IPAddress.Parse("192.168.1.1") };
 			await AgentRelayService.UpdateAgentHeartbeatAsync(_cluster1, "myrelay", relayIps?.Select(IPAddress.Parse) ?? defaultRelayIps);

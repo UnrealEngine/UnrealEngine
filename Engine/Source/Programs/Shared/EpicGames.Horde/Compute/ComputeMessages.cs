@@ -42,6 +42,23 @@ namespace EpicGames.Horde.Compute
 			AgentPort = agentPort;
 		}
 	}
+	
+	/// <summary>
+	/// Configuration settings for Unreal Build Accelerator (UBA) for a compute task invocation
+	/// Contains cache server connectivity and other UBA-related settings.
+	/// </summary>
+	public class UbaConfig(string cacheEndpoint, string cacheSessionKey)
+	{
+		/// <summary>
+		/// Network endpoint (IP address and port) for connecting to the UBA cache server
+		/// </summary>
+		public string CacheEndpoint { get; } = cacheEndpoint;
+		
+		/// <summary>
+		/// AES encryption key used for secure client-server communication with the UBA cache server
+		/// </summary>
+		public string CacheSessionKey { get; } = cacheSessionKey;
+	}
 
 	/// <summary>
 	/// Request a machine to execute compute requests
@@ -68,6 +85,12 @@ namespace EpicGames.Horde.Compute
 		/// Details for making an agent connection
 		/// </summary>
 		public ConnectionMetadataRequest? Connection { get; set; }
+		
+		/// <summary>
+		/// Whether to allocate an Unreal Build Accelerator (UBA) cache server session for this compute request.
+		/// If requested, a UBA cache server must be defined for the compute cluster. Null is treated as false.
+		/// </summary>
+		public bool? UseUbaCache { get; init; }
 	}
 
 	/// <summary>
@@ -179,6 +202,9 @@ namespace EpicGames.Horde.Compute
 		/// X.509 certificate used for SSL/TLS encryption
 		/// </summary>
 		public string Certificate { get; set; } = String.Empty;
+		
+		/// <inheritdoc cref="UbaConfig" />
+		public UbaConfig? Uba { get; set; }
 		
 		/// <summary>
 		/// Which cluster this remote machine belongs to

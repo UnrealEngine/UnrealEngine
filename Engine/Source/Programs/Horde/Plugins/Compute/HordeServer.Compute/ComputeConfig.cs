@@ -270,6 +270,13 @@ namespace HordeServer
 		/// Access control list
 		/// </summary>
 		public AclConfig Acl { get; set; } = new AclConfig();
+		
+		/// <summary>
+		/// Network endpoint of an Unreal Build Accelerator (UBA) cache server in IP:port format.
+		/// Must be accessible to both agents and initiators running UBA / Unreal Build Tool.
+		/// If null, use UBA cache functionality will be disabled for this compute cluster.
+		/// </summary>
+		public string? UbaCacheEndpoint { get; set; }
 
 		/// <summary>
 		/// Callback post loading this config file

@@ -76,7 +76,7 @@ namespace HordeServer.Compute
 	}
 
 	/// <summary>
-	/// Parameters for allocating a resource
+	/// Internal parameters for allocating a resource
 	/// </summary>
 	public class AllocateResourceParams
 	{
@@ -132,6 +132,9 @@ namespace HordeServer.Compute
 		
 		/// <inheritdoc cref="ConnectionMetadataRequest.InactivityTimeoutMs" />
 		public int? InactivityTimeoutMs { get; init; }
+		
+		/// <inheritdoc cref="AssignComputeResponse.Uba" />
+		public bool? UseUbaCache { get; init; }
 
 		/// <summary>
 		/// Constructor
@@ -185,6 +188,7 @@ namespace HordeServer.Compute
 		readonly AgentService _agentService;
 		readonly AgentRelayService _agentRelayService;
 		readonly IRedisService _redisService;
+		readonly HttpClient _httpClient;
 		readonly IOptionsMonitor<ComputeServerConfig> _staticComputeConfig;
 		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly IClock _clock;
@@ -208,6 +212,7 @@ namespace HordeServer.Compute
 			AgentService agentService,
 			AgentRelayService agentRelayService,
 			IRedisService redisService,
+			HttpClient httpClient,
 			IOptionsMonitor<ComputeServerConfig> staticComputeConfig,
 			IOptionsMonitor<ComputeConfig> computeConfig,
 			IClock clock,
@@ -221,6 +226,7 @@ namespace HordeServer.Compute
 			_agentService = agentService;
 			_agentRelayService = agentRelayService;
 			_redisService = redisService;
+			_httpClient = httpClient;
 			_staticComputeConfig = staticComputeConfig;
 			_computeConfig = computeConfig;
 			_clock = clock;
@@ -375,6 +381,7 @@ namespace HordeServer.Compute
 			span.SetAttribute("usePublicIp", arp.UsePublicIp.ToString());
 			span.SetAttribute("encryption", arp.Encryption.ToString());
 			span.SetAttribute("inactivityTimeout", arp.InactivityTimeoutMs);
+			span.SetAttribute("useUbaCache", arp.UseUbaCache ?? false);
 			span.SetAttribute("parentLeaseId", arp.ParentLeaseId?.ToString());
 			span.SetAttribute("req.pool", arp.Requirements.Pool);
 			span.SetAttribute("req.condition", arp.Requirements.Condition?.ToString());
@@ -407,6 +414,17 @@ namespace HordeServer.Compute
 				// This is often the case when a user is offering their local workstation to participate in a shared compute pool
 				// With UnrealBuildAccelerator, it already makes full use of the local machine.
 				conditions.Add(Condition.Parse($"{KnownPropertyNames.ComputeIp} != '{arp.RequesterIp.ToString()}'"));
+			}
+			
+			Task<UbaComputeResource>? ubaCache = null;
+			if (arp.UseUbaCache ?? false)
+			{
+				if (clusterConfig.UbaCacheEndpoint == null)
+				{
+					throw new ComputeServiceException($"No UBA cache server defined for compute cluster {arp.ClusterId}") { ShowToUser = true };
+				}
+				// Allocate UBA cache session key in the background, await the task later
+				ubaCache = AllocateUbaCacheServerAsync(_httpClient, clusterConfig.UbaCacheEndpoint, cancellationToken);
 			}
 
 			try
@@ -460,6 +478,11 @@ namespace HordeServer.Compute
 								span.SetAttribute("allocatedAgentId", newAgent.Id.ToString());
 								span.SetAttribute("allocatedConnectionAddress", resource.ConnectionAddress);
 								span.SetAttribute("allocatedIp", resource.Ip.ToString());
+								
+								if (ubaCache != null)
+								{
+									resource.Uba = await ubaCache;
+								}
 
 								await LogRequestAsync(AllocationOutcome.Accepted, arp.RequestId, arp.Requirements, arp.ParentLeaseId, span, cancellationToken);
 								return resource;
@@ -853,6 +876,30 @@ namespace HordeServer.Compute
 		{
 			// TODO: Implement proper lookup of best relay IP to use
 			return relayIps[0];
+		}
+		
+		internal static async Task<UbaComputeResource> AllocateUbaCacheServerAsync(HttpClient httpClient, string ubaCacheEndpoint, CancellationToken cancellationToken)
+		{
+			try
+			{
+				using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+				
+				// Generate a session encryption key that we activate in the UBA cache server
+				string key = RandomNumberGenerator.GetHexString(32, true);
+				HttpResponseMessage res = await httpClient.GetAsync(new Uri($"http://{ubaCacheEndpoint}/addcrypto?{key}"), timeoutCts.Token);
+				res.EnsureSuccessStatusCode();
+				
+				return new UbaComputeResource(ubaCacheEndpoint, key);
+			}
+			catch (TaskCanceledException ex)
+			{
+				throw new ComputeServiceException("UBA cache server allocation timed out or was cancelled", ex);
+			}
+			catch (Exception ex)
+			{
+				throw new ComputeServiceException("Unexpected error during UBA cache server allocation", ex);
+			}
 		}
 
 		static ComputeTask CreateComputeTask(Dictionary<string, int> assignedResources, LogId? logId, ComputeEncryption encryption,
