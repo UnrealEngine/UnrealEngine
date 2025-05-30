@@ -6,6 +6,7 @@
 #include "AvaOutlinerDefines.h"
 #include "GameFramework/Actor.h"
 #include "Item/AvaOutlinerActor.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/Package.h"
 #include "UnrealExporter.h"
 

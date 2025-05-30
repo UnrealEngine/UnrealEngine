@@ -15,6 +15,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/Guid.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "UnrealExporter.h"
 #include "UObject/UObjectGlobals.h"

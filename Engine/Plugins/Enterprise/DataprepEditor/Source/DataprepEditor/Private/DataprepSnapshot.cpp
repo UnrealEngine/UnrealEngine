@@ -20,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/StringOutputDevice.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Settings/LevelEditorMiscSettings.h"
 #include "UnrealExporter.h"

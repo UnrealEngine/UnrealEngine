@@ -38,6 +38,7 @@
 
 #include "JsonObjectConverter.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/StringOutputDevice.h"
 #include "AnimGraphNode_BlendSpaceGraphBase.h"
 #include "BlendSpaceGraph.h"
 #include "AnimationBlendSpaceSampleGraph.h"

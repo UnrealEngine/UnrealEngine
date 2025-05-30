@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/StringOutputDevice.h"
 #include "NiagaraActions.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEditorSettings.h"

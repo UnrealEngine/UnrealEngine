@@ -2,6 +2,7 @@
 
 #include "NUTActor.h"
 #include "Misc/CommandLine.h"
+#include "Misc/StringOutputDevice.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameMode.h"
 #include "GameFramework/GameStateBase.h"
