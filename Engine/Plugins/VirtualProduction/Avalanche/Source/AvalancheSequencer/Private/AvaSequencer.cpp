@@ -1789,7 +1789,7 @@ TSharedRef<SWidget> FAvaSequencer::CreateSequenceWidget()
 
 	const TSharedRef<ISequencer> Sequencer = GetSequencer();
 
-	UAvaSequencerSettings* const SequencerSettings = GetMutableDefault<UAvaSequencerSettings>();
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
 	check(SequencerSettings);
 	FSidebarState& SidebarState = SequencerSettings->GetSidebarState();
 
@@ -2107,14 +2107,6 @@ void FAvaSequencer::OnUpdateCameraCut(UObject* InCameraObject, bool bInJumpCut)
 TSharedRef<FAvaEaseCurveTool> FAvaSequencer::GetEaseCurveTool() const
 {
 	return EaseCurveTool.ToSharedRef(); 
-}
-
-void FAvaSequencer::OnSidebarStateChanged(const FSidebarState& InNewState)
-{
-	if (UAvaSequencerSettings* const SequencerSettings = GetMutableDefault<UAvaSequencerSettings>())
-	{
-		SequencerSettings->SetSidebarState(InNewState);
-	}
 }
 
 void FAvaSequencer::ExtendSidebarSelectionMenu(FMenuBuilder& OutMenuBuilder)

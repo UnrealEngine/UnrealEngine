@@ -42,14 +42,16 @@ public:
 		return CustomSequencePresets;
 	}
 
+	UE_DEPRECATED(5.6, "The Motion Design sidebar drawer was moved to the Sequencer sidebar and now stores its state in USequencerSettings. Use USequencerSettings::GetSidebarState() instead.")
 	FSidebarState& GetSidebarState()
 	{
-		return SidebarState;
+		return SidebarState_DEPRECATED;
 	}
 
+	UE_DEPRECATED(5.6, "The Motion Design sidebar drawer was moved to the Sequencer sidebar and now stores its state in USequencerSettings. Use USequencerSettings::SetSidebarState() instead.")
 	void SetSidebarState(const FSidebarState& InSidebarState)
 	{
-		SidebarState = InSidebarState;
+		SidebarState_DEPRECATED = InSidebarState;
 	}
 
 private:
@@ -70,6 +72,6 @@ private:
 	TSet<FAvaSequencePreset> CustomSequencePresets;
 
 	/** The state of a sidebar to be restored when Sequencer is initialized */
-	UPROPERTY(Config)
-	FSidebarState SidebarState;
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "The Motion Design sidebar drawer was moved to the Sequencer sidebar and now stores its state in USequencerSettings"))
+	FSidebarState SidebarState_DEPRECATED;
 };
