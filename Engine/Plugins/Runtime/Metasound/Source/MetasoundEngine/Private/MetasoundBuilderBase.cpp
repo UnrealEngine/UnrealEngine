@@ -12,6 +12,7 @@
 #include "Metasound.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
+#include "MetasoundBuilderPrivate.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
@@ -1396,7 +1397,7 @@ FMetasoundFrontendLiteral UMetaSoundBuilderBase::GetNodeInputClassDefault(const 
 	{
 		if (const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = Builder.FindNodeClassInputDefaults(InputHandle.NodeID, Vertex->Name))
 		{
-			if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Frontend::FindPreferredPage(*ClassDefaults, UMetaSoundSettings::GetPageOrder()))
+			if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Engine::FindPreferredPage_ThreadSafe(*ClassDefaults))
 			{
 				OutResult = EMetaSoundBuilderResult::Succeeded;
 				return Default->Literal;

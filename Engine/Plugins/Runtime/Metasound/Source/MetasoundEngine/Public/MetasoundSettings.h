@@ -224,9 +224,6 @@ private:
 	mutable TArray<FGuid> CookPlatformPageOrder;
 	mutable FName CookPlatformTargetPage;
 #endif // WITH_EDITORONLY_DATA
-	   
-	// Generates the page order for a current configured platform and target ID
-	TArray<FGuid> GeneratePageOrder() const;
 
 	// Generates the page order for a given platform and desired target page ID
 	TArray<FGuid> GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const;
@@ -238,6 +235,9 @@ private:
 public:
 	// Returns a cached global version of the PageOrder from the UMetaSoundSettings Default Object.
 	static UE_API TArrayView<const FGuid> GetPageOrder();
+	   
+	// Generates the page order for a current configured platform and target ID
+	TArray<FGuid> GeneratePageOrder() const;
 
 	// Returns the page settings with the provided name. If there are multiple settings
 	// with the same name, selection within the duplicates is undefined.

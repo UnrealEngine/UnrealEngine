@@ -12,6 +12,7 @@
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Metasound.h"
 #include "MetasoundAssetSubsystem.h"
+#include "MetasoundBuilderPrivate.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
@@ -76,7 +77,7 @@ namespace Metasound::Engine
 			}
 			else if (const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = Builder.FindNodeClassInputDefaults(InNodeID, VertexName))
 			{
-				if (const FMetasoundFrontendClassInputDefault* ClassDefault = Frontend::FindPreferredPage(*ClassDefaults, UMetaSoundSettings::GetPageOrder()))
+				if (const FMetasoundFrontendClassInputDefault* ClassDefault = FindPreferredPage_ThreadSafe(*ClassDefaults))
 				{
 					DefaultLiteral = ClassDefault->Literal;
 				}
@@ -380,7 +381,7 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 
 	// Determine which graph page is being worked on. 
 	TargetPageID = Metasound::Frontend::DefaultPageID;
-	if (const FMetasoundFrontendGraph* GraphPage = Metasound::Frontend::FindPreferredPage(DocInterface.GetConstDocument().RootGraph.GetConstGraphPages(), UMetaSoundSettings::GetPageOrder()))
+	if (const FMetasoundFrontendGraph* GraphPage = Metasound::Engine::FindPreferredPage_ThreadSafe(DocInterface.GetConstDocument().RootGraph.GetConstGraphPages()))
 	{
 		TargetPageID = GraphPage->PageID;
 	}
