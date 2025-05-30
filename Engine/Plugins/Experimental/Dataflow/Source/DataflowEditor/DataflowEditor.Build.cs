@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 					"DataflowEnginePlugin",
 					"DataflowNodes",
 					"DataflowSimulation",
+					"DetailCustomizations",
 					"DeveloperSettings",
 					"DynamicMesh",
 					"Engine",

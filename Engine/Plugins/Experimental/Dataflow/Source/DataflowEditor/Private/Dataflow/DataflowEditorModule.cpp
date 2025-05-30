@@ -15,6 +15,7 @@
 #include "Dataflow/MeshStatsConstructionVisualization.h"
 #include "Dataflow/MeshConstructionVisualization.h"
 #include "Dataflow/ScalarVertexPropertyGroupCustomization.h"
+#include "Dataflow/DataflowAnyTypeCustomization.h"
 #include "Dataflow/DataflowToolRegistry.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
@@ -119,6 +120,7 @@ void FDataflowEditorModule::StartupModule()
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFunctionPropertyName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFunctionPropertyCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowVariableOverridesName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataflowVariableOverridesDetails::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFreezeActionsName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFreezeActionsCustomization::MakeInstance));
+		UE::Dataflow::RegisterAnyTypeCustomizations(*PropertyModule);
 	}
 
 	UE::Dataflow::RenderingCallbacks();
@@ -158,6 +160,7 @@ void FDataflowEditorModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFunctionPropertyName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowVariableOverridesName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFreezeActionsName);
+		UE::Dataflow::UnregisterAnyTypeCustomizations(*PropertyModule);
 	}
 
 	FDataflowEditorCommands::Unregister();

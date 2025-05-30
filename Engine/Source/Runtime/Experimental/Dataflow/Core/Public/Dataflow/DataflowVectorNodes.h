@@ -20,11 +20,11 @@ public:
 
 private:
 	/** X component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes X;
 
 	/** Y component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Y;
 
 	/** 2D Vector {X, Y} */
@@ -46,15 +46,15 @@ public:
 
 private:
 	/** X component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes X;
 
 	/** Y component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Y;
 
 	/** Z component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Z;
 
 	/** 3D Vector {X, Y, Z} */
@@ -77,15 +77,15 @@ public:
 
 private:
 	/** X component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes X;
 
 	/** Y component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Y;
 
 	/** Z component */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Z;
 
 	/** W component */
@@ -115,7 +115,7 @@ public:
 
 private:
 	/** Vector to break into components */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes V;
 
 	/** X component */
@@ -149,11 +149,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Add result V=A+B */
@@ -175,11 +175,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Add result V=A-B */
@@ -201,11 +201,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Add result V=A*B */
@@ -230,15 +230,15 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Fallback Vector used when components of B are zero */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes Fallback;
 
 	/** Add result V=A*B */
@@ -260,11 +260,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Resulting dot product : DotProduct=A.B  */
@@ -286,7 +286,7 @@ public:
 
 private:
 	/** Vector to get length from */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes V;
 
 	/** Length of the input vector : Length=|V| */
@@ -308,7 +308,7 @@ public:
 
 private:
 	/** Vector to get squared length from */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes V;
 
 	/** Length of the input vector : SquaredLength = |V||V| */
@@ -330,11 +330,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Distance between A and B : Distance=|B-A| */
@@ -359,11 +359,11 @@ public:
 
 private:
 	/** A Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes A;
 
 	/** B Vector operand */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes B;
 
 	/** Resulting cross product of A and B : CrossProduct=B^A */
@@ -385,11 +385,11 @@ public:
 
 private:
 	/** Vector to scale */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes V;
 
 	/** Scale factor */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes Scale;
 
 	/** Scaled vector : Scaled=(V * Scale) */
@@ -411,7 +411,7 @@ public:
 
 private:
 	/** Vector to normalize */
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowVectorTypes V;
 
 	/** Normalized vector : Normalized=V/|V| */

@@ -24,7 +24,7 @@ struct FDataflowMathOneInputOperatorNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes A;
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -46,10 +46,10 @@ struct FDataflowMathTwoInputsOperatorNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes A;
 
-	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = Operands, meta = (DataflowInput));
 	FDataflowNumericTypes B;
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -111,7 +111,7 @@ struct FDataflowMathDivideNode : public FDataflowMathTwoInputsOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathDivideNode, "Divide", DATAFLOW_MATH_NODES_CATEGORY, "/ Division")
 
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
 	FDataflowNumericTypes Fallback;
 
 public:
@@ -229,7 +229,7 @@ struct FDataflowMathReciprocalNode : public FDataflowMathOneInputOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathReciprocalNode, "Reciprocal", DATAFLOW_MATH_NODES_CATEGORY, "OneOver OneDividedBy")
 
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
 	FDataflowNumericTypes Fallback;
 
 public:
@@ -283,7 +283,7 @@ struct FDataflowMathInverseSquareRootNode : public FDataflowMathOneInputOperator
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathInverseSquareRootNode, "InverseSquareRoot", DATAFLOW_MATH_NODES_CATEGORY, "OneOverSquareRoot")
 
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
 	FDataflowNumericTypes Fallback;
 
 public:
@@ -397,7 +397,7 @@ struct FDataflowMathLogXNode : public FDataflowMathOneInputOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathLogXNode, "LogX", DATAFLOW_MATH_NODES_CATEGORY, "Logarithm")
 
-	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput, ShowOnlyInnerProperties));
+	UPROPERTY(EditAnywhere, Category = SafeDivide, meta = (DataflowInput));
 	FDataflowNumericTypes Base;
 
 public:
@@ -503,10 +503,10 @@ struct FDataflowMathClampNode : public FDataflowMathOneInputOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathClampNode, "Clamp", DATAFLOW_MATH_NODES_CATEGORY, "Saturate Limits")
 
-	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput, ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput))
 	FDataflowNumericTypes Min;
 
-	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput, ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput))
 	FDataflowNumericTypes Max;
 
 public:
