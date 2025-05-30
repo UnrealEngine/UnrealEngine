@@ -8,6 +8,8 @@
 #include "FileHelpers.h"
 #include "EditorReimportHandler.h"
 
+DECLARE_LOG_CATEGORY_CLASS(LogPanelExtensions, Log, All);
+
 SExtensionPanel::~SExtensionPanel()
 {
 	if (GEditor && ExtensionPanelID != NAME_None)
@@ -75,6 +77,11 @@ void UPanelExtensionSubsystem::Deinitialize()
 
 void UPanelExtensionSubsystem::RegisterPanelFactory(FName ExtensionPanelID, const FPanelExtensionFactory& InPanelExtensionFactory)
 {
+	if (const FText* DeprecationMessage = DeprecatedExtensions.Find(ExtensionPanelID))
+	{
+		UE_LOG(LogPanelExtensions, Warning, TEXT("Extension panel id \"%s\" has been deprecated. %s"), *ExtensionPanelID.ToString(), *DeprecationMessage->ToString());
+	}
+
 	TArray<FPanelExtensionFactory>& Factories = ExtensionPointMap.FindOrAdd(ExtensionPanelID);
 	Factories.Add(InPanelExtensionFactory);
 	Factories.StableSort([](const FPanelExtensionFactory& One, const FPanelExtensionFactory& Two)
@@ -115,6 +122,19 @@ bool UPanelExtensionSubsystem::IsPanelFactoryRegistered(FName Identifier, FName 
 		}
 	}
 	return false;
+}
+
+void UPanelExtensionSubsystem::MarkDeprecatedExtension(FName ExtensionID, const FText& Message)
+{
+	DeprecatedExtensions.Add(ExtensionID, Message);
+	
+	if (const TArray<FPanelExtensionFactory>* Factories = ExtensionPointMap.Find(ExtensionID))
+	{
+		if (Factories->Num())
+		{
+			UE_LOG(LogPanelExtensions, Warning, TEXT("Extension panel id \"%s\" has been deprecated. %s"), *ExtensionID.ToString(), *Message.ToString());
+		}
+	}
 }
 
 TSharedRef<SWidget> UPanelExtensionSubsystem::CreateWidget(FName ExtensionPanelID, FWeakObjectPtr ExtensionContext)

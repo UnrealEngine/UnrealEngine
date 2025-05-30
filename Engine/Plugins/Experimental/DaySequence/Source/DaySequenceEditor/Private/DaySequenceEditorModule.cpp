@@ -71,8 +71,6 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	void OnPostEngineInit();
-	
 	// FGCObject interface
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override;
@@ -116,7 +114,6 @@ private:
 	void DeregisterSettings();
 
 	void CreateDaySequenceViewportMenu(UToolMenu* Menu);
-	TSharedRef<SWidget> CreateDaySequenceViewportToolbarExtension(FWeakObjectPtr ExtensionContext);
 
 	/** Shared widget functions */
 	static bool IsMenuVisible();
@@ -166,8 +163,6 @@ void FDaySequenceEditorModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDaySequenceEditorModule::OnPostEngineInit);
-	
 	FDaySequenceEditorStyle::Initialize();
 	FDaySequenceEditorCommands::Register();
 
@@ -342,23 +337,6 @@ void FDaySequenceEditorModule::ShutdownModule()
 	FDaySequenceEditorStyle::Shutdown();
 
 	FDaySequenceEditorCommands::Unregister();
-}
-
-void FDaySequenceEditorModule::OnPostEngineInit()
-{
-	if (GEditor)
-	{
-		if (UPanelExtensionSubsystem* PanelExtensionSubsystem = GEditor->GetEditorSubsystem<UPanelExtensionSubsystem>())
-		{
-			if (!PanelExtensionSubsystem->IsPanelFactoryRegistered(DaySequenceViewportToolBarExtensionName))
-			{
-				FPanelExtensionFactory DaySequenceViewportMenuWidget;
-				DaySequenceViewportMenuWidget.CreateExtensionWidget = FPanelExtensionFactory::FCreateExtensionWidget::CreateRaw(this, &FDaySequenceEditorModule::CreateDaySequenceViewportToolbarExtension);
-				DaySequenceViewportMenuWidget.Identifier = DaySequenceViewportToolBarExtensionName;
-				PanelExtensionSubsystem->RegisterPanelFactory("LevelViewportToolBar.LeftExtension", DaySequenceViewportMenuWidget);
-			}
-		}
-	}
 }
 
 void FDaySequenceEditorModule::AddReferencedObjects( FReferenceCollector& Collector )
@@ -614,29 +592,6 @@ TSharedRef<SWidget> FDaySequenceEditorModule::CreateTimeOfDayWidget() const
 
 	const FToolMenuContext MenuContext(PluginCommands, TSharedPtr<FExtender>());
 	return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
-}
-
-TSharedRef<SWidget> FDaySequenceEditorModule::CreateDaySequenceViewportToolbarExtension(FWeakObjectPtr ExtensionContext)
-{
-	if (const UViewportToolBarContext* ExtensionContextObject = Cast<UViewportToolBarContext>(ExtensionContext.Get()); ensure(ExtensionContextObject))
-	{
-		if (TSharedPtr<SViewportToolBar> Toolbar = ExtensionContextObject->ViewportToolBar.Pin())
-		{
-			return SNew(SEditorViewportToolbarMenu)
-				.ParentToolBar(Toolbar)
-				.Label(LOCTEXT("DaySequenceMenuLabel", "Time of Day"))
-				.LabelIcon(FDaySequenceEditorStyle::Get()->GetBrush("DaySequenceEditor.ViewportToolBar"))
-				.OnGetMenuContent_Lambda([this]()
-				{
-					return CreateTimeOfDayWidget();
-				})
-				.Visibility_Lambda([this]()
-				{
-					return IsMenuVisible() && UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-				});
-		}
-	}
-	return SNullWidget::NullWidget;
 }
 
 TSharedRef<SWidget> FDaySequenceEditorModule::CreateDaySequencePreviewWidget()

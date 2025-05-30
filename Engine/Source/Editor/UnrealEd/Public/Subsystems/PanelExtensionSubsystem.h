@@ -105,6 +105,8 @@ public:
 	UNREALED_API void RegisterPanelFactory(FName ExtensionPanelID, const FPanelExtensionFactory& InPanelExtensionFactory);
 	UNREALED_API void UnregisterPanelFactory(FName Identifier, FName ExtensionPanelID = NAME_None);
 	UNREALED_API bool IsPanelFactoryRegistered(FName Identifier, FName ExtensionPanelID = NAME_None) const;
+	
+	UNREALED_API void MarkDeprecatedExtension(FName ExtensionID, const FText& Message);
 
 protected:
 	friend class SExtensionPanel;
@@ -116,4 +118,5 @@ protected:
 private:
 	TMap<FName, TArray<FPanelExtensionFactory>> ExtensionPointMap;
 	TMap<FName, FPanelFactoryRegistryChanged> PanelFactoryRegistryChangedCallbackMap;
+	TMap<FName, FText> DeprecatedExtensions;
 };

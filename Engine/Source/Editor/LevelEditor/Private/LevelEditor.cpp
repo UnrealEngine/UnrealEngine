@@ -85,6 +85,25 @@ const FName LevelEditorTabIds::LevelEditorHierarchicalLODOutliner(TEXT("LevelEdi
 const FName LevelEditorTabIds::OutputLog(TEXT("OutputLog"));
 const FName LevelEditorTabIds::LevelEditorEnvironmentLightingViewer(TEXT("LevelEditorEnvironmentLightingViewer"));
 
+namespace UE::Editor::LevelEditor::Private
+{
+	void OnPostEngineInit()
+	{
+		if (GEditor)
+		{
+			if (UPanelExtensionSubsystem* PanelExtensionSubsystem = GEditor->GetEditorSubsystem<UPanelExtensionSubsystem>())
+			{
+				FText DeprecationMessage = NSLOCTEXT("UnrealEditor", "LevelViewportToolbarPanelExtensionDeprecationMessage", "Please extend the \"LevelEditor.ViewportToolbar\" Tool Menus menu instead.");
+			
+				PanelExtensionSubsystem->MarkDeprecatedExtension("LevelViewportToolBar.LeftExtension", DeprecationMessage);
+				PanelExtensionSubsystem->MarkDeprecatedExtension("LevelViewportToolBar.MiddleExtension", DeprecationMessage);
+				PanelExtensionSubsystem->MarkDeprecatedExtension("LevelViewportToolBar.RightExtension", DeprecationMessage);
+				PanelExtensionSubsystem->MarkDeprecatedExtension("LevelViewportToolBar.RightmostExtension", DeprecationMessage);
+			}
+		}
+	}
+}
+
 FLevelEditorModule::FLevelEditorModule()
 	: ToggleImmersiveConsoleCommand(
 	TEXT( "LevelEditor.ToggleImmersive" ),
@@ -311,6 +330,8 @@ void FLevelEditorModule::StartupModule()
 	OutlinerSettings = MakeShared<FLevelEditorOutlinerSettings>();
 	OutlinerSettings->Initialize();
 	OutlinerSettings->SetupBuiltInCategories();
+	
+	FCoreDelegates::OnPostEngineInit.AddStatic(&UE::Editor::LevelEditor::Private::OnPostEngineInit);
 }
 
 /**

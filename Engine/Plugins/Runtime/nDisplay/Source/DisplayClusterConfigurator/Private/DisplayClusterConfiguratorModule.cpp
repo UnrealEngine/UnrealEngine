@@ -77,11 +77,6 @@
 
 #define LOCTEXT_NAMESPACE "DisplayClusterConfigurator"
 
-namespace UE::DisplayClusterConfiguratorModuleConstants
-{
-	const static FName LevelEditorViewportExtensionIdentifier = TEXT("DisplayClusterLevelViewportExtension");
-}
-
 void FDisplayClusterConfiguratorModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDisplayClusterConfiguratorModule::OnPostEngineInit);
@@ -161,8 +156,6 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 	MenuExtensibilityManager.Reset();
 	ToolBarExtensibilityManager.Reset();
 
-	UnregisterPanelExtensions();
-
 	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 	KismetCompilerModule.GetCompilers().Remove(&BlueprintCompiler);
 
@@ -175,7 +168,6 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 
 void FDisplayClusterConfiguratorModule::OnPostEngineInit()
 {
-	RegisterPanelExtensions();
 	ToolbarExtensions->RegisterToolbarExtensions();
 }
 
@@ -446,99 +438,10 @@ void FDisplayClusterConfiguratorModule::UnregisterSectionMappings()
 	}
 }
 
-void FDisplayClusterConfiguratorModule::RegisterPanelExtensions()
-{
-	if (GEditor)
-	{
-		FDisplayClusterConfiguratorBlueprintEditor::RegisterPanelExtensionFactory();
-	
-		if (UPanelExtensionSubsystem* PanelExtensionSubsystem = GEditor->GetEditorSubsystem<UPanelExtensionSubsystem>())
-		{
-			if (!PanelExtensionSubsystem->IsPanelFactoryRegistered(UE::DisplayClusterConfiguratorModuleConstants::LevelEditorViewportExtensionIdentifier))
-			{
-				FPanelExtensionFactory LevelViewportToolbarExtensionWidget;
-				LevelViewportToolbarExtensionWidget.CreateExtensionWidget = FPanelExtensionFactory::FCreateExtensionWidget::CreateStatic(&FDisplayClusterConfiguratorModule::OnExtendLevelEditorViewportToolbar);
-				LevelViewportToolbarExtensionWidget.Identifier = UE::DisplayClusterConfiguratorModuleConstants::LevelEditorViewportExtensionIdentifier;
-
-				PanelExtensionSubsystem->RegisterPanelFactory(TEXT("LevelViewportToolBar.LeftExtension"), LevelViewportToolbarExtensionWidget);
-			}
-		}
-	}
-}
-
-void FDisplayClusterConfiguratorModule::UnregisterPanelExtensions()
-{
-	if (GEditor)
-	{
-		FDisplayClusterConfiguratorBlueprintEditor::UnregisterPanelExtensionFactory();
-
-		if (UPanelExtensionSubsystem* PanelExtensionSubsystem = GEditor->GetEditorSubsystem<UPanelExtensionSubsystem>())
-		{
-			PanelExtensionSubsystem->UnregisterPanelFactory(UE::DisplayClusterConfiguratorModuleConstants::LevelEditorViewportExtensionIdentifier);
-		}
-	}
-}
-
 TSharedPtr<FKismetCompilerContext> FDisplayClusterConfiguratorModule::GetCompilerForDisplayClusterBP(UBlueprint* BP,
                                                                                                      FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)
 {
 	return TSharedPtr<FKismetCompilerContext>(new FDisplayClusterConfiguratorKismetCompilerContext(CastChecked<UDisplayClusterBlueprint>(BP), InMessageLog, InCompileOptions));
-}
-
-TSharedRef<SWidget> FDisplayClusterConfiguratorModule::OnExtendLevelEditorViewportToolbar(FWeakObjectPtr ExtensionContext)
-{
-	return SNew(SEditorViewportToolBarButton)	
-	.ButtonType(EUserInterfaceActionType::Button)
-	.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorViewportToolBar.WarningButton"))
-	.OnClicked_Static(OnViewportsFrozenWarningClicked)
-	.Visibility_Static(GetViewportsFrozenWarningVisibility)
-	.ToolTipText(LOCTEXT("DisplayClusterViewportsFrozenOff_ToolTip", "nDisplay viewports are frozen. Click to unfreeze the viewports."))
-	.Content()
-	[
-		SNew(STextBlock)
-		.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-		.Text(LOCTEXT("DisplayClusterViewportsFrozen", "nDisplay Viewports Frozen"))
-	];
-}
-
-FReply FDisplayClusterConfiguratorModule::OnViewportsFrozenWarningClicked()
-{
-	if (GEditor)
-	{
-		FScopedTransaction Transaction(LOCTEXT("UnfreezeViewports", "Unfreeze viewports"));
-		
-		for (TActorIterator<ADisplayClusterRootActor> It(GEditor->GetEditorWorldContext().World()); It; ++It)
-		{
-			It->SetFreezeOuterViewports(false);
-		}
-	}
-
-	return FReply::Handled();
-}
-
-EVisibility FDisplayClusterConfiguratorModule::GetViewportsFrozenWarningVisibility()
-{
-	if (GEditor)
-	{
-		if (UE::UnrealEd::ShowNewViewportToolbars())
-		{
-			return EVisibility::Collapsed;
-		}
-
-		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			for (TActorIterator<ADisplayClusterRootActor> It(World); It; ++It)
-			{
-				const UDisplayClusterConfigurationData* ConfigData = It->GetConfigData();
-				if (ConfigData && ConfigData->StageSettings.bFreezeRenderOuterViewports)
-				{
-					return EVisibility::Visible;
-				}
-			}
-		}
-	}
-
-	return EVisibility::Collapsed;
 }
 
 IMPLEMENT_MODULE(FDisplayClusterConfiguratorModule, DisplayClusterConfigurator);
