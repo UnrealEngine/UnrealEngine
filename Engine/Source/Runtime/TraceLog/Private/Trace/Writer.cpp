@@ -887,11 +887,18 @@ static void Writer_WorkerThread()
 	// Enable the pool limit when the worker thread is running
 	Writer_SetBlockPoolLimit(GBlockPoolMaxSize);
 
+	const double TicksToMS = 1000.0 / (double)TimeGetFrequency();
+
+	uint64 PrevTime = TimeGetTimestamp();
 	while (!AtomicLoadRelaxed(&GWorkerThreadQuit))
 	{
 		Writer_WorkerUpdate();
 
-		ThreadSleep(GSleepTimeInMS);
+		uint64 Time = TimeGetTimestamp();
+		uint32 DurationMS = uint32(double(Time - PrevTime) * TicksToMS);
+		PrevTime = Time;
+
+		ThreadSleep(DurationMS < GSleepTimeInMS ? GSleepTimeInMS - DurationMS : 0);
 	}
 
 	// Reset the limit as no one will pick up data
