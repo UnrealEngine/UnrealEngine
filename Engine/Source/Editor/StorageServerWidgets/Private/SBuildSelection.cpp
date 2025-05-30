@@ -849,9 +849,8 @@ FString SBuildSelection::GetEffectiveDestination() const
 
 FString SBuildSelection::SanitizeForPath(const FString& InString)
 {
-	FString OutString = InString;
-	OutString = FPaths::MakeValidFileName(InString);
-	return OutString;
+	// TODO: Had to remove path sanitization as the engine only provides validation
+	return InString;
 }
 
 FString SBuildSelection::SanitizeForZenId(const FString& InString)
