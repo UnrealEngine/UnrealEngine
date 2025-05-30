@@ -4959,6 +4959,8 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		}
 
 		// Add Skeletons to merge
+		ComponentData->Skeletons.SkeletonsToMerge = SkeletonData.Skeletons;
+
 		for (const uint32 SkeletonId : SkeletonData.SkeletonIds)
 		{
 			TSoftObjectPtr<USkeleton> AssetPtr = ModelResources.Skeletons.IsValidIndex(SkeletonId) ? ModelResources.Skeletons[SkeletonId] : nullptr;

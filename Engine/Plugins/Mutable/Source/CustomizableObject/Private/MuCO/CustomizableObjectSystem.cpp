@@ -2270,6 +2270,16 @@ namespace impl
 					SkeletonData.SkeletonIds.AddUnique(Mesh->GetSkeletonID(SkeletonIndex));
 				}
 
+				// Add Skeletons from Mesh Parameters
+				for (const TStrongObjectPtr<USkeletalMesh>& StrongMesh : Mesh->SkeletalMeshes)
+				{
+					USkeletalMesh* SkeletalMesh = StrongMesh.Get();
+					if (ensure(SkeletalMesh))
+					{
+						SkeletonData.Skeletons.AddUnique(SkeletalMesh->GetSkeleton());
+					}
+				}
+
 				// Append BoneMap to the array of BoneMaps
 				const TArray<mu::FBoneName>& BoneMap = Mesh->GetBoneMap();
 				LOD.FirstBoneMap = OperationData->InstanceUpdateData.BoneMaps.Num();

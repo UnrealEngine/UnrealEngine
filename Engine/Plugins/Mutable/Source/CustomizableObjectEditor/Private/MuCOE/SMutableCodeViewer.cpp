@@ -2922,7 +2922,8 @@ namespace
 
 			TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
 
-			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, nullptr, Result.Get());
+			TFunction<void(bool)> DummyCallback = [](bool) {};
+			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, nullptr, Result.Get(), DummyCallback);
 
 			return MakeTuple(
 				UE::Tasks::Launch( TEXT("FinalizeGetMesh"),

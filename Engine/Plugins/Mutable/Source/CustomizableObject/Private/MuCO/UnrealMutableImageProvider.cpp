@@ -505,8 +505,12 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		// This may happen when updating mips, and for those operations we don't need skeleton data.
 		//ensure(ModelResources);
 
-		UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, ModelResources, Result.Get());
-		Completion.Trigger();
+		TFunction<void(bool)> Callback = [Completion](bool bSuccess) mutable // Mutable due Trigger not being const
+			{
+				Completion.Trigger();
+			};
+
+		UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, ModelResources, Result.Get(), Callback);
 	});
 
 	return MakeTuple(

@@ -18,11 +18,14 @@
 #include "MuR/Skeleton.h"
 #include "Templates/Tuple.h"
 
+#include "UObject/StrongObjectPtr.h"
+
 #include <type_traits>
 
 #define UE_API MUTABLERUNTIME_API
 
 class FString;
+class USkeletalMesh;
 
 namespace mu
 {
@@ -421,6 +424,9 @@ namespace mu
 		 * It should be reset after any operation that modifies the format.
 		 */
 		mutable EMeshFlags Flags = EMeshFlags::None;
+
+		/** Skeletal Meshes involved in the generation of the mesh. Meshes from Mesh Parameters.*/
+		TArray<TStrongObjectPtr<USkeletalMesh>> SkeletalMeshes;
 
 		/** Only valid if the right flags are set, this identifies a referenced mesh. */
 		uint32 ReferenceID = 0;

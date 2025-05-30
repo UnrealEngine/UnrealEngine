@@ -11,6 +11,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/OpMeshClipWithMesh.h"
 #include "Spatial/PointHashGrid3.h"
+#include "Engine/SkeletalMesh.h"
 
 namespace mu
 {
@@ -117,6 +118,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	ReferenceID = From.ReferenceID;
 
 	MeshIDPrefix = From.MeshIDPrefix;
+	SkeletalMeshes = From.SkeletalMeshes;
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSurfaces))
 	{

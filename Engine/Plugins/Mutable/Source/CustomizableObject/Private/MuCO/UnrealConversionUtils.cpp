@@ -14,6 +14,7 @@
 #include "MuR/MutableTrace.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "UObject/StrongObjectPtr.h"
 #include "GPUSkinVertexFactory.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -886,12 +887,13 @@ namespace UnrealConversionUtils
 	}
 
 
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result, TFunction<void(bool bSuccess)>& CompletionCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
 		if (!SkeletalMesh || !Result)
 		{
+			CompletionCallback(false);
 			ensure(false);
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
@@ -904,6 +906,8 @@ namespace UnrealConversionUtils
 			// TODO: an empty mesh is returned, but should we use the last LOD instead?
 			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
 				*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
+			
+			CompletionCallback(false);
 
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
@@ -916,8 +920,12 @@ namespace UnrealConversionUtils
 			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
 				*SkeletalMesh->GetName(), SectionIndex, LODIndex, LOD->RenderSections.Num());
 
+			CompletionCallback(false);
+			
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
+
+		Result->SkeletalMeshes.AddUnique(TStrongObjectPtr<USkeletalMesh>(SkeletalMesh));
 
 		const FSkelMeshRenderSection& Section = LOD->RenderSections[SectionIndex];
 
@@ -932,15 +940,9 @@ namespace UnrealConversionUtils
 			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 			if (!Skeleton)
 			{
+				CompletionCallback(false);
 				ensure(false);
 				return UE::Tasks::MakeCompletedTask<void>();
-			}
-
-			// Add the skeleton to the list of referenced skeletons and add its index to the mesh
-			if (ModelResources)
-			{
-				const int32 SkeletonID = ModelResources->Skeletons.AddUnique(Skeleton);
-				Result->AddSkeletonID(SkeletonID);
 			}
 
 			const TArray<uint16>& SourceRequiredBones = LOD->RequiredBones;
@@ -1137,7 +1139,7 @@ namespace UnrealConversionUtils
 		}
 
 		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
-			[Context, SectionIndex, Result]()
+			[Context, SectionIndex, Result, CompletionCallback = CompletionCallback]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
@@ -1319,6 +1321,8 @@ namespace UnrealConversionUtils
 				}
 
 				Result->EnsureSurfaceData();
+
+				CompletionCallback(true);
 			},
 
 			// Dependencies

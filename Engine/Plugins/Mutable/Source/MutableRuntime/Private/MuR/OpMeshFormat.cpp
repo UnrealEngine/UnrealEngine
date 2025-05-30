@@ -18,6 +18,9 @@
 #include "MuR/RefCounted.h"
 #include "MuR/MutableRuntimeModule.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "UObject/StrongObjectPtr.h"
+
 #include "GPUSkinPublicDefs.h"
 
 namespace mu
@@ -702,6 +705,7 @@ namespace mu
 
 		Result->Tags = Source->Tags;
 		Result->StreamedResources = Source->StreamedResources;
+		Result->SkeletalMeshes = Source->SkeletalMeshes;
 
 		Result->AdditionalBuffers = Source->AdditionalBuffers;
 

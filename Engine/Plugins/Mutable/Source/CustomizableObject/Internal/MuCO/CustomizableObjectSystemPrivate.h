@@ -539,6 +539,8 @@ struct FInstanceUpdateData
 
 	struct FSkeletonData
 	{
+		TArray<TObjectPtr<USkeleton>> Skeletons;
+
 		TArray<uint16> SkeletonIds;
 
 		TArray<FBone> BonePose;

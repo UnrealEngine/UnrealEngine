@@ -8,6 +8,8 @@
 #include "MuR/OpMeshFormat.h"
 #include "MuR/MutableTrace.h"
 
+#include "Engine/SkeletalMesh.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace mu
 {
@@ -1105,6 +1107,15 @@ namespace mu
 		for (int32 Index = 0; Index < NumStreamedResources; ++Index)
 		{
 			Result->StreamedResources.AddUnique(pSecond->StreamedResources[Index]);
+		}
+
+		// Skeletal Meshes
+		Result->SkeletalMeshes = pFirst->SkeletalMeshes;
+
+		const int32 NumSkeletalMeshes = pSecond->SkeletalMeshes.Num();
+		for (int32 Index = 0; Index < NumSkeletalMeshes; ++Index)
+		{
+			Result->SkeletalMeshes.AddUnique(pSecond->SkeletalMeshes[Index]);
 		}
 	}
 	
