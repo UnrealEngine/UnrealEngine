@@ -237,6 +237,7 @@ void AMassEntityTestFarmPlot::BeginPlay()
 	FMassArchetypeHandle FlowerArchetype = EntityManager.CreateArchetype(TArray<const UScriptStruct*>{ FFarmWaterFragment::StaticStruct(), FFarmFlowerFragment::StaticStruct(), FHarvestTimerFragment::StaticStruct(), FFarmVisualFragment::StaticStruct(), FFarmGridCellData::StaticStruct() });
 
 	PerFrameSystems.Add(NewObject<UFarmWaterProcessor>(this));
+	PerFrameSystems.Last()->CallInitialize(this, EntityManager.AsShared());
 
 	PerSecondSystems.Add(NewObject<UFarmHarvestTimerSystem_Flowers>(this));
 	PerSecondSystems.Add(NewObject<UFarmHarvestTimerSystem_Crops>(this));
@@ -249,6 +250,11 @@ void AMassEntityTestFarmPlot::BeginPlay()
 	IconSetter->HarvestIconHeight = 200.0f;
 	IconSetter->HarvestIconScale = HarvestIconScale;
 	PerSecondSystems.Add(IconSetter);
+
+	for (UMassProcessor* Processor : PerSecondSystems)
+	{
+		Processor->CallInitialize(this, EntityManager.AsShared());
+	}
 
 	HarvestIconISMC->SetCullDistances(IconNearCullDistance, IconFarCullDistance);
 
