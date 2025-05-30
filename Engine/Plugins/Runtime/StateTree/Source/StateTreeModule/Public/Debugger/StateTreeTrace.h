@@ -97,21 +97,42 @@ private:
 
 void RegisterGlobalDelegates();
 void UnregisterGlobalDelegates();
+void OutputAssetDebugIdEvent(const UStateTree* StateTree, FStateTreeIndex16 AssetDebugId);
+void OutputPhaseScopeEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, EStateTreeUpdatePhase Phase, EStateTreeTraceEventType EventType, FStateTreeStateHandle StateHandle);
+void OutputInstanceLifetimeEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
+void OutputInstanceAssetEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree);
+void OutputInstanceFrameEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, const FStateTreeExecutionFrame* Frame);
+void OutputLogEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
+void OutputStateEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, FStateTreeStateHandle StateHandle, EStateTreeTraceEventType EventType);
+void OutputTaskEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 TaskIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType, EStateTreeRunStatus Status);
+void OutputEvaluatorEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 EvaluatorIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType);
+void OutputConditionEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 ConditionIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType);
+void OutputTransitionEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, FStateTreeTransitionSource TransitionSource, EStateTreeTraceEventType EventType);
+void OutputActiveStatesEventTrace(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, TConstArrayView<FStateTreeExecutionFrame> ActiveFrames);
+
 UE_DEPRECATED(5.6, "This method will no longer be exposed publicly.")
 FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputPhaseScopeEvent(FStateTreeInstanceDebugId InstanceId, EStateTreeUpdatePhase Phase, EStateTreeTraceEventType EventType, FStateTreeStateHandle StateHandle);
-void OutputAssetDebugIdEvent(const UStateTree* StateTree, FStateTreeIndex16 AssetDebugId);
 UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputInstanceLifetimeEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
-void OutputInstanceLifetimeEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputInstanceAssetEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputInstanceFrameEvent(FStateTreeInstanceDebugId InstanceId, const FStateTreeExecutionFrame* Frame);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputLogEventTrace(FStateTreeInstanceDebugId InstanceId, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputStateEventTrace(FStateTreeInstanceDebugId InstanceId, FStateTreeStateHandle StateHandle, EStateTreeTraceEventType EventType);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputTaskEventTrace(FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 TaskIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType, EStateTreeRunStatus Status);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputEvaluatorEventTrace(FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 EvaluatorIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputConditionEventTrace(FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, FStateTreeIndex16 ConditionIdx, FStateTreeDataView DataView, EStateTreeTraceEventType EventType);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputTransitionEventTrace(FStateTreeInstanceDebugId InstanceId, FStateTreeTransitionSource TransitionSource, EStateTreeTraceEventType EventType);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputActiveStatesEventTrace(FStateTreeInstanceDebugId InstanceId, TConstArrayView<FStateTreeExecutionFrame> ActiveFrames);
 
 } // UE::StateTreeTrace
@@ -119,50 +140,50 @@ void OutputActiveStatesEventTrace(FStateTreeInstanceDebugId InstanceId, TConstAr
 #define TRACE_STATETREE_INSTANCE_EVENT(Owner, InstanceID, StateTree, InstanceName, EventType) \
 	UE::StateTreeTrace::OutputInstanceLifetimeEvent(Owner, InstanceID, StateTree, InstanceName, EventType);
 
-#define TRACE_STATETREE_INSTANCE_FRAME_EVENT(InstanceID, Frame) \
-	UE::StateTreeTrace::OutputInstanceFrameEvent(InstanceID, Frame);
+#define TRACE_STATETREE_INSTANCE_FRAME_EVENT(Owner, InstanceID, Frame) \
+	UE::StateTreeTrace::OutputInstanceFrameEvent(Owner, InstanceID, Frame);
 
-#define TRACE_STATETREE_PHASE_EVENT(InstanceID, Phase, EventType, StateHandle) \
-	UE::StateTreeTrace::OutputPhaseScopeEvent(InstanceID, Phase, EventType, StateHandle); \
+#define TRACE_STATETREE_PHASE_EVENT(Owner, InstanceID, Phase, EventType, StateHandle) \
+	UE::StateTreeTrace::OutputPhaseScopeEvent(Owner, InstanceID, Phase, EventType, StateHandle); \
 
-#define TRACE_STATETREE_LOG_EVENT(InstanceId, TraceVerbosity, Format, ...) \
+#define TRACE_STATETREE_LOG_EVENT(Owner, InstanceId, TraceVerbosity, Format, ...) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputLogEventTrace(InstanceId, ELogVerbosity::TraceVerbosity, Format, ##__VA_ARGS__); \
+		UE::StateTreeTrace::OutputLogEventTrace(Owner, InstanceId, ELogVerbosity::TraceVerbosity, Format, ##__VA_ARGS__); \
 	}
 
-#define TRACE_STATETREE_STATE_EVENT(InstanceId, StateHandle, EventType) \
+#define TRACE_STATETREE_STATE_EVENT(Owner, InstanceId, StateHandle, EventType) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputStateEventTrace(InstanceId, StateHandle, EventType); \
+		UE::StateTreeTrace::OutputStateEventTrace(Owner, InstanceId, StateHandle, EventType); \
 	}
 
-#define TRACE_STATETREE_TASK_EVENT(InstanceId, DebugData, TaskIdx, DataView, EventType, Status) \
+#define TRACE_STATETREE_TASK_EVENT(Owner, InstanceId, DebugData, TaskIdx, DataView, EventType, Status) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputTaskEventTrace(InstanceId, DebugData, TaskIdx, DataView, EventType, Status); \
+		UE::StateTreeTrace::OutputTaskEventTrace(Owner, InstanceId, DebugData, TaskIdx, DataView, EventType, Status); \
 	}
 
-#define TRACE_STATETREE_EVALUATOR_EVENT(InstanceId, DebugData, EvaluatorIdx, DataView, EventType) \
+#define TRACE_STATETREE_EVALUATOR_EVENT(Owner, InstanceId, DebugData, EvaluatorIdx, DataView, EventType) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputEvaluatorEventTrace(InstanceId, DebugData, EvaluatorIdx, DataView, EventType); \
+		UE::StateTreeTrace::OutputEvaluatorEventTrace(Owner, InstanceId, DebugData, EvaluatorIdx, DataView, EventType); \
 	}
 
-#define TRACE_STATETREE_CONDITION_EVENT(InstanceId, DebugData, ConditionIdx, DataView, EventType) \
+#define TRACE_STATETREE_CONDITION_EVENT(Owner, InstanceId, DebugData, ConditionIdx, DataView, EventType) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputConditionEventTrace(InstanceId, DebugData, ConditionIdx, DataView, EventType); \
+		UE::StateTreeTrace::OutputConditionEventTrace(Owner, InstanceId, DebugData, ConditionIdx, DataView, EventType); \
 	}
 
-#define TRACE_STATETREE_TRANSITION_EVENT(InstanceId, TransitionIdx, EventType) \
+#define TRACE_STATETREE_TRANSITION_EVENT(Owner, InstanceId, TransitionIdx, EventType) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
 	{ \
-		UE::StateTreeTrace::OutputTransitionEventTrace(InstanceId, TransitionIdx, EventType); \
+		UE::StateTreeTrace::OutputTransitionEventTrace(Owner, InstanceId, TransitionIdx, EventType); \
 	}
 
-#define TRACE_STATETREE_ACTIVE_STATES_EVENT(InstanceId, ActivateFrames) \
-		UE::StateTreeTrace::OutputActiveStatesEventTrace(InstanceId, ActivateFrames);
+#define TRACE_STATETREE_ACTIVE_STATES_EVENT(Owner, InstanceId, ActivateFrames) \
+		UE::StateTreeTrace::OutputActiveStatesEventTrace(Owner, InstanceId, ActivateFrames);
 
 #else //WITH_STATETREE_TRACE
 

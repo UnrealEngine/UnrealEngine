@@ -204,7 +204,7 @@ struct FInstanceEventBufferedData
 	{
 	}
 
-	void CloseRecording(double WorldTime) const
+	void CloseRecording(const double WorldTime) const
 	{
 		// Output and empty active states event at the last recorded world time to close active states
 		UE_TRACE_LOG(StateTreeDebugger, WorldTimestampEvent, StateTreeDebugChannel) << WorldTimestampEvent.WorldTime(WorldTime);
@@ -596,7 +596,12 @@ FBufferedDataList GBufferedEvents;
  * Pushed or pops an entry on the Phase stack for a given Instance.
  * Will send the Pop events for phases popped if their associated Push events were sent.
  */
-void OutputPhaseScopeEvent(const FStateTreeInstanceDebugId InstanceId, const EStateTreeUpdatePhase Phase, const EStateTreeTraceEventType EventType, const FStateTreeStateHandle StateHandle)
+void OutputPhaseScopeEvent(
+	const UObject* Owner,
+	const FStateTreeInstanceDebugId InstanceId,
+	const EStateTreeUpdatePhase Phase,
+	const EStateTreeTraceEventType EventType,
+	const FStateTreeStateHandle StateHandle)
 {
 	const TOptional<FPhaseTraceStatusPair> RemovedPair = GBufferedEvents.UpdatePhaseScope_AnyThread(InstanceId, Phase, EventType, StateHandle);
 
@@ -708,18 +713,6 @@ void UnregisterGlobalDelegates()
 	GTracingStateChangedDelegateHandle.Reset();
 }
 
-// Deprecated
-FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree)
-{
-	return GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
-}
-
-// Deprecated
-void OutputInstanceLifetimeEvent(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, const EStateTreeTraceEventType EventType)
-{
-	OutputInstanceLifetimeEvent(nullptr, InstanceId, StateTree, InstanceName, EventType);
-}
-
 void OutputAssetDebugIdEvent(
 	const UStateTree* StateTree,
 	const FStateTreeIndex16 AssetDebugId
@@ -752,20 +745,17 @@ void OutputInstanceLifetimeEvent(
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
-		TraceBufferedEvents(InstanceId);
-
-		if (Owner != nullptr)
+		const uint64 ChildId(InstanceId.ToUint64());
+		if (EventType == EStateTreeTraceEventType::Push)
 		{
-			const uint64 ChildId(InstanceId.ToUint64());
-			if (EventType == EStateTreeTraceEventType::Push)
-			{
-				TRACE_CHILD_ELEMENT_LIFETIME_BEGIN(Owner, ChildId);
-			}
-			else if (EventType == EStateTreeTraceEventType::Pop)
-			{
-				TRACE_CHILD_ELEMENT_LIFETIME_END(Owner, ChildId);
-			}
+			TRACE_CHILD_ELEMENT_LIFETIME_BEGIN(Owner, ChildId);
 		}
+		else if (EventType == EStateTreeTraceEventType::Pop)
+		{
+			TRACE_CHILD_ELEMENT_LIFETIME_END(Owner, ChildId);
+		}
+
+		TraceBufferedEvents(InstanceId);
 
 		const FStateTreeIndex16 AssetDebugId = GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
 
@@ -785,6 +775,7 @@ void OutputInstanceLifetimeEvent(
 }
 
 void OutputInstanceAssetEvent(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const UStateTree* StateTree
 	)
@@ -793,6 +784,7 @@ void OutputInstanceAssetEvent(
 
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
+		TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 		TraceBufferedEvents(InstanceId);
 
 		const FStateTreeIndex16 AssetDebugId = GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
@@ -810,23 +802,26 @@ void OutputInstanceAssetEvent(
 }
 
 void OutputInstanceFrameEvent(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const FStateTreeExecutionFrame* Frame
 	)
 {
 	check(Frame != nullptr);
-	OutputInstanceAssetEvent(InstanceId, Frame->StateTree.Get());
+	OutputInstanceAssetEvent(Owner, InstanceId, Frame->StateTree.Get());
 }
 
 void OutputLogEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
-	ELogVerbosity::Type Verbosity,
+	const ELogVerbosity::Type Verbosity,
 	const TCHAR* Fmt, ...
 	)
 {
 	static TCHAR TraceStaticBuffer[8192];
 	GET_TYPED_VARARGS(TCHAR, TraceStaticBuffer, UE_ARRAY_COUNT(TraceStaticBuffer), UE_ARRAY_COUNT(TraceStaticBuffer) - 1, Fmt, Fmt);
 
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, LogEvent, StateTreeDebugChannel)
@@ -838,11 +833,13 @@ void OutputLogEventTrace(
 }
 
 void OutputStateEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const FStateTreeStateHandle StateHandle,
 	const EStateTreeTraceEventType EventType
 	)
 {
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, StateEvent, StateTreeDebugChannel)
@@ -854,14 +851,16 @@ void OutputStateEventTrace(
 }
 
 void OutputTaskEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	FNodeCustomDebugData&& CustomDebugData,
-	FStateTreeIndex16 TaskIdx, FStateTreeDataView DataView,
+	const FStateTreeIndex16 TaskIdx, const FStateTreeDataView DataView,
 	EStateTreeTraceEventType EventType, EStateTreeRunStatus Status)
 {
 	FBufferArchive Archive;
 	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, TaskEvent, StateTreeDebugChannel)
@@ -875,15 +874,17 @@ void OutputTaskEventTrace(
 }
 
 void OutputEvaluatorEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	FNodeCustomDebugData&& CustomDebugData,
-	FStateTreeIndex16 EvaluatorIdx,
-	FStateTreeDataView DataView,
+	const FStateTreeIndex16 EvaluatorIdx,
+	const FStateTreeDataView DataView,
 	EStateTreeTraceEventType EventType)
 {
 	FBufferArchive Archive;
 	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, EvaluatorEvent, StateTreeDebugChannel)
@@ -896,6 +897,7 @@ void OutputEvaluatorEventTrace(
 }
 
 void OutputTransitionEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const FStateTreeTransitionSource Source,
 	const EStateTreeTraceEventType EventType
@@ -904,12 +906,13 @@ void OutputTransitionEventTrace(
 	// Output an instance Frame/Asset event to put the transition data in the proper context when it gets read.
 	if (const UStateTree* StateTree = Source.Asset.Get())
 	{
-		OutputInstanceAssetEvent(InstanceId, StateTree);
+		OutputInstanceAssetEvent(Owner, InstanceId, StateTree);
 	}
 
 	FBufferArchive Archive;
 	Archive << EventType;
 
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, TransitionEvent, StateTreeDebugChannel)
@@ -924,15 +927,17 @@ void OutputTransitionEventTrace(
 }
 
 void OutputConditionEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	FNodeCustomDebugData&& CustomDebugData,
-	FStateTreeIndex16 ConditionIdx,
-	FStateTreeDataView DataView,
+	const FStateTreeIndex16 ConditionIdx,
+	const FStateTreeDataView DataView,
 	EStateTreeTraceEventType EventType)
 {
 	FBufferArchive Archive;
 	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
+	TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 	TraceBufferedEvents(InstanceId);
 
 	UE_TRACE_LOG(StateTreeDebugger, ConditionEvent, StateTreeDebugChannel)
@@ -945,12 +950,14 @@ void OutputConditionEventTrace(
 }
 
 void OutputActiveStatesEventTrace(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const TConstArrayView<FStateTreeExecutionFrame> ActiveFrames
 	)
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
+		TRACE_CHILD_ELEMENT(Owner, InstanceId.ToUint64());
 		TraceBufferedEvents(InstanceId);
 
 		GBufferedEvents.OutputActiveStates_AnyThread(InstanceId, ActiveFrames);
@@ -959,6 +966,80 @@ void OutputActiveStatesEventTrace(
 	{
 		GBufferedEvents.UpdateActiveStates_AnyThread(InstanceId, ActiveFrames);
 	}
+}
+
+// Deprecated
+FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree)
+{
+	return GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
+}
+
+// Deprecated
+void OutputPhaseScopeEvent(const FStateTreeInstanceDebugId InstanceId, const EStateTreeUpdatePhase Phase, const EStateTreeTraceEventType EventType, const FStateTreeStateHandle StateHandle)
+{
+	OutputPhaseScopeEvent(nullptr, InstanceId, Phase, EventType, StateHandle);
+}
+
+// Deprecated
+void OutputInstanceLifetimeEvent(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, const EStateTreeTraceEventType EventType)
+{
+	OutputInstanceLifetimeEvent(nullptr, InstanceId, StateTree, InstanceName, EventType);
+}
+
+// Deprecated
+void OutputInstanceAssetEvent(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree)
+{
+	OutputInstanceAssetEvent(nullptr, InstanceId, StateTree);
+}
+// Deprecated
+void OutputInstanceFrameEvent(const FStateTreeInstanceDebugId InstanceId, const FStateTreeExecutionFrame* Frame)
+{
+	OutputInstanceFrameEvent(nullptr, InstanceId, Frame);
+}
+
+// Deprecated
+void OutputLogEventTrace(const FStateTreeInstanceDebugId InstanceId, const ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+	OutputLogEventTrace(nullptr, InstanceId, Verbosity, Fmt, Args);
+	va_end(Args);
+}
+
+// Deprecated
+void OutputStateEventTrace(const FStateTreeInstanceDebugId InstanceId, const FStateTreeStateHandle StateHandle, const EStateTreeTraceEventType EventType)
+{
+	OutputStateEventTrace(nullptr, InstanceId, StateHandle, EventType);
+}
+
+// Deprecated
+void OutputTaskEventTrace(const FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, const FStateTreeIndex16 TaskIdx, const FStateTreeDataView DataView, const EStateTreeTraceEventType EventType, const EStateTreeRunStatus Status)
+{
+	OutputTaskEventTrace(nullptr, InstanceId, MoveTemp(DebugData), TaskIdx, DataView, EventType, Status);
+}
+
+// Deprecated
+void OutputEvaluatorEventTrace(const FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, const FStateTreeIndex16 EvaluatorIdx, const FStateTreeDataView DataView, const EStateTreeTraceEventType EventType)
+{
+	OutputEvaluatorEventTrace(nullptr, InstanceId, MoveTemp(DebugData), EvaluatorIdx, DataView, EventType);
+}
+
+// Deprecated
+void OutputConditionEventTrace(const FStateTreeInstanceDebugId InstanceId, FNodeCustomDebugData&& DebugData, const FStateTreeIndex16 ConditionIdx, const FStateTreeDataView DataView, const EStateTreeTraceEventType EventType)
+{
+	OutputConditionEventTrace(nullptr, InstanceId, MoveTemp(DebugData), ConditionIdx, DataView, EventType);
+}
+
+// Deprecated
+void OutputTransitionEventTrace(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTransitionSource TransitionSource, const EStateTreeTraceEventType EventType)
+{
+	OutputTransitionEventTrace(nullptr, InstanceId, TransitionSource, EventType);
+}
+
+// Deprecated
+void OutputActiveStatesEventTrace(const FStateTreeInstanceDebugId InstanceId, const TConstArrayView<FStateTreeExecutionFrame> ActiveFrames)
+{
+	OutputActiveStatesEventTrace(nullptr, InstanceId, ActiveFrames);
 }
 
 } // UE::StateTreeTrace
