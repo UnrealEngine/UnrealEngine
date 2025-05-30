@@ -1472,8 +1472,18 @@ void UMovieScene::UpgradeTimeRanges()
 
 	if (EditorData.ViewStart >= EditorData.ViewEnd)
 	{
-		EditorData.ViewStart = PlaybackRange.Value.GetLowerBoundValue() / TickResolution;
-		EditorData.ViewEnd   = PlaybackRange.Value.GetUpperBoundValue() / TickResolution;
+		// Update the working and view ranges to encompass the new range
+		const double RangeStartSeconds = PlaybackRange.Value.GetLowerBoundValue() / TickResolution;
+		const double RangeEndSeconds = PlaybackRange.Value.GetUpperBoundValue() / TickResolution;
+
+		// Initialize the working and view range with a little bit more space
+		const double OutputChange = (RangeEndSeconds - RangeStartSeconds) * 0.1;
+
+		double ExpandedStart = RangeStartSeconds - OutputChange;
+		double ExpandedEnd = RangeEndSeconds + OutputChange;
+
+		EditorData.ViewStart = ExpandedStart;
+		EditorData.ViewEnd   = ExpandedEnd;
 	}
 
 	if (SelectionRange.Value.GetLowerBound().IsOpen() || SelectionRange.Value.GetUpperBound().IsOpen())

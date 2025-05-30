@@ -110,17 +110,17 @@ struct FMovieSceneEditorData
 	TArray<FString> PinnedNodes;
 
 	/** The last view-range start that the user was observing */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	double ViewStart;
 	/** The last view-range end that the user was observing */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	double ViewEnd;
 
 	/** User-defined working range start in which the entire sequence should reside. */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	double WorkStart;
 	/** User-defined working range end in which the entire sequence should reside. */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	double WorkEnd;
 
 	/** Deprecated */
