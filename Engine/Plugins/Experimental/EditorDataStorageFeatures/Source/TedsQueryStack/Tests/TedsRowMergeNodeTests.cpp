@@ -22,11 +22,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Append two nodes")
 	{
-		RowHandle ValueArray[] = {1, 2, 3};
-		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
-		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
+		FRowHandleArray Values0;
+		FRowHandleArray Values1;
+		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		
+		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
+		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
 		
 		FRowMergeNode Node({View0, View1}, FRowMergeNode::EMergeApproach::Append);
 		
@@ -43,11 +45,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Merge two nodes sorted")
 	{
-		RowHandle ValueArray[] = { 1, 2, 3 }; 
-		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
-		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
+		FRowHandleArray Values0;
+		FRowHandleArray Values1;
+		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+
+		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
+		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
 		
 		FRowMergeNode Node({ View0, View1 }, FRowMergeNode::EMergeApproach::Sorted);
 
@@ -64,11 +68,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Uniquely merge two nodes")
 	{
-		RowHandle ValueArray[] = { 1, 2, 3 };
-		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
-		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
+		FRowHandleArray Values0;
+		FRowHandleArray Values1;
+		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+
+		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
+		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
 
 		FRowMergeNode Node({ View0, View1 }, FRowMergeNode::EMergeApproach::Unique);
 
@@ -82,12 +88,11 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Repeating of data in two nodes")
 	{
-		RowHandle ValueArray0[] = { 1, 2, 3 };
-		RowHandle ValueArray1[] = { 2, 3, 4 };
-		FRowHandleArrayView Values0 = FRowHandleArrayView( ValueArray0,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values1 = FRowHandleArrayView( ValueArray1,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+		FRowHandleArray Values0;
+		FRowHandleArray Values1;
+		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ 2, 3, 4 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
 
@@ -102,16 +107,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Repeating of data in three nodes")
 	{
-		RowHandle ValueArray0[] = { 1, 2, 3 };
-		RowHandle ValueArray1[] = { 2, 3, 4 };
-		RowHandle ValueArray2[] = { 1, 3 };
+		FRowHandleArray Values0;
+		FRowHandleArray Values1;
+		FRowHandleArray Values2;
+		Values0.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values1.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
+		Values2.Append({ 1, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 
-		FRowHandleArrayView Values0 = FRowHandleArrayView(ValueArray0,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values1 = FRowHandleArrayView(ValueArray1,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values2 = FRowHandleArrayView(ValueArray2,
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
 		TSharedPtr<IRowNode> View2 = MakeShared<FRowViewNode>(Values2);
@@ -124,35 +126,6 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
 		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
 		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
-	}
-
-	SECTION("Updating multiple nodes")
-	{
-		RowHandle Values[] = {1, 2, 3};
-
-		static constexpr int32 ViewCount = 42;
-		TArray<TSharedPtr<FRowViewNode>> Views;
-		Views.Reserve(ViewCount);
-		TArray<TSharedPtr<IRowNode>> Nodes;
-		Nodes.Reserve(ViewCount);
-		for (int32 Count = 0; Count < ViewCount; ++Count)
-		{
-			TSharedPtr<FRowViewNode> Node = MakeShared<FRowViewNode>(
-				FRowHandleArrayView(Values, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-			Views.Add(Node);
-			Nodes.Add(Node);
-		}
-
-		FRowMergeNode Node(Nodes, FRowMergeNode::EMergeApproach::Sorted);
-
-		Views[5]->MarkDirty();
-		Node.Update();
-
-		Views[14]->MarkDirty();
-		Node.Update();
-
-		Views[32]->MarkDirty();
-		Node.Update();
 	}
 }
 

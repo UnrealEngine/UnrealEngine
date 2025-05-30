@@ -69,9 +69,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Rows.GetRows();
 	}
 
-	FRowHandleArray* FRowQueryResultsNode::GetMutableRows()
+	FRowHandleArray& FRowQueryResultsNode::GetMutableRows()
 	{
-		return &Rows;
+		return Rows;
 	}
 
 	void FRowQueryResultsNode::RefreshInternal(FRowHandleArray& TargetRows)

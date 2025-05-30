@@ -36,8 +36,12 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemVisible, TableViewerItemPtr);
 		DECLARE_MULTICAST_DELEGATE(FOnModelChanged);
 
-		TEDSTABLEVIEWER_API FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& RowQueryStack, const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
-			const IUiProvider::FPurposeID& CellWidgetPurpose, const IUiProvider::FPurposeID& HeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate);
+		TEDSTABLEVIEWER_API FTedsTableViewerModel(
+			const TSharedPtr<QueryStack::IRowNode>& RowQueryStack,
+			const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
+			const IUiProvider::FPurposeID& CellWidgetPurpose, 
+			const IUiProvider::FPurposeID& HeaderWidgetPurpose, 
+			const FIsItemVisible& InIsItemVisibleDelegate);
 
 		~FTedsTableViewerModel();
 

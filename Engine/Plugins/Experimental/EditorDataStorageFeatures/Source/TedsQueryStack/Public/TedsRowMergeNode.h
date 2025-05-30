@@ -26,7 +26,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
-		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
+		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
 	private:
 		void Merge();

@@ -8,9 +8,6 @@ namespace UE::Editor::DataStorage::QueryStack
 		: Parent(MoveTemp(InParent))
 		, bIsEnabled(bInIsEnabled)
 	{
-		FRowHandleArray* Rows = Parent->GetMutableRows();
-		checkf(Rows != nullptr, TEXT("FRowOrderInversionNode requires a parent that can provide mutable rows."));
-
 		if (bInIsEnabled)
 		{
 			ApplyOrder();
@@ -62,18 +59,14 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Parent->GetRows();
 	}
 
-	FRowHandleArray* FRowOrderInversionNode::GetMutableRows()
+	FRowHandleArray& FRowOrderInversionNode::GetMutableRows()
 	{
 		return Parent->GetMutableRows();
 	}
 
 	void FRowOrderInversionNode::ApplyOrder()
 	{
-		if (FRowHandleArray* Rows = Parent->GetMutableRows())
-		{
-			Rows->InvertOrder();
-		}
-
+		Parent->GetMutableRows().InvertOrder();
 		Revision++;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

@@ -28,8 +28,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Rows.GetRows();
 	}
 
-	FRowHandleArray* FRowArrayNode::GetMutableRows()
+	FRowHandleArray& FRowArrayNode::GetMutableRows()
 	{
-		return &Rows;
+		return Rows;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

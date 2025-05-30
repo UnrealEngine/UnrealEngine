@@ -8,26 +8,25 @@
 namespace UE::Editor::DataStorage::QueryStack
 {
 	/**
-	 * Stores a view to a list of rows. The container that view is pointing to needs to be kept alive for
+	 * Stores a reference to row handle array. The row handle array that this view is pointing to needs to be kept alive for
 	 * as long as this Query Stack node is alive.
 	 */
 	class FRowViewNode : public IRowNode
 	{
 	public:
-		FRowViewNode() = default;
-		TEDSQUERYSTACK_API explicit FRowViewNode(FRowHandleArrayView Rows);
+		TEDSQUERYSTACK_API explicit FRowViewNode(FRowHandleArray& Rows);
 		virtual ~FRowViewNode() override = default;
 
 		TEDSQUERYSTACK_API void MarkDirty();
-		TEDSQUERYSTACK_API void ResetView(FRowHandleArrayView InRows);
+		TEDSQUERYSTACK_API void ResetView(FRowHandleArray& InRows);
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
-		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
+		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
 	private:
-		FRowHandleArrayView Rows;
+		FRowHandleArray* Rows = nullptr;
 		RevisionId Revision = 0;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

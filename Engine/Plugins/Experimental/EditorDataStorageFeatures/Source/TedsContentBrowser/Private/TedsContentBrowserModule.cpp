@@ -122,12 +122,7 @@ namespace UE::Editor::ContentBrowser
 			return;
 		}
 
-		FRowHandleArray* Rows = RowQueryStack->GetMutableRows();
-		if (ensureMsgf(Rows, TEXT("Expected the row query stack to be mutable since it is used in the table viewer")))
-		{
-			Rows->Empty();
-		}
-		
+		RowQueryStack->GetMutableRows().Empty();
 		ContentBrowserItemMap.Empty();
 
 		for(TSharedPtr<FAssetViewItem> Item : *InItemsSource)
@@ -151,11 +146,8 @@ namespace UE::Editor::ContentBrowser
 		{
 			ContentBrowserItemMap.Emplace(RowHandle, Item);
 			
-			FRowHandleArray* Rows = RowQueryStack->GetMutableRows();
-			if (ensureMsgf(Rows, TEXT("Expected the row query stack to be mutable since it is used in the table viewer")))
-			{
-				Rows->Add(RowHandle);
-			}
+			FRowHandleArray& Rows = RowQueryStack->GetMutableRows();
+			Rows.Add(RowHandle);
 		}
 	}
 

@@ -10,17 +10,10 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::QueryStack;
 
-	SECTION("Empty view")
-	{
-		FRowViewNode View;
-		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
-		CHECK_MESSAGE(TEXT("Default for rows is not empty."), View.GetRows().IsEmpty());
-	}
-
 	SECTION("View with a few row handles")
 	{
-		RowHandle ValueArray[] = { 1, 2, 3 };
-		FRowHandleArrayView RowHandles(ValueArray, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+		FRowHandleArray RowHandles;
+		RowHandles.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 		FRowViewNode View(RowHandles);
 		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
 		
@@ -34,7 +27,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 
 	SECTION("Mark dirty")
 	{
-		FRowViewNode View;
+		FRowHandleArray RowHandles;
+		FRowViewNode View(RowHandles);
 		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
 		
 		View.MarkDirty();

@@ -7,11 +7,8 @@ namespace UE::Editor::DataStorage::QueryStack
 	FRowHandleSortNode::FRowHandleSortNode(TSharedPtr<IRowNode> InParent)
 		: Parent(MoveTemp(InParent))
 	{
-		FRowHandleArray* ParentRows = Parent->GetMutableRows();
-		checkf(ParentRows != nullptr, 
-			TEXT("FRowHandleSortNode requires a parent node that provides write access to its row handle array."));
-
-		ParentRows->Sort();
+		FRowHandleArray& ParentRows = Parent->GetMutableRows();
+		ParentRows.Sort();
 		ParentRevision = Parent->GetRevision();
 	}
 
@@ -26,7 +23,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		if (Parent->GetRevision() != ParentRevision)
 		{
-			Parent->GetMutableRows()->Sort();
+			Parent->GetMutableRows().Sort();
 			ParentRevision = Parent->GetRevision();
 		}
 	}
@@ -36,7 +33,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Parent->GetRows();
 	}
 
-	FRowHandleArray* FRowHandleSortNode::GetMutableRows()
+	FRowHandleArray& FRowHandleSortNode::GetMutableRows()
 	{
 		return Parent->GetMutableRows();
 	}

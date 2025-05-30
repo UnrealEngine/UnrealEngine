@@ -25,27 +25,21 @@ namespace UE::Editor::DataStorage::QueryStack
 		};
 	} // namespace Private
 
-	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent, 
+	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent,
 		FTimespan InMaxFrameDuration)
 		: Parent(MoveTemp(InParent))
 		, MaxFrameDuration(InMaxFrameDuration)
 		, Storage(InStorage)
 	{
-		FRowHandleArray* ParentRows = Parent->GetMutableRows();
-		checkf(ParentRows != nullptr,
-			TEXT("FRowHandleSortNode requires a parent node that provides write access to its row handle array."));
 	}
 
-	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent, 
+	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent,
 		TSharedPtr<const FColumnSorterInterface> InColumnSorter, FTimespan InMaxFrameDuration)
 		: ColumnSorter(MoveTemp(InColumnSorter))
 		, Parent(MoveTemp(InParent))
 		, MaxFrameDuration(InMaxFrameDuration)
 		, Storage(InStorage)
 	{
-		FRowHandleArray* ParentRows = Parent->GetMutableRows();
-		checkf(ParentRows != nullptr, 
-			TEXT("FRowHandleSortNode requires a parent node that provides write access to its row handle array."));
 	}
 
 	void FRowSortNode::SetColumnSorter(TSharedPtr<const FColumnSorterInterface> InColumnSorter)
@@ -128,97 +122,73 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowSortNode::SetupFixedSize64()
 	{
-		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
-		{
-			FRowHandleArrayView Rows = Parent->GetRows();
-			TArrayView<RowHandle> RowView = MutableRows->GetMutableRows(MutableRows->IsUnique()
-				? FRowHandleArray::EFlags::IsUnique
-				: FRowHandleArray::EFlags::None);
-			SortContext->PrefixArray.AddUninitialized(Rows.Num());
-			SortContext->Tasks.CollectPrefixes(SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
-			SortContext->Tasks.AddBarrier();
+		FRowHandleArray& MutableRows = Parent->GetMutableRows();
+		FRowHandleArrayView Rows = Parent->GetRows();
+		TArrayView<RowHandle> RowView = MutableRows.GetMutableRows(MutableRows.IsUnique()
+			? FRowHandleArray::EFlags::IsUnique
+			: FRowHandleArray::EFlags::None);
+		SortContext->PrefixArray.AddUninitialized(Rows.Num());
+		SortContext->Tasks.CollectPrefixes(SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+		SortContext->Tasks.AddBarrier();
 
-			SortContext->Tasks.RadixSortPrefixes(SortContext->PrefixArray);
-			SortContext->Tasks.AddBarrier();
+		SortContext->Tasks.RadixSortPrefixes(SortContext->PrefixArray);
+		SortContext->Tasks.AddBarrier();
 
-			SortContext->Tasks.CopyPrefixesToRowHandleArray(RowView, SortContext->PrefixArray);
-		}
-		else
-		{
-			checkf(false, TEXT("A 64-bit fixed size sort was attempted on a parent node that can't provide mutable rows."));
-		}
+		SortContext->Tasks.CopyPrefixesToRowHandleArray(RowView, SortContext->PrefixArray);
 	}
 
 	void FRowSortNode::SetupFixedSizeOnly()
 	{
-		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
+		FRowHandleArray& MutableRows = Parent->GetMutableRows();
+		FRowHandleArrayView Rows = Parent->GetRows();
+		SortContext->PrefixArray.AddUninitialized(Rows.Num());
+		SortContext->Tasks.CollectPrefixes(
+			SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+		SortContext->Tasks.AddBarrier();
+
+		SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
+		FRowHandleArray::EFlags Flags = MutableRows.IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+		SortContext->Tasks.BucketizeRange(MutableRows.GetMutableRows(Flags), SortContext->PrefixArray,
+			SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize,
+			0 /* Never fall down to a comparative sort. The assumption is that this is called when all prefixes are the same limited size, though this is not mandatory. */);
+	}
+
+	void FRowSortNode::SetupComparativeSort()
+	{
+		FRowHandleArray& MutableRows = Parent->GetMutableRows();
+		FRowHandleArray::EFlags Flags = MutableRows.IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+		SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows.GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
+		SortContext->Tasks.AddBarrier();
+
+		SortContext->RowHandleArray.AddUninitialized(MutableRows.Num() / 2); // Used only for the right portion of the merge for temporary storage.
+		SortContext->Tasks.MergeSortedAdjacentRanges(
+			MutableRows.GetMutableRows(Flags), SortContext->RowHandleArray, Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
+	}
+
+	void FRowSortNode::SetupHybridSort()
+	{
+		FRowHandleArray& MutableRows = Parent->GetMutableRows();
+		FRowHandleArrayView Rows = Parent->GetRows();
+			
+		if (Rows.Num() >= Private::FSortContext::SortBatchSize)
 		{
-			FRowHandleArrayView Rows = Parent->GetRows();
 			SortContext->PrefixArray.AddUninitialized(Rows.Num());
 			SortContext->Tasks.CollectPrefixes(
 				SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
 			SortContext->Tasks.AddBarrier();
 
 			SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
-			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
-			SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray,
+			FRowHandleArray::EFlags Flags = MutableRows.IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+			SortContext->Tasks.BucketizeRange(MutableRows.GetMutableRows(Flags), SortContext->PrefixArray,
 				SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize,
-				0 /* Never fall down to a comparative sort. The assumption is that this is called when all prefixes are the same limited size, though this is not mandatory. */);
+				Private::FSortContext::SortBatchSize);
 		}
 		else
 		{
-			checkf(false, TEXT("A fixed size sort was attempted on a parent node that can't provide mutable rows."));
-		}
-	}
-
-	void FRowSortNode::SetupComparativeSort()
-	{
-		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
-		{
-			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
-			SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows->GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
-			SortContext->Tasks.AddBarrier();
-
-			SortContext->RowHandleArray.AddUninitialized(MutableRows->Num() / 2); // Used only for the right portion of the merge for temporary storage.
-			SortContext->Tasks.MergeSortedAdjacentRanges(
-				MutableRows->GetMutableRows(Flags), SortContext->RowHandleArray, Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
-		}
-		else
-		{
-			checkf(false, TEXT("A 64-bit fixed size sort was attempted on a parent node that can't provide mutable rows."));
-		}
-	}
-
-	void FRowSortNode::SetupHybridSort()
-	{
-		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
-		{
-			FRowHandleArrayView Rows = Parent->GetRows();
-			
-			if (Rows.Num() >= Private::FSortContext::SortBatchSize)
-			{
-				SortContext->PrefixArray.AddUninitialized(Rows.Num());
-				SortContext->Tasks.CollectPrefixes(
-					SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
-				SortContext->Tasks.AddBarrier();
-
-				SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
-				FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
-				SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray,
-					SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize,
-					Private::FSortContext::SortBatchSize);
-			}
-			else
-			{
-				// If there are less than the sort batch size of entries then there's no need for a prefix pass as it'll add extra work to sort since each
-				// bucket is going to be smaller than the batch size and instantly go to comparative sort.
-				FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
-				SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows->GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
-			}
-		}
-		else
-		{
-			checkf(false, TEXT("A hybrid sort was attempted on a parent node that can't provide mutable rows."));
+			// If there are less than the sort batch size of entries then there's no need for a prefix pass as it'll add extra work to sort since each
+			// bucket is going to be smaller than the batch size and instantly go to comparative sort.
+			FRowHandleArray::EFlags Flags = MutableRows.IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+			SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows.GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
 		}
 	}
 
@@ -227,7 +197,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Parent->GetRows();
 	}
 
-	FRowHandleArray* FRowSortNode::GetMutableRows()
+	FRowHandleArray& FRowSortNode::GetMutableRows()
 	{
 		return Parent->GetMutableRows();
 	}

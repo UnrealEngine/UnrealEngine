@@ -8,7 +8,7 @@ namespace UE::Editor::DataStorage::QueryStack
 {
 	/**
 	 * Sorts the rows in the parent by row handle. Prefer this over using the FRowSortNode when sorting
-	 * by row handle as this is somewhat faster and allows the row handle array to get its sorted status.
+	 * by row handle as this is somewhat faster and allows the row handle array to keep its sorted status.
 	 * If the row handle array is already sorted this node doesn't do any work, making it even faster than
 	 * using FRowSortNode.
 	 */
@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
-		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
+		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
 	private:
 		TSharedPtr<IRowNode> Parent;

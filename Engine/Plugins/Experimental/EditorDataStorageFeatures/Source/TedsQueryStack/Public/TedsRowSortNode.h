@@ -31,9 +31,9 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FRowSortNode : public IRowNode
 	{
 	public:
-		TEDSQUERYSTACK_API FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent, 
+		TEDSQUERYSTACK_API FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent,
 			FTimespan InMaxFrameDuration = FTimespan::FromMilliseconds(10));
-		TEDSQUERYSTACK_API FRowSortNode(ICoreProvider& InStorge, TSharedPtr<IRowNode> InParent, 
+		TEDSQUERYSTACK_API FRowSortNode(ICoreProvider& InStorge, TSharedPtr<IRowNode> InParent,
 			TSharedPtr<const FColumnSorterInterface> InColumnSorter, FTimespan InMaxFrameDuration = FTimespan::FromMilliseconds(10));
 		virtual ~FRowSortNode() override = default;
 
@@ -43,7 +43,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
-		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
+		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
 	private:
 		void SetupFixedSize64();

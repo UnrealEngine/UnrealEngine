@@ -45,9 +45,9 @@ namespace UE::Editor::DataStorage::QueryStack
 			return Rows.GetRows();
 		}
 		
-		virtual FRowHandleArray* GetMutableRows() override
+		virtual FRowHandleArray& GetMutableRows() override
 		{
-			return nullptr;
+			return Rows;
 		}
 		
 		virtual RevisionId GetRevision() const override

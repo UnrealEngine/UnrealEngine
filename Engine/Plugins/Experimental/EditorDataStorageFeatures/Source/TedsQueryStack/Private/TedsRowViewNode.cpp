@@ -4,8 +4,8 @@
 
 namespace UE::Editor::DataStorage::QueryStack
 {
-	FRowViewNode::FRowViewNode(FRowHandleArrayView Rows)
-		: Rows(Rows)
+	FRowViewNode::FRowViewNode(FRowHandleArray& Rows)
+		: Rows(&Rows)
 	{}
 
 	void FRowViewNode::MarkDirty()
@@ -13,9 +13,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		Revision++;
 	}
 
-	void FRowViewNode::ResetView(FRowHandleArrayView InRows)
+	void FRowViewNode::ResetView(FRowHandleArray& InRows)
 	{
-		Rows = InRows;
+		Rows = &InRows;
 		MarkDirty();
 	}
 
@@ -30,11 +30,13 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	FRowHandleArrayView FRowViewNode::GetRows() const
 	{
-		return Rows;
+		return Rows->GetRows();
 	}
 
-	FRowHandleArray* FRowViewNode::GetMutableRows()
+	FRowHandleArray& FRowViewNode::GetMutableRows()
 	{
-		return nullptr;
+		// No need to check for validity as there's no function that allows a null pointer. The reason it's a pointer
+		// is so it can be reassigned.
+		return *Rows;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack
