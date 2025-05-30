@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 void SaveDefaultPlatformFile();
 void UsePlatformFileStubIfRequired();
 void UseDefaultPlatformFile();
