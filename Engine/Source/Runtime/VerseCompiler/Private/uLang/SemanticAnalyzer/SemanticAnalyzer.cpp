@@ -2996,7 +2996,7 @@ public:
         SmallDefinitionArray ConstrainedDefinitions = ConstrainedDefinitionScope.FindDefinitions(
             CompatConstraintDefinition->GetName(),
             EMemberOrigin::InheritedOrOriginal,
-            CompatConstraintDefinition->_Qualifier);
+            CompatConstraintDefinition->_Qualifier.GetConstrainedQualifier());
 
         // If there are multiple constrained definitions with the same name, try to resolve which is
         // constrained by looking at function domains.

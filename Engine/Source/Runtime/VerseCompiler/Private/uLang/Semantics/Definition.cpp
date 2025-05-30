@@ -9,6 +9,33 @@
 
 namespace uLang
 {
+SQualifier SQualifier::GetConstrainedQualifier() const
+{
+    if (_Type == EType::NominalType)
+    {
+        const CDefinition* ConstrainedDefinition = U._NominalType->Definition()->GetConstrainedDefinition();
+        ULANG_ASSERT(ConstrainedDefinition);
+        const CLogicalScope* ConstrainedLogicalScope = ConstrainedDefinition->DefinitionAsLogicalScopeNullable();
+        ULANG_ASSERT(ConstrainedLogicalScope);
+        const CTypeBase* ConstrainedType = ConstrainedLogicalScope->ScopeAsType();
+        ULANG_ASSERT(ConstrainedType);
+        const CNominalType* ConstrainedNominalType = ConstrainedType->GetNormalType().AsNominalType();
+        ULANG_ASSERT(ConstrainedNominalType);
+        return SQualifier::NominalType(ConstrainedNominalType);
+    }
+    if (_Type == EType::LogicalScope)
+    {
+        const CDefinition* Definition = U._LogicalScope->ScopeAsDefinition();
+        ULANG_ASSERT(Definition);
+        const CDefinition* ConstrainedDefinition = Definition->GetConstrainedDefinition();
+        ULANG_ASSERT(ConstrainedDefinition);
+        const CLogicalScope* ConstrainedLogicalScope = ConstrainedDefinition->DefinitionAsLogicalScopeNullable();
+        ULANG_ASSERT(ConstrainedLogicalScope);
+        return SQualifier::LogicalScope(ConstrainedLogicalScope);
+    }
+    return *this;
+}
+
 CDefinition::CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name)
     : CNamed(Name)
     , _EnclosingScope(EnclosingScope)
@@ -152,5 +179,4 @@ SQualifier CDefinition::GetImplicitQualifier() const
     const CDefinition& BaseDefinition = GetBaseOverriddenDefinition();
     return BaseDefinition._EnclosingScope.GetLogicalScope().AsQualifier();
 }
-
 }  // namespace uLang

@@ -49,6 +49,8 @@ struct SQualifier
 
     EType _Type;
 
+    SQualifier GetConstrainedQualifier() const;
+
     const CNominalType* GetNominalType() const
     {
         if (_Type == EType::NominalType)
