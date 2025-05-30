@@ -127,4 +127,10 @@ TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(UE::Editor::Da
 	return SNullWidget::NullWidget;
 }
 
+FText FOutlinerLabelWidgetConstructor::CreateWidgetDisplayNameText(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
+{
+	return LOCTEXT("OutlinerLabelDisplayText", "Item Label");
+}
+
 #undef LOCTEXT_NAMESPACE
