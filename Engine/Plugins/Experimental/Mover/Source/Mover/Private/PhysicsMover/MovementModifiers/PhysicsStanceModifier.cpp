@@ -2,13 +2,96 @@
 
 #include "PhysicsMover/MovementModifiers/PhysicsStanceModifier.h"
 
+#include "Chaos/ParticleHandle.h"
 #include "Components/CapsuleComponent.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "DefaultMovementSet/Settings/StanceSettings.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "PhysicsMover/Modes/PhysicsDrivenWalkingMode.h"
 #include "PhysicsMover/Modes/PhysicsDrivenFallingMode.h"
+#include "PhysicsMover/PhysicsMovementUtils.h"
 
+void FPhysicsStanceModifier::ApplyModifierMove(UMoverComponent* MoverComp, const FMoverSyncState& InSyncState)
+{
+	if (const UBaseMovementMode* MovementMode = MoverComp->FindMovementModeByName(InSyncState.MovementMode))
+	{
+		if (MovementMode->Implements<UPhysicsCharacterMovementModeInterface>())
+		{
+			if (const IPhysicsCharacterMovementModeInterface* PhysicsMode = CastChecked<IPhysicsCharacterMovementModeInterface>(MovementMode))
+			{
+				if (FMoverSyncState* MoverState = const_cast<FMoverSyncState*>(&InSyncState))
+				{
+					if (UPrimitiveComponent* PrimitiveComp = Cast<UPrimitiveComponent>(MoverComp->GetUpdatedComponent()))
+					{
+						FMoverDefaultSyncState& SyncState = MoverState->SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+						FVector TargetPosition = SyncState.GetLocation_WorldSpace();
+						const float TargetHeight = PhysicsMode->GetTargetHeight();
+
+						const FVector UpDir = MoverComp->GetUpDirection();
+						FFloorCheckResult FloorResult;
+						float FloorDist = UE_BIG_NUMBER;
+						UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
+
+						if (SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.bBlockingHit)
+						{
+							// Last floor distance is ok in this case
+							FloorDist = FloorResult.FloorDist;
+						}
+						else
+						{
+							// Perform a raycast if no floor found (e.g., on rollbacks)
+							FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PhysicsFloorTest), false, PrimitiveComp->GetOwner());
+							QueryParams.bTraceIntoSubComponents = false;
+							const ECollisionChannel CollisionChannel = PrimitiveComp->GetCollisionObjectType();
+							FCollisionResponseParams ResponseParams(ECR_Overlap);
+							ResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
+							ResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
+							ResponseParams.CollisionResponse.SetResponse(ECC_Vehicle, ECR_Block);
+							ResponseParams.CollisionResponse.SetResponse(ECC_Destructible, ECR_Block);
+							ResponseParams.CollisionResponse.SetResponse(ECC_PhysicsBody, ECR_Block);
+
+							PrimitiveComp->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+							const float AdjustedQueryDistance = 2.f * TargetHeight;
+
+							FVector Start = TargetPosition;
+							FVector End = Start - AdjustedQueryDistance * UpDir;
+							FHitResult OutHit;
+							TArray<FHitResult> Hits;
+							if (const UWorld* World = PrimitiveComp->GetWorld())
+							{
+								if (Chaos::Private::FGenericPhysicsInterface_Internal::RaycastMulti(World, Hits, Start, End, CollisionChannel, QueryParams, ResponseParams))
+								{
+									OutHit = Hits.Last();
+								}
+							}
+
+							FloorDist = UpDir.Dot(TargetPosition - OutHit.ImpactPoint);
+						}
+
+						if (FloorDist <= (2.f * TargetHeight))
+						{
+							TargetPosition += UpDir * (TargetHeight - FloorDist);
+						}
+						SyncState.SetTransforms_WorldSpace(
+							TargetPosition,
+							SyncState.GetOrientation_WorldSpace(),
+							SyncState.GetVelocity_WorldSpace(),
+							nullptr);
+
+						// Force update the character particle transform
+						if (Chaos::FPBDRigidParticleHandle* ParticleHandle = UPhysicsMovementUtils::GetRigidParticleHandleFromComponent(PrimitiveComp))
+						{
+							ParticleHandle->SetX(TargetPosition);
+							ParticleHandle->SetV(SyncState.GetVelocity_WorldSpace());
+						}
+					}
+				}
+			}
+		}
+	}
+}
 
 void FPhysicsStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
@@ -25,6 +108,8 @@ void FPhysicsStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTim
 				// Adjust the TargetHeight of all the relevant MovementModes
 				UpdateTargetHeight<UPhysicsDrivenWalkingMode>(MoverComp, OriginalHalfHeight, CrouchedHalfHeight, true);
 				UpdateTargetHeight<UPhysicsDrivenFallingMode>(MoverComp, OriginalHalfHeight, CrouchedHalfHeight, true);
+
+				ApplyModifierMove(MoverComp, SyncState);
 
 				ApplyMovementSettings(MoverComp);
 			}
@@ -52,6 +137,8 @@ void FPhysicsStanceModifier::OnEnd(UMoverComponent* MoverComp, const FMoverTimeS
 				// Adjust the TargetHeight of all the relevant MovementModes
 				UpdateTargetHeight<UPhysicsDrivenWalkingMode>(MoverComp, OriginalHalfHeight, CrouchedHalfHeight, false);
 				UpdateTargetHeight<UPhysicsDrivenFallingMode>(MoverComp, OriginalHalfHeight, CrouchedHalfHeight, false);
+
+				ApplyModifierMove(MoverComp, SyncState);
 
 				RevertMovementSettings(MoverComp);
 			}

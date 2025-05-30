@@ -672,6 +672,14 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 					UMoverComponent& MoverComp = GetMoverComponent();
 					FMoverAuxStateContext UnusedInvalidAuxState;
 					FMoverAuxStateContext UnusedAuxState;
+
+					// Prepare Networked SyncState for rollback
+					if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
+					{
+						FMoverDefaultSyncState& NetSyncState = LatestSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+						NetSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+					}
+
 					MoverComp.OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState);
 					GetCurrentStateData(Input.SyncState);
 					MoverComp.OnSimulationRollback(&Input.SyncState, &UnusedAuxState);

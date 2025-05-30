@@ -54,6 +54,8 @@ protected:
 			}
 		}
 	}
+
+	void ApplyModifierMove(UMoverComponent* MoverComp, const FMoverSyncState& InSyncState);
 };
 
 #undef UE_API
