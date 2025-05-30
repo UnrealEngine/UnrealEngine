@@ -735,7 +735,7 @@ namespace mu
 					int32 SizeX = ConstantImages[ConstantIndex].ImageSizeX; 
 					int32 SizeY = ConstantImages[ConstantIndex].ImageSizeY; 
 
-					for (int32 I = 0; I < ReallySkippedLODs; ++I)
+					for (int32 I = 0; I < LOD; ++I)
 					{
 						SizeX = FMath::DivideAndRoundUp(SizeX, 2);
 						SizeY = FMath::DivideAndRoundUp(SizeY, 2);
