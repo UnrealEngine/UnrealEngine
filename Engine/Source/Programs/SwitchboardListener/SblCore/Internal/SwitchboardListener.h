@@ -6,6 +6,7 @@
 #include "SwitchboardAuth.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
+#include "Containers/BitArray.h"
 #include "Containers/Queue.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
@@ -160,7 +161,18 @@ private:
 	bool Task_FreeListenerBinary(const FSwitchboardFreeListenerBinaryTask& InRenameProcessTask);
 
 	bool KillProcessNow(FRunningProcess* InProcess, float SoftKillTimeout = 0.0f);
+
+#if PLATFORM_WINDOWS
+	using FFlipModeMonitorSessionId = uint8;
+	static constexpr FFlipModeMonitorSessionId InvalidFlipModeSessionId = FFlipModeMonitorSessionId(-1);
+	static constexpr FFlipModeMonitorSessionId MaxFlipModeMonitorSessions = 16;
+	void HarvestExistingFlipModeSessions();
+	bool EnsureFlipModeSessionAvailable(FFlipModeMonitorSessionId SessionId, bool* bOutStoppedSession = nullptr);
+	FFlipModeMonitorSessionId AllocFlipModeMonitorSessionId();
+	void FreeFlipModeMonitorSessionId(FFlipModeMonitorSessionId SessionId);
+	FString MakeFlipModeMonitorSessionName(FFlipModeMonitorSessionId SessionId);
 	FRunningProcess* FindOrStartFlipModeMonitorForUUID(const FGuid& UUID);
+#endif
 
 	void CleanUpDisconnectedSockets();
 	void HandleStdout(const TSharedPtr<FRunningProcess>& Process);
@@ -261,6 +273,11 @@ private:
 	TQueue<TUniquePtr<FSwitchboardTask>, EQueueMode::Spsc> DisconnectTasks;
 	TArray<TSharedPtr<FRunningProcess>> RunningProcesses;
 	TArray<TSharedPtr<FRunningProcess>> FlipModeMonitors;
+
+#if PLATFORM_WINDOWS
+	TBitArray<> RunningFlipModeSessions;
+#endif
+
 	TArray<FSwitchboardMessageFuture> MessagesFutures;
 	TSharedPtr<FCpuUtilizationMonitor> CpuMonitor;
 

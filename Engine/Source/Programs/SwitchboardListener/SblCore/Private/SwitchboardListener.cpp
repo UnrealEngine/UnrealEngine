@@ -42,6 +42,7 @@
 #include <Windows.h>
 #include <WinUser.h>
 #include <shellapi.h>
+#include <evntrace.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #include "ScopedNvApi.h"
@@ -151,7 +152,7 @@ namespace
 			{QUIC_STATUS_VER_NEG_ERROR		 , TEXT("A version negotiation error was encountered.")},
 			{QUIC_STATUS_USER_CANCELED		 , TEXT("The peer app/user canceled the connection during the handshake.")},
 			{QUIC_STATUS_ALPN_NEG_FAILURE	 , TEXT("The connection handshake failed to negotiate a common ALPN.")},
-			{QUIC_STATUS_STREAM_LIMIT_REACHED , TEXT("A stream failed to start because the peer doesn't allow any more to be open at this time.")}
+			{QUIC_STATUS_STREAM_LIMIT_REACHED, TEXT("A stream failed to start because the peer doesn't allow any more to be open at this time.")}
 		};
 		if (FString* ErrorString = StatStringMap.Find(InStatus))
 		{
@@ -161,7 +162,6 @@ namespace
 	}
 
 #if PLATFORM_WINDOWS
-
 	/** 
 	 * Manages an instance of FScopedNvApi to keep the library initialized until it doesn't get used for a while.
 	 * The objective is to work around an issue where NvApi can sometimes cause hitches after it has been initialized for 
@@ -265,6 +265,8 @@ struct FRunningProcess
 	bool bUpdateClientsWithStdout = false;
 	bool bCombinedStdoutStderr = true;
 	bool bLockGpuClock = false;
+
+	FTSSimpleMulticastDelegate OnProcessEnded;
 
 	bool CreatePipes()
 	{
@@ -562,6 +564,12 @@ bool FSwitchboardListener::StartListening()
 		UE_LOGFMT(LogSwitchboard, Error, "MsQuic ListenerStart failed with status: {Status}", *GetQuicErrorStr(Status));
 		return false;
 	}
+
+#if PLATFORM_WINDOWS
+	// If we've made it this far, we were able to bind the listen endpoint successfully,
+	// which precludes interfering with any other running instance.
+	HarvestExistingFlipModeSessions();
+#endif
 
 	return true;
 }
@@ -1883,6 +1891,114 @@ static void FillOutTaskbarAutoHide(FSyncStatus& SyncStatus)
 
 
 #if PLATFORM_WINDOWS
+void FSwitchboardListener::HarvestExistingFlipModeSessions()
+{
+	RunningFlipModeSessions.Reserve(MaxFlipModeMonitorSessions);
+	RunningFlipModeSessions.Reset();
+
+	for (FFlipModeMonitorSessionId SessionId = 0; SessionId < MaxFlipModeMonitorSessions; ++SessionId)
+	{
+		bool bOutStoppedSession = false;
+		if (!EnsureFlipModeSessionAvailable(SessionId, &bOutStoppedSession))
+		{
+			UE_LOGFMT(LogSwitchboard, Error, "Unable to stop existing flip mode session {SessionId}", SessionId);
+			RunningFlipModeSessions.Add(true, 1);
+		}
+		else
+		{
+			if (bOutStoppedSession)
+			{
+				UE_LOGFMT(LogSwitchboard, Warning, "Stopped existing flip mode session {SessionId}", SessionId);
+			}
+
+			RunningFlipModeSessions.Add(false, 1);
+		}
+	}
+}
+
+
+bool FSwitchboardListener::EnsureFlipModeSessionAvailable(FFlipModeMonitorSessionId SessionId, bool* bOutStoppedSession)
+{
+	const FString SessionName = MakeFlipModeMonitorSessionName(SessionId);
+
+	EVENT_TRACE_PROPERTIES TraceProps;
+	FMemory::Memzero(TraceProps);
+	TraceProps.Wnode.BufferSize = sizeof(TraceProps);
+	TraceProps.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+
+	if (bOutStoppedSession != nullptr)
+	{
+		*bOutStoppedSession = false;
+	}
+
+	const uint32 Result = ControlTrace(0, *SessionName, &TraceProps, EVENT_TRACE_CONTROL_STOP);
+	if (Result == ERROR_SUCCESS || Result == ERROR_MORE_DATA)
+	{
+		if (bOutStoppedSession != nullptr)
+		{
+			*bOutStoppedSession = true;
+		}
+		return true;
+	}
+	else if (Result == ERROR_WMI_INSTANCE_NOT_FOUND)
+	{
+		// Didn't exist.
+		return true;
+	}
+
+	UE_LOGFMT(LogSwitchboard, Error, "Failed to stop flip mode session {SessionName} with result {Result}",
+		SessionName, Result);
+
+	return false;
+}
+
+
+FSwitchboardListener::FFlipModeMonitorSessionId FSwitchboardListener::AllocFlipModeMonitorSessionId()
+{
+	check(IsInGameThread());
+
+	const int32 AvailableId = RunningFlipModeSessions.FindAndSetFirstZeroBit();
+	if (AvailableId < 0)
+	{
+		UE_LOGFMT(LogSwitchboard, Error, "Failed to allocate flip mode monitor session ID; too many sessions");
+		return InvalidFlipModeSessionId;
+	}
+
+	UE_LOGFMT(LogSwitchboard, Verbose, "Allocated flip mode monitor session ID {ID}", AvailableId);
+
+	return static_cast<FFlipModeMonitorSessionId>(AvailableId);
+}
+
+
+void FSwitchboardListener::FreeFlipModeMonitorSessionId(FFlipModeMonitorSessionId SessionId)
+{
+	check(IsInGameThread());
+
+	if (!ensure(SessionId < RunningFlipModeSessions.Num() && SessionId < MaxFlipModeMonitorSessions))
+	{
+		UE_LOGFMT(LogSwitchboard, Error, "Attempted to free invalid flip mode monitor session ID {Id}", SessionId);
+		return;
+	}
+
+	if (!ensure(RunningFlipModeSessions[SessionId]))
+	{
+		UE_LOGFMT(LogSwitchboard, Error, "Attempted to free unused flip mode monitor session ID {Id}", SessionId);
+		return;
+	}
+
+	RunningFlipModeSessions[SessionId] = false;
+
+	UE_LOGFMT(LogSwitchboard, Verbose, "Freed flip mode monitor session ID {ID}", SessionId);
+}
+
+
+FString FSwitchboardListener::MakeFlipModeMonitorSessionName(FFlipModeMonitorSessionId SessionId)
+{
+	return FString::Printf(TEXT("switchboard_%s_presentmon_%d"),
+		 *ListenerEndpoint->ToString(), SessionId);
+}
+
+
 FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const FGuid& UUID)
 {
 	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::FindOrStartFlipModeMonitorForUUID);
@@ -1940,9 +2056,32 @@ FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const F
 
 	MonitorProcess->Path = FPaths::EngineDir() / TEXT("Binaries") / TEXT("ThirdParty") / TEXT("PresentMon") / TEXT("Win64") / TEXT("PresentMon-1.8.0-x64.exe");
 
-	FString Arguments = 
-		FString::Printf(TEXT("-session_name session_%d -output_stdout -terminate_on_proc_exit -stop_existing_session -process_id %d"), 
-		Process->PID, Process->PID);
+	const FFlipModeMonitorSessionId SessionId = AllocFlipModeMonitorSessionId();
+	if (SessionId == InvalidFlipModeSessionId)
+	{
+		UE_LOGFMT(LogSwitchboard, Error, "Failed to allocate flip mode monitor session");
+		return nullptr;
+	}
+
+	MonitorProcess->OnProcessEnded.AddLambda(
+		[this, SessionId]()
+		{
+			if (EnsureFlipModeSessionAvailable(SessionId))
+			{
+				FreeFlipModeMonitorSessionId(SessionId);
+			}
+			else
+			{
+				UE_LOGFMT(LogSwitchboard, Error, "Unable to recover flip mode monitor session {SessionId}", SessionId);
+			}
+		}
+	);
+
+	const FString SessionName = MakeFlipModeMonitorSessionName(SessionId);
+
+	const FString Arguments = FString::Printf(
+		TEXT("-session_name %s -output_stdout -terminate_on_proc_exit -stop_existing_session -process_id %d"), 
+		*SessionName, Process->PID);
 
 	MonitorProcess->Handle = FSwitchboardProcess::CreateProc(
 		*MonitorProcess->Path,
@@ -1966,9 +2105,10 @@ FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const F
 		MonitorProcess->ClosePipes();
 
 		// Log error
-		const FString ErrorMsg = FString::Printf(TEXT("Could not start FlipMode monitor  %s"), *MonitorProcess->Path);
+		const FString ErrorMsg = FString::Printf(TEXT("Could not start FlipMode monitor %s"), *MonitorProcess->Path);
 		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
 
+		FreeFlipModeMonitorSessionId(SessionId);
 		return nullptr;
 	}
 
@@ -2578,6 +2718,8 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 						}
 					}
 				}
+
+				Process->OnProcessEnded.Broadcast();
 
 				FPlatformProcess::CloseProc(Process->Handle);
 				Process->ClosePipes();

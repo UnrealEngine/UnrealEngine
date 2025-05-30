@@ -65,7 +65,8 @@ FWindowsSwitchboardProcess::FCreateProcResult FWindowsSwitchboardProcess::Create
 
 	// initialize startup info
 	CreateFlags |= EXTENDED_STARTUPINFO_PRESENT;
-	STARTUPINFOEXW StartupInfoEx = { 0 };
+	STARTUPINFOEXW StartupInfoEx;
+	FMemory::Memzero(StartupInfoEx);
 	StartupInfoEx.StartupInfo = {
 		sizeof(STARTUPINFOEXW),
 		nullptr,
