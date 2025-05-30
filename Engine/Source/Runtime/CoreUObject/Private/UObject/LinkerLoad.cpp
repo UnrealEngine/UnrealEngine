@@ -4409,6 +4409,13 @@ int32 FLinkerLoad::LoadMetaDataFromExportMap(bool bForcePreload)
 		}
 	}
 
+	if (LinkerRoot && IsValid(DeprecatedMetaData))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LinkerRoot->DeprecatedMetaData = DeprecatedMetaData;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	return DeprecatedMetaDataIndex;
 }
 #endif // WITH_METADATA

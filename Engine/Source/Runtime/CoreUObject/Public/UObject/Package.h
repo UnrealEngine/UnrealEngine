@@ -55,6 +55,7 @@ class FSavePackageContext;
 class FString;
 class ITargetPlatform;
 class UFunction;
+class UDEPRECATED_MetaData;
 struct FAssetData;
 struct FMD5Hash;
 struct FPackageSaveInfo;
@@ -217,6 +218,8 @@ class UPackage : public UObject
 	{
 	};
 
+	friend UDEPRECATED_MetaData;
+
 public:
 
 	UPackage(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get())
@@ -364,6 +367,10 @@ private:
 #if WITH_METADATA
 	// MetaData for the editor
 	FMetaData MetaData;
+
+	// Deprecated UMetaData member when loading older packages
+	UE_DEPRECATED(5.6, "UMetaData was replaced by FMetaData, this member is only used for migrating t he existing data, do not use.")
+	UDEPRECATED_MetaData* DeprecatedMetaData = nullptr;
 #endif // WITH_METADATA
 
 #if WITH_EDITORONLY_DATA

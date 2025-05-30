@@ -241,6 +241,10 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 			ClearFlags(RF_Standalone);
 			MarkAsGarbage();
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			GetPackage()->DeprecatedMetaData = nullptr;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			// This deprecated object is no longer needed now that we have converted it to FMetaData. However,
 			// if loading from disk, the linker might still be referring to the deprecated metadata export which
 			// may be GC'd during load. Thus, we remove the export to avoid issues during loading.
