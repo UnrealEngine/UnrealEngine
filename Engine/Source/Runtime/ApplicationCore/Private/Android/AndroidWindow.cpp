@@ -678,8 +678,9 @@ void FAndroidWindow::CalculateSurfaceSize(int32_t& SurfaceWidth, int32_t& Surfac
 	}
 	else
 	{
+#if !USE_ANDROID_STANDALONE
 		FAndroidWindow::WaitForWindowDimensions();
-
+#endif
 		SurfaceWidth = (GSurfaceViewWidth > 0) ? GSurfaceViewWidth : CachedNativeWindowWidth;
 		SurfaceHeight = (GSurfaceViewHeight > 0) ? GSurfaceViewHeight : CachedNativeWindowHeight;
 	}
