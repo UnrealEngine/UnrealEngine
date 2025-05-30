@@ -9,6 +9,7 @@
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/WildcardString.h"
 #include "HAL/FileManager.h"
+#include "Templates/Greater.h"
 
 struct FAssetMemoryBreakdown
 {
