@@ -30,7 +30,7 @@ namespace AutomationTool
 	[ParamHelp("run", "Run the game after it is built (including server, if -server)", ParamType = typeof(bool))]
 	[ParamHelp("zenstore", "Save cooked output data to the Zen storage server", ParamType = typeof(bool))]
 	[ParamHelp("iterate", "Uses the iterative cooking/deploy", ParamType = typeof(bool))]
-	[ParamHelp("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)", ParamType = typeof(bool))]
+	[ParamHelp("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -forcerecook=false)", ParamType = typeof(bool))]
 	[ParamHelp("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base", ParamType = typeof(bool))]
 	public interface IProjectParamsHelpers
 	{

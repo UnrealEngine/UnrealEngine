@@ -57,7 +57,7 @@ namespace AutomationScripts
 			}
 			if (Params.IncrementalCook)
 			{
-				CommandletParams += " -cookincremental";
+				CommandletParams += " -forcerecook=false";
 			}
 			if (Params.IterativeCooking)
 			{
