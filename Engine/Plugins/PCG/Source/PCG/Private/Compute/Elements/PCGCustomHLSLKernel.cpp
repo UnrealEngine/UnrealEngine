@@ -511,6 +511,27 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 				{ OutputPin->Label.ToString() });
 		}
 	}
+	else if (CustomHLSLSettings->KernelType == EPCGKernelType::AttributeSetProcessor)
+	{
+		const FPCGPinProperties* InputPin = GetFirstInputPin();
+		const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin();
+
+		if (InputPin && OutputPin)
+		{
+			KernelSpecificPreamble += TEXT("    uint ElementIndex; // Assumption - element index identical in input and output data for processor.\n");
+
+			AddThreadInfoForPin(InputPin);
+			AddThreadInfoForPin(OutputPin);
+
+			// Automatically copy value of all attributes for this element.
+			// TODO pass in IDs of attributes that are actually present.
+			KernelSpecificPreamble += FString::Format(TEXT(
+				"\n"
+				"    // Attribute Set processor always initializes outputs by copying input data elements.\n"
+				"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
+				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+		}
+	}
 
 	FString Result;
 
@@ -1164,6 +1185,19 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				return false;
 			}
 		}
+		else if (bIsFirstInputPin && CustomHLSLSettings->KernelType == EPCGKernelType::AttributeSetProcessor)
+		{
+			if (!(Properties.AllowedTypes & EPCGDataType::Param))
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(
+					LOCTEXT("InvalidNonAttributeSetPrimaryInput", "'Attribute Set Processor' nodes require primary input pin to be of type 'Attribute Set', but found '{0}'."),
+					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
+					EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
 
 		if (!PCGComputeHelpers::IsTypeAllowedAsInput(Properties.AllowedTypes))
 		{
@@ -1204,13 +1238,26 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				return false;
 			}
 		}
-		else if (bIsFirstInputPin && CustomHLSLSettings->IsTextureKernel())
+		else if (bIsFirstOutputPin && CustomHLSLSettings->IsTextureKernel())
 		{
 			if (!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				StaticLogEntries.Emplace(FText::Format(
 					LOCTEXT("InvalidNonTexturePrimaryOutput", "'Texture Processor' and 'Texture Generator' nodes require primary output pin to be of type 'Base Texture', but found '{0}'."),
+					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
+					EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+		else if (bIsFirstOutputPin && CustomHLSLSettings->KernelType == EPCGKernelType::AttributeSetProcessor)
+		{
+			if (!(Properties.AllowedTypes & EPCGDataType::Param))
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(
+					LOCTEXT("InvalidNonAttributeSetPrimaryOutput", "'Attribute Set Processor' nodes require primary output pin to be of type 'Attribute Set', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
 #endif

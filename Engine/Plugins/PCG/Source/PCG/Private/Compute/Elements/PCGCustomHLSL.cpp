@@ -905,6 +905,10 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 				Properties.bAllowMultipleData = false;
 				Properties.bAllowEditMultipleData = false;
 			}
+			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
+			{
+				Properties.AllowedTypes = EPCGDataType::Param;
+			}
 		}
 
 		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape))
@@ -951,6 +955,11 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			{
 				bInitModeDrivenByKernel = true;
 				Properties.AllowedTypes = EPCGDataType::BaseTexture;
+			}
+			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
+			{
+				bInitModeDrivenByKernel = true;
+				Properties.AllowedTypes = EPCGDataType::Param;
 			}
 
 			Properties.bShowPropertiesGPU = !IsTextureKernel();
