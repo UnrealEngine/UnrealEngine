@@ -496,6 +496,10 @@ void UScriptableToolsEditorMode::OnToolPostBuild(
 	UInteractiveToolManager* InToolManager, EToolSide InSide, 
 	UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState)
 {
+	if (UScriptableInteractiveTool* ScriptTool = Cast<UScriptableInteractiveTool>(InBuiltTool))
+	{
+		ScriptTool->SetTargetWorld(GetInteractiveToolsContext()->GetWorld());
+	}
 }
 
 void UScriptableToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
