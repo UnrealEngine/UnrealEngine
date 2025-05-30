@@ -2,7 +2,7 @@
 
 #include "PCGEditorCommands.h"
 
-#include "PCGEditorGraphSchemaActions.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 
 #include "PCGSettings.h"
 

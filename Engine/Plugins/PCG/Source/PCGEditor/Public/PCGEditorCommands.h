@@ -13,10 +13,10 @@ struct FEdGraphSchemaAction;
 class FPCGEditorCommands : public TCommands<FPCGEditorCommands>
 {
 public:
-	FPCGEditorCommands();
+	PCGEDITOR_API FPCGEditorCommands();
 
 	// ~Begin TCommands<> interface
-	virtual void RegisterCommands() override;
+	PCGEDITOR_API virtual void RegisterCommands() override;
 	// ~End TCommands<> interface
 
 	TSharedPtr<FUICommandInfo> CollapseNodes;
@@ -82,7 +82,7 @@ public:
 	{}
 
 	// ~Begin TCommands<> interface
-	virtual void RegisterCommands() override;
+	PCGEDITOR_API virtual void RegisterCommands() override;
 	// ~End TCommands<> interface
 
 	/**
@@ -91,7 +91,7 @@ public:
 	 * @param InChord		The chord to use for lookup.
 	 * @return				A shared pointer to the schema action.
 	 */
-	TSharedPtr<FEdGraphSchemaAction> GetGraphActionByChord(const FInputChord& InChord) const;
+	PCGEDITOR_API TSharedPtr<FEdGraphSchemaAction> GetGraphActionByChord(const FInputChord& InChord) const;
 
 private:
 	/** An array of all the possible commands for spawning nodes. */

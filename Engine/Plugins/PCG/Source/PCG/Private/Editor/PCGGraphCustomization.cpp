@@ -74,3 +74,40 @@ bool FPCGGraphEditorCustomization::FilterSubgraph(const FSoftObjectPath& InSubgr
 		return bFilterSubgraphs && SubgraphFilterType == EPCGGraphEditorFiltering::Allow;
 	} 
 }
+
+bool FPCGGraphEditorCustomization::FiltersSettings() const
+{
+	if (bFilterSettings)
+	{
+		return true;
+	}
+	else if (const FPCGGraphEditorCustomization* Parent = GetParent())
+	{
+		return Parent->FiltersSettings();
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FPCGGraphEditorCustomization::FilterSettings(const TSubclassOf<UPCGSettings>& InSettingsClass) const
+{
+	if (bFilterSettings)
+	{
+		if (FilteredSettingsTypes.ContainsByPredicate([InSettingsClass](const TSubclassOf<UPCGSettings>& Other) { return InSettingsClass->IsChildOf(Other);}))
+		{
+			return SubgraphFilterType != EPCGGraphEditorFiltering::Allow;
+		}
+	}
+
+	// Otherwise, delegate filtering to parent if any
+	if (const FPCGGraphEditorCustomization* Parent = GetParent())
+	{
+		return Parent->FilterSettings(InSettingsClass);
+	}
+	else
+	{
+		return bFilterSettings && SubgraphFilterType == EPCGGraphEditorFiltering::Allow;
+	} 
+}

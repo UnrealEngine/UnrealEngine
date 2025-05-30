@@ -19,8 +19,6 @@
 
 #include "PCGEditorCommands.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphSchema.h"
-#include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorMenuContext.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
@@ -29,6 +27,8 @@
 #include "Nodes/PCGEditorGraphNodeInput.h"
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
+#include "Schema/PCGEditorGraphSchema.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 
 #include "Widgets/SPCGEditorGraphActionWidget.h"
 #include "Widgets/SPCGEditorGraphAttributeListView.h"
@@ -70,6 +70,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Preferences/UnrealEdOptions.h"
+#include "Subsystems/PCGEditorSubsystem.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -104,23 +105,36 @@ namespace FPCGEditor_private
 		FName(TEXT("Viewport4")) };
 
 	const FText UserParamsTabName = LOCTEXT("UserParamsTab", "Graph Parameters");
+
+	const FName AllDefaultPanels[] =
+	{
+		GraphEditorID,
+		PropertyDetailsID[0],
+		PropertyDetailsID[1],
+		PropertyDetailsID[2],
+		PropertyDetailsID[3],
+		PaletteID,
+		DebugObjectID,
+		AttributesID[0],
+		AttributesID[1],
+		AttributesID[2],
+		AttributesID[3],
+		FindID,
+		DeterminismID,
+		ProfilingID,
+		LogID,
+		HLSLSourceID,
+		UserParamsID,
+		ViewportID[0],
+		ViewportID[1],
+		ViewportID[2],
+		ViewportID[3]
+	};
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(UPCGGraph* InGraph)
 {
-	if (!InGraph)
-	{
-		return nullptr;
-	}
-
-	if (!InGraph->PCGEditorGraph)
-	{
-		InGraph->PCGEditorGraph = NewObject<UPCGEditorGraph>(InGraph, UPCGEditorGraph::StaticClass(), NAME_None, RF_Transactional | RF_Transient);
-		InGraph->PCGEditorGraph->Schema = UPCGEditorGraphSchema::StaticClass();
-		InGraph->PCGEditorGraph->InitFromNodeGraph(InGraph);
-	}
-
-	return InGraph->PCGEditorGraph;
+	return InGraph ? InGraph->PCGEditorGraph : nullptr;
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(const UPCGNode* InNode)
@@ -140,7 +154,18 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	PCGGraphBeingEdited = InPCGGraph;
 
 	// Initializes the UPCGEditorGraph if needed
-	GetPCGEditorGraph(InPCGGraph);
+	const TSubclassOf<UPCGEditorGraphSchema> SchemaClass = GetSchemaClass();
+	const bool bShouldUpdateSchema = !InPCGGraph->PCGEditorGraph || InPCGGraph->PCGEditorGraph->Schema != SchemaClass;
+	if (!InPCGGraph->PCGEditorGraph)
+	{
+		InPCGGraph->PCGEditorGraph = NewObject<UPCGEditorGraph>(InPCGGraph, UPCGEditorGraph::StaticClass(), NAME_None, RF_Transactional | RF_Transient);
+	}
+
+	if (bShouldUpdateSchema)
+	{
+		InPCGGraph->PCGEditorGraph->Schema = SchemaClass;
+		InPCGGraph->PCGEditorGraph->InitFromNodeGraph(InPCGGraph);
+	}
 
 	PCGGraphBeingEdited->PCGEditorGraph->SetEditor(SharedThis(this));
 	PCGEditorGraph = PCGGraphBeingEdited->PCGEditorGraph;
@@ -202,6 +227,11 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 		// In case the editor is opened while in PIE, we should try setting up callbacks for the PIE world.
 		RegisterDelegatesForWorld(GEditor->PlayWorld.Get());
+
+		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+		{
+			EditorSubsystem->OnPCGSourceGenerationDone.AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
+		}
 	}
 
 	// Clear inspection flag on all nodes.
@@ -511,35 +541,42 @@ FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
 	}
 }
 
-void FPCGEditor::BringFocusToPanel(const EPCGEditorPanel Panel) const
+void FPCGEditor::BringFocusToPanel(FName PanelID) const
 {
-	const FName PanelID = GetPanelID(Panel);
 	if (PanelID != NAME_None)
 	{
-		const TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(PanelID);
-		Tab->DrawAttention(); // Bring the panel to focus and flash the tab
+		if (const TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(PanelID))
+		{
+			Tab->DrawAttention(); // Bring the panel to focus and flash the tab
+		}
 	}
 }
 
-void FPCGEditor::CloseGraphPanel(const EPCGEditorPanel Panel) const
+void FPCGEditor::CloseGraphPanel(FName PanelID) const
 {
-	const FName PanelID = GetPanelID(Panel);
 	if (PanelID != NAME_None)
 	{
-		const TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(PanelID);
-		Tab->RequestCloseTab();
+		if (const TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(PanelID))
+		{
+			Tab->RequestCloseTab();
+		}
 	}
 }
 
-bool FPCGEditor::IsPanelCurrentlyOpen(const EPCGEditorPanel Panel) const
+bool FPCGEditor::IsPanelCurrentlyOpen(FName PanelID) const
 {
-	return TabManager.IsValid() && TabManager->FindExistingLiveTab(GetPanelID(Panel));
+	return TabManager.IsValid() && TabManager->FindExistingLiveTab(PanelID);
 }
 
-bool FPCGEditor::IsPanelCurrentlyForeground(const EPCGEditorPanel Panel) const
+bool FPCGEditor::IsPanelCurrentlyForeground(FName PanelID) const
 {
-		const TSharedPtr<SDockTab> DockTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(GetPanelID(Panel)) : nullptr;
+		const TSharedPtr<SDockTab> DockTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(PanelID) : nullptr;
 		return DockTab.IsValid() && DockTab->IsForeground();
+}
+
+bool FPCGEditor::IsPanelAvailable(const FName PanelID) const
+{
+	return Algo::AnyOf(FPCGEditor_private::AllDefaultPanels, [PanelID](const FName& It) { return It == PanelID; });
 }
 
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -552,90 +589,52 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
-	//TODO: Add Icons
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::GraphEditorID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_GraphEditor))
-		.SetDisplayName(LOCTEXT("GraphTab", "Graph"))
-		.SetGroup(WorkspaceMenuCategoryRef);
+	using SpawnOnTabCallback = decltype(FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_GraphEditor));
 
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::PropertyDetailsID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 0))
-		.SetDisplayName(LOCTEXT("DetailsTab1", "Details 1"))
-		.SetGroup(DetailsGroup);
+	struct TabInfo
+	{
+		FName ID;
+		SpawnOnTabCallback Callback;
+		FText DisplayName;
+		TSharedRef<FWorkspaceItem> Group;
+	};
 
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::PropertyDetailsID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 1))
-		.SetDisplayName(LOCTEXT("DetailsTab2", "Details 2"))
-		.SetGroup(DetailsGroup);
+	TabInfo DefaultTabInfo[] =
+	{
+		{FPCGEditor_private::GraphEditorID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_GraphEditor), LOCTEXT("GraphTab", "Graph"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::PropertyDetailsID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 0), LOCTEXT("DetailsTab1", "Details 1"), DetailsGroup},
+		{FPCGEditor_private::PropertyDetailsID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 1), LOCTEXT("DetailsTab2", "Details 2"), DetailsGroup},
+		{FPCGEditor_private::PropertyDetailsID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 2), LOCTEXT("DetailsTab3", "Details 3"), DetailsGroup},
+		{FPCGEditor_private::PropertyDetailsID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 3), LOCTEXT("DetailsTab4", "Details 4"), DetailsGroup},
+		{FPCGEditor_private::PaletteID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Palette), LOCTEXT("PaletteTab", "Palette"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::DebugObjectID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_DebugObjectTree), LOCTEXT("DebugTab", "Debug Object Tree"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::AttributesID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 0), LOCTEXT("AttributesTab1", "Attributes 1"), AttributesGroup},
+		{FPCGEditor_private::AttributesID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 1), LOCTEXT("AttributesTab2", "Attributes 2"), AttributesGroup},
+		{FPCGEditor_private::AttributesID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 2), LOCTEXT("AttributesTab3", "Attributes 3"), AttributesGroup},
+		{FPCGEditor_private::AttributesID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 3), LOCTEXT("AttributesTab4", "Attributes 4"), AttributesGroup},
+		{FPCGEditor_private::FindID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Find), LOCTEXT("FindTab", "Find"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::DeterminismID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Determinism), LOCTEXT("DeterminismTab", "Determinism"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::ProfilingID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Profiling), LOCTEXT("ProfilingTab", "Profiling"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::LogID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Log), LOCTEXT("LogCaptureTab", "Log Capture"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::HLSLSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource), LOCTEXT("NodeSourceTab", "HLSL Source"), WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams), FPCGEditor_private::UserParamsTabName, WorkspaceMenuCategoryRef},
+		{FPCGEditor_private::ViewportID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 0), LOCTEXT("ViewportTab1", "Viewport 1"), ViewportGroup},
+		{FPCGEditor_private::ViewportID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 1), LOCTEXT("ViewportTab2", "Viewport 2"), ViewportGroup},
+		{FPCGEditor_private::ViewportID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 2), LOCTEXT("ViewportTab3", "Viewport 3"), ViewportGroup},
+		{FPCGEditor_private::ViewportID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 3), LOCTEXT("ViewportTab4", "Viewport 4"), ViewportGroup},
+	};
 
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::PropertyDetailsID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 2))
-		.SetDisplayName(LOCTEXT("DetailsTab3", "Details 3"))
-		.SetGroup(DetailsGroup);
+	for (const TabInfo& Info : DefaultTabInfo)
+	{
+		if (!IsPanelAvailable(Info.ID))
+		{
+			continue;
+		}
 
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::PropertyDetailsID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 3))
-		.SetDisplayName(LOCTEXT("DetailsTab4", "Details 4"))
-		.SetGroup(DetailsGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::PaletteID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Palette))
-		.SetDisplayName(LOCTEXT("PaletteTab", "Palette"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::DebugObjectID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_DebugObjectTree))
-		.SetDisplayName(LOCTEXT("DebugTab", "Debug Object Tree"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::AttributesID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 0))
-		.SetDisplayName(LOCTEXT("AttributesTab1", "Attributes 1"))
-		.SetGroup(AttributesGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::AttributesID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 1))
-		.SetDisplayName(LOCTEXT("AttributesTab2", "Attributes 2"))
-		.SetGroup(AttributesGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::AttributesID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 2))
-		.SetDisplayName(LOCTEXT("AttributesTab3", "Attributes 3"))
-		.SetGroup(AttributesGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::AttributesID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 3))
-		.SetDisplayName(LOCTEXT("AttributesTab4", "Attributes 4"))
-		.SetGroup(AttributesGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::FindID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Find))
-		.SetDisplayName(LOCTEXT("FindTab", "Find"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::DeterminismID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Determinism))
-		.SetDisplayName(LOCTEXT("DeterminismTab", "Determinism"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::ProfilingID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Profiling))
-		.SetDisplayName(LOCTEXT("ProfilingTab", "Profiling"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::LogID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Log))
-		.SetDisplayName(LOCTEXT("LogCaptureTab", "Log Capture"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::HLSLSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource))
-		.SetDisplayName(LOCTEXT("NodeSourceTab", "HLSL Source"))
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams))
-		.SetDisplayName(FPCGEditor_private::UserParamsTabName)
-		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 0))
-		.SetDisplayName(LOCTEXT("ViewportTab1", "Data Viewport 1"))
-		.SetGroup(ViewportGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 1))
-		.SetDisplayName(LOCTEXT("ViewportTab2", "Data Viewport 2"))
-		.SetGroup(ViewportGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 2))
-		.SetDisplayName(LOCTEXT("ViewportTab3", "Data Viewport 3"))
-		.SetGroup(ViewportGroup);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 3))
-		.SetDisplayName(LOCTEXT("ViewportTab4", "Data Viewport 4"))
-		.SetGroup(ViewportGroup);
+		InTabManager->RegisterTabSpawner(Info.ID, Info.Callback)
+		.SetDisplayName(Info.DisplayName)
+		.SetGroup(Info.Group);
+	}
 }
 
 void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -784,12 +783,15 @@ void FPCGEditor::RegisterToolbar() const
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.StopRegen")));
-				
-		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-			FPCGEditorCommands::Get().OpenDebugObjectTreeTab,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.OpenDebugTreeTab")));
+
+		if (IsPanelAvailable(FPCGEditor_private::DebugObjectID))
+		{
+			Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+				FPCGEditorCommands::Get().OpenDebugObjectTreeTab,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.OpenDebugTreeTab")));
+		}
 
 		Section.AddSeparator(NAME_None);
 
@@ -1267,6 +1269,19 @@ void FPCGEditor::OnDeterminismGraphTest() const
 	{
 		TabManager->TryInvokeTab(FPCGEditor_private::DeterminismID);
 	}
+}
+
+TSubclassOf<UPCGEditorGraphSchema> FPCGEditor::GetSchemaClass() const
+{
+	return UPCGEditorGraphSchema::StaticClass();
+}
+
+TAttribute<FGraphAppearanceInfo> FPCGEditor::GetAppearanceInfo() const
+{
+	FGraphAppearanceInfo AppearanceInfo;
+	AppearanceInfo.CornerText = LOCTEXT("PCGGraphEditorCornerText", "PCG Graph");
+
+	return AppearanceInfo;
 }
 
 void FPCGEditor::OnEditGraphSettings()
@@ -2782,9 +2797,6 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesV)
 	);
 
-	FGraphAppearanceInfo AppearanceInfo;
-	AppearanceInfo.CornerText = LOCTEXT("PCGGraphEditorCornerText", "PCG Graph");
-
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FPCGEditor::OnSelectedNodesChanged);
 	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FPCGEditor::OnValidateNodeTitle);
@@ -2796,7 +2808,7 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 	return SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
 		.IsEditable(true)
-		.Appearance(AppearanceInfo)
+		.Appearance(GetAppearanceInfo())
 		.GraphToEdit(PCGEditorGraph)
 		.GraphEvents(InEvents)
 		.ShowGraphStateOverlay(false);
@@ -2858,6 +2870,11 @@ void FPCGEditor::OnClose()
 
 	if (GEditor)
 	{
+		if (UPCGEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UPCGEditorSubsystem>())
+		{
+			EditorSubsystem->OnPCGSourceGenerationDone.RemoveAll(this);
+		}
+
 		UnregisterDelegatesForWorld(GEditor->GetEditorWorldContext().World());
 		UnregisterDelegatesForWorld(GEditor->PlayWorld.Get());
 	}

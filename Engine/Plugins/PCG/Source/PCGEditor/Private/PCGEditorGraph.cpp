@@ -3,7 +3,6 @@
 #include "PCGEditorGraph.h"
 
 #include "PCGEdge.h"
-#include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
@@ -15,6 +14,7 @@
 #include "Nodes/PCGEditorGraphNodeInput.h"
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 
 #include "EdGraph/EdGraphPin.h"
 

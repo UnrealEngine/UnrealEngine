@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGEditorGraphSchema.h"
+#include "Schema/PCGEditorGraphSchema.h"
 
 #include "PCGComponent.h"
 #include "PCGDataAsset.h"
@@ -18,12 +18,12 @@
 #include "PCGEditor.h"
 #include "PCGEditorCommon.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorUtils.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -37,14 +37,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphSchema"
 
-FPCGActionsFilter::FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType InElementFilterType)
+FPCGActionsFilter::FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType InElementFilterType, FPCGGraphEditorCustomization InCustomization)
 	: FilterType(InElementFilterType)
 	, Graph(Cast<UPCGEditorGraph>(InEdGraph))
+	, Customization(MoveTemp(InCustomization))
 {
-	if (Graph && Graph->GetPCGGraph())
-	{
-		Customization = Graph->GetPCGGraph()->GraphCustomization;
-	}
 }
 
 bool FPCGActionsFilter::Accepts(const FText& InCategory) const
@@ -57,10 +54,20 @@ void UPCGEditorGraphSchema::GetPaletteActions(FGraphActionMenuBuilder& ActionMen
 	GetGraphActions(ActionMenuBuilder, ActionFilter, /*bIsContextual=*/false);
 }
 
+const FPCGGraphEditorCustomization& UPCGEditorGraphSchema::GetGraphEditorCustomization(const UEdGraph* InEdGraph) const
+{
+	static const FPCGGraphEditorCustomization Default{};
+	const UPCGEditorGraph* PCGGraph = Cast<UPCGEditorGraph>(InEdGraph);
+	return (PCGGraph && PCGGraph->GetPCGGraph()) ? PCGGraph->GetPCGGraph()->GraphCustomization : Default;
+}
+
 void UPCGEditorGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
 {
 	Super::GetGraphContextActions(ContextMenuBuilder);
-	GetGraphActions(ContextMenuBuilder, FPCGActionsFilter(ContextMenuBuilder.CurrentGraph), /*bIsContextual=*/true);
+
+	FPCGActionsFilter ActionFilter(ContextMenuBuilder.CurrentGraph, GetElementTypeFiltering(), GetGraphEditorCustomization(ContextMenuBuilder.CurrentGraph));
+
+	GetGraphActions(ContextMenuBuilder, ActionFilter, /*bIsContextual=*/true);
 }
 
 void UPCGEditorGraphSchema::GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const
@@ -413,10 +420,11 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 	TArray<UClass*> SettingsClasses;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
-		UClass* Class = *It;
+		TSubclassOf<UPCGSettings> Class(*It);
 
-		if (Class->IsChildOf(UPCGSettings::StaticClass()) &&
-			!Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_Hidden))
+		if (*Class &&
+			!Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_Hidden) &&
+			(!ActionFilter.Customization.FiltersSettings() || !ActionFilter.Customization.FilterSettings(Class)))
 		{
 			SettingsClasses.Add(Class);
 		}

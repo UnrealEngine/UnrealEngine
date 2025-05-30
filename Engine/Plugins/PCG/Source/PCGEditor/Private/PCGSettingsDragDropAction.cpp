@@ -3,8 +3,8 @@
 #include "PCGSettingsDragDropAction.h"
 
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphSchema.h"
-#include "PCGEditorGraphSchemaActions.h"
+#include "Schema/PCGEditorGraphSchema.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 
 FReply FPCGSettingsDragDropAction::DroppedOnPanel(const TSharedRef<class SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {

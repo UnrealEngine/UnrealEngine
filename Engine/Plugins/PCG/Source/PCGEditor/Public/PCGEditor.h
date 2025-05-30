@@ -7,6 +7,7 @@
 
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
+#include "Schema/PCGEditorGraphSchema.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 enum class ECheckBoxState : uint8;
@@ -87,16 +88,16 @@ public:
 	PCGEDITOR_API void SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack);
 
 	/** Clear current inspection. */
-	void ClearStackBeingInspected();
+	PCGEDITOR_API void ClearStackBeingInspected();
 
 	/** Gets the PCG source we are debugging */
 	UPCGComponent* GetPCGComponentBeingInspected() const { return const_cast<UPCGComponent*>(StackBeingInspected.GetRootComponent()); }
 	IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const { return const_cast<IPCGGraphExecutionSource*>(StackBeingInspected.GetRootSource()); }
 	
 	/** Gets the PCG stack we are inspecting */
-	const FPCGStack* GetStackBeingInspected() const;
+	PCGEDITOR_API const FPCGStack* GetStackBeingInspected() const;
 
-	void SetSourceEditorTargetObject(UObject* InObject);
+	PCGEDITOR_API void SetSourceEditorTargetObject(UObject* InObject);
 
 	/** Focus the graph view on a specific node */
 	PCGEDITOR_API void JumpToNode(const UEdGraphNode* InNode);
@@ -105,13 +106,25 @@ public:
 	/** Get the TabID of the editor panel. */
 	PCGEDITOR_API FName GetPanelID(EPCGEditorPanel Panel) const;
 	/** Focuses the user on a specific panel and flashes the tab. */
-	PCGEDITOR_API void BringFocusToPanel(EPCGEditorPanel Panel) const;
+	void BringFocusToPanel(EPCGEditorPanel Panel) const { return BringFocusToPanel(GetPanelID(Panel)); }
 	/** Attempts to close the specific panel if it's open. */
-	PCGEDITOR_API void CloseGraphPanel(EPCGEditorPanel Panel) const;
+	void CloseGraphPanel(EPCGEditorPanel Panel) const { CloseGraphPanel(GetPanelID(Panel)); }
 	/** Returns true if the selected tab is currently open. */
-	PCGEDITOR_API bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const;
+	bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const { return IsPanelCurrentlyOpen(GetPanelID(Panel)); }
 	/** Returns true if the selected tab is currently open and focused. */
-	PCGEDITOR_API bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const;
+	bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const { return IsPanelCurrentlyForeground(GetPanelID(Panel)); }
+
+	/** Focuses the user on a specific panel and flashes the tab. */
+	PCGEDITOR_API void BringFocusToPanel(const FName PanelID) const;
+	/** Attempts to close the specific panel if it's open. */
+	PCGEDITOR_API void CloseGraphPanel(const FName PanelID) const;
+	/** Returns true if the selected tab is currently open. */
+	PCGEDITOR_API bool IsPanelCurrentlyOpen(const FName PanelID) const;
+	/** Returns true if the selected tab is currently open and focused. */
+	PCGEDITOR_API bool IsPanelCurrentlyForeground(const FName PanelID) const;
+
+	/** Returns true if the panel is available. */
+	PCGEDITOR_API virtual bool IsPanelAvailable(const FName PanelID) const;
 
 	/** Helper to get to the subsystem. */
 	PCGEDITOR_API virtual IPCGBaseSubsystem* GetSubsystem() const;
@@ -156,7 +169,7 @@ public:
 	 */
 	UE_DEPRECATED(5.6, "Please use the version of the function accepting FVector2f.")
 	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
-	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
+	PCGEDITOR_API FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
 
 	FActionMenuContent OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
 
@@ -167,13 +180,31 @@ public:
 	/** Run the determinism test on the current graph */
 	void OnDeterminismGraphTest() const;
 
+	// Can override the schema used for this editor. By default, it's UPCGEditorSchema.
+	PCGEDITOR_API virtual TSubclassOf<UPCGEditorGraphSchema> GetSchemaClass() const;
+
 protected:
+	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
+
 	/** Register PCG specific toolbar for the editor */
-	void RegisterToolbar() const;
+	PCGEDITOR_API virtual void RegisterToolbar() const;
 
 	/** Bind commands to delegates */
-	void BindCommands();
+	PCGEDITOR_API virtual void BindCommands();
 
+	PCGEDITOR_API virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
+
+	/** Called when the selection changes in the GraphEditor */
+	PCGEDITOR_API virtual void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
+
+	/**
+	 * Called when a node is double clicked
+	 *
+	 * @param Node - The Node that was clicked
+	 */
+	PCGEDITOR_API virtual void OnNodeDoubleClicked(UEdGraphNode* Node);
+
+private:
 	/** Bring up the find tab */
 	void OnFind();
 
@@ -375,9 +406,6 @@ protected:
 	/** Create a new viewport widget */
 	TSharedRef<SPCGEditorViewport> CreateViewportWidget();
 
-	/** Called when the selection changes in the GraphEditor */
-	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
-
 	/** Called when the component inspected is generated/cleaned */
 	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
 
@@ -386,13 +414,6 @@ protected:
 
 	/** Called when the title of a node is changed */
 	void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
-
-	/**
-	 * Called when a node is double clicked
-	 *
-	 * @param Node - The Node that was clicked
-	 */
-	void OnNodeDoubleClicked(UEdGraphNode* Node);
 
 	/**
 	 * Try to jump to a given class (if allowed)
@@ -405,7 +426,7 @@ protected:
 	void OnComponentUnregistered(UPCGComponent* Component);
 
 	/** Called when a component finishes executing. Useful for updating debugging tools/UIs. */
-	PCGEDITOR_API void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);
+	void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);
 
 	/** Trigger any generation required to ensure debug display is up to date. */
 	void UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponent, UPCGComponent* InNewComponent, bool bNewComponentStartedInspecting);
@@ -413,7 +434,6 @@ protected:
 	void RegisterDelegatesForWorld(UWorld* World);
 	void UnregisterDelegatesForWorld(UWorld* World);
 
-	void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 	void OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics);
 
 	void OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType);

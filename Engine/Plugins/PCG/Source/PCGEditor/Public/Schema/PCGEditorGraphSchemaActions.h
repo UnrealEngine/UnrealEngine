@@ -33,7 +33,7 @@ enum class EPCGEditorNewPCGGraphBehavior : uint8
 	LoopNode
 };
 
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FPCGEditorGraphSchemaAction_NewNativeElement : public FEdGraphSchemaAction
 {
 	GENERATED_BODY()

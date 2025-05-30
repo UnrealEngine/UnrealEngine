@@ -6,10 +6,10 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphSchema.h"
-#include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorUtils.h"
 #include "PCGSettingsDragDropAction.h"
+#include "Schema/PCGEditorGraphSchema.h"
+#include "Schema/PCGEditorGraphSchemaActions.h"
 #include "Widgets/SPCGEditorGraphActionWidget.h"
 
 #include "SEnumCombo.h"
@@ -130,7 +130,11 @@ void SPCGEditorGraphNodePalette::CollectAllActions(FGraphActionListBuilderBase& 
 	const UPCGEditorGraphSchema* PCGSchema = GetDefault<UPCGEditorGraphSchema>();
 
 	FGraphActionMenuBuilder ActionMenuBuilder;
-	PCGSchema->GetPaletteActions(ActionMenuBuilder, FPCGActionsFilter(PCGEditor.Pin()->GetPCGEditorGraph(), ElementType));
+	FPCGEditor* Editor = PCGEditor.Pin().Get();
+	check(Editor);
+	FPCGActionsFilter ActionFilter(Editor->GetPCGEditorGraph(), ElementType & PCGSchema->GetElementTypeFiltering(), PCGSchema->GetGraphEditorCustomization(Editor->GetPCGEditorGraph()));
+	
+	PCGSchema->GetPaletteActions(ActionMenuBuilder, ActionFilter);
 	OutAllActions.Append(ActionMenuBuilder);
 }
 

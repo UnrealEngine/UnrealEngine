@@ -20,9 +20,9 @@
 #include "PCGEditorCommands.h"
 #include "PCGEditorCommon.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphSchema.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
+#include "Schema/PCGEditorGraphSchema.h"
 
 #include "CoreGlobals.h"
 #include "GraphEditorActions.h"

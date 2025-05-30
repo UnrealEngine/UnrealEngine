@@ -50,10 +50,23 @@ struct FPCGGraphEditorCustomization
 	UPROPERTY(EditAnywhere, Category = Filtering, meta = (EditCondition = "bFilterSubgraphs"))
 	TSet<TSoftObjectPtr<UPCGGraph>> FilteredSubgraphTypes;
 
+	UPROPERTY(EditAnywhere, Category = Filtering)
+	bool bFilterSettings = false;
+
+	UPROPERTY(EditAnywhere, Category = Filtering, meta = (EditCondition = "bFilterSettings"))
+	EPCGGraphEditorFiltering SettingsFilterType = EPCGGraphEditorFiltering::Allow;
+
+	UPROPERTY(EditAnywhere, Category = Filtering, meta = (EditCondition = "bFilterSettings"))
+	TArray<TSubclassOf<UPCGSettings>> FilteredSettingsTypes;
+
 	UE_API bool Accepts(const FText& InCategory) const;
 	UE_API bool FiltersSubgraphs() const;
 	// Returns false if path is accepted by the customization
 	UE_API bool FilterSubgraph(const FSoftObjectPath& InSubgraphPath) const;
+
+	UE_API bool FiltersSettings() const;
+	// Returns false if settings is accepted by the customization
+	UE_API bool FilterSettings(const TSubclassOf<UPCGSettings>& InSettingsClass) const;
 
 private:
 	const FPCGGraphEditorCustomization* GetParent() const;
