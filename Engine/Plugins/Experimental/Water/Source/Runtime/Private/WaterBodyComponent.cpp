@@ -619,6 +619,25 @@ bool UWaterBodyComponent::IsWorldLocationInExclusionVolume(const FVector& InWorl
 	return false;
 }
 
+TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> UWaterBodyComponent::TryQueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey) const
+{
+	if (!IsRegistered())
+	{
+		return MakeError(EWaterBodyQueryError::WaterBodyNotRegistered);
+	}
+
+	if (WaterSplineMetadata == nullptr)
+	{
+		return MakeError(EWaterBodyQueryError::NullWaterSplineMetadata);
+	}
+
+	// TryQuery is implemented in such a way that it calls into the old virtual function so existing implementations
+	// are used until the old impl is removed and we can move the implementation into TryQuery.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MakeValue(QueryWaterInfoClosestToWorldLocation(InWorldLocation, InQueryFlags, InSplineInputKey));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 FWaterBodyQueryResult UWaterBodyComponent::QueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_WaterBody_ComputeWaterInfo);
@@ -843,7 +862,7 @@ FWaterBodyQueryResult UWaterBodyComponent::QueryWaterInfoClosestToWorldLocation(
 
 }
 
-void UWaterBodyComponent::GetWaterSurfaceInfoAtLocation(const FVector& InLocation, FVector& OutWaterSurfaceLocation, FVector& OutWaterSurfaceNormal, FVector& OutWaterVelocity, float& OutWaterDepth, bool bIncludeDepth /* = false */) const
+bool UWaterBodyComponent::GetWaterSurfaceInfoAtLocation(const FVector& InLocation, FVector& OutWaterSurfaceLocation, FVector& OutWaterSurfaceNormal, FVector& OutWaterVelocity, float& OutWaterDepth, bool bIncludeDepth /* = false */) const
 {
 	EWaterBodyQueryFlags QueryFlags =
 		EWaterBodyQueryFlags::ComputeLocation
@@ -855,15 +874,23 @@ void UWaterBodyComponent::GetWaterSurfaceInfoAtLocation(const FVector& InLocatio
 		QueryFlags |= EWaterBodyQueryFlags::ComputeDepth;
 	}
 
-	FWaterBodyQueryResult QueryResult = QueryWaterInfoClosestToWorldLocation(InLocation, QueryFlags);
-	OutWaterSurfaceLocation = QueryResult.GetWaterSurfaceLocation();
-	OutWaterSurfaceNormal = QueryResult.GetWaterSurfaceNormal();
-	OutWaterVelocity = QueryResult.GetVelocity();
+	const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = TryQueryWaterInfoClosestToWorldLocation(InLocation, QueryFlags);
+	if (!QueryResult.HasValue())
+	{
+		return false;
+	}
+
+	const FWaterBodyQueryResult& Query = QueryResult.GetValue();
+	OutWaterSurfaceLocation = Query.GetWaterSurfaceLocation();
+	OutWaterSurfaceNormal = Query.GetWaterSurfaceNormal();
+	OutWaterVelocity = Query.GetVelocity();
 
 	if (bIncludeDepth)
 	{
-		OutWaterDepth = QueryResult.GetWaterSurfaceDepth();
+		OutWaterDepth = Query.GetWaterSurfaceDepth();
 	}
+
+	return true;
 }
 
 float UWaterBodyComponent::GetWaterVelocityAtSplineInputKey(float InKey) const

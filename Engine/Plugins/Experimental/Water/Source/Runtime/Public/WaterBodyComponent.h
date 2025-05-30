@@ -12,6 +12,7 @@
 #include "BakedShallowWaterSimulationComponent.h"
 #include "WaterZoneActor.h"
 #include "WaterBodyTypes.h"
+#include "Templates/ValueOrError.h"
 
 class AWaterBody;
 class UStaticMesh;
@@ -299,10 +300,13 @@ public:
 	- InQueryFlags: flags to indicate which info is to be computed
 	- InSplineInputKey: (optional) location on the spline, in case it has already been computed.
 	*/
+	WATER_API virtual TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> TryQueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey = TOptional<float>()) const;
+
+	UE_DEPRECATED(5.7, "Deprecated in favor of TryQueryWaterInfoClosestToWorldLocation to ensure caller correctly handles the cases where this function fails")
 	WATER_API virtual FWaterBodyQueryResult QueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey = TOptional<float>()) const;
 
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
-	WATER_API void GetWaterSurfaceInfoAtLocation(const FVector& InLocation, FVector& OutWaterSurfaceLocation, FVector& OutWaterSurfaceNormal, FVector& OutWaterVelocity, float& OutWaterDepth, bool bIncludeDepth = false) const;
+	WATER_API bool GetWaterSurfaceInfoAtLocation(const FVector& InLocation, FVector& OutWaterSurfaceLocation, FVector& OutWaterSurfaceNormal, FVector& OutWaterVelocity, float& OutWaterDepth, bool bIncludeDepth = false) const;
 
 	/** Spline query helper. It's faster to get the spline key once then query properties using that key, rather than querying repeatedly by location etc. */
 	WATER_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;

@@ -542,9 +542,15 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 	{
 		if (const AWaterBody* WaterBody = WeakWaterBody.Get())
 		{
-			const FWaterBodyQueryResult WaterInfo = WaterBody->GetWaterBodyComponent()->QueryWaterInfoClosestToWorldLocation(
+			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> WaterInfo = WaterBody->GetWaterBodyComponent()->TryQueryWaterInfoClosestToWorldLocation(
 				CursorPawnLocation, EWaterBodyQueryFlags::ComputeLocation);
-			const FVector WaterLocation = WaterInfo.GetWaterSurfaceLocation();
+
+			if (!WaterInfo.HasValue())
+			{
+				continue;
+			}
+
+			const FVector WaterLocation = WaterInfo.GetValue().GetWaterSurfaceLocation();
 			const float ds = FVector::DistSquared(WaterLocation, CursorPawnLocation); 
 			if (ds < BestDistanceSqr)
 			{

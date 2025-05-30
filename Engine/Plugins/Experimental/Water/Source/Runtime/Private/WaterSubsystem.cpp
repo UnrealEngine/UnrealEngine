@@ -855,18 +855,18 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 						| EWaterBodyQueryFlags::IncludeWaves;
 					AdjustUnderwaterWaterInfoQueryFlags(QueryFlags);
 
-					FWaterBodyQueryResult QueryResult = WaterBodyComponent->QueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
-					if (!QueryResult.IsInExclusionVolume())
+					TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
+					if (QueryResult.HasValue() && !QueryResult.GetValue().IsInExclusionVolume())
 					{
 						// Calculate the surface max Z at the view XY location
-						float WaterSurfaceZ = QueryResult.GetWaterPlaneLocation().Z + QueryResult.GetWaveInfo().MaxHeight;
+						float WaterSurfaceZ = QueryResult.GetValue().GetWaterPlaneLocation().Z + QueryResult.GetValue().GetWaveInfo().MaxHeight;
 
 						// Only add the waterbody for processing if it has a higher surface than the previous waterbody (the Hits array is sorted by priority already)
 						// This also removed any duplicate waterbodies possibly returned by the sweep query
 						if (WaterSurfaceZ > MaxWaterLevel)
 						{
 							MaxWaterLevel = WaterSurfaceZ;
-							WaterBodyQueriesToProcess.Add(FWaterBodyPostProcessQuery(*WaterBodyComponent, ViewLocation, QueryResult));
+							WaterBodyQueriesToProcess.Add(FWaterBodyPostProcessQuery(*WaterBodyComponent, ViewLocation, QueryResult.GetValue()));
 						}
 					}
 				}

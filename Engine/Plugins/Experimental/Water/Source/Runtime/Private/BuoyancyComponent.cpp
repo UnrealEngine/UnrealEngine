@@ -632,22 +632,26 @@ float UBuoyancyComponent::GetWaterHeight(FVector Position, const TMap<const UWat
 				QueryFlags |= EWaterBodyQueryFlags::IncludeWaves;
 			}
 
-			FWaterBodyQueryResult QueryResult = CurrentWaterBodyComponent->QueryWaterInfoClosestToWorldLocation(Position, QueryFlags, SplineInputKey);
-			if (QueryResult.IsInWater() && QueryResult.GetImmersionDepth() > MaxImmersionDepth)
+			TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = CurrentWaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(Position, QueryFlags, SplineInputKey);
+			if (QueryResult.HasValue())
 			{
-				check(!QueryResult.IsInExclusionVolume());
-				WaterHeight = Position.Z + QueryResult.GetImmersionDepth();
-				OutWaterBodyComponent = CurrentWaterBodyComponent;
-				if (EnumHasAnyFlags(QueryResult.GetQueryFlags(), EWaterBodyQueryFlags::ComputeDepth))
+				const FWaterBodyQueryResult& Query = QueryResult.GetValue();
+				if (Query.IsInWater() && Query.GetImmersionDepth() > MaxImmersionDepth)
 				{
-					OutWaterDepth = QueryResult.GetWaterSurfaceDepth();
+					check(!Query.IsInExclusionVolume());
+					WaterHeight = Position.Z + Query.GetImmersionDepth();
+					OutWaterBodyComponent = CurrentWaterBodyComponent;
+					if (EnumHasAnyFlags(Query.GetQueryFlags(), EWaterBodyQueryFlags::ComputeDepth))
+					{
+						OutWaterDepth = Query.GetWaterSurfaceDepth();
+					}
+					OutWaterPlaneLocation = Query.GetWaterPlaneLocation();
+					OutWaterPlaneNormal = Query.GetWaterPlaneNormal();
+					OutWaterSurfacePosition = Query.GetWaterSurfaceLocation();
+					OutWaterVelocity = Query.GetVelocity();
+					OutWaterBodyIdx = CurrentWaterBodyComponent ? CurrentWaterBodyComponent->GetWaterBodyIndex() : 0;
+					MaxImmersionDepth = Query.GetImmersionDepth();
 				}
-				OutWaterPlaneLocation = QueryResult.GetWaterPlaneLocation();
-				OutWaterPlaneNormal = QueryResult.GetWaterPlaneNormal();
-				OutWaterSurfacePosition = QueryResult.GetWaterSurfaceLocation();
-				OutWaterVelocity = QueryResult.GetVelocity();
-				OutWaterBodyIdx = CurrentWaterBodyComponent ? CurrentWaterBodyComponent->GetWaterBodyIndex() : 0;
-				MaxImmersionDepth = QueryResult.GetImmersionDepth();
 			}
 		}
 	}
