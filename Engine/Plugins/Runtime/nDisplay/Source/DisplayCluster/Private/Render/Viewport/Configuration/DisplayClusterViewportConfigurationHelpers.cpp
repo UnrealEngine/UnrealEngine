@@ -129,6 +129,13 @@ void FDisplayClusterViewportConfigurationHelpers::UpdateBaseViewportSetting(FDis
 		// Update viewport Upscaler method
 		InRenderSettings.UpscalerSettings.GetUpscalerSettings(DefaultUpscalerSettings, InOutRenderSettings.UpscalerSettings);
 
+		// UE-290901: Temporary fix to avoid API changes by moving this out of GetUpscalerSettings so that it only applies to outer viewport render settings, not ICVFX settings
+		// TODO: Fold back into GetUpscalerSettings
+		if (DefaultUpscalerSettings)
+		{
+			InOutRenderSettings.UpscalerSettings.CustomUpscalerSettings.MigrateToNewBagInstanceWithOverrides(DefaultUpscalerSettings->EditingData, InRenderSettings.UpscalerSettings.ParameterOverrideGuids);
+		}
+		
 		DstViewport.UpdateConfiguration_Overscan(GetViewportOverscanSettings(InRenderSettings.Overscan));
 
 		DstViewport.UpdateConfiguration_PostRenderOverride(InRenderSettings.Replace);
