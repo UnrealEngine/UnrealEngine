@@ -56,129 +56,6 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 {
 }
 
-FSoundConcurrencySettings::FSoundConcurrencySettings()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	: MaxCount(0)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-{
-	PlatformMaxCount = FPerPlatformInt(16);
-}
-
-FSoundConcurrencySettings::FSoundConcurrencySettings(const FSoundConcurrencySettings& InSettings)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MaxCount = InSettings.MaxCount;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	PlatformMaxCount = InSettings.PlatformMaxCount;
-	bLimitToOwner = InSettings.bLimitToOwner;
-	bVolumeScaleCanRelease = InSettings.bVolumeScaleCanRelease;
-	ResolutionRule = InSettings.ResolutionRule;
-	RetriggerTime = InSettings.RetriggerTime;
-	VolumeScale = InSettings.VolumeScale;
-	VolumeScaleMode = InSettings.VolumeScaleMode;
-	VolumeScaleAttackTime =  InSettings.VolumeScaleAttackTime;
-	VolumeScaleReleaseTime = InSettings.VolumeScaleReleaseTime;
-	VoiceStealReleaseTime =  InSettings.VoiceStealReleaseTime;
-}
-
-FSoundConcurrencySettings::FSoundConcurrencySettings(FSoundConcurrencySettings&& InSettings)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MaxCount = InSettings.MaxCount;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	PlatformMaxCount = InSettings.PlatformMaxCount;
-	bLimitToOwner = InSettings.bLimitToOwner;
-	bVolumeScaleCanRelease = InSettings.bVolumeScaleCanRelease;
-	ResolutionRule = InSettings.ResolutionRule;
-	RetriggerTime = InSettings.RetriggerTime;
-	VolumeScale = InSettings.VolumeScale;
-	VolumeScaleMode = InSettings.VolumeScaleMode;
-	VolumeScaleAttackTime =  InSettings.VolumeScaleAttackTime;
-	VolumeScaleReleaseTime = InSettings.VolumeScaleReleaseTime;
-	VoiceStealReleaseTime =  InSettings.VoiceStealReleaseTime;
-
-	InSettings = { };
-}
-
-FSoundConcurrencySettings& FSoundConcurrencySettings::operator=(const FSoundConcurrencySettings& RHS)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MaxCount = RHS.MaxCount;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	PlatformMaxCount = RHS.PlatformMaxCount;
-	bLimitToOwner = RHS.bLimitToOwner;
-	bVolumeScaleCanRelease = RHS.bVolumeScaleCanRelease;
-	ResolutionRule = RHS.ResolutionRule;
-	RetriggerTime = RHS.RetriggerTime;
-	VolumeScale = RHS.VolumeScale;
-	VolumeScaleMode = RHS.VolumeScaleMode;
-	VolumeScaleAttackTime =  RHS.VolumeScaleAttackTime;
-	VolumeScaleReleaseTime = RHS.VolumeScaleReleaseTime;
-	VoiceStealReleaseTime =  RHS.VoiceStealReleaseTime;
-
-	return *this;
-}
-
-FSoundConcurrencySettings& FSoundConcurrencySettings::operator=(FSoundConcurrencySettings&& RHS)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MaxCount = RHS.MaxCount;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	PlatformMaxCount = RHS.PlatformMaxCount;
-	bLimitToOwner = RHS.bLimitToOwner;
-	bVolumeScaleCanRelease = RHS.bVolumeScaleCanRelease;
-	ResolutionRule = RHS.ResolutionRule;
-	RetriggerTime = RHS.RetriggerTime;
-	VolumeScale = RHS.VolumeScale;
-	VolumeScaleMode = RHS.VolumeScaleMode;
-	VolumeScaleAttackTime =  RHS.VolumeScaleAttackTime;
-	VolumeScaleReleaseTime = RHS.VolumeScaleReleaseTime;
-	VoiceStealReleaseTime =  RHS.VoiceStealReleaseTime;
-
-	return *this;
-}
-
-int32 FSoundConcurrencySettings::GetMaxCount() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (MaxCount > 0)
-	{
-		return MaxCount;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return PlatformMaxCount.GetValue();
-}
-
-bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount, FName PlatformName)
-{
-	if (InMaxCount > 0)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MaxCount = 0;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		if (PlatformName.IsNone())
-		{
-			PlatformMaxCount.Default = InMaxCount;
-			return true;
-		}
-#if WITH_EDITORONLY_DATA
-		else
-		{
-			PlatformMaxCount.PerPlatform.FindOrAdd(PlatformName) = InMaxCount;
-			return true;
-		}
-#endif // WITH_EDITORONLY_DATA
-	}
-
-	return false;
-}
-
 float FSoundConcurrencySettings::GetVolumeScale() const
 {
 	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);;
@@ -208,19 +85,6 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 	}
 }
 
-void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
-{
-	if (Ar.IsLoading())
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (MaxCount > 0)
-		{
-			PlatformMaxCount.Default = MaxCount;
-			MaxCount = 0;
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-}
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
 	: Settings(InSettings)
@@ -312,41 +176,6 @@ FConcurrencyGroupID FConcurrencyGroup::GenerateNewID()
 {
 	static FConcurrencyGroupID ConcurrencyGroupIDs = 0;
 	return ++ConcurrencyGroupIDs;
-}
-
-const TArray<FActiveSound*>& FConcurrencyGroup::GetActiveSounds() const
-{
-	return ActiveSounds;
-}
-
-FConcurrencyGroupID FConcurrencyGroup::GetGroupID() const
-{
-	return GroupID;
-}
-
-const int32 FConcurrencyGroup::GetNextGeneration() const
-{
-	return ActiveSounds.Num();
-}
-
-const FSoundConcurrencySettings& FConcurrencyGroup::GetSettings() const
-{
-	return Settings;
-}
-
-FConcurrencyObjectID FConcurrencyGroup::GetObjectID() const
-{
-	return ObjectID;
-}
-
-bool FConcurrencyGroup::IsEmpty() const
-{
-	return ActiveSounds.IsEmpty();
-}
-
-bool FConcurrencyGroup::IsFull() const
-{
-	return Settings.GetMaxCount() <= ActiveSounds.Num();
 }
 
 void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
@@ -490,7 +319,7 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 {
 	// Nothing to do if our active sound count is less than or equal to our max active sounds
 	// or if eviction is supported
-	if (ActiveSounds.Num() <= Settings.GetMaxCount())
+	if (ActiveSounds.Num() <= Settings.MaxCount)
 	{
 		return;
 	}
@@ -556,8 +385,7 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 
 	// Need to make a new list when stopping the sounds since the process of stopping an active sound
 	// will remove the sound from this concurrency group's ActiveSounds array.
-	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.GetMaxCount();
-
+	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.MaxCount;
 	check(NumSoundsToStop > 0);
 	for (int32 i = 0; i < ActiveSounds.Num(); ++i)
 	{
@@ -696,7 +524,7 @@ FActiveSound* FSoundConcurrencyManager::CreateNewActiveSound(const FActiveSound&
 #if !UE_BUILD_SHIPPING
 	for (const FConcurrencyHandle& ConcurrencyHandle : ConcurrencyHandles)
 	{
-		check(ConcurrencyHandle.Settings.GetMaxCount() > 0);
+		check(ConcurrencyHandle.Settings.MaxCount > 0);
 	}
 #endif
 
