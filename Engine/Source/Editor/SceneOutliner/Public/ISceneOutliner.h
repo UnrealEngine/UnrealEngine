@@ -192,9 +192,6 @@ public:
 	/** Set a delay (in seconds) before the the next requested UI refresh executes. Note: This only applies until the next refresh that executes
 	 * and any subsequent ones will be immediate. */
 	virtual void SetNextUIRefreshDelay(float InDelay) = 0;
-
-	/** Get the unqiue identifier of this Outliner (if specified, NAME_None otherwise) */
-	virtual FName GetOutlinerIdentifier() const = 0;
 protected:
 	ISceneOutlinerMode* Mode;
 };

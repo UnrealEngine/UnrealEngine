@@ -3,7 +3,6 @@
 #include "TedsOutlinerImpl.h"
 
 #include "SSceneOutliner.h"
-#include "TedsOutlinerColumn.h"
 #include "TedsTableViewerUtils.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -16,7 +15,6 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "TedsOutlinerFilter.h"
-#include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 #include "TedsQueryMergeNode.h"
 #include "TedsQueryNode.h"
@@ -26,7 +24,6 @@
 #include "TedsRowMonitorNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "Columns/TedsOutlinerColumns.h"
-#include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
@@ -195,7 +192,6 @@ FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode)
 	: CreationParams(InParams)
 	, CellWidgetPurpose(InParams.CellWidgetPurpose)
-	, HeaderWidgetPurpose(InParams.HeaderWidgetPurpose)
 	, LabelWidgetPurpose(InParams.LabelWidgetPurpose)
 	, InitialQueryDescription(InParams.QueryDescription)
 	, HierarchyData(InParams.HierarchyData)
@@ -275,19 +271,11 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 
 void FTedsOutlinerImpl::Init()
 {
-	RegisterTedsOutliner();
 	CreateFilterQueries();
 	RecompileQueries();
 
 	// Tick post TEDS update to make sure all processors have run and the data is correct
 	Storage->OnUpdateCompleted().AddRaw(this, &FTedsOutlinerImpl::PostDataStorageUpdate);
-
-	// FTedsOutlinerImpl::Init is called before the Outliner UI has been fully init, so we generate the columns in the next tick
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
-	{
-		RegenerateColumns();
-		return false;
-	}));
 }
 
 void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
@@ -316,7 +304,6 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 {
 	if (Storage)
 	{
-		Storage->RemoveRow(OutlinerRowHandle);
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
 	UnregisterQueries();
@@ -419,128 +406,6 @@ bool FTedsOutlinerImpl::CanDisplayRow(DataStorage::RowHandle ItemRowHandle) cons
 		}
 	}
 	return true;
-}
-
-void FTedsOutlinerImpl::RegisterTedsOutliner()
-{
-	DataStorage::TableHandle OutlinerTable = Storage->FindTable(UE::Editor::Outliner::Helpers::GetTedsOutlinerTableName());
-
-	if (OutlinerTable != DataStorage::InvalidTableHandle)
-	{
-		OutlinerRowHandle = Storage->AddRow(OutlinerTable);
-
-		if (FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(OutlinerRowHandle))
-		{
-			TedsOutlinerColumn->Outliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner->AsShared());
-		}
-		
-		if (FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle))
-		{
-			ColumnQueryColumn->ColumnQueryDescription = CreationParams.ColumnQueryDescription;
-
-			ColumnQueryColumn->OnRefreshColumns.BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
-		}
-
-		FName Identifier = SceneOutliner->GetOutlinerIdentifier();
-
-		if (!Identifier.IsNone())
-		{
-			Storage->MapRow(MappingDomain, DataStorage::FMapKey(SceneOutliner->GetOutlinerIdentifier()), OutlinerRowHandle);
-		}
-	}
-}
-
-void FTedsOutlinerImpl::ClearColumns() const
-{
-	for (FName ColumnName : AddedColumns)
-	{
-		SceneOutliner->RemoveColumn(ColumnName);
-	}
-}
-
-void FTedsOutlinerImpl::RegenerateColumns()
-{
-	ClearColumns();
-	
-	FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle);
-	FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(OutlinerRowHandle);
-
-	if  (!ColumnQueryColumn || !TedsOutlinerColumn)
-	{
-		return;
-	}
-
-	FTreeItemIDDealiaser Dealiaser;
-
-	if (FTedsOutlinerDealiaserColumn* DealiaserColumn = Storage->GetColumn<FTedsOutlinerDealiaserColumn>(OutlinerRowHandle))
-	{
-		Dealiaser = DealiaserColumn->Dealiaser;
-	}
-
-	using MatchApproach = DataStorage::IUiProvider::EMatchApproach;
-	constexpr uint8 DefaultPriorityIndex = 100;
-
-	DataStorage::FQueryMetaDataView MetaDataView(ColumnQueryColumn->ColumnQueryDescription);
-	
-	int32 SelectionCount = ColumnQueryColumn->ColumnQueryDescription.SelectionTypes.Num();
-	AddedColumns.Reset(SelectionCount);
-
-	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes =
-		DataStorage::TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnQueryColumn->ColumnQueryDescription.SelectionTypes);
-	
-	DataStorage::RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
-	DataStorage::RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
-
-	int32 IndexOffset = 0;
-	auto ColumnConstructor = [this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, &IndexOffset, HeaderPurposeRow, Dealiaser](
-		TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
-		{
-			TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
-
-			/* If we have a fallback column for this query, remove it, take over it's priority and 
-			 * replace it with the TEDS column. But also allow the TEDS-Outliner column to fallback to it for
-			 * data not in TEDS yet.
-			 */
-			FName FallbackColumn = Helpers::FindOutlinerColumnFromTedsColumns(Storage, ColumnTypes);
-			const FSceneOutlinerColumnInfo* FallbackColumnInfo = SceneOutliner->GetSharedData().ColumnMap.Find(FallbackColumn);
-			uint8 ColumnPriority = FallbackColumnInfo
-				? FallbackColumnInfo->PriorityIndex
-				: static_cast<uint8>(
-					FMath::Clamp(DefaultPriorityIndex + static_cast<uint8>(
-						FMath::Clamp(IndexOffset, 0, 255)), 0, 255));
-
-			SceneOutliner->RemoveColumn(FallbackColumn);
-
-			FName NameId = UE::Editor::DataStorage::TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
-			FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
-			AddedColumns.Add(NameId);
-			SceneOutliner->AddColumn(NameId,
-				FSceneOutlinerColumnInfo(
-					ESceneOutlinerColumnVisibility::Visible, 
-					ColumnPriority,
-					FCreateSceneOutlinerColumn::CreateLambda(
-						[this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumn, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
-						{
-							TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor = 
-								UE::Editor::DataStorage::TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
-							
-							return MakeShared<FTedsOutlinerUiColumn>(
-								ColumnQueryColumn->ColumnQueryDescription, *Storage, *StorageUi, *StorageCompatibility, NameId,
-								TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num()), 
-								MoveTemp(HeaderConstructor), CellConstructor, FallbackColumn, TedsOutlinerColumn->Outliner, Dealiaser);
-
-						}),
-					true,
-					TOptional<float>(),
-					DisplayName
-				)
-			);
-			++IndexOffset;
-			return true;
-		};
-
-	StorageUi->CreateWidgetConstructors(CellPurposeRow, MatchApproach::LongestMatch, ColumnTypes, 
-		MetaDataView, ColumnConstructor);
 }
 
 void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const

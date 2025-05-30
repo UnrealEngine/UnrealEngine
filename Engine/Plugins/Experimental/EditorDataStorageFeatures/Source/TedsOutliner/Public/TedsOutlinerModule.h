@@ -6,7 +6,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Elements/Common/TypedElementQueryDescription.h"
 
 class ISceneOutliner;
 struct FSceneOutlinerInitializationOptions;
@@ -38,14 +37,14 @@ public:
 	 * @return	New scene outliner widget
 	 */
 	virtual TSharedRef<ISceneOutliner> CreateTedsOutliner(
-		const FSceneOutlinerInitializationOptions& InInitOptions, const FTedsOutlinerParams& InInitTedsOptions) const;
+		const FSceneOutlinerInitializationOptions& InInitOptions, const FTedsOutlinerParams& InInitTedsOptions, UE::Editor::DataStorage::QueryHandle ColumnQuery) const;
 
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
 	// Get the column query the default table viewer uses
-	virtual UE::Editor::DataStorage::FQueryDescription GetLevelEditorTedsOutlinerColumnQueryDescription();
+	virtual UE::Editor::DataStorage::QueryHandle GetLevelEditorTedsOutlinerColumnQuery();
 
 	// The name of the tab the default table viewer is opened in
 	FName GetTedsOutlinerTabName();

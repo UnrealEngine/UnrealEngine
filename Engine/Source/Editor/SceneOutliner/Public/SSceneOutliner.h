@@ -554,7 +554,7 @@ public:
 	bool GetIsReentrant() const { return bIsReentrant; }
 
 	/** Get the unique identifier associated with this outliner */
-	virtual FName GetOutlinerIdentifier() const override { return OutlinerIdentifier; }
+	FName GetOutlinerIdentifier() const { return OutlinerIdentifier; }
 
 	/** Toggle if SceneOutliner should show Transient objects */
 	void SetShowTransient(bool bInShowTransient) { SharedData.Get()->bShowTransient = bInShowTransient; }
