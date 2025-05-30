@@ -22,6 +22,7 @@ namespace UE::Dataflow
 		// Needs to be fixed
 //		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertUObjectConvertibleTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesToIndicesArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertVectorArrayTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertNumericArrayTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertStringArrayTypesDataflowNode);
@@ -307,6 +308,26 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 	else if (Output->IsA(&Collection))
 	{
 		SafeForwardInput(Context, &Collection, &Collection);
+	}
+}
+
+//-----------------------------------------------------------------------------------------------
+
+FConvertSelectionTypesToIndicesArrayDataflowNode::FConvertSelectionTypesToIndicesArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&In);
+	RegisterOutputConnection(&Out);
+}
+
+void FConvertSelectionTypesToIndicesArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const
+{
+	if (Output->IsA(&Out))
+	{
+		const FDataflowSelection InValue = GetValue(Context, &In);
+		TArray<int32> NewSelection;
+		InValue.AsArray(NewSelection);
+		SetValue(Context, MoveTemp(NewSelection), &Out);
 	}
 }
 

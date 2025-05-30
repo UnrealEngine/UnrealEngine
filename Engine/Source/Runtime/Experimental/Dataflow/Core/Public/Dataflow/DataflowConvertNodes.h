@@ -244,6 +244,33 @@ public:
 };
 
 /**
+* Convert Selection to Index Array
+*/
+USTRUCT()
+struct FConvertSelectionTypesToIndicesArrayDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertSelectionTypesToIndicesArrayDataflowNode, "ConvertSelectionToIndicesArray", DATAFLOW_CONVERT_NODES_CATEGORY, "")
+
+private:
+
+	/** Input value */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowSelectionTypes In;
+
+	/** Output value */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> Out;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+
+public:
+	FConvertSelectionTypesToIndicesArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
 * Convert Vector array types
 */
 USTRUCT()
