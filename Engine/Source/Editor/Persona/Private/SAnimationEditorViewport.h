@@ -18,8 +18,8 @@
 #include "SEditorViewport.h"
 #include "PersonaModule.h"
 #include "SNameComboBox.h"
+#include "ScopedTransaction.h"
 
-class FScopedTransaction;
 class FUICommandList_Pinnable;
 class SAnimViewportToolBar;
 class SAnimationEditorViewportTabBody;
@@ -98,7 +98,6 @@ public:
 protected:
 	// SEditorViewport interface
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void OnFocusViewportToSelection() override;
@@ -229,7 +228,6 @@ public:
 	virtual TSharedRef<IPinnedCommandList> GetPinnedCommandList() const override;
 	virtual TWeakPtr<SWidget> AddNotification(TAttribute<EMessageSeverity::Type> InSeverity, TAttribute<bool> InCanBeDismissed, const TSharedRef<SWidget>& InNotificationWidget, FPersonaViewportNotificationOptions InOptions) override;
 	virtual void RemoveNotification(const TWeakPtr<SWidget>& InContainingWidget) override;
-	virtual void AddToolbarExtender(FName MenuToExtend, FMenuExtensionDelegate MenuBuilderDelegate) override;
 	virtual FPersonaViewportKeyDownDelegate& GetKeyDownDelegate() override { return OnKeyDownDelegate; }
 	virtual void AddOverlayWidget( TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder = INDEX_NONE ) override;
 	virtual void RemoveOverlayWidget( TSharedRef<SWidget> InOverlaidWidget ) override;

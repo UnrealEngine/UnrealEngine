@@ -17,7 +17,6 @@
 
 #include "SAnimationScrubPanel.h"
 #include "SAnimMontageScrubPanel.h"
-#include "SAnimViewportToolBar.h"
 #include "AnimViewportMenuCommands.h"
 #include "AnimViewportShowCommands.h"
 #include "AnimViewportLODCommands.h"
@@ -130,20 +129,10 @@ void SAnimationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ove
 	{
 		TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
 
-		const TAttribute<FMargin> Padding = TAttribute<FMargin>::CreateLambda(
-			[]() -> FMargin
-			{
-				// The old viewport toolbar draws inside the viewport, so we need to pad to not overlap it.
-				const float TopPadding = UE::UnrealEd::ShowOldViewportToolbars() ? 29.0f : 0;
-				return FMargin(0, TopPadding, 0, 0);
-			}
-		);
-
 		// clang-format off
 		Overlay->AddSlot()
 			.VAlign(VAlign_Top)
 			.HAlign(HAlign_Fill)
-			.Padding(Padding)
 		[
 			VerticalBox
 		];
@@ -198,30 +187,6 @@ TSharedRef<FEditorViewportClient> SAnimationEditorViewport::MakeEditorViewportCl
 	LevelViewportClient->SetInitialViewTransform(LVT_Perspective, LocalViewLocation, LocalViewRotation, DEFAULT_ORTHOZOOM);
 
 	return LevelViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
-{
-	// clang-format off
-	TSharedRef<SVerticalBox> ToolbarWidget =
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		[
-			SAssignNew(ViewportToolbar, SAnimViewportToolBar, TabBodyPtr.Pin(), SharedThis(this))
-			.Visibility(EVisibility::SelfHitTestInvisible)
-			.Cursor(EMouseCursor::Default)
-			.Extenders(Extenders)
-			.ContextName(ContextName)
-			.ShowShowMenu(bShowShowMenu)
-			.ShowLODMenu(bShowLODMenu)
-			.ShowPlaySpeedMenu(bShowPlaySpeedMenu)
-			.ShowFloorOptions(bShowFloorOptions)
-			.ShowTurnTable(bShowTurnTable)
-			.ShowPhysicsMenu(bShowPhysicsMenu)
-		];
-	// clang-format on
-
-	return ToolbarWidget;
 }
 
 TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
@@ -703,12 +668,6 @@ void SAnimationEditorViewportTabBody::RemoveNotification(const TWeakPtr<SWidget>
 	{
 		ViewportNotificationsContainer->RemoveSlot(InContainingWidget.Pin().ToSharedRef());
 	}
-}
-
-
-void SAnimationEditorViewportTabBody::AddToolbarExtender(FName MenuToExtend, FMenuExtensionDelegate MenuBuilderDelegate)
-{
-	return ViewportWidget->ViewportToolbar->AddMenuExtender(MenuToExtend, MenuBuilderDelegate);
 }
 
 void SAnimationEditorViewportTabBody::AddOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)

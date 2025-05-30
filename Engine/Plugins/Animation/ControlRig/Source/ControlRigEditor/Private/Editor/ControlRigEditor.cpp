@@ -243,41 +243,6 @@ void FillControlRigMenu(UToolMenu* InMenu)
 	}
 }
 
-TSharedRef<SWidget> GenerateControlRigMenuWidget(const TWeakPtr<SEditorViewport>& InViewport)
-{
-	if (TSharedPtr<SEditorViewport> Viewport = InViewport.Pin())
-	{
-		// We generate a menu via UToolMenus, so we can use FillControlRigMenu call from both old and new toolbar
-		FName OldFollowModeMenuName = "AnimationEditor.OldViewportToolbar.ControlRig";
-		if (!UToolMenus::Get()->IsMenuRegistered(OldFollowModeMenuName))
-		{
-			if (UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(OldFollowModeMenuName, NAME_None, EMultiBoxType::Menu, false))
-			{
-				Menu->AddDynamicSection(
-					"BaseSection",
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* InMenu)
-						{
-							UE::ControlRigEditor::Private::FillControlRigMenu(InMenu);
-						}
-					)
-				);
-			}
-		}
-
-		// Providing the UToolMenu with a context containing the data needed by its current entries
-		FToolMenuContext MenuContext;
-		{
-			UUnrealEdViewportToolbarContext* const ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(Viewport);
-			MenuContext.AddObject(ContextObject);
-
-			MenuContext.AppendCommandList(Viewport->GetCommandList());
-		}
-		return UToolMenus::Get()->GenerateWidget(OldFollowModeMenuName, MenuContext);
-	}
-
-	return SNullWidget::NullWidget;
-}
 } // namespace UE::ControlRigEditor::Private
 
 TAutoConsoleVariable<bool> CVarControlRigShowTestingToolbar(TEXT("ControlRig.Test.EnableTestingToolbar"), false, TEXT("When true we'll show the testing toolbar in Control Rig Editor."));
@@ -2852,28 +2817,6 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 		ChangeShapeTransformNotificationOptions
 	);
 
-	if (const TSharedPtr<SEditorViewport>& EditorViewportWidget = InViewport->GetViewportClient().GetEditorViewportWidget())
-	{
-		TSharedPtr<FUICommandList> CommandList = EditorViewportWidget->GetCommandList();
-		InViewport->AddToolbarExtender(
-			TEXT("AnimViewportDefaultCamera"),
-			FMenuExtensionDelegate::CreateLambda(
-				[EditorViewportWidgetWeak = EditorViewportWidget.ToWeakPtr()](FMenuBuilder& InMenuBuilder)
-				{
-					if (TSharedPtr<SEditorViewport> ViewportPinned = EditorViewportWidgetWeak.Pin())
-					{
-						InMenuBuilder.AddWidget(
-							UE::ControlRigEditor::Private::GenerateControlRigMenuWidget(EditorViewportWidgetWeak), FText()
-						);
-					}
-				}
-			)
-		);
-	}
-
-	// Extending for new toolbar as well. Using Extenders setup for the old toolbar was convoluted, since they are currently
-	// stored in the old toolbar, making them difficult to access and handle from the new one. Also, they are being added
-	// from this very same callback (HandleViewportCreated) after the creation of the FToolMenuContext in the new toolbar, making things slightly more complicated.
 	if (UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar.Show"))
 	{
 		FToolMenuSection& ControlRigSection = Submenu->FindOrAddSection(

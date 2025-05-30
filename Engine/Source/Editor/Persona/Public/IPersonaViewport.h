@@ -66,7 +66,8 @@ public:
 	 * @param MenuToExtend        The name of the toolbar menu to extend
 	 * @param MenuBuilderDelegate The delegate to use when filling the menu
 	 */
-	virtual void AddToolbarExtender(FName MenuToExtend, FMenuExtensionDelegate MenuBuilderDelegate) = 0;
+	 UE_DEPRECATED(5.7, "Please extend the menu using UToolMenus instead.")
+	virtual void AddToolbarExtender(FName MenuToExtend, FMenuExtensionDelegate MenuBuilderDelegate) {}
 
 	/**
 	 * Returns the delegate broadcasted two in case we have an unhandled key
