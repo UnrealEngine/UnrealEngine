@@ -57,6 +57,9 @@ struct FType
 	/// Returns whether this is an integer primitive type (of any dimension).
 	bool IsInteger() const;
 
+	/// Returns whether this is an LWC primitive type (of any dimension).
+	bool IsLWC() const;
+
 	/// Returns whether this type is a `bool` scalar.
 	bool IsBoolScalar() const;
 
@@ -98,6 +101,7 @@ enum EScalarKind
 	ScalarKind_Bool,
 	ScalarKind_Int,
 	ScalarKind_Float,
+	ScalarKind_LWC,
 };
 
 /// Returns whether the specified scalar kind supports arithmetic operators (plus, minus, etc).
@@ -125,6 +129,9 @@ struct FPrimitiveType : FType
 	/// Number of columns (rows > 1 and columns == 1, this is a vector).
 	int NumColumns;
 
+	/// LWC inverse matrix type -- only supported for ScalarKind_LWC and 4x4 dimensions
+	bool bIsLWCInverseMatrix;
+
 	// Returns the boolean scalar type.
 	static const FPrimitiveType* GetBool();
 	
@@ -143,14 +150,17 @@ struct FPrimitiveType : FType
 	// Returns the floating point 4D vector type.
 	static const FPrimitiveType* GetFloat4();
 
+	// Returns the LWC 3D vector type
+	static const FPrimitiveType* GetLWC3();
+
 	// Returns the scalar type with given kind.
 	static const FPrimitiveType* GetScalar(EScalarKind InScalarKind);
 
 	// Returns the column vector type with given kind and number of rows.
 	static const FPrimitiveType* GetVector(EScalarKind InScalarKind, int NumRows);
 	
-	// Returns the primitive type with given kind and number of columns and rows.
-	static const FPrimitiveType* Get(EScalarKind InScalarKind, int NumRows, int NumColumns);
+	// Returns the primitive type with given kind and number of columns and rows.  LWC inverse matrix flag only supported for ScalarKind_LWC and 4x4 dimensions.
+	static const FPrimitiveType* Get(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsLWCInverseMatrix = false);
 
 	// Returns the number of components in this primitive type.
 	int  GetNumComponents() const { return NumRows * NumColumns; }

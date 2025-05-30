@@ -474,6 +474,7 @@ FValueRef FEmitter::ConstantZero(EScalarKind Kind)
 		case ScalarKind_Bool: return ConstantFalse();
 		case ScalarKind_Int: return ConstantInt(0);
 		case ScalarKind_Float: return ConstantFloat(0.0f);
+		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(0.0f), ScalarKind_LWC);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -485,6 +486,7 @@ FValueRef FEmitter::ConstantOne(EScalarKind Kind)
 		case ScalarKind_Bool: return ConstantTrue();
 		case ScalarKind_Int: return ConstantInt(1);
 		case ScalarKind_Float: return ConstantFloat(1.0f);
+		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(1.0f), ScalarKind_LWC);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -496,6 +498,7 @@ FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TFloat FromFloat)
 		case ScalarKind_Bool: return ConstantBool(FromFloat != 0.0f);
 		case ScalarKind_Int: return ConstantInt(TInteger(FromFloat));
 		case ScalarKind_Float: return ConstantFloat(FromFloat);
+		case ScalarKind_LWC: return CastToScalarKind(ConstantFloat(FromFloat), ScalarKind_LWC);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -996,7 +999,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 				{
 					return FGenericPlatformMath::TruncToDouble(A);
 				}
-			case BO_Atan2: return FGenericPlatformMath::Atan2(A, B);
+			case BO_ATan2: return FGenericPlatformMath::Atan2(A, B);
 			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
 			case BO_Pow: return FGenericPlatformMath::Pow(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
@@ -1301,7 +1304,9 @@ enum EOperatorParameterTypeFilter
 	OPTF_CheckIsOneOrGreaterFloatConst = 1 << 7,				///< Check that if the argument is a constant float, it is 1 or greater (xFloat >= 1)
 	OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst = 1 << 8,	///< Check that if the argument is a constant float, it is between -1 and 1 (-1 < x < 1)
 	OPTF_CastToCommonType = 1 << 11,	 						///< Cast the argument to the common arguments type
+	OPTF_LWCInput = 1 << 12,									///< Operator can accept LWC input for this argument
 	OPTF_CastToCommonArithmeticType = OPTF_CheckIsArithmetic | OPTF_CastToCommonType,
+	OPTF_CastToCommonArithmeticTypeLWC = OPTF_CheckIsArithmetic | OPTF_CastToCommonType | OPTF_LWCInput,
 	OPTF_CastToCommonFloatType = OPTF_CastToAnyFloat | OPTF_CastToCommonType,
 };
 
@@ -1314,10 +1319,11 @@ inline EOperatorParameterTypeFilter operator|(EOperatorParameterTypeFilter A, EO
 enum EOperatorReturnType
 {
 	ORT_Unknown,							///< Unspecified
-	ORT_FirstArgumentType,					///< The same type as the first argument
+	ORT_FirstArgumentType,					///< The same type as the first argument, LWC input produces float result
 	ORT_BooleanWithFirstArgumentDimensions,	///< A boolean primitive type with the same dimensions (rows and columns) as the first argument type
-	ORT_FirstArgumentTypeToScalar,			///< A scalar primitive type with the same kind as the scalar type of the first argument
+	ORT_FirstArgumentTypeToScalarLWC,		///< A scalar primitive type with the same kind as the scalar type of the first argument, LWC results allowed
 	ORT_SecondArgumentType,					///< The same type as the second argument
+	ORT_FirstArgumentTypeLWC,				///< The same type as the first argument, LWC results allowed
 };
 
 /// The signature of an operator consisting of its parameter and return type information.
@@ -1333,86 +1339,91 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 	static const FOperatorSignature* Signatures = [] ()
 	{
 		const FOperatorSignature UnaryFloat = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		const FOperatorSignature UnaryFloatLWC = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_LWCInput }, ORT_FirstArgumentTypeLWC };
+		const FOperatorSignature UnaryFloatLWCDemote = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_LWCInput }, ORT_FirstArgumentType };
 		const FOperatorSignature UnaryFloatToBoolean = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat }, ORT_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryArithmetic = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryArithmeticLWC = { { OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticTypeLWC }, ORT_FirstArgumentTypeLWC };
+		const FOperatorSignature BinaryArithmeticLWCDemote = { { OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticTypeLWC }, ORT_FirstArgumentType };
 		const FOperatorSignature BinaryInteger = { { OPTF_CheckIsInteger | OPTF_CastToCommonArithmeticType, OPTF_CheckIsInteger | OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
-		const FOperatorSignature BinaryFloat = { { OPTF_CastToCommonFloatType , OPTF_CastToCommonFloatType }, ORT_FirstArgumentType };
-		const FOperatorSignature BinaryArithmeticComparison = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_BooleanWithFirstArgumentDimensions };
+		const FOperatorSignature BinaryFloat = { { OPTF_CastToCommonFloatType, OPTF_CastToCommonFloatType }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryArithmeticComparisonLWC = { { OPTF_CastToCommonArithmeticType | OPTF_LWCInput, OPTF_CastToCommonArithmeticType | OPTF_LWCInput }, ORT_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryLogical = { { OPTF_CheckIsBoolean | OPTF_CastToCommonType, OPTF_CheckIsBoolean | OPTF_CastToCommonType }, ORT_FirstArgumentType };
-		const FOperatorSignature TernaryArithmetic = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
-		const FOperatorSignature TernaryFloat = { { OPTF_CastToCommonArithmeticType | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
+		const FOperatorSignature TernaryArithmeticLWC = { { OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticTypeLWC }, ORT_FirstArgumentTypeLWC };
+		const FOperatorSignature TernaryFloatLWCDemote = { { OPTF_CastToCommonArithmeticTypeLWC | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticTypeLWC }, ORT_FirstArgumentType };
 
 		static FOperatorSignature S[MIR::OperatorCount];
 
 		/* unary operators */
 		S[UO_BitwiseNot] 				= { { OPTF_CheckIsInteger }, ORT_FirstArgumentType };
-		S[UO_Negate] 					= { { OPTF_CheckIsArithmetic }, ORT_FirstArgumentType };
+		S[UO_Negate] 					= { { OPTF_CheckIsArithmetic | OPTF_LWCInput }, ORT_FirstArgumentTypeLWC };
 		S[UO_Not] 						= { { OPTF_CheckIsBoolean }, ORT_FirstArgumentType };
 
-		S[UO_Abs] 						= UnaryFloat;
-		S[UO_ACos] 						= UnaryFloat;
+		S[UO_Abs] 						= UnaryFloatLWC;
+		S[UO_ACos] 						= UnaryFloatLWCDemote;
 		S[UO_ACosh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsOneOrGreaterFloatConst }, ORT_FirstArgumentType };
-		S[UO_ASin] 						= UnaryFloat;
+		S[UO_ASin] 						= UnaryFloatLWCDemote;
 		S[UO_ASinh] 					= UnaryFloat;
-		S[UO_ATan] 						= UnaryFloat;
+		S[UO_ATan] 						= UnaryFloatLWCDemote;
 		S[UO_ATanh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, ORT_FirstArgumentType };
-		S[UO_Ceil] 						= UnaryFloat;
-		S[UO_Cos] 						= UnaryFloat;
+		S[UO_Ceil] 						= UnaryFloatLWC;
+		S[UO_Cos] 						= UnaryFloatLWCDemote;
 		S[UO_Exponential]				= UnaryFloat;
 		S[UO_Exponential2]				= UnaryFloat;
-		S[UO_Floor] 					= UnaryFloat;
-		S[UO_Frac]						= UnaryFloat;
+		S[UO_Floor] 					= UnaryFloatLWC;
+		S[UO_Frac]						= UnaryFloatLWCDemote;
 		S[UO_IsFinite]					= UnaryFloatToBoolean;
 		S[UO_IsInf]						= UnaryFloatToBoolean;
 		S[UO_IsNan]						= UnaryFloatToBoolean;
-		S[UO_Length]					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix | OPTF_CastToAnyFloat }, ORT_FirstArgumentTypeToScalar };
+		S[UO_Length]					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix | OPTF_CastToAnyFloat | OPTF_LWCInput }, ORT_FirstArgumentTypeToScalarLWC };
 		S[UO_Logarithm] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm10]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm2] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
-		S[UO_Round] 					= UnaryFloat;
-		S[UO_Saturate]					= UnaryFloat;
-		S[UO_Sign]						= UnaryFloat;
-		S[UO_Sin] 						= UnaryFloat;
-		S[UO_Sqrt]						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
-		S[UO_Tan] 						= UnaryFloat;
+		S[UO_Round] 					= UnaryFloatLWC;
+		S[UO_Saturate]					= UnaryFloatLWCDemote;
+		S[UO_Sign]						= UnaryFloatLWCDemote;
+		S[UO_Sin] 						= UnaryFloatLWCDemote;
+		S[UO_Sqrt]						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat | OPTF_LWCInput }, ORT_FirstArgumentType };
+		S[UO_Tan] 						= UnaryFloatLWCDemote;
 		S[UO_Tanh] 						= UnaryFloat;
-		S[UO_Truncate]					= UnaryFloat;
+		S[UO_Truncate]					= UnaryFloatLWC;
 
 		/* binary operators */
-		S[BO_Equals]					= { { OPTF_CastToCommonType, OPTF_CastToCommonType }, ORT_BooleanWithFirstArgumentDimensions };
-		S[BO_GreaterThan]				= BinaryArithmeticComparison;
-		S[BO_GreaterThanOrEquals]		= BinaryArithmeticComparison;
-		S[BO_LessThan]					= BinaryArithmeticComparison;
-		S[BO_LessThanOrEquals]			= BinaryArithmeticComparison;
-		S[BO_NotEquals]					= { { OPTF_CastToCommonType, OPTF_CastToCommonType }, ORT_BooleanWithFirstArgumentDimensions };
+		S[BO_Equals]					= { { OPTF_CastToCommonType | OPTF_LWCInput, OPTF_CastToCommonType | OPTF_LWCInput }, ORT_BooleanWithFirstArgumentDimensions };
+		S[BO_GreaterThan]				= BinaryArithmeticComparisonLWC;
+		S[BO_GreaterThanOrEquals]		= BinaryArithmeticComparisonLWC;
+		S[BO_LessThan]					= BinaryArithmeticComparisonLWC;
+		S[BO_LessThanOrEquals]			= BinaryArithmeticComparisonLWC;
+		S[BO_NotEquals]					= { { OPTF_CastToCommonType | OPTF_LWCInput, OPTF_CastToCommonType | OPTF_LWCInput }, ORT_BooleanWithFirstArgumentDimensions };
 		
 		S[BO_And] 						= BinaryLogical;
 		S[BO_Or] 						= BinaryLogical;
-		S[BO_Add] 						= BinaryArithmetic;
-		S[BO_Subtract] 					= BinaryArithmetic;
-		S[BO_Multiply] 					= BinaryArithmetic;
-		S[BO_Divide] 					= BinaryArithmetic;
+		S[BO_Add] 						= BinaryArithmeticLWC;
+		S[BO_Subtract] 					= BinaryArithmeticLWC;
+		S[BO_Multiply] 					= BinaryArithmeticLWC;
+		S[BO_Divide] 					= BinaryArithmeticLWC;
 		S[BO_Modulo] 					= BinaryInteger;
 		S[BO_BitwiseAnd]				= BinaryInteger;
 		S[BO_BitwiseOr]					= BinaryInteger;
 		S[BO_BitShiftLeft]				= BinaryInteger;
 		S[BO_BitShiftRight]				= BinaryInteger;
 
-		S[BO_Atan2]						= BinaryFloat;
+		S[BO_ATan2]						= BinaryFloat;
 		S[BO_Cross] 					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsVector3, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentType };
-		S[BO_Distance]					= BinaryFloat;
-		S[BO_Dot] 						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentTypeToScalar };
-		S[BO_Fmod] 						= BinaryFloat;
-		S[BO_Max] 						= BinaryArithmetic;
-		S[BO_Min] 						= BinaryArithmetic;
-		S[BO_Pow] 						= BinaryFloat;
-		S[BO_Step] 						= BinaryArithmetic;
+		S[BO_Distance]					= { { OPTF_CastToCommonFloatType | OPTF_LWCInput, OPTF_CastToCommonFloatType | OPTF_LWCInput }, ORT_FirstArgumentTypeToScalarLWC };
+		S[BO_Dot] 						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix | OPTF_LWCInput, OPTF_CastToFirstArgumentType | OPTF_LWCInput }, ORT_FirstArgumentTypeToScalarLWC };
+		S[BO_Fmod] 						= { { OPTF_CastToCommonFloatType | OPTF_LWCInput, OPTF_CastToCommonFloatType }, ORT_FirstArgumentType };		// First input can be LWC, but second and output are always demoted
 
-		/* ternary operators */
-		S[TO_Clamp]						= TernaryArithmetic;
-		S[TO_Lerp] 						= TernaryFloat;
-		S[TO_Select]					= { { OPTF_CheckIsBoolean | OPTF_CheckIsNotMatrix, OPTF_CheckIsNotMatrix, OPTF_CheckIsNotMatrix}, ORT_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
-		S[TO_Smoothstep]				= TernaryFloat;
+		S[BO_Max] 						= BinaryArithmeticLWC;
+		S[BO_Min] 						= BinaryArithmeticLWC;
+		S[BO_Pow] 						= BinaryFloat;
+		S[BO_Step] 						= BinaryArithmeticLWCDemote;
+
+		/* ternary operators -- note lerp doesn't support LWC for the third argument! */
+		S[TO_Clamp]						= TernaryArithmeticLWC;
+		S[TO_Lerp] 						= { { OPTF_CastToCommonArithmeticTypeLWC | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmeticTypeLWC, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentTypeLWC };;
+		S[TO_Select]					= { { OPTF_CheckIsBoolean | OPTF_CheckIsNotMatrix, OPTF_CheckIsNotMatrix | OPTF_LWCInput, OPTF_CheckIsNotMatrix | OPTF_LWCInput}, ORT_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
+		S[TO_Smoothstep]				= TernaryFloatLWCDemote;
 		return S;
 	} ();
 	return &Signatures[Op];
@@ -1434,11 +1445,24 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 	// Verify that C argument has been provided if operator is ternary.
 	check(!MIR::IsTernaryOperator(Op) || C);
 
+	// For Clamp, we do a special case and demote the first LWC argument if the second and third arguments (min / max) are non-LWC.
+	// We want to do this before fetching FirstArgumentPrimitiveType.
+	if (Op == TO_Clamp && A->Type->IsLWC() && !B->Type->IsLWC() && !C->Type->IsLWC())
+	{
+		A = Emitter.CastToFloat(A);
+	}
+
 	// Verify that the first argument type is primitive.
 	FValueRef Arguments[] = { A, B, C, nullptr };
 	const FPrimitiveType* FirstArgumentPrimitiveType = A->Type->AsPrimitive();
 	static const TCHAR* ArgumentsStr[] = { TEXT("first"), TEXT("second"), TEXT("third") };
 	const FOperatorSignature* Signature = GetOperatorSignature(Op);
+
+	// Handle automatic cast to float for operators that don't support LWC inputs
+	if (FirstArgumentPrimitiveType->ScalarKind == EScalarKind::ScalarKind_LWC && !(Signature->ParameterTypes[0] & OPTF_LWCInput))
+	{
+		FirstArgumentPrimitiveType = FirstArgumentPrimitiveType->WithScalarKind(EScalarKind::ScalarKind_Float);
+	}
 	const FType* ArgumentsCommonType = FirstArgumentPrimitiveType;
 
 	bool bValid = true;
@@ -1463,6 +1487,12 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			ArgumentPrimitiveType = FirstArgumentPrimitiveType;
 			Arguments[i] = Emitter.Cast(Arguments[i], ArgumentPrimitiveType);
 			bValid &= Arguments[i];
+		}
+		else if (ArgumentPrimitiveType->ScalarKind == EScalarKind::ScalarKind_LWC && !(Filter & OPTF_LWCInput))
+		{
+		// Handle automatic cast to float for operators that don't support LWC inputs
+			ArgumentPrimitiveType = ArgumentPrimitiveType->WithScalarKind(EScalarKind::ScalarKind_Float);
+			Arguments[i] = Emitter.Cast(Arguments[i], ArgumentPrimitiveType);
 		}
 		else if (Filter & OPTF_CastToAnyFloat)
 		{
@@ -1594,8 +1624,22 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			if (Filter & OPTF_CastToCommonType)
 			{
 				check(ArgumentsCommonType && ArgumentsCommonType->AsPrimitive());
-				Arguments[i] = Emitter.Cast(Arguments[i], ArgumentsCommonType);
+
+				// Lerp doesn't accept LWC for its third input, so we need to check if LWC is allowed per input when casting to the common type.
+				if (ArgumentsCommonType->IsLWC() && !(Filter & OPTF_LWCInput))
+				{
+					Arguments[i] = Emitter.Cast(Arguments[i], ArgumentsCommonType->AsPrimitive()->WithScalarKind(ScalarKind_Float));
+				}
+				else
+				{
+					Arguments[i] = Emitter.Cast(Arguments[i], ArgumentsCommonType);
+				}
 				bValid &= !Arguments[i]->IsPoison();
+			}
+			// Fmod doesn't accept LWC for its second input, so we need to potentially cast that to non-LWC.
+			else if (Arguments[i]->Type->IsLWC() && !(Filter & OPTF_LWCInput))
+			{
+				Arguments[i] = Emitter.CastToFloat(Arguments[i]);
 			}
 		}
 	}
@@ -1620,12 +1664,16 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			UE_MIR_UNREACHABLE(); // missing operator signature declaration
 
 		case ORT_FirstArgumentType:
+			// Some operators accept LWC as input, but always output non-LWC (examples:  modulus, sign, sine, cosine, saturate, frac).  Anything that may output LWC should use ORT_FirstArgumentTypeLWC.
+			return (FirstArgumentPrimitiveType->ScalarKind == EScalarKind::ScalarKind_LWC) ? FirstArgumentPrimitiveType->WithScalarKind(EScalarKind::ScalarKind_Float) : FirstArgumentPrimitiveType;
+
+		case ORT_FirstArgumentTypeLWC:
 			return FirstArgumentPrimitiveType;
 
 		case ORT_BooleanWithFirstArgumentDimensions:
 			return FPrimitiveType::Get(ScalarKind_Bool, FirstArgumentPrimitiveType->NumRows, FirstArgumentPrimitiveType->NumColumns);
 
-		case ORT_FirstArgumentTypeToScalar:
+ 		case ORT_FirstArgumentTypeToScalarLWC:
 			return FPrimitiveType::GetScalar(FirstArgumentPrimitiveType->ScalarKind);
 
 		case ORT_SecondArgumentType:
@@ -1859,6 +1907,21 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		return Poison();
 	}
 
+	// Subtract has a special case option to automatically truncate when subtracting two LWC inputs from each other, assuming this is a
+	// transition from LWC space to relative space, and no longer needs to be LWC.  We need to check that all arguments are LWC before
+	// the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
+	bool bCastLWCOutputToFloat = false;
+	if (Op == BO_Subtract && B)
+	{
+		const FPrimitiveType* AType = A->Type->AsPrimitive();
+		const FPrimitiveType* BType = B->Type->AsPrimitive();
+	
+		if (AType && AType->ScalarKind == EScalarKind::ScalarKind_LWC && BType && BType->ScalarKind == EScalarKind::ScalarKind_LWC && UE::MaterialTranslatorUtils::GetLWCTruncateMode() == 2)
+		{
+			bCastLWCOutputToFloat = true;
+		}
+	}
+
 	// Validate the operation and retrieve the result type.
 	const FPrimitiveType* ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
 	if (!ResultType)
@@ -1866,26 +1929,36 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		return Poison();
 	}
 
+	FValueRef Result;
+
 	// Try to apply some operator identity to simplify the operator.
 	if (FValueRef Simplified = TrySimplifyOperator(*this, Op, A, B, C))
 	{
-		return Simplified;
+		Result = Simplified;
 	}
-
 	// Try folding the operator first.
-	if (FValue* FoldedValue = TryFoldOperator(*this, Op, A, B, C, ResultType))
+	else if (FValue* FoldedValue = TryFoldOperator(*this, Op, A, B, C, ResultType))
 	{
-		return FoldedValue;
+		Result = FoldedValue;
+	}
+	else
+	{
+		// Otherwise, we must emit a new instruction that executes the operator.
+		FOperator Proto = MakePrototype<FOperator>(ResultType);
+		Proto.Op = Op;
+		Proto.AArg = A;
+		Proto.BArg = B;
+		Proto.CArg = C;
+
+		Result = EmitPrototype(*this, Proto);
 	}
 
-	// Otherwise, we must emit a new instruction that executes the operator.
-	FOperator Proto = MakePrototype<FOperator>(ResultType);
-	Proto.Op = Op;
-	Proto.AArg = A;
-	Proto.BArg = B;
-	Proto.CArg = C;
-
-	return EmitPrototype(*this, Proto);
+	// Optionally cast the output to float
+	if (bCastLWCOutputToFloat)
+	{
+		Result = CastToFloat(Result);
+	}
+	return Result;
 }
 
 FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
@@ -2109,8 +2182,9 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 		{
 			return Value;
 		}
-		// If value is a constant, we can cast the constant now.
-		else if (FConstant* ConstantInitializer = As<FConstant>(Value)) 
+		// If value is a constant, we can cast the constant now.  LWC is not a supported constant type at the moment, so in that case,
+		// we go through the dynamic cast code path below.
+		else if (FConstant* ConstantInitializer = TargetPrimitiveType->ScalarKind != EScalarKind::ScalarKind_LWC ? As<FConstant>(Value) : nullptr)
 		{
 			return CastConstant(Emitter, ConstantInitializer, ValuePrimitiveType->ScalarKind, TargetPrimitiveType->ScalarKind);
 		}
@@ -2521,16 +2595,10 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 
 static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* ExternalInput, EDerivativeAxis Axis)
 {
-	// Texture coordinate external inputs have their own matching DDX/DDY inputs.
-	if (IsExternalInputTexCoord(ExternalInput->Id))
+	// External inputs with derivatives have their own matching DDX/DDY inputs.
+	if (IsExternalInputWithDerivatives(ExternalInput->Id))
 	{
-		int32 TexCoordIndex = ExternalInputToTexCoordIndex(ExternalInput->Id);
-
-		EExternalInput PartialDerivativeExternalInput = (Axis == EDerivativeAxis::X) 
-			? EExternalInput((int32)EExternalInput::TexCoord0_Ddx + TexCoordIndex)
-			: EExternalInput((int32)EExternalInput::TexCoord0_Ddy + TexCoordIndex);
-
-		return Emitter.ExternalInput(PartialDerivativeExternalInput);
+		return Emitter.ExternalInput(GetExternalInputDerivative(ExternalInput->Id, Axis));
 	}
 
 	// All other inputs are assumed constant.
@@ -2709,7 +2777,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		}
 
 		// d/dx atan2(f(x), g(x)) = g(x) / (f(x)^2 + g(x)^2) * f'(x)  -  f(x) / (f(x)^2 + g(x)^2) * g'(x)
-		case BO_Atan2:
+		case BO_ATan2:
 		{
 			FValue* Magnitude = E.Divide(One(), E.Add(E.Multiply(F, F), E.Multiply(G, G)));		// 1 / (f(x)^2 + g(x)^2)
 			return E.Subtract(E.Multiply(E.Multiply(G, Magnitude), dF), E.Multiply(E.Multiply(F, Magnitude), dG));

@@ -453,11 +453,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 					Printer.Buffer.Appendf(TEXT("%.9g"), Constant->Float);
 				}
 				break;
+
+			case MIR::ScalarKind_LWC: UE_MIR_UNREACHABLE();
 		}
 	}
 
 	void LowerExternalInput(const MIR::FExternalInput* ExternalInput)
 	{
+		// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
+		constexpr bool bCompilingPreviousFrame = false;
+
 		int32 ExternalInputIndex = (int32)ExternalInput->Id;
 		if (MIR::IsExternalInputTexCoord(ExternalInput->Id))
 		{
@@ -474,11 +479,63 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0_Ddy;
 			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords_DDY[%d]"), Index);
 		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets)
+		{
+			// Various function permutations exist to fetch world position.  "Prev" permutations are only available in the vertex shader, while
+			// "MoMaterialOffsets" permutations are only available in the pixel shader, so we need to cobble together the permutation string
+			// factoring in those limitations.  Logic adapted from FHLSLMaterialTranslator::WorldPosition.
+			// 
+			// Format:  Get[Prev][Translated]WorldPosition[_NoMaterialOffsets](Parameters)
+			//
+			Printer.Buffer.Append(TEXT("Get"));
+
+			// If compiling for the previous frame in the vertex shader
+			if (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame)
+			{
+				Printer.Buffer.Append(TEXT("Prev"));
+			}
+
+			if (ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelative || ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets)
+			{
+				Printer.Buffer.Append(TEXT("Translated"));
+			}
+
+			Printer.Buffer.Append(TEXT("WorldPosition"));
+
+			if (CurrentStage == MIR::EStage::Stage_Pixel && (ExternalInput->Id == MIR::EExternalInput::WorldPosition_AbsoluteNoOffsets || ExternalInput->Id == MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets))
+			{
+				Printer.Buffer.Append(TEXT("_NoMaterialOffsets"));
+			}
+
+			Printer.Buffer.Append(TEXT("(Parameters)"));
+		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute_Ddx && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx)
+		{
+			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
+			Printer.Buffer.Append(TEXT("WSPromote(Parameters.WorldPosition_DDX)"));
+		}
+		else if (ExternalInput->Id >= MIR::EExternalInput::WorldPosition_Absolute_Ddy && ExternalInput->Id <= MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy)
+		{
+			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
+			Printer.Buffer.Append(TEXT("WSPromote(Parameters.WorldPosition_DDY)"));
+		}
+		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_Absolute)
+		{
+			const bool bPrevious = (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame);
+			Printer.Buffer.Append(bPrevious ? TEXT("GetPreviousActorWorldPosition(Parameters)") : TEXT("GetActorWorldPosition(Parameters)"));
+		}
+		else if (ExternalInput->Id == MIR::EExternalInput::ActorPosition_CameraRelative)
+		{
+			const bool bPrevious = (CurrentStage == MIR::EStage::Stage_Vertex && bCompilingPreviousFrame);
+			Printer.Buffer.Append(bPrevious ? TEXT("GetPreviousActorTranslatedWorldPosition(Parameters)") : TEXT("GetActorTranslatedWorldPosition(Parameters)"));
+		}
 		else
 		{
 			const TCHAR* Code{};
 			switch (ExternalInput->Id)
 			{
+				case MIR::EExternalInput::ObjectPosition_Absolute: Code = TEXT("GetObjectWorldPosition(Parameters)"); break;
+				case MIR::EExternalInput::ObjectPosition_CameraRelative: Code = TEXT("GetObjectTranslatedWorldPosition(Parameters)"); break;
 				case MIR::EExternalInput::ViewMaterialTextureMipBias: Code = TEXT("View.MaterialTextureMipBias"); break;
 				case MIR::EExternalInput::ViewMaterialTextureDerivativeMultiply: Code = TEXT("View.MaterialTextureDerivativeMultiply"); break;
 				default: UE_MIR_UNREACHABLE();
@@ -807,20 +864,37 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		
 		// In order to generate smaller and tidier HLSL, first check whether all components
 		// of this dimensional are actually the same. If so, we can simply emit the 
-		// component and cast it to the type.
+		// component and cast it to the type.  LWC doesn't support casting, and always needs
+		// to call a function to convert types.
 		bool bSameComponents = true;
 		for (int32 i = 1; bSameComponents && i < Components.Num(); ++i)
 		{
 			bSameComponents &= (Components[i] == Components[0]);
 		}
 		
-		if (bSameComponents)
+		if (bSameComponents && ArithmeticType->ScalarKind != MIR::EScalarKind::ScalarKind_LWC)
 		{
 			Printer << TEXT("(") << LowerType(ArithmeticType) << TEXT(")") << LowerValue(Components[0]);
 		}
 		else
 		{
-			Printer << LowerType(ArithmeticType) << BeginArgs;
+			if (ArithmeticType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+			{
+				if (ArithmeticType->NumColumns == 1)
+				{
+					Printer << (ArithmeticType->NumRows == 1 ? TEXT("MakeWSScalar") : TEXT("MakeWSVector")) << BeginArgs;
+				}
+				else
+				{
+					// @todo-jason.hoerner - LWC Matrix support.  I don't think there are any nodes that can build LWC matrices from scratch, these
+					// generally can only come from external inputs or material parameter collections, so this isn't necessary at the moment.
+					UE_MIR_UNREACHABLE();
+				}
+			}
+			else
+			{
+				Printer << LowerType(ArithmeticType) << BeginArgs;
+			}
 			for (MIR::FValue* Component : Components)
 			{
 				Printer << ListSeparator << LowerValue(Component);
@@ -877,7 +951,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerOperator(const MIR::FOperator* Operator)
 	{
-		if (IsOperatorInfix(Operator->Op))
+		bool bIsLWC = Operator->AArg->Type->IsLWC() || (Operator->Op == MIR::TO_Select && Operator->BArg->Type->IsLWC());
+
+		if (IsOperatorInfix(Operator->Op) && !bIsLWC)
 		{
 			const TCHAR* OpString;
 			switch (Operator->Op)
@@ -901,57 +977,110 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		else
 		{
 			const TCHAR* OpString;
-			switch (Operator->Op)
+			if (bIsLWC)
 			{
-				case MIR::UO_Abs: OpString = TEXT("abs"); break;
-				case MIR::UO_ACos: OpString = TEXT("acos"); break;
-				case MIR::UO_ACosh: OpString = TEXT("acosh"); break;
-				case MIR::UO_ASin: OpString = TEXT("asin"); break;
-				case MIR::UO_ASinh: OpString = TEXT("asinh"); break;
-				case MIR::UO_ATan: OpString = TEXT("atan"); break;
-				case MIR::UO_ATanh: OpString = TEXT("atanh"); break;
-				case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
-				case MIR::UO_Cos: OpString = TEXT("cos"); break;
-				case MIR::UO_Cosh: OpString = TEXT("cosh"); break;
-				case MIR::UO_Exponential: OpString = TEXT("exp"); break;
-				case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
-				case MIR::UO_Floor: OpString = TEXT("floor"); break;
-				case MIR::UO_Frac: OpString = TEXT("frac"); break;
-				case MIR::UO_IsFinite: OpString = TEXT("isfinite"); break;
-				case MIR::UO_IsInf: OpString = TEXT("isinf"); break;
-				case MIR::UO_IsNan: OpString = TEXT("isnan"); break;
-				case MIR::UO_Length: OpString = TEXT("length"); break;
-				case MIR::UO_Logarithm: OpString = TEXT("log"); break;
-				case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
-				case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
-				case MIR::UO_Round: OpString = TEXT("round"); break;
-				case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
-				case MIR::UO_Sign: OpString = TEXT("sign"); break;
-				case MIR::UO_Sin: OpString = TEXT("sin"); break;
-				case MIR::UO_Sinh: OpString = TEXT("sinh"); break;
-				case MIR::UO_Sqrt: OpString = TEXT("sqrt"); break;
-				case MIR::UO_Tan: OpString = TEXT("tan"); break;
-				case MIR::UO_Tanh: OpString = TEXT("tanh"); break;
-				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
+				// "Demotes LWC" indicates the given operator returns a non-LWC float, even if the input is LWC.  Besides that, comparison
+				// operators all return bool, instead of LWC, and a couple specific operators require specific inputs to always be non-LWC
+				// (second argument of Fmod, and third argument of Lerp).
+				switch (Operator->Op)
+				{
+					case MIR::UO_Abs: OpString = TEXT("WSAbs"); break;
+					case MIR::UO_ACos: OpString = TEXT("WSACos"); break;						// Demotes LWC
+					case MIR::UO_ASin: OpString = TEXT("WSASin"); break;						// Demotes LWC
+					case MIR::UO_ATan: OpString = TEXT("WSATan"); break;						// Demotes LWC
+					case MIR::UO_Ceil: OpString = TEXT("WSCeil"); break;
+					case MIR::UO_Cos: OpString = TEXT("WSCos"); break;							// Demotes LWC
+					case MIR::UO_Floor: OpString = TEXT("WSFloor"); break;
+					case MIR::UO_Frac: OpString = TEXT("WSFracDemote"); break;					// Demotes LWC
+					case MIR::UO_Length: OpString = TEXT("WSLength"); break;
+					case MIR::UO_Negate: OpString = TEXT("WSNegate"); break;
+					case MIR::UO_Round: OpString = TEXT("WSRound"); break;
+					case MIR::UO_Saturate: OpString = TEXT("WSSaturateDemote"); break;			// Demotes LWC
+					case MIR::UO_Sign: OpString = TEXT("WSSign"); break;						// Demotes LWC
+					case MIR::UO_Sin: OpString = TEXT("WSSin"); break;							// Demotes LWC
+					case MIR::UO_Sqrt: OpString = TEXT("WSSqrtDemote"); break;					// Demotes LWC
+					case MIR::UO_Tan: OpString = TEXT("WSTan"); break;							// Demotes LWC
+					case MIR::UO_Truncate: OpString = TEXT("WSTrunc"); break;
 
-				case MIR::BO_And: OpString = TEXT("and"); break;
-				case MIR::BO_Atan2: OpString = TEXT("atan2"); break;
-				case MIR::BO_Cross: OpString = TEXT("cross"); break;
-				case MIR::BO_Distance: OpString = TEXT("distance"); break;
-				case MIR::BO_Dot: OpString = TEXT("dot"); break;
-				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
-				case MIR::BO_Max: OpString = TEXT("max"); break;
-				case MIR::BO_Min: OpString = TEXT("min"); break;
-				case MIR::BO_Or: OpString = TEXT("or"); break;
-				case MIR::BO_Pow: OpString = TEXT("pow"); break;
-				case MIR::BO_Step: OpString = TEXT("step"); break;
+					case MIR::BO_Add: OpString = TEXT("WSAdd"); break;
+					case MIR::BO_Distance: OpString = TEXT("WSDistance"); break;
+					case MIR::BO_Divide: OpString = TEXT("WSDivide"); break;
+					case MIR::BO_Dot: OpString = TEXT("WSDot"); break;
+					case MIR::BO_Equals: OpString = TEXT("WSEquals"); break;					// Bool output
+					case MIR::BO_Fmod: OpString = TEXT("WSFmodDemote"); break;					// Demotes LWC, second input must be float (not LWC)!
+					case MIR::BO_GreaterThan: OpString = TEXT("WSGreater"); break;				// Bool output
+					case MIR::BO_GreaterThanOrEquals: OpString = TEXT("WSGreaterEqual"); break;	// Bool output
+					case MIR::BO_LessThan: OpString = TEXT("WSLess"); break;					// Bool output
+					case MIR::BO_LessThanOrEquals: OpString = TEXT("WSLessEqual"); break;		// Bool output
+					case MIR::BO_Max: OpString = TEXT("WSMax"); break;
+					case MIR::BO_Min: OpString = TEXT("WSMin"); break;
+					case MIR::BO_Multiply: OpString = TEXT("WSMultiply"); break;
+					case MIR::BO_NotEquals: OpString = TEXT("WSNotEquals"); break;				// Bool output
+					case MIR::BO_Step: OpString = TEXT("WSStep"); break;						// Demotes LWC
+					case MIR::BO_Subtract: OpString = TEXT("WSSubtract"); break;
 
-				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
-				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
-				case MIR::TO_Select: OpString = TEXT("select"); break;
-				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
+					case MIR::TO_Clamp: OpString = TEXT("WSClamp"); break;
+					case MIR::TO_Lerp: OpString = TEXT("WSLerp"); break;						// Third input must be float (not LWC)!
+					case MIR::TO_Select: OpString = TEXT("WSSelect"); break;
+					case MIR::TO_Smoothstep: OpString = TEXT("WSSmoothStepDemote"); break;		// Demotes LWC
+
+					default: UE_MIR_UNREACHABLE();
+				}
+			}
+			else
+			{
+				switch (Operator->Op)
+				{
+					case MIR::UO_Abs: OpString = TEXT("abs"); break;
+					case MIR::UO_ACos: OpString = TEXT("acos"); break;
+					case MIR::UO_ACosh: OpString = TEXT("acosh"); break;
+					case MIR::UO_ASin: OpString = TEXT("asin"); break;
+					case MIR::UO_ASinh: OpString = TEXT("asinh"); break;
+					case MIR::UO_ATan: OpString = TEXT("atan"); break;
+					case MIR::UO_ATanh: OpString = TEXT("atanh"); break;
+					case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
+					case MIR::UO_Cos: OpString = TEXT("cos"); break;
+					case MIR::UO_Cosh: OpString = TEXT("cosh"); break;
+					case MIR::UO_Exponential: OpString = TEXT("exp"); break;
+					case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
+					case MIR::UO_Floor: OpString = TEXT("floor"); break;
+					case MIR::UO_Frac: OpString = TEXT("frac"); break;
+					case MIR::UO_IsFinite: OpString = TEXT("isfinite"); break;
+					case MIR::UO_IsInf: OpString = TEXT("isinf"); break;
+					case MIR::UO_IsNan: OpString = TEXT("isnan"); break;
+					case MIR::UO_Length: OpString = TEXT("length"); break;
+					case MIR::UO_Logarithm: OpString = TEXT("log"); break;
+					case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
+					case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
+					case MIR::UO_Round: OpString = TEXT("round"); break;
+					case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
+					case MIR::UO_Sign: OpString = TEXT("sign"); break;
+					case MIR::UO_Sin: OpString = TEXT("sin"); break;
+					case MIR::UO_Sinh: OpString = TEXT("sinh"); break;
+					case MIR::UO_Sqrt: OpString = TEXT("sqrt"); break;
+					case MIR::UO_Tan: OpString = TEXT("tan"); break;
+					case MIR::UO_Tanh: OpString = TEXT("tanh"); break;
+					case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
+
+					case MIR::BO_And: OpString = TEXT("and"); break;
+					case MIR::BO_ATan2: OpString = TEXT("atan2"); break;
+					case MIR::BO_Cross: OpString = TEXT("cross"); break;
+					case MIR::BO_Distance: OpString = TEXT("distance"); break;
+					case MIR::BO_Dot: OpString = TEXT("dot"); break;
+					case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
+					case MIR::BO_Max: OpString = TEXT("max"); break;
+					case MIR::BO_Min: OpString = TEXT("min"); break;
+					case MIR::BO_Or: OpString = TEXT("or"); break;
+					case MIR::BO_Pow: OpString = TEXT("pow"); break;
+					case MIR::BO_Step: OpString = TEXT("step"); break;
+
+					case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
+					case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
+					case MIR::TO_Select: OpString = TEXT("select"); break;
+					case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 			
-				default: UE_MIR_UNREACHABLE();
+					default: UE_MIR_UNREACHABLE();
+				}
 			}
 
 			// Unary
@@ -979,9 +1108,19 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (IsFoldable(Branch, CurrentStage))
 		{
-			Printer << LowerValue(Branch->ConditionArg)
-				<< TEXT(" ? ") << LowerValue(Branch->TrueArg)
-				<< TEXT(" : ") << LowerValue(Branch->FalseArg);
+			if (Branch->TrueArg->Type->IsLWC())
+			{
+				Printer << TEXT("WSSelect(") << LowerValue(Branch->ConditionArg)
+					<< TEXT(", ") << LowerValue(Branch->TrueArg)
+					<< TEXT(", ") << LowerValue(Branch->FalseArg)
+					<< TEXT(")");
+			}
+			else
+			{
+				Printer << LowerValue(Branch->ConditionArg)
+					<< TEXT(" ? ") << LowerValue(Branch->TrueArg)
+					<< TEXT(" : ") << LowerValue(Branch->FalseArg);
+			}
 		}
 		else
 		{
@@ -999,20 +1138,43 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			
 	void LowerSubscript(const MIR::FSubscript* Subscript)
 	{
-		LowerValue(Subscript->Arg);
+		const MIR::FPrimitiveType* ArgArithmeticType = Subscript->Arg->Type->AsVector();
 
-		if (const MIR::FPrimitiveType* ArgArithmeticType = Subscript->Arg->Type->AsVector())
+		if (ArgArithmeticType && ArgArithmeticType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
 		{
-			const TCHAR* ComponentsStr[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
+			const TCHAR* LwcComponentsStr[] = { TEXT("WSGetX("), TEXT("WSGetY("), TEXT("WSGetZ("), TEXT("WSGetW(") };
 			check(Subscript->Index <= ArgArithmeticType->GetNumComponents());
 
-			Printer << ComponentsStr[Subscript->Index];
+			Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXT(")");
+		}
+		else
+		{
+			LowerValue(Subscript->Arg);
+
+			if (ArgArithmeticType)
+			{
+				const TCHAR* ComponentsStr[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
+				check(Subscript->Index <= ArgArithmeticType->GetNumComponents());
+
+				Printer << ComponentsStr[Subscript->Index];
+			}
 		}
 	}
 
 	void LowerScalar(const MIR::FScalar* Scalar)
 	{
-		Printer << LowerType(Scalar->Type) << "(" << LowerValue(Scalar->Arg) << ")";
+		if (Scalar->Arg->Type->AsPrimitive()->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		{
+			Printer << LowerType(Scalar->Type) << "(WSDemote(" << LowerValue(Scalar->Arg) << "))";
+		}
+		else if (Scalar->Type->AsPrimitive()->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		{
+			Printer << "WSPromote(" << LowerValue(Scalar->Arg) << ")";
+		}
+		else
+		{
+			Printer << LowerType(Scalar->Type) << "(" << LowerValue(Scalar->Arg) << ")";
+		}
 	}
 
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
@@ -1294,7 +1456,15 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerHardwarePartialDerivative(const MIR::FHardwarePartialDerivative* StageSwitch)
 	{
-		Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? "ddx(" : "ddy(") << LowerValue(StageSwitch->Arg) << ")";
+		if (StageSwitch->Arg->Type->IsLWC())
+		{
+			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
+			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? "WSPromote(WSDdxDemote(" : "WSPromote(WSDdyDemote(") << LowerValue(StageSwitch->Arg) << "))";
+		}
+		else
+		{
+			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? "ddx(" : "ddy(") << LowerValue(StageSwitch->Arg) << ")";
+		}
 	}
 
 	/* Finalization */
@@ -1405,21 +1575,43 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (const MIR::FPrimitiveType* ArithmeticType = Type->AsPrimitive())
 		{
-			switch (ArithmeticType->ScalarKind)
+			if (ArithmeticType->ScalarKind == MIR::ScalarKind_LWC)
 			{
-				case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
-				case MIR::ScalarKind_Int: 	Printer << TEXT("int32"); break;
-				case MIR::ScalarKind_Float:	Printer << TEXT("MaterialFloat"); break;
+				if (ArithmeticType->NumRows == 1)
+				{
+					Printer << TEXT("FWSScalar");
+				}
+				else if (ArithmeticType->NumColumns == 1)
+				{
+					Printer << TEXT("FWSVector") << ArithmeticType->NumRows;
+				}
+				else if (ArithmeticType->bIsLWCInverseMatrix)
+				{
+					Printer << TEXT("FWSInverseMatrix");
+				}
+				else
+				{
+					Printer << TEXT("FWSMatrix");
+				}
 			}
+			else
+			{
+				switch (ArithmeticType->ScalarKind)
+				{
+					case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
+					case MIR::ScalarKind_Int: 	Printer << TEXT("int32"); break;
+					case MIR::ScalarKind_Float:	Printer << TEXT("MaterialFloat"); break;
+				}
 
-			if (ArithmeticType->NumRows > 1)
-			{
-				Printer << ArithmeticType->NumRows;
-			}
+				if (ArithmeticType->NumRows > 1)
+				{
+					Printer << ArithmeticType->NumRows;
+				}
 			
-			if (ArithmeticType->NumColumns > 1)
-			{
-				Printer << TEXT("x") << ArithmeticType->NumColumns;
+				if (ArithmeticType->NumColumns > 1)
+				{
+					Printer << TEXT("x") << ArithmeticType->NumColumns;
+				}
 			}
 		}
 		else if (const MIR::FObjectType* ObjectType = Type->AsObject())
@@ -1531,8 +1723,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			OutEnvironment.SetDefine(GetShadingModelParameterName(MSM_DefaultLit), true);
 		}
 
-		static IConsoleVariable* CVarLWCIsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaterialEditor.LWCEnabled"));
-		OutEnvironment.SetDefine(TEXT("MATERIAL_LWC_ENABLED"), CVarLWCIsEnabled->GetInt());
+		OutEnvironment.SetDefine(TEXT("MATERIAL_LWC_ENABLED"), UE::MaterialTranslatorUtils::IsLWCEnabled() ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("WSVECTOR_IS_TILEOFFSET"), true);
 		OutEnvironment.SetDefine(TEXT("WSVECTOR_IS_DOUBLEFLOAT"), false);
 

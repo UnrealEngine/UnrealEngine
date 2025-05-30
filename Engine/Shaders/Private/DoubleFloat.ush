@@ -194,6 +194,12 @@ FDFVector4 DFSwizzle(FDFVector2 V, int C0, int C1, int C2, int C3) { return Make
 FDFVector4 DFSwizzle(FDFVector3 V, int C0, int C1, int C2, int C3) { return MakeDFVector(DFGetComponent(V, C0), DFGetComponent(V, C1), DFGetComponent(V, C2), DFGetComponent(V, C3)); }
 FDFVector4 DFSwizzle(FDFVector4 V, int C0, int C1, int C2, int C3) { return MakeDFVector(DFGetComponent(V, C0), DFGetComponent(V, C1), DFGetComponent(V, C2), DFGetComponent(V, C3)); }
 
+// Needed for new translator
+FDFScalar DFDistance(FDFScalar A, FDFScalar B) { return DFAbs(DFSubtract(A, B)); }
+FDFScalar DFDistance(FDFVector2 A, FDFVector2 B) { return DFLength(DFSubtract(A, B)); }
+FDFScalar DFDistance(FDFVector3 A, FDFVector3 B) { return DFLength(DFSubtract(A, B)); }
+FDFScalar DFDistance(FDFVector4 A, FDFVector4 B) { return DFLength(DFSubtract(A, B)); }
+
 #define DFHackToFloat DFDemote
 
 // Transforms *to* absolute world space

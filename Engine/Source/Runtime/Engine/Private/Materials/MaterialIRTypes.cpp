@@ -44,7 +44,13 @@ const FType* FType::FromShaderType(const UE::Shader::FType& InShaderType)
 		case UE::Shader::EValueType::Bool2:
 		case UE::Shader::EValueType::Bool3:
 		case UE::Shader::EValueType::Bool4:
-			return FPrimitiveType::GetVector(ScalarKind_Bool, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Int1 + 1);
+			return FPrimitiveType::GetVector(ScalarKind_Bool, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Bool1 + 1);
+
+		case UE::Shader::EValueType::Double1:
+		case UE::Shader::EValueType::Double2:
+		case UE::Shader::EValueType::Double3:
+		case UE::Shader::EValueType::Double4:
+			return FPrimitiveType::GetVector(ScalarKind_LWC, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Double1 + 1);
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -84,6 +90,15 @@ const FType* FType::FromMaterialValueType(EMaterialValueType Type)
 
 		case MCT_Bool:
 			return FPrimitiveType::GetVector(ScalarKind_Bool, 1);
+
+		case MCT_LWCScalar:
+			return FPrimitiveType::GetVector(ScalarKind_LWC, 1);
+		case MCT_LWCVector2:
+			return FPrimitiveType::GetVector(ScalarKind_LWC, 2);
+		case MCT_LWCVector3:
+			return FPrimitiveType::GetVector(ScalarKind_LWC, 3);
+		case MCT_LWCVector4:
+			return FPrimitiveType::GetVector(ScalarKind_LWC, 4);
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -149,6 +164,10 @@ UE::Shader::EValueType FType::ToValueType() const
 				{
 					return EValueType::Float4x4;
 				}
+				else if (PrimitiveType->ScalarKind == ScalarKind_LWC)
+				{
+					return PrimitiveType->bIsLWCInverseMatrix ? EValueType::DoubleInverse4x4 : EValueType::Double4x4;
+				}
 				else
 				{
 					return EValueType::Numeric4x4;
@@ -165,6 +184,7 @@ UE::Shader::EValueType FType::ToValueType() const
 			case ScalarKind_Bool: 	return (EValueType)((int)EValueType::Bool1 + PrimitiveType->NumRows - 1);
 			case ScalarKind_Int: 	return (EValueType)((int)EValueType::Int1 + PrimitiveType->NumRows - 1);
 			case ScalarKind_Float: 	return (EValueType)((int)EValueType::Float1 + PrimitiveType->NumRows - 1);
+			case ScalarKind_LWC:	return (EValueType)((int)EValueType::Double1 + PrimitiveType->NumRows - 1);
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
@@ -197,6 +217,12 @@ bool FType::IsInteger() const
 {
 	const FPrimitiveType* Ptr = AsPrimitive();
 	return Ptr && Ptr->ScalarKind == ScalarKind_Int;
+}
+
+bool FType::IsLWC() const
+{
+	const FPrimitiveType* Ptr = AsPrimitive();
+	return Ptr && Ptr->ScalarKind == ScalarKind_LWC;
 }
 
 bool FType::IsBoolScalar() const
@@ -264,7 +290,7 @@ bool ScalarKindIsArithmetic(EScalarKind Kind)
 
 bool ScalarKindIsAnyFloat(EScalarKind Kind)
 {
-	return Kind == ScalarKind_Float;
+	return Kind == ScalarKind_Float || Kind == ScalarKind_LWC;
 }
 
 const TCHAR* ScalarKindToString(EScalarKind Kind)
@@ -274,6 +300,7 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 		case ScalarKind_Bool: return TEXT("bool");
 		case ScalarKind_Int: return TEXT("int");
 		case ScalarKind_Float: return TEXT("MaterialFloat");
+		case ScalarKind_LWC: return TEXT("FLWCScalar");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -308,6 +335,11 @@ const FPrimitiveType* FPrimitiveType::GetFloat4()
 	return GetVector(ScalarKind_Float, 4);
 }
 
+const FPrimitiveType* FPrimitiveType::GetLWC3()
+{
+	return GetVector(ScalarKind_LWC, 3);
+}
+
 const FPrimitiveType* FPrimitiveType::GetScalar(EScalarKind InScalarKind)
 {
 	return Get(InScalarKind, 1, 1);
@@ -319,9 +351,9 @@ const FPrimitiveType* FPrimitiveType::GetVector(EScalarKind InScalarKind, int Nu
 	return Get(InScalarKind, NumRows, 1);
 }
 
-const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows, int NumColumns)
+const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsLWCInverseMatrix)
 {
-	check(InScalarKind >= 0 && InScalarKind <= ScalarKind_Float);
+	check(InScalarKind >= 0 && InScalarKind <= ScalarKind_LWC);
 	
 	static const FStringView Invalid = TEXT("invalid");
 
@@ -359,9 +391,9 @@ const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows,
 		{ { TypeKind_Primitive }, { TEXT("int4x3") }, 	ScalarKind_Int, 4, 3 },
 		{ { TypeKind_Primitive }, { TEXT("int4x4") }, 	ScalarKind_Int, 4, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float") }, 		ScalarKind_Float, 1, 1 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 2 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 3 },
-		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 4 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 2 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 3 },
+		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float2") },   	ScalarKind_Float, 2, 1 },
 		{ { TypeKind_Primitive }, { TEXT("float2x2") }, 	ScalarKind_Float, 2, 2 },
 		{ { TypeKind_Primitive }, { TEXT("float2x3") }, 	ScalarKind_Float, 2, 3 },
@@ -374,7 +406,32 @@ const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows,
 		{ { TypeKind_Primitive }, { TEXT("float4x2") }, 	ScalarKind_Float, 4, 2 },
 		{ { TypeKind_Primitive }, { TEXT("float4x3") }, 	ScalarKind_Float, 4, 3 },
 		{ { TypeKind_Primitive }, { TEXT("float4x4") }, 	ScalarKind_Float, 4, 4 },
+		{ { TypeKind_Primitive }, { TEXT("FWSScalar") },		ScalarKind_LWC, 1, 1 },
+		{ { TypeKind_Primitive }, Invalid, 						ScalarKind_LWC, 1, 2 },
+		{ { TypeKind_Primitive }, Invalid, 						ScalarKind_LWC, 1, 3 },
+		{ { TypeKind_Primitive }, Invalid, 						ScalarKind_LWC, 1, 4 },
+		{ { TypeKind_Primitive }, { TEXT("FWSVector2") },		ScalarKind_LWC, 2, 1 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 2, 2 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 2, 3 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 2, 4 },
+		{ { TypeKind_Primitive }, { TEXT("FWSVector3") },		ScalarKind_LWC, 3, 1 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 3, 2 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 3, 3 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 3, 4 },
+		{ { TypeKind_Primitive }, { TEXT("FWSVector4") },		ScalarKind_LWC, 4, 1 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 4, 2 },
+		{ { TypeKind_Primitive }, Invalid,						ScalarKind_LWC, 4, 3 },
+		{ { TypeKind_Primitive }, { TEXT("FWSMatrix") }, 		ScalarKind_LWC, 4, 4 },
 	};
+
+	static const FPrimitiveType LWCInverseMatrixType = { { TypeKind_Primitive }, { TEXT("FWSInverseMatrix") }, ScalarKind_LWC, 4, 4, true };
+
+	if (bIsLWCInverseMatrix)
+	{
+		// LWC inverse matrix flag only supported for ScalarKind_LWC and 4x4 dimensions.
+		check(InScalarKind == ScalarKind_LWC && NumRows == 4 && NumColumns == 4);
+		return &LWCInverseMatrixType;
+	}
 
 	int Index = InScalarKind * 4 * 4 + (NumRows - 1) * 4 + (NumColumns - 1);
 	check(Index < UE_ARRAY_COUNT(Types));

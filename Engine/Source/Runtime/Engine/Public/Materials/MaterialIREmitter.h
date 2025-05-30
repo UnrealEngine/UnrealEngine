@@ -524,7 +524,7 @@ public:
 	FValueRef Min(FValueRef A, FValueRef B) { return Operator(BO_Min, A, B); }
 	FValueRef Dot(FValueRef A, FValueRef B) { return Operator(BO_Dot, A, B); }
 	FValueRef Cross(FValueRef A, FValueRef B) { return Operator(BO_Cross, A, B); }
-	FValueRef Atan2(FValueRef A, FValueRef B) { return Operator(BO_Atan2, A, B); }
+	FValueRef Atan2(FValueRef A, FValueRef B) { return Operator(BO_ATan2, A, B); }
 	FValueRef Pow(FValueRef A, FValueRef B) { return Operator(BO_Pow, A, B); }
 
 	/*-------------------------- Ternary operators shortcuts ---------------------------*/

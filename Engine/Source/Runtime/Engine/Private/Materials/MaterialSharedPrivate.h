@@ -55,6 +55,10 @@ namespace UE::MaterialTranslatorUtils
 {
 	const TCHAR* GetVTAddressMode(TextureAddress Address);
 	void GetTextureAddressForSamplerSource(const UTexture* InTexture, ESamplerSourceMode InSamplerSource, TextureAddress& OutStaticAddressX, TextureAddress& OutStaticAddressY, TextureAddress& OutStaticAddressZ);
+
+	bool IsLWCEnabled();
+	int32 GetLWCTruncateMode();
+
 } // /namespace UE::MaterialTranslatorUtils
 
 ///////////////////////////////////////////////////////

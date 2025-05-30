@@ -501,6 +501,12 @@ float2 LWCNormalize(FLWCVector2 V) { return LWCToFloat(LWCMultiply(V, LWCRcpLeng
 float3 LWCNormalize(FLWCVector3 V) { return LWCToFloat(LWCMultiply(V, LWCRcpLength(V))); }
 float4 LWCNormalize(FLWCVector4 V) { return LWCToFloat(LWCMultiply(V, LWCRcpLength(V))); }
 
+// Needed for new translator
+FLWCScalar LWCDistance(FLWCScalar A, FLWCScalar B) { return LWCAbs(LWCSubtract(A, B)); }
+FLWCScalar LWCDistance(FLWCVector2 A, FLWCVector2 B) { return LWCLength(LWCSubtract(A, B)); }
+FLWCScalar LWCDistance(FLWCVector3 A, FLWCVector3 B) { return LWCLength(LWCSubtract(A, B)); }
+FLWCScalar LWCDistance(FLWCVector4 A, FLWCVector4 B) { return LWCLength(LWCSubtract(A, B)); }
+
 // LWCHackToFloat is a marker for places where LWC quantities are transformed to float, without regard for range/precision
 // This will work correctly for content that's not using LWC scale values
 // 'LWC_HACK_TO_ZERO' is a big hammer to work around some internal compiler errors....using this will break the functionality of the shader, but can unblock testing of other shaders

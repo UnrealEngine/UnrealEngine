@@ -637,7 +637,16 @@ FLinearColor GetColorForConnectionType(const UGraphEditorSettings* Settings, UE:
 		}
 		else if (TypeDesc.ComponentType == EValueComponentType::Double)
 		{
-			return Settings->DoublePinTypeColor;
+			// Tentatively use these two color pin settings for LWC inputs to make them stand out better in the graph, since LWC math is expensive.
+			// We could in the future add unique color pin settings for these.
+			if (TypeDesc.NumComponents == 1)
+			{
+				return Settings->SoftObjectPinTypeColor;	// Default cyan
+			}
+			else
+			{
+				return Settings->SoftClassPinTypeColor;		// Default pink
+			}
 		}
 		else if (TypeDesc.ComponentType == EValueComponentType::Bool)
 		{

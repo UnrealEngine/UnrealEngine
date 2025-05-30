@@ -97,6 +97,7 @@ FDFInverseMatrix WSToDF(FWSInverseMatrix In) { return DFFromTileOffset(In); }
 #define WSLessEqual LWCLessEqual
 #define WSEquals LWCEquals
 #define WSEqualsApprox LWCEqualsApprox
+#define WSNotEquals LWCNotEquals
 
 #define WSDdxDemote LWCDdx
 #define WSDdyDemote LWCDdy
@@ -134,12 +135,14 @@ FDFInverseMatrix WSToDF(FWSInverseMatrix In) { return DFFromTileOffset(In); }
 #define WSMax LWCMax
 #define WSAbs LWCAbs
 #define WSStep LWCStep
+#define WSClamp LWCClamp
 
 #define WSVectorSum LWCVectorSum
 #define WSDot LWCDot
 #define WSLength LWCLength
 #define WSRcpLengthDemote LWCRcpLength
 #define WSNormalizeDemote LWCNormalize
+#define WSDistance LWCDistance
 
 
 #elif WSVECTOR_IS_DOUBLEFLOAT
@@ -231,6 +234,7 @@ FDFInverseMatrix WSToDF(FWSInverseMatrix In) { return In; }
 #define WSLessEqual DFLessEqual
 #define WSEquals DFEquals
 #define WSEqualsApprox DFEqualsApprox
+#define WSNotEquals DFNotEquals
 
 #define WSDdxDemote DFDdxDemote
 #define WSDdyDemote DFDdyDemote
@@ -268,12 +272,14 @@ FDFInverseMatrix WSToDF(FWSInverseMatrix In) { return In; }
 #define WSMax DFMax
 #define WSAbs DFAbs
 #define WSStep DFStep
+#define WSClamp DFClamp
 
 #define WSVectorSum DFVectorSum
 #define WSDot DFDot
 #define WSLength DFLength
 #define WSRcpLengthDemote DFRcpLengthDemote
 #define WSNormalizeDemote DFNormalizeDemote
+#define WSDistance DFDistance
 
 
 #endif

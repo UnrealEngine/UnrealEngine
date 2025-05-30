@@ -325,6 +325,17 @@ struct FConstant : TValue<VK_Constant>
 	}
 };
 
+// Specifies the axis for computing screen-space derivatives.
+//
+// This enum is used to indicate whether a partial derivative should be taken
+// along the X or Y screen-space direction, corresponding to HLSL's ddx and ddy
+// functions.
+enum class EDerivativeAxis
+{
+	X, // Corresponding to d/dx
+	Y, // Corresponding to d/dy
+};
+
 // Enumeration of all supported material external inputs.
 enum class EExternalInput
 {
@@ -338,6 +349,10 @@ enum class EExternalInput
 	TexCoord5,
 	TexCoord6,
 	TexCoord7,
+	WorldPosition_Absolute,					// (LWC)	WPT_Default						Absolute World Position, including Material Shader Offsets
+	WorldPosition_AbsoluteNoOffsets,		// (LWC)	WPT_ExcludeAllShaderOffsets		Absolute World Position, excluding Material Shader Offsets
+	WorldPosition_CameraRelative,			// (float)	WPT_CameraRelative				Camera Relative World Position, including Material Shader Offsets
+	WorldPosition_CameraRelativeNoOffsets,	// (float)	WPT_CameraRelativeNoOffsets		Camera Relative World Position, excluding Material Shader Offsets
 
 	TexCoord0_Ddx,
 	TexCoord1_Ddx,
@@ -347,6 +362,10 @@ enum class EExternalInput
 	TexCoord5_Ddx,
 	TexCoord6_Ddx,
 	TexCoord7_Ddx,
+	WorldPosition_Absolute_Ddx,				// LWC (cast from float on load)
+	WorldPosition_AbsoluteNoOffsets_Ddx,	// LWC (cast from float on load)
+	WorldPosition_CameraRelative_Ddx,
+	WorldPosition_CameraRelativeNoOffsets_Ddx,
 
 	TexCoord0_Ddy,
 	TexCoord1_Ddy,
@@ -356,24 +375,49 @@ enum class EExternalInput
 	TexCoord5_Ddy,
 	TexCoord6_Ddy,
 	TexCoord7_Ddy,
+	WorldPosition_Absolute_Ddy,				// LWC (cast from float on load)
+	WorldPosition_AbsoluteNoOffsets_Ddy,	// LWC (cast from float on load)
+	WorldPosition_CameraRelative_Ddy,
+	WorldPosition_CameraRelativeNoOffsets_Ddy,
 
+	// Ranges of External inputs with derivatives.  There must be an equal number of value, ddx, and ddy variations.  TexCoord0 must remain first,
+	// as code that translates texture coordinate indices to external input ID and back assumes this.
+	WithDerivatives_First = TexCoord0,
+	WithDerivatives_LastVal = WorldPosition_CameraRelativeNoOffsets,
+	WithDerivatives_LastDdx = WorldPosition_CameraRelativeNoOffsets_Ddx,
+	WithDerivatives_LastDdy = WorldPosition_CameraRelativeNoOffsets_Ddy,
+	WithDerivatives_Last = WithDerivatives_LastDdy,
+
+	ActorPosition_Absolute,					// LWC
+	ActorPosition_CameraRelative,
+	ObjectPosition_Absolute,				// LWC
+	ObjectPosition_CameraRelative,
 	ViewMaterialTextureMipBias,
 	ViewMaterialTextureDerivativeMultiply,
 
 	Count,
 };
 
-// The number of texcoord external input groups (uv, ddx, ddy).
-static constexpr int32 TexCoordGroups = 3;
+// The number of external input derivative groups (value, ddx, ddy).
+static constexpr int32 ExternalInputWithDerivativesGroups = 3;
+
+// Number of external inputs with derivatives
+static constexpr int32 ExternalInputWithDerivativesNum = (int32)EExternalInput::WithDerivatives_LastVal - (int32)EExternalInput::WithDerivatives_First + 1;
 
 // Maximum number of supported texture coordinates.
 static constexpr int32 TexCoordMaxNum = 8;
 
-// Returns the string representation of given given external input.
+// Returns the string representation of given external input.
 const TCHAR* LexToString(EExternalInput Input);
 
 // Returns the given external input type.
 const FType* GetExternalInputType(EExternalInput Id);
+
+// Returns whether the given external input needs to generate non-trivial derivative expressions.
+bool IsExternalInputWithDerivatives(EExternalInput Id);
+
+// Translate an input ID to a derivative variation
+EExternalInput GetExternalInputDerivative(EExternalInput Id, EDerivativeAxis Axis);
 
 // Converts the given texture coordinate index to its corresponding external input mapping.
 MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex);
@@ -635,7 +679,7 @@ enum EOperator
 	BO_BitShiftRight,
 	
 	// Binary intrinsics
-	BO_Atan2,
+	BO_ATan2,
 	BO_Cross,
 	BO_Distance,
 	BO_Dot,
@@ -846,17 +890,6 @@ struct FStageSwitch : TInstruction<VK_StageSwitch, 1>
 	// Use the specified value argument in the pixel stage, and another specified
 	// argument for other stages.
 	void SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg);
-};
-
-// Specifies the axis for computing screen-space derivatives.
-//
-// This enum is used to indicate whether a partial derivative should be taken
-// along the X or Y screen-space direction, corresponding to HLSL's ddx and ddy
-// functions.
-enum class EDerivativeAxis
-{
-	X, // Corresponding to d/dx
-	Y, // Corresponding to d/dy
 };
 
 // Instruction that maps to hardware ddx()/ddy().

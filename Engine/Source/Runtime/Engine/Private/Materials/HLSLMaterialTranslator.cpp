@@ -139,13 +139,6 @@ static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsM
 
 #endif
 
-static int32 GetLWCTruncateMode()
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MaterialEditor.LWCTruncateMode"));
-	const int32 LWCTruncateValue = CVar ? CVar->GetValueOnAnyThread() : 0;
-	return LWCTruncateValue;
-}
-
 #if WITH_EDITORONLY_DATA
 
 static int32 GAnalyticDerivEnabled = 1;
@@ -5229,7 +5222,7 @@ int32 FHLSLMaterialTranslator::CastShadingModelToFloat(int32 Code)
 
 int32 FHLSLMaterialTranslator::TruncateLWC(int32 Code)
 {
-	const int32 LWCTruncateMode = GetLWCTruncateMode();
+	const int32 LWCTruncateMode = UE::MaterialTranslatorUtils::GetLWCTruncateMode();
 	const bool bAllowLWCTruncate = LWCTruncateMode == 1 || LWCTruncateMode == 2;
 
 	if (!bAllowLWCTruncate)
@@ -9730,7 +9723,7 @@ int32 FHLSLMaterialTranslator::Sub(int32 A, int32 B)
 		const bool bTruncateToFloat = (AType == BType) && IsLWCType(AType) && IsLWCType(BType);
 		if (bTruncateToFloat)
 		{
-			const bool bAllowLWCTruncate = GetLWCTruncateMode() == 2; // Allow automatic truncate?
+			const bool bAllowLWCTruncate = UE::MaterialTranslatorUtils::GetLWCTruncateMode() == 2; // Allow automatic truncate?
 			if (bAllowLWCTruncate)
 			{
 				return TruncateLWC(ResultCode);

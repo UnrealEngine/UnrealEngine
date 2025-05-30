@@ -602,6 +602,20 @@ void GetTextureAddressForSamplerSource(const UTexture* InTexture, ESamplerSource
 	}
 }
 
+bool IsLWCEnabled()
+{
+	static IConsoleVariable* CVarLWCIsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaterialEditor.LWCEnabled"));
+	const bool bLWCIsEnabled = CVarLWCIsEnabled ? CVarLWCIsEnabled->GetBool() : true;
+	return bLWCIsEnabled;
+}
+
+int32 GetLWCTruncateMode()
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MaterialEditor.LWCTruncateMode"));
+	const int32 LWCTruncateValue = CVar ? CVar->GetValueOnAnyThread() : 0;
+	return LWCTruncateValue;
+}
+
 } // namespace UE::MaterialTranslatorUtils
 
 #endif // WITH_EDITOR

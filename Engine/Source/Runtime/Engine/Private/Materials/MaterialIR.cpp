@@ -432,6 +432,11 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::TexCoord5:     return TEXT("TexCoord5");
 		case EExternalInput::TexCoord6:     return TEXT("TexCoord6");
 		case EExternalInput::TexCoord7:     return TEXT("TexCoord7");
+		case EExternalInput::WorldPosition_Absolute: return TEXT("WorldPosition_Absolute");
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets: return TEXT("WorldPosition_AbsoluteNoOffsets");
+		case EExternalInput::WorldPosition_CameraRelative: return TEXT("WorldPosition_CameraRelative");
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets: return TEXT("WorldPosition_CameraRelativeNoOffsets");
+
 		case EExternalInput::TexCoord0_Ddx: return TEXT("TexCoord0_Ddx");
 		case EExternalInput::TexCoord1_Ddx: return TEXT("TexCoord1_Ddx");
 		case EExternalInput::TexCoord2_Ddx: return TEXT("TexCoord2_Ddx");
@@ -440,6 +445,11 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::TexCoord5_Ddx: return TEXT("TexCoord5_Ddx");
 		case EExternalInput::TexCoord6_Ddx: return TEXT("TexCoord6_Ddx");
 		case EExternalInput::TexCoord7_Ddx: return TEXT("TexCoord7_Ddx");
+		case EExternalInput::WorldPosition_Absolute_Ddx: return TEXT("WorldPosition_Absolute_Ddx");
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddx");
+		case EExternalInput::WorldPosition_CameraRelative_Ddx: return TEXT("WorldPosition_CameraRelative_Ddx");
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddx");
+
 		case EExternalInput::TexCoord0_Ddy: return TEXT("TexCoord0_Ddy");
 		case EExternalInput::TexCoord1_Ddy: return TEXT("TexCoord1_Ddy");
 		case EExternalInput::TexCoord2_Ddy: return TEXT("TexCoord2_Ddy");
@@ -448,6 +458,15 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::TexCoord5_Ddy: return TEXT("TexCoord5_Ddy");
 		case EExternalInput::TexCoord6_Ddy: return TEXT("TexCoord6_Ddy");
 		case EExternalInput::TexCoord7_Ddy: return TEXT("TexCoord7_Ddy");
+		case EExternalInput::WorldPosition_Absolute_Ddy: return TEXT("WorldPosition_Absolute_Ddy");
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddy");
+		case EExternalInput::WorldPosition_CameraRelative_Ddy: return TEXT("WorldPosition_CameraRelative_Ddy");
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddy");
+
+		case EExternalInput::ActorPosition_Absolute: return TEXT("ActorPosition_Absolute");
+		case EExternalInput::ActorPosition_CameraRelative: return TEXT("ActorPosition_CameraRelative");
+		case EExternalInput::ObjectPosition_Absolute: return TEXT("ObjectPosition_Absolute");
+		case EExternalInput::ObjectPosition_CameraRelative: return TEXT("ObjectPosition_CameraRelative");
 		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
 		default: UE_MIR_UNREACHABLE();
@@ -456,7 +475,7 @@ const TCHAR* LexToString(EExternalInput Input)
 
 const FType* GetExternalInputType(EExternalInput Id)
 {
-	if (Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7_Ddy)
+	if (IsExternalInputTexCoordOrPartialDerivative(Id))
 	{
 		return FPrimitiveType::GetFloat2();
 	}
@@ -465,8 +484,50 @@ const FType* GetExternalInputType(EExternalInput Id)
 	{
 		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat();
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FPrimitiveType::GetFloat();
+
+		case EExternalInput::ActorPosition_Absolute:
+		case EExternalInput::ObjectPosition_Absolute:
+		case EExternalInput::WorldPosition_Absolute:
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets:
+		case EExternalInput::WorldPosition_Absolute_Ddx:				// Technically these derivatives are not LWC, but the emitter needs them to be for evaluation of
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
+		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
+			return FPrimitiveType::GetLWC3();
+
+		case EExternalInput::ActorPosition_CameraRelative:
+		case EExternalInput::ObjectPosition_CameraRelative:
+		case EExternalInput::WorldPosition_CameraRelative:
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets:
+		case EExternalInput::WorldPosition_CameraRelative_Ddx:
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
+		case EExternalInput::WorldPosition_CameraRelative_Ddy:
+		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
+			return FPrimitiveType::GetFloat3();
+
 		default: UE_MIR_UNREACHABLE();
 	}
+}
+
+// Validate derivative related assumptions in EExternalInput enum
+static_assert(EExternalInput::WithDerivatives_First == EExternalInput::TexCoord0);
+static_assert(EExternalInput::WithDerivatives_Last == EExternalInput::WithDerivatives_LastDdy);
+static_assert((int32)EExternalInput::WithDerivatives_LastDdx - (int32)EExternalInput::WithDerivatives_LastVal == ExternalInputWithDerivativesNum);
+static_assert((int32)EExternalInput::WithDerivatives_LastDdy - (int32)EExternalInput::WithDerivatives_LastDdx == ExternalInputWithDerivativesNum);
+
+bool IsExternalInputWithDerivatives(EExternalInput Id)
+{
+	return Id >= EExternalInput::WithDerivatives_First && Id <= EExternalInput::WithDerivatives_Last;
+}
+
+EExternalInput GetExternalInputDerivative(EExternalInput Id, EDerivativeAxis Axis)
+{
+	check(IsExternalInputWithDerivatives(Id));
+
+	int32 IntId = (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum + (int32)MIR::EExternalInput::WithDerivatives_First;
+
+	// Add one to axis enum (X==0, Y==1) to produce a value with range 1 to 2 for computing offset to the derivative variation of a value
+	return (EExternalInput)(IntId + ((int)Axis + 1) * ExternalInputWithDerivativesNum);
 }
 
 MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
@@ -477,12 +538,8 @@ MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
 
 int32 ExternalInputToTexCoordIndex(EExternalInput Id)
 {
-	int32 IntId = int32(Id) - 1;
-	if (IntId < 0 || IntId > TexCoordMaxNum * TexCoordGroups)
-	{
-		return UINT32_MAX;
-	}
-	return IntId % TexCoordMaxNum;
+	check(IsExternalInputTexCoordOrPartialDerivative(Id));
+	return (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum;
 }
 
 bool IsExternalInputTexCoord(EExternalInput Id)
@@ -502,7 +559,7 @@ bool IsExternalInputTexCoordDdy(EExternalInput Id)
 
 bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id)
 {
-	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7_Ddy;
+	return IsExternalInputTexCoord(Id) || IsExternalInputTexCoordDdx(Id) || IsExternalInputTexCoordDdy(Id);
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
@@ -664,7 +721,7 @@ const TCHAR* LexToString(EOperator Op)
 		/* Binary operators */
 		case BO_Add: return TEXT("Add");
 		case BO_And: return TEXT("And");
-		case BO_Atan2: return TEXT("Atan2");
+		case BO_ATan2: return TEXT("ATan2");
 		case BO_BitShiftLeft: return TEXT("BitShiftLeft");
 		case BO_BitShiftRight: return TEXT("BitShiftRight");
 		case BO_BitwiseAnd: return TEXT("BitwiseAnd");

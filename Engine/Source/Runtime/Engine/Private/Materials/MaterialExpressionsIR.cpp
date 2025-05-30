@@ -240,6 +240,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionOperator.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
@@ -483,7 +484,8 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
-	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, Dimensions);
+	MIR::EScalarKind ResultKind = (AType->ScalarKind == MIR::ScalarKind_LWC || (BType && BType->ScalarKind == MIR::ScalarKind_LWC)) ? MIR::ScalarKind_LWC : MIR::ScalarKind_Float;
+	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(ResultKind, Dimensions);
 
 	// Set up each output vector component 
 	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
@@ -759,6 +761,11 @@ void UMaterialExpressionDivide::Build(MIR::FEmitter& Em)
 	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Divide, &A, ConstA, &B, ConstB);
 }
 
+void UMaterialExpressionMax::Build(MIR::FEmitter& Em)
+{
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Max, &A, ConstA, &B, ConstB);
+}
+
 void UMaterialExpressionMin::Build(MIR::FEmitter& Em)
 { 
 	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Min, &A, ConstA, &B, ConstB);
@@ -843,20 +850,41 @@ static FValueRef EmitAlmostEquals(MIR::FEmitter& Em, FValueRef A, FValueRef B, f
 
 void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 {
-	// Get input values and check their types are what we expect.
-	FValueRef AValue = Em.CheckIsScalar(Em.InputDefaultFloat(&A, 0.f));
-	FValueRef BValue = Em.CheckIsScalar(Em.InputDefaultFloat(&B, ConstB));
+	// Get input values
+	FValueRef AValue = Em.InputDefaultFloat(&A, 0.f);
+	FValueRef BValue = Em.InputDefaultFloat(&B, ConstB);
 	FValueRef AGreaterThanBValue = Em.InputDefaultFloat(&AGreaterThanB, 0.f);
-	FValueRef AEqualsBValue = Em.InputDefaultFloat(&AEqualsB, 0.f);
+	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
-	// Emit the comparison expressions.
-	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
-	FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
+	FValueRef OutputValue;
 
-	// And finally emit the full conditional expression.
-	FValueRef OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, AGreaterThanBValue);
-	OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, OutputValue);
+	// Less than comparison -- if equals value isn't present (see below), AGreaterThanBValue will also be returned for the equal case.
+	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
+
+	if (ALessThanBConditionValue->Type->IsBoolScalar())
+	{
+		OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
+	}
+	else
+	{
+		OutputValue = Em.Select(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
+	}
+
+	// Equals value is optional -- if present, generate an additional conditional.
+	if (AEqualsBValue.IsValid())
+	{
+		FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
+
+		if (AEqualsBConditionValue->Type->IsBoolScalar())
+		{
+			OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, OutputValue);
+		}
+		else
+		{
+			OutputValue = Em.Select(AEqualsBConditionValue, AEqualsBValue, OutputValue);
+		}
+	}
 
 	Em.Output(0, OutputValue);
 }
@@ -1357,16 +1385,22 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 	FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
 	const MIR::FType* HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
 
+	FValueRef Result = Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
+
+	// CastToNonLWCIfDisabled
+	const MIR::FPrimitiveType* PrimitiveType = HLSLCodeType->AsPrimitive();
+	if (PrimitiveType && PrimitiveType->IsLWC() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		Result = Em.CastToFloat(Result);
+	}
+
+	// Fall back to compute the property's inverse from PropertyCode, if no custom inverse
 	if (bInvProperty && !bHasCustomInverseCode)
 	{
-		// Fall back to compute the property's inverse from PropertyCode
-		return Em.Divide(Em.ConstantFloat(1.0f), Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		Result = Em.Divide(Em.ConstantFloat(1.0f), Result);
 	}
-	else
-	{
-		// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-		return Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
-	}
+
+	return Result;
 }
 
 void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Em)
@@ -1457,6 +1491,80 @@ void UMaterialExpressionFloatToUInt::Build(MIR::FEmitter& Em)
 void UMaterialExpressionUIntToFloat::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.CastToFloat(Em.Input(&Input)));
+}
+
+void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.Input(&Input);
+	int32 LWCTruncateMode = UE::MaterialTranslatorUtils::GetLWCTruncateMode();
+
+	if (LWCTruncateMode == 1 || LWCTruncateMode == 2)
+	{
+		const MIR::FPrimitiveType* Primitive = InputValue->Type->AsPrimitive();
+		if (Primitive && Primitive->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
+		{
+			Em.Output(0, Em.CastToFloat(Em.Input(&Input)));
+			return;
+		}
+	}
+
+	Em.Output(0, InputValue);
+}
+
+void UMaterialExpressionActorPositionWS::Build(MIR::FEmitter& Em)
+{
+	if (OriginType == EPositionOrigin::CameraRelative)
+	{
+		Em.Output(0, Em.ExternalInput(MIR::EExternalInput::ActorPosition_CameraRelative));
+	}
+	else if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		// CastToNonLWCIfDisabled
+		Em.Output(0, Em.CastToFloat(Em.ExternalInput(MIR::EExternalInput::ActorPosition_Absolute)));
+	}
+	else
+	{
+		Em.Output(0, Em.ExternalInput(MIR::EExternalInput::ActorPosition_Absolute));
+	}
+}
+
+void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
+{
+	if (OriginType == EPositionOrigin::CameraRelative)
+	{
+		Em.Output(0, Em.ExternalInput(MIR::EExternalInput::ObjectPosition_CameraRelative));
+	}
+	else if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		// CastToNonLWCIfDisabled
+		Em.Output(0, Em.CastToFloat(Em.ExternalInput(MIR::EExternalInput::ObjectPosition_Absolute)));
+	}
+	else
+	{
+		Em.Output(0, Em.ExternalInput(MIR::EExternalInput::ObjectPosition_Absolute));
+	}
+}
+
+void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
+{
+	// Make sure EWorldPositionIncludedOffsets and corresponding elements of EExternalInput stay in sync, so this enum addition is valid
+	static_assert(WPT_MAX == 4 && WPT_Default == 0);
+	static_assert((int32)MIR::EExternalInput::WorldPosition_Absolute - (int32)MIR::EExternalInput::WorldPosition_Absolute == WPT_Default);
+	static_assert((int32)MIR::EExternalInput::WorldPosition_AbsoluteNoOffsets - (int32)MIR::EExternalInput::WorldPosition_Absolute == WPT_ExcludeAllShaderOffsets);
+	static_assert((int32)MIR::EExternalInput::WorldPosition_CameraRelative - (int32)MIR::EExternalInput::WorldPosition_Absolute == WPT_CameraRelative);
+	static_assert((int32)MIR::EExternalInput::WorldPosition_CameraRelativeNoOffsets - (int32)MIR::EExternalInput::WorldPosition_Absolute == WPT_CameraRelativeNoOffsets);
+
+	FValueRef WorldPosition = Em.ExternalInput((MIR::EExternalInput)((int32)MIR::EExternalInput::WorldPosition_Absolute + FMath::Clamp(WorldPositionShaderOffset, 0, WPT_MAX - 1)));
+
+	// CastToNonLWCIfDisabled
+	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		WorldPosition = Em.CastToFloat(WorldPosition);
+	}
+
+	Em.Output(0, WorldPosition);
+	Em.Output(1, Em.Swizzle(WorldPosition, MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)));
+	Em.Output(2, Em.Subscript(WorldPosition, 2));
 }
 
 #endif // WITH_EDITOR

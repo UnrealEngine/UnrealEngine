@@ -542,6 +542,20 @@ FBoolType DFEquals(FFloatType Lhs, FDFType Rhs)
 	return DFEquals(DFPromote(Lhs), Rhs);
 }
 
+// Needed for new translator
+FBoolType DFNotEquals(FDFType Lhs, FDFType Rhs)
+{
+#if UE_DF_FORCE_FP32_OPS
+	return Lhs.High != Rhs.High;
+#else
+#if COMPILER_SUPPORTS_HLSL2021
+	return or(Lhs.High != Rhs.High, Lhs.Low != Rhs.Low);
+#else
+	return Lhs.High != Rhs.High || Lhs.Low != Rhs.Low;
+#endif
+#endif
+}
+
 FDFType DFSelect(FBoolType S, FDFType Lhs, FDFType Rhs) { return DFConstructor(select(S, Lhs.High, Rhs.High), select(S, Lhs.Low, Rhs.Low)); }
 FDFType DFSelect(FBoolType S, FDFType Lhs, FFloatType Rhs) { return DFConstructor(select(S, Lhs.High, Rhs), select(S, Lhs.Low, (FFloatType)0)); }
 FDFType DFSelect(FBoolType S, FFloatType Lhs, FDFType Rhs) { return DFConstructor(select(S, Lhs, Rhs.High), select(S, (FFloatType)0, Rhs.Low)); }
@@ -637,6 +651,12 @@ FDFType DFMax(FDFType Lhs, FFloatType Rhs)
 FDFType DFMax(FFloatType Lhs, FDFType Rhs)
 {
 	return DFSelect(DFLess(Lhs, Rhs), Rhs, DFPromote(Lhs));
+}
+
+// Needed for new translator
+FDFType DFClamp(FDFType X, FDFType A, FDFType B)
+{
+	return DFMin(DFMax(X, A), B);
 }
 
 /**********/
