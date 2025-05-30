@@ -296,14 +296,17 @@ namespace UE::Audio::Insights
 		FilteredEntriesListView->SetItemExpansion(Item, bIsItemExpanded);
 	}
 
-	void FTraceTreeDashboardViewFactory::TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom)
+	void FTraceTreeDashboardViewFactory::TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom, const bool bParentPassedFilter /*= true*/)
 	{
-		if (!OriginalEntry.IsValid() || !FilterPredicate(*OriginalEntry))
+		if (!OriginalEntry.IsValid())
 		{
 			return;
 		}
 
-		if (DepthToDisplayFrom == 0 || OriginalEntry->Children.IsEmpty())
+		const bool bPassesFilter = DepthToDisplayFrom >= 0 ? FilterPredicate(*OriginalEntry) : bParentPassedFilter;
+		const bool bIsAtValidTreeDepth = DepthToDisplayFrom == 0 || OriginalEntry->Children.IsEmpty();
+
+		if (bIsAtValidTreeDepth && bPassesFilter)
 		{
 			DataViewEntries.Add(OriginalEntry);
 		}
@@ -311,7 +314,7 @@ namespace UE::Audio::Insights
 		{
 			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : OriginalEntry->Children)
 			{
-				TransformDataRecursive(Child, FilterPredicate, DepthToDisplayFrom - 1);
+				TransformDataRecursive(Child, FilterPredicate, DepthToDisplayFrom - 1, bPassesFilter);
 			}
 		}
 	}

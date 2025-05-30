@@ -632,6 +632,24 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetEditCommand(),   FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::OpenSoundAsset), FCanExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset));
 #endif // WITH_EDITOR
 
+		CommandList->MapAction(
+			Commands.GetViewFullTreeCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(ETreeViewingOptions::FullTree); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == ETreeViewingOptions::FullTree; }));
+
+		CommandList->MapAction(
+			Commands.GetViewActiveSoundsCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(ETreeViewingOptions::ActiveSounds); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == ETreeViewingOptions::ActiveSounds; }));
+
+		CommandList->MapAction(
+			Commands.GetViewFlatList(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(ETreeViewingOptions::FlatList); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == ETreeViewingOptions::FlatList; }));
+
 		// @TODO UE-250399: Hide category pending to implement
 		//CommandList->MapAction(Commands.GetHideCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::HideSound));
 	}
@@ -1209,6 +1227,29 @@ namespace UE::Audio::Insights
 
 			return bEntryTypePassesFilter;
 		});
+	}
+
+	void FSoundDashboardViewFactory::ChangeTreeViewingMode(const ETreeViewingOptions SelectedMode)
+	{
+		if (TreeViewingMode == SelectedMode)
+		{
+			return;
+		}
+
+		TreeViewingMode = SelectedMode;
+		UpdateFilterReason = EProcessReason::FilterUpdated;
+		ClearSelection();
+
+		bTreeViewModeChanged = true;
+	}
+
+	void FSoundDashboardViewFactory::BuildViewOptionsMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
+
+		MenuBuilder.AddMenuEntry(Commands.GetViewFullTreeCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetViewActiveSoundsCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetViewFlatList());
 	}
 
 	void FSoundDashboardViewFactory::FilterText()
@@ -1869,7 +1910,7 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::OnGetSettingsMenuContent()
 	{
-		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, nullptr /*CommandList*/);
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
 
 		MenuBuilder.BeginSection("SoundDashboardSettingActions", LOCTEXT("SoundDashboard_SettingActions_HeaderText", "Settings"));
 
@@ -1948,50 +1989,13 @@ namespace UE::Audio::Insights
 				EUserInterfaceActionType::CollapsedButton
 			);
 
-			// Show/Hide categories checkbox
-			MenuBuilder.AddMenuEntry(
-				FUIAction(FExecuteAction::CreateLambda([this]()
-				{
-					if (TreeViewingMode == ETreeViewingOptions::FullTree)
-					{
-						TreeViewingMode = ETreeViewingOptions::ExcludingCategories;
-					}
-					else if (TreeViewingMode == ETreeViewingOptions::ExcludingCategories)
-					{
-						TreeViewingMode = ETreeViewingOptions::FullTree;
-					}
-
-					UpdateFilterReason = EProcessReason::FilterUpdated;
-					ClearSelection();
-
-					bTreeViewModeChanged = true;
-				})),
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("SoundsDashboard_ShowCategories", "Show Categories"))
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(27.0, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SImage)
-				 	.Image_Lambda([this]()
-				 	{
-				 		const FName IconName = TreeViewingMode == ETreeViewingOptions::FullTree ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
-				 		
-						return FSlateStyle::Get().GetBrush(IconName);
-				 	})
-				],
-				NAME_None /*InExtensionHook*/,
-				LOCTEXT("SoundsDashboard_ShowCategoriesTooltip", "Toggle whether categories are visible"),
-				EUserInterfaceActionType::CollapsedButton
+			// View options
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("SoundsDashboard_ViewOptions", "View"),
+				LOCTEXT("SoundsDashboard_ViewOptionsTooltip", "Choose how items in the Sounds Dashboard is displayed."),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildViewOptionsMenuContent),
+				false
 			);
 		}
 
@@ -2406,9 +2410,10 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
+			const bool bSoundEntryIsPinned = SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
 			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
 			{
-				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+				if (bSoundEntryIsPinned)
 				{
 					if (TreeViewingMode == ETreeViewingOptions::FullTree && SoundEntry.bIsCategory)
 					{
@@ -2424,7 +2429,19 @@ namespace UE::Audio::Insights
 				}
 				else
 				{
-					RecreatePinnedEntries(Child);
+					const FSoundDashboardEntry& ChildEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Child);
+					const bool bChildEntryIsPinned = ChildEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
+
+					if (bChildEntryIsPinned && TreeViewingMode != ETreeViewingOptions::FlatList && !SoundEntry.bIsCategory)
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+						break;
+					}
+					else
+					{
+						RecreatePinnedEntries(Child);
+					}
 				}
 			}
 		}

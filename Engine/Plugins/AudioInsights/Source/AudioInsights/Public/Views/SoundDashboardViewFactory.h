@@ -131,6 +131,16 @@ namespace UE::Audio::Insights
 
 		virtual int32 GetDisplayedTreeDepth() const override { return static_cast<int32>(TreeViewingMode); }
 
+		enum class ETreeViewingOptions : uint8
+		{
+			FullTree = 0,
+			ActiveSounds,
+			FlatList
+		};
+
+		void ChangeTreeViewingMode(const ETreeViewingOptions SelectedMode);
+		void BuildViewOptionsMenuContent(FMenuBuilder& MenuBuilder);
+
 		void FilterText();
 		void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
 		void SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
@@ -193,12 +203,6 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<SWidget> SoundsFilterBar;
 		TSharedPtr<SWidget> SoundsFilterBarButton;
-
-		enum class ETreeViewingOptions : uint8
-		{
-			FullTree = 0,
-			ExcludingCategories
-		};
 
 		ETreeViewingOptions TreeViewingMode = ETreeViewingOptions::FullTree;
 		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
