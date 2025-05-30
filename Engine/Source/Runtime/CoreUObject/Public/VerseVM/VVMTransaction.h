@@ -67,7 +67,7 @@ struct FTransactionLog
 			else
 			{
 				TWriteBarrier<VCell>* ValueSlot = Slot.As<TWriteBarrier<VCell>*>();
-				ValueSlot->Set(Context, *BitCast<VCell*>(OldValue));
+				ValueSlot->Set(Context, BitCast<VCell*>(OldValue));
 			}
 		}
 	};
