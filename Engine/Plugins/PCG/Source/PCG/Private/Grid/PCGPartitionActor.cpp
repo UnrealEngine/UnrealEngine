@@ -335,19 +335,24 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 		.SetIs2DGrid(bUse2DGrid)
 		.SetIsRuntime(IsRuntimeGenerated());
 
+	// Runtime generated Partition Actors should never have any Data Layer Assets / HLOD Layer assigned as they are spawned at runtime
+	// but skip this code anyways.
+	if (!IsRuntimeGenerated())
+	{
 #if WITH_EDITORONLY_DATA
-	if (GetWorld() && GetWorld()->IsPlayInEditor())
-	{
-		GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
-	}
-	else
-	{
-		GridDescriptor.SetDataLayerAssets(GetDataLayerAssets());
-		GridDescriptor.SetHLODLayer(GetHLODLayer());
-	}
+		if (GetWorld() && GetWorld()->IsPlayInEditor())
+		{
+			GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
+		}
+		else
+		{
+			GridDescriptor.SetDataLayerAssets(GetDataLayerAssets());
+			GridDescriptor.SetHLODLayer(GetHLODLayer());
+		}
 #else
-	GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
+		GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
 #endif
+	}
 
 	return GridDescriptor;
 }
@@ -653,7 +658,7 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 	bUse2DGrid = GridDescriptor.Is2DGrid();
 
 #if WITH_EDITOR
-	if (!GetWorld()->IsGameWorld())
+	if (!GetWorld()->IsGameWorld() && !GridDescriptor.IsRuntime())
 	{
 		// Fetch Non External Assets and assign
 		TArray<TSoftObjectPtr<UDataLayerAsset>> DescriptorDataLayerAssets;

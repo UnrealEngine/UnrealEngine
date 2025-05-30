@@ -250,20 +250,25 @@ FPCGGridDescriptor UPCGComponent::GetGridDescriptorInternal(uint32 GridSize, boo
 		.SetIs2DGrid(Use2DGrid())
 		.SetIsRuntime(IsManagedByRuntimeGenSystem());
 
+	// Avoid setting this for runtime components. They do not support being assigned a DataLayers and/or HLOD Layer
+	// They also do not need a RuntimeGridDescriptorHash which exists only because of DataLayers/HLODLayers
+	if (!IsManagedByRuntimeGenSystem())
+	{
 #if WITH_EDITORONLY_DATA
-	// Only return the RuntimeGridDescriptorHash for PIE Worlds and not when we are updating the Runtime Hash
-	if (GetWorld() && GetWorld()->IsPlayInEditor() && !bRuntimeHashUpdate)
-	{
-		PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
-	}
-	else
-	{
-		PCGGridDescriptor.SetDataLayerAssets(GetOwner()->GetDataLayerAssets());
-		PCGGridDescriptor.SetHLODLayer(GetOwner()->GetHLODLayer());
-	}
+		// Only return the RuntimeGridDescriptorHash for PIE Worlds and not when we are updating the Runtime Hash
+		if (GetWorld() && GetWorld()->IsPlayInEditor() && !bRuntimeHashUpdate)
+		{
+			PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
+		}
+		else
+		{
+			PCGGridDescriptor.SetDataLayerAssets(GetOwner()->GetDataLayerAssets());
+			PCGGridDescriptor.SetHLODLayer(GetOwner()->GetHLODLayer());
+		}
 #else
-	PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
+		PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
 #endif
+	}
 
 	return PCGGridDescriptor;
 }
