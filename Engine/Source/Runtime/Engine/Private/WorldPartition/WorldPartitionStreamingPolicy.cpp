@@ -110,6 +110,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingSources(bool bCanOptimizeUpd
 	if (!WorldPartition->CanStream())
 	{
 		CurrentState.StreamingSources.Reset();
+		UpdateStreamingSourcesHash = 0;
 		return;
 	}
 
