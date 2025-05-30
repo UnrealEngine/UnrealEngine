@@ -41,13 +41,29 @@ FAutoConsoleVariableRef CVarVulkanSubmissionAllowTimelineSemaphores(
 //);
 
 
+static TAutoConsoleVariable<int32> CVarVulkanExtendedLifetimeFrames(
+	TEXT("r.Vulkan.Aftermath.ExtendedLifetimeFrames"),
+	2,
+	TEXT("Number of frames to keep breadcrumbs alive for Aftermath checkpoints."),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarVulkanDiagnosticBuffer(
+	TEXT("r.Vulkan.DiagnosticBuffer"),
+	1,
+	TEXT("0: Disable the diagnostic buffer\n")
+	TEXT("1: Enable the diagnostic buffer (default)"),
+	ECVF_ReadOnly
+);
+
+
 FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulkanQueueType InQueueType)
 	: Queue(VK_NULL_HANDLE)
 	, FamilyIndex(InFamilyIndex)
 	, QueueIndex(0)
 	, QueueType(InQueueType)
 	, Device(InDevice)
-	, bUseTimelineSemaphores(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore && GAllowTimelineSemaphores)
+	, bUseTimelineSemaphores(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore&& GAllowTimelineSemaphores)
 {
 	VulkanRHI::vkGetDeviceQueue(Device.GetInstanceHandle(), FamilyIndex, QueueIndex, &Queue);
 
@@ -407,10 +423,12 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 		if (bSuccess)
 		{
 			++NumPayloads;
-			PendingInterrupt.Pop();
 
-			// Resolve any pending actions and delete the payload
+			// Resolve any pending actions from the payload being completed
 			FVulkanDynamicRHI::Get().CompletePayload(Payload);
+
+			PendingInterrupt.Pop();
+			delete Payload;
 		}
 
 	} while (bSuccess);
@@ -555,3 +573,121 @@ void FVulkanQueue::ReleaseCommandBufferPool(FVulkanCommandBufferPool* CommandBuf
 	TArray<FVulkanCommandBufferPool*>& CommandBufferPoolArray = CommandBufferPools[(int32)CommandBufferPool->GetCommandBufferType()];
 	CommandBufferPoolArray.Add(CommandBufferPool);
 }
+
+void FVulkanQueue::InitDiagnosticBuffer()
+{
+	check(!DiagnosticBuffer.IsValid());
+	if (CVarVulkanDiagnosticBuffer->GetInt())
+	{
+		DiagnosticBuffer = MakeUnique<FVulkanDiagnosticBuffer>(Device, *this);
+	}
+}
+
+
+
+
+
+
+
+FVulkanDiagnosticBuffer::FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
+	: Device(InDevice)
+	, Queue(InQueue)
+{
+	VkBufferCreateInfo CreateInfo;
+	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+	CreateInfo.size = SizeInBytes;
+	CreateInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device.GetInstanceHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &Buffer));
+
+	const VulkanRHI::EVulkanAllocationFlags MemoryFlags =
+		VulkanRHI::EVulkanAllocationFlags::Dedicated |
+		VulkanRHI::EVulkanAllocationFlags::AutoBind |
+		VulkanRHI::EVulkanAllocationFlags::HostVisible |
+		VulkanRHI::EVulkanAllocationFlags::HostCached;
+	Device.GetMemoryManager().AllocateBufferMemory(Allocation, Buffer, MemoryFlags, TEXT("DiagnosticBuffer"));
+
+	Data = (FQueue*)Allocation.GetMappedPointer(&InDevice);
+	check(Data);
+	FMemory::Memzero(Data, SizeInBytes);
+
+#if WITH_RHI_BREADCRUMBS
+	if (Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints &&
+		UE::RHI::UseGPUCrashBreadcrumbs())
+	{
+		ExtendedBreadcrumbAllocators.SetNumZeroed(CVarVulkanExtendedLifetimeFrames->GetInt());
+	}
+#endif
+}
+
+FVulkanDiagnosticBuffer::~FVulkanDiagnosticBuffer()
+{
+	if (Buffer != VK_NULL_HANDLE)
+	{
+		VulkanRHI::vkDestroyBuffer(Device.GetInstanceHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
+		Buffer = VK_NULL_HANDLE;
+	}
+
+	if (Allocation.IsValid())
+	{
+		Device.GetMemoryManager().FreeVulkanAllocation(Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
+	}
+}
+
+#if WITH_RHI_BREADCRUMBS
+void FVulkanDiagnosticBuffer::WriteMarkerIn(FVulkanCommandBuffer& CommandBuffer, FRHIBreadcrumbNode* Breadcrumb) const
+{
+	const VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	const uint64 WriteOffset = offsetof(FQueue, MarkerIn);
+
+	if (Device.GetOptionalExtensions().HasAMDBufferMarker)
+	{
+		VulkanDynamicAPI::vkCmdWriteBufferMarkerAMD(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Buffer, WriteOffset, Breadcrumb->ID);
+	}
+	else
+	{
+		// Buffer writes cannot be recorded inside of a render pass
+		if (CommandBuffer.IsOutsideRenderPass())
+		{
+			VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+			VulkanDynamicAPI::vkCmdFillBuffer(CommandBufferHandle, Buffer, WriteOffset, sizeof(Breadcrumb->ID), Breadcrumb->ID);
+			VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+		}
+	}
+
+#if NV_AFTERMATH
+	if (Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints)
+	{
+		VulkanDynamicAPI::vkCmdSetCheckpointNV(CommandBufferHandle, Breadcrumb);
+	}
+#endif // NV_AFTERMATH
+}
+
+void FVulkanDiagnosticBuffer::WriteMarkerOut(FVulkanCommandBuffer& CommandBuffer, FRHIBreadcrumbNode* Breadcrumb) const
+{
+	const VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	const uint64 WriteOffset = offsetof(FQueue, MarkerOut);
+
+	if (Device.GetOptionalExtensions().HasAMDBufferMarker)
+	{
+		VulkanDynamicAPI::vkCmdWriteBufferMarkerAMD(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Buffer, WriteOffset, Breadcrumb->ID);
+	}
+	else
+	{
+		// Buffer writes cannot be recorded inside of a render pass
+		if (CommandBuffer.IsOutsideRenderPass())
+		{
+			VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+			VulkanDynamicAPI::vkCmdFillBuffer(CommandBufferHandle, Buffer, WriteOffset, sizeof(Breadcrumb->ID), Breadcrumb->ID);
+			VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+		}
+	}
+
+#if NV_AFTERMATH
+	if (Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints)
+	{
+		VulkanDynamicAPI::vkCmdSetCheckpointNV(CommandBufferHandle, Breadcrumb->GetParent());
+	}
+#endif // NV_AFTERMATH
+}
+
+#endif // WITH_RHI_BREADCRUMBS

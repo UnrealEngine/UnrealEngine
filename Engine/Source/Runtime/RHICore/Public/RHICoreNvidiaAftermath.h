@@ -18,7 +18,6 @@
 
 	namespace UE::RHICore::Nvidia::Aftermath
 	{
-		typedef TUniqueFunction<void(const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize)> FResolveMarkerFunc;
 		typedef TUniqueFunction<void(float TimeLimitSeconds, uint32 FrameLimit)> FAssociateShadersFunc;
 		
 		RHICORE_API bool IsEnabled();
@@ -29,7 +28,7 @@
 		// Called by platform RHIs to activate Aftermath.
 		// The optional ResolveMarkerFunc is provided for platform RHIs to replace the default marker resolution with something custom.
 		//
-		RHICORE_API void InitializeBeforeDeviceCreation(FResolveMarkerFunc ResolveMarkerFunc = {});
+		RHICORE_API void InitializeBeforeDeviceCreation(bool bResolveMarkers = NV_AFTERMATH_USE_BREADCRUMB_PTRS);
 
 		//
 		// Called by the crash handler to associate shaders after a GPU fault

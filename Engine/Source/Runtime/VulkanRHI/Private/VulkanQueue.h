@@ -9,6 +9,8 @@
 #include "VulkanConfiguration.h"
 #include "VulkanBarriers.h"
 #include "VulkanCommandBuffer.h"
+#include "RHIDiagnosticBuffer.h"
+#include "RHICoreNvidiaAftermath.h"
 
 class FVulkanDynamicRHI;
 class FVulkanDevice;
@@ -29,6 +31,17 @@ enum class EVulkanQueueType : uint8
 
 	Count,
 };
+
+inline const TCHAR* GetVulkanQueueTypeName(EVulkanQueueType QueueType)
+{
+	switch (QueueType)
+	{
+	default: checkNoEntry(); // fallthrough
+	case EVulkanQueueType::Graphics:      return TEXT("Graphics");
+	case EVulkanQueueType::AsyncCompute:  return TEXT("AsyncCompute");
+	case EVulkanQueueType::Transfer:      return TEXT("Transfer");
+	}
+}
 
 struct FBinarySemaphoreSignalInfo
 {
@@ -101,7 +114,13 @@ public:
 #if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 #endif
-	
+
+	void InitDiagnosticBuffer();
+	class FVulkanDiagnosticBuffer* GetDiagnosticBuffer()
+	{
+		return DiagnosticBuffer.Get();
+	}
+
 private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
@@ -141,5 +160,54 @@ private:
 	FVulkanTiming* Timing = nullptr;
 #endif
 
+	TUniquePtr<class FVulkanDiagnosticBuffer> DiagnosticBuffer;
+
 	void FillSupportedStageBits();
+};
+
+
+//
+// Per Queue diagnostic buffer. Stays accessible after a GPU crash to allow readback of diagnostic messages.
+// Also used to track the progress of the GPU via breadcrumb markers.
+//
+class FVulkanDiagnosticBuffer : public FRHIDiagnosticBuffer
+{
+public:
+	FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+	~FVulkanDiagnosticBuffer();
+
+	// :todo: Bindings for shader asserts, etc
+
+#if WITH_RHI_BREADCRUMBS
+	void WriteMarkerIn(FVulkanCommandBuffer& CommandBuffer, FRHIBreadcrumbNode* Breadcrumb) const;
+	void WriteMarkerOut(FVulkanCommandBuffer& CommandBuffer, FRHIBreadcrumbNode* Breadcrumb) const;
+
+	uint32 ReadMarkerIn()
+	{
+		Allocation.InvalidateMappedMemory(&Device); 
+		return Data->MarkerIn; 
+	}
+	uint32 ReadMarkerOut()
+	{
+		Allocation.InvalidateMappedMemory(&Device);
+		return Data->MarkerOut; 
+	}
+#endif // WITH_RHI_BREADCRUMBS
+
+	bool IsValid() const { return (Buffer != VK_NULL_HANDLE); }
+
+private:
+	FVulkanDevice& Device;
+	FVulkanQueue& Queue;
+	VkBuffer Buffer = VK_NULL_HANDLE;
+	VulkanRHI::FVulkanAllocation Allocation;
+
+#if WITH_RHI_BREADCRUMBS
+	// Extend lifetime of breadcrumbs so we can use the pointers directly
+	// One array per frame, and cycle which array is used on EndFrame
+	TArray<FRHIBreadcrumbAllocatorArray> ExtendedBreadcrumbAllocators;
+	int32 CurrentExtendedIndex = 0;
+#endif // WITH_RHI_BREADCRUMBS
+
+	friend FVulkanDynamicRHI;
 };

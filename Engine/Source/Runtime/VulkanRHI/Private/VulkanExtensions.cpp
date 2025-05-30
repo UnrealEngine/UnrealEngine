@@ -1235,18 +1235,12 @@ public:
 			DeviceDiagnosticsConfigCreateInfoNV.flags = VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_SHADER_DEBUG_INFO_BIT_NV | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_RESOURCE_TRACKING_BIT_NV | VK_DEVICE_DIAGNOSTICS_CONFIG_ENABLE_AUTOMATIC_CHECKPOINTS_BIT_NV;
 			AddToPNext(DeviceCreateInfo, DeviceDiagnosticsConfigCreateInfoNV);
 
-#if NV_AFTERMATH && (RHI_NEW_GPU_PROFILER == 0)
-			// Vulkan's breadcrumb / markers implementation differs from the one provided by RHICore.
-			// @todo unify the implementation so this isn't necessary
-			extern void AftermathResolveMarkerCallback(const void* Marker, void** ResolvedMarkerData, uint32_t * MarkerSize);
-			UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation([](const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize) -> void
-			{
-				AftermathResolveMarkerCallback(MarkerData, ResolvedMarkerData, ResolvedMarkerDataSize);
-			});
+#if NV_AFTERMATH
+			UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation(true);
 
 			extern void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit);
 			UE::RHICore::Nvidia::Aftermath::SetLateShaderAssociateCallback(AftermathLateAssociate);
-#endif
+#endif // NV_AFTERMATH
 		}
 	}
 

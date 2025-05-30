@@ -16,6 +16,8 @@
 #include "PipelineStateCache.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "RenderCore.h"
 #include "RHICoreNvidiaAftermath.h"
 #include "VulkanRayTracing.h"
@@ -713,11 +715,151 @@ namespace VulkanRHI
 		return Buffer;
 	}
 
-	void CheckDeviceFault(FVulkanDevice* InDevice)
+	/**
+	 * Checks that the given result isn't a failure.  If it is, the application exits with an appropriate error message.
+	 * @param	Result - The result code to check
+	 * @param	Code - The code which yielded the result.
+	 * @param	VkFunction - Tested function name.
+	 * @param	Filename - The filename of the source file containing Code.
+	 * @param	Line - The line number of Code within Filename.
+	 */
+	void VerifyVulkanResult(VkResult Result, const ANSICHAR* VkFunction, const ANSICHAR* Filename, uint32 Line)
 	{
-		if (InDevice->GetOptionalExtensions().HasEXTDeviceFault)
+		// It's possible for multiple threads to catch GPU crashes or other Vulkan errors at the same time. Make sure we only log the error once
+		// by acquiring this critical section inside VerifyVulkanResult (and never releasing it, because those functions don't return).
+		static FCriticalSection CrashCritSec;
+
+		bool bDumpMemory = false;
+		FString ErrorString;
+		switch (Result)
 		{
-			const VkDevice DeviceHandle = InDevice->GetInstanceHandle();
+#define VKERRORCASE(x)	case x: ErrorString = TEXT(#x)
+		VKERRORCASE(VK_NOT_READY); break;
+		VKERRORCASE(VK_TIMEOUT); break;
+		VKERRORCASE(VK_EVENT_SET); break;
+		VKERRORCASE(VK_EVENT_RESET); break;
+		VKERRORCASE(VK_INCOMPLETE); break;
+		VKERRORCASE(VK_ERROR_OUT_OF_HOST_MEMORY); bDumpMemory = true; break;
+		VKERRORCASE(VK_ERROR_OUT_OF_DEVICE_MEMORY); bDumpMemory = true; break;
+		VKERRORCASE(VK_ERROR_INITIALIZATION_FAILED); break;
+		VKERRORCASE(VK_ERROR_DEVICE_LOST); 
+			GIsGPUCrashed = true; 
+#if PLATFORM_ANDROID
+			FAndroidStats::LogGPUStats();
+#endif
+			break;
+		VKERRORCASE(VK_ERROR_MEMORY_MAP_FAILED); break;
+		VKERRORCASE(VK_ERROR_LAYER_NOT_PRESENT); break;
+		VKERRORCASE(VK_ERROR_EXTENSION_NOT_PRESENT); break;
+		VKERRORCASE(VK_ERROR_FEATURE_NOT_PRESENT); break;
+		VKERRORCASE(VK_ERROR_INCOMPATIBLE_DRIVER); break;
+		VKERRORCASE(VK_ERROR_TOO_MANY_OBJECTS); break;
+		VKERRORCASE(VK_ERROR_FORMAT_NOT_SUPPORTED); break;
+		VKERRORCASE(VK_ERROR_SURFACE_LOST_KHR); break;
+		VKERRORCASE(VK_ERROR_NATIVE_WINDOW_IN_USE_KHR); break;
+		VKERRORCASE(VK_SUBOPTIMAL_KHR); break;
+		VKERRORCASE(VK_ERROR_OUT_OF_DATE_KHR); break;
+		VKERRORCASE(VK_ERROR_INCOMPATIBLE_DISPLAY_KHR); break;
+		VKERRORCASE(VK_ERROR_VALIDATION_FAILED_EXT); break;
+		VKERRORCASE(VK_ERROR_INVALID_SHADER_NV); break;
+		VKERRORCASE(VK_ERROR_FRAGMENTED_POOL); break;
+		VKERRORCASE(VK_ERROR_OUT_OF_POOL_MEMORY_KHR); break;
+		VKERRORCASE(VK_ERROR_INVALID_EXTERNAL_HANDLE_KHR); break;
+		VKERRORCASE(VK_ERROR_NOT_PERMITTED_EXT); break;
+#undef VKERRORCASE
+		default:
+			ErrorString = VK_TYPE_TO_STRING(VkResult, Result);
+			break;
+		}
+
+#define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOG(LogVulkanRHI, Error, TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"), ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString)
+
+		if (GIsGPUCrashed)
+		{
+			if (GVulkanRHI->IsInInterruptThread())
+			{
+				//
+				// We're already on the interrupt thread. We must not block on the lock, as the interrupt thread is responsible
+				// for reporting the GPU crash (we can only safely access the RHI breadcrumbs / active payloads from the interrupt thread).
+				//
+				// Attempt to take the crash lock to prevent other threads from log spamming, but don't give up if we fail to do so.
+				//
+				if (CrashCritSec.TryLock())
+				{
+					// We're the first thread to take the lock... log the error
+					VULKAN_PRINT_ERROR_MSG(Error);
+				}
+
+				// This function does not return.
+				GVulkanRHI->TerminateOnGPUCrash();
+			}
+			else
+			{
+				// Take the lock to ensure we report the error only once
+				CrashCritSec.Lock();
+				VULKAN_PRINT_ERROR_MSG(Error);
+
+				// The interrupt thread must be the one to handle VK_ERROR_DEVICE_LOST
+				// This function does not return.
+				GVulkanRHI->ProcessInterruptQueueOnGPUCrash();
+			}
+		}
+		else
+		{
+			CrashCritSec.Lock();
+
+			VULKAN_PRINT_ERROR_MSG(Error);
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+			if (bDumpMemory)
+			{
+				GVulkanRHI->DumpMemory();
+			}
+#endif
+		}
+
+		GLog->Panic();
+
+		VULKAN_PRINT_ERROR_MSG(Fatal);
+
+		// Force shutdown, we can't do anything useful anymore.
+		FPlatformMisc::RequestExit(true, TEXT("VerifyVulkanResult"));
+
+#undef VULKAN_PRINT_ERROR_MSG
+	}
+
+}
+
+void FVulkanDynamicRHI::DumpCrashMarkers()
+{
+	// Only one device in Vulkan
+	const uint32 DeviceIndex = 0;
+
+	// Log shader asserts / prints
+	{
+		FString ShaderDiagnostics;
+
+		Device->ForEachQueue([&ShaderDiagnostics](FVulkanQueue& Queue)
+			{
+				FVulkanDiagnosticBuffer* DiagnosticBuffer = Queue.GetDiagnosticBuffer();
+				if (DiagnosticBuffer)
+				{
+					const EVulkanQueueType QueueType = Queue.GetQueueType();
+					const TCHAR* QueueName = GetVulkanQueueTypeName(QueueType);
+					ShaderDiagnostics += DiagnosticBuffer->GetShaderDiagnosticMessages(DeviceIndex, (uint32)QueueType, QueueName);
+				}
+
+			});
+
+		if (!ShaderDiagnostics.IsEmpty())
+		{
+			UE_LOG(LogVulkanRHI, Error, TEXT("Shader diagnostic messages and asserts:%s\r\n"), *ShaderDiagnostics);
+		}
+	}
+
+	if (Device->GetOptionalExtensions().HasEXTDeviceFault)
+	{
+		const VkDevice DeviceHandle = Device->GetInstanceHandle();
 			VkResult Result;
 
 			VkDeviceFaultCountsEXT FaultCounts;
@@ -781,110 +923,134 @@ namespace VulkanRHI
 				}
 			}
 		}
+
+
+#if WITH_RHI_BREADCRUMBS
+
+	// Log Nvidia checkpoints
+#if NV_AFTERMATH
+	if (Device->GetOptionalExtensions().HasNVDiagnosticCheckpoints)
+	{
+		struct FCheckpointDataNV : public VkCheckpointDataNV
+		{
+			FCheckpointDataNV()
+			{
+				ZeroVulkanStruct(*this, VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
+			}
+		};
+
+		Device->ForEachQueue([](FVulkanQueue& Queue)
+			{
+				TArray<FCheckpointDataNV> Checkpoints;
+				uint32 Num = 0;
+				const VkQueue QueueHandle = Queue.GetHandle();
+				VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, nullptr);
+				if (Num > 0)
+				{
+					Checkpoints.AddDefaulted(Num);
+					VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, &Checkpoints[0]);
+					check(Num == Checkpoints.Num());
+					for (uint32 Index = 0; Index < Num; ++Index)
+					{
+						check(Checkpoints[Index].sType == VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
+						FRHIBreadcrumbNode* Breadcrumb = (FRHIBreadcrumbNode*)Checkpoints[Index].pCheckpointMarker;
+						UE_LOG(LogVulkanRHI, Error, TEXT("[VK_NV_device_diagnostic_checkpoints] %i: Stage %s (0x%08x), %s"),
+							Index, VK_TYPE_TO_STRING(VkPipelineStageFlagBits, Checkpoints[Index].stage), Checkpoints[Index].stage,
+							*Breadcrumb->GetFullPath());
+					}
+					GLog->Panic();
+				}
+			});
+	}
+#endif // NV_AFTERMATH
+
+	// Log RHI breadcrumb data
+	if (UE::RHI::UseGPUCrashBreadcrumbs())
+	{
+		TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
+		FRHIBreadcrumbState BreadcrumbState;
+
+		Device->ForEachQueue([&QueueRanges, &BreadcrumbState, DeviceIndex](FVulkanQueue& Queue)
+			{
+				FVulkanDiagnosticBuffer* DiagnosticBuffer = Queue.GetDiagnosticBuffer();
+				if (DiagnosticBuffer)
+				{
+					const EVulkanQueueType QueueType = Queue.GetQueueType();
+					const TCHAR* QueueName = GetVulkanQueueTypeName(QueueType);
+
+					ERHIPipeline Pipeline;
+					switch (QueueType)
+					{
+					default: return; // Skip pipelines that the RHI doesn't handle
+					case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
+					case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
+					}
+
+					TArray<FRHIBreadcrumbRange>& Ranges = QueueRanges.Add({ DeviceIndex, Pipeline });
+
+					// Pull all incomplete payloads from the pending interrupt queue.
+					TArray<FVulkanPayload*> Payloads;
+					{
+						FVulkanPayload* Payload;
+						while (Queue.PendingInterrupt.Dequeue(Payload))
+						{
+							Payloads.Add(Payload);
+						}
+					}
+
+					// Extract the breadcrumb ranges for these payloads.
+					for (FVulkanPayload* Payload : Payloads)
+					{
+						if (Payload->BreadcrumbRange)
+						{
+							Ranges.AddUnique(Payload->BreadcrumbRange);
+						}
+					}
+
+					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = DiagnosticBuffer->ReadMarkerOut();
+					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = DiagnosticBuffer->ReadMarkerIn();
+				}
+			});
+
+		// Traverse the breadcrumb tree and log active GPU work
+		if (!QueueRanges.IsEmpty())
+		{
+			BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges);
+		}
+	}
+#endif // WITH_RHI_BREADCRUMBS
+}
+
+
+
+
+void FVulkanDynamicRHI::TerminateOnGPUCrash()
+{
+	DumpCrashMarkers();
+
+	// Make sure we wait on the Aftermath crash dump before we crash.
+#if NV_AFTERMATH
+	TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
+	UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
+#endif
+
+	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+	if (GameEngine)
+	{
+		GameEngine->OnGPUCrash();
 	}
 
-	/**
-	 * Checks that the given result isn't a failure.  If it is, the application exits with an appropriate error message.
-	 * @param	Result - The result code to check
-	 * @param	Code - The code which yielded the result.
-	 * @param	VkFunction - Tested function name.
-	 * @param	Filename - The filename of the source file containing Code.
-	 * @param	Line - The line number of Code within Filename.
-	 */
-	void VerifyVulkanResult(VkResult Result, const ANSICHAR* VkFunction, const ANSICHAR* Filename, uint32 Line)
+	// hard break here when the debugger is attached
+	if (FPlatformMisc::IsDebuggerPresent())
 	{
-		bool bDumpMemory = false;
-		FString ErrorString;
-		switch (Result)
-		{
-#define VKERRORCASE(x)	case x: ErrorString = TEXT(#x)
-		VKERRORCASE(VK_NOT_READY); break;
-		VKERRORCASE(VK_TIMEOUT); break;
-		VKERRORCASE(VK_EVENT_SET); break;
-		VKERRORCASE(VK_EVENT_RESET); break;
-		VKERRORCASE(VK_INCOMPLETE); break;
-		VKERRORCASE(VK_ERROR_OUT_OF_HOST_MEMORY); bDumpMemory = true; break;
-		VKERRORCASE(VK_ERROR_OUT_OF_DEVICE_MEMORY); bDumpMemory = true; break;
-		VKERRORCASE(VK_ERROR_INITIALIZATION_FAILED); break;
-		VKERRORCASE(VK_ERROR_DEVICE_LOST); 
-			GIsGPUCrashed = true; 
-#if PLATFORM_ANDROID
-			FAndroidStats::LogGPUStats();
-#endif
-			break;
-		VKERRORCASE(VK_ERROR_MEMORY_MAP_FAILED); break;
-		VKERRORCASE(VK_ERROR_LAYER_NOT_PRESENT); break;
-		VKERRORCASE(VK_ERROR_EXTENSION_NOT_PRESENT); break;
-		VKERRORCASE(VK_ERROR_FEATURE_NOT_PRESENT); break;
-		VKERRORCASE(VK_ERROR_INCOMPATIBLE_DRIVER); break;
-		VKERRORCASE(VK_ERROR_TOO_MANY_OBJECTS); break;
-		VKERRORCASE(VK_ERROR_FORMAT_NOT_SUPPORTED); break;
-		VKERRORCASE(VK_ERROR_SURFACE_LOST_KHR); break;
-		VKERRORCASE(VK_ERROR_NATIVE_WINDOW_IN_USE_KHR); break;
-		VKERRORCASE(VK_SUBOPTIMAL_KHR); break;
-		VKERRORCASE(VK_ERROR_OUT_OF_DATE_KHR); break;
-		VKERRORCASE(VK_ERROR_INCOMPATIBLE_DISPLAY_KHR); break;
-		VKERRORCASE(VK_ERROR_VALIDATION_FAILED_EXT); break;
-		VKERRORCASE(VK_ERROR_INVALID_SHADER_NV); break;
-		VKERRORCASE(VK_ERROR_FRAGMENTED_POOL); break;
-		VKERRORCASE(VK_ERROR_OUT_OF_POOL_MEMORY_KHR); break;
-		VKERRORCASE(VK_ERROR_INVALID_EXTERNAL_HANDLE_KHR); break;
-		VKERRORCASE(VK_ERROR_NOT_PERMITTED_EXT); break;
-#undef VKERRORCASE
-		default:
-			ErrorString = VK_TYPE_TO_STRING(VkResult, Result);
-			break;
-		}
-
-#if VULKAN_HAS_DEBUGGING_ENABLED
-		if (Result == VK_ERROR_VALIDATION_FAILED_EXT)
-		{
-			if (GValidationCvar.GetValueOnRenderThread() == 0)
-			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Failed with Validation error. Try running with r.Vulkan.EnableValidation=1 or -vulkandebug to get information from the validation layers."));
-			}
-		}
-#endif
-
-		UE_LOG(LogVulkanRHI, Error, TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"),
-			ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString);
-
-		if (GIsGPUCrashed)
-		{
-			FVulkanDevice* Device = GVulkanRHI->GetDevice();
-
-#if RHI_NEW_GPU_PROFILER
-			checkNoEntry(); // @todo - new gpu profiler
-#endif
-
-			CheckDeviceFault(Device);
-
-			// Make sure we wait on the Aftermath crash dump before we crash.
-#if NV_AFTERMATH
-			TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;
-			UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
-#endif
-
-			UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
-			if (GameEngine)
-			{
-				GameEngine->OnGPUCrash();
-			}
-		}
-
-#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-		if (bDumpMemory)
-		{
-			GVulkanRHI->DumpMemory();
-		}
-#endif
-		UE_LOG(LogVulkanRHI, Fatal, TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"),
-			ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString);
+		UE_DEBUG_BREAK();
+	}
 
 		// Force shutdown, we can't do anything useful anymore.
-//		FPlatformMisc::RequestExit(true, TEXT("VerifyVulkanResult"));
-	}
+	FPlatformMisc::RequestExit(true, TEXT("FVulkanDynamicRHI.TerminateOnGPUCrash"));
 }
+
+
 
 
 DEFINE_STAT(STAT_VulkanNumPSOs);

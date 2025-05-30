@@ -1381,6 +1381,14 @@ void FVulkanDevice::InitGPU()
 
 	InitGlobalSamplers();
 
+	if (UE::RHI::UseGPUCrashBreadcrumbs())
+	{
+		ForEachQueue([](FVulkanQueue& Queue)
+			{
+				Queue.InitDiagnosticBuffer();
+			});
+	}
+
 	PipelineStateCache = new FVulkanPipelineStateCacheManager(this);
 
 	TArray<FString> CacheFilenames = FVulkanPlatform::GetPSOCacheFilenames();

@@ -326,12 +326,21 @@ public:
 	// Runs code on SubmissionThread with access to VkQueue.  Useful for plugins. 
 	virtual void RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunction<void(VkQueue)>&& CodeToRun, bool bWaitForSubmission) final override;
 
-public:
+	void DumpCrashMarkers();
+
 	static void SavePipelineCache();
 
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
 	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback = {});
 	void CompletePayload(FVulkanPayload* Payload);
+
+	// Returns true if the calling thread is the interrupt thread
+	// (or acting as the interrupt thread when USE_INTERRUPT_THREAD is zero).
+	bool IsInInterruptThread() const;
+
+	// Called when the GPU has crashed. This function will not return.
+	void ProcessInterruptQueueOnGPUCrash();
+	void TerminateOnGPUCrash();
 
 protected:
 	void InitializeSubmissionPipe();
@@ -362,6 +371,10 @@ protected:
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 	TMap<VkSemaphore, FBinarySemaphoreSignalInfo> SignaledSemaphores;
 	FGraphEventRef EopTask;
+
+	// Used when a dedicated interrupt thread is disabled (D3D12_USE_INTERRUPT_THREAD)
+	// Tracks the thread ID of the thread currently acting as the interrupt thread.
+	uint32 InterruptThreadID = 0;
 
 	uint32 ApiVersion = 0;
 	VkInstance Instance;

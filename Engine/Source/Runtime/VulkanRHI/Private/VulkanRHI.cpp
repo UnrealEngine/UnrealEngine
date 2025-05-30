@@ -1265,9 +1265,14 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 #if WITH_RHI_BREADCRUMBS
 	void FVulkanCommandListContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
+		if (UE::RHI::UseGPUCrashBreadcrumbs() && Queue.GetDiagnosticBuffer())
+		{
+			Queue.GetDiagnosticBuffer()->WriteMarkerIn(GetCommandBuffer(), Breadcrumb);
+		}
+
 		const TCHAR* NameStr = nullptr;
 		FRHIBreadcrumb::FBuffer Buffer;
-		auto GetNameStr = [&]()
+		auto GetNameStr = [&NameStr, &Buffer, Breadcrumb]()
 		{
 			if (!NameStr)
 			{
@@ -1364,6 +1369,11 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 				CmdEndLabel(GetCommandBuffer().GetHandle());
 			}
 		#endif
+		}
+
+		if (UE::RHI::UseGPUCrashBreadcrumbs() && Queue.GetDiagnosticBuffer())
+		{
+			Queue.GetDiagnosticBuffer()->WriteMarkerOut(GetCommandBuffer(), Breadcrumb);
 		}
 	}
 #endif // WITH_RHI_BREADCRUMBS

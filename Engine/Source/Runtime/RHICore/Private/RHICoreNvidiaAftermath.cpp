@@ -132,7 +132,6 @@ namespace UE::RHICore::Nvidia::Aftermath
 	static void* DllHandle = nullptr;
 	static bool bEnabled = false;
 	static uint32 Flags = 0;
-	static FResolveMarkerFunc GResolveMarkerFunc;
 	static FAssociateShadersFunc GLateShaderAssociateFunc;
 
 	struct FShaderDebugInfo
@@ -212,11 +211,9 @@ namespace UE::RHICore::Nvidia::Aftermath
 		GLateShaderAssociateFunc = MoveTemp(ShaderAssociateFunc);
 	}
 
-	RHICORE_API void InitializeBeforeDeviceCreation(FResolveMarkerFunc ResolveMarkerFunc)
+	RHICORE_API void InitializeBeforeDeviceCreation(bool bResolveMarkers)
 	{
 		LoadAftermathDLL();
-
-		GResolveMarkerFunc = MoveTemp(ResolveMarkerFunc);
 
 		if (!DllHandle)
 			return;
@@ -237,8 +234,6 @@ namespace UE::RHICore::Nvidia::Aftermath
 		Flags |= (FParse::Param(FCommandLine::Get(), TEXT("nvAftermathDumpShaderDebugInfo")) || (CVarAftermath_DumpShaderDebugInfo->GetInt())) ? GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo : 0;
 		Flags |= (FParse::Param(FCommandLine::Get(), TEXT("nvaftermathall"                )) || (CVarAftermath_TrackAll           ->GetInt())) ? AllFlags                                             : 0;
 
-		const bool bResolveMarkers = NV_AFTERMATH_USE_BREADCRUMB_PTRS || GResolveMarkerFunc.IsSet();
-		
 		GFSDK_Aftermath_Result Result = GFSDK_Aftermath_EnableGpuCrashDumps(
 			GFSDK_Aftermath_Version_API,
 #if PLATFORM_WINDOWS
@@ -846,37 +841,29 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	static void GFSDK_AFTERMATH_CALL Callback_ResolveMarker(const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize)
 	{
-		if (GResolveMarkerFunc)
+	#if WITH_RHI_BREADCRUMBS
+		FRHIBreadcrumbNode const* Breadcrumb = static_cast<FRHIBreadcrumbNode const*>(MarkerData);
+		if (Breadcrumb == FRHIBreadcrumbNode::Sentinel)
 		{
-			// Some RHIs override the handling of Aftermath markers
-			GResolveMarkerFunc(MarkerData, MarkerDataSize, UserData, ResolvedMarkerData, ResolvedMarkerDataSize);
+			*ResolvedMarkerData = const_cast<TCHAR*>(RootNodeName);
+			*ResolvedMarkerDataSize = sizeof(RootNodeName);
 		}
 		else
 		{
-		#if WITH_RHI_BREADCRUMBS
-			FRHIBreadcrumbNode const* Breadcrumb = static_cast<FRHIBreadcrumbNode const*>(MarkerData);
-			if (Breadcrumb == FRHIBreadcrumbNode::Sentinel)
-			{
-				*ResolvedMarkerData = const_cast<TCHAR*>(RootNodeName);
-				*ResolvedMarkerDataSize = sizeof(RootNodeName);
-			}
-			else
-			{
-				// Allocate space to hold the name of this breadcrumb.
-				// The memory must remain valid until Aftermath calls the GpuCrashDump callback.
-				FRHIBreadcrumb::FBuffer* Buffer = new FRHIBreadcrumb::FBuffer;
-				NameStorage.Add(Buffer);
+			// Allocate space to hold the name of this breadcrumb.
+			// The memory must remain valid until Aftermath calls the GpuCrashDump callback.
+			FRHIBreadcrumb::FBuffer* Buffer = new FRHIBreadcrumb::FBuffer;
+			NameStorage.Add(Buffer);
 
-				TCHAR const* NameStr = Breadcrumb->GetTCHAR(*Buffer);
+			TCHAR const* NameStr = Breadcrumb->GetTCHAR(*Buffer);
 
-				*ResolvedMarkerData = const_cast<TCHAR*>(NameStr);
-				*ResolvedMarkerDataSize = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR); // Include null terminator
-			}
-		#else
-			*ResolvedMarkerData = const_cast<TCHAR*>(BreadcrumbsDisabledStr);
-			*ResolvedMarkerDataSize = (FCString::Strlen(BreadcrumbsDisabledStr) + 1) * sizeof(TCHAR); // Include null terminator
-		#endif
+			*ResolvedMarkerData = const_cast<TCHAR*>(NameStr);
+			*ResolvedMarkerDataSize = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR); // Include null terminator
 		}
+	#else
+		*ResolvedMarkerData = const_cast<TCHAR*>(BreadcrumbsDisabledStr);
+		*ResolvedMarkerDataSize = (FCString::Strlen(BreadcrumbsDisabledStr) + 1) * sizeof(TCHAR); // Include null terminator
+	#endif
 	}
 
 	void Callback_ShaderDebugInfo(const void* ShaderDebugInfo, const uint32 ShaderDebugInfoSize, void* UserData)
