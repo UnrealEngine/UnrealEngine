@@ -54,6 +54,8 @@ public:
 	/** Enqueue the ComputeGraph work. */
 	UE_API bool EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer = nullptr, uint8 InGraphSortPriorityOffset = 0);
 
+	UE_API void SetRenderCapturesEnabled(bool bInEnable) { bEnableRenderCaptures = bInEnable; }
+
 private:
 	/** The currently bound Data Provider objects. */
 	UPROPERTY(Transient)
@@ -61,6 +63,8 @@ private:
 
 	/** Priority used when sorting work. */
 	uint8 GraphSortPriority = 0;
+
+	bool bEnableRenderCaptures = false;
 };
 
 #undef UE_API

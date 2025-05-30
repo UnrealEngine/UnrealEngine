@@ -358,6 +358,11 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 			KernelInputs.Reset();
 			Kernel->GetInputPins(KernelInputs);
 
+			if (Settings->bTriggerRenderCapture)
+			{
+				Kernel->KernelFlags |= (int32)EComputeKernelFlags::TriggerRenderCapture;
+			}
+
 			// Wire inputs
 			for (const FPCGPinProperties& KernelInputProps : KernelInputs)
 			{

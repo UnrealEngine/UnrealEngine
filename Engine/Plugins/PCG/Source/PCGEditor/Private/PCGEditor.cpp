@@ -255,7 +255,7 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 			PCGGraphBeingEdited->DisableInspection();
 		}
 
-		PCGGraphBeingEdited->EnableInspection(StackBeingInspected);
+		PCGGraphBeingEdited->EnableInspection(FullStack);
 	}
 
 	PCGSourceBeingInspected = NewComponent;

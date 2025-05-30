@@ -42,6 +42,8 @@ public:
 		int32 ExecutionProviderIndex = -1;
 		/** Whether the kernel can combine multiple supports combined sub-invocations. */
 		bool bSupportsUnifiedDispatch = false;
+		/** Whether a render capture should be triggered in the scope around this kernel invocation. */
+		bool bTriggerRenderCapture = false;
 	};
 
 	/** Friendly name for the owner graph. */

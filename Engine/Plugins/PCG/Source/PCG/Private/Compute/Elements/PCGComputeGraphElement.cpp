@@ -226,6 +226,11 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->ComputeGraphInstance->InitializeDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
 		}
 
+#if WITH_EDITOR
+		const bool bComponentInspected = Context->GetStack() && Graph && Graph->IsInspecting() && Graph->GetInspectedStack() == *Context->GetStack();
+		Context->ComputeGraphInstance->SetRenderCapturesEnabled(bComponentInspected);
+#endif
+
 		Context->bComputeGraphInstanceInitialized = true;
 
 		// Register all providers running async operations.

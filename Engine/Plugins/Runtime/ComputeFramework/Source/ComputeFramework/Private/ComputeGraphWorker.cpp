@@ -41,6 +41,7 @@ void FComputeGraphTaskWorker::Enqueue(
 	FComputeGraphRenderProxy const* InGraphRenderProxy, 
 	TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies, 
 	FSimpleDelegate InFallbackDelegate,
+	bool bInEnableRenderCaptures,
 	const UObject* InOwnerPointer)
 {
 	FGraphInvocation& GraphInvocation = GraphInvocationsPerGroup.FindOrAdd(InExecutionGroupName).AddDefaulted_GetRef();
@@ -50,6 +51,7 @@ void FComputeGraphTaskWorker::Enqueue(
 	GraphInvocation.GraphRenderProxy = InGraphRenderProxy;
 	GraphInvocation.DataProviderRenderProxies = MoveTemp(InDataProviderRenderProxies);
 	GraphInvocation.FallbackDelegate = InFallbackDelegate;
+	GraphInvocation.bEnableRenderCaptures = bInEnableRenderCaptures;
 }
 
 void FComputeGraphTaskWorker::Abort(const UObject* InOwnerPointer)
@@ -102,7 +104,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ComputeFramework_ExecuteBatches, "ComputeFramework::ExecuteBatches");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, ComputeFramework_ExecuteBatches);
 
-	RenderCaptureInterface::FScopedCapture RenderCapture(GTriggerGPUCaptureDispatches > 0, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork"));
+	const bool bCaptureAllWork = GTriggerGPUCaptureDispatches > 0;
+	RenderCaptureInterface::FScopedCapture RenderCapture(bCaptureAllWork, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork"));
 	GTriggerGPUCaptureDispatches = FMath::Max(GTriggerGPUCaptureDispatches - 1, 0);
 
 	// Currently poll readbacks once at end of frame.
@@ -149,6 +152,7 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 			SubmitDesc.ShaderIndex = Shaders.Num();
 
 			FComputeGraphRenderProxy::FKernelInvocation const& KernelInvocation = GraphRenderProxy->KernelInvocations[KernelIndex];
+			SubmitDesc.bTriggerRenderCapture = GraphInvocation.bEnableRenderCaptures && KernelInvocation.bTriggerRenderCapture;
 
 			// Reset our scratch memory arrays.
 			PermutationIds.Reset();
@@ -247,6 +251,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 
 		const int32 KernelIndex = SubmitDesc.KernelIndex;
 		FComputeGraphRenderProxy::FKernelInvocation const& KernelInvocation = GraphRenderProxy->KernelInvocations[KernelIndex];
+
+		RenderCaptureInterface::FScopedCapture SubmitRenderCapture(SubmitDesc.bTriggerRenderCapture && !bCaptureAllWork, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork::SubmitDesc"));
 
 		RDG_EVENT_SCOPE(GraphBuilder, "%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName);
 

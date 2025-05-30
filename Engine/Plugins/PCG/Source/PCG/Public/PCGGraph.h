@@ -428,12 +428,14 @@ public:
 	void SetCommentNodes(TArray<FPCGGraphCommentNodeData> InNodes) { CommentNodes = std::move(InNodes); }
 	UE_API void RemoveCommentNode(const FGuid& InNodeGUID);
 
+	UE_API void RemoveExtraEditorNode(const UObject* InNode);
+
 	bool IsInspecting() const { return bIsInspecting; }
 	void EnableInspection(const FPCGStack& InInspectedStack) { bIsInspecting = true; InspectedStack = InInspectedStack; }
 	void DisableInspection() { bIsInspecting = false; InspectedStack = FPCGStack(); }
 	bool DebugFlagAppliesToIndividualComponents() const { return bDebugFlagAppliesToIndividualComponents; }
-	UE_API void RemoveExtraEditorNode(const UObject* InNode);
-
+	const FPCGStack& GetInspectedStack() const { return InspectedStack; }
+	
 	/** Instruct the graph compiler to cache the relevant permutations of this graph. */
 	UE_API bool PrimeGraphCompilationCache();
 

@@ -474,6 +474,7 @@ FComputeGraphRenderProxy* UComputeGraph::CreateRenderProxy() const
 			Invocation.KernelResource = KernelResource;
 			Invocation.ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *Proxy->ShaderParameterMetadataAllocations);
 			Invocation.bSupportsUnifiedDispatch = true;
+			Invocation.bTriggerRenderCapture = !!(Kernel->KernelFlags & (int32)EComputeKernelFlags::TriggerRenderCapture);
 
 			// 1. Figure out which data interface is the execution data interface
 			for (FComputeGraphEdge const& GraphEdge : GraphEdges)

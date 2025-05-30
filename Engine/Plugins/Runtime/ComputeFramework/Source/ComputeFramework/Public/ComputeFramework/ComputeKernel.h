@@ -18,14 +18,19 @@ enum class EComputeKernelFlags : uint32
 	 * It also implies that this will be compiled synchronously. Other than a pass
 	 * through kernel, default shouldn't be used.
 	 */
-	IsDefaultKernel = 1 << 0, // KERNEL_FLAG(IS_DEFAULT_KERNEL)
+	IsDefaultKernel = 1 << 0,
 
 	/*
 	 * Promise from the author that all memory writes will be unique per shader
 	 * dispatch thread. i.e. ThreadX will be the only thread to write to MemoryY,
 	 * thus no synchronization is necessary by the compute graph.
 	 */
-	IsolatedMemoryWrites = 1 << 1, // KERNEL_FLAG(ISOLATED_MEMORY_WRITES)
+	IsolatedMemoryWrites = 1 << 1,
+
+	/**
+	 * Trigger render capture when this kernel dispatches, for debugging/testing purposes.
+	 */
+	TriggerRenderCapture = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EComputeKernelFlags);
 

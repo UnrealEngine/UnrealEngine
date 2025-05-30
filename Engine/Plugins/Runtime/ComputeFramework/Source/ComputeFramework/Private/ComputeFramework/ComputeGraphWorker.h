@@ -28,6 +28,7 @@ public:
 		FComputeGraphRenderProxy const* InGraphRenderProxy, 
 		TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies,
 		FSimpleDelegate InFallbackDelegate,
+		bool bInEnableRenderCaptures,
 		const UObject* OwnerPointer = nullptr);
 
 	void Abort(const UObject* OwnerPointer);
@@ -61,7 +62,9 @@ private:
 		TArray<FComputeDataProviderRenderProxy*> DataProviderRenderProxies;
 		/** Render thread fallback logic for invocations that are invalid. */
 		FSimpleDelegate FallbackDelegate;
-		
+		/** Whether render captures are enabled. */
+		bool bEnableRenderCaptures = false;
+
 		~FGraphInvocation();
 	};
 
@@ -76,7 +79,7 @@ private:
 		 * Syncing is usually required between consecutive kernels in a graph.
 		 * So we schedule the first kernels of all the graphs, before all of the second kernels.
 		 * That reduces time sync time, at the expense of memory pressure for buffers that need to stay alive.
-		 * In futuer we may want to add a limit to the number of graphs in flight to avoid memory pressure.
+		 * In future we may want to add a limit to the number of graphs in flight to avoid memory pressure.
 		 */
 		union
 		{
@@ -93,6 +96,8 @@ private:
 		uint32 ShaderIndex : 15;
 		/** Track if this is Unified Dispatch. */
 		uint32 bIsUnified : 1;
+		/** Whether a render capture should be triggered in the scope around this submit. */
+		uint32 bTriggerRenderCapture : 1;
 	};
 
 	// These arrays could be local to FComputeGraphTaskWorker::SubmitWork() but we 
