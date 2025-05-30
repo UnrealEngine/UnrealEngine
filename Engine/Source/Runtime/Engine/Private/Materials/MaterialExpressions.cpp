@@ -60,6 +60,7 @@
 #include "Materials/MaterialExpressionBentNormalCustomOutput.h"
 #include "Materials/MaterialExpressionBindlessSwitch.h"
 #include "Materials/MaterialExpressionBlackBody.h"
+#include "Materials/MaterialExpressionBlend.h"
 #include "Materials/MaterialExpressionBlendMaterialAttributes.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionBumpOffset.h"
@@ -303,6 +304,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionOperator.h"
+#include "Materials/MaterialExpressionAggregate.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -742,8 +744,6 @@ UMaterialExpression::UMaterialExpression(const FObjectInitializer& ObjectInitial
 {
 #if WITH_EDITORONLY_DATA
 	Outputs.Add(FExpressionOutput(TEXT("")));
-
-	NumExecutionInputs = 0;
 
 	bShowInputs = true;
 	bShowOutputs = true;
@@ -1690,6 +1690,7 @@ bool UMaterialExpression::CanEditChange(const FProperty* InProperty) const
 			if (!EditConditionPropertyName.IsEmpty())
 			{
 				FBoolProperty* EditConditionProperty = FindFProperty<FBoolProperty>(GetClass(), *EditConditionPropertyName);
+				if (EditConditionProperty)
 				{
 					bIsEditable = *EditConditionProperty->ContainerPtrToValuePtr<bool>(this);
 				}
@@ -1704,7 +1705,6 @@ TArray<FExpressionOutput>& UMaterialExpression::GetOutputs()
 {
 	return Outputs;
 }
-
 
 TArrayView<FExpressionInput*> UMaterialExpression::GetInputsView()
 {
@@ -2313,6 +2313,12 @@ bool UMaterialExpression::ContainsInputLoopInternal(const FContainsInputLoopInte
 	}
 
 	return false;
+}
+
+int32 UMaterialExpression::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	Compiler->Error(TEXT("Unsupported material expression."));
+	return INDEX_NONE;
 }
 
 bool UMaterialExpression::IsUsingNewHLSLGenerator() const
@@ -24213,6 +24219,246 @@ TArray<FString> UMaterialExpressionEnumerationParameter::GetEntryOptions() const
 		Options.Add(TEXT("None"));
 	}
 	return Options;
+}
+
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionAggregate
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionAggregate::UMaterialExpressionAggregate(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	Outputs.Empty();
+	Outputs.Emplace();
+}
+
+#if WITH_EDITOR
+
+const UMaterialAggregate* UMaterialExpressionAggregate::GetAggregate() const
+{
+	switch (Kind)
+	{
+		case EMaterialExpressionMakeAggregateKind::MaterialAttributes: return UMaterialAggregate::GetMaterialAttributes();
+		case EMaterialExpressionMakeAggregateKind::UserDefined: return UserAggregate;
+		default: checkNoEntry(); return nullptr;
+	}
+}
+
+const FMaterialAggregateAttribute* UMaterialExpressionAggregate::GetAggregateAttribute(int32 Index) const
+{
+	check(Index >= 0);
+	if (const UMaterialAggregate* Aggregate = GetAggregate())
+	{
+		if (Index < Aggregate->Attributes.Num())
+		{
+			return &Aggregate->Attributes[Index];
+		}
+	}
+	return nullptr;
+}
+
+TArray<FString> UMaterialExpressionAggregate::GetPossibleAttributeNames() const
+{
+	TArray<FString> Values;
+	if (const UMaterialAggregate* Aggregate = GetAggregate())
+	{
+		for (int32 i = 0; i < Aggregate->Attributes.Num(); ++i)
+		{
+			if (!AttributeNames.Contains(Aggregate->Attributes[i].Name))
+			{
+				Values.Add(Aggregate->Attributes[i].Name.ToString());
+			}
+		}
+	}
+	return Values;
+}
+
+void UMaterialExpressionAggregate::GetCaption(TArray<FString>& OutCaptions) const
+{
+	const UMaterialAggregate* Aggregate = GetAggregate();
+	if (Aggregate)
+	{
+		OutCaptions.Add(*Aggregate->GetName());
+	}
+	else
+	{
+		OutCaptions.Add(TEXT("Aggregate")); 
+	}
+}
+
+FExpressionInput* UMaterialExpressionAggregate::GetInput(int32 InputIndex)
+{
+	check(InputIndex >= 0);
+	if (InputIndex == 0)
+	{
+		return &PrototypeInput;
+	}
+
+	InputIndex -= 1;
+	return InputIndex < Entries.Num() ? &Entries[InputIndex].Input : nullptr;
+}
+
+FName UMaterialExpressionAggregate::GetInputName(int32 InputIndex) const
+{
+	check(InputIndex >= 0);
+	if (InputIndex == 0)
+	{
+		if (const UMaterialAggregate* Aggregate = GetAggregate())
+		{
+			return *GetAggregate()->GetName();
+		}
+		return NAME_None;
+	}
+
+	InputIndex -= 1;
+	return InputIndex < AttributeNames.Num() ? AttributeNames[InputIndex] : NAME_None;
+}
+
+static EMaterialValueType GetPinValueType(const UMaterialExpressionAggregate* Expr, int32 PinIndex)
+{
+	check(PinIndex >= 0);
+	if (PinIndex == 0)
+	{
+		return Expr->GetAggregate() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
+	}
+	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(PinIndex - 1))
+	{
+		return Attribute->ToMaterialValueType();
+	}
+	return MCT_Unknown;
+}
+
+EMaterialValueType UMaterialExpressionAggregate::GetInputValueType(int32 InputIndex)
+{
+	return GetPinValueType(this, InputIndex);
+}
+
+EMaterialValueType UMaterialExpressionAggregate::GetOutputValueType(int32 OutputIndex)
+{
+	return GetPinValueType(this, OutputIndex);
+}
+
+void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	PreEditData.Aggregate = GetAggregate();
+	PreEditData.AttributeNames = AttributeNames;
+	PreEditData.Entries = Entries;
+}
+
+static FName PickAvailableAttribute(const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
+{
+	if (Aggregate)
+	{
+		for (int i = 0; i < Aggregate->Attributes.Num(); ++i)
+		{
+			if (!AttributeNames.Contains(Aggregate->Attributes[i].Name))
+			{
+				return Aggregate->Attributes[i].Name;
+			}
+		}
+	}
+	return {};
+}
+void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+    // Early-out if there’s no graph node or no property change to handle
+    if (!GraphNode || !PropertyChangedEvent.MemberProperty)
+    {
+        Super::PostEditChangeProperty(PropertyChangedEvent);
+        return;
+    }
+
+    const UMaterialAggregate* Aggregate = GetAggregate();
+
+    // If the underlying aggregate asset changed, reset all attribute selections
+    if (PreEditData.Aggregate != Aggregate)
+    {
+        AttributeNames.Empty();
+    }
+    
+    // Handle newly added attributes
+    if (AttributeNames.Num() > PreEditData.AttributeNames.Num())
+    {
+        for (int32 i = 0; i < AttributeNames.Num(); )
+        {
+            if (AttributeNames[i] == NAME_None)
+            {
+                AttributeNames[i] = PickAvailableAttribute(Aggregate, AttributeNames);
+                if (AttributeNames[i] == NAME_None)
+                {
+                    AttributeNames.RemoveAt(i);
+                    continue;
+                }
+                Entries.EmplaceAt(i);
+                Outputs.Emplace();
+            }
+            ++i;
+        }
+    }
+    // Handle removed attributes
+    else if (AttributeNames.Num() < PreEditData.AttributeNames.Num())
+    {
+        int32 CurrIndex = 0, PrevIndex = 0;
+
+        // Remove entries/pins for any attributes dropped from the list
+        for (; CurrIndex < AttributeNames.Num(); ++PrevIndex)
+        {
+            if (PrevIndex >= PreEditData.AttributeNames.Num() ||
+                AttributeNames[CurrIndex] != PreEditData.AttributeNames[PrevIndex])
+            {
+                Entries.RemoveAt(CurrIndex);
+
+                int PinIndex = CurrIndex + 1;
+                Outputs.RemoveAt(PinIndex);
+                GraphNode->RemovePinAt(PinIndex, EGPD_Input);
+                GraphNode->RemovePinAt(PinIndex, EGPD_Output);
+
+                continue;
+            }
+            ++CurrIndex;
+        }
+
+        // Clean up any leftover old entries beyond the new list size
+        for (; PrevIndex < PreEditData.AttributeNames.Num(); ++PrevIndex)
+        {
+            Entries.Pop();
+            Outputs.Pop();
+            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Input);
+            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Output);
+        }
+    }
+
+    // Update each entry’s index to match the aggregate’s attribute ordering
+    for (int i = 0; i < AttributeNames.Num(); ++i)
+    {
+        Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+    }
+
+    // Rebuild the node to reflect any pin/entry changes
+    GraphNode->ReconstructNode();
+
+    Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionBlend
+///////////////////////////////////////////////////////////////////////////////
+
+void UMaterialExpressionBlend::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Blend")); 
+}
+
+EMaterialValueType UMaterialExpressionBlend::GetInputValueType(int32 InputIndex)
+{
+	return InputIndex == 2 ? MCT_Float1 : MCT_Unknown;
+}
+
+EMaterialValueType UMaterialExpressionBlend::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Unknown;
 }
 
 #endif // WITH_EDITOR

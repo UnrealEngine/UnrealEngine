@@ -61,7 +61,7 @@ struct FDebugDumpIRUseGraphState
 		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
 						Value,
 						LexToString(Value->Kind),
-						Value->Type ? Value->Type->GetSpelling().GetData() : TEXT("???"));
+						Value->Type ? *Value->Type->GetSpelling() : TEXT("???"));
 
 		DumpValueInfo(Value);
 
@@ -152,9 +152,9 @@ struct FDebugDumpIRUseGraphState
 
 	void DumpUseInfo(const FValue* Value, const FValue* Use, int32 UseIndex)
 	{
-		if (const FDimensional* Dimensional = Value->As<FDimensional>())
+		if (const FComposite* Composite = Value->As<FComposite>())
 		{
-			if (Dimensional->Type->AsPrimitive()->IsVector())
+			if (Composite->Type->AsPrimitive()->IsVector())
 			{
 				check(UseIndex < 4);
 				Out.AppendChar(TEXT("xyzw")[UseIndex]);
@@ -266,7 +266,7 @@ struct FDebugDumpIRState
 				}
 
 				// First the type...
-				Out.Appendf(TEXT("%s "), Use->Type->GetSpelling().GetData());
+				Out.Appendf(TEXT("%s "), *Use->Type->GetSpelling());
 
 				// If this use is in a block different from current's, dump the block in "{}" first.
 				const FBlock* UseBlock = Instr->GetDesiredBlockForUse(CurrentStage, UseIndex);

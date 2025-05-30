@@ -217,7 +217,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	// in the appropriate freelist.
 
 	uint32 GlobalComponentOffset = UINT32_MAX;
-	uint32 NumComponents = ParameterType->GetNumComponents();
+	uint32 NumComponents = ParameterType->NumComponents();
 	check(NumComponents > 0);
 	check(NumComponents <= 4); // Only vectors supported for now
 

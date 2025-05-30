@@ -5,6 +5,7 @@
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialAggregate.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -80,10 +81,11 @@ struct FEmitter::FPrivate
 		return Value ? *Value : nullptr;
 	}
 
-	// Allocates a block of memory using the emitter's allocator.
+	// Allocates a block of memory.
 	static uint8* Allocate(FEmitter& Emitter, int32 Size, int32 Alignment)
 	{
-		uint8* Bytes = (uint8*) FMemory::Malloc(Size, Alignment); // Emitter.Module->Allocator.PushBytes(Size, Alignment);
+		// TODO: use a linear allocator inside the module instead.
+		uint8* Bytes = (uint8*) FMemory::Malloc(Size, Alignment); 
 		FMemory::Memzero(Bytes, Size);
 		return Bytes;
 	}
@@ -96,25 +98,22 @@ struct FEmitter::FPrivate
 	}
 };
 
-// Creates a new `FDimensional` value of specified `Type` and returns it.
-static FDimensional* NewDimensionalValue(FEmitter& Emitter, const FPrimitiveType* Type)
+// Creates a new composite value of specified type and returns it.
+static FComposite* NewCompositeValue(FEmitter& Emitter, const FType* Type, int NumComponents)
 {
-	check(!Type->IsScalar());
+	int32 SizeInBytes = sizeof(FComposite) + sizeof(FValue*) * NumComponents;
 
-	int32 Dimensions = Type->NumRows * Type->NumColumns;
-	int32 SizeInBytes = sizeof(FDimensional) + sizeof(FValue*) * Dimensions;
+	uint8* Bytes = FEmitter::FPrivate::Allocate(Emitter, SizeInBytes, alignof(FComposite));
 
-	uint8* Bytes = FEmitter::FPrivate::Allocate(Emitter, SizeInBytes, alignof(FDimensional));
-
-	FDimensional* Value = new (Bytes) FDimensional{};
-	Value->Kind = VK_Dimensional;
+	FComposite* Value = new (Bytes) FComposite{};
+	Value->Kind = VK_Composite;
 	Value->Type = Type;
 
 	return Value;
 }
 
-// Emits specified newly created `Value`. If the exact value already exists,
-// specified one is *destroyed* and existing one is returned instead.
+// It adds the given value to the module and returns it. If the exact value already existed,
+// it destroys the the given value and returns the existing one instead.
 static FValueRef EmitNew(FEmitter& Emitter, FValue* Value)
 {
 	if (FValue* Existing = FEmitter::FPrivate::FindValue(Emitter, Value))
@@ -219,6 +218,11 @@ bool FValueRef::IsValid() const
 	return Value && !Value->IsPoison();
 }
 
+bool FValueRef::IsPoison() const
+{
+	return Value && Value->IsPoison();
+}
+
 FValueRef FValueRef::To(FValue* InValue) const
 {
 	return { InValue, Input };
@@ -262,8 +266,59 @@ const FType* FEmitter::GetCommonType(const FType* A, const FType* B)
 		return CommonType;
 	}
 
-	Errorf(TEXT("No common type between '%s' and '%s'."), A->GetSpelling().GetData(), B->GetSpelling().GetData());
+	Errorf(TEXT("No common type between '%s' and '%s'."), *A->GetSpelling(), *B->GetSpelling());
 	return nullptr;
+}
+
+const FAggregateType* FEmitter::GetMaterialAggregateType(const UMaterialAggregate* Aggregate)
+{
+	// First, see if the aggregate type hasn't been mapped already.
+	FAggregateType* Type{};
+	if (Internal::Find(AggregateTypeMap, Aggregate, Type))
+	{
+		return Type;
+	}
+
+	// If note, create a MIR type container for this aggregate.
+	Type = new (FPrivate::Allocate(*this, sizeof(FAggregateType), alignof(FAggregateType))) FAggregateType{};
+	Type->Kind = TypeKind_Aggregate;
+	Type->Aggregate = Aggregate;
+
+	// Add the new aggregate type to the map.
+	AggregateTypeMap.Add(Aggregate, Type);
+
+	return Type;
+}
+
+const FType* FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex)
+{
+	check(AttributeIndex >= 0);
+
+	if (AttributeIndex >= Aggregate->Attributes.Num())
+	{
+		Errorf(TEXT("Invalid attribute index %d for material aggregate '%s'. Index is out of range (Num = %d)."),
+			   AttributeIndex, *Aggregate->GetName(), Aggregate->Attributes.Num());
+		return nullptr;
+	}
+
+	switch (Aggregate->Attributes[AttributeIndex].Type)
+	{
+		case EMaterialAggregateAttributeType::Bool1: return FPrimitiveType::GetVector(ScalarKind_Bool, 1);
+		case EMaterialAggregateAttributeType::Bool2: return FPrimitiveType::GetVector(ScalarKind_Bool, 2);
+		case EMaterialAggregateAttributeType::Bool3: return FPrimitiveType::GetVector(ScalarKind_Bool, 3);
+		case EMaterialAggregateAttributeType::Bool4: return FPrimitiveType::GetVector(ScalarKind_Bool, 4);
+		case EMaterialAggregateAttributeType::ShadingModel:
+		case EMaterialAggregateAttributeType::UInt1: return FPrimitiveType::GetVector(ScalarKind_Int, 1);
+		case EMaterialAggregateAttributeType::UInt2: return FPrimitiveType::GetVector(ScalarKind_Int, 2);
+		case EMaterialAggregateAttributeType::UInt3: return FPrimitiveType::GetVector(ScalarKind_Int, 3);
+		case EMaterialAggregateAttributeType::UInt4: return FPrimitiveType::GetVector(ScalarKind_Int, 4);
+		case EMaterialAggregateAttributeType::Float1: return FPrimitiveType::GetVector(ScalarKind_Float, 1);
+		case EMaterialAggregateAttributeType::Float2: return FPrimitiveType::GetVector(ScalarKind_Float, 2);
+		case EMaterialAggregateAttributeType::Float3: return FPrimitiveType::GetVector(ScalarKind_Float, 3);
+		case EMaterialAggregateAttributeType::Float4: return FPrimitiveType::GetVector(ScalarKind_Float, 4);
+		case EMaterialAggregateAttributeType::Aggregate: return GetMaterialAggregateType(Aggregate->Attributes[AttributeIndex].Aggregate.Get());
+		default: UE_MIR_UNREACHABLE();
+	}
 }
 
 /*-------------------------------- Input management --------------------------------*/
@@ -342,7 +397,7 @@ FValueRef FEmitter::CheckTypeIsKind(FValueRef Value, ETypeKind Kind)
 {
 	if (Value.IsValid() && Value->Type->Kind != Kind)
 	{
-		Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -352,7 +407,7 @@ FValueRef FEmitter::CheckIsPrimitive(FValueRef Value)
 {
 	if (Value.IsValid() && !Value->Type->AsPrimitive())
 	{
-		Errorf(Value, TEXT("Expected a primitive value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected a primitive value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -362,7 +417,7 @@ FValueRef FEmitter::CheckIsArithmetic(FValueRef Value)
 {
 	if (Value.IsValid() && !Value->Type->AsArithmetic())
 	{
-		Errorf(Value, TEXT("Expected an arithmetic value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected an arithmetic value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -372,7 +427,7 @@ FValueRef FEmitter::CheckIsInteger(FValueRef Value)
 {
 	if (Value.IsValid() && !Value->Type->IsInteger())
 	{
-		Errorf(Value, TEXT("Expected an integer value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected an integer value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -382,7 +437,7 @@ FValueRef FEmitter::CheckIsScalar(FValueRef Value)
 {
 	if (Value.IsValid() && (!Value->Type->AsPrimitive() || !Value->Type->AsPrimitive()->IsScalar()))
 	{
-		Errorf(Value, TEXT("Expected a scalar value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected a scalar value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -392,7 +447,7 @@ FValueRef FEmitter::CheckIsScalarOrVector(FValueRef Value)
 {
 	if (Value.IsValid() && (!Value->Type->AsPrimitive() || Value->Type->AsPrimitive()->IsMatrix()))
 	{
-		Errorf(Value, TEXT("Expected a scalar or vector value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected a scalar or vector value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 	return Value;
@@ -402,8 +457,26 @@ FValueRef FEmitter::CheckIsTexture(FValueRef Value)
 {
 	if (Value.IsValid() && !Value->Type->IsTexture())
 	{
-		Errorf(Value, TEXT("Expected a texture value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Expected a texture value, got a '%s' instead."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
+	}
+	return Value;
+}
+
+FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate)
+{
+	if (Value.IsValid())
+	{
+		if (!Value->Type->AsAggregate())
+		{
+			Errorf(Value, TEXT("Expected an aggregate value, got a '%s' instead."), *Value->Type->GetSpelling());
+			return Value.ToPoison();
+		}
+		if (Aggregate && Value->Type->AsAggregate()->Aggregate != Aggregate)
+		{
+			Errorf(Value, TEXT("Expected a value of aggregate type '%s', got a value of aggregate type '%s' instead."), *Aggregate->GetName(), *Value->Type->AsAggregate()->Aggregate->GetName());
+			return Value.ToPoison();
+		}
 	}
 	return Value;
 }
@@ -422,7 +495,7 @@ bool FEmitter::ToConstantBool(FValueRef Value)
     }
 	if (Constant->Type != FPrimitiveType::GetBool())
     {
-        Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), Constant->Type->GetSpelling().GetData());
+        Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), *Constant->Type->GetSpelling());
         return false;
     }
 	return Constant->Boolean;
@@ -465,6 +538,36 @@ FValueRef FEmitter::ConstantFromShaderValue(const UE::Shader::FValue& InValue)
 	}
 
 	UE_MIR_UNREACHABLE();
+}
+
+FValueRef FEmitter::ConstantDefault(const FType* Type)
+{
+	if (const FPrimitiveType* PrimitiveType = Type->AsPrimitive())
+	{
+		FValueRef Zero = ConstantZero(PrimitiveType->ScalarKind);
+		if (PrimitiveType->IsScalar())
+		{
+			return Zero;
+		}
+		else
+		{
+			FComposite* Composite = NewCompositeValue(*this, Type, PrimitiveType->NumComponents());
+			for (FValue*& Component : Composite->GetMutableComponents())
+			{
+				Component = Zero;
+			}
+			return EmitNew(*this, Composite);
+		}
+	}
+	else if (const FAggregateType* AggregateType = Type->AsAggregate())
+	{
+		return Aggregate(AggregateType->Aggregate);
+	}
+	else
+	{
+		Errorf(TEXT("Type '%s' has no default. Expected primitive or aggregate type."), *Type->GetSpelling());
+		return Poison();
+	}
 }
 
 FValueRef FEmitter::ConstantZero(EScalarKind Kind)
@@ -808,18 +911,20 @@ FValueRef FEmitter::Vector2(FValueRef InX, FValueRef InY)
 	check(InX->Type->AsScalar());
 	check(InX->Type == InY->Type);
 
-	TDimensional<2> Vector = MakePrototype<TDimensional<2>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 2));
+	TComposite<2> Vector = MakePrototype<TComposite<2>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 2));
 	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
 
 	FValueRef Value = EmitPrototype(*this, Vector);
+	
+	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
 	if (InX.Input == InY.Input)
 	{
 		Value.Input = InX.Input;
 	}
 
-	return EmitPrototype(*this, Vector);
+	return Value;
 }
 
 FValueRef FEmitter::Vector3(FValueRef InX, FValueRef InY, FValueRef InZ)
@@ -833,13 +938,15 @@ FValueRef FEmitter::Vector3(FValueRef InX, FValueRef InY, FValueRef InZ)
 	check(InX->Type == InY->Type);
 	check(InY->Type == InZ->Type);
 
-	TDimensional<3> Vector = MakePrototype<TDimensional<3>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 3));
+	TComposite<3> Vector = MakePrototype<TComposite<3>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 3));
 	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
 	Components[2] = InZ;
 
 	FValueRef Value = EmitPrototype(*this, Vector);
+
+	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
 	if (InX.Input == InY.Input && InX.Input == InZ.Input)
 	{
 		Value.Input = InX.Input;
@@ -860,7 +967,7 @@ FValueRef FEmitter::Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueR
 	check(InY->Type == InZ->Type);
 	check(InZ->Type == InW->Type);
 
-	TDimensional<4> Vector = MakePrototype<TDimensional<4>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 4));
+	TComposite<4> Vector = MakePrototype<TComposite<4>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 4));
 	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
@@ -868,12 +975,108 @@ FValueRef FEmitter::Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueR
 	Components[3] = InW;
 
 	FValueRef Value = EmitPrototype(*this, Vector);
+
+	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
 	if (InX.Input == InY.Input && InX.Input == InZ.Input && InX.Input == InW.Input)
 	{
 		Value.Input = InX.Input;
 	}
 
-	return EmitPrototype(*this, Vector);
+	return Value;
+}
+
+FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
+{
+	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
+}
+
+FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+{
+	// Check that the specified prototype (if any) aggregate matches the one provided.
+	InPrototype = CheckIsAggregate(InPrototype, InAggregate);
+
+	// If a prototype is provided and there are no attribute assignments, this is a no-op, return the prototype.
+	if (InPrototype.IsValid() && AttributeValues.IsEmpty())
+	{
+		return InPrototype;
+	}
+
+	// Create the new composite to store the aggregate attribute values.
+	FComposite* AggregateValue = NewCompositeValue(*this, GetMaterialAggregateType(InAggregate), InAggregate->Attributes.Num());
+	
+	// Assign all components of the new composite value.
+	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
+	for (int32 i = 0; i < Components.Num(); ++i)
+	{
+		// Get the the ith aggregate aggregate MIR type.
+		const FType* AttributeType = GetMaterialAggregateAttributeType(InAggregate, i);
+
+		if (i < AttributeValues.Num())
+		{
+			// Set the this aggregate component to the specified value cast to the attribute type, if present...
+			Components[i] = Cast(AttributeValues[i], AttributeType);
+		}
+		else if (InPrototype)
+		{
+			// ... otherwise use the component value as in the prototype, if defined...
+			Components[i] = Subscript(InPrototype, i);
+		}
+		else
+		{
+			// ...otherwise construct the default value.
+			Components[i] = ConstantDefault(AttributeType);
+		}
+	}
+
+	return EmitNew(*this, AggregateValue);
+}
+
+FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)
+{
+	// Check that the specified prototype (if any) aggregate matches the one provided.
+	InPrototype = CheckIsAggregate(InPrototype, InAggregate);
+
+	// If a prototype is provided and there are no attribute assignments, this is a no-op, return the prototype.
+	if (InPrototype.IsValid() && AttributeAssignments.IsEmpty())
+	{
+		return InPrototype;
+	}
+
+	// Create the new composite to store the aggregate attribute values.
+	FComposite* AggregateValue = NewCompositeValue(*this, GetMaterialAggregateType(InAggregate), InAggregate->Attributes.Num());
+	
+	// Assign all components of the new composite value.
+	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
+	for (int32 i = 0; i < Components.Num(); ++i)
+	{
+		// Search the assignments for this component's name.
+		const FAttributeAssignment* Assignment = AttributeAssignments.FindByPredicate(
+			[AttributeName = InAggregate->Attributes[i].Name](const FAttributeAssignment& Item)
+			{
+				return Item.Name == AttributeName;
+			});
+
+		// Get the the ith aggregate aggregate MIR type.
+		const FType* AttributeType = GetMaterialAggregateAttributeType(InAggregate, i);
+
+		if (Assignment && Assignment->Value)
+		{
+			// Set the this aggregate component to the value specified in the assignments, if present...
+			Components[i] = Cast(Assignment->Value, AttributeType);
+		}
+		else if (!Assignment && InPrototype)
+		{
+			// ... otherwise use the component value as in the prototype, if defined...
+			Components[i] = Subscript(InPrototype, i);
+		}
+		else
+		{
+			// ...otherwise construct the default value.
+			Components[i] = ConstantDefault(AttributeType);
+		}
+	}
+
+	return EmitNew(*this, AggregateValue);
 }
 
 /*--------------------------------- Operator emission ---------------------------------*/
@@ -1449,7 +1652,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 	// We want to do this before fetching FirstArgumentPrimitiveType.
 	if (Op == TO_Clamp && A->Type->IsLWC() && !B->Type->IsLWC() && !C->Type->IsLWC())
 	{
-		A = Emitter.CastToFloat(A);
+		A = Emitter.CastToFloatKind(A);
 	}
 
 	// Verify that the first argument type is primitive.
@@ -1530,7 +1733,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 
 		if (Filter & OPTF_CheckIsVector3)
 		{
-			if (!ArgumentPrimitiveType->IsVector() || ArgumentPrimitiveType->GetNumComponents() != 3)
+			if (!ArgumentPrimitiveType->IsVector() || ArgumentPrimitiveType->NumComponents() != 3)
 			{
 				Emitter.Errorf(Arguments[i], TEXT("Expected a 3D vector."));
 				bValid = false;
@@ -1595,7 +1798,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 		const FPrimitiveType* CPrimitiveType = static_cast<const FPrimitiveType*>(Arguments[2]->Type);
 
 		// Compute the maximum number of vector components between all arguments. We know they're scalar or vectors, as it was checked before.
-		int32 MaxNumComponents = FMath::Max3(FirstArgumentPrimitiveType->GetNumComponents(), BPrimitiveType->GetNumComponents(), CPrimitiveType->GetNumComponents());
+		int32 MaxNumComponents = FMath::Max3(FirstArgumentPrimitiveType->NumComponents(), BPrimitiveType->NumComponents(), CPrimitiveType->NumComponents());
 
 		// Cast the first argument (the boolean condition) to a bool vector of the maximum number of components.
 		Arguments[0] = Emitter.Cast(Arguments[0], FPrimitiveType::Get(ScalarKind_Bool, MaxNumComponents, 1));
@@ -1639,7 +1842,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			// Fmod doesn't accept LWC for its second input, so we need to potentially cast that to non-LWC.
 			else if (Arguments[i]->Type->IsLWC() && !(Filter & OPTF_LWCInput))
 			{
-				Arguments[i] = Emitter.CastToFloat(Arguments[i]);
+				Arguments[i] = Emitter.CastToFloatKind(Arguments[i]);
 			}
 		}
 	}
@@ -1691,13 +1894,13 @@ static bool IsComponentwiseOperator(EOperator Op)
 }
 
 /// Tries to fold the operator by applying the operator componentwise on arguments components.
-/// If a value is returned, it will be a dimensional with some component folded to a constant. If some argument
-/// isn't a dimensional, or all arguments components are non-constant, the folding will not be carried out.
+/// If a value is returned, it will be a composite with some component folded to a constant. If some argument
+/// isn't a composite, or all arguments components are non-constant, the folding will not be carried out.
 /// If no folding is carried out, this function simply returns nullptr.
 static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, const FPrimitiveType* ResultType)
 {
-	// Check that at least one component of the resulting dimensional value would folded.
-	// If all components of resulting dimensional value are not folded, then instead of emitting
+	// Check that at least one component of the resulting composite value would folded.
+	// If all components of resulting composite value are not folded, then instead of emitting
 	// an individual operator instruction for each component, simply emit a single binary operator
 	// instruction applied between lhs and rhs as a whole. (v1 + v2 rather than float2(v1.x + v2.x, v1.y + v2.y)
 	bool bSomeResultComponentWasFolded = false;
@@ -1706,10 +1909,9 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 	bool bResultIsIdenticalToC = true;
 
 	// Allocate the temporary array to store the folded component results
-	FMemMark Mark(FMemStack::Get());
-	TArrayView<FValue*> TempResultComponents = MakeTemporaryArray<FValue*>(Mark, ResultType->GetNumComponents());
+	TTemporaryArray<FValue*> TempResultComponents{ ResultType->NumComponents() };
 	
-	for (int32 i = 0; i < ResultType->GetNumComponents(); ++i)
+	for (int32 i = 0; i < ResultType->NumComponents(); ++i)
 	{
 		// Extract the arguments individual components
 		FValue* AComponent = Emitter.Subscript(A, i);
@@ -1751,24 +1953,24 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 	// so that we retain as much compile-time information as possible.
 	if (bSomeResultComponentWasFolded)
 	{
-		// If result type is scalar, simply return the single folded result (instead of creating a dimensional value)
+		// If result type is scalar, simply return the single folded result (instead of creating a composite value)
 		if (ResultType->IsScalar())
 		{
 			check(TempResultComponents[0]);
 			return TempResultComponents[0];
 		}
 
-		// Make the new dimensional value
-		FDimensional* Result = NewDimensionalValue(Emitter, ResultType);
+		// Make the new composite value
+		FComposite* Result = NewCompositeValue(Emitter, ResultType, ResultType->NumComponents());
 
-		// Fetch the components array from the result dimensional
+		// Fetch the components array from the result composite
 		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 		// Also cache the type of a single component
 		const FPrimitiveType* ComponentType = ResultType->ToScalar();
 
 		// Create the operator instruction for each component pair
-		for (int32 i = 0; i < ResultType->GetNumComponents(); ++i)
+		for (int32 i = 0; i < ResultType->NumComponents(); ++i)
 		{
 			// Reuse cached result if possible
 			ResultComponents[i] = TempResultComponents[i];
@@ -1791,18 +1993,18 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 	return {};
 }
 
-/// If V is a dimensional and all its components are constants, it unpacks the components into OutComponents and returns true.
+/// If V is a composite and all its components are constants, it unpacks the components into OutComponents and returns true.
 /// If this is not possible for any reason, it returns false.
 static bool TryUnpackConstantScalarOrVector(FValue* V, TArrayView<FConstant*> OutComponents, int32& OutNumComponents)
 {
 	// V not specified? Or not a scalar/vector?
-	FDimensional* Dimensional = As<FDimensional>(V);
-	if (!Dimensional || V->Type->AsPrimitive()->IsMatrix())
+	FComposite* Composite = As<FComposite>(V);
+	if (!Composite || V->Type->AsPrimitive()->IsMatrix())
 	{
 		return false;
 	}
 
-	TConstArrayView<FValue*> Components = Dimensional->GetComponents();
+	TConstArrayView<FValue*> Components = Composite->GetComponents();
 	for (int32 i = 0; i < Components.Num(); ++i)
 	{
 		OutComponents[i] = As<FConstant>(Components[i]);
@@ -1956,7 +2158,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	// Optionally cast the output to float
 	if (bCastLWCOutputToFloat)
 	{
-		Result = CastToFloat(Result);
+		Result = CastToFloatKind(Result);
 	}
 	return Result;
 }
@@ -2011,11 +2213,19 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	{
 		return Value;
 	}
-
+	
+	// Subscripting a composite by index is always possible and simply yields the i-th component.
+	if (FComposite* Composite = As<FComposite>(Value))
+	{
+		check(Index < Composite->GetComponents().Num());
+		return Value.To(Composite->GetComponents()[Index]);
+	}
+	
+	// Other operations supported if value is primitive. Check it first.
 	const FPrimitiveType* PrimitiveType = Value->Type->AsPrimitive();
 	if (!PrimitiveType)
 	{
-		Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 
@@ -2025,19 +2235,12 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 		return Value;
 	}
 
-	if (Index >= PrimitiveType->GetNumComponents())
+	if (Index >= PrimitiveType->NumComponents())
 	{
-		Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), Value->Type->GetSpelling().GetData(), Index);
+		Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type->GetSpelling(), Index);
 		return Value.ToPoison();
 	}
 
-	// Getting first component and Value is already a scalar, just return itself.
-	if (FDimensional* DimensionalValue = As<FDimensional>(Value))
-	{
-		check(Index < DimensionalValue->GetComponents().Num());
-		return Value.To(DimensionalValue->GetComponents()[Index]);
-	}
-	
 	// Avoid subscripting a subscript (e.g. no value.xy.x)
 	if (FSubscript* Subscript = As<FSubscript>(Value))
 	{
@@ -2070,7 +2273,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	const FPrimitiveType* PrimitiveType = Value->Type->AsVector();
 	if (!PrimitiveType || PrimitiveType->IsMatrix())
 	{
-		Errorf(Value, TEXT("Cannot swizzle a '%s' value."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Cannot swizzle a '%s' value."), *Value->Type->GetSpelling());
 		return Value.ToPoison();
 	}
 
@@ -2086,7 +2289,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 
 	// If the requested number of components is the same as Value and the order in which the components
 	// are specified in the mask is sequential (e.g. x, y, z) then this is a no op, simply return Value as is.
-	if (Mask.NumComponents == PrimitiveType->GetNumComponents())
+	if (Mask.NumComponents == PrimitiveType->NumComponents())
 	{
 		bool InOrder = true;
 		for (int32 i = 0; i < Mask.NumComponents; ++i)
@@ -2112,7 +2315,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 
 	// Make the result vector type.
 	const FPrimitiveType* ResultType = FPrimitiveType::GetVector(PrimitiveType->ScalarKind, Mask.NumComponents);
-	FDimensional* Result = NewDimensionalValue(*this, ResultType);
+	FComposite* Result = NewCompositeValue(*this, ResultType, ResultType->NumComponents());
 	TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 	for (int32 i = 0; i < Mask.NumComponents; ++i)
@@ -2165,7 +2368,7 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	const FPrimitiveType* ValuePrimitiveType = Value->Type->AsPrimitive();
 	if (!ValuePrimitiveType)
 	{
-		Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), TargetPrimitiveType->Spelling.GetData(), Value->Type->GetSpelling().GetData());
+		Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), TargetPrimitiveType->Spelling.GetData(), *Value->Type->GetSpelling());
 		return FPoison::Get();
 	}
 
@@ -2201,10 +2404,10 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	// Note: we know target isn't scalar as it's been handled above.
 	if (ValuePrimitiveType->IsScalar())
 	{
-		// Create the result dimensional value.
-		FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+		// Create the result composite value.
+		FComposite* Result = NewCompositeValue(Emitter, TargetPrimitiveType, TargetPrimitiveType->NumComponents());
 
-		// Create a dimensional and initialize each of its components to the conversion
+		// Create a composite and initialize each of its components to the conversion
 		// of initializer value to the single component type.
 		FValue* Component = Emitter.Cast(Value, TargetPrimitiveType->ToScalar());
 
@@ -2212,7 +2415,7 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 		// Initialize all result components to the same scalar.
-		for (int32 i = 0; i < TargetPrimitiveType->GetNumComponents(); ++i)
+		for (int32 i = 0; i < TargetPrimitiveType->NumComponents(); ++i)
 		{
 			ResultComponents[i] = Component;
 		}
@@ -2227,17 +2430,17 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	{
 		// #todo-massimo.tristano Use swizzle when scalartypes are the same, and target num components is less than initializer's.
 
-		int32 TargetNumComponents = TargetPrimitiveType->GetNumComponents();
-		int32 InitializerNumComponents = ValuePrimitiveType->GetNumComponents();
+		int32 TargetNumComponents = TargetPrimitiveType->NumComponents();
+		int32 InitializerNumComponents = ValuePrimitiveType->NumComponents();
 
-		// Create the result dimensional value.
-		FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+		// Create the result composite value.
+		FComposite* Result = NewCompositeValue(Emitter, TargetPrimitiveType, TargetPrimitiveType->NumComponents());
 		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 		// Determine the result component type (scalar).
 		const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
 
-		// For iterating over the components of the result dimensional value.
+		// For iterating over the components of the result composite value.
 		int32 Index = 0;
 		
 		// Convert components from the initializer vector.
@@ -2247,7 +2450,7 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 			ResultComponents[Index] = Emitter.Cast(Emitter.Subscript(Value, Index), ResultComponentType);
 		}
 
-		// Initialize remaining result dimensional components to zero.
+		// Initialize remaining result composite components to zero.
 		for (; Index < TargetNumComponents; ++Index)
 		{
 			ResultComponents[Index] = Emitter.ConstantZero(ResultComponentType->ScalarKind);
@@ -2262,15 +2465,15 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	{
 		check(TargetPrimitiveType->IsMatrix());
 
-		// Create the result dimensional value.
-		FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+		// Create the result composite value.
+		FComposite* Result = NewCompositeValue(Emitter, TargetPrimitiveType, TargetPrimitiveType->NumComponents());
 		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 			
 		// Determine the result component type (scalar).
 		const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
 
 		// Convert components from the initializer vector.
-		for (int32 Index = 0, Num = TargetPrimitiveType->GetNumComponents(); Index < Num; ++Index)
+		for (int32 Index = 0, Num = TargetPrimitiveType->NumComponents(); Index < Num; ++Index)
 		{
 			ResultComponents[Index] = Emitter.Cast(Emitter.Subscript(Value, Index), ResultComponentType);
 		}
@@ -2301,9 +2504,10 @@ FValueRef FEmitter::Cast(FValueRef Value, const FType* TargetType)
 	{
 		Result = CastValueToPrimitiveType(*this, Value, PrimitiveType);
 	}
-	else // No other legal conversions applicable. Report error if we haven't converted the value.
+	else
 	{
-		Errorf(Value, TEXT("Cannot construct a '%s' from a '%s'."), TargetType->GetSpelling().GetData(), Value->Type->GetSpelling().GetData());
+		// No other legal conversions applicable. Report error if we haven't converted the value.
+		Errorf(Value, TEXT("Cannot construct a '%s' from a '%s'."), *TargetType->GetSpelling(), *Value->Type->GetSpelling());
 		return Poison();
 	}
 	
@@ -2326,17 +2530,17 @@ FValueRef FEmitter::CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind)
 		: Value;
 }
 
-FValueRef FEmitter::CastToBool(FValueRef Value)
+FValueRef FEmitter::CastToBoolKind(FValueRef Value)
 {
 	return CastToScalarKind(Value, ScalarKind_Bool);
 }
 
-FValueRef FEmitter::CastToInt(FValueRef Value)
+FValueRef FEmitter::CastToIntKind(FValueRef Value)
 {
 	return CastToScalarKind(Value, ScalarKind_Bool);
 }
 
-FValueRef FEmitter::CastToFloat(FValueRef Value)
+FValueRef FEmitter::CastToFloatKind(FValueRef Value)
 {
 	return CastToScalarKind(Value, ScalarKind_Float);
 }
@@ -2570,7 +2774,7 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	const MIR::FPrimitiveType* ValuePrimitiveType = Value->Type->AsPrimitive();
 	if (!ValuePrimitiveType || !ScalarKindIsAnyFloat(ValuePrimitiveType->ScalarKind))
 	{
-		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type->GetSpelling());
 		return Poison();
 	}
 
@@ -2771,8 +2975,8 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// d/dx pow(f(x), g(x)) = f(x)^g(x) * (g'(x) * ln(f(x)) + g(x) * f'(x) / f(x))
 		case BO_Pow:
 		{
-			FValueRef Term1 = E.Multiply(dG, E.Logarithm(F)); // g'(x) * ln(f(x))
-			FValueRef Term2 = E.Divide(E.Multiply(G, dF), F); // g(x) * f'(x) / f(x)
+			FValue* Term1 = E.Multiply(dG, E.Logarithm(F)); // g'(x) * ln(f(x))
+			FValue* Term2 = E.Divide(E.Multiply(G, dF), F); // g(x) * f'(x) / f(x)
 			return E.Multiply(Op, E.Add(Term1, Term2));
 		}
 
@@ -2854,7 +3058,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 	const MIR::FPrimitiveType* ValuePrimitiveType = Value->Type->AsPrimitive();
 	if (!ValuePrimitiveType || !ScalarKindIsAnyFloat(ValuePrimitiveType->ScalarKind))
 	{
-		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), Value->Type->GetSpelling().GetData());
+		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type->GetSpelling());
 		return Poison();
 	}
 
@@ -2863,10 +3067,10 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		case MIR::VK_ExternalInput:
 			return DifferentiateExternalInput(*this, Value->As<FExternalInput>(), Axis);
 
-		case MIR::VK_Dimensional:
+		case MIR::VK_Composite:
 		{
-			TConstArrayView<FValue*> ValueComponents = Value->As<FDimensional>()->GetComponents();
-			FDimensional* Derivative = NewDimensionalValue(*this, ValuePrimitiveType);
+			TConstArrayView<FValue*> ValueComponents = Value->As<FComposite>()->GetComponents();
+			FComposite* Derivative = NewCompositeValue(*this, ValuePrimitiveType, ValuePrimitiveType->NumComponents());
 			TArrayView<FValue*> DerivativeComponents = Derivative->GetMutableComponents();
 			for (int32 i = 0; i < ValueComponents.Num(); ++i)
 			{

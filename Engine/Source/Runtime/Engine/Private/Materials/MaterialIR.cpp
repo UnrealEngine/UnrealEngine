@@ -2,6 +2,7 @@
 
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialAggregate.h"
 #include "Engine/Texture.h"
 
 #if WITH_EDITOR
@@ -42,7 +43,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ExternalInput: return TEXT("ExternalInput");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
-		case VK_Dimensional: return TEXT("Dimensional");
+		case VK_Composite: return TEXT("Composite");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
 		case VK_Branch: return TEXT("Branch");
@@ -101,7 +102,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ExternalInput: return sizeof(FExternalInput);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
-		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
+		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
 		case VK_Branch: return sizeof(FBranch);
@@ -159,9 +160,9 @@ TConstArrayView<FValue*> FValue::GetUses() const
 
 	switch (Kind)
 	{
-		case VK_Dimensional:
+		case VK_Composite:
 		{
-			auto This = static_cast<const FDimensional*>(this);
+			auto This = static_cast<const FComposite*>(this);
 			return This->GetComponents();
 		}
 
@@ -268,7 +269,7 @@ bool FValue::IsFalse() const
 
 bool FValue::AreAllTrue() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -287,7 +288,7 @@ bool FValue::AreAllTrue() const
 
 bool FValue::AreAllFalse() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -306,7 +307,7 @@ bool FValue::AreAllFalse() const
 
 bool FValue::AreAllExactlyZero() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -326,7 +327,7 @@ bool FValue::AreAllExactlyZero() const
 
 bool FValue::AreAllNearlyZero() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -346,7 +347,7 @@ bool FValue::AreAllNearlyZero() const
 
 bool FValue::AreAllExactlyOne() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -366,7 +367,7 @@ bool FValue::AreAllExactlyOne() const
 
 bool FValue::AreAllNearlyOne() const
 {
-	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	if (const MIR::FComposite* Dimensional = As<MIR::FComposite>())
 	{
 		for (const MIR::FValue* Component : Dimensional->GetComponents())
 		{
@@ -591,23 +592,34 @@ FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
 	return A;
 }
 
-TConstArrayView<FValue*> FDimensional::GetComponents() const
+TConstArrayView<FValue*> FComposite::GetComponents() const
 {
-	const FPrimitiveType* PrimitiveType = Type->AsPrimitive();
-	check(PrimitiveType);
+	int32 NumComponents;
+	if (const FPrimitiveType* PrimitiveType = Type->AsPrimitive())
+	{
+		NumComponents = PrimitiveType->NumComponents();
+	}
+	else if (const FAggregateType* AggregateType = Type->AsAggregate())
+	{
+		NumComponents = AggregateType->Aggregate->Attributes.Num();
+	}
+	else
+	{
+		UE_MIR_UNREACHABLE();
+	}
 
-	auto Ptr = static_cast<const TDimensional<1>*>(this)->Components;
-	return { Ptr, PrimitiveType->NumRows };
+	auto Ptr = static_cast<const TComposite<1>*>(this)->Components;
+	return { Ptr, NumComponents };
 }
 
-TArrayView<FValue*> FDimensional::GetMutableComponents()
+TArrayView<FValue*> FComposite::GetMutableComponents()
 {
 	// const_cast is okay here as it's used only to get the array of components
-	TConstArrayView<FValue*> Components = static_cast<const FDimensional*>(this)->GetComponents();
+	TConstArrayView<FValue*> Components = static_cast<const FComposite*>(this)->GetComponents();
 	return { const_cast<FValue**>(Components.GetData()), Components.Num() };
 }
 
-bool FDimensional::AreComponentsConstant() const
+bool FComposite::AreComponentsConstant() const
 {
 	for (FValue const* Component : GetComponents())
 	{

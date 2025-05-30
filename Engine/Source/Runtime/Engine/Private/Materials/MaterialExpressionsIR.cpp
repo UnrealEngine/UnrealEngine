@@ -28,6 +28,7 @@
 #include "Materials/MaterialExpressionAtmosphericLightVector.h"
 #include "Materials/MaterialExpressionBentNormalCustomOutput.h"
 #include "Materials/MaterialExpressionBlackBody.h"
+#include "Materials/MaterialExpressionBlend.h"
 #include "Materials/MaterialExpressionBlendMaterialAttributes.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionBumpOffset.h"
@@ -240,6 +241,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionOperator.h"
+#include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
@@ -401,15 +403,15 @@ void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)
 void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
-	const MIR::FDimensional* Dimensional = Value->As<MIR::FDimensional>();
+	const MIR::FComposite* Composite = Value->As<MIR::FComposite>();
 
 	// BuildMaterialExpressionParameter should return this as a constant 4 dimensional bool.
-	check(Dimensional);
-	check(Dimensional->AreComponentsConstant());
+	check(Composite);
+	check(Composite->AreComponentsConstant());
 
 	MIR::FSwizzleMask Mask;
 
-	TConstArrayView<MIR::FValue*> Components = Dimensional->GetComponents();
+	TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
 	check(Components.Num() == 4);
 
 	if (Components[0]->IsTrue())
@@ -874,7 +876,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	// Equals value is optional -- if present, generate an additional conditional.
 	if (AEqualsBValue.IsValid())
 	{
-		FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
+	FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
 
 		if (AEqualsBConditionValue->Type->IsBoolScalar())
 		{
@@ -1329,7 +1331,7 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 				const MIR::FPrimitiveType* InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
 				if (!InputPrimitiveType)
 				{
-					Em.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, InputValues[InputIndex]->Type->GetSpelling().GetData());
+					Em.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, *InputValues[InputIndex]->Type->GetSpelling());
 					continue;
 				}
 
@@ -1391,7 +1393,7 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 	const MIR::FPrimitiveType* PrimitiveType = HLSLCodeType->AsPrimitive();
 	if (PrimitiveType && PrimitiveType->IsLWC() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
-		Result = Em.CastToFloat(Result);
+		Result = Em.CastToFloatKind(Result);
 	}
 
 	// Fall back to compute the property's inverse from PropertyCode, if no custom inverse
@@ -1485,12 +1487,12 @@ void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFloatToUInt::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.CastToInt(Em.Input(&Input)));
+	Em.Output(0, Em.CastToIntKind(Em.Input(&Input)));
 }
 
 void UMaterialExpressionUIntToFloat::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.CastToFloat(Em.Input(&Input)));
+	Em.Output(0, Em.CastToFloatKind(Em.Input(&Input)));
 }
 
 void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
@@ -1503,7 +1505,7 @@ void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
 		const MIR::FPrimitiveType* Primitive = InputValue->Type->AsPrimitive();
 		if (Primitive && Primitive->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
 		{
-			Em.Output(0, Em.CastToFloat(Em.Input(&Input)));
+			Em.Output(0, Em.CastToFloatKind(Em.Input(&Input)));
 			return;
 		}
 	}
@@ -1520,7 +1522,7 @@ void UMaterialExpressionActorPositionWS::Build(MIR::FEmitter& Em)
 	else if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
 		// CastToNonLWCIfDisabled
-		Em.Output(0, Em.CastToFloat(Em.ExternalInput(MIR::EExternalInput::ActorPosition_Absolute)));
+		Em.Output(0, Em.CastToFloatKind(Em.ExternalInput(MIR::EExternalInput::ActorPosition_Absolute)));
 	}
 	else
 	{
@@ -1537,7 +1539,7 @@ void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
 	else if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
 		// CastToNonLWCIfDisabled
-		Em.Output(0, Em.CastToFloat(Em.ExternalInput(MIR::EExternalInput::ObjectPosition_Absolute)));
+		Em.Output(0, Em.CastToFloatKind(Em.ExternalInput(MIR::EExternalInput::ObjectPosition_Absolute)));
 	}
 	else
 	{
@@ -1559,12 +1561,354 @@ void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 	// CastToNonLWCIfDisabled
 	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
-		WorldPosition = Em.CastToFloat(WorldPosition);
+		WorldPosition = Em.CastToFloatKind(WorldPosition);
 	}
 
 	Em.Output(0, WorldPosition);
 	Em.Output(1, Em.Swizzle(WorldPosition, MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)));
 	Em.Output(2, Em.Subscript(WorldPosition, 2));
+}
+
+
+void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
+{
+	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ MP_MAX };
+	int32 NumAssignments = 0;
+
+	auto PushAttributeAssignment = [&](EMaterialProperty Property, FExpressionInput* Input)
+	{
+		if (FValueRef Value = Em.TryInput(Input))
+		{
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+		}
+	};
+
+	PushAttributeAssignment(MP_BaseColor, &BaseColor);
+	PushAttributeAssignment(MP_Metallic, &Metallic);
+	PushAttributeAssignment(MP_Specular, &Specular);
+	PushAttributeAssignment(MP_Roughness, &Roughness);
+	PushAttributeAssignment(MP_Anisotropy, &Anisotropy);
+	PushAttributeAssignment(MP_EmissiveColor, &EmissiveColor);
+	PushAttributeAssignment(MP_Opacity, &Opacity);
+	PushAttributeAssignment(MP_OpacityMask, &OpacityMask);
+	PushAttributeAssignment(MP_Normal, &Normal);
+	PushAttributeAssignment(MP_Tangent, &Tangent);
+	PushAttributeAssignment(MP_WorldPositionOffset, &WorldPositionOffset);
+	PushAttributeAssignment(MP_SubsurfaceColor, &SubsurfaceColor);
+	PushAttributeAssignment(MP_CustomData0, &ClearCoat);
+	PushAttributeAssignment(MP_CustomData1, &ClearCoatRoughness);
+	PushAttributeAssignment(MP_AmbientOcclusion, &AmbientOcclusion);
+	PushAttributeAssignment(MP_Refraction, &Refraction);
+	PushAttributeAssignment(MP_PixelDepthOffset, &PixelDepthOffset);
+	PushAttributeAssignment(MP_ShadingModel, &ShadingModel);
+	PushAttributeAssignment(MP_Displacement, &Displacement);
+
+	for (int32 i = 0; i < 8; ++i)
+	{
+		PushAttributeAssignment(EMaterialProperty(MP_CustomizedUVs0 + i), &CustomizedUVs[i]);
+	}
+
+	Em.Output(0, Em.Aggregate(UMaterialAggregate::GetMaterialAttributes(), {}, Assignments.Left(NumAssignments)));
+}
+
+void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
+{
+	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), UMaterialAggregate::GetMaterialAttributes());
+	UE_MIR_CHECKPOINT(Em);
+
+	static const EMaterialProperty Properties[] = {
+		MP_BaseColor,
+		MP_Metallic,
+		MP_Specular,
+		MP_Roughness,
+		MP_Anisotropy,
+		MP_EmissiveColor,
+		MP_Opacity,
+		MP_OpacityMask,
+		MP_Normal,
+		MP_Tangent,
+		MP_WorldPositionOffset,
+		MP_SubsurfaceColor,
+		MP_CustomData0, // ClearColor
+		MP_CustomData1, // ClearColorRoughness
+		MP_AmbientOcclusion,
+		MP_Refraction,
+		MP_PixelDepthOffset,
+		MP_ShadingModel,
+		MP_Displacement
+	};
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
+	{
+		Em.Output(Index, Em.Subscript(Prototype, UMaterialAggregate::MaterialPropertyToAttributeIndex(Properties[Index])));
+	}
+}
+
+// Verifies that the attribute ids in the MaterialAttributes expression are valid (e.g. no duplicates, proper mapping).
+static void CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArrayView<FGuid> AttributeIds)
+{
+	for (int32 i = 0; i < AttributeIds.Num(); ++i)
+	{
+		for (int j = i + 1; j < AttributeIds.Num(); ++j)
+		{
+			if (AttributeIds[i] == AttributeIds[j])
+			{
+				Em.Error(TEXT("Duplicate attribute types."));
+				return;
+			}
+		}
+
+		if (FMaterialAttributeDefinitionMap::GetProperty(AttributeIds[i]) == MP_MAX)
+		{
+			Em.Error(TEXT("Property type doesn't exist, needs re-mapping?"));
+			return;
+		}
+	}
+}
+
+void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
+{
+	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
+
+	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), UMaterialAggregate::GetMaterialAttributes());
+	
+	UE_MIR_CHECKPOINT(Em);
+	
+	Em.Output(0, Prototype);
+
+	const UMaterialAggregate* MaterialAttributesAggregate = UMaterialAggregate::GetMaterialAttributes();
+	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
+	{
+		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeGetTypes[i]);
+		check(Property != MP_MAX);
+
+		int32 AttributeIndex = MaterialAttributesAggregate->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(Property));
+
+		Em.Output(i + 1, Em.Subscript(Prototype, AttributeIndex));
+	}
+}
+
+void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
+{
+	CheckMaterialAttributesExpression(Em, AttributeSetTypes);
+	
+	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&Inputs[0]), UMaterialAggregate::GetMaterialAttributes());
+	
+	UE_MIR_CHECKPOINT(Em);
+
+	const UMaterialAggregate* MaterialAttributesAggregate = UMaterialAggregate::GetMaterialAttributes();
+	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() };
+	int32 NumAssignments = 0;
+
+	for (int32 i = 0; i < AttributeSetTypes.Num(); ++i)
+	{
+		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetTypes[i]);
+		check(Property != MP_MAX);
+
+		if (FValueRef Value = Em.TryInput(&Inputs[i + 1]))
+		{
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
+		}
+	}
+
+	Prototype = Em.Aggregate(UMaterialAggregate::GetMaterialAttributes(), Prototype, Assignments.Left(NumAssignments));
+
+	Em.Output(0, Prototype);
+}
+
+// Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero). 
+static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
+{
+	const UMaterialAggregate* MaterialAttributes = UMaterialAggregate::GetMaterialAttributes();
+	FValueRef Value = Em.CheckIsAggregate(Em.TryInput(Input), MaterialAttributes);
+	return Value ? Value : Em.Aggregate(MaterialAttributes);
+}
+
+// Converts old EMaterialAttributeBlend::Type to EMaterialExpressionBlendMode.
+static EMaterialExpressionBlendMode ConvertMaterialAttributeBlend(EMaterialAttributeBlend::Type InBlend)
+{
+	switch (InBlend)
+	{
+		case EMaterialAttributeBlend::Blend: return EMaterialExpressionBlendMode::Blend;
+		case EMaterialAttributeBlend::UseA: return EMaterialExpressionBlendMode::UseA;
+		case EMaterialAttributeBlend::UseB: return EMaterialExpressionBlendMode::UseB;
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
+// Forward declaration.
+static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha);
+
+// Blends two argument aggregate values based on [0-1] alpha value. See Blend() below for more info.
+static FValueRef BlendAggregate(MIR::FEmitter& Em,
+						   EMaterialExpressionBlendMode PixelAttributesBlendMode,
+						   EMaterialExpressionBlendMode VertexAttributesBlendMode,
+						   FValueRef A,
+						   FValueRef B,
+						   FValueRef Alpha)
+{
+	const UMaterialAggregate* MaterialAggregate = A->Type->AsAggregate()->Aggregate;
+	MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
+
+	for (int32 i = 0; i < MaterialAggregate->Attributes.Num(); ++i)
+	{
+		EMaterialExpressionBlendMode BlendMode = PixelAttributesBlendMode;
+		if (MaterialAggregate == UMaterialAggregate::GetMaterialAttributes())
+		{
+			EMaterialProperty Property = UMaterialAggregate::AttributeIndexToMaterialProperty(i);
+			BlendMode = (Property == MP_WorldPositionOffset) ? VertexAttributesBlendMode : PixelAttributesBlendMode;
+		}
+
+		if (BlendMode == EMaterialExpressionBlendMode::UseA)
+		{
+			AttributeValues[i] = Em.Subscript(A, i);
+		}
+		if (BlendMode == EMaterialExpressionBlendMode::UseB)
+		{
+			AttributeValues[i] = Em.Subscript(B, i);
+		}
+		else if (BlendMode == EMaterialExpressionBlendMode::Blend)
+		{
+			AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, Em.Subscript(A, i), Em.Subscript(B, i), Alpha);
+		}
+	}
+
+	return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
+}
+
+// Blends two argument values based on [0-1] alpha value. If argument values are or contain MaterialAttributes aggregates,
+// PixelAttributeBlendMode and VertexAttributeBlendMode instruct on how to blend the attributes depending on whether
+// they're evaluated in pixel or vertex shaders.
+// Note: VertexAttributeBlendMode are only used when blending MaterialAttributes. Otherwise, PixelAttributeBlendMode is used.
+static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
+{
+	// Find the common type between arguments
+	if (const MIR::FType* CommonType = Em.GetCommonType(A->Type, B->Type))
+	{
+		// And cast both arguments to the common type
+		A = Em.Cast(A, CommonType);
+		B = Em.Cast(B, CommonType);
+	}
+	else
+	{
+		return Em.Poison();
+	}
+
+	if (A->Type->IsAnyFloat())
+	{
+		// Blend floating point values using linear interpolation
+		return Em.Lerp(A, B, Alpha);
+	}
+	else if (A->Type->IsInteger())
+	{
+		// "Blend" integer values by selecting A or B based on whether alpha is less than 0.5.
+		return Em.Select(Em.LessThan(Alpha, Em.ConstantFloat(0.5f)), A, B);
+	}
+	else if (const MIR::FAggregateType* AggregateType = A->Type->AsAggregate())
+	{
+		// Arguments are aggregates, so recursively blend each attribute pair.
+		return BlendAggregate(Em, PixelAttributeBlendMode, VertexAttributeBlendMode, A, B, Alpha);
+	}
+	else
+	{
+		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *A->Type->GetSpelling());
+		return Em.Poison();
+	}
+}
+
+void UMaterialExpressionBlendMaterialAttributes::Build(MIR::FEmitter& Em)
+{
+	const UMaterialAggregate* MaterialAttributes = UMaterialAggregate::GetMaterialAttributes();
+	
+	FValueRef AValue = InputDefaultMaterialAttributes(Em, &A);
+	FValueRef BValue = InputDefaultMaterialAttributes(Em, &B);
+	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&Alpha, 0.0f), 1);
+
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef Result = BlendAggregate(
+		Em, 
+		ConvertMaterialAttributeBlend(PixelAttributeBlendType),
+		ConvertMaterialAttributeBlend(VertexAttributeBlendType),
+		AValue,
+		BValue,
+		AlphaValue);
+
+	Em.Output(0, Result);
+}
+
+void UMaterialExpressionAggregate::Build(MIR::FEmitter& Em)
+{
+	// Get the material aggregate definition.
+	const UMaterialAggregate* Aggregate = GetAggregate();
+	if (!Aggregate)
+	{
+		Em.Error(TEXT("Unspecified material aggregate."));
+		return;
+	}
+
+	// Read the aggregate prototype value, if present, and make sure it is of the right type.
+	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&PrototypeInput), Aggregate);
+	UE_MIR_CHECKPOINT(Em);
+
+	// Collect the attribute assignments from the input pins.
+	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ Entries.Num() };
+	int32 NumAssignments = 0;
+
+	for (const FMaterialExpressionAggregateEntry& Entry : Entries)
+	{
+		// If value is present, push this attribute assignment.
+		if (FValueRef AttributeValue = Em.TryInput(&Entry.Input))
+		{
+			Assignments[NumAssignments++] = { Aggregate->Attributes[Entry.AttributeIndex].Name, AttributeValue };
+		}
+	}
+	
+	// Make hte aggregate value using the optional prototype and assignments.
+	Prototype = Em.Aggregate(Aggregate, Prototype, Assignments.Left(NumAssignments));
+
+	// Output the aggregate value
+	Em.Output(0, Prototype);
+
+	// And output each individual aggregate attribute through the invidual output pins
+	for (int i = 0; i < Entries.Num(); ++i)
+	{
+		Em.Output(i + 1, Em.Subscript(Prototype, Entries[i].AttributeIndex));
+	}
+}
+
+void UMaterialExpressionBlend::Build(MIR::FEmitter& Em)
+{
+	// Try reading the input values (could be null).
+	FValueRef AValue = Em.TryInput(&A);
+	FValueRef BValue = Em.TryInput(&B);
+
+	if (!AValue && !BValue)
+	{
+		Em.Error(TEXT("No input value provided."));
+		return;
+	}
+
+	// Create a default value from the other input's type if any input is missing.
+	if (!AValue)
+	{
+		AValue = Em.ConstantDefault(BValue->Type);
+	}
+	else if (!BValue)
+	{
+		BValue = Em.ConstantDefault(AValue->Type);
+	}
+
+	// Read the alpha value (defaulting it to 0.0f)
+	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&Alpha, 0.0f), 1);
+
+	// Make sure all previous operations went well.
+	UE_MIR_CHECKPOINT(Em);
+
+	// Blend the input values.
+	FValueRef Result = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, AValue, BValue, AlphaValue);
+	
+	Em.Output(0, Result);
 }
 
 #endif // WITH_EDITOR

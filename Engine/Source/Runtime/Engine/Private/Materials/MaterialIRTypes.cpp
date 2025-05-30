@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialAggregate.h"
 
 #if WITH_EDITOR
 
@@ -128,7 +129,7 @@ const FType* FType::GetVoid()
 	return &Type;
 }
 
-FStringView FType::GetSpelling() const
+FString FType::GetSpelling() const
 {
 	if (IsPoison())
 	{
@@ -136,7 +137,7 @@ FStringView FType::GetSpelling() const
 	}
 	else if (auto PrimitiveType = AsPrimitive())
 	{
-		return PrimitiveType->Spelling;
+		return PrimitiveType->Spelling.GetData();
 	}
 	else if (auto ObjectType = AsObject())
 	{
@@ -146,6 +147,10 @@ FStringView FType::GetSpelling() const
 			case ObjectKind_SubstrateData: return TEXT("SubstrateData");
 			case ObjectKind_VTPageTableResult: return TEXT("VTPageTableResult");
 		}
+	}
+	else if (auto AggregateType = AsAggregate())
+	{
+		return AggregateType->Aggregate->GetName();
 	}
 	UE_MIR_UNREACHABLE();
 }
@@ -192,6 +197,10 @@ UE::Shader::EValueType FType::ToValueType() const
 	{
 		return EValueType::Object;
 	}
+	else if (const FAggregateType* AggregateType = AsAggregate())
+	{
+		return EValueType::Struct;
+	}
 	
 	UE_MIR_UNREACHABLE();
 }
@@ -217,6 +226,12 @@ bool FType::IsInteger() const
 {
 	const FPrimitiveType* Ptr = AsPrimitive();
 	return Ptr && Ptr->ScalarKind == ScalarKind_Int;
+}
+
+bool FType::IsAnyFloat() const
+{
+	const FPrimitiveType* Ptr = AsPrimitive();
+	return Ptr && ScalarKindIsAnyFloat(Ptr->ScalarKind);
 }
 
 bool FType::IsLWC() const
@@ -268,19 +283,24 @@ const FObjectType* FType::AsObject() const
 const FPrimitiveType* FType::AsScalar() const
 {
 	const FPrimitiveType* Type = AsPrimitive();
-	return Type->IsScalar() ? Type : nullptr;
+	return Type && Type->IsScalar() ? Type : nullptr;
 }
 
 const FPrimitiveType* FType::AsVector() const
 {
 	const FPrimitiveType* Type = AsPrimitive();
-	return Type->IsVector() ? Type : nullptr;
+	return Type && Type->IsVector() ? Type : nullptr;
 }
 
 const FPrimitiveType* FType::AsMatrix() const
 {
 	const FPrimitiveType* Type = AsPrimitive();
-	return Type->IsMatrix() ? Type : nullptr;
+	return Type && Type->IsMatrix() ? Type : nullptr;
+}
+
+const FAggregateType* FType::AsAggregate() const
+{
+	return Kind == TypeKind_Aggregate ? static_cast<const FAggregateType*>(this) : nullptr; 
 }
 
 bool ScalarKindIsArithmetic(EScalarKind Kind)
@@ -391,9 +411,9 @@ const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows,
 		{ { TypeKind_Primitive }, { TEXT("int4x3") }, 	ScalarKind_Int, 4, 3 },
 		{ { TypeKind_Primitive }, { TEXT("int4x4") }, 	ScalarKind_Int, 4, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float") }, 		ScalarKind_Float, 1, 1 },
-		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 2 },
-		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 3 },
-		{ { TypeKind_Primitive }, Invalid, 					ScalarKind_Float, 1, 4 },
+		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 2 },
+		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 3 },
+		{ { TypeKind_Primitive }, Invalid, 				ScalarKind_Float, 1, 4 },
 		{ { TypeKind_Primitive }, { TEXT("float2") },   	ScalarKind_Float, 2, 1 },
 		{ { TypeKind_Primitive }, { TEXT("float2x2") }, 	ScalarKind_Float, 2, 2 },
 		{ { TypeKind_Primitive }, { TEXT("float2x3") }, 	ScalarKind_Float, 2, 3 },

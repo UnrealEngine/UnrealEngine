@@ -93,6 +93,9 @@ struct FValueRef
 	// Checks if the reference holds a valid non-null value.
 	bool IsValid() const;
 
+	// Checks if the reference holds a poison value.
+	bool IsPoison() const;
+
 	// Creates a new reference with the same input but a different value.
 	FValueRef To(FValue* Value) const;
 
@@ -104,6 +107,16 @@ struct FValueRef
 
 	// The expression input being read.
 	const FExpressionInput* Input{};
+};
+
+//
+struct FAttributeAssignment
+{
+	//
+	FName Name;
+
+	//
+	FValueRef Value;
 };
 
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
@@ -172,6 +185,12 @@ public:
 	// See TryGetCommonType()
 	const FType* GetCommonType(const FType* A, const FType* B);
 
+	// Returns the type associated to the given material aggregate. 
+	const FAggregateType* GetMaterialAggregateType(const UMaterialAggregate* Aggregate);
+
+	// Returns the type of the i-th attribute in the given material aggregate.
+	const FType* GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
+
 	/*-------------------------------- Input management --------------------------------*/
 
 	// Retrieves the value from the given input, if present. A null reference otherwise.
@@ -194,8 +213,6 @@ public:
 	// If the input has no value flowing in (e.g., because the input is disconnected),
 	// these DefaultXXX() functions will emit a constant value, bind it to the input, and
 	// return it.
-	// Note that these functions may return poison if the value flowing into this input
-	// was poison in	FValueRef DefaultBool(FValueRef Value, bool Default);
 	FValueRef InputDefaultBool(const FExpressionInput* Input, bool Default);
 	FValueRef InputDefaultInt(const FExpressionInput* Input, TInteger Default);
 	FValueRef InputDefaultInt2(const FExpressionInput* Input, UE::Math::TIntVector2<TInteger> Default);
@@ -229,6 +246,9 @@ public:
 	// If the value is missing or cannot be cast to a texture, it reports an error and returns poison.
 	FValueRef CheckIsTexture(FValueRef Value);
 
+	// Validates that the value is of an aggregate type. If not, reports error and returns poison.
+	FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
+
 	// Casts the value flowing into this input to a constant boolean and returns it.
 	// If the value is missing, or is not a constant boolean it reports an error and returns false.
 	bool ToConstantBool(FValueRef Value);
@@ -245,6 +265,9 @@ public:
 
 	// Converts the given UE::Shader::FValue to a MIR constant value and returns it.
 	FValueRef ConstantFromShaderValue(const UE::Shader::FValue& InValue);
+
+	// Emits a default value of given type (zero initialized).
+	FValueRef ConstantDefault(const FType* Type);
 
 	// Emits a scalar constant value of given kind with value 0 and returns it.
 	FValueRef ConstantZero(EScalarKind Kind);
@@ -329,9 +352,24 @@ public:
 	// Emits a 4D column vector dimensional value and returns it.
 	FValueRef Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueRef InW);
 	
+	// Constructs an aggregate value using the provided aggregate definition.
+	// The resulting value has default-initialized attributes.
+	FValueRef Aggregate(const UMaterialAggregate* InAggregate);
+
+	// Constructs an aggregate value using the given type and prototype, and initializes it with
+	// the provided list of attribute values. Each value corresponds to an attribute in declaration order.
+	// AttributeValues can be smaller than the number attributes in the aggregate. For excess attributes,
+	// the value in the prototype (if provided) or default initialized otherwise.
+	FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues);
+
+	// Constructs an aggregate value using the given type and prototype, initializing its attributes using the provided assignments.
+	// Each assignment specifies the target attribute and its initial value.
+	// Unassigned attributes use the value in the prototype (if provided) or default initialized otherwise.
+	FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
+
 	// Emits a mathematical operation instruction with given operator and arguments.
-	// Note: this function will try to simplify the operation at translation time if possible.
-	// The returned value is therefore not guaranteed to be an FOperator instruction instance.
+	// Note: This function will try to simplify the operation at translation time if possible.
+	//       The returned value is therefore not guaranteed to be an FOperator instruction instance.
 	FValueRef Operator(EOperator Operator, FValueRef A, FValueRef B = {}, FValueRef C = {});
 	
 	// Emits a branch instruction.
@@ -351,9 +389,9 @@ public:
 	// Casts the given primitive value to a given scalar kind, maintaining the same
 	// number of rows and columns.
 	FValueRef CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind);
-	FValueRef CastToBool(FValueRef Value);
-	FValueRef CastToInt(FValueRef Value);
-	FValueRef CastToFloat(FValueRef Value);
+	FValueRef CastToBoolKind(FValueRef Value);
+	FValueRef CastToIntKind(FValueRef Value);
+	FValueRef CastToFloatKind(FValueRef Value);
 
 	// These functions cast the given value to the a primitive scalar or column vector type of given rows.
 	// If the value is missing ore could not be cast to the relative primitive type, they repors an error and return poison.
@@ -579,6 +617,9 @@ private:
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
+
+	// Maps aggregate types to their MIR type instance. Used to avoid duplicates.
+	TMap<const UMaterialAggregate*, FAggregateType*> AggregateTypeMap{};
 
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

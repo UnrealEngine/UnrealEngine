@@ -36,8 +36,13 @@ void FMaterialIRModule::Empty()
 	{
 		FMemory::Free(Value);
 	}
-
 	Values.Empty();
+
+	for (MIR::FType* Type : Types)
+	{
+		FMemory::Free(Type);
+	}
+	Types.Empty();
 
 	// Reset module statistics.
 	for (int i = 0; i < MIR::NumStages; ++i)
@@ -47,8 +52,6 @@ void FMaterialIRModule::Empty()
 
 	Statistics.NumVertexTexCoords = 0;
 	Statistics.NumPixelTexCoords = 0;
-
-	Allocator.Flush();
 }
 
 const TCHAR* FMaterialIRModule::PushUserString(FString InString)

@@ -95,8 +95,8 @@ private:
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
-	// Memory allocator used to allocate IR data (values, payloads, etc).
-	FMemStackBase Allocator{};
+	// List of all the dynamic types contained in this module.
+	TArray<MIR::FType*> Types;
 
 	// List of all the IR values contained in this module.
 	TArray<MIR::FValue*> Values;

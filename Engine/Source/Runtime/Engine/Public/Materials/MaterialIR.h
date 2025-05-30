@@ -96,7 +96,7 @@ enum EValueKind
 	VK_InstructionBegin,
 
 	VK_SetMaterialOutput,
-	VK_Dimensional,
+	VK_Composite,
 	VK_Operator,
 	VK_Branch,
 	VK_Subscript,
@@ -540,7 +540,7 @@ struct TInstruction : FInstruction
 // An aggregate of other values.
 //
 // A dimensional is a fixed array of other values. This value is used to model vectors and matrices.
-struct FDimensional : TInstruction<VK_Dimensional, 0>
+struct FComposite : TInstruction<VK_Composite, 0>
 {
 	// Returns the constant array of component values.
 	TConstArrayView<FValue*> GetComponents() const;
@@ -552,10 +552,10 @@ struct FDimensional : TInstruction<VK_Dimensional, 0>
 	bool AreComponentsConstant() const;
 };
 
-template <int TDimension>
-struct TDimensional : FDimensional
+template <int TSize>
+struct TComposite : FComposite
 {
-	FValue* Components[TDimension];
+	FValue* Components[TSize];
 };
 
 // Instruction that sets material attribute (i.e., "BaseColor") to its value.

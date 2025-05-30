@@ -266,8 +266,7 @@ struct FMaterialIRModuleBuilderImpl
 
 	void PushFunctionCall(UMaterialExpressionMaterialFunctionCall* Call)
 	{
-		FMemMark Mark(FMemStack::Get());
-		TArrayView<MIR::FValue*> CallInputValues = MakeTemporaryArray<MIR::FValue*>(Mark, Call->FunctionInputs.Num());
+		MIR::TTemporaryArray<MIR::FValue*> CallInputValues{ Call->FunctionInputs.Num() };
 
 		// Make sure each function input is connected and has a value. If so, cache the values flowing into this
 		// funcion call inside the auxiliary value array.
@@ -370,9 +369,28 @@ struct FMaterialIRModuleBuilderImpl
 				}
 				else if (MIR::FValue* Value = MIR::Internal::FetchValueFromExpressionInput(this, Input.Input))
 				{
-					// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
-					const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
-					Output->Arg = Emitter->Cast(Value, OutputArgType);
+					// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
+					if (Output->Property == MP_EmissiveColor && PreviewInput.IsConnected())
+					{
+						MIR::FValue* Zero = Emitter->ConstantZero(MIR::EScalarKind::ScalarKind_Float);
+
+						// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
+						Value = Emitter->Pow(Emitter->Max(Value, Zero), Emitter->ConstantFloat(1.0f / 2.2f));
+
+						// Preview should display scalars as red, so if this is a scalar, create a vector padded with zeroes
+						if (Value->IsScalar())
+						{
+							Value = Emitter->Vector3(Value, Zero, Zero);
+						}
+
+						Output->Arg = Value;
+					}
+					else
+					{
+						// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
+						const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
+						Output->Arg = Emitter->Cast(Value, OutputArgType);
+					}
 				}
 				else
 				{
@@ -382,21 +400,6 @@ struct FMaterialIRModuleBuilderImpl
 
 				// The value being set to this material output is now valid.
 				check(Output->Arg);
-
-				// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
-				if (Output->Property == MP_EmissiveColor && PreviewInput.IsConnected())
-				{
-					MIR::FValue* Zero = Emitter->ConstantZero(MIR::EScalarKind::ScalarKind_Float);
-
-					// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
-					Output->Arg = Emitter->Pow(Emitter->Max(Output->Arg, Zero), Emitter->ConstantFloat(1.0f / 2.2f));
-
-					// Preview should display scalars as red, so if this is a scalar, create a vector padded with zeroes
-					if (Output->Arg->IsScalar())
-					{
-						Output->Arg = Emitter->Vector3(Output->Arg, Zero, Zero);
-					}
-				}
 
 				// Connect output properties with substrate parameter if a FrontMaterial property is provided
 				if (Output->Property == MP_FrontMaterial)
@@ -416,6 +419,12 @@ struct FMaterialIRModuleBuilderImpl
 						SubstrateParameter->WorldSpaceTangentsAndNormals[2] = WorldSpaceNormal;
 						SubstrateParameter->WorldSpaceTangentsAndNormals[3] = WorldSpaceNormal;
 					}
+				}
+
+				//
+				if (!Module->IsValid())
+				{
+					return;
 				}
 
 				// Finally, push this connection insight
@@ -708,6 +717,12 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	}
 
 	Impl.Step_FlowValuesIntoMaterialOutputs();
+
+	if (!TargetModule->IsValid())
+	{
+		return false;
+	}
+
 	Impl.Step_AnalyzeIRGraph();
 	Impl.Step_ConsolidateEnvironmentDefines();
 	Impl.Step_AnalyzeBuiltinDefines();

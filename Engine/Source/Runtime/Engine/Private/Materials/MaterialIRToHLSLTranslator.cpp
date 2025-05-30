@@ -406,7 +406,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		switch (Instr->Kind)
 		{
-			case MIR::VK_Dimensional: LowerDimensional(static_cast<const MIR::FDimensional*>(Instr)); break;
+			case MIR::VK_Composite: LowerComposite(static_cast<const MIR::FComposite*>(Instr)); break;
 			case MIR::VK_SetMaterialOutput: LowerSetMaterialOutput(static_cast<const MIR::FSetMaterialOutput*>(Instr)); break;
 			case MIR::VK_Operator: LowerOperator(static_cast<const MIR::FOperator*>(Instr)); break;
 			case MIR::VK_Branch: LowerBranch(static_cast<const MIR::FBranch*>(Instr)); break;
@@ -773,36 +773,36 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 				default:
 				{
-					if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
-					{
-						LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
-					}
-					else if (Argument.DefaultInlineHLSL)
-					{
-						Printer << Argument.DefaultInlineHLSL;
-					}
-					else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
-					{
-						if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
-						{
-							Printer << TEXT("0.0f");
-						}
-						else
-						{
-							LowerType(Argument.ParameterType);
-							Printer << BeginArgs;
-							for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
-							{
-								Printer << ListSeparator << TEXT("0.0f");
-							}
-							Printer << EndArgs;
-						}
-					}
-					else
-					{
-						UE_MIR_UNREACHABLE();
-					}
+			if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
+			{
+				LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
+			}
+			else if (Argument.DefaultInlineHLSL)
+			{
+				Printer << Argument.DefaultInlineHLSL;
+			}
+			else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
+			{
+				if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
+				{
+					Printer << TEXT("0.0f");
 				}
+				else
+				{
+					LowerType(Argument.ParameterType);
+					Printer << BeginArgs;
+					for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+					{
+						Printer << ListSeparator << TEXT("0.0f");
+					}
+					Printer << EndArgs;
+				}
+			}
+			else
+			{
+				UE_MIR_UNREACHABLE();
+			}
+		}
 				break;
 			}
 		}
@@ -838,12 +838,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
 
-		if (PrimitiveType->GetNumComponents() < 4)
+		if (PrimitiveType->NumComponents() < 4)
 		{
 			Printer << TEXT(".");
 
 			static const TCHAR* Components = TEXT("xyzw");
-			for (int32 i = 0; i < PrimitiveType->GetNumComponents(); ++i)
+			for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
 			{
 				check(BufferSlotOffset + i < sizeof(Components));
 				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
@@ -856,7 +856,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerDimensional(const MIR::FDimensional* Dimensional) 
+	void LowerComposite(const MIR::FComposite* Dimensional) 
 	{
 		TArrayView<MIR::FValue* const> Components = Dimensional->GetComponents();
 		const MIR::FPrimitiveType* ArithmeticType = Dimensional->Type->AsPrimitive();
@@ -1143,7 +1143,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		if (ArgArithmeticType && ArgArithmeticType->ScalarKind == MIR::EScalarKind::ScalarKind_LWC)
 		{
 			const TCHAR* LwcComponentsStr[] = { TEXT("WSGetX("), TEXT("WSGetY("), TEXT("WSGetZ("), TEXT("WSGetW(") };
-			check(Subscript->Index <= ArgArithmeticType->GetNumComponents());
+			check(Subscript->Index <= ArgArithmeticType->NumComponents());
 
 			Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXT(")");
 		}
@@ -1154,7 +1154,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			if (ArgArithmeticType)
 			{
 				const TCHAR* ComponentsStr[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
-				check(Subscript->Index <= ArgArithmeticType->GetNumComponents());
+				check(Subscript->Index <= ArgArithmeticType->NumComponents());
 
 				Printer << ComponentsStr[Subscript->Index];
 			}

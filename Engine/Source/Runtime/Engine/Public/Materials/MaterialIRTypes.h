@@ -17,6 +17,7 @@ enum ETypeKind
 	TypeKind_Void,
 	TypeKind_Primitive,
 	TypeKind_Object,
+	TypeKind_Aggregate,
 };
 
 enum EObjectKind 
@@ -57,6 +58,9 @@ struct FType
 	/// Returns whether this is an integer primitive type (of any dimension).
 	bool IsInteger() const;
 
+	/// Returns whether this is a floating point primitive type (of any dimension).
+	bool IsAnyFloat() const;
+
 	/// Returns whether this is an LWC primitive type (of any dimension).
 	bool IsLWC() const;
 
@@ -69,23 +73,26 @@ struct FType
 	/// Returns whether this type is a texture.
 	bool IsTexture() const;
 
-	/// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
+	/// Returns this type upcast to PrimitiveType if it is one, otherwise nullptr.
 	const FPrimitiveType* AsPrimitive() const;
 	
-	/// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
+	/// Returns this type upcast to PrimitiveType if it is one, otherwise nullptr.
 	const FPrimitiveType* AsArithmetic() const;
 
-	/// Returns this type upcast this type to PrimitiveType if it's a scalar, otherwise nullptr.
+	/// Returns this type upcast to PrimitiveType if it's a scalar, otherwise nullptr.
 	const FPrimitiveType* AsScalar() const;
 
-	/// Returns this type upcast this type to PrimitiveType if it's a vector, otherwise nullptr.
+	/// Returns this type upcast to PrimitiveType if it's a vector, otherwise nullptr.
 	const FPrimitiveType* AsVector() const;
 
-	/// Returns this type upcast this type to PrimitiveType if it's a matrix, otherwise nullptr.
+	/// Returns this type upcast to PrimitiveType if it's a matrix, otherwise nullptr.
 	const FPrimitiveType* AsMatrix() const;
 
+	/// Returns this type upcast to AggregateType, otherwise nullptr.
+	const FAggregateType* AsAggregate() const;
+
 	/// Returns the this type name spelling (e.g. float4x4).
-	FStringView GetSpelling() const;
+	FString GetSpelling() const;
 	
 	/// Returns this type cast as a FObjectPtr if it is one, otherwise nullptr.
 	const FObjectType* AsObject() const;
@@ -163,10 +170,10 @@ struct FPrimitiveType : FType
 	static const FPrimitiveType* Get(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsLWCInverseMatrix = false);
 
 	// Returns the number of components in this primitive type.
-	int  GetNumComponents() const { return NumRows * NumColumns; }
+	int  NumComponents() const { return NumRows * NumColumns; }
 
 	// Whether this primitive type is scalar.
-	bool IsScalar() const { return GetNumComponents() == 1; }
+	bool IsScalar() const { return NumComponents() == 1; }
 	
 	// Whether this primitive type is a column vector.
 	bool IsVector() const { return NumRows > 1 && NumColumns == 1; }
@@ -187,6 +194,7 @@ struct FPrimitiveType : FType
 	const FPrimitiveType* ToVector(int NumRows) const;
 };
 
+// It represents an opaque object-like type such as a texture.
 struct FObjectType : FType
 {
 	EObjectKind ObjectKind;
@@ -194,6 +202,12 @@ struct FObjectType : FType
 	static const FType* GetTexture2D();
 	static const FType* GetSubstrateData();
 	static const FType* GetVTPageTableResult();
+};
+
+// A value of this type is a material aggregate.
+struct FAggregateType : FType
+{
+	const UMaterialAggregate* Aggregate;
 };
 
 } // namespace MIR
