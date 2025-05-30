@@ -100,7 +100,7 @@ void SMemTagTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox)
 				TagSetAndViewPresetWidget.ToSharedRef()
 			];
 	}
-	
+
 	TSharedPtr<SWidget> TimeMarkersWidget = ConstructTimeMarkers();
 	if (TimeMarkersWidget.IsValid())
 	{
@@ -952,6 +952,33 @@ void SMemTagTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr NodePt
 void SMemTagTreeView::InternalCreateGroupings()
 {
 	STableTreeView::InternalCreateGroupings();
+
+	AvailableGroupings.RemoveAll(
+		[](TSharedPtr<FTreeNodeGrouping>& Grouping)
+		{
+			if (Grouping->Is<FTreeNodeGroupingByUniqueValue>())
+			{
+				const FName ColumnId = Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId();
+				return (ColumnId != FMemTagTableColumns::SampleCountColumnId &&
+						ColumnId != FMemTagTableColumns::TrackerColumnId);
+			}
+			else if (Grouping->Is<FTreeNodeGroupingByPathBreakdown>())
+			{
+				const FName ColumnId = Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId();
+				return (ColumnId != FMemTagTableColumns::TagNameColumnId);
+			}
+			return false;
+		});
+
+	TSharedPtr<FTreeNodeGrouping>* BySampleCountUnique = AvailableGroupings.FindByPredicate([](TSharedPtr<FTreeNodeGrouping>& Grouping)
+		{
+			return Grouping->Is<FTreeNodeGroupingByUniqueValue>() &&
+				   Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId() == FMemTagTableColumns::SampleCountColumnId;
+		});
+	if (BySampleCountUnique != nullptr)
+	{
+		(*BySampleCountUnique)->SetColor(FLinearColor(0.6f, 0.5f, 0.1f, 1.0f));
+	}
 
 	int32 Index = 1; // after the Flat ("All") grouping
 
@@ -1961,7 +1988,7 @@ void SMemTagTreeView::SetColorToNode(FMemTagNode& MemTagNode, FLinearColor Color
 	{
 		return;
 	}
-	
+
 	MemTag->SetColor(Color);
 	const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
 

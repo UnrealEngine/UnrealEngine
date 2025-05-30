@@ -191,6 +191,15 @@ public:
 	}
 
 	/** Initialization constructor for the group node. */
+	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor)
+		: FTableTreeNode(InName, InParentTable)
+		, IconBrush(FBaseTreeNode::GetDefaultIcon(true))
+		, IconColor(InColor)
+		, Color(InColor)
+	{
+	}
+
+	/** Initialization constructor for the group node. */
 	explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor)
 		: FTableTreeNode(InName, InParentTable)
 		, IconBrush(InIconBrush)

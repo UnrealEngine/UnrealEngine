@@ -68,11 +68,12 @@ INSIGHTS_IMPLEMENT_RTTI(FMemAllocGroupingByCallstack)
 
 FMemAllocGroupingByCallstack::FMemAllocGroupingByCallstack(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon, bool bInIsAllocCallstack, bool bInIsInverted, bool bInIsGroupingByFunction)
 	: FTreeNodeGrouping(InShortName, InTitleName, InDescription, InIcon)
-		, bIsAllocCallstack(bInIsAllocCallstack)
-		, bIsInverted(bInIsInverted)
-		, bIsGroupingByFunction(bInIsGroupingByFunction)
-		, bShouldSkipFilteredFrames(bIsInverted)
+	, bIsAllocCallstack(bInIsAllocCallstack)
+	, bIsInverted(bInIsInverted)
+	, bIsGroupingByFunction(bInIsGroupingByFunction)
+	, bShouldSkipFilteredFrames(bIsInverted)
 {
+	SetColor(FLinearColor(0.5f, 0.75f, 1.0f, 1.0f));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -83,18 +84,17 @@ FMemAllocGroupingByCallstack::FMemAllocGroupingByCallstack(bool bInIsAllocCallst
 			? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_ShortName", "Inverted Alloc Callstack")
 							 : LOCTEXT("Grouping_ByCallstack1_ShortName", "Alloc Callstack"))
 			: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_ShortName", "Inverted Free Callstack")
-							 : LOCTEXT("Grouping_ByCallstack3_ShortName", "Free Callstack"))
-		, bInIsAllocCallstack
+							 : LOCTEXT("Grouping_ByCallstack3_ShortName", "Free Callstack")),
+		bInIsAllocCallstack
 			? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_TitleName", "By Inverted Alloc Callstack")
 							 : LOCTEXT("Grouping_ByCallstack1_TitleName", "By Alloc Callstack"))
 			: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_TitleName", "By Inverted Free Callstack")
-							 : LOCTEXT("Grouping_ByCallstack3_TitleName", "By Free Callstack"))
-		,LOCTEXT("Grouping_Callstack_Desc", "Creates a tree based on callstack of each allocation.")
-		,nullptr
-	, bInIsAllocCallstack
-	, bInIsInverted
-	, bInIsGroupingByFunction
-	)
+							 : LOCTEXT("Grouping_ByCallstack3_TitleName", "By Free Callstack")),
+		LOCTEXT("Grouping_Callstack_Desc", "Creates a tree based on callstack of each allocation."),
+		nullptr,
+		bInIsAllocCallstack,
+		bInIsInverted,
+		bInIsGroupingByFunction)
 {
 }
 

@@ -22,37 +22,20 @@ INSIGHTS_IMPLEMENT_RTTI(FTreeNodeGroupingByPathBreakdown)
 // FTreeNodeGrouping
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FTreeNodeGrouping::FTreeNodeGrouping()
+	: Color(FBaseTreeNode::GetDefaultColor(true))
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FTreeNodeGrouping::FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon)
 	: ShortName(InShortName)
 	, TitleName(InTitleName)
 	, Description(InDescription)
-	, BrushName(NAME_None)
 	, Icon(InIcon)
+	, Color(FBaseTreeNode::GetDefaultColor(true))
 {
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FTreeNodeGrouping::FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FName InBrushName, const FSlateBrush* InIcon)
-	: ShortName(InShortName)
-	, TitleName(InTitleName)
-	, Description(InDescription)
-	, BrushName(InBrushName)
-	, Icon(InIcon)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName FTreeNodeGrouping::GetBrushName() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return BrushName;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -67,7 +50,7 @@ void FTreeNodeGrouping::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 	{
 		if (InAsyncOperationProgress.ShouldCancelAsyncOp())
 		{
-			return;
+			break;
 		}
 
 		if (NodePtr->IsGroup())
@@ -79,13 +62,21 @@ void FTreeNodeGrouping::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		FTableTreeNodePtr GroupPtr = nullptr;
 
 		FTreeNodeGroupInfo GroupInfo = GetGroupForNode(NodePtr);
-		FTableTreeNodePtr* GroupPtrPtr = GroupMap.Find(GroupInfo.Name);
+		FTableTreeNodePtr* GroupPtrPtr = GroupMap.Find(GroupInfo.GetName());
 		if (!GroupPtrPtr)
 		{
-			GroupPtr = MakeShared<FTableTreeNode>(GroupInfo.Name, InParentTable);
-			GroupPtr->SetExpansion(GroupInfo.IsExpanded);
+			if (GroupInfo.IsCustom())
+			{
+				const FSlateBrush* GroupIcon = GroupInfo.GetIcon() != nullptr ? GroupInfo.GetIcon() : FBaseTreeNode::GetDefaultIcon(true);
+				GroupPtr = MakeShared<FCustomTableTreeNode>(GroupInfo.GetName(), InParentTable, GroupIcon, GroupInfo.GetIconColor(), GroupInfo.GetColor());
+			}
+			else
+			{
+				GroupPtr = MakeShared<FTableTreeNode>(GroupInfo.GetName(), InParentTable);
+			}
+			GroupPtr->SetExpansion(GroupInfo.IsExpanded());
 			ParentGroup.AddChildAndSetParent(GroupPtr);
-			GroupMap.Add(GroupInfo.Name, GroupPtr);
+			GroupMap.Add(GroupInfo.GetName(), GroupPtr);
 		}
 		else
 		{
@@ -94,6 +85,14 @@ void FTreeNodeGrouping::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 
 		GroupPtr->AddChildAndSetParent(NodePtr);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor FTreeNodeGrouping::MakeDistinctColor(const FName& InName)
+{
+	uint32 Seed = GetTypeHash(InName.ToString());
+	return FLinearColor(static_cast<float>(Seed % 3600) / 10.0f, 0.7f, 1.0f, 1.0f).HSVToLinearRGB();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -115,7 +114,7 @@ void FTreeNodeGroupingFlat::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, F
 {
 	ParentGroup.ClearChildren(1);
 
-	FTableTreeNodePtr GroupPtr = MakeShared<FTableTreeNode>(FName(TEXT("All")), InParentTable);
+	FTableTreeNodePtr GroupPtr = MakeShared<FCustomTableTreeNode>(FName(TEXT("All")), InParentTable, GetColor());
 	GroupPtr->SetExpansion(true);
 	ParentGroup.AddChildAndSetParent(GroupPtr);
 
@@ -124,7 +123,7 @@ void FTreeNodeGroupingFlat::GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, F
 	{
 		if (InAsyncOperationProgress.ShouldCancelAsyncOp())
 		{
-			return;
+			break;
 		}
 
 		GroupPtr->AddChildAndSetParent(NodePtr);
@@ -143,6 +142,7 @@ FTreeNodeGroupingByUniqueValue::FTreeNodeGroupingByUniqueValue(TSharedRef<FTable
 		nullptr)
 	, ColumnRef(InColumnRef)
 {
+	SetColor(FTreeNodeGrouping::MakeDistinctColor(InColumnRef->GetId()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -156,7 +156,7 @@ FTreeNodeGroupInfo FTreeNodeGroupingByUniqueValue::GetGroupForNode(const FBaseTr
 	{
 		GroupName = FStringView(GroupName.GetData(), NAME_SIZE - 1);
 	}
-	return { FName(GroupName, 0), false };
+	return FTreeNodeGroupInfo(FName(GroupName, 0), false, GetColor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -197,7 +197,7 @@ void FTreeNodeGroupingByUniqueValueCString::GroupNodes(const TArray<FTableTreeNo
 	{
 		if (InAsyncOperationProgress.ShouldCancelAsyncOp())
 		{
-			return;
+			break;
 		}
 
 		if (NodePtr->IsGroup())
@@ -222,7 +222,7 @@ void FTreeNodeGroupingByUniqueValueCString::GroupNodes(const TArray<FTableTreeNo
 					GroupPtrPtr = GroupNameMap.Find(Value);
 					if (!GroupPtrPtr)
 					{
-						GroupPtr = MakeShared<FTableTreeNode>(GroupName, InParentTable);
+						GroupPtr = MakeShared<FCustomTableTreeNode>(GroupName, InParentTable, GetColor());
 						GroupPtr->SetExpansion(false);
 						ParentGroup.AddChildAndSetParent(GroupPtr);
 						GroupNameMap.Add(GroupName, GroupPtr);
@@ -316,6 +316,7 @@ FTreeNodeGroupingByPathBreakdown::FTreeNodeGroupingByPathBreakdown(TSharedRef<FT
 		nullptr)
 	, ColumnRef(InColumnRef)
 {
+	SetColor(FTreeNodeGrouping::MakeDistinctColor(InColumnRef->GetId()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -357,7 +358,7 @@ void FTreeNodeGroupingByPathBreakdown::GroupNodes(
 	{
 		if (InAsyncOperationProgress.ShouldCancelAsyncOp())
 		{
-			return;
+			break;
 		}
 
 		if (NodePtr->IsGroup())
@@ -399,7 +400,7 @@ void FTreeNodeGroupingByPathBreakdown::GroupNodes(
 						}
 						else if (!DirName.IsNone())
 						{
-							FTableTreeNodePtr GroupPtr = MakeShared<FTableTreeNode>(DirName, InParentTable);
+							FTableTreeNodePtr GroupPtr = MakeShared<FCustomTableTreeNode>(DirName, InParentTable, GetColor());
 							GroupPtr->SetExpansion(false);
 							Directory->Node->AddChildAndSetParent(GroupPtr);
 							Directory = new FDirectory(DirName, Directory, GroupPtr.Get());
@@ -438,6 +439,7 @@ void FTreeNodeGroupingByPathBreakdown::GroupNodes(
 		}
 	}
 
+	// Clean up.
 	for (FDirectory* Dir : Directories)
 	{
 		delete Dir;

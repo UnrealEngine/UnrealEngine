@@ -376,6 +376,7 @@ TSharedRef<SWidget> STableTreeView::ConstructHierarchyBreadcrumbTrail()
 					.TextStyle(FAppStyle::Get(), "NormalText")
 					.DelimiterImage(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
 					.ButtonContentPadding(FMargin(3.0f, 2.0f))
+					.GetCrumbButtonContent(this, &STableTreeView::GetGroupingCrumbButtonContent)
 					.GetCrumbMenuContent(this, &STableTreeView::GetGroupingCrumbMenuContent)
 					.OnCrumbClicked(this, &STableTreeView::OnGroupingCrumbClicked)
 					.ToolTipText(LOCTEXT("GroupingCrumbTooltip", "Click a grouping to remove the additional groupings.\nClick a separator to add/insert a new grouping or to change the current groupings."))
@@ -2193,56 +2194,144 @@ void STableTreeView::OnGroupingCrumbClicked(const TSharedPtr<FTreeNodeGrouping>&
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::BuildGroupingSubMenu_Change(FMenuBuilder& MenuBuilder, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping)
+TSharedRef<SWidget> STableTreeView::CreateGroupingMenuWidget(const FTreeNodeGrouping& Grouping) const
 {
-	MenuBuilder.BeginSection("ChangeGrouping");
+	return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(3.0f, 0.0f, 8.0f, 0.0f))
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SImage)
+			.Image(Grouping.GetIcon() ? Grouping.GetIcon() : FBaseTreeNode::GetDefaultIcon(true))
+			.DesiredSizeOverride(FVector2D(12.0, 12.0))
+			.ColorAndOpacity(Grouping.GetColor())
+		]
+
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(0.0f, 0.0f, 12.0f, 0.0f))
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(Grouping.GetTitleName())
+		];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STableTreeView::AddGroupingMenuEntries(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping, TFunctionRef<bool(const FTreeNodeGrouping&)> FilterFunc)
+{
+	for (const TSharedPtr<FTreeNodeGrouping>& Grouping : AvailableGroupings)
 	{
-		for (const TSharedPtr<FTreeNodeGrouping>& Grouping : AvailableGroupings)
+		if (!FilterFunc(*Grouping))
 		{
-			FUIAction Action_Change
+			continue;
+		}
+
+		FUIAction Action;
+		if (MenuType == EGroupingMenuType::Change)
+		{
+			Action.ExecuteAction = FExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Change_Execute, CrumbGrouping, Grouping);
+			Action.CanExecuteAction = FCanExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Change_CanExecute, CrumbGrouping, Grouping);
+		}
+		else // if (MenuType == EGroupingMenuType::Add)
+		{
+			Action.ExecuteAction = FExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Add_Execute, Grouping, CrumbGrouping);
+			Action.CanExecuteAction = FCanExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Add_CanExecute, Grouping, CrumbGrouping);
+		}
+
+		MenuBuilder.AddMenuEntry
+		(
+			Action,
+			CreateGroupingMenuWidget(*Grouping),
+			NAME_None,
+			Grouping->GetDescription(),
+			EUserInterfaceActionType::Button
+		);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STableTreeView::BuildGroupingSubMenu(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping)
+{
+	int32 NumUniqueValuesGroupings = 0;
+	int32 NumPathBreakdownGroupings = 0;
+	for (const TSharedPtr<FTreeNodeGrouping>& Grouping : AvailableGroupings)
+	{
+		if (Grouping->Is<FTreeNodeGroupingByUniqueValue>())
+		{
+			++NumUniqueValuesGroupings;
+		}
+		if (Grouping->Is<FTreeNodeGroupingByPathBreakdown>())
+		{
+			++NumPathBreakdownGroupings;
+		}
+	}
+	const bool bSubMenuForUniqueValuesGroupings = (NumUniqueValuesGroupings > 3);
+	const bool bSubMenuForPathBreakdownGroupings = (NumPathBreakdownGroupings > 3);
+
+	MenuBuilder.BeginSection(MenuType == EGroupingMenuType::Change ? "ChangeGrouping" : "AddGrouping");
+
+	if (bSubMenuForUniqueValuesGroupings || bSubMenuForPathBreakdownGroupings)
+	{
+		auto Filter = [bSubMenuForUniqueValuesGroupings, bSubMenuForPathBreakdownGroupings](const FTreeNodeGrouping& Grouping)
+			{
+				return (!(bSubMenuForUniqueValuesGroupings && Grouping.Is<FTreeNodeGroupingByUniqueValue>()) &&
+						!(bSubMenuForPathBreakdownGroupings && Grouping.Is<FTreeNodeGroupingByPathBreakdown>()));
+			};
+		AddGroupingMenuEntries(MenuBuilder, MenuType, CrumbGrouping, Filter);
+
+		if (bSubMenuForUniqueValuesGroupings)
+		{
+			TFunctionRef<bool(const FTreeNodeGrouping&)> FilterByUniqueValue = [](const FTreeNodeGrouping& Grouping)
+				{
+					return Grouping.Is<FTreeNodeGroupingByUniqueValue>();
+				};
+			MenuBuilder.AddSubMenu
 			(
-				FExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Change_Execute, CrumbGrouping, Grouping),
-				FCanExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Change_CanExecute, CrumbGrouping, Grouping)
+				LOCTEXT("UniqueValuesGroupings", "Unique Values"),
+				LOCTEXT("UniqueValuesGroupings_ToolTip", "Unique Values groupings"),
+				FNewMenuDelegate::CreateSP(this, &STableTreeView::AddGroupingMenuEntries, MenuType, CrumbGrouping, FilterByUniqueValue),
+				false,
+				FSlateIcon()
 			);
-			MenuBuilder.AddMenuEntry
+		}
+
+		if (bSubMenuForPathBreakdownGroupings)
+		{
+			TFunctionRef<bool(const FTreeNodeGrouping&)> FilterByPathBreakdown = [](const FTreeNodeGrouping& Grouping)
+				{
+					return Grouping.Is<FTreeNodeGroupingByPathBreakdown>();
+				};
+			MenuBuilder.AddSubMenu
 			(
-				Grouping->GetTitleName(),
-				Grouping->GetDescription(),
-				FSlateIcon(),
-				Action_Change,
-				NAME_None,
-				EUserInterfaceActionType::Button
+				LOCTEXT("PathBreakdownGroupings", "Path Breakdown"),
+				LOCTEXT("PathBreakdownGroupings_ToolTip", "Path Breakdown groupings"),
+				FNewMenuDelegate::CreateSP(this, &STableTreeView::AddGroupingMenuEntries, MenuType, CrumbGrouping, FilterByPathBreakdown),
+				false,
+				FSlateIcon()
 			);
 		}
 	}
+	else
+	{
+		auto Filter = [](const FTreeNodeGrouping& Grouping) { return true; };
+		AddGroupingMenuEntries(MenuBuilder, MenuType, CrumbGrouping, Filter);
+	}
+
 	MenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::BuildGroupingSubMenu_Add(FMenuBuilder& MenuBuilder, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping)
+TSharedRef<SWidget> STableTreeView::GetGroupingCrumbButtonContent(const TSharedPtr<FTreeNodeGrouping>& CrumbGrouping, const FTextBlockStyle* InTextStyle)
 {
-	MenuBuilder.BeginSection("AddGrouping");
-	{
-		for (const TSharedPtr<FTreeNodeGrouping>& Grouping : AvailableGroupings)
-		{
-			FUIAction Action_Add
-			(
-				FExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Add_Execute, Grouping, CrumbGrouping),
-				FCanExecuteAction::CreateSP(this, &STableTreeView::GroupingCrumbMenu_Add_CanExecute, Grouping, CrumbGrouping)
-			);
-			MenuBuilder.AddMenuEntry
-			(
-				Grouping->GetTitleName(),
-				Grouping->GetDescription(),
-				FSlateIcon(),
-				Action_Add,
-				NAME_None,
-				EUserInterfaceActionType::Button
-			);
-		}
-	}
-	MenuBuilder.EndSection();
+	return SNew(STextBlock)
+		.Text(CrumbGrouping->GetShortName())
+		.ColorAndOpacity(CrumbGrouping->GetColor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2263,7 +2352,7 @@ TSharedRef<SWidget> STableTreeView::GetGroupingCrumbMenuContent(const TSharedPtr
 		(
 			AddGroupingText,
 			LOCTEXT("GroupingMenu_AddOrInsert_SubMenu_Desc", "Adds or inserts a new grouping."),
-			FNewMenuDelegate::CreateSP(this, &STableTreeView::BuildGroupingSubMenu_Add, CrumbGrouping),
+			FNewMenuDelegate::CreateSP(this, &STableTreeView::BuildGroupingSubMenu, EGroupingMenuType::Add, CrumbGrouping),
 			false,
 			FSlateIcon()
 		);
@@ -2283,7 +2372,7 @@ TSharedRef<SWidget> STableTreeView::GetGroupingCrumbMenuContent(const TSharedPtr
 			(
 				LOCTEXT("GroupingMenu_Change_SubMenu", "Change To..."),
 				LOCTEXT("GroupingMenu_Change_SubMenu_Desc", "Changes the selected grouping."),
-				FNewMenuDelegate::CreateSP(this, &STableTreeView::BuildGroupingSubMenu_Change, CrumbGrouping),
+				FNewMenuDelegate::CreateSP(this, &STableTreeView::BuildGroupingSubMenu, EGroupingMenuType::Change, CrumbGrouping),
 				false,
 				FSlateIcon()
 			);
@@ -2471,7 +2560,7 @@ bool STableTreeView::GroupingCrumbMenu_Change_CanExecute(const TSharedPtr<FTreeN
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STableTreeView::GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping)
+void STableTreeView::GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGrouping> NewGrouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping)
 {
 	PreChangeGroupings();
 
@@ -2480,7 +2569,7 @@ void STableTreeView::GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGro
 		const int32 AfterGroupingDepth = GetGroupingDepth(AfterGrouping);
 		ensure(AfterGroupingDepth >= 0);
 
-		const int32 GroupingDepth = GetGroupingDepth(Grouping);
+		const int32 GroupingDepth = GetGroupingDepth(NewGrouping);
 
 		if (GroupingDepth >= 0) // Grouping already exists
 		{
@@ -2488,22 +2577,22 @@ void STableTreeView::GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGro
 
 			if (GroupingDepth <= AfterGroupingDepth)
 			{
-				CurrentGroupings.Insert(Grouping, AfterGroupingDepth);
+				CurrentGroupings.Insert(NewGrouping, AfterGroupingDepth);
 			}
 			else
 			{
-				CurrentGroupings.Insert(Grouping, AfterGroupingDepth + 1);
+				CurrentGroupings.Insert(NewGrouping, AfterGroupingDepth + 1);
 			}
 		}
 		else
 		{
-			CurrentGroupings.Insert(Grouping, AfterGroupingDepth + 1);
+			CurrentGroupings.Insert(NewGrouping, AfterGroupingDepth + 1);
 		}
 	}
 	else
 	{
-		CurrentGroupings.Remove(Grouping);
-		CurrentGroupings.Add(Grouping);
+		CurrentGroupings.Remove(NewGrouping);
+		CurrentGroupings.Add(NewGrouping);
 	}
 
 	PostChangeGroupings();
@@ -2511,20 +2600,20 @@ void STableTreeView::GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGro
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STableTreeView::GroupingCrumbMenu_Add_CanExecute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping) const
+bool STableTreeView::GroupingCrumbMenu_Add_CanExecute(const TSharedPtr<FTreeNodeGrouping> NewGrouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping) const
 {
 	if (AfterGrouping.IsValid())
 	{
 		const int32 AfterGroupingDepth = GetGroupingDepth(AfterGrouping);
 		ensure(AfterGroupingDepth >= 0);
 
-		const int32 GroupingDepth = GetGroupingDepth(Grouping);
+		const int32 GroupingDepth = GetGroupingDepth(NewGrouping);
 
 		return GroupingDepth < AfterGroupingDepth || GroupingDepth > AfterGroupingDepth + 1;
 	}
 	else
 	{
-		return Grouping != CurrentGroupings.Last();
+		return NewGrouping != CurrentGroupings.Last();
 	}
 }
 

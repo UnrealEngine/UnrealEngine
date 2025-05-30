@@ -37,6 +37,7 @@ FMemAllocGroupingByTag::FMemAllocGroupingByTag(const TraceServices::IAllocations
 		nullptr)
 	, TagProvider(InTagProvider)
 {
+	SetColor(FLinearColor(0.75f, 0.5f, 1.0f, 1.0f));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

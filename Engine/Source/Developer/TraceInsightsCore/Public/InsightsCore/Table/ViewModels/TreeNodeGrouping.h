@@ -38,20 +38,61 @@ public:
 	virtual FText GetTitleName() const = 0;
 	virtual FText GetDescription() const = 0;
 
-	UE_DEPRECATED(5.6, "GetBrushName() is not used")
-	virtual FName GetBrushName() const { return NAME_None; }
-
 	virtual const FSlateBrush* GetIcon() const = 0;
+	virtual const FLinearColor& GetColor() const = 0;
 
 	virtual FName GetColumnId() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTSCORE_API FTreeNodeGroupInfo
+class TRACEINSIGHTSCORE_API FTreeNodeGroupInfo
 {
+public:
+	FTreeNodeGroupInfo() = default;
+
+	FTreeNodeGroupInfo(const FName& InName, bool bInIsExpanded = false)
+		: Name(InName)
+		, bIsExpanded(bInIsExpanded)
+	{
+	}
+
+	FTreeNodeGroupInfo(const FName& InName, bool bInIsExpanded, const FLinearColor& InColor)
+		: Name(InName)
+		, bIsExpanded(bInIsExpanded)
+		, bIsCustom(true)
+		, Icon(nullptr)
+		, IconColor(InColor)
+		, Color(InColor)
+	{
+	}
+
+	FTreeNodeGroupInfo(const FName& InName, bool bInIsExpanded, const FSlateBrush* InIcon, const FLinearColor& InIconColor, const FLinearColor& InColor)
+		: Name(InName)
+		, bIsExpanded(bInIsExpanded)
+		, bIsCustom(true)
+		, Icon(InIcon)
+		, IconColor(InIconColor)
+		, Color(InColor)
+	{
+	}
+
+	const FName& GetName() const { return Name; }
+
+	bool IsExpanded() const { return bIsExpanded; }
+	bool IsCustom() const { return bIsCustom; }
+
+	const FSlateBrush* GetIcon() const { return Icon; }
+	const FLinearColor& GetIconColor() const { return IconColor; }
+	const FLinearColor& GetColor() const { return Color; }
+
+private:
 	FName Name;
-	bool IsExpanded;
+	bool bIsExpanded = false;
+	bool bIsCustom = false;
+	const FSlateBrush* Icon = nullptr;
+	FLinearColor IconColor;
+	FLinearColor Color;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -61,38 +102,36 @@ class TRACEINSIGHTSCORE_API FTreeNodeGrouping : public ITreeNodeGrouping
 	INSIGHTS_DECLARE_RTTI(FTreeNodeGrouping, ITreeNodeGrouping)
 
 public:
-	FTreeNodeGrouping() : Icon(nullptr) {}
+	FTreeNodeGrouping();
 	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon);
-
-	UE_DEPRECATED(5.6, "BrushName is not used")
-	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FName InBrushName, const FSlateBrush* InIcon);
 
 	FTreeNodeGrouping(const FTreeNodeGrouping&) = delete;
 	FTreeNodeGrouping& operator=(FTreeNodeGrouping&) = delete;
 
 	virtual ~FTreeNodeGrouping() {}
 
+	// ITreeNodeGrouping
 	virtual FText GetShortName() const override { return ShortName; }
 	virtual FText GetTitleName() const override { return TitleName; }
 	virtual FText GetDescription() const override { return Description; }
-
-	UE_DEPRECATED(5.6, "GetBrushName() is not used")
-	virtual FName GetBrushName() const override;
-
 	virtual const FSlateBrush* GetIcon() const override { return Icon; }
-
+	virtual const FLinearColor& GetColor() const override { return Color; }
 	virtual FName GetColumnId() const override { return NAME_None; }
 
-	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const { return { FName(), false }; }
+	virtual void SetIcon(const FSlateBrush* InIcon) { Icon = InIcon; }
+	virtual void SetColor(const FLinearColor& InColor) { Color = InColor; }
+
+	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const { return FTreeNodeGroupInfo(); }
 	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const;
+
+	static FLinearColor MakeDistinctColor(const FName& InName);
 
 protected:
 	FText ShortName;
 	FText TitleName;
 	FText Description;
-	UE_DEPRECATED(5.6, "BrushName is not used")
-	FName BrushName;
-	const FSlateBrush* Icon;
+	const FSlateBrush* Icon = nullptr;
+	FLinearColor Color;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -198,7 +237,7 @@ void TTreeNodeGroupingByUniqueValue<Type>::GroupNodes(const TArray<FTableTreeNod
 			if (!GroupPtrPtr)
 			{
 				const FName GroupName = GetGroupName(Column, *NodePtr);
-				GroupPtr = MakeShared<FTableTreeNode>(GroupName, InParentTable);
+				GroupPtr = MakeShared<FCustomTableTreeNode>(GroupName, InParentTable, GetColor());
 				GroupPtr->SetExpansion(false);
 				ParentGroup.AddChildAndSetParent(GroupPtr);
 				GroupMap.Add(Value, GroupPtr);

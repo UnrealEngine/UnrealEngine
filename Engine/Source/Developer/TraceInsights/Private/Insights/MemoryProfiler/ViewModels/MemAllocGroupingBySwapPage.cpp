@@ -16,33 +16,6 @@
 namespace UE::Insights::MemoryProfiler
 {
 
-INSIGHTS_IMPLEMENT_RTTI(FMemAllocGroupingBySwapPage)
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FMemAllocGroupingBySwapPage::FMemAllocGroupingBySwapPage(const TraceServices::IAllocationsProvider& InAllocProvider, bool bInIsInverted, bool bInIsGroupingByFunction)
-	: FMemAllocGroupingByCallstack(
- 		bInIsInverted ? 
-			LOCTEXT("Grouping_BySwapCallstack2_ShortName", "In-Swap Inverted Alloc Callstack") 
-			: LOCTEXT("Grouping_BySwapCallstack1_ShortName", "In-Swap Alloc Callstack"),
-		bInIsInverted ? 
-			LOCTEXT("Grouping_BySwapCallstack2_TitleName", "By Inverted In-Swap Inverted Alloc Callstack")
-			: LOCTEXT("Grouping_BySwapCallstack1_TitleName", "By In-Swap Alloc Callstack"),
-		LOCTEXT("Grouping_SwapCallstack_Desc", "Creates a tree based on callstack of each allocation which is in swap memory."),
-		nullptr
-	, true /*bInIsAllocCallstack*/
-	, bInIsInverted
-	, bInIsGroupingByFunction)
-	, AllocProvider(InAllocProvider)
-{
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FMemAllocGroupingBySwapPage::~FMemAllocGroupingBySwapPage()
-{
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct TMemoryPageMapKeyFuncs : BaseKeyFuncs<TPair<uint64, FTableTreeNodePtr>, uint64, false>
@@ -62,6 +35,8 @@ struct TMemoryPageMapKeyFuncs : BaseKeyFuncs<TPair<uint64, FTableTreeNodePtr>, u
 	}
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemSwapPageTreeNode
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMemSwapPageTreeNode : public FTableTreeNode
@@ -89,6 +64,13 @@ public:
 		return FLinearColor(0.2f, 0.8f, 0.4f, 1.0f);
 	}
 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FMemSwapPageTreeNode)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemSwappedAllocsTreeNode
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMemSwappedAllocsTreeNode : public FMemAllocValueNode
@@ -127,8 +109,37 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-INSIGHTS_IMPLEMENT_RTTI(FMemSwapPageTreeNode)
 INSIGHTS_IMPLEMENT_RTTI(FMemSwappedAllocsTreeNode)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemAllocGroupingBySwapPage
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FMemAllocGroupingBySwapPage)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemAllocGroupingBySwapPage::FMemAllocGroupingBySwapPage(const TraceServices::IAllocationsProvider& InAllocProvider, bool bInIsInverted, bool bInIsGroupingByFunction)
+	: FMemAllocGroupingByCallstack(
+		bInIsInverted ? LOCTEXT("Grouping_BySwapCallstack2_ShortName", "In-Swap Inverted Alloc Callstack")
+					  : LOCTEXT("Grouping_BySwapCallstack1_ShortName", "In-Swap Alloc Callstack"),
+		bInIsInverted ? LOCTEXT("Grouping_BySwapCallstack2_TitleName", "By In-Swap Inverted Alloc Callstack")
+					  : LOCTEXT("Grouping_BySwapCallstack1_TitleName", "By In-Swap Alloc Callstack"),
+		LOCTEXT("Grouping_SwapCallstack_Desc", "Creates a tree based on callstack of each allocation which is in swap memory."),
+		nullptr,
+		true /*bInIsAllocCallstack*/,
+		bInIsInverted,
+		bInIsGroupingByFunction)
+	, AllocProvider(InAllocProvider)
+{
+	SetColor(FLinearColor(0.2f, 0.8f, 0.4f, 1.0f));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemAllocGroupingBySwapPage::~FMemAllocGroupingBySwapPage()
+{
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -216,9 +227,9 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 		}
 		uint64 AllocSizeInPage = PageSize;
 
-		if (PageAddress < AllocStart) 
+		if (PageAddress < AllocStart)
 		{
-			// adjust size if allocation starts after page start 
+			// adjust size if allocation starts after page start
 			AllocSizeInPage -= AllocStart - PageAddress;
 		}
 		if (PageAddress + PageSize > AllocEnd)
@@ -227,7 +238,7 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 			AllocSizeInPage -= PageAddress + PageSize - AllocEnd;
 		}
 
-		if(AllocSizeInPage)
+		if (AllocSizeInPage)
 		{
 			SwapPagesEncountered.Add(*SwapNodePtrPtr);
 		}
@@ -250,8 +261,6 @@ FTableTreeNodePtr FMemAllocGroupingBySwapPage::ProcessNodeForSwapInfo(FTableTree
 
 		if (TSharedPtr<FTable> SharedTable = InParentTable.Pin())
 		{
-
-
 			auto SwapEventsGroup = MakeShared<FMemSwapPageTreeNode>(FName(FString::Printf(TEXT("Swap events"))), InParentTable);
 			SwappedWrapper->AddChildAndSetParent(SwapEventsGroup);
 

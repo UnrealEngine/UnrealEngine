@@ -31,6 +31,7 @@ FMemAllocGroupingByHeap::FMemAllocGroupingByHeap(const TraceServices::IAllocatio
 		nullptr)
 	, AllocProvider(InAllocProvider)
 {
+	SetColor(FLinearColor(1.0f, 0.45f, 0.6f, 1.0f));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
