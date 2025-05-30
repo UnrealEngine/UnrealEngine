@@ -55,7 +55,7 @@ void UDebugDrawService::Unregister(const FDelegateHandle HandleToRemove)
 	}	
 }
 
-void UDebugDrawService::Draw(const FEngineShowFlags Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject)
+void UDebugDrawService::Draw(const FEngineShowFlags Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject, APlayerController* PlayerController)
 {
 	if (CanvasObject == nullptr)
 	{
@@ -70,14 +70,14 @@ void UDebugDrawService::Draw(const FEngineShowFlags Flags, FViewport* Viewport, 
 	// Canvas must be initialized every draw because the FCanvas passed in is on the stack in some scenarios.
 	CanvasObject->Init(View->UnscaledViewRect.Width(), View->UnscaledViewRect.Height(), View, Canvas);
 
-	CanvasObject->Update();	
+	CanvasObject->Update();
 	CanvasObject->SetView(View);
 
 	// PreRender the player's view.
-	Draw(Flags, CanvasObject);	
+	Draw(Flags, CanvasObject, PlayerController);
 }
 
-void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas)
+void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas, APlayerController* PlayerController)
 {
 	if (Canvas == nullptr || Canvas->Canvas == nullptr)
 	{
@@ -91,8 +91,7 @@ void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas)
 
 		if (Flags.GetSingleFlag(FlagIndex) && ObservedFlags.GetSingleFlag(FlagIndex))
 		{
-			MulticastDelegate.Broadcast(Canvas, nullptr);
+			MulticastDelegate.Broadcast(Canvas, PlayerController);
 		}
 	}
 }
-

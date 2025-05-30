@@ -231,7 +231,7 @@ void UGameplayDebuggerLocalController::RestoreCategories()
 }
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU
-void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerController* PC)
+void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController)
 {
 	check(Canvas);
 	if (CachedReplicator == nullptr || CachedReplicator->IsEnabled() == false || bDebugDrawEnabled == false)
@@ -239,16 +239,16 @@ void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerContr
 		return;
 	}
 
-	// we're checking if Scene's world is the same as CachedReplicator's since it can differ if we're debug-drawing
-	// in multiplayer PIE (OnDebugDraw is being called by a global multicast delegate, no world differentiation). 
-	const FSceneInterface* Scene = (Canvas->Canvas) ? Canvas->Canvas->GetScene() : nullptr;
-	if (Scene && Scene->GetWorld() != CachedReplicator->GetWorld())
+	// Draw on canvas only when OnDebugDraw (bound to global multicast delegate; no world differentiation)
+	// is called without a specific player controller or with the one associated to our replicator.
+	// This validation is required for multiplayer PIE, including split-screen.
+	if (PlayerController != nullptr && CachedReplicator->GetReplicationOwner() != PlayerController)
 	{
 		return;
 	}
-	
+
 	FGameplayDebuggerCanvasContext CanvasContext(Canvas, HUDFont);
-	CanvasContext.CursorX = CanvasContext.DefaultX = PaddingLeft;	
+	CanvasContext.CursorX = CanvasContext.DefaultX = PaddingLeft;
 	CanvasContext.CursorY = CanvasContext.DefaultY = PaddingTop;
 
 	CanvasContext.FontRenderInfo.bEnableShadow = bEnableTextShadow;
