@@ -128,6 +128,7 @@ namespace EpicGames.Core
 			public string VerseMountPoint { get; set; } = "";
 			public bool AlwaysExportStructs { get; set; } = true;
 			public bool AlwaysExportEnums { get; set; } = true;
+			public bool AllowUETypesInNamespaces { get; set; } = false;
 
 			public override string ToString()
 			{
