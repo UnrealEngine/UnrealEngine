@@ -231,8 +231,14 @@ namespace UE
 			/** Constructor. */
 			UE_API FPostRenderWork();
 
+			/** Returns true if there are no active work passes. */
+			bool IsEmpty() const;
+
 			/** Array of user-defined external input texture overrides, where indices map to ResourceId. */
 			TArray<FExternalTexture> ExternalInputs;
+
+			/** Array of pre-processing passes applied on specific texture resources at the start of rendering. */
+			TSortedMap<ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
 
 			/** Post-processing passes at the specified locations. */
 			TSortedMap<ISceneViewExtension::EPostProcessingPass, TArray<const FCompositeCorePassProxy*>> FramePasses;
@@ -277,6 +283,24 @@ public:
 	const UE::CompositeCore::FPassInputDecl& GetDeclaredInput(int32 InputIndex) const
 	{
 		return PassDeclaredInputs[InputIndex];
+	}
+
+	/** Get declared output pass override. */
+	const TOptional<UE::CompositeCore::ResourceId>& GetDeclareOutputOverride() const
+	{
+		return PassOutputOverride;	
+	}
+
+	/** Declare output pass override. */
+	void DeclareOutputOverride(UE::CompositeCore::ResourceId InExternalId)
+	{
+		PassOutputOverride = InExternalId;
+	}
+
+	/** Reset output pass override. */
+	void ResetOutputOverride()
+	{
+		PassOutputOverride.Reset();
 	}
 
 	/** Return sub-passes per input index. */

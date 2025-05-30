@@ -62,9 +62,28 @@ namespace UE
 		}
 
 		FPostRenderWork::FPostRenderWork()
-			: FramePasses{}
+			: ExternalInputs{}
+			, PreprocessingPasses{}
+			, FramePasses{}
 			, FrameAllocator{new FSceneRenderingBulkObjectAllocator}
 		{ }
+
+		bool FPostRenderWork::IsEmpty() const
+		{
+			bool bIsEmpty = true;
+
+			for (const TPair<ResourceId, TArray<const FCompositeCorePassProxy*>>& Pair : PreprocessingPasses)
+			{
+				bIsEmpty &= Pair.Value.IsEmpty();
+			}
+
+			for (const TPair<ISceneViewExtension::EPostProcessingPass, TArray<const FCompositeCorePassProxy*>>& Pair : FramePasses)
+			{
+				bIsEmpty &= Pair.Value.IsEmpty();
+			}
+
+			return bIsEmpty;
+		}
 	}
 }
 

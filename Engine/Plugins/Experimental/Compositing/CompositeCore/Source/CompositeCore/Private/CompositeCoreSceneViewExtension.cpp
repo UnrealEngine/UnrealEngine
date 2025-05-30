@@ -17,6 +17,7 @@
 #include "Rendering/CustomRenderPass.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SceneRenderTargetParameters.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
@@ -27,6 +28,11 @@ static TAutoConsoleVariable<int32> CVarCompositeCoreApplyFXAA(
 	0,
 	TEXT("When enabled, the custom render pass automatically applies FXAA."),
 	ECVF_RenderThreadSafe);
+
+/** Parameters used to transition a texture to SRVGraphics. */
+BEGIN_SHADER_PARAMETER_STRUCT(FCompositeRenderTargetTransitionParameters, )
+	RDG_TEXTURE_ACCESS(TransitionTexture, ERHIAccess::SRVGraphics)
+END_SHADER_PARAMETER_STRUCT()
 
 class FCompositeCoreCustomRenderPass : public FCustomRenderPassBase
 {
@@ -119,7 +125,7 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 
 void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork)
 {
-	bHasCustomRenderWork = !InWork.FramePasses.IsEmpty();
+	bHasCustomRenderWork = !InWork.IsEmpty();
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[InWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
@@ -317,6 +323,15 @@ void FCompositeCoreSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuil
 
 void FCompositeCoreSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
+	static uint64 LastFrameCounter = 0;
+
+	// We only apply pre-processing once per frame, on the very first render.
+	if (LastFrameCounter != GFrameCounterRenderThread)
+	{
+		ApplyPreprocessing(GraphBuilder, InView);
+		
+		LastFrameCounter = GFrameCounterRenderThread;
+	}
 }
 
 void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs)
@@ -365,7 +380,83 @@ bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView)
 	return bIsActive;
 }
 
-TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtension::CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs) const
+void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const
+{
+	using namespace UE::CompositeCore;
+
+	const TSortedMap<ResourceId, TArray<const FCompositeCorePassProxy*>>& PreprocessingPasses = GetRenderWork().PreprocessingPasses;
+
+	if (PreprocessingPasses.IsEmpty())
+	{
+		return;
+	}
+
+	FPassContext PassContext = {};
+	const FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView);
+
+	for (const TPair<ResourceId, TArray<const FCompositeCorePassProxy*>>& Pair : PreprocessingPasses)
+	{
+		const ResourceId ExternalId = Pair.Key;
+		const TArray<const FCompositeCorePassProxy*>& Passes = Pair.Value;
+		const FPassInput* ExternalTexture = ExternalTextures.Find(ExternalId);
+
+		if (!ensureMsgf(ExternalTexture != nullptr, TEXT("Unexpected missing external texture override as output.")))
+		{
+			continue;
+		}
+
+		// Setup pass inputs
+		FPassInputArray PassInputs;
+		PassInputs.GetArray().Add(*ExternalTexture);
+
+		// Iterate over all passes
+		for (int32 PassIndex =0; PassIndex <Passes.Num(); ++PassIndex)
+		{
+			const bool bIsLastPass = (PassIndex == Passes.Num() - 1);
+			const FCompositeCorePassProxy* Pass = Passes[PassIndex];
+
+			FRDGTextureRef ExternalRDG = nullptr;
+			const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclareOutputOverride();
+			
+			if (OverrrideOutput.IsSet())
+			{
+				const FExternalRenderTarget* ExternalRT = ExternalInputs_RenderThread.Find(OverrrideOutput.GetValue());
+				if (ensureMsgf(ExternalRT != nullptr, TEXT("Unexpected missing external render target override as output.")))
+				{
+					ExternalRDG = GraphBuilder.RegisterExternalTexture(ExternalRT->RenderTarget);
+					PassInputs.OverrideOutput = FScreenPassRenderTarget(ExternalRDG, ERenderTargetLoadAction::ENoAction);
+
+					// Update view rect to match output
+					PassContext.OutputViewRect = FIntRect(FInt32Point::ZeroValue, ExternalRT->RenderTarget->GetDesc().Extent);
+				}
+			}
+			else
+			{
+				PassInputs.OverrideOutput = FScreenPassRenderTarget{};
+
+				// Update view rect to match external texture
+				PassContext.OutputViewRect = ExternalTexture->Texture.ViewRect;
+			}
+
+			// Register pass and update output
+			const FPassOutput Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
+
+			// Manually transition the external render target back to a shader resource.
+			if (ExternalRDG != nullptr)
+			{
+				FCompositeRenderTargetTransitionParameters* Parameters = GraphBuilder.AllocParameters<FCompositeRenderTargetTransitionParameters>();
+				Parameters->TransitionTexture = ExternalRDG;
+
+				GraphBuilder.AddPass(RDG_EVENT_NAME("CompositeCoreTransitionRT"), Parameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull | ERDGPassFlags::SkipRenderPass, [](FRHICommandList&) {});
+			}
+
+			// Update next pass input
+			PassInputs[0] = Output.Resource;
+		}
+	}
+}
+
+TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtension::CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
 {
 	using namespace UE::CompositeCore;
 
@@ -536,7 +627,7 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 {
 	using namespace UE::CompositeCore;
 
-	FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView, Inputs);
+	FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView);
 	const TArray<const FCompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
 
 	FPassContext PassContext;

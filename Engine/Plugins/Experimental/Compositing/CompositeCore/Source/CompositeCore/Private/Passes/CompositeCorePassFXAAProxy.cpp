@@ -34,13 +34,28 @@ namespace UE
 	{
 		namespace Private
 		{
-			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, bool bIsForward, float Gamma = 2.2f)
+			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, TOptional<FScreenPassRenderTarget> OverrideOutput, bool bIsForward, float Gamma = 2.2f)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDisplayTransform);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
-				FScreenPassRenderTarget Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Input, ERenderTargetLoadAction::ENoAction, TEXT("FXAACompositePass"));
+
+				FScreenPassRenderTarget Output;
+
+				if (OverrideOutput.IsSet())
+				{
+					Output = OverrideOutput.GetValue();
+				}
+				else
+				{
+					FRDGTextureDesc OutputDesc = Input.Texture->Desc;
+					OutputDesc.Flags |= TexCreate_RenderTargetable;
+					OutputDesc.Format = FSceneTexturesConfig::Get().ColorFormat;
+
+					Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("FXAACompositePass")), ERenderTargetLoadAction::ENoAction);
+				}
+
 				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
 				FCompositeCoreDisplayTransformShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCoreDisplayTransformShader::FParameters>();
@@ -77,7 +92,7 @@ namespace UE
 			{
 				// We tonemap & encode the result so that FXAA can operate on perceptual colors
 				constexpr bool bIsForward = true;
-				Input = Private::AddDisplayTransformPass(GraphBuilder, InView, Input, bIsForward);
+				Input = Private::AddDisplayTransformPass(GraphBuilder, InView, Input, {}, bIsForward);
 			}
 
 			static IConsoleVariable* FXAAQualityCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FXAA.Quality"));
@@ -87,7 +102,10 @@ namespace UE
 			FFXAAInputs FXAAInputs{};
 			FXAAInputs.SceneColor = Input;
 			FXAAInputs.Quality = static_cast<EFXAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(EFXAAQuality::MAX) - 1));
-			FXAAInputs.OverrideOutput = Inputs.OverrideOutput;
+			if (!bLinearSourceColors)
+			{
+				FXAAInputs.OverrideOutput = Inputs.OverrideOutput;
+			}
 
 			FScreenPassTexture Output = AddFXAAPass(GraphBuilder, InView, FXAAInputs);
 
@@ -95,7 +113,7 @@ namespace UE
 			{
 				// We decode and invert the tonemapping to obtain linear colors again.
 				constexpr bool bIsForward = false;
-				Output = Private::AddDisplayTransformPass(GraphBuilder, InView, Output, bIsForward);
+				Output = Private::AddDisplayTransformPass(GraphBuilder, InView, Output, Inputs.OverrideOutput, bIsForward);
 			}
 
 			return FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };

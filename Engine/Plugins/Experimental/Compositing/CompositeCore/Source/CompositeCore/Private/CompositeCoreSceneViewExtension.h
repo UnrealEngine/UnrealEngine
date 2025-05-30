@@ -87,8 +87,11 @@ private:
 	/** Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
 
+	/** Once-per frame external resource processing passes. */
+	void ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const;
+
 	/** Convenience function to create an override map of external textures. */
-	FExternalTextureMap CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs) const;
+	FExternalTextureMap CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
 	
 	/** Convenience function to update the next pass inputs from the last pass' output. */
 	void UpdateNextPassInputs(
