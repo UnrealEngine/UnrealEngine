@@ -187,8 +187,11 @@ struct FStateTreeEventQueue
 	 */
 	UE_API void SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
-	/** Consumes and removes the specified event from the event queue. */
-	UE_API void ConsumeEvent(const FStateTreeSharedEvent& Event);
+	/**
+	 * Consumes and removes the specified event from the event queue.
+	 * @return true if successfully found and removed the event from the queue.
+	 */
+	UE_API bool ConsumeEvent(const FStateTreeSharedEvent& Event);
 
 	/**
 	 * Iterates over all events.

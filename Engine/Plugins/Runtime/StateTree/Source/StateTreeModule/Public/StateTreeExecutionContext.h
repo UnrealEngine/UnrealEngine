@@ -524,13 +524,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Consumes and removes the specified event from the event queue. */
-	void ConsumeEvent(const FStateTreeSharedEvent& Event)
-	{
-		if (EventQueue)
-		{
-			EventQueue->ConsumeEvent(Event);
-		}
-	}
+	UE_API void ConsumeEvent(const FStateTreeSharedEvent& Event);
 
 	UE_DEPRECATED(5.5, "Use GetEventsToProcessView() instead.")
 	TConstArrayView<FStateTreeEvent> GetEventsToProcess() const { return {}; }

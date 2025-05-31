@@ -1686,6 +1686,14 @@ void FStateTreeExecutionContext::UnbindDelegate(const FStateTreeDelegateListener
 	GetExecState().DelegateActiveListeners.Remove(Listener);
 }
 
+void FStateTreeExecutionContext::ConsumeEvent(const FStateTreeSharedEvent& Event)
+{
+	if (EventQueue && EventQueue->ConsumeEvent(Event))
+	{
+		UE_STATETREE_DEBUG_EVENT_CONSUMED(this, Event);
+	}
+}
+
 void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionRequest& Request)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_RequestTransition);

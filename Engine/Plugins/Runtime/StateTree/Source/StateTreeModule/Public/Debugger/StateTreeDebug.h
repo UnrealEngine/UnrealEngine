@@ -7,6 +7,7 @@
 class UStateTree;
 struct FStateTreeExecutionContext;
 struct FStateTreeMinimalExecutionContext;
+struct FStateTreeSharedEvent;
 struct FStateTreeTransitionSource;
 enum class EStateTreeUpdatePhase : uint8;
 enum class EStateTreeTraceEventType : uint8;
@@ -26,6 +27,7 @@ enum class EStateTreeTraceEventType : uint8;
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(InCtx, InStateTree, InNodeIndex) ::UE::StateTree::Debug::TaskExitState(*(InCtx), ::UE::StateTree::Debug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
 
 #define UE_STATETREE_DEBUG_SEND_EVENT(InCtx, InStateTree, InTag, InPayload, InOrigin) ::UE::StateTree::Debug::EventSent(*(InCtx), InStateTree, InTag, InPayload, InOrigin)
+#define UE_STATETREE_DEBUG_EVENT_CONSUMED(InExecutionContextPtr, Event) ::UE::StateTree::Debug::EventConsumed(*(InExecutionContextPtr), Event)
 
 #define UE_STATETREE_DEBUG_ENTER_PHASE(InCtx, InPhase) \
 		::UE::StateTree::Debug::EnterPhase(*(InCtx), (InPhase), FStateTreeStateHandle::Invalid); \
@@ -108,6 +110,7 @@ namespace UE::StateTree::Debug
 	};
 
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEventSentDelegate, const FStateTreeMinimalExecutionContext& ExecutionContext, const FEventSentDelegateArgs& EventSentArgs);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEventConsumedDelegate, const FStateTreeExecutionContext& ExecutionContext, const FStateTreeSharedEvent& Event);
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FNodeDelegate, const FStateTreeExecutionContext&, FNodeDelegateArgs);
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FPhaseDelegate, const FStateTreeExecutionContext&, EStateTreeUpdatePhase, FStateTreeStateHandle);
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStateDelegate, const FStateTreeExecutionContext&, FStateTreeStateHandle, EStateTreeTraceEventType);
@@ -126,6 +129,7 @@ namespace UE::StateTree::Debug
 	void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 
 	void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, TNotNull<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
+	void EventConsumed(const FStateTreeExecutionContext& ExecutionContext, const FStateTreeSharedEvent& Event);
 
 	void EnterPhase(const FStateTreeExecutionContext& ExecutionContext, EStateTreeUpdatePhase Phase, FStateTreeStateHandle StateHandle);
 	void ExitPhase(const FStateTreeExecutionContext& ExecutionContext, EStateTreeUpdatePhase Phase, FStateTreeStateHandle StateHandle);
@@ -231,6 +235,13 @@ namespace UE::StateTree::Debug
 	 * @note The StateTree can execute on any thread.
 	 */
 	STATETREEMODULE_API extern FEventSentDelegate OnEventSent_AnyThread;
+
+	/**
+	 * Debugging callback for when an event is consumed.
+	 * @note The callback executes inside the StateTree logic.
+	 * @note The StateTree can execute on any thread.
+	 */
+	STATETREEMODULE_API extern FEventConsumedDelegate OnEventConsumed_AnyThread;
 } //UE::StateTree::Debug
 
 #else
@@ -248,6 +259,7 @@ namespace UE::StateTree::Debug
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(...)
 
 #define UE_STATETREE_DEBUG_SEND_EVENT(...)
+#define UE_STATETREE_DEBUG_EVENT_CONSUMED(...)
 
 #define UE_STATETREE_DEBUG_ENTER_PHASE(...)
 #define UE_STATETREE_DEBUG_EXIT_PHASE(...)

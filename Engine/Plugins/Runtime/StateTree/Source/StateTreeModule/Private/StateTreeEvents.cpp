@@ -40,10 +40,11 @@ void FStateTreeEventQueue::SendEvent(const UObject* Owner, const FGameplayTag& T
 	SharedEvents.Emplace(Tag, Payload, Origin);
 }
 
-void FStateTreeEventQueue::ConsumeEvent(const FStateTreeSharedEvent& Event)
+bool FStateTreeEventQueue::ConsumeEvent(const FStateTreeSharedEvent& Event)
 {
-	SharedEvents.RemoveAll([&EventToRemove = Event](const FStateTreeSharedEvent& Event)
+	const int32 Count = SharedEvents.RemoveAllSwap([&EventToRemove = Event](const FStateTreeSharedEvent& Event)
 	{
 		return Event == EventToRemove;
 	});
+	return Count > 0;
 }

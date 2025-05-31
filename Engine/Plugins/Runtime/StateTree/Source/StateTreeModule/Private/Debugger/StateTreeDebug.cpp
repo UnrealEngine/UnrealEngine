@@ -26,6 +26,7 @@ FNodeDelegate OnTaskEnterState_AnyThread;
 FNodeDelegate OnTickTask_AnyThread;
 FNodeDelegate OnTaskExitState_AnyThread;
 FEventSentDelegate OnEventSent_AnyThread;
+FEventConsumedDelegate OnEventConsumed_AnyThread;
 
 FNodeReference::FNodeReference(TNotNull<const UStateTree*> InStateTree, const FStateTreeIndex16 InNodeIndex)
 	: StateTree(InStateTree)
@@ -153,6 +154,11 @@ void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, const FNo
 void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, TNotNull<const UStateTree*> StateTree, const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
 {
 	OnEventSent_AnyThread.Broadcast(ExecutionContext, FEventSentDelegateArgs{ .StateTree = StateTree, .Tag = Tag, .Payload = Payload, .Origin = Origin });
+}
+
+void EventConsumed(const FStateTreeExecutionContext& ExecutionContext, const FStateTreeSharedEvent& Event)
+{
+	OnEventConsumed_AnyThread.Broadcast(ExecutionContext, Event);
 }
 
 }//namespace UE::StateTree::Debug
