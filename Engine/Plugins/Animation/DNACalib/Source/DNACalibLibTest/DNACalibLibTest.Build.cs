@@ -18,7 +18,7 @@ namespace UnrealBuildTool.Rules
 
 			string DNACalibLibPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "../DNACalibLib"));
 
-			if (Target.LinkType == TargetLinkType.Monolithic)
+			if (Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules)
 			{
 				PublicDependencyModuleNames.Add("DNACalibLib");
 				PrivateIncludePaths.Add(Path.Combine(DNACalibLibPath, "Private"));
