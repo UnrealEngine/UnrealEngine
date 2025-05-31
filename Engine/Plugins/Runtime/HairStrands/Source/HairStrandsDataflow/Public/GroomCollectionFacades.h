@@ -39,33 +39,33 @@ namespace UE::Groom
 	{
 	public:
 		/** Groom collection group names */
-		static const FName CurvesGroup;
-		static const FName EdgesGroup;
-		static const FName ObjectsGroup;
-		static const FName PointsGroup;
-		static const FName VerticesGroup;
+		static UE_API const FName CurvesGroup;
+		static UE_API const FName EdgesGroup;
+		static UE_API const FName ObjectsGroup;
+		static UE_API const FName PointsGroup;
+		static UE_API const FName VerticesGroup;
 		
 		/** Groom collection attribute names */
-		static const FName CurvePointOffsetsAttribute;
-		static const FName ObjectCurveOffsetsAttribute;
-		static const FName EdgeRestOrientationsAttribute;
-		static const FName PointRestPositionsAttribute;
-		static const FName PointCurveIndicesAttribute;
-		static const FName CurveObjectIndicesAttribute;
-		static const FName VertexLinearColorsAttribute;
-		static const FName ObjectGroupNamesAttribute;
+		static UE_API const FName CurvePointOffsetsAttribute;
+		static UE_API const FName ObjectCurveOffsetsAttribute;
+		static UE_API const FName EdgeRestOrientationsAttribute;
+		static UE_API const FName PointRestPositionsAttribute;
+		static UE_API const FName PointCurveIndicesAttribute;
+		static UE_API const FName CurveObjectIndicesAttribute;
+		static UE_API const FName VertexLinearColorsAttribute;
+		static UE_API const FName ObjectGroupNamesAttribute;
 
-		FGroomCollectionFacade(FManagedArrayCollection& InCollection);
-		FGroomCollectionFacade(const FManagedArrayCollection& InCollection);
+		UE_API FGroomCollectionFacade(FManagedArrayCollection& InCollection);
+		UE_API FGroomCollectionFacade(const FManagedArrayCollection& InCollection);
 
 		/** Create the facade attributes. */
-		void DefineSchema();
+		UE_API void DefineSchema();
 
 		/** Is the facade defined constant. */
 		bool IsConst() const { return Collection == nullptr; }
 
 		/** Is the Facade defined on the collection? */
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 		
 		/** Get the number of curves */
 		int32 GetNumCurves() const { return CurvePointOffsets.Num(); }

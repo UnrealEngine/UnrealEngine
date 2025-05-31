@@ -34,7 +34,7 @@ public:
 	 * 
 	 * @return	The found row or InvalidRowHandle if no existing row is found.
 	 */
-	UE::Editor::DataStorage::RowHandle FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
+	UE_API UE::Editor::DataStorage::RowHandle FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
 
 	/**
 	 * Finds an existing row (may be active or inactive) or adds a new inactive settings section row if no existing row is found.

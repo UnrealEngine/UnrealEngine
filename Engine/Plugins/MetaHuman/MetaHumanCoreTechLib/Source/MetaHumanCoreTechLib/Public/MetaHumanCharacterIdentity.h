@@ -122,9 +122,9 @@ private:
 class FMetaHumanCharacterIdentity::FState
 {
 public:
-	FState();
+	UE_API FState();
 	UE_API ~FState();
-	FState(const FState& InOther);
+	UE_API FState(const FState& InOther);
 
 	/** Evaluate the DNA vertices and vertex normals based on the state */
 	UE_API FMetaHumanRigEvaluatedState Evaluate() const;

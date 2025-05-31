@@ -70,9 +70,9 @@ struct FFloatTriplet
 class FMetaHumanCharacterBodyIdentity::FState
 {
 public:
-	FState();
+	UE_API FState();
 	UE_API ~FState();
-	FState(const FState& InOther);
+	UE_API FState(const FState& InOther);
 
 	/** Get the body constraints from the model */
 	UE_API TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints();
