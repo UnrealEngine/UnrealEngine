@@ -78,6 +78,9 @@ public:
 	uint32 TotalAllocatedBytes() const { return NumAllocatedBytes; }
 
 private:
+	/** Mutex for Allocate/Free. */
+	UE::FMutex Mutex;
+
 	/** Handle for an allocated tile used by the allocation system. */
 	union FHandle
 	{
