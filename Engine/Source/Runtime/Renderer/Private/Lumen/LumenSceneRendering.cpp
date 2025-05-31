@@ -457,6 +457,8 @@ public:
 	{
 		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, PrimitiveCullingInfos.GetMaxIndex());
 
+		const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
+
 		for (int32 CullingInfoIndex = FirstCullingInfoIndex; CullingInfoIndex < LastCullingInfoIndex; ++CullingInfoIndex)
 		{
 			if (PrimitiveCullingInfos.IsAllocated(CullingInfoIndex))
@@ -509,7 +511,7 @@ public:
 							MeshCardsAdds.Add(Add);
 						}
 					}
-					else if (CullingInfo.bVisible)
+					else if (CullingInfo.bVisible && MeshCardsRemoves.Num() < MaxMeshCardsRemoves)
 					{
 						FMeshCardsRemove Remove;
 						Remove.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
@@ -581,6 +583,8 @@ public:
 			return;
 		}
 
+		const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
+
 		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, RebasedRangeOffsets.Last());
 		int32 NumCullingInfos = LastCullingInfoIndex - FirstCullingInfoIndex;
 		int32 CullingInfoIndex = FirstCullingInfoIndex - RebasedRangeOffsets[InstanceRangeIndex] + InstanceRanges[InstanceRangeIndex].Offset;
@@ -624,7 +628,7 @@ public:
 					MeshCardsAdds.Add(Add);
 				}
 			}
-			else if (CullingInfo.bVisible)
+			else if (CullingInfo.bVisible && MeshCardsRemoves.Num() < MaxMeshCardsRemoves)
 			{
 				FMeshCardsRemove Remove;
 				Remove.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
@@ -1393,6 +1397,10 @@ void UpdateSurfaceCachePrimitives(
 
 		MeshCardsAdds.Reserve(LumenSceneData.NumMeshCardsToAdd);
 
+		int32 NumMeshCardsRemoves = 0;
+
+		const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
+
 		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
 		{
 			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
@@ -1401,9 +1409,6 @@ void UpdateSurfaceCachePrimitives(
 			MeshCardsAdds.Append(Task.MeshCardsAdds);
 
 			// #lumen_todo: Temporary workaround until we optimized FLumenSurfaceCacheAllocator::Free to use fast batched removes
-			int32 NumMeshCardsRemoves = 0;
-			const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
-
 			for (const FMeshCardsRemove& MeshCardsRemove : Task.MeshCardsRemoves)
 			{
 				if (NumMeshCardsRemoves >= MaxMeshCardsRemoves)
@@ -1424,9 +1429,6 @@ void UpdateSurfaceCachePrimitives(
 			MeshCardsAdds.Append(Task.MeshCardsAdds);
 
 			// #lumen_todo: Temporary workaround until we optimized FLumenSurfaceCacheAllocator::Free to use fast batched removes
-			int32 NumMeshCardsRemoves = 0;
-			const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
-
 			for (const FMeshCardsRemove& MeshCardsRemove : Task.MeshCardsRemoves)
 			{
 				if (NumMeshCardsRemoves >= MaxMeshCardsRemoves)
