@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DataRegistryTypes.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Containers/Ticker.h"
 
 #define UE_API ANIMNEXT_API
 
@@ -186,6 +187,15 @@ private:
 	TMap <TObjectKey<USkeletalMeshComponent>, FReferencePoseData> SkeletalMeshReferencePoses;
 	mutable FRWLock SkeletalMeshReferencePosesLock;
 
+	// A handle to our ticker when GC runs and we need to clean things up
+	FTSTicker::FDelegateHandle GCCleanupTickerHandle;
+
+	// Array of keys to clean up post-GC
+	TArray<TObjectKey<USkeletalMeshComponent>> GCKeysToCleanup;
+
+	// The current index of GC keys to process
+	int32 GCKeysProcessedIndex = 0;
+
 	// Registers a type and sets the allocation block size
 	template<typename DataType>
 	FDataTypeDef RegisterDataType_Impl(int32 AllocationBlockSize)
@@ -221,6 +231,9 @@ private:
 	UE_API void FreeAllocatedBlock(Private::FAllocatedBlock * AllocatedBlock);
 
 	UE_API void ReleaseReferencePoseData();
+
+	static bool GCCleanupTicker(float DeltaTime);
+	bool RunGCCleanup(double TimeBudget);
 
 // --- ---
 private:

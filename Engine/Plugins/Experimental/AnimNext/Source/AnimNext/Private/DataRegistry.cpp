@@ -18,6 +18,8 @@ UE::AnimNext::FDataRegistry* GAnimationDataRegistry = nullptr;
 constexpr int32 BASIC_TYPE_ALLOC_BLOCK = 1000;
 FDelegateHandle PostGarbageCollectHandle;
 
+static TAutoConsoleVariable<float> CVar_GCCleanupTimeBudget(TEXT("a.AnimNext.GCCleanupTimeBudget"), 100.0f / (1000.0f * 1000.0f), TEXT("Amount of time in seconds that we can use when reclaiming memory post-GC"));
+
 } // end namespace
 
 namespace UE::AnimNext
@@ -38,6 +40,13 @@ namespace UE::AnimNext
 	if (GAnimationDataRegistry != nullptr)
 	{
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
+
+		if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+		{
+			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
+
+			FTSTicker::GetCoreTicker().RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
+		}
 
 		// When the module unloads, we cannot use ScriptStructs and our ParamTypes to free the memory
 		// we allocated. To avoid crashing on an invalid access, we clear the type map which means that
@@ -66,20 +75,90 @@ FDataRegistry* FDataRegistry::Get()
 
 /*static*/ void FDataRegistry::HandlePostGarbageCollect()
 {
+	SCOPED_NAMED_EVENT(AnimNext_DataRegistry_PostGC, FColor::Blue);
+
 	// Compact the registry on GC
 	if (GAnimationDataRegistry)
 	{
 		FRWScopeLock Lock(GAnimationDataRegistry->SkeletalMeshReferencePosesLock, SLT_Write);
 
-		for (auto Iter = GAnimationDataRegistry->SkeletalMeshReferencePoses.CreateIterator(); Iter; ++Iter)
+		if (GAnimationDataRegistry->SkeletalMeshReferencePoses.IsEmpty())
 		{
-			const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
-			if (SkeletalMeshComponentPtr.ResolveObjectPtr() == nullptr)
-			{
-				Iter.RemoveCurrent();
-			}
+			// Nothing to clean up
+			return;
+		}
+
+		// Start our cleanup
+		// If cleanup was already in progress, we purge whatever remains (shouldn't happen unless we force GC to run)
+		if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+		{
+			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
+		}
+
+		if (GAnimationDataRegistry->GCCleanupTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
+		}
+
+		// Copy our keys into a temporary array, we'll process them in small batches over time
+		GAnimationDataRegistry->SkeletalMeshReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCKeysToCleanup);
+		GAnimationDataRegistry->GCKeysProcessedIndex = 0;
+
+		const float TickerDelay = 0.0f;
+		GAnimationDataRegistry->GCCleanupTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("AnimNext DataRegistry Post-GC Cleanup"), TickerDelay, GCCleanupTicker);
+	}
+}
+
+bool FDataRegistry::GCCleanupTicker(float DeltaTime)
+{
+	bool bIsDone;
+	{
+		FRWScopeLock Lock(GAnimationDataRegistry->SkeletalMeshReferencePosesLock, SLT_Write);
+		bIsDone = GAnimationDataRegistry->RunGCCleanup(CVar_GCCleanupTimeBudget.GetValueOnAnyThread());
+	}
+
+	const bool bFireTickerAgainAfterDelay = !bIsDone;
+	return bFireTickerAgainAfterDelay;
+}
+
+bool FDataRegistry::RunGCCleanup(double TimeBudget)
+{
+	SCOPED_NAMED_EVENT(AnimNext_DataRegistry_GCCleanup, FColor::Blue);
+
+	if (TimeBudget <= 0.0)
+	{
+		// No budget specified, process everything
+		TimeBudget = UE_DOUBLE_BIG_NUMBER;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	while (GCKeysProcessedIndex < GCKeysToCleanup.Num())
+	{
+		const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentKey = GCKeysToCleanup[GCKeysProcessedIndex];
+		if (SkeletalMeshComponentKey.ResolveObjectPtr() == nullptr)
+		{
+			SkeletalMeshReferencePoses.Remove(SkeletalMeshComponentKey);
+		}
+
+		GCKeysProcessedIndex++;
+
+		if ((FPlatformTime::Seconds() - StartTime) > TimeBudget)
+		{
+			break;
 		}
 	}
+
+	if (GCKeysProcessedIndex == GCKeysToCleanup.Num())
+	{
+		// We are done
+		GCKeysToCleanup.Empty();
+		GCKeysProcessedIndex = 0;
+		return true;
+	}
+
+	// Not done yet
+	return false;
 }
 
 FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* SkeletalMeshComponent)
