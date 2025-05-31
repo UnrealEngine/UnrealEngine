@@ -518,6 +518,7 @@ void FTexturePagePool::RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, 
 
 				Mapping.vAddress = FMath::MortonCode2(X) | (FMath::MortonCode2(Y) << 1);
 				Mapping.vLogSize = (int32)Mapping.vLogSize + vLevelBias;
+				Mapping.MaxLevel = (int32)Mapping.MaxLevel + vLevelBias;
 
 				const int32 vLevel = PageEntry.Local_vLevel; // Deal with any producer mip bias?
 				PageMap.MapPage(Space, PhysicalSpace, NewProducerHandle.PackedValue, Mapping.MaxLevel, Mapping.vLogSize, Mapping.vAddress, vLevel, pAddress);
