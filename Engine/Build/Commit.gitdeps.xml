@@ -87574,6 +87574,8 @@
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/Select_None.svg" Hash="27f1840c3c704981e49859f8450ce2a1fe39abc8" />
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/Sibling_State.svg" Hash="ceb9506c7eca299e9c1f37927b64c8c5099fec02" />
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/State.svg" Hash="257ea38654344bff4dc684af353a78dd080a06fa" />
+    <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/StateTree.svg" Hash="96bec5075b9d7f3209fe21153fd8e4000301f683" />
+    <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/StateTree_64.svg" Hash="e501ff0b05693beb1d5ce1be71c14e9e009ce9cd" />
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/State_Conditions.svg" Hash="b2d8622691953fe1b0858f0a086ce2bb30de99cc" />
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/State_Linked.svg" Hash="be4488b904121469c85f9b86846b506466f572e3" />
     <File Name="Engine/Plugins/Runtime/StateTree/Resources/Icons/State_Subtree.svg" Hash="57f9b8a62a93cd871afb2dbc823c72da6d9f1c30" />
