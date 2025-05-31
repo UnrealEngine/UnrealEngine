@@ -74981,6 +74981,7 @@
     <File Name="Engine/Plugins/Experimental/CinematicPrestreaming/Content/CinePrestreaming_64.svg" Hash="31204bda4427046d2e8233fda22ec34fc7b28363" />
     <File Name="Engine/Plugins/Experimental/CinematicPrestreaming/Content/Python/GeneratePreStreamingForCurrentQueue.py" Hash="499777a39b0b46dcfbb4eedd95c723cdaf792de6" />
     <File Name="Engine/Plugins/Experimental/CinematicPrestreaming/Resources/Icon128.png" Hash="0888b92ecccd55487d4394c2e8d848eddb1eedf4" />
+    <File Name="Engine/Plugins/Experimental/CinematicSequenceNavigator/Resources/Icon128.png" Hash="44341cf7bdd98970407646cf9857fcdb33b33c43" />
     <File Name="Engine/Plugins/Experimental/CodeEditor/Resources/Font/DroidSansMono.ttf" Hash="4d3d8054231ec4e9bfc14a46ad4d60c575fbfeec" />
     <File Name="Engine/Plugins/Experimental/CodeEditor/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Experimental/CodeEditor/Resources/UI/CodeEditor_16x.png" Hash="c9f4c93ee129bf1292bfdc5a24c2a10f344223c2" />
