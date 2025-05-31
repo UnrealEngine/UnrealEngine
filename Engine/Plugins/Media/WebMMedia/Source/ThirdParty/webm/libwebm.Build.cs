@@ -9,7 +9,6 @@ public class LibWebM : ModuleRules
     protected string VersionPath { get => Path.Combine(ModuleDirectory, Version); }
     protected string LibraryPath { get => Path.Combine(VersionPath, "lib"); }
     protected string LibraryName { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? "libwebm.lib" : (Target.LinkType == TargetLinkType.Monolithic ? "libwebm.a" : "libwebm_fPIC.a"); }
-    protected string BuildConfig { get => Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release"; }
 
 	public LibWebM(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -19,7 +18,7 @@ public class LibWebM : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
         {
-            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, BuildConfig, LibraryName));
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, "Release", LibraryName));
         }
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
         {
