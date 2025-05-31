@@ -7,7 +7,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 
-struct CONTENTBROWSERDATA_API FContentBrowserDataFilter;
+struct FContentBrowserDataFilter;
 
 namespace UE::Telemetry::ContentBrowser
 {
