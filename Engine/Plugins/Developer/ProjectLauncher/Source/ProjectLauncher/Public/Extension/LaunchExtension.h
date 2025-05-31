@@ -177,7 +177,7 @@ namespace ProjectLauncher
 		/**
 		 * Get the name of the platform to launch on
 		 */
-		FName GetLaunchPlatformName() const;
+		UE_API FName GetLaunchPlatformName() const;
 
 		/** 
 		* Enumeration to choose where a value should be stored

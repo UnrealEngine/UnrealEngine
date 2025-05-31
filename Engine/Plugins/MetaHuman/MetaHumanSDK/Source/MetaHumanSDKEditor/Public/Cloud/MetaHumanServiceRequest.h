@@ -43,7 +43,7 @@ namespace UE::MetaHuman
 
 	DECLARE_DELEGATE_OneParam(FMetaHumanServiceUserEulaAcceptedCheck, bool Accepted);
 
-	class METAHUMANSDKEDITOR_API FMetaHumanServiceRequestBase;
+	class FMetaHumanServiceRequestBase;
 
 	// Subclass contexts must derive from this class for appropriate lifetimes
 	class FRequestContextBase : public TSharedFromThis<FRequestContextBase, ESPMode::ThreadSafe>
