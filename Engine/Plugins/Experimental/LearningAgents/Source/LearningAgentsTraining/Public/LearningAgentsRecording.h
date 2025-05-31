@@ -10,9 +10,11 @@
 
 #include "LearningAgentsRecording.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 /** A single recording of a series of observations and actions. */
 USTRUCT(BlueprintType)
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsRecord
+struct FLearningAgentsRecord
 {
 	GENERATED_BODY()
 
@@ -55,58 +57,58 @@ public:
 };
 
 /** Data asset representing an array of records. */
-UCLASS(BlueprintType, Blueprintable)
-class LEARNINGAGENTSTRAINING_API ULearningAgentsRecording : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class ULearningAgentsRecording : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsRecording();
-	ULearningAgentsRecording(FVTableHelper& Helper);
-	virtual ~ULearningAgentsRecording();
+	UE_API ULearningAgentsRecording();
+	UE_API ULearningAgentsRecording(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsRecording();
 
 public:
 
 	/** Resets this recording asset to be empty. */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
-	void ResetRecording();
+	UE_API void ResetRecording();
 
 	/** Appends the recording from "RecordingFile" to this recording.  */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
-	void AppendRecording();
+	UE_API void AppendRecording();
 
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	void LoadRecordingFromFile(const FFilePath& File);
+	UE_API void LoadRecordingFromFile(const FFilePath& File);
 
 	/** Save this recording to a file. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LearningAgents", meta = (RelativePath))
-	void SaveRecordingToFile(const FFilePath& File) const;
+	UE_API void SaveRecordingToFile(const FFilePath& File) const;
 
 	/** Append to this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	void AppendRecordingFromFile(const FFilePath& File);
+	UE_API void AppendRecordingFromFile(const FFilePath& File);
 
 	/** Loads this recording from the given recording asset */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void LoadRecordingFromAsset(ULearningAgentsRecording* RecordingAsset);
+	UE_API void LoadRecordingFromAsset(ULearningAgentsRecording* RecordingAsset);
 
 	/** Saves this recording to the given recording asset */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void SaveRecordingToAsset(ULearningAgentsRecording* RecordingAsset);
+	UE_API void SaveRecordingToAsset(ULearningAgentsRecording* RecordingAsset);
 
 	/** Appends this recording to the given recording asset */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void AppendRecordingToAsset(ULearningAgentsRecording* RecordingAsset);
+	UE_API void AppendRecordingToAsset(ULearningAgentsRecording* RecordingAsset);
 
 	/** Get the number of records */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetRecordNum() const;
+	UE_API int32 GetRecordNum() const;
 
 	/** Get the number of steps in a given record */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetRecordStepNum(const int32 Record) const;
+	UE_API int32 GetRecordStepNum(const int32 Record) const;
 
 	/**
 	 * Get the Observation Vector associated with a particular step of a given recording
@@ -117,7 +119,7 @@ public:
 	 * @param Step								Step of the recording
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void GetObservationVector(TArray<float>& OutObservationVector, int32& OutObservationCompatibilityHash, const int32 Record, const int32 Step);
+	UE_API void GetObservationVector(TArray<float>& OutObservationVector, int32& OutObservationCompatibilityHash, const int32 Record, const int32 Step);
 
 	/**
 	 * Get the Action Vector associated with a particular step of a given recording
@@ -128,12 +130,12 @@ public:
 	 * @param Step								Step of the recording
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 Record, const int32 Step);
+	UE_API void GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 Record, const int32 Step);
 
 public:
 
 	/** Marks this asset as modified even during PIE */
-	void ForceMarkDirty();
+	UE_API void ForceMarkDirty();
 
 public:
 
@@ -145,3 +147,5 @@ public:
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
 	TArray<FLearningAgentsRecord> Records;
 };
+
+#undef UE_API

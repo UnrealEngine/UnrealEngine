@@ -123,7 +123,7 @@ public:
 	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
 	[[nodiscard]] UE_API FAnsiStringView GetEffectiveDomain() const;
 
-	[[nodiscard]] UE_API TMulticastDelegateRegistration<void()>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
+	[[nodiscard]] TMulticastDelegateRegistration<void()>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
 
 	inline const TMultiMap<FString, FString>& GetNamespacesAndBuckets() const { return NamespacesAndBuckets; }
 

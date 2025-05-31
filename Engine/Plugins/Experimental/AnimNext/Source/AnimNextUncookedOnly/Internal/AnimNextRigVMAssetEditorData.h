@@ -12,6 +12,8 @@
 #include "Variables/AnimNextProgrammaticVariable.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
+#define UE_API ANIMNEXTUNCOOKEDONLY_API
+
 enum class ERigVMGraphNotifType : uint8;
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
@@ -131,40 +133,40 @@ public:
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
-UCLASS(Abstract)
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetEditorData : public UObject, public IRigVMClientHost, public IRigVMGraphFunctionHost, public IRigVMClientExternalModelHost
+UCLASS(MinimalAPI, Abstract)
+class UAnimNextRigVMAssetEditorData : public UObject, public IRigVMClientHost, public IRigVMGraphFunctionHost, public IRigVMClientExternalModelHost
 {
 	GENERATED_BODY()
 
 public:
 	/** Adds a parameter to this asset */
-	UAnimNextVariableEntry* AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UAnimNextVariableEntry* AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds an event graph to this asset */
-	UAnimNextEventGraphEntry* AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UAnimNextEventGraphEntry* AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a data interface to this asset */
-	UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a function to this asset */
-	URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Find an entry by name
-	UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
+	UE_API UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
 
 	// Get the external packaging status of this asset
 	bool IsUsingExternalPackages() const { return bUsesExternalPackages; }
 
 #if WITH_EDITOR
 	// Switch the external packaging status of this asset
-	static void SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages);
+	static UE_API void SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages);
 
 	// UI helper function
 	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, bUsesExternalPackages); }
 #endif
 
 	// Report an error to the user, typically used for scripting APIs
-	static void ReportError(const TCHAR* InMessage);
+	static UE_API void ReportError(const TCHAR* InMessage);
 
 protected:
 	friend class UE::AnimNext::Editor::SRigVMAssetView;
@@ -209,79 +211,79 @@ protected:
 	friend struct FAnimNextAnimationGraphTests;
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	virtual bool IsEditorOnly() const override { return true; }
-	virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;	
-	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;	
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 
-	void HandlePackageDone(const FEndLoadPackageContext& Context);
-	void HandlePackageDone();
+	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
+	UE_API void HandlePackageDone();
 
 	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const {}
 
 	// IRigVMClientHost interface
 	virtual FString GetAssetName() const override { return GetName(); }
-	virtual UClass* GetRigVMSchemaClass() const override;
-	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override;
-	virtual UClass* GetRigVMEdGraphClass() const override;
-	virtual UClass* GetRigVMEdGraphNodeClass() const override;
-	virtual UClass* GetRigVMEdGraphSchemaClass() const override;
-	virtual UClass* GetRigVMEditorSettingsClass() const override;
-	virtual FRigVMClient* GetRigVMClient() override;
-	virtual const FRigVMClient* GetRigVMClient() const override;
-	virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() override;
-	virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const override;
-	virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override;
-	virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override;
-	virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override;
-	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
-	virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const override;
-	virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const override;
-	virtual void RecompileVM() override;
-	virtual void RecompileVMIfRequired() override;
-	virtual void RequestAutoVMRecompilation() override;
-	virtual void SetAutoVMRecompile(bool bAutoRecompile) override;
-	virtual bool GetAutoVMRecompile() const override;
-	virtual void IncrementVMRecompileBracket() override;
-	virtual void DecrementVMRecompileBracket() override;
-	virtual void RefreshAllModels(ERigVMLoadType InLoadType) override;
-	virtual void OnRigVMRegistryChanged() override;
-	virtual void RequestRigVMInit() override;
-	virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const override;
-	virtual URigVMGraph* GetModel(const FString& InNodePath) const override;
-	virtual URigVMGraph* GetDefaultModel() const override;
-	virtual TArray<URigVMGraph*> GetAllModels() const override;
-	virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const override;
-	virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo =  true) override;
-	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
-	virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
-	virtual FRigVMGetFocusedGraph& OnGetFocusedGraph() override;
-	virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const override;
-	virtual URigVMGraph* GetFocusedModel() const override;
-	virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const override;
-	virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const override;
-	virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override;
-	virtual URigVMController* GetController(const UEdGraph* InEdGraph) const override;
-	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override;
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
-	virtual void SetupPinRedirectorsForBackwardsCompatibility() override;
-	virtual FRigVMGraphModifiedEvent& OnModified() override;
-	virtual bool IsFunctionPublic(const FName& InFunctionName) const override;
-	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override;
-	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override;
+	UE_API virtual UClass* GetRigVMSchemaClass() const override;
+	UE_API virtual UScriptStruct* GetRigVMExecuteContextStruct() const override;
+	UE_API virtual UClass* GetRigVMEdGraphClass() const override;
+	UE_API virtual UClass* GetRigVMEdGraphNodeClass() const override;
+	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
+	UE_API virtual UClass* GetRigVMEditorSettingsClass() const override;
+	UE_API virtual FRigVMClient* GetRigVMClient() override;
+	UE_API virtual const FRigVMClient* GetRigVMClient() const override;
+	UE_API virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() override;
+	UE_API virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const override;
+	UE_API virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override;
+	UE_API virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override;
+	UE_API virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override;
+	UE_API virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
+	UE_API virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const override;
+	UE_API virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const override;
+	UE_API virtual void RecompileVM() override;
+	UE_API virtual void RecompileVMIfRequired() override;
+	UE_API virtual void RequestAutoVMRecompilation() override;
+	UE_API virtual void SetAutoVMRecompile(bool bAutoRecompile) override;
+	UE_API virtual bool GetAutoVMRecompile() const override;
+	UE_API virtual void IncrementVMRecompileBracket() override;
+	UE_API virtual void DecrementVMRecompileBracket() override;
+	UE_API virtual void RefreshAllModels(ERigVMLoadType InLoadType) override;
+	UE_API virtual void OnRigVMRegistryChanged() override;
+	UE_API virtual void RequestRigVMInit() override;
+	UE_API virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const override;
+	UE_API virtual URigVMGraph* GetModel(const FString& InNodePath) const override;
+	UE_API virtual URigVMGraph* GetDefaultModel() const override;
+	UE_API virtual TArray<URigVMGraph*> GetAllModels() const override;
+	UE_API virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const override;
+	UE_API virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo =  true) override;
+	UE_API virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
+	UE_API virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
+	UE_API virtual FRigVMGetFocusedGraph& OnGetFocusedGraph() override;
+	UE_API virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const override;
+	UE_API virtual URigVMGraph* GetFocusedModel() const override;
+	UE_API virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const override;
+	UE_API virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const override;
+	UE_API virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override;
+	UE_API virtual URigVMController* GetController(const UEdGraph* InEdGraph) const override;
+	UE_API virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override;
+	UE_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
+	UE_API virtual void SetupPinRedirectorsForBackwardsCompatibility() override;
+	UE_API virtual FRigVMGraphModifiedEvent& OnModified() override;
+	UE_API virtual bool IsFunctionPublic(const FName& InFunctionName) const override;
+	UE_API virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override;
+	UE_API virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override;
 
 
 	// IRigVMGraphFunctionHost interface
-	virtual FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() override;
-	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override;
+	UE_API virtual FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() override;
+	UE_API virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override;
 
 	// IRigVMClientExternalModelHost interface
 	virtual const TArray<TObjectPtr<URigVMGraph>>& GetExternalModels() const override { return GraphModels; }
-	virtual TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name) override;
+	UE_API virtual TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name) override;
 
 	// Override called during initialization to determine what RigVM controller class is used
 	virtual TSubclassOf<URigVMController> GetControllerClass() const { return URigVMController::StaticClass(); }
@@ -290,29 +292,29 @@ protected:
 	virtual UScriptStruct* GetExecuteContextStruct() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetExecuteContextStruct, return nullptr;)
 
 	// Create and store a UEdGraph that corresponds to a URigVMGraph
-	virtual UEdGraph* CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce);
+	UE_API virtual UEdGraph* CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce);
 
 	// Create and store a UEdGraph that corresponds to a URigVMCollapseNode
-	virtual void CreateEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bForce);
+	UE_API virtual void CreateEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bForce);
 
 	// Destroy a UEdGraph that corresponds to a URigVMCollapseNode
-	virtual void RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify);
+	UE_API virtual void RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify);
 
 	// Remove the UEdGraph that corresponds to a URigVMGraph
-	virtual bool RemoveEdGraph(URigVMGraph* InModel);
+	UE_API virtual bool RemoveEdGraph(URigVMGraph* InModel);
 
 	// Initialize the asset for use
-	virtual void Initialize(bool bRecompileVM);
+	UE_API virtual void Initialize(bool bRecompileVM);
 
 	// Handle RigVM modification events
-	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
 	// Class to use when instantiating AssetUserData for the EditorData instance
-	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const;
+	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const;
 
 	// Override point called during initialization (PostLoad/PostDuplicate) used for setting up asset user data.
 	// By default this instantiates any asset user data that is missing according to GetAssetUserDataClass().
-	virtual void InitializeAssetUserData();
+	UE_API virtual void InitializeAssetUserData();
 
 	// Get all the kinds of entry for this asset
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetEntryClasses, return {};)
@@ -350,7 +352,7 @@ protected:
 	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const {}
 
 	// Helper for creating new sub-entries. Sets package flags and outers appropriately 
-	static UObject* CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass);
+	static UE_API UObject* CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass);
 
 	// Helper for creating new sub-entries. Sets package flags and outers appropriately
 	template<typename EntryClassType>
@@ -363,7 +365,7 @@ protected:
 	TConstArrayView<TObjectPtr<UAnimNextRigVMAssetEntry>> GetAllEntries() const { return Entries; } 
 
 	// Access all the UEdGraphs in this asset
-	TArray<UEdGraph*> GetAllEdGraphs() const;
+	UE_API TArray<UEdGraph*> GetAllEdGraphs() const;
 
 	// Iterate over all entries of the specified type
 	// If predicate returns false, iteration is stopped
@@ -443,72 +445,72 @@ protected:
 
 	// Remove an entry from the asset
 	// @return true if the item was removed
-	bool RemoveEntry(UAnimNextRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API bool RemoveEntry(UAnimNextRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Remove a number of entries from the asset
 	// @return true if any items were removed
-	bool RemoveEntries(TConstArrayView<UAnimNextRigVMAssetEntry*> InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API bool RemoveEntries(TConstArrayView<UAnimNextRigVMAssetEntry*> InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Remove all entries from the asset
 	// @return true if any items were removed
-	bool RemoveAllEntries(bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API bool RemoveAllEntries(bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	void BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject);
+	UE_API void BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
-	void ReconstructAllNodes();
+	UE_API void ReconstructAllNodes();
 
 	// Called from PostLoad to load external packages
-	void PostLoadExternalPackages();
+	UE_API void PostLoadExternalPackages();
 
 	// Find an entry that corresponds to the specified RigVMGraph. This uses the name of the graph to match the entry 
-	UAnimNextRigVMAssetEntry* FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const;
+	UE_API UAnimNextRigVMAssetEntry* FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const;
 
 	// Find an entry that corresponds to the specified RigVMGraph. This uses the name of the graph to match the entry 
-	UAnimNextRigVMAssetEntry* FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const;
+	UE_API UAnimNextRigVMAssetEntry* FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const;
 
 	// Checks all entries to see if any are public variables
-	bool HasPublicVariables() const;
+	UE_API bool HasPublicVariables() const;
 
 	// Gets any public variables that this asset has. Variables have no specified order.
 	// May recurse into implemented data interfaces, so public variables returned by this function may not be directly owned by this asset.
-	void GetPublicVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
+	UE_API void GetPublicVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
 
 	// Gets any variables that this asset has. Variables have no specified order.
 	// May recurse into implemented data interfaces (for public variables only), so variables returned by this function may not be directly owned by this asset.
-	void GetAllVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
+	UE_API void GetAllVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
 
 	// Refresh the 'external' models for the RigVM client to reference
-	void RefreshExternalModels();
+	UE_API void RefreshExternalModels();
 
 	// Clear the error info for all EdGraphNodes
-	void ClearErrorInfoForAllEdGraphs();
+	UE_API void ClearErrorInfoForAllEdGraphs();
 
 	// Handle compiler reporting
-	void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
 	// Support extra references in GC
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Add a new entry to this asset, taking into account external packaging status
-	void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+	UE_API void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
 
 	// Remove an entry to this asset, taking into account external packaging status
-	void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+	UE_API void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
 
 	// Remove any programmatic graphs generated during compilation and consign them to the transient package
-	void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
+	UE_API void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
 
 	// Remove any transient graphs in the passed-in array (e.g. generated during compilation) and consign them to the transient package
-	void RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs);
+	UE_API void RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs);
 
 	// Handle removing a notify
-	static void HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
+	static UE_API void HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
 
 	// Handle replacing a notify
-	static void HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
+	static UE_API void HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
 
 	// Check whether this asset should be recompiled
-	bool IsDirtyForRecompilation() const;
+	UE_API bool IsDirtyForRecompilation() const;
 
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)
@@ -594,3 +596,5 @@ protected:
 	bool bSuspendEditorDataNotifications = false;
 	bool bSuspendCompilationNotifications = false;
 };
+
+#undef UE_API

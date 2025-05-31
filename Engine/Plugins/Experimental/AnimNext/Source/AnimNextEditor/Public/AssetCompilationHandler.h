@@ -1,28 +1,32 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "IAssetCompilationHandler.h"
 
+#define UE_API ANIMNEXTEDITOR_API
+
 namespace UE::AnimNext::Editor
 {
 
 // Asset compiler that can compile assets based on UAnimNextRigVMAsset
-class ANIMNEXTEDITOR_API FAssetCompilationHandler : public IAssetCompilationHandler
+class FAssetCompilationHandler : public IAssetCompilationHandler
 {
 public:
-	explicit FAssetCompilationHandler(UObject* InAsset);
+	UE_API explicit FAssetCompilationHandler(UObject* InAsset);
 
 protected:
 	// IAssetCompilationHandler interface
-	virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) override;
-	virtual void SetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset, bool bInAutoCompile) override;
-	virtual bool GetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
-	virtual ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
+	UE_API virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) override;
+	UE_API virtual void SetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset, bool bInAutoCompile) override;
+	UE_API virtual bool GetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
+	UE_API virtual ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
 
 	int32 NumErrors = 0;
 	int32 NumWarnings = 0;
 };
 
 }
+
+#undef UE_API

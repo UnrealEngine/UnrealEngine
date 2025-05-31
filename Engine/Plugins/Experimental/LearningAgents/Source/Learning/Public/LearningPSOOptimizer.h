@@ -4,12 +4,14 @@
 
 #include "LearningOptimizer.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
 	* Settings for the PSO Optimizer. Defaults from https://www.jstage.jst.go.jp/article/imt/3/1/3_1_103/_pdf/-char/ja
 	*/
-	struct LEARNING_API FPSOOptimizerSettings
+	struct FPSOOptimizerSettings
 	{
 		// Amount to pull particles toward their local best
 		float LocalGain = 1.49455f;
@@ -26,17 +28,17 @@ namespace UE::Learning
 	*
 	* Gradient free optimizer based on Particle Swarm Optimization
 	*/
-	struct LEARNING_API FPSOOptimizer : public IOptimizer
+	struct FPSOOptimizer : public IOptimizer
 	{
-		FPSOOptimizer(const uint32 Seed, const FPSOOptimizerSettings& InSettings = FPSOOptimizerSettings());
+		UE_API FPSOOptimizer(const uint32 Seed, const FPSOOptimizerSettings& InSettings = FPSOOptimizerSettings());
 
-		virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
+		UE_API virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
 
-		virtual void Reset(
+		UE_API virtual void Reset(
 			TLearningArrayView<2, float> OutSamples,
 			const TLearningArrayView<1, const float> InitialGuess) override final;
 
-		virtual void Update(
+		UE_API virtual void Update(
 			TLearningArrayView<2, float> InOutSamples,
 			const TLearningArrayView<1, const float> Losses,
 			const ELogSetting LogSettings = ELogSetting::Normal) override final;
@@ -59,3 +61,4 @@ namespace UE::Learning
 }
 
 
+#undef UE_API

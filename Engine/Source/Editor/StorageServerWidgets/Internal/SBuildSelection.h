@@ -16,6 +16,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API STORAGESERVERWIDGETS_API
+
 class SMultiSelectComboBox;
 
 namespace UE::BuildSelection::Internal{ struct FListBuildsState; }
@@ -24,7 +26,7 @@ DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServ
 	FStringView /*Name*/,
 	FStringView /*Platform*/);
 
-class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
+class SBuildSelection : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SBuildSelection)
 		: _ZenServiceInstance(nullptr)
@@ -49,7 +51,7 @@ class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
 	};
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 	enum class EBuildType
@@ -62,30 +64,30 @@ private:
 		Unknown,
 		Count
 	};
-	EBuildType GetSelectedBuildType() const;
-	void RebuildLists();
-	void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
-	void RegenerateActivePlatformFilters();
-	void ValidateBuildGroupSelection();
-	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
-	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
-	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
-	void OnOpenDestinationDirectoryClicked();
-	TSharedRef<SWidget> GetBuildDestinationPanel();
-	TSharedRef<SWidget> GetGridPanel();
-	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
+	UE_API EBuildType GetSelectedBuildType() const;
+	UE_API void RebuildLists();
+	UE_API void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
+	UE_API void RegenerateActivePlatformFilters();
+	UE_API void ValidateBuildGroupSelection();
+	UE_API TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
+	UE_API bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
+	UE_API TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	UE_API TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
+	UE_API void OnOpenDestinationDirectoryClicked();
+	UE_API TSharedRef<SWidget> GetBuildDestinationPanel();
+	UE_API TSharedRef<SWidget> GetGridPanel();
+	UE_API void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 
-	FString& GetUserSelectedDestination();
-	FString GetUserSelectedDestination() const;
-	FString GetDefaultDestination() const;
-	FString GetEffectiveDestination() const;
+	UE_API FString& GetUserSelectedDestination();
+	UE_API FString GetUserSelectedDestination() const;
+	UE_API FString GetDefaultDestination() const;
+	UE_API FString GetEffectiveDestination() const;
 
-	static FString SanitizeForPath(const FString& InString);
-	static FString SanitizeForZenId(const FString& InString);
-	static FString SanitizeBucketSegment(const FString& InString);
+	static UE_API FString SanitizeForPath(const FString& InString);
+	static UE_API FString SanitizeForZenId(const FString& InString);
+	static UE_API FString SanitizeBucketSegment(const FString& InString);
 
-	FReply ExploreDestination_OnClicked();
+	UE_API FReply ExploreDestination_OnClicked();
 
 	FString BuildUrl;
 	FString BuildId;
@@ -145,3 +147,5 @@ public:
 private:
 	FBuildSelectionBuildGroupPtr BuildGroup;
 };
+
+#undef UE_API

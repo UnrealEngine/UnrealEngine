@@ -6,13 +6,15 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
 	* Neural-network based critic object. Stores various settings and intermediate
 	* storage required to evaluate the given network for the provided number of instances.
 	*/
-	struct LEARNING_API FNeuralNetworkCritic
+	struct FNeuralNetworkCritic
 	{
 		/**
 		 * Create a new Critic Object which takes the encoded observation state, and the memory state, and outputs the expected discounted returns.
@@ -23,7 +25,7 @@ namespace UE::Learning
 		 * @param InNeuralNetwork				Neural network object
 		 * @param InInferenceSettings			Inference settings
 		 */
-		FNeuralNetworkCritic(
+		UE_API FNeuralNetworkCritic(
 			const int32 InMaxInstanceNum,
 			const int32 InObservationEncodedNum,
 			const int32 InMemoryStateNum,
@@ -38,17 +40,17 @@ namespace UE::Learning
 		 * @param InputMemoryState					Input memory state of shape (MaxInstanceNum, MemoryStateNum)
 		 * @param Instances							Set of instances to evaluate
 		 */
-		void Evaluate(
+		UE_API void Evaluate(
 			TLearningArrayView<1, float> OutputReturns,
 			const TLearningArrayView<2, const float> InputObservationVectorsEncoded,
 			const TLearningArrayView<2, const float> InputMemoryState,
 			const FIndexSet Instances);
 
 		/** Sets the NeuralNetwork and re-creates the NeuralNetworkInference object */
-		void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
+		UE_API void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
 
 		/** Gets the NeuralNetwork associated with this Critic */
-		const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
+		UE_API const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
 
 	private:
 
@@ -59,3 +61,5 @@ namespace UE::Learning
 		TLearningArray<2, float> Input;
 	};
 }
+
+#undef UE_API

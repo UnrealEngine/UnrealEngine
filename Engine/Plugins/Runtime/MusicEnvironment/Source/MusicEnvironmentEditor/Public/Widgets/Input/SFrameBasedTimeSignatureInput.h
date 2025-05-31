@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,7 +6,9 @@
 #include "FrameBasedMusicMap.h"
 #include "Styling/CoreStyle.h"
 
-class MUSICENVIRONMENTEDITOR_API SFrameBasedTimeSignatureInput : public SCompoundWidget
+#define UE_API MUSICENVIRONMENTEDITOR_API
+
+class SFrameBasedTimeSignatureInput : public SCompoundWidget
 {
 public:
 
@@ -36,11 +38,11 @@ public:
 		
 SLATE_END_ARGS()
 
-void Construct(const FArguments& InArgs);
+UE_API void Construct(const FArguments& InArgs);
 
-	FFrameBasedTimeSignature GetValue() const;
+	UE_API FFrameBasedTimeSignature GetValue() const;
 
-	void SetValue(const FFrameBasedTimeSignature& Value);
+	UE_API void SetValue(const FFrameBasedTimeSignature& Value);
 	
 private:
 
@@ -55,12 +57,14 @@ private:
 	TAttribute< int32 > MaxDenominator;
 	FOnValueCommitted OnValueCommitted;
 
-	FString GetValueAsString() const;
-	FText GetValueAsText() const;
+	UE_API FString GetValueAsString() const;
+	UE_API FText GetValueAsText() const;
 
-	static TOptional<FFrameBasedTimeSignature> ParseValueFromString(const FString& InString); 
+	static UE_API TOptional<FFrameBasedTimeSignature> ParseValueFromString(const FString& InString); 
 
-	void TextBox_OnTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+	UE_API void TextBox_OnTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
 	
-	bool TextBox_VerifyTextChanged(const FText& InText, FText& OutErrorMessage) const; 
+	UE_API bool TextBox_VerifyTextChanged(const FText& InText, FText& OutErrorMessage) const; 
 };
+
+#undef UE_API

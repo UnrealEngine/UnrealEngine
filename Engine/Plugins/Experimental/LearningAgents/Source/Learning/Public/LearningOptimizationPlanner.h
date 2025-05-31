@@ -5,6 +5,8 @@
 #include "LearningArray.h"
 #include "LearningLog.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	struct IOptimizer;
@@ -13,9 +15,9 @@ namespace UE::Learning
 	/**
 	* Basic buffer containing some additional data used during optimization planning
 	*/
-	struct LEARNING_API FOptimizationPlannerBuffer
+	struct FOptimizationPlannerBuffer
 	{
-		void Resize(
+		UE_API void Resize(
 			const int32 SampleNum,
 			const int32 StepNum,
 			const int32 ActionVectorDimensionNum);
@@ -132,3 +134,5 @@ namespace UE::Learning
 
 	}
 }
+
+#undef UE_API

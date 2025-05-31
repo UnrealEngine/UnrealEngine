@@ -19,6 +19,8 @@
 
 #include "TypedElementDatabaseCompatibility.generated.h"
 
+#define UE_API TEDSCORE_API
+
 struct FMassActorManager;
 class UTypedElementMementoSystem;
 
@@ -28,8 +30,8 @@ namespace UE::Editor::DataStorage
 	class ICoreProvider;
 } // namespace UE::Editor::DataStorage
 
-UCLASS()
-class TEDSCORE_API UEditorDataStorageCompatibility
+UCLASS(MinimalAPI)
+class UEditorDataStorageCompatibility
 	: public UObject
 	, public UE::Editor::DataStorage::ICompatibilityProvider
 {
@@ -41,29 +43,29 @@ class TEDSCORE_API UEditorDataStorageCompatibility
 public:
 	~UEditorDataStorageCompatibility() override = default;
 
-	void Initialize(UEditorDataStorage* InStorage);
-	void PostInitialize(UEditorDataStorage* InStorage);
-	void Deinitialize();
+	UE_API void Initialize(UEditorDataStorage* InStorage);
+	UE_API void PostInitialize(UEditorDataStorage* InStorage);
+	UE_API void Deinitialize();
 
-	void RegisterRegistrationFilter(ObjectRegistrationFilter Filter) override;
-	void RegisterDealiaserCallback(ObjectToRowDealiaser Dealiaser) override;
-	void RegisterTypeTableAssociation(TWeakObjectPtr<UStruct> TypeInfo, UE::Editor::DataStorage::TableHandle Table) override;
-	FDelegateHandle RegisterObjectAddedCallback(UE::Editor::DataStorage::ObjectAddedCallback&& OnObjectAdded);
-	void UnregisterObjectAddedCallback(FDelegateHandle Handle);
-	FDelegateHandle RegisterObjectRemovedCallback(UE::Editor::DataStorage::ObjectRemovedCallback&& OnObjectRemoved);
-	void UnregisterObjectRemovedCallback(FDelegateHandle Handle);
+	UE_API void RegisterRegistrationFilter(ObjectRegistrationFilter Filter) override;
+	UE_API void RegisterDealiaserCallback(ObjectToRowDealiaser Dealiaser) override;
+	UE_API void RegisterTypeTableAssociation(TWeakObjectPtr<UStruct> TypeInfo, UE::Editor::DataStorage::TableHandle Table) override;
+	UE_API FDelegateHandle RegisterObjectAddedCallback(UE::Editor::DataStorage::ObjectAddedCallback&& OnObjectAdded);
+	UE_API void UnregisterObjectAddedCallback(FDelegateHandle Handle);
+	UE_API FDelegateHandle RegisterObjectRemovedCallback(UE::Editor::DataStorage::ObjectRemovedCallback&& OnObjectRemoved);
+	UE_API void UnregisterObjectRemovedCallback(FDelegateHandle Handle);
 	
-	UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(UObject* Object) override;
-	UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo) override;
+	UE_API UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(UObject* Object) override;
+	UE_API UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo) override;
 	
-	void RemoveCompatibleObjectExplicit(UObject* Object) override;
-	void RemoveCompatibleObjectExplicit(void* Object) override;
+	UE_API void RemoveCompatibleObjectExplicit(UObject* Object) override;
+	UE_API void RemoveCompatibleObjectExplicit(void* Object) override;
 
-	UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const UObject* Object) const override;
-	UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const void* Object) const override;
+	UE_API UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const UObject* Object) const override;
+	UE_API UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const void* Object) const override;
 
-	bool SupportsExtension(FName Extension) const override;
-	void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
+	UE_API bool SupportsExtension(FName Extension) const override;
+	UE_API void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
 	
 private:
 	// The below changes expect UEditorDataStorageCompatibility to be the object passed in to StoreUndo.
@@ -100,41 +102,41 @@ private:
 		UE::Editor::DataStorage::RowHandle MementoRow = UE::Editor::DataStorage::InvalidRowHandle;
 	};
 
-	void Prepare();
-	void Reset();
-	void CreateStandardArchetypes();
-	void RegisterTypeInformationQueries();
+	UE_API void Prepare();
+	UE_API void Reset();
+	UE_API void CreateStandardArchetypes();
+	UE_API void RegisterTypeInformationQueries();
 	
-	bool ShouldAddObject(const UObject* Object) const;
-	UE::Editor::DataStorage::TableHandle FindBestMatchingTable(const UStruct* TypeInfo) const;
+	UE_API bool ShouldAddObject(const UObject* Object) const;
+	UE_API UE::Editor::DataStorage::TableHandle FindBestMatchingTable(const UStruct* TypeInfo) const;
 	template<bool bEnableTransactions>
 	UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicitTransactionable(UObject* Object);
 	template<bool bEnableTransactions>
 	void RemoveCompatibleObjectExplicitTransactionable(const UObject* Object);
 	template<bool bEnableTransactions>
 	void RemoveCompatibleObjectExplicitTransactionable(const UObject* Object, UE::Editor::DataStorage::RowHandle ObjectRow);
-	UE::Editor::DataStorage::RowHandle DealiasObject(const UObject* Object) const;
+	UE_API UE::Editor::DataStorage::RowHandle DealiasObject(const UObject* Object) const;
 
-	void Tick();
-	void TickPendingCommands();
-	void TickPendingUObjectRegistration();
-	void TickPendingExternalObjectRegistration();
-	void TickObjectSync();
+	UE_API void Tick();
+	UE_API void TickPendingCommands();
+	UE_API void TickPendingUObjectRegistration();
+	UE_API void TickPendingExternalObjectRegistration();
+	UE_API void TickObjectSync();
 
-	void OnPrePropertyChanged(UObject* Object, const FEditPropertyChain& PropertyChain);
-	void OnPostEditChangeProperty(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
-	void OnObjectModified(UObject* Object);
-	void TriggerOnObjectAdded(const void* Object, UE::Editor::DataStorage::FObjectTypeInfo TypeInfo, UE::Editor::DataStorage::RowHandle Row) const;
-	void TriggerOnPreObjectRemoved(const void* Object, UE::Editor::DataStorage::FObjectTypeInfo TypeInfo, UE::Editor::DataStorage::RowHandle Row) const;
-	void OnObjectReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& ReplacedObjects);
+	UE_API void OnPrePropertyChanged(UObject* Object, const FEditPropertyChain& PropertyChain);
+	UE_API void OnPostEditChangeProperty(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnObjectModified(UObject* Object);
+	UE_API void TriggerOnObjectAdded(const void* Object, UE::Editor::DataStorage::FObjectTypeInfo TypeInfo, UE::Editor::DataStorage::RowHandle Row) const;
+	UE_API void TriggerOnPreObjectRemoved(const void* Object, UE::Editor::DataStorage::FObjectTypeInfo TypeInfo, UE::Editor::DataStorage::RowHandle Row) const;
+	UE_API void OnObjectReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& ReplacedObjects);
 
-	void OnPostGcUnreachableAnalysis();
+	UE_API void OnPostGcUnreachableAnalysis();
 
-	void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues InitializationValues);
-	void OnPreWorldFinishDestroy(UWorld* World);
+	UE_API void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues InitializationValues);
+	UE_API void OnPreWorldFinishDestroy(UWorld* World);
 
-	void OnActorDestroyed(AActor* Actor);
-	void OnActorOuterChanged(AActor* Actor, UObject* Outer);
+	UE_API void OnActorDestroyed(AActor* Actor);
+	UE_API void OnActorOuterChanged(AActor* Actor, UObject* Outer);
 
 	struct FPendingTypeInformationUpdate
 	{
@@ -246,3 +248,5 @@ private:
 };
 
 SIZE_T GetTypeHash(const UEditorDataStorageCompatibility::FSyncTagInfo& Column);
+
+#undef UE_API

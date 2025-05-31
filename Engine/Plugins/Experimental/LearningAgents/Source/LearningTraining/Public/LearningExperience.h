@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API LEARNINGTRAINING_API
+
 class FJsonObject;
 
 namespace UE::Learning
@@ -20,7 +22,7 @@ namespace UE::Learning
 	/**
 	* Buffer storing the observations, actions, and rewards of multiple instances over an episode
 	*/
-	struct LEARNINGTRAINING_API FEpisodeBuffer
+	struct FEpisodeBuffer
 	{
 		friend struct FReplayBuffer;
 
@@ -30,70 +32,70 @@ namespace UE::Learning
 		* @param InMaxInstanceNum				Maximum number of instances
 		* @param InMaxStepNum					Maximum number of steps in an episode
 		*/
-		void Resize(const int32 InMaxInstanceNum, const int32 InMaxStepNum);
+		UE_API void Resize(const int32 InMaxInstanceNum, const int32 InMaxStepNum);
 
 		/**
 		* Reset the buffer for the given set of instances
 		*/
-		void Reset(const FIndexSet Instances);
+		UE_API void Reset(const FIndexSet Instances);
 
 
 		// Observations
 
-		int32 AddObservations(const FName& Name, const int32 SchemaId, const int32 Size);
+		UE_API int32 AddObservations(const FName& Name, const int32 SchemaId, const int32 Size);
 
-		void PushObservations(const int32 ObservationId, const TLearningArrayView<2, const float> InObservations, const FIndexSet Instances);
+		UE_API void PushObservations(const int32 ObservationId, const TLearningArrayView<2, const float> InObservations, const FIndexSet Instances);
 
-		const TLearningArrayView<2, const float> GetObservations(const int32 ObservationId, const int32 InstanceIdx) const;
+		UE_API const TLearningArrayView<2, const float> GetObservations(const int32 ObservationId, const int32 InstanceIdx) const;
 
 
 		// Actions
 
-		int32 AddActions(const FName& Name, const int32 SchemaId, const int32 Size);
+		UE_API int32 AddActions(const FName& Name, const int32 SchemaId, const int32 Size);
 
-		void PushActions(const int32 ActionId, const TLearningArrayView<2, const float> InActions, const FIndexSet Instances);
+		UE_API void PushActions(const int32 ActionId, const TLearningArrayView<2, const float> InActions, const FIndexSet Instances);
 
-		const TLearningArrayView<2, const float> GetActions(const int32 ActionId, const int32 InstanceIdx) const;
+		UE_API const TLearningArrayView<2, const float> GetActions(const int32 ActionId, const int32 InstanceIdx) const;
 
 
 		// Action Modifiers
 
-		int32 AddActionModifiers(const FName& Name, const int32 SchemaId, const int32 Size);
+		UE_API int32 AddActionModifiers(const FName& Name, const int32 SchemaId, const int32 Size);
 
-		void PushActionModifiers(const int32 ActionModifierId, const TLearningArrayView<2, const float> InActionModifiers, const FIndexSet Instances);
+		UE_API void PushActionModifiers(const int32 ActionModifierId, const TLearningArrayView<2, const float> InActionModifiers, const FIndexSet Instances);
 
-		const TLearningArrayView<2, const float> GetActionModifiers(const int32 ActiActionModifierIdnId, const int32 InstanceIdx) const;
+		UE_API const TLearningArrayView<2, const float> GetActionModifiers(const int32 ActiActionModifierIdnId, const int32 InstanceIdx) const;
 
 
 		// Memory States
 
-		int32 AddMemoryStates(const FName& Name, const int32 Size);
+		UE_API int32 AddMemoryStates(const FName& Name, const int32 Size);
 
-		void PushMemoryStates(const int32 MemoryStateId, const TLearningArrayView<2, const float> InMemoryStates, const FIndexSet Instances);
+		UE_API void PushMemoryStates(const int32 MemoryStateId, const TLearningArrayView<2, const float> InMemoryStates, const FIndexSet Instances);
 
-		const TLearningArrayView<2, const float> GetMemoryStates(const int32 MemoryStateId, const int32 InstanceIdx) const;
+		UE_API const TLearningArrayView<2, const float> GetMemoryStates(const int32 MemoryStateId, const int32 InstanceIdx) const;
 
 
 		// Rewards
 
-		int32 AddRewards(const FName& Name, const int32 Size);
+		UE_API int32 AddRewards(const FName& Name, const int32 Size);
 
 		// Convenience overload for pushing rewards from a Training Environment
-		void PushRewards(const int32 RewardId, const TLearningArrayView<1, const float> InRewards, const FIndexSet Instances);
+		UE_API void PushRewards(const int32 RewardId, const TLearningArrayView<1, const float> InRewards, const FIndexSet Instances);
 
-		void PushRewards(const int32 RewardId, const TLearningArrayView<2, const float> InRewards, const FIndexSet Instances);
+		UE_API void PushRewards(const int32 RewardId, const TLearningArrayView<2, const float> InRewards, const FIndexSet Instances);
 
-		const TLearningArrayView<2, const float> GetRewards(const int32 RewardId, const int32 InstanceIdx) const;
+		UE_API const TLearningArrayView<2, const float> GetRewards(const int32 RewardId, const int32 InstanceIdx) const;
 
 
 		// Episode Step Nums
 
-		void IncrementEpisodeStepNums(const FIndexSet Instances);
+		UE_API void IncrementEpisodeStepNums(const FIndexSet Instances);
 
-		const TLearningArrayView<1, const int32> GetEpisodeStepNums() const;
+		UE_API const TLearningArrayView<1, const int32> GetEpisodeStepNums() const;
 
-		int32 GetMaxInstanceNum() const;
-		int32 GetMaxStepNum() const;
+		UE_API int32 GetMaxInstanceNum() const;
+		UE_API int32 GetMaxStepNum() const;
 
 	private:
 
@@ -137,7 +139,7 @@ namespace UE::Learning
 	* Large buffer that sequentially concatenates a series of episodes in a large
 	* flat array. Used to collate episodic data together from multiple instances.
 	*/
-	struct LEARNINGTRAINING_API FReplayBuffer
+	struct FReplayBuffer
 	{
 		/**
 		* Resizes the replay buffer.
@@ -146,7 +148,7 @@ namespace UE::Learning
 		* @param MaxEpisodeNum		Maximum number of episodes to be stored in the buffer
 		* @param MaxStepNum			Maximum number of steps to be stored in the buffer
 		*/
-		void Resize(
+		UE_API void Resize(
 			const FEpisodeBuffer& EpisodeBuffer,
 			const int32 InMaxEpisodeNum = 2048,
 			const int32 InMaxStepNum = 16384);
@@ -154,7 +156,7 @@ namespace UE::Learning
 		/**
 		* Reset the replay buffer. Does not free memory - just resets episode and sample num to zero.
 		*/
-		void Reset();
+		UE_API void Reset();
 
 		/**
 		* Add a set of episodes to the replay buffer
@@ -168,7 +170,7 @@ namespace UE::Learning
 		*
 		* @returns								True when the replay buffer is full
 		*/
-		bool AddEpisodes(
+		UE_API bool AddEpisodes(
 			const TLearningArrayView<1, const ECompletionMode> InEpisodeCompletionModes,
 			const TArrayView<const TLearningArrayView<2, const float>> InEpisodeFinalObservations,
 			const TArrayView<const TLearningArrayView<2, const float>> InEpisodeFinalMemoryStates,
@@ -183,7 +185,7 @@ namespace UE::Learning
 		 * time, it seems logical to have the data records be implemented in terms of EpisodeBuffer(s), in which case
 		 * this method may no longer be needed.
 		 */
-		void AddRecords(
+		UE_API void AddRecords(
 			const int32 InEpisodeNum,
 			const int32 InMaxStepNum,
 			const int32 ObservationSchemaId,
@@ -195,39 +197,39 @@ namespace UE::Learning
 			const TLearningArrayView<2, const float> RecordedObservations,
 			const TLearningArrayView<2, const float> RecordedActions);
 
-		bool HasCompletions() const;
+		UE_API bool HasCompletions() const;
 
-		bool HasFinalObservations() const;
+		UE_API bool HasFinalObservations() const;
 
-		bool HasFinalMemoryStates() const;
+		UE_API bool HasFinalMemoryStates() const;
 
-		int32 GetMaxEpisodeNum() const;
-		int32 GetMaxStepNum() const;
-		int32 GetEpisodeNum() const;
-		int32 GetStepNum() const;
+		UE_API int32 GetMaxEpisodeNum() const;
+		UE_API int32 GetMaxStepNum() const;
+		UE_API int32 GetEpisodeNum() const;
+		UE_API int32 GetStepNum() const;
 
-		const TLearningArrayView<1, const int32> GetEpisodeStarts() const;
-		const TLearningArrayView<1, const int32> GetEpisodeLengths() const;
-		const TLearningArrayView<1, const ECompletionMode> GetEpisodeCompletionModes() const;
+		UE_API const TLearningArrayView<1, const int32> GetEpisodeStarts() const;
+		UE_API const TLearningArrayView<1, const int32> GetEpisodeLengths() const;
+		UE_API const TLearningArrayView<1, const ECompletionMode> GetEpisodeCompletionModes() const;
 		
-		int32 GetObservationsNum() const;
-		const TLearningArrayView<2, const float> GetObservations(const int32 Index) const;
-		const TLearningArrayView<2, const float> GetEpisodeFinalObservations(const int32 Index) const;
+		UE_API int32 GetObservationsNum() const;
+		UE_API const TLearningArrayView<2, const float> GetObservations(const int32 Index) const;
+		UE_API const TLearningArrayView<2, const float> GetEpisodeFinalObservations(const int32 Index) const;
 
-		int32 GetActionsNum() const;
-		const TLearningArrayView<2, const float> GetActions(const int32 Index) const;
+		UE_API int32 GetActionsNum() const;
+		UE_API const TLearningArrayView<2, const float> GetActions(const int32 Index) const;
 
-		int32 GetActionModifiersNum() const;
-		const TLearningArrayView<2, const float> GetActionModifiers(const int32 Index) const;
+		UE_API int32 GetActionModifiersNum() const;
+		UE_API const TLearningArrayView<2, const float> GetActionModifiers(const int32 Index) const;
 
-		int32 GetMemoryStatesNum() const;
-		const TLearningArrayView<2, const float> GetMemoryStates(const int32 Index) const;
-		const TLearningArrayView<2, const float> GetEpisodeFinalMemoryStates(const int32 Index) const;
+		UE_API int32 GetMemoryStatesNum() const;
+		UE_API const TLearningArrayView<2, const float> GetMemoryStates(const int32 Index) const;
+		UE_API const TLearningArrayView<2, const float> GetEpisodeFinalMemoryStates(const int32 Index) const;
 		
-		int32 GetRewardsNum() const;
-		const TLearningArrayView<2, const float> GetRewards(const int32 Index) const;
+		UE_API int32 GetRewardsNum() const;
+		UE_API const TLearningArrayView<2, const float> GetRewards(const int32 Index) const;
 
-		TSharedRef<FJsonObject> AsJsonConfig(const int32 ReplayBufferId) const;
+		UE_API TSharedRef<FJsonObject> AsJsonConfig(const int32 ReplayBufferId) const;
 
 	private:
 
@@ -313,3 +315,5 @@ namespace UE::Learning
 			const FIndexSet Instances);
 	}
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "LearningAgentsEntitiesManagerComponent.h"
 #include "LearningAgentsGym.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 #define INVALID_GYM_VECTOR (FVector::ZeroVector)
 #define INVALID_GYM_ROTATOR (FRotator::ZeroRotator)
 
@@ -19,21 +21,21 @@ class ILearningAgentsLearningComponentInterface;
 /**
  * The Gym Base abstract class handles the start and reset of entities training in a single gym.
  */
-UCLASS(Abstract, BlueprintType)
-class LEARNINGAGENTSTRAINING_API ALearningAgentsGymBase : public AActor
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class ALearningAgentsGymBase : public AActor
 {
 	GENERATED_BODY()
 	
 public:
-	ALearningAgentsGymBase();
+	UE_API ALearningAgentsGymBase();
 
 	/** Initializes the gym at the start of training. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Resets the gym for a new training episode. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void Reset();
+	UE_API void Reset();
 
 public:
 	/** Event called at a gym's initialization. */
@@ -51,16 +53,16 @@ public:
 public:
 	/** Retrieves the current random stream used by the Gym.*/
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	void GetRandomStream(FRandomStream& OutRandomStream) const;
+	UE_API void GetRandomStream(FRandomStream& OutRandomStream) const;
 	
 	/** Retrieves the current random stream used by the Gym.*/
-	TSharedPtr<FRandomStream> GetRandomStream() const;
+	UE_API TSharedPtr<FRandomStream> GetRandomStream() const;
 
 	/** Sets the random stream used by the Gym.*/
-	void SetRandomStream(const TSharedPtr<FRandomStream>& InRandomStream);
+	UE_API void SetRandomStream(const TSharedPtr<FRandomStream>& InRandomStream);
 
 	/** Checks if an actor is training in this gym.*/
-	bool IsMemberOfGym(TObjectPtr<AActor> Actor) const;
+	UE_API bool IsMemberOfGym(TObjectPtr<AActor> Actor) const;
 
 	/** Generates a random rotator using the gym's random stream.*/
 	virtual FRotator GenerateRandomRotationInGym() const PURE_VIRTUAL(ALearningAgentsGymBase::GenerateRandomRotationInGym, return INVALID_GYM_ROTATOR;);
@@ -84,5 +86,7 @@ protected:
 	UPROPERTY()
 	TArray<TScriptInterface<ILearningAgentsLearningComponentInterface>> LearningComponents;
 
-	void PopulateLearningComponents();
+	UE_API void PopulateLearningComponents();
 };
+
+#undef UE_API

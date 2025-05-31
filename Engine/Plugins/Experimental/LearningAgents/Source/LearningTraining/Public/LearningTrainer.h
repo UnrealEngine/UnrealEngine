@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "HAL/PlatformProcess.h"
 
+#define UE_API LEARNINGTRAINING_API
+
 class FJsonObject;
 
 namespace UE::Learning
@@ -75,10 +77,10 @@ namespace UE::Learning
 	/**
 	* Simple managed subprocess similar to FMonitoredProcess
 	*/
-	struct LEARNINGTRAINING_API FSubprocess
+	struct FSubprocess
 	{
 		/** Will Terminate the subprocess if it is running. */
-		~FSubprocess();
+		UE_API ~FSubprocess();
 
 		/**
 		 * Launches a new subprocess.
@@ -88,22 +90,22 @@ namespace UE::Learning
 		 * @param Flags Subprocess flags.
 		 * @returns true if the launch was successful, otherwise false
 		 */
-		bool Launch(const FString& Path, const FString& Params, const ESubprocessFlags Flags);
+		UE_API bool Launch(const FString& Path, const FString& Params, const ESubprocessFlags Flags);
 
 		/** 
 		* Return true if the Subprocess is launched and running, otherwise false.
 		*/
-		bool IsRunning() const;
+		UE_API bool IsRunning() const;
 
 		/**
 		* Terminates the subprocess
 		*/
-		void Terminate();
+		UE_API void Terminate();
 
 		/**
 		* Outputs anything the subprocess has written to stdout to the log line-by-line and returns true if the subprocess is still running.
 		*/
-		bool Update();
+		UE_API bool Update();
 
 	private:
 
@@ -265,3 +267,5 @@ namespace UE::Learning
 	}
 
 }
+
+#undef UE_API

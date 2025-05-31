@@ -6,11 +6,13 @@
 
 #include "LearningAgentsRewards.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 class ULearningAgentsManagerListener;
 class USplineComponent;
 
-UCLASS(BlueprintType)
-class LEARNINGAGENTSTRAINING_API ULearningAgentsRewards : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningAgentsRewards : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -30,7 +32,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeReward(
+	static UE_API float MakeReward(
 		const float RewardValue, 
 		const float RewardScale = 1.0f, 
 		const FName Tag = TEXT("Reward"),
@@ -54,7 +56,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardOnCondition(
+	static UE_API float MakeRewardOnCondition(
 		const bool bCondition, 
 		const float RewardScale = 1.0f,
 		const FName Tag = TEXT("ConditionReward"),
@@ -80,7 +82,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromLocationDifference(
+	static UE_API float MakeRewardFromLocationDifference(
 		const FVector LocationA,
 		const FVector LocationB,
 		const float LocationScale = 100.0f,
@@ -108,7 +110,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardOnLocationDifferenceBelowThreshold(
+	static UE_API float MakeRewardOnLocationDifferenceBelowThreshold(
 		const FVector LocationA, 
 		const FVector LocationB, 
 		const float DistanceThreshold = 100.0f, 
@@ -136,7 +138,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardOnLocationDifferenceAboveThreshold(
+	static UE_API float MakeRewardOnLocationDifferenceAboveThreshold(
 		const FVector LocationA,
 		const FVector LocationB,
 		const float DistanceThreshold = 100.0f,
@@ -164,7 +166,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromLocationSimilarity(
+	static UE_API float MakeRewardFromLocationSimilarity(
 		const FVector LocationA, 
 		const FVector LocationB, 
 		const float LocationScale = 100.0f, 
@@ -193,7 +195,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromRotationSimilarity(
+	static UE_API float MakeRewardFromRotationSimilarity(
 		const FRotator RotationA, 
 		const FRotator RotationB, 
 		const float RewardScale = 1.0f,
@@ -223,7 +225,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromRotationSimilarityAsQuats(
+	static UE_API float MakeRewardFromRotationSimilarityAsQuats(
 		const FQuat RotationA, 
 		const FQuat RotationB, 
 		const float RewardScale = 1.0f,
@@ -253,7 +255,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromAngleSimilarity(
+	static UE_API float MakeRewardFromAngleSimilarity(
 		const float AngleA, 
 		const float AngleB, 
 		const float RewardScale = 1.0f,
@@ -284,7 +286,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener", DirectionA="1.0,0.0,0.0", DirectionB = "1.0,0.0,0.0"))
-	static float MakeRewardFromDirectionSimilarity(
+	static UE_API float MakeRewardFromDirectionSimilarity(
 		const FVector DirectionA, 
 		const FVector DirectionB, 
 		const float RewardScale = 1.0f,
@@ -316,7 +318,7 @@ public:
 	 * @return The resulting reward value.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6, DefaultToSelf = "VisualLoggerListener"))
-	static float MakeRewardFromVelocityAlongSpline(
+	static UE_API float MakeRewardFromVelocityAlongSpline(
 		const USplineComponent* SplineComponent, 
 		const FVector Location, 
 		const FVector Velocity, 
@@ -330,3 +332,5 @@ public:
 		const FVector VisualLoggerLocation = FVector::ZeroVector,
 		const FLinearColor VisualLoggerColor = FLinearColor::Green);
 };
+
+#undef UE_API

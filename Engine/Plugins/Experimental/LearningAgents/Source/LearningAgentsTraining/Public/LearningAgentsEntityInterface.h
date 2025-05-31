@@ -7,6 +7,8 @@
 #include "LearningAgentsGym.h"
 #include "LearningAgentsEntityInterface.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 /**
 * Classes that implement the Entity Training Interface need to provide definitions for how to initialize an object for training and resetting the 
 * object after a training episode ends.
@@ -18,22 +20,22 @@ class ULearningAgentsEntityTrainingInterface : public UInterface
 };
 
 /** Completion modes for episodes. */
-class LEARNINGAGENTSTRAINING_API ILearningAgentsEntityTrainingInterface
+class ILearningAgentsEntityTrainingInterface
 {
 	GENERATED_BODY()
 
 public:
 	/** Initialize an entity at the start of training. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	void InitializeEntity(ALearningAgentsGymBase* InGym);
+	UE_API void InitializeEntity(ALearningAgentsGymBase* InGym);
 
 	/** Resets an entity for a new training episode. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	void ResetEntity(ALearningAgentsGymBase* InGym);
+	UE_API void ResetEntity(ALearningAgentsGymBase* InGym);
 
 	/** Resets an entity for a new training episode. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	ALearningAgentsGymBase* GetGym() const;
+	UE_API ALearningAgentsGymBase* GetGym() const;
 };
 
 /**
@@ -47,20 +49,22 @@ class ULearningAgentsEntityInterface : public ULearningAgentsEntityTrainingInter
 	GENERATED_BODY()
 };
 
-class LEARNINGAGENTSTRAINING_API ILearningAgentsEntityInterface: public ILearningAgentsEntityTrainingInterface
+class ILearningAgentsEntityInterface: public ILearningAgentsEntityTrainingInterface
 {
 	GENERATED_BODY()
 
 public:
 	/** Enables an entity to be used for training. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	void EnableEntity();
+	UE_API void EnableEntity();
 
 	/** Disables an entity used for training. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	void DisableEntity();
+	UE_API void DisableEntity();
 
 	/** Checks whether an entity is eligible to be used for training. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "LearningAgents")
-	bool IsEntityEnabled() const;
+	UE_API bool IsEntityEnabled() const;
 };
+
+#undef UE_API

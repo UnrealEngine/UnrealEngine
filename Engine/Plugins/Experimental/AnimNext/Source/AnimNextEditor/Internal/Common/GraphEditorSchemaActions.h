@@ -9,13 +9,15 @@
 #include "Styling/AppStyle.h"
 #include "GraphEditorSchemaActions.generated.h"
 
+#define UE_API ANIMNEXTEDITOR_API
+
 struct FAnimNextParamType;
 struct FSlateBrush;
 class URigVMLibraryNode;
 class URigVMUnitNode;
 
 USTRUCT()
-struct ANIMNEXTEDITOR_API FAnimNextSchemaAction : public FEdGraphSchemaAction
+struct FAnimNextSchemaAction : public FEdGraphSchemaAction
 {
 	GENERATED_BODY()
 
@@ -26,13 +28,13 @@ struct ANIMNEXTEDITOR_API FAnimNextSchemaAction : public FEdGraphSchemaAction
 	{
 	}
 
-	virtual const FSlateBrush* GetIconBrush() const;
+	UE_API virtual const FSlateBrush* GetIconBrush() const;
 
-	virtual const FLinearColor& GetIconColor() const;
+	UE_API virtual const FLinearColor& GetIconColor() const;
 };
 
 USTRUCT()
-struct ANIMNEXTEDITOR_API FAnimNextSchemaAction_RigUnit : public FAnimNextSchemaAction
+struct FAnimNextSchemaAction_RigUnit : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
@@ -45,7 +47,7 @@ struct ANIMNEXTEDITOR_API FAnimNextSchemaAction_RigUnit : public FAnimNextSchema
 	{}
 
 	// FEdGraphSchemaAction Interface
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
 
 private:
@@ -80,7 +82,7 @@ private:
 
 
 USTRUCT()
-struct ANIMNEXTEDITOR_API FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
+struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
@@ -93,15 +95,15 @@ struct ANIMNEXTEDITOR_API FAnimNextSchemaAction_Variable : public FAnimNextSchem
 
 	FAnimNextSchemaAction_Variable() = default;
 
-	FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice);
+	UE_API FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice);
 
 	// FEdGraphSchemaAction Interface
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
 
-	virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
-	virtual const FLinearColor& GetIconColor() const override;
+	UE_API virtual const FLinearColor& GetIconColor() const override;
 
 private:
 	FName Name;
@@ -154,3 +156,5 @@ private:
 	UPROPERTY(Transient)
 	TSubclassOf<UEdGraphNode> NodeClass;
 };
+
+#undef UE_API

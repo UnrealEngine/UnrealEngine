@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeMaterialBase.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectLayout;
 class UCustomizableObjectNodeMaterial;
 class UEdGraphPin;
@@ -47,8 +49,8 @@ inline uint32 GetTypeHash(const FNodeMaterialParameterId& Key)
  *
  * WARNING: All methods in this class should be PURE_VIRTUAL!
  */
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMaterialBase : public UCustomizableObjectNode
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeMaterialBase : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -63,7 +65,7 @@ public:
 	}
 
 	// Max LOD to propagate this section to, when using automatic LODs.
-	int32 GetMeshSectionMaxLOD() const;
+	UE_API int32 GetMeshSectionMaxLOD() const;
 
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetLayouts, return {}; );
 	
@@ -154,7 +156,7 @@ public:
 	virtual bool RealMaterialDataHasChanged() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
 
 	// UEdGraphNode interface
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 
 private:
 	
@@ -163,3 +165,4 @@ private:
 	int32 MaxLOD = INDEX_NONE;
 };
 
+#undef UE_API

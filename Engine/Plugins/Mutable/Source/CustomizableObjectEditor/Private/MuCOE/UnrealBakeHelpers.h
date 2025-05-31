@@ -10,6 +10,8 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 enum class EPackageSaveResolutionType : uint8;
 class UObject;
 class USkeletalMesh;
@@ -19,11 +21,11 @@ class UMaterialInterface;
 class UMaterial;
 
 
-class CUSTOMIZABLEOBJECTEDITOR_API FUnrealBakeHelpers
+class FUnrealBakeHelpers
 {
 public:
 
-	static UObject* BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
+	static UE_API UObject* BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
 											  TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
 											  const EPackageSaveResolutionType SaveResolutionType);
 
@@ -32,7 +34,7 @@ public:
 	 *
 	 * @param OrgTex Original source texture from which a Mutable texture has been generated. Only required when SrcTex is a Mutable texture.
 	 */
-	static UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
+	static UE_API UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
 													 TMap<UObject*, UObject*>* ReplacementMap, const EPackageSaveResolutionType SaveResolutionType);
 
 	template<typename MaterialType>
@@ -126,3 +128,5 @@ public:
 		DestMaterial.PostEditChange();
 	}
 };
+
+#undef UE_API

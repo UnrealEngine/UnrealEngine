@@ -14,11 +14,13 @@
 
 #include "Misc/Guid.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node makes a new Surface (Mesh Material Section) from a mesh and several material parameters like images, vectors and scalars. */
-	class MUTABLETOOLS_API NodeSurfaceNew : public NodeSurface
+	class NodeSurfaceNew : public NodeSurface
 	{
 	public:
 
@@ -91,9 +93,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

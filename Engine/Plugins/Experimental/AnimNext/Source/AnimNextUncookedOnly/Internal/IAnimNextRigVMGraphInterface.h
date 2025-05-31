@@ -8,14 +8,14 @@
 class URigVMGraph;
 class URigVMEdGraph;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMGraphInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UAnimNextRigVMGraphInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface for entries that contain a RigVM graph
-class ANIMNEXTUNCOOKEDONLY_API IAnimNextRigVMGraphInterface
+class IAnimNextRigVMGraphInterface
 {
 	GENERATED_BODY()
 

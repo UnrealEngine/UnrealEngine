@@ -27,6 +27,8 @@
 
 #include "DataflowEditorWeightMapPaintTool.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class UMeshElementsVisualizer;
 class UDataflowWeightMapEraseBrushOpProps;
 class UDataflowWeightMapPaintBrushOpProps;
@@ -56,17 +58,17 @@ DECLARE_CYCLE_STAT(TEXT("WeightMapPaintTool_Normals_Compute"), WeightMapPaintToo
 /**
  * Tool Builder
  */
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditorWeightMapPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder, public IDataflowEditorToolBuilder
+UCLASS(MinimalAPI)
+class UDataflowEditorWeightMapPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder, public IDataflowEditorToolBuilder
 {
 	GENERATED_BODY()
 public:
 	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
 
 private:
-	virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
 	UDataflowEditorMode* Mode = nullptr;
 };
@@ -121,8 +123,8 @@ enum class EDataflowEditorWeightMapPaintVisibilityType : uint8
 
 // TODO: Look at EditConditions for all these properties. Which ones make sense for which SubToolType?
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditorWeightMapPaintBrushFilterProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDataflowEditorWeightMapPaintBrushFilterProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -206,8 +208,8 @@ enum class EDataflowEditorWeightMapPaintToolActions
 	InvertCurrentSurface
 };
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditorMeshWeightMapPaintToolActions : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDataflowEditorMeshWeightMapPaintToolActions : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -217,7 +219,7 @@ public:
 
 	void Initialize(UDataflowEditorWeightMapPaintTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EDataflowEditorWeightMapPaintToolActions Action);
+	UE_API void PostAction(EDataflowEditorWeightMapPaintToolActions Action);
 
 	UFUNCTION(CallInEditor, Category = Operations, meta = (DisplayPriority = 10))
 	void ClearAll()
@@ -246,8 +248,8 @@ public:
 	}
 };
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditorUpdateWeightMapProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDataflowEditorUpdateWeightMapProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -258,48 +260,48 @@ public:
 
 private:
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 };
 
 /**
  * Mesh Element Paint Tool Class
  */
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditorWeightMapPaintTool : public UMeshSculptToolBase
+UCLASS(MinimalAPI)
+class UDataflowEditorWeightMapPaintTool : public UMeshSculptToolBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void UpdateMaterialMode(EMeshEditingMaterialModes MaterialMode) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void UpdateMaterialMode(EMeshEditingMaterialModes MaterialMode) override;
 
-	virtual void UpdateStampPendingState() override;
+	UE_API virtual void UpdateStampPendingState() override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	bool IsInBrushSubMode() const;
+	UE_API bool IsInBrushSubMode() const;
 
-	virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
+	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
 
-	void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
+	UE_API void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
 	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
 
 	//~ UObject interface
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 public:
 
@@ -320,21 +322,21 @@ private:
 	TObjectPtr<UDataflowWeightMapEraseBrushOpProps> EraseBrushOpProperties;
 
 public:
-	void FloodFillCurrentWeightAction();
-	void ClearAllWeightsAction();
-	void InvertCurrentWeightAction(bool bInvertSurfaceOnly = true);
+	UE_API void FloodFillCurrentWeightAction();
+	UE_API void ClearAllWeightsAction();
+	UE_API void InvertCurrentWeightAction(bool bInvertSurfaceOnly = true);
 
-	void SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue, bool bIsErase);
+	UE_API void SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue, bool bIsErase);
 
-	bool HaveVisibilityFilter() const;
-	void ApplyVisibilityFilter(const TArray<int32>& Vertices, TArray<int32>& VisibleVertices);
-	void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
+	UE_API bool HaveVisibilityFilter() const;
+	UE_API void ApplyVisibilityFilter(const TArray<int32>& Vertices, TArray<int32>& VisibleVertices);
+	UE_API void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
 
 	// we override these so we can update the separate BrushSize property added for this tool
-	virtual void IncreaseBrushRadiusAction();
-	virtual void DecreaseBrushRadiusAction();
-	virtual void IncreaseBrushRadiusSmallStepAction();
-	virtual void DecreaseBrushRadiusSmallStepAction();
+	UE_API virtual void IncreaseBrushRadiusAction();
+	UE_API virtual void DecreaseBrushRadiusAction();
+	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
+	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
 
 protected:
 	// UMeshSculptToolBase API
@@ -342,14 +344,14 @@ protected:
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 
-	virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
-	virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
-	virtual void UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
+	UE_API virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
+	UE_API virtual void UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay) override;
 
-	virtual void OnBeginStroke(const FRay& WorldRay) override;
-	virtual void OnEndStroke() override;
+	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
+	UE_API virtual void OnEndStroke() override;
 
-	virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 	// end UMeshSculptToolBase API
@@ -361,7 +363,7 @@ protected:
 	//
 
 public:
-	virtual void RequestAction(EDataflowEditorWeightMapPaintToolActions ActionType);
+	UE_API virtual void RequestAction(EDataflowEditorWeightMapPaintToolActions ActionType);
 	
 	UPROPERTY()
 	TObjectPtr<UDataflowEditorMeshWeightMapPaintToolActions> ActionsProps;
@@ -372,7 +374,7 @@ public:
 protected:
 	bool bHavePendingAction = false;
 	EDataflowEditorWeightMapPaintToolActions PendingAction;
-	virtual void ApplyAction(EDataflowEditorWeightMapPaintToolActions ActionType);
+	UE_API virtual void ApplyAction(EDataflowEditorWeightMapPaintToolActions ActionType);
 
 
 
@@ -384,7 +386,7 @@ public:
 	TObjectPtr<UPolyLassoMarqueeMechanic> PolyLassoMechanic;
 
 protected:
-	void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
+	UE_API void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
 
 
 	// 
@@ -402,8 +404,8 @@ protected:
 	UE::Geometry::FGroupTopologySelection LowValueGradientVertexSelection;
 	UE::Geometry::FGroupTopologySelection HighValueGradientVertexSelection;
 
-	void ComputeGradient();
-	void OnSelectionModified();
+	UE_API void ComputeGradient();
+	UE_API void OnSelectionModified();
 
 	//
 	// Internals
@@ -424,41 +426,41 @@ protected:
 	TObjectPtr<UDataflowContextObject> DataflowEditorContextObject = nullptr;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshVertexChange* Change, bool bRevert);
+	UE_API void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshVertexChange* Change, bool bRevert);
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	UE::Geometry::FDynamicMeshWeightAttribute* ActiveWeightMap;
-	double GetCurrentWeightValue(int32 VertexId) const;
-	double GetCurrentWeightValueUnderBrush() const;
+	UE_API double GetCurrentWeightValue(int32 VertexId) const;
+	UE_API double GetCurrentWeightValueUnderBrush() const;
 	FVector3d CurrentBaryCentricCoords;
-	int32 GetBrushNearestVertex() const;
+	UE_API int32 GetBrushNearestVertex() const;
 
-	void GetCurrentWeightMap(TArray<float>& OutWeights) const;
+	UE_API void GetCurrentWeightMap(TArray<float>& OutWeights) const;
 
-	void UpdateSubToolType(EDataflowEditorWeightMapPaintInteractionType NewType);
+	UE_API void UpdateSubToolType(EDataflowEditorWeightMapPaintInteractionType NewType);
 
-	void UpdateBrushType(EDataflowEditorWeightMapPaintBrushType BrushType);
+	UE_API void UpdateBrushType(EDataflowEditorWeightMapPaintBrushType BrushType);
 
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;
 	TArray<int> NormalsBuffer;
-	void WaitForPendingUndoRedoUpdate();
+	UE_API void WaitForPendingUndoRedoUpdate();
 
 	TArray<int> TempROIBuffer;
 	TArray<int> VertexROI;
 	TArray<bool> VisibilityFilterBuffer;
 	TSet<int> VertexSetBuffer;
 	TSet<int> TriangleROI;
-	void UpdateROI(const FSculptBrushStamp& CurrentStamp);
+	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp);
 
 	EDataflowEditorWeightMapPaintBrushType PendingStampType = EDataflowEditorWeightMapPaintBrushType::Paint;
 
-	bool UpdateStampPosition(const FRay& WorldRay);
-	bool ApplyStamp();
+	UE_API bool UpdateStampPosition(const FRay& WorldRay);
+	UE_API bool ApplyStamp();
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 
-	bool UpdateBrushPosition(const FRay& WorldRay);
+	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
 	bool GetInEraseStroke()
 	{
@@ -471,19 +473,19 @@ protected:
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<double> ROIWeightValueBuffer;
-	bool SyncMeshWithWeightBuffer(FDynamicMesh3* Mesh);
-	bool SyncWeightBufferWithMesh(const FDynamicMesh3* Mesh);
+	UE_API bool SyncMeshWithWeightBuffer(FDynamicMesh3* Mesh);
+	UE_API bool SyncWeightBufferWithMesh(const FDynamicMesh3* Mesh);
 
 	TUniquePtr<UE::Geometry::FDynamicMeshChangeTracker> ActiveWeightEditChangeTracker;
-	void BeginChange();
-	void EndChange();
+	UE_API void BeginChange();
+	UE_API void EndChange();
 
-	FColor GetColorForWeightValue(double WeightValue);
+	UE_API FColor GetColorForWeightValue(double WeightValue);
 
 	TArray<FVector3d> TriNormals;
 	TArray<int32> UVSeamEdges;
 	TArray<int32> NormalSeamEdges;
-	void PrecomputeFilterData();
+	UE_API void PrecomputeFilterData();
 
 	// DynamicMesh might be unwelded mesh, but weights are on the welded mesh.
 	bool bHaveDynamicMeshToWeightConversion = false;
@@ -504,12 +506,13 @@ protected:
 
 	FDataflowCollectionAddScalarVertexPropertyNode* WeightMapNodeToUpdate = nullptr;
 
-	void UpdateSelectedNode();
+	UE_API void UpdateSelectedNode();
 
-	void UpdateVertexColorOverlay(const TSet<int>* TrianglesToUpdate = nullptr);
+	UE_API void UpdateVertexColorOverlay(const TSet<int>* TrianglesToUpdate = nullptr);
 
 	UDataflowEditorMode* Mode = nullptr;
 };
 
 
 
+#undef UE_API

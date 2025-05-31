@@ -4,6 +4,8 @@
 
 #include "LearningArray.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	struct FFrameSet;
@@ -24,111 +26,111 @@ namespace UE::Learning
 	 * This data-structure is related to the FrameSet data-structure, which essentially acts the same way but stores individual frames instead of
 	 * frame ranges.
 	 */
-	struct LEARNING_API FFrameRangeSet
+	struct FFrameRangeSet
 	{
 	public:
 
 		/** Check if the FrameRangeSet is well-formed (i.e. correctly sorted without duplicate entries) */
-		void Check() const;
+		UE_API void Check() const;
 
 		/**
 		 * Adds the given ranges associated with the given sequence to the set. Assumes this sequence (and no sequences with a larger index)
 		 * are already added to the set.
 		 */
-		void AddEntry(
+		UE_API void AddEntry(
 			const int32 InSequence,
 			const TLearningArrayView<1, const int32> InStarts,
 			const TLearningArrayView<1, const int32> InLengths);
 
 		/** True if the FrameRangeSet is Empty, otherwise false */
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		/** Empties the FrameRangeSet */
-		void Empty();
+		UE_API void Empty();
 
 		/** Gets the number of entries in the FrameRangeSet */
-		int32 GetEntryNum() const;
+		UE_API int32 GetEntryNum() const;
 
 		/** Returns an array of sequences for each entry */
-		TLearningArrayView<1, const int32> GetEntrySequences() const;
+		UE_API TLearningArrayView<1, const int32> GetEntrySequences() const;
 
 		/** Returns an array for the number of ranges in each entry */
-		TLearningArrayView<1, const int32> GetEntryRangeNums() const;
+		UE_API TLearningArrayView<1, const int32> GetEntryRangeNums() const;
 
 		/** Gets the sequence associated with a given entry */
-		int32 GetEntrySequence(const int32 EntryIdx) const;
+		UE_API int32 GetEntrySequence(const int32 EntryIdx) const;
 
 		/** Gets the number of ranges for a given entry */
-		int32 GetEntryRangeNum(const int32 EntryIdx) const;
+		UE_API int32 GetEntryRangeNum(const int32 EntryIdx) const;
 
 		/** Computes the total number of frames given by all ranges in an entry */
-		int32 GetEntryTotalFrameNum(const int32 EntryIdx) const;
+		UE_API int32 GetEntryTotalFrameNum(const int32 EntryIdx) const;
 
 		/** Gets all the range starts associated with a given entry */
-		TLearningArrayView<1, const int32> GetEntryRangeStarts(const int32 EntryIdx) const;
+		UE_API TLearningArrayView<1, const int32> GetEntryRangeStarts(const int32 EntryIdx) const;
 
 		/** Gets all the range lengths associated with a given entry */
-		TLearningArrayView<1, const int32> GetEntryRangeLengths(const int32 EntryIdx) const;
+		UE_API TLearningArrayView<1, const int32> GetEntryRangeLengths(const int32 EntryIdx) const;
 		
 		/** Gets all the range offsets associated with a given entry */
-		TLearningArrayView<1, const int32> GetEntryRangeOffsets(const int32 EntryIdx) const;
+		UE_API TLearningArrayView<1, const int32> GetEntryRangeOffsets(const int32 EntryIdx) const;
 
 		/** Gets the range start associated with a given entry and range index */
-		int32 GetEntryRangeStart(const int32 EntryIdx, const int32 RangeIdx) const;
+		UE_API int32 GetEntryRangeStart(const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Gets the range length associated with a given entry and range index */
-		int32 GetEntryRangeLength(const int32 EntryIdx, const int32 RangeIdx) const;
+		UE_API int32 GetEntryRangeLength(const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Computes the offset associated with a given entry and range index */
-		int32 GetEntryRangeOffset(const int32 EntryIdx, const int32 RangeIdx) const;
+		UE_API int32 GetEntryRangeOffset(const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Gets the range start time associated with a given entry and range index */
-		float GetEntryRangeStartTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
+		UE_API float GetEntryRangeStartTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
 
 		/** Gets the range end time associated with a given entry and range index */
-		float GetEntryRangeEndTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
+		UE_API float GetEntryRangeEndTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
 
 		/** Gets the range duration associated with a given entry and range index */
-		float GetEntryRangeDuration(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
+		UE_API float GetEntryRangeDuration(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
 
 		/** Computes the total number of ranges across all entries */
-		int32 GetTotalRangeNum() const;
+		UE_API int32 GetTotalRangeNum() const;
 
 		/** Gets an array of the range starts for all ranges */
-		TLearningArrayView<1, const int32> GetAllRangeStarts() const;
+		UE_API TLearningArrayView<1, const int32> GetAllRangeStarts() const;
 
 		/** Gets an array of the range lengths for all ranges */
-		TLearningArrayView<1, const int32> GetAllRangeLengths() const;
+		UE_API TLearningArrayView<1, const int32> GetAllRangeLengths() const;
 
 		/** Gets an array of the range offsets for all ranges */
-		TLearningArrayView<1, const int32> GetAllRangeOffsets() const;
+		UE_API TLearningArrayView<1, const int32> GetAllRangeOffsets() const;
 
 		/** Computes the total number of frames across all entries and ranges */
-		int32 GetTotalFrameNum() const;
+		UE_API int32 GetTotalFrameNum() const;
 
 		/** Checks if this FrameRangeSet contains a given sequence */
-		bool ContainsSequence(const int32 Sequence) const;
+		UE_API bool ContainsSequence(const int32 Sequence) const;
 
 		/** Checks if this FrameRangeSet contains a given sequence and frame in that sequence */
-		bool Contains(const int32 Sequence, const int32 Frame) const;
+		UE_API bool Contains(const int32 Sequence, const int32 Frame) const;
 
 		/** Checks if this FrameRangeSet contains a given sequence and time in that sequence */
-		bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
+		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 
 		/** Finds the entry index associated with a given sequence */
-		int32 FindSequenceEntry(const int32 Sequence) const;
+		UE_API int32 FindSequenceEntry(const int32 Sequence) const;
 
 		/** Finds the entry index and range index associated with a given sequence and frame in that sequence */
-		bool Find(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Sequence, const int32 Frame) const;
+		UE_API bool Find(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Sequence, const int32 Frame) const;
 
 		/** Finds the entry index and range index associated with a range index into all ranges */
-		bool FindTotalRange(int32& OutEntryIdx, int32& OutRangeIdx, const int32 TotalRangeIdx) const;
+		UE_API bool FindTotalRange(int32& OutEntryIdx, int32& OutRangeIdx, const int32 TotalRangeIdx) const;
 
 		/** Finds the entry index and range index associated with a given sequence and time in that sequence */
-		bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const;
+		UE_API bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 
 		/** Finds entry index, frame index, and frame in that range, associated with some offset  */
-		bool FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const;
+		UE_API bool FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const;
 
 	public:
 
@@ -272,3 +274,5 @@ namespace UE::Learning
 				const int32 RangeIdx)> Body);
 	}
 }
+
+#undef UE_API

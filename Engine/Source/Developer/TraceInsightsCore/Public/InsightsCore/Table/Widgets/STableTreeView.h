@@ -26,6 +26,8 @@
 
 #include <atomic>
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class FMenuBuilder;
 class FUICommandList;
 
@@ -59,7 +61,7 @@ enum class TRACEINSIGHTSCORE_API EAsyncOperationType : uint32
 
 ENUM_CLASS_FLAGS(EAsyncOperationType);
 
-struct TRACEINSIGHTSCORE_API FTableColumnConfig
+struct FTableColumnConfig
 {
 	FName ColumnId;
 	bool bIsVisible;
@@ -68,7 +70,7 @@ struct TRACEINSIGHTSCORE_API FTableColumnConfig
 
 class STableTreeView;
 
-class TRACEINSIGHTSCORE_API ITableTreeViewPreset
+class ITableTreeViewPreset
 {
 public:
 	virtual FText GetName() const = 0;
@@ -80,7 +82,7 @@ public:
 	virtual void OnAppliedToView(STableTreeView& TableTreeView) const {}
 };
 
-class TRACEINSIGHTSCORE_API FTableTaskCancellationToken
+class FTableTaskCancellationToken
 {
 public:
 	FTableTaskCancellationToken()
@@ -94,7 +96,7 @@ private:
 	std::atomic<bool> bCancel;
 };
 
-struct TRACEINSIGHTSCORE_API FTableTaskInfo
+struct FTableTaskInfo
 {
 	FGraphEventRef Event;
 	TSharedPtr<FTableTaskCancellationToken> CancellationToken;
@@ -104,7 +106,7 @@ struct TRACEINSIGHTSCORE_API FTableTaskInfo
 /**
  * A custom widget used to display the list of tree nodes.
  */
-class TRACEINSIGHTSCORE_API STableTreeView : public SCompoundWidget, public IAsyncOperationStatusProvider
+class STableTreeView : public SCompoundWidget, public IAsyncOperationStatusProvider
 {
 	friend class FTableTreeViewNodeFilteringAsyncTask;
 	friend class FTableTreeViewSortingAsyncTask;
@@ -123,10 +125,10 @@ protected:
 
 public:
 	/** Default constructor. */
-	STableTreeView();
+	UE_API STableTreeView();
 
 	/** Virtual destructor. */
-	virtual ~STableTreeView();
+	UE_API virtual ~STableTreeView();
 
 	SLATE_BEGIN_ARGS(STableTreeView) {}
 	SLATE_END_ARGS()
@@ -135,16 +137,16 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedPtr<FTable> InTablePtr);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FTable> InTablePtr);
 
 	TSharedPtr<STreeView<FTableTreeNodePtr>> GetInnerTreeView() const { return TreeView; }
 
 	TSharedPtr<FTable>& GetTable() { return Table; }
 	const TSharedPtr<FTable>& GetTable() const { return Table; }
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
-	void RebuildColumns();
+	UE_API void RebuildColumns();
 
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
@@ -153,31 +155,31 @@ public:
 	 * @param  InCurrentTime  Current absolute real time
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/**
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync even if the list did not changed since last sync.
 	 */
-	virtual void RebuildTree(bool bResync);
+	UE_API virtual void RebuildTree(bool bResync);
 
-	FTableTreeNodePtr GetNodeByTableRowIndex(int32 RowIndex) const;
-	void SelectNodeByTableRowIndex(int32 RowIndex);
+	UE_API FTableTreeNodePtr GetNodeByTableRowIndex(int32 RowIndex) const;
+	UE_API void SelectNodeByTableRowIndex(int32 RowIndex);
 	bool IsRunningAsyncUpdate() { return bIsUpdateRunning;  }
 
-	void OnClose();
+	UE_API void OnClose();
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// IAsyncOperationStatusProvider implementation
 
 	virtual bool IsRunning() const override { return bIsUpdateRunning; }
 
-	virtual double GetAllOperationsDuration() override;
+	UE_API virtual double GetAllOperationsDuration() override;
 	virtual double GetCurrentOperationDuration() override { return 0.0; }
 	virtual uint32 GetOperationCount() const override { return 1; }
-	virtual FText GetCurrentOperationName() const override;
+	UE_API virtual FText GetCurrentOperationName() const override;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -192,116 +194,116 @@ public:
 	const TArray<TSharedPtr<FTreeNodeGrouping>>& GetAvailableGroupings() const { return AvailableGroupings; }
 
 	/** Sets the current groupings. */
-	void SetCurrentGroupings(TArray<TSharedPtr<FTreeNodeGrouping>>& InCurrentGroupings);
+	UE_API void SetCurrentGroupings(TArray<TSharedPtr<FTreeNodeGrouping>>& InCurrentGroupings);
 
 protected:
-	void InitCommandList();
+	UE_API void InitCommandList();
 
-	virtual void ConstructWidget(TSharedPtr<FTable> InTablePtr);
-	virtual TSharedPtr<SWidget> ConstructFilterToolbar();
-	virtual TSharedRef<SWidget> ConstructHierarchyBreadcrumbTrail();
+	UE_API virtual void ConstructWidget(TSharedPtr<FTable> InTablePtr);
+	UE_API virtual TSharedPtr<SWidget> ConstructFilterToolbar();
+	UE_API virtual TSharedRef<SWidget> ConstructHierarchyBreadcrumbTrail();
 	virtual TSharedPtr<SWidget> ConstructToolbar() { return nullptr; }
 	virtual TSharedPtr<SWidget> ConstructExtraToolbar() { return nullptr; }
 	virtual TSharedPtr<SWidget> ConstructFooter() { return nullptr; }
-	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox);
-	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox);
+	UE_API virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox);
+	UE_API virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox);
 
-	void UpdateTree();
+	UE_API void UpdateTree();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Context Menu
 
-	TSharedPtr<SWidget> TreeView_GetMenuContent();
-	void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
-	void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
-	void TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder);
+	UE_API TSharedPtr<SWidget> TreeView_GetMenuContent();
+	UE_API void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
+	UE_API void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
+	UE_API void TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder);
 
-	bool ContextMenu_CopySelectedToClipboard_CanExecute() const;
-	void ContextMenu_CopySelectedToClipboard_Execute();
-	bool ContextMenu_CopyColumnToClipboard_CanExecute() const;
-	void ContextMenu_CopyColumnToClipboard_Execute();
-	bool ContextMenu_CopyColumnTooltipToClipboard_CanExecute() const;
-	void ContextMenu_CopyColumnTooltipToClipboard_Execute();
-	bool ContextMenu_ExpandSubtree_CanExecute() const;
-	void ContextMenu_ExpandSubtree_Execute();
-	bool ContextMenu_ExpandCriticalPath_CanExecute() const;
-	void ContextMenu_ExpandCriticalPath_Execute();
-	bool ContextMenu_CollapseSubtree_CanExecute() const;
-	void ContextMenu_CollapseSubtree_Execute();
-	bool ContextMenu_ExportToFile_CanExecute() const;
-	void ContextMenu_ExportToFile_Execute(bool bInExportCollapsed, bool InExportLeafs);
+	UE_API bool ContextMenu_CopySelectedToClipboard_CanExecute() const;
+	UE_API void ContextMenu_CopySelectedToClipboard_Execute();
+	UE_API bool ContextMenu_CopyColumnToClipboard_CanExecute() const;
+	UE_API void ContextMenu_CopyColumnToClipboard_Execute();
+	UE_API bool ContextMenu_CopyColumnTooltipToClipboard_CanExecute() const;
+	UE_API void ContextMenu_CopyColumnTooltipToClipboard_Execute();
+	UE_API bool ContextMenu_ExpandSubtree_CanExecute() const;
+	UE_API void ContextMenu_ExpandSubtree_Execute();
+	UE_API bool ContextMenu_ExpandCriticalPath_CanExecute() const;
+	UE_API void ContextMenu_ExpandCriticalPath_Execute();
+	UE_API bool ContextMenu_CollapseSubtree_CanExecute() const;
+	UE_API void ContextMenu_CollapseSubtree_Execute();
+	UE_API bool ContextMenu_ExportToFile_CanExecute() const;
+	UE_API void ContextMenu_ExportToFile_Execute(bool bInExportCollapsed, bool InExportLeafs);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
 
-	void InitializeAndShowHeaderColumns();
+	UE_API void InitializeAndShowHeaderColumns();
 
-	FText GetColumnHeaderText(const FName ColumnId) const;
+	UE_API FText GetColumnHeaderText(const FName ColumnId) const;
 
-	TSharedRef<SWidget> TreeViewHeaderRow_GenerateColumnMenu(const FTableColumn& Column);
+	UE_API TSharedRef<SWidget> TreeViewHeaderRow_GenerateColumnMenu(const FTableColumn& Column);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Misc
 
-	void TreeView_Refresh();
+	UE_API void TreeView_Refresh();
 
 	/**
 	 * Called by STreeView to retrieves the children for the specified parent item.
 	 * @param InParent    - The parent node to retrieve the children from.
 	 * @param OutChildren - List of children for the parent node.
 	 */
-	void TreeView_OnGetChildren(FTableTreeNodePtr InParent, TArray<FTableTreeNodePtr>& OutChildren);
+	UE_API void TreeView_OnGetChildren(FTableTreeNodePtr InParent, TArray<FTableTreeNodePtr>& OutChildren);
 
 	/** Called by STreeView when selection has changed. */
-	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
+	UE_API virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
 
 	/** Called by STreeView when a tree node is expanded or collapsed. */
-	virtual void TreeView_OnExpansionChanged(FTableTreeNodePtr TreeNode, bool bShouldBeExpanded);
+	UE_API virtual void TreeView_OnExpansionChanged(FTableTreeNodePtr TreeNode, bool bShouldBeExpanded);
 
 	/** Called by STreeView when a tree item is double clicked. */
-	virtual void TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr TreeNode);
+	UE_API virtual void TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr TreeNode);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Table Row
 
 	/** Called by STreeView to generate a table row for the specified item. */
-	TSharedRef<ITableRow> TreeView_OnGenerateRow(FTableTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> TreeView_OnGenerateRow(FTableTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable);
 
-	bool TableRow_ShouldBeEnabled(FTableTreeNodePtr NodePtr) const;
+	UE_API bool TableRow_ShouldBeEnabled(FTableTreeNodePtr NodePtr) const;
 
-	void TableRow_SetHoveredCell(TSharedPtr<FTable> TablePtr, TSharedPtr<FTableColumn> ColumnPtr, FTableTreeNodePtr NodePtr);
-	EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
+	UE_API void TableRow_SetHoveredCell(TSharedPtr<FTable> TablePtr, TSharedPtr<FTableColumn> ColumnPtr, FTableTreeNodePtr NodePtr);
+	UE_API EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
-	FText TableRow_GetHighlightText() const;
-	FName TableRow_GetHighlightedNodeName() const;
+	UE_API FText TableRow_GetHighlightText() const;
+	UE_API FName TableRow_GetHighlightedNodeName() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Node Filtering (TableRowNodes --> FilteredNodes)
 
-	void InitNodeFiltering();
+	UE_API void InitNodeFiltering();
 
-	void OnNodeFilteringChanged();
-	bool ScheduleNodeFilteringAsyncOperationIfNeeded();
-	void ScheduleNodeFilteringAsyncOperation();
-	FGraphEventRef StartNodeFilteringTask(FGraphEventRef Prerequisite = nullptr);
+	UE_API void OnNodeFilteringChanged();
+	UE_API bool ScheduleNodeFilteringAsyncOperationIfNeeded();
+	UE_API void ScheduleNodeFilteringAsyncOperation();
+	UE_API FGraphEventRef StartNodeFilteringTask(FGraphEventRef Prerequisite = nullptr);
 
-	void ApplyNodeFiltering();
+	UE_API void ApplyNodeFiltering();
 
 	virtual bool HasCustomNodeFilter() const { return false; }
 	virtual bool FilterNodeCustom(const FTableTreeNode& InNode) const { return true; }
 
-	virtual bool FilterNode(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const;
+	UE_API virtual bool FilterNode(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const;
 
-	virtual void InitFilterConfigurator(FFilterConfigurator& InOutFilterConfigurator);
-	virtual void UpdateFilterContext(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const;
+	UE_API virtual void InitFilterConfigurator(FFilterConfigurator& InOutFilterConfigurator);
+	UE_API virtual void UpdateFilterContext(const FFilterConfigurator& InFilterConfigurator, const FTableTreeNode& InNode) const;
 
-	virtual TSharedRef<SWidget> ConstructFilterConfiguratorButton();
-	FReply FilterConfigurator_OnClicked();
+	UE_API virtual TSharedRef<SWidget> ConstructFilterConfiguratorButton();
+	UE_API FReply FilterConfigurator_OnClicked();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Hierarchy Filtering (Root->Children hierarchy --> Root->FilteredChildren hierarchy)
 
-	void InitHierarchyFiltering();
+	UE_API void InitHierarchyFiltering();
 
 	/**
 	 * Populates OutSearchStrings with the strings that should be used in searching.
@@ -309,63 +311,63 @@ protected:
 	 * @param GroupOrStatNodePtr - the group and stat node to get a text description from.
 	 * @param OutSearchStrings   - an array of strings to use in searching.
 	 */
-	static void HandleItemToStringArray(const FTableTreeNodePtr& GroupOrStatNodePtr, TArray<FString>& OutSearchStrings);
+	static UE_API void HandleItemToStringArray(const FTableTreeNodePtr& GroupOrStatNodePtr, TArray<FString>& OutSearchStrings);
 
-	void OnHierarchyFilteringChanged();
-	bool ScheduleHierarchyFilteringAsyncOperationIfNeeded();
-	void ScheduleHierarchyFilteringAsyncOperation();
-	FGraphEventRef StartHierarchyFilteringTask(FGraphEventRef Prerequisite = nullptr);
+	UE_API void OnHierarchyFilteringChanged();
+	UE_API bool ScheduleHierarchyFilteringAsyncOperationIfNeeded();
+	UE_API void ScheduleHierarchyFilteringAsyncOperation();
+	UE_API FGraphEventRef StartHierarchyFilteringTask(FGraphEventRef Prerequisite = nullptr);
 
-	void ApplyHierarchyFiltering();
-	void ApplyEmptyHierarchyFilteringRec(FTableTreeNodePtr NodePtr);
-	bool ApplyHierarchyFilteringRec(FTableTreeNodePtr NodePtr);
+	UE_API void ApplyHierarchyFiltering();
+	UE_API void ApplyEmptyHierarchyFilteringRec(FTableTreeNodePtr NodePtr);
+	UE_API bool ApplyHierarchyFilteringRec(FTableTreeNodePtr NodePtr);
 
 	/** Set all the nodes belonging to a subtree as visible. Returns true if the caller node should be expanded. */
-	bool MakeSubtreeVisible(FTableTreeNodePtr NodePtr, bool bFilterIsEmpty);
+	UE_API bool MakeSubtreeVisible(FTableTreeNodePtr NodePtr, bool bFilterIsEmpty);
 
-	virtual TSharedRef<SWidget> ConstructSearchBox();
-	void SearchBox_OnTextChanged(const FText& InFilterText);
+	UE_API virtual TSharedRef<SWidget> ConstructSearchBox();
+	UE_API void SearchBox_OnTextChanged(const FText& InFilterText);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Grouping (FilteredNodes --> Root->Children hierarchy)
 
-	void CreateGroupings();
-	virtual void InternalCreateGroupings();
+	UE_API void CreateGroupings();
+	UE_API virtual void InternalCreateGroupings();
 
-	void OnGroupingChanged();
-	bool ScheduleGroupingAsyncOperationIfNeeded();
-	void ScheduleGroupingAsyncOperation();
-	FGraphEventRef StartGroupingTask(FGraphEventRef Prerequisite = nullptr);
-	void ApplyGrouping();
-	void CreateGroups(const TArray<TSharedPtr<FTreeNodeGrouping>>& Groupings);
-	void GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, int32 GroupingDepth, const TArray<TSharedPtr<FTreeNodeGrouping>>& Groupings);
+	UE_API void OnGroupingChanged();
+	UE_API bool ScheduleGroupingAsyncOperationIfNeeded();
+	UE_API void ScheduleGroupingAsyncOperation();
+	UE_API FGraphEventRef StartGroupingTask(FGraphEventRef Prerequisite = nullptr);
+	UE_API void ApplyGrouping();
+	UE_API void CreateGroups(const TArray<TSharedPtr<FTreeNodeGrouping>>& Groupings);
+	UE_API void GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, int32 GroupingDepth, const TArray<TSharedPtr<FTreeNodeGrouping>>& Groupings);
 
-	void RebuildGroupingCrumbs();
-	TSharedRef<SWidget> GetGroupingCrumbButtonContent(const TSharedPtr<FTreeNodeGrouping>& CrumbGrouping, const FTextBlockStyle* InTextStyle);
-	void OnGroupingCrumbClicked(const TSharedPtr<FTreeNodeGrouping>& InEntry);
-	TSharedRef<SWidget> CreateGroupingMenuWidget(const FTreeNodeGrouping& Grouping) const;
-	void AddGroupingMenuEntries(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping, TFunction<bool(const FTreeNodeGrouping&)> FilterFunc);
-	void BuildGroupingSubMenu(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping);
-	TSharedRef<SWidget> GetGroupingCrumbMenuContent(const TSharedPtr<FTreeNodeGrouping>& CrumbGrouping);
+	UE_API void RebuildGroupingCrumbs();
+	UE_API TSharedRef<SWidget> GetGroupingCrumbButtonContent(const TSharedPtr<FTreeNodeGrouping>& CrumbGrouping, const FTextBlockStyle* InTextStyle);
+	UE_API void OnGroupingCrumbClicked(const TSharedPtr<FTreeNodeGrouping>& InEntry);
+	UE_API TSharedRef<SWidget> CreateGroupingMenuWidget(const FTreeNodeGrouping& Grouping) const;
+	UE_API void AddGroupingMenuEntries(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping, TFunction<bool(const FTreeNodeGrouping&)> FilterFunc);
+	UE_API void BuildGroupingSubMenu(FMenuBuilder& MenuBuilder, EGroupingMenuType MenuType, const TSharedPtr<FTreeNodeGrouping> CrumbGrouping);
+	UE_API TSharedRef<SWidget> GetGroupingCrumbMenuContent(const TSharedPtr<FTreeNodeGrouping>& CrumbGrouping);
 
-	void PreChangeGroupings();
-	void PostChangeGroupings();
-	int32 GetGroupingDepth(const TSharedPtr<FTreeNodeGrouping>& Grouping) const;
+	UE_API void PreChangeGroupings();
+	UE_API void PostChangeGroupings();
+	UE_API int32 GetGroupingDepth(const TSharedPtr<FTreeNodeGrouping>& Grouping) const;
 
-	void GroupingCrumbMenu_Reset_Execute();
-	void GroupingCrumbMenu_Remove_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
-	void GroupingCrumbMenu_MoveLeft_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
-	void GroupingCrumbMenu_MoveRight_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
-	void GroupingCrumbMenu_Change_Execute(const TSharedPtr<FTreeNodeGrouping> OldGrouping, const TSharedPtr<FTreeNodeGrouping> NewGrouping);
-	bool GroupingCrumbMenu_Change_CanExecute(const TSharedPtr<FTreeNodeGrouping> OldGrouping, const TSharedPtr<FTreeNodeGrouping> NewGrouping) const;
-	void GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping);
-	bool GroupingCrumbMenu_Add_CanExecute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping) const;
+	UE_API void GroupingCrumbMenu_Reset_Execute();
+	UE_API void GroupingCrumbMenu_Remove_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
+	UE_API void GroupingCrumbMenu_MoveLeft_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
+	UE_API void GroupingCrumbMenu_MoveRight_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping);
+	UE_API void GroupingCrumbMenu_Change_Execute(const TSharedPtr<FTreeNodeGrouping> OldGrouping, const TSharedPtr<FTreeNodeGrouping> NewGrouping);
+	UE_API bool GroupingCrumbMenu_Change_CanExecute(const TSharedPtr<FTreeNodeGrouping> OldGrouping, const TSharedPtr<FTreeNodeGrouping> NewGrouping) const;
+	UE_API void GroupingCrumbMenu_Add_Execute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping);
+	UE_API bool GroupingCrumbMenu_Add_CanExecute(const TSharedPtr<FTreeNodeGrouping> Grouping, const TSharedPtr<FTreeNodeGrouping> AfterGrouping) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Aggregation (Root->Children hierarchy)
 
-	static void UpdateCStringSameValueAggregationSingleNode(const FTableColumn& InColumn, FTableTreeNode& GroupNode);
-	static void UpdateCStringSameValueAggregationRec(const FTableColumn& InColumn, FTableTreeNode& GroupNode);
+	static UE_API void UpdateCStringSameValueAggregationSingleNode(const FTableColumn& InColumn, FTableTreeNode& GroupNode);
+	static UE_API void UpdateCStringSameValueAggregationRec(const FTableColumn& InColumn, FTableTreeNode& GroupNode);
 
 	template<typename T, bool bSetInitialValue, bool bIsRercursive>
 	static void UpdateAggregation(const FTableColumn& InColumn, FTableTreeNode& InOutGroupNode, const T InitialAggregatedValue, TFunctionRef<T(T, const FTableCellValue&)> ValueGetterFunc);
@@ -373,122 +375,122 @@ protected:
 	template<bool bIsRercursive>
 	static void UpdateAggregatedValues(TSharedPtr<FTable> InTable, FTableTreeNode& InOutGroupNode);
 
-	void UpdateAggregatedValuesSingleNode(FTableTreeNode& GroupNode);
-	void UpdateAggregatedValuesRec(FTableTreeNode& GroupNode);
+	UE_API void UpdateAggregatedValuesSingleNode(FTableTreeNode& GroupNode);
+	UE_API void UpdateAggregatedValuesRec(FTableTreeNode& GroupNode);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sorting (Root->Children hierarchy)
 
-	static const EColumnSortMode::Type GetDefaultColumnSortMode();
-	static const FName GetDefaultColumnBeingSorted();
+	static UE_API const EColumnSortMode::Type GetDefaultColumnSortMode();
+	static UE_API const FName GetDefaultColumnBeingSorted();
 
-	void CreateSortings();
-	void UpdateCurrentSortingByColumn();
+	UE_API void CreateSortings();
+	UE_API void UpdateCurrentSortingByColumn();
 
-	void OnSortingChanged();
-	bool ScheduleSortingAsyncOperationIfNeeded();
-	void ScheduleSortingAsyncOperation();
-	FGraphEventRef StartSortingTask(FGraphEventRef Prerequisite = nullptr);
-	void ApplySorting();
-	void SortTreeNodes(ITableCellValueSorter* InSorter, EColumnSortMode::Type InColumnSortMode);
-	void SortTreeNodesRec(FTableTreeNode& GroupNode, const ITableCellValueSorter& Sorter, EColumnSortMode::Type InColumnSortMode);
+	UE_API void OnSortingChanged();
+	UE_API bool ScheduleSortingAsyncOperationIfNeeded();
+	UE_API void ScheduleSortingAsyncOperation();
+	UE_API FGraphEventRef StartSortingTask(FGraphEventRef Prerequisite = nullptr);
+	UE_API void ApplySorting();
+	UE_API void SortTreeNodes(ITableCellValueSorter* InSorter, EColumnSortMode::Type InColumnSortMode);
+	UE_API void SortTreeNodesRec(FTableTreeNode& GroupNode, const ITableCellValueSorter& Sorter, EColumnSortMode::Type InColumnSortMode);
 
-	EColumnSortMode::Type GetSortModeForColumn(const FName ColumnId) const;
-	void SetSortModeForColumn(const FName& ColumnId, EColumnSortMode::Type SortMode);
-	void OnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type SortMode);
+	UE_API EColumnSortMode::Type GetSortModeForColumn(const FName ColumnId) const;
+	UE_API void SetSortModeForColumn(const FName& ColumnId, EColumnSortMode::Type SortMode);
+	UE_API void OnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type SortMode);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sorting actions
 
 	// SortMode (HeaderMenu)
-	bool HeaderMenu_SortMode_IsChecked(const FName ColumnId, const EColumnSortMode::Type InSortMode);
-	bool HeaderMenu_SortMode_CanExecute(const FName ColumnId, const EColumnSortMode::Type InSortMode) const;
-	void HeaderMenu_SortMode_Execute(const FName ColumnId, const EColumnSortMode::Type InSortMode);
+	UE_API bool HeaderMenu_SortMode_IsChecked(const FName ColumnId, const EColumnSortMode::Type InSortMode);
+	UE_API bool HeaderMenu_SortMode_CanExecute(const FName ColumnId, const EColumnSortMode::Type InSortMode) const;
+	UE_API void HeaderMenu_SortMode_Execute(const FName ColumnId, const EColumnSortMode::Type InSortMode);
 
 	// SortMode (ContextMenu)
-	bool ContextMenu_SortMode_IsChecked(const EColumnSortMode::Type InSortMode);
-	bool ContextMenu_SortMode_CanExecute(const EColumnSortMode::Type InSortMode) const;
-	void ContextMenu_SortMode_Execute(const EColumnSortMode::Type InSortMode);
+	UE_API bool ContextMenu_SortMode_IsChecked(const EColumnSortMode::Type InSortMode);
+	UE_API bool ContextMenu_SortMode_CanExecute(const EColumnSortMode::Type InSortMode) const;
+	UE_API void ContextMenu_SortMode_Execute(const EColumnSortMode::Type InSortMode);
 
 	// SortByColumn (ContextMenu)
-	bool ContextMenu_SortByColumn_IsChecked(const FName ColumnId);
-	bool ContextMenu_SortByColumn_CanExecute(const FName ColumnId) const;
-	void ContextMenu_SortByColumn_Execute(const FName ColumnId);
+	UE_API bool ContextMenu_SortByColumn_IsChecked(const FName ColumnId);
+	UE_API bool ContextMenu_SortByColumn_CanExecute(const FName ColumnId) const;
+	UE_API void ContextMenu_SortByColumn_Execute(const FName ColumnId);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Column visibility actions
 
 	// ShowColumn
-	bool CanShowColumn(const FName ColumnId) const;
-	void ShowColumn(const FName ColumnId);
-	void ShowColumn(FTableColumn& Column);
+	UE_API bool CanShowColumn(const FName ColumnId) const;
+	UE_API void ShowColumn(const FName ColumnId);
+	UE_API void ShowColumn(FTableColumn& Column);
 
 	// HideColumn
-	bool CanHideColumn(const FName ColumnId) const;
-	void HideColumn(const FName ColumnId);
-	void HideColumn(FTableColumn& Column);
+	UE_API bool CanHideColumn(const FName ColumnId) const;
+	UE_API void HideColumn(const FName ColumnId);
+	UE_API void HideColumn(FTableColumn& Column);
 
 	// ToggleColumnVisibility
-	bool IsColumnVisible(const FName ColumnId);
-	bool CanToggleColumnVisibility(const FName ColumnId) const;
-	void ToggleColumnVisibility(const FName ColumnId);
+	UE_API bool IsColumnVisible(const FName ColumnId);
+	UE_API bool CanToggleColumnVisibility(const FName ColumnId) const;
+	UE_API void ToggleColumnVisibility(const FName ColumnId);
 
 	// ShowAllColumns (ContextMenu)
-	bool ContextMenu_ShowAllColumns_CanExecute() const;
-	void ContextMenu_ShowAllColumns_Execute();
+	UE_API bool ContextMenu_ShowAllColumns_CanExecute() const;
+	UE_API void ContextMenu_ShowAllColumns_Execute();
 
 	// ResetColumns (ContextMenu)
-	bool ContextMenu_ResetColumns_CanExecute() const;
-	void ContextMenu_ResetColumns_Execute();
+	UE_API bool ContextMenu_ResetColumns_CanExecute() const;
+	UE_API void ContextMenu_ResetColumns_Execute();
 
 	// HideAllColumns (ContextMenu)
-	bool ContextMenu_HideAllColumns_CanExecute() const;
-	void ContextMenu_HideAllColumns_Execute();
+	UE_API bool ContextMenu_HideAllColumns_CanExecute() const;
+	UE_API void ContextMenu_HideAllColumns_Execute();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	//Async
 
-	virtual void OnPreAsyncUpdate();
-	virtual void OnPostAsyncUpdate();
+	UE_API virtual void OnPreAsyncUpdate();
+	UE_API virtual void OnPostAsyncUpdate();
 
 	void AddInProgressAsyncOperation(EAsyncOperationType InType) { EnumAddFlags(InProgressAsyncOperations, InType); }
 	bool HasInProgressAsyncOperation(EAsyncOperationType InType) const { return EnumHasAnyFlags(InProgressAsyncOperations, InType); }
 	void ClearInProgressAsyncOperations() { InProgressAsyncOperations = static_cast<EAsyncOperationType>(0); }
 
-	void StartPendingAsyncOperations();
+	UE_API void StartPendingAsyncOperations();
 
-	void CancelCurrentAsyncOp();
+	UE_API void CancelCurrentAsyncOp();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void CountNumNodesPerDepthRec(FBaseTreeNode* InRoot, TArray<int32>& InOutNumNodesPerDepth, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const;
-	void ApplyNodeExpansion(const FTableTreeNodePtr& InNode);
-	void SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 InMaxExpandedNodes, int32 MaxDepthToExpand, bool InValue);
-	void SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int32 InDepth, int32 InMaxDepth, bool InValue);
+	UE_API void CountNumNodesPerDepthRec(FBaseTreeNode* InRoot, TArray<int32>& InOutNumNodesPerDepth, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const;
+	UE_API void ApplyNodeExpansion(const FTableTreeNodePtr& InNode);
+	UE_API void SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 InMaxExpandedNodes, int32 MaxDepthToExpand, bool InValue);
+	UE_API void SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int32 InDepth, int32 InMaxDepth, bool InValue);
 
 	virtual void ExtendMenu(TSharedRef<FExtender> Extender) {}
 	virtual void ExtendMenu(FMenuBuilder& Menu) {}
 
 	typedef TFunctionRef<void(TArray<FBaseTreeNodePtr>& InNodes)> WriteToFileCallback;
-	void ExportToFileRec(const FBaseTreeNodePtr& InGroupNode, TArray<FBaseTreeNodePtr>& InNodes, bool bInExportCollapsed, bool InExportLeafs, WriteToFileCallback Callback);
+	UE_API void ExportToFileRec(const FBaseTreeNodePtr& InGroupNode, TArray<FBaseTreeNodePtr>& InNodes, bool bInExportCollapsed, bool InExportLeafs, WriteToFileCallback Callback);
 
 	FText GetTreeViewBannerText() const { return TreeViewBannerText; }
-	virtual void UpdateBannerText();
+	UE_API virtual void UpdateBannerText();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Presets
 
 	virtual void InitAvailableViewPresets() {}
 	const TArray<TSharedRef<ITableTreeViewPreset>>* GetAvailableViewPresets() const { return &AvailableViewPresets; }
-	TSharedPtr<ITableTreeViewPreset> GetSelectedViewPreset() const;
-	void SelectViewPreset(TSharedPtr<ITableTreeViewPreset> InPreset);
-	void ApplyViewPreset(const ITableTreeViewPreset& InPreset);
-	void ApplyColumnConfig(const TArrayView<FTableColumnConfig>& InTableConfig);
-	void ViewPreset_OnSelectionChanged(TSharedPtr<ITableTreeViewPreset> InPreset, ESelectInfo::Type SelectInfo);
-	TSharedRef<SWidget> ViewPreset_OnGenerateWidget(TSharedRef<ITableTreeViewPreset> InPreset);
-	FText ViewPreset_GetSelectedText() const;
-	FText ViewPreset_GetSelectedToolTipText() const;
-	void ConstructViewPreset(TSharedPtr<SHorizontalBox> InHorizontalBox, float InMinDesiredWidth = 50.0f);
+	UE_API TSharedPtr<ITableTreeViewPreset> GetSelectedViewPreset() const;
+	UE_API void SelectViewPreset(TSharedPtr<ITableTreeViewPreset> InPreset);
+	UE_API void ApplyViewPreset(const ITableTreeViewPreset& InPreset);
+	UE_API void ApplyColumnConfig(const TArrayView<FTableColumnConfig>& InTableConfig);
+	UE_API void ViewPreset_OnSelectionChanged(TSharedPtr<ITableTreeViewPreset> InPreset, ESelectInfo::Type SelectInfo);
+	UE_API TSharedRef<SWidget> ViewPreset_OnGenerateWidget(TSharedRef<ITableTreeViewPreset> InPreset);
+	UE_API FText ViewPreset_GetSelectedText() const;
+	UE_API FText ViewPreset_GetSelectedToolTipText() const;
+	UE_API void ConstructViewPreset(TSharedPtr<SHorizontalBox> InHorizontalBox, float InMinDesiredWidth = 50.0f);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -506,7 +508,7 @@ protected:
 		return Info;
 	}
 
-	void StopAllTableDataTasks(bool bWait = true);
+	UE_API void StopAllTableDataTasks(bool bWait = true);
 
 protected:
 	/** Table view model. */
@@ -541,7 +543,7 @@ protected:
 	//////////////////////////////////////////////////
 	// Tree Nodes
 
-	static const FName RootNodeName;
+	static UE_API const FName RootNodeName;
 
 	/** The root node of the tree. It is invisible; only its children are displayed in the tree view. */
 	FTableTreeNodePtr Root;
@@ -660,7 +662,7 @@ protected:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableTreeViewNodeFilteringAsyncTask
+class FTableTreeViewNodeFilteringAsyncTask
 {
 public:
 	FTableTreeViewNodeFilteringAsyncTask(STableTreeView* InPtr)
@@ -686,7 +688,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableTreeViewHierarchyFilteringAsyncTask
+class FTableTreeViewHierarchyFilteringAsyncTask
 {
 public:
 	FTableTreeViewHierarchyFilteringAsyncTask(STableTreeView* InPtr)
@@ -712,7 +714,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableTreeViewSortingAsyncTask
+class FTableTreeViewSortingAsyncTask
 {
 public:
 	FTableTreeViewSortingAsyncTask(STableTreeView* InPtr, ITableCellValueSorter* InSorter, EColumnSortMode::Type InColumnSortMode)
@@ -742,7 +744,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableTreeViewGroupingAsyncTask
+class FTableTreeViewGroupingAsyncTask
 {
 public:
 	FTableTreeViewGroupingAsyncTask(STableTreeView* InPtr, TArray<TSharedPtr<FTreeNodeGrouping>>* InGroupings)
@@ -770,7 +772,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSearchForItemToSelectTask
+class FSearchForItemToSelectTask
 {
 public:
 	FSearchForItemToSelectTask(TSharedPtr<FTableTaskCancellationToken> InToken, TSharedPtr<STableTreeView> InPtr)
@@ -801,7 +803,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSelectNodeByTableRowIndexTask
+class FSelectNodeByTableRowIndexTask
 {
 public:
 	FSelectNodeByTableRowIndexTask(TSharedPtr<FTableTaskCancellationToken> InToken, TSharedPtr<STableTreeView> InPtr, uint32 InRowIndex)
@@ -835,3 +837,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

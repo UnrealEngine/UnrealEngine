@@ -8,10 +8,12 @@
 
 #include "CustomizableObjectNodeTunnel.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 
 /** Base class for all Tunnel Pins. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTunnelPinData : public UCustomizableObjectNodePinData
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTunnelPinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -39,8 +41,8 @@ public:
 
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTunnel : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTunnel : public UCustomizableObjectNode
 {
 public:
 
@@ -57,16 +59,18 @@ public:
 	GENERATED_BODY()
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual bool CanUserDeleteNode() const override;
-	virtual bool CanDuplicateNode() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual bool CanUserDeleteNode() const override;
+	UE_API virtual bool CanDuplicateNode() const override;
 
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual UCustomizableObjectNodeTunnelRemapPins* CreateRemapPinsDefault() const override;
-	virtual bool CreateStaticStringPinWidget() const override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual UCustomizableObjectNodeTunnelRemapPins* CreateRemapPinsDefault() const override;
+	UE_API virtual bool CreateStaticStringPinWidget() const override;
 
 };
+
+#undef UE_API

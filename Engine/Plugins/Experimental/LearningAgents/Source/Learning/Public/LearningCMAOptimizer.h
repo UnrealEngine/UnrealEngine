@@ -4,12 +4,14 @@
 
 #include "LearningOptimizer.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
 	* Settings for the CMA Optimizer
 	*/
-	struct LEARNING_API FCMAOptimizerSettings
+	struct FCMAOptimizerSettings
 	{
 		// The size of the initial exploration region for CMA. 
 		// Larger introduces more exploration but may have worse initial results or cause longer convergence
@@ -25,26 +27,26 @@ namespace UE::Learning
 	* 
 	* Black box optimizer based on Covariance Matrix Adaption
 	*/
-	struct LEARNING_API FCMAOptimizer : public IOptimizer
+	struct FCMAOptimizer : public IOptimizer
 	{
-		FCMAOptimizer(const uint32 Seed, const FCMAOptimizerSettings& InSettings = FCMAOptimizerSettings());
+		UE_API FCMAOptimizer(const uint32 Seed, const FCMAOptimizerSettings& InSettings = FCMAOptimizerSettings());
 
-		virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
+		UE_API virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
 
-		virtual void Reset(
+		UE_API virtual void Reset(
 			TLearningArrayView<2, float> OutSamples,
 			const TLearningArrayView<1, const float> InitialGuess) override final;
 
-		virtual void Update(
+		UE_API virtual void Update(
 			TLearningArrayView<2, float> InOutSamples,
 			const TLearningArrayView<1, const float> Losses,
 			const ELogSetting LogSettings = ELogSetting::Normal) override final;
 
-		static int32 DefaultSampleNum(const int32 DimensionNum);
+		static UE_API int32 DefaultSampleNum(const int32 DimensionNum);
 
 	private:
 
-		void Sample(TLearningArrayView<2, float> OutSamples);
+		UE_API void Sample(TLearningArrayView<2, float> OutSamples);
 
 		uint32 Seed = 0;
 		FCMAOptimizerSettings Settings;
@@ -72,3 +74,4 @@ namespace UE::Learning
 
 }
 
+#undef UE_API

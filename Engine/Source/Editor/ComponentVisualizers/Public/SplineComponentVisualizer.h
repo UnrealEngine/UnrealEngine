@@ -29,6 +29,8 @@
 
 #include "SplineComponentVisualizer.generated.h"
 
+#define UE_API COMPONENTVISUALIZERS_API
+
 class AActor;
 class FCanvas;
 class FEditorViewportClient;
@@ -57,18 +59,18 @@ enum class ESelectedTangentHandle
 };
 
 /** Selection state data that will be captured by scoped transactions.*/
-UCLASS(Transient)
-class COMPONENTVISUALIZERS_API USplineComponentVisualizerSelectionState : public UObject
+UCLASS(MinimalAPI, Transient)
+class USplineComponentVisualizerSelectionState : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Checks LastKeyIndexSelected is valid given the number of splint points and returns its value. */
-	int32 GetVerifiedLastKeyIndexSelected(const int32 InNumSplinePoints) const;
+	UE_API int32 GetVerifiedLastKeyIndexSelected(const int32 InNumSplinePoints) const;
 
 	/** Checks TangentHandle and TangentHandleType are valid and sets relevant output parameters. */
-	void GetVerifiedSelectedTangentHandle(const int32 InNumSplinePoints, int32& OutSelectedTangentHandle, ESelectedTangentHandle& OutSelectedTangentHandleType) const;
+	UE_API void GetVerifiedSelectedTangentHandle(const int32 InNumSplinePoints, int32& OutSelectedTangentHandle, ESelectedTangentHandle& OutSelectedTangentHandleType) const;
 
 	const FComponentPropertyPath GetSplinePropertyPath() const { return SplinePropertyPath; }
 	void SetSplinePropertyPath(const FComponentPropertyPath& InSplinePropertyPath) { SplinePropertyPath = InSplinePropertyPath; }
@@ -107,13 +109,13 @@ public:
 	FQuat GetCachedRotation() const { return CachedRotation; }
 	void SetCachedRotation(const FQuat& InCachedRotation) { CachedRotation = InCachedRotation; }
 
-	void Reset();
-	void ClearSelectedKeys();
-	void ClearSelectedSegmentIndex();
-	void ClearSelectedTangentHandle();
+	UE_API void Reset();
+	UE_API void ClearSelectedKeys();
+	UE_API void ClearSelectedSegmentIndex();
+	UE_API void ClearSelectedTangentHandle();
 	void ClearSelectedAttribute() { SetSelectedAttribute(); }
 
-	bool IsSplinePointSelected(const int32 InIndex) const;
+	UE_API bool IsSplinePointSelected(const int32 InIndex) const;
 
 protected:
 	/** Property path from the parent actor to the component */
@@ -159,7 +161,7 @@ protected:
 /** Base class for clickable spline editing proxies */
 struct HSplineVisProxy : public HComponentVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineVisProxy(const UActorComponent* InComponent)
 	: HComponentVisProxy(InComponent, HPP_Wireframe)
@@ -174,7 +176,7 @@ struct HSplineVisProxy : public HComponentVisProxy
 /** Proxy for a spline key */
 struct HSplineKeyProxy : public HSplineVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineKeyProxy(const UActorComponent* InComponent, int32 InKeyIndex) 
 		: HSplineVisProxy(InComponent)
@@ -192,7 +194,7 @@ struct HSplineKeyProxy : public HSplineVisProxy
 /** Proxy for spline attribute key (as opposed to a positional control point) */
 struct HSplineAttributeKeyProxy : public HSplineVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineAttributeKeyProxy(const UActorComponent* InComponent, int32 InKeyIndex) 
 		: HSplineVisProxy(InComponent)
@@ -210,7 +212,7 @@ struct HSplineAttributeKeyProxy : public HSplineVisProxy
 /** Proxy for a spline segment */
 struct HSplineSegmentProxy : public HSplineVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineSegmentProxy(const UActorComponent* InComponent, int32 InSegmentIndex)
 		: HSplineVisProxy(InComponent)
@@ -228,7 +230,7 @@ struct HSplineSegmentProxy : public HSplineVisProxy
 /** Proxy for a tangent handle */
 struct HSplineTangentHandleProxy : public HSplineVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineTangentHandleProxy(const UActorComponent* InComponent, int32 InKeyIndex, bool bInArriveTangent)
 		: HSplineVisProxy(InComponent)
@@ -254,122 +256,122 @@ enum class ESplineComponentSnapMode
 };
 
 /** SplineComponent visualizer/edit functionality */
-class COMPONENTVISUALIZERS_API FSplineComponentVisualizer : public FComponentVisualizer, public FGCObject
+class FSplineComponentVisualizer : public FComponentVisualizer, public FGCObject
 {
 public:
-	FSplineComponentVisualizer();
-	virtual ~FSplineComponentVisualizer();
+	UE_API FSplineComponentVisualizer();
+	UE_API virtual ~FSplineComponentVisualizer();
 
 	//~ Begin FComponentVisualizer Interface
-	virtual void OnRegister() override;
-	virtual bool ShouldShowForSelectedSubcomponents(const UActorComponent* Component) override;
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual bool ShouldShowForSelectedSubcomponents(const UActorComponent* Component) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
 	/** Draw HUD on viewport for the supplied component */
-	virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
-	virtual void EndEditing() override;
-	virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
-	virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
-	virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
-	virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
+	UE_API virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void EndEditing() override;
+	UE_API virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
+	UE_API virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
+	UE_API virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
+	UE_API virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
 	/** Handle click modified by Alt, Ctrl and/or Shift. The input HitProxy may not be on this component. */
-	virtual bool HandleModifiedClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
+	UE_API virtual bool HandleModifiedClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
 	/** Handle box select input */
-	virtual bool HandleBoxSelect(const FBox& InBox, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	UE_API virtual bool HandleBoxSelect(const FBox& InBox, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	/** Handle frustum select input */
-	virtual bool HandleFrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	UE_API virtual bool HandleFrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	/** Return whether focus on selection should focus on bounding box defined by active visualizer */
-	virtual bool HasFocusOnSelectionBoundingBox(FBox& OutBoundingBox) override;
+	UE_API virtual bool HasFocusOnSelectionBoundingBox(FBox& OutBoundingBox) override;
 	/** Pass snap input to active visualizer */
-	virtual bool HandleSnapTo(const bool bInAlign, const bool bInUseLineTrace, const bool bInUseBounds, const bool bInUsePivot, AActor* InDestination) override;
+	UE_API virtual bool HandleSnapTo(const bool bInAlign, const bool bInUseLineTrace, const bool bInUseBounds, const bool bInUsePivot, AActor* InDestination) override;
 	/** Gets called when the mouse tracking has stopped (dragging behavior) */
-	virtual void TrackingStopped(FEditorViewportClient* InViewportClient, bool bInDidMove) override;
+	UE_API virtual void TrackingStopped(FEditorViewportClient* InViewportClient, bool bInDidMove) override;
 	/** Get currently edited component, this is needed to reset the active visualizer after undo/redo */
-	virtual UActorComponent* GetEditedComponent() const override;
-	virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
-	virtual bool IsVisualizingArchetype() const override;
+	UE_API virtual UActorComponent* GetEditedComponent() const override;
+	UE_API virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
+	UE_API virtual bool IsVisualizingArchetype() const override;
 	//~ End FComponentVisualizer Interface
 
 	/** Add menu sections to the context menu */
-	virtual void GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const;
+	UE_API virtual void GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const;
 
 	/** Get the spline component we are currently editing */
-	USplineComponent* GetEditedSplineComponent() const;
+	UE_API USplineComponent* GetEditedSplineComponent() const;
 
 	const TSet<int32>& GetSelectedKeys() const { check(SelectionState); return SelectionState->GetSelectedKeys(); }
 
 	/** Select first or last spline point, returns true if the spline component being edited has changed */
-	bool HandleSelectFirstLastSplinePoint(USplineComponent* InSplineComponent, bool bFirstPoint);
+	UE_API bool HandleSelectFirstLastSplinePoint(USplineComponent* InSplineComponent, bool bFirstPoint);
 
 	/** Select all spline points, , returns true if the spline component being edited has changed */
-	bool HandleSelectAllSplinePoints(USplineComponent* InSplineComponent);
+	UE_API bool HandleSelectAllSplinePoints(USplineComponent* InSplineComponent);
 
 	/** Select next or prev spline point, loops when last point is currently selected */
-	void OnSelectPrevNextSplinePoint(bool bNextPoint, bool bAddToSelection);
+	UE_API void OnSelectPrevNextSplinePoint(bool bNextPoint, bool bAddToSelection);
 
 	/** Sets the new cached rotation on the visualizer */
-	void SetCachedRotation(const FQuat& NewRotation);
+	UE_API void SetCachedRotation(const FQuat& NewRotation);
 protected:
 
 	/** Determine if any selected key index is out of range (perhaps because something external has modified the spline) */
-	bool IsAnySelectedKeyIndexOutOfRange(const USplineComponent* Comp) const;
+	UE_API bool IsAnySelectedKeyIndexOutOfRange(const USplineComponent* Comp) const;
 
 	/** Whether a single spline key is currently selected */
-	bool IsSingleKeySelected() const;
+	UE_API bool IsSingleKeySelected() const;
 	
 	/** Whether a multiple spline keys are currently selected */
-	bool AreMultipleKeysSelected() const;
+	UE_API bool AreMultipleKeysSelected() const;
 
 	/** Whether any keys are currently selected */
-	bool AreKeysSelected() const;
+	UE_API bool AreKeysSelected() const;
 
 	/** Select spline point at specified index */
-	void SelectSplinePoint(int32 SelectIndex, bool bAddToSelection);
+	UE_API void SelectSplinePoint(int32 SelectIndex, bool bAddToSelection);
 
 	/** Transforms selected tangent by given translation */
-	bool TransformSelectedTangent(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate);
+	UE_API bool TransformSelectedTangent(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate);
 
 	/** Transforms selected tangent by given translate, rotate and scale */
-	bool TransformSelectedKeys(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate, const FRotator& InDeltaRotate = FRotator::ZeroRotator, const FVector& InDeltaScale = FVector::ZeroVector);
+	UE_API bool TransformSelectedKeys(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate, const FRotator& InDeltaRotate = FRotator::ZeroRotator, const FVector& InDeltaScale = FVector::ZeroVector);
 
 	/** Transforms selected attribute by given translation */
-	bool TransformSelectedAttribute(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate);
+	UE_API bool TransformSelectedAttribute(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate);
 	
 	/** Update the key selection state of the visualizer */
-	virtual void ChangeSelectionState(int32 Index, bool bIsCtrlHeld);
+	UE_API virtual void ChangeSelectionState(int32 Index, bool bIsCtrlHeld);
 
 	/** Alt-drag: duplicates the selected spline key */
-	virtual bool DuplicateKeyForAltDrag(const FVector& InDrag);
+	UE_API virtual bool DuplicateKeyForAltDrag(const FVector& InDrag);
 
 	/** Alt-drag: updates duplicated selected spline key */
-	virtual bool UpdateDuplicateKeyForAltDrag(const FVector& InDrag);
+	UE_API virtual bool UpdateDuplicateKeyForAltDrag(const FVector& InDrag);
 
 	/** Return spline data for point on spline closest to input point */
-	virtual float FindNearest(const FVector& InLocalPos, int32 InSegmentStartIndex, FVector& OutSplinePos, FVector& OutSplineTangent) const;
+	UE_API virtual float FindNearest(const FVector& InLocalPos, int32 InSegmentStartIndex, FVector& OutSplinePos, FVector& OutSplineTangent) const;
 
 	/** Split segment using given world position */
-	virtual void SplitSegment(const FVector& InWorldPos, int32 InSegmentIndex, bool bCopyFromSegmentBeginIndex = true);
+	UE_API virtual void SplitSegment(const FVector& InWorldPos, int32 InSegmentIndex, bool bCopyFromSegmentBeginIndex = true);
 
 	/** Update split segment based on drag offset */
-	virtual void UpdateSplitSegment(const FVector& InDrag);
+	UE_API virtual void UpdateSplitSegment(const FVector& InDrag);
 
 	/** Add segment to beginning or end of spline */
-	virtual void AddSegment(const FVector& InWorldPos, bool bAppend);
+	UE_API virtual void AddSegment(const FVector& InWorldPos, bool bAppend);
 
 	/** Add segment to beginning or end of spline */
-	virtual void UpdateAddSegment(const FVector& InWorldPos);
+	UE_API virtual void UpdateAddSegment(const FVector& InWorldPos);
 
 	/** Alt-drag: duplicates the selected spline key */
-	virtual void ResetAllowDuplication();
+	UE_API virtual void ResetAllowDuplication();
 
 	/** Snapping: snap keys to axis position of last selected key */
-	virtual void SnapKeysToLastSelectedAxisPosition(const EAxis::Type InAxis, TArray<int32> InSnapKeys);
+	UE_API virtual void SnapKeysToLastSelectedAxisPosition(const EAxis::Type InAxis, TArray<int32> InSnapKeys);
 
 	/** Snapping: snap key to selected actor */
-	virtual void SnapKeyToActor(const AActor* InActor, const ESplineComponentSnapMode SnapMode);
+	UE_API virtual void SnapKeyToActor(const AActor* InActor, const ESplineComponentSnapMode SnapMode);
 
 	/** Snapping: generic method for snapping selected keys to given transform */
-	virtual void SnapKeyToTransform(const ESplineComponentSnapMode InSnapMode,
+	UE_API virtual void SnapKeyToTransform(const ESplineComponentSnapMode InSnapMode,
 		const FVector& InWorldPos,
 		const FVector& InWorldUpVector,
 		const FVector& InWorldForwardVector,
@@ -378,111 +380,111 @@ protected:
 		const int32 InCopySplineMetadataKey = 0);
 
 	/** Snapping: set snap to actor temporary mode */
-	virtual void SetSnapToActorMode(const bool bInIsSnappingToActor, const ESplineComponentSnapMode InSnapMode = ESplineComponentSnapMode::Snap);
+	UE_API virtual void SetSnapToActorMode(const bool bInIsSnappingToActor, const ESplineComponentSnapMode InSnapMode = ESplineComponentSnapMode::Snap);
 
 	/** Snapping: get snap to actor temporary mode */
-	virtual bool GetSnapToActorMode(ESplineComponentSnapMode& OutSnapMode) const;
+	UE_API virtual bool GetSnapToActorMode(ESplineComponentSnapMode& OutSnapMode) const;
 
 	/** Reset temporary modes after inputs are handled. */
-	virtual void ResetTempModes();
+	UE_API virtual void ResetTempModes();
 
 	/** Updates the component and selected properties if the component has changed */
-	const USplineComponent* UpdateSelectedSplineComponent(HComponentVisProxy* VisProxy);
+	UE_API const USplineComponent* UpdateSelectedSplineComponent(HComponentVisProxy* VisProxy);
 
-	void OnDeleteKey();
-	bool CanDeleteKey() const;
+	UE_API void OnDeleteKey();
+	UE_API bool CanDeleteKey() const;
 
 	/** Duplicates selected spline keys in place */
-	void OnDuplicateKey();
-	bool IsKeySelectionValid() const;
+	UE_API void OnDuplicateKey();
+	UE_API bool IsKeySelectionValid() const;
 
-	void OnAddKeyToSegment();
-	bool CanAddKeyToSegment() const;
+	UE_API void OnAddKeyToSegment();
+	UE_API bool CanAddKeyToSegment() const;
 
-	void OnSnapKeyToNearestSplinePoint(ESplineComponentSnapMode InSnapMode);
+	UE_API void OnSnapKeyToNearestSplinePoint(ESplineComponentSnapMode InSnapMode);
 
-	void OnSnapKeyToActor(const ESplineComponentSnapMode InSnapMode);
+	UE_API void OnSnapKeyToActor(const ESplineComponentSnapMode InSnapMode);
 
-	void OnSnapAllToAxis(EAxis::Type InAxis);
+	UE_API void OnSnapAllToAxis(EAxis::Type InAxis);
 
-	void OnSnapSelectedToAxis(EAxis::Type InAxis);
+	UE_API void OnSnapSelectedToAxis(EAxis::Type InAxis);
 
-	void OnStraightenKey(int32 Direction);
-	void StraightenKey(int32 KeyToStraighten, int32 KeyToStraightenToward);
+	UE_API void OnStraightenKey(int32 Direction);
+	UE_API void StraightenKey(int32 KeyToStraighten, int32 KeyToStraightenToward);
 
-	void OnToggleSnapTangentAdjustment();
-	bool IsSnapTangentAdjustment() const;
+	UE_API void OnToggleSnapTangentAdjustment();
+	UE_API bool IsSnapTangentAdjustment() const;
 
-	void OnLockAxis(EAxis::Type InAxis);
-	bool IsLockAxisSet(EAxis::Type InAxis) const; 
+	UE_API void OnLockAxis(EAxis::Type InAxis);
+	UE_API bool IsLockAxisSet(EAxis::Type InAxis) const; 
 
-	void OnResetToAutomaticTangent(EInterpCurveMode Mode);
-	bool CanResetToAutomaticTangent(EInterpCurveMode Mode) const;
+	UE_API void OnResetToAutomaticTangent(EInterpCurveMode Mode);
+	UE_API bool CanResetToAutomaticTangent(EInterpCurveMode Mode) const;
 
-	void OnSetKeyType(EInterpCurveMode Mode);
-	bool IsKeyTypeSet(EInterpCurveMode Mode) const;
+	UE_API void OnSetKeyType(EInterpCurveMode Mode);
+	UE_API bool IsKeyTypeSet(EInterpCurveMode Mode) const;
 
-	void OnSetVisualizeRollAndScale();
-	bool IsVisualizingRollAndScale() const;
+	UE_API void OnSetVisualizeRollAndScale();
+	UE_API bool IsVisualizingRollAndScale() const;
 
-	void OnSetDiscontinuousSpline();
-	bool IsDiscontinuousSpline() const;
+	UE_API void OnSetDiscontinuousSpline();
+	UE_API bool IsDiscontinuousSpline() const;
 
-	void OnToggleClosedLoop();
-	bool IsClosedLoop() const;
+	UE_API void OnToggleClosedLoop();
+	UE_API bool IsClosedLoop() const;
 
-	void OnResetToDefault();
-	bool CanResetToDefault() const;
+	UE_API void OnResetToDefault();
+	UE_API bool CanResetToDefault() const;
 
-	void OnAddAttributeKey();
-	bool CanAddAttributeKey() const;
+	UE_API void OnAddAttributeKey();
+	UE_API bool CanAddAttributeKey() const;
 
-	void OnDeleteAttributeKey();
-	bool CanDeleteAttributeKey() const;
+	UE_API void OnDeleteAttributeKey();
+	UE_API bool CanDeleteAttributeKey() const;
 	
 	/** Select first or last spline point */
-	void OnSelectFirstLastSplinePoint(bool bFirstPoint);
+	UE_API void OnSelectFirstLastSplinePoint(bool bFirstPoint);
 
 	/** Select all spline points, if no spline points selected yet the currently edited spline component will be set as well */
-	void OnSelectAllSplinePoints();
+	UE_API void OnSelectAllSplinePoints();
 
-	bool CanSelectSplinePoints() const;
+	UE_API bool CanSelectSplinePoints() const;
 
 	/** Generate the submenu containing available selection actions */
-	void GenerateSelectSplinePointsSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateSelectSplinePointsSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	/** Generate the submenu containing the available point types */
-	void GenerateSplinePointTypeSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateSplinePointTypeSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	/** Generate the submenu containing the available auto tangent types */
-	void GenerateTangentTypeSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateTangentTypeSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	/** Generate the submenu containing the available snap/align actions */
-	void GenerateSnapAlignSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateSnapAlignSubMenu(FMenuBuilder& MenuBuilder) const;
 	
 	/** Generate the submenu containing the lock axis types */
-	void GenerateLockAxisSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateLockAxisSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	/** Extends the provided MenuBuilder with an Attribute section */
-	void GenerateAttributeMenuSection(FMenuBuilder& InMenuBuilder) const;
+	UE_API void GenerateAttributeMenuSection(FMenuBuilder& InMenuBuilder) const;
 	
 	/** Generate the channel creator/selector widget. */
-	TSharedPtr<SWidget> GenerateChannelWidget() const;
-	TSharedPtr<SWidget> GenerateChannelCreatorWidget() const;
-	TSharedPtr<SWidget> GenerateChannelSelectorWidget() const;
+	UE_API TSharedPtr<SWidget> GenerateChannelWidget() const;
+	UE_API TSharedPtr<SWidget> GenerateChannelCreatorWidget() const;
+	UE_API TSharedPtr<SWidget> GenerateChannelSelectorWidget() const;
 
 	/** Generate the attribute editor widget. */
-	TSharedPtr<SWidget> GenerateAttributeEditorWidget() const;
+	UE_API TSharedPtr<SWidget> GenerateAttributeEditorWidget() const;
 
 	/** Helper function to set edited component we are currently editing */
-	void SetEditedSplineComponent(const USplineComponent* InSplineComponent);
+	UE_API void SetEditedSplineComponent(const USplineComponent* InSplineComponent);
 
-	void CreateSplineGeneratorPanel();
+	UE_API void CreateSplineGeneratorPanel();
 	
-	void OnDeselectedInEditor(TObjectPtr<USplineComponent> SplineComponent);
+	UE_API void OnDeselectedInEditor(TObjectPtr<USplineComponent> SplineComponent);
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FSplineComponentVisualizer");
@@ -543,5 +545,7 @@ protected:
 	
 private:
 	TSharedPtr<SSplineGeneratorPanel> SplineGeneratorPanel;
-	static TWeakPtr<SWindow> WeakExistingWindow;
+	static UE_API TWeakPtr<SWindow> WeakExistingWindow;
 };
+
+#undef UE_API

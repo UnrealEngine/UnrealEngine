@@ -4,6 +4,8 @@
 
 #include "LearningArray.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
@@ -25,15 +27,15 @@ namespace UE::Learning
 	* This object stores essentially a list of instances that need to be reset.
 	* It can be filled based on the completion status or manually.
 	*/
-	struct LEARNING_API FResetInstanceBuffer
+	struct FResetInstanceBuffer
 	{
-		void Reserve(const int32 InMaxInstanceNum);
+		UE_API void Reserve(const int32 InMaxInstanceNum);
 
-		void SetResetInstances(const FIndexSet Instances);
-		void SetResetInstancesFromCompletions(const TLearningArrayView<1, const ECompletionMode> Completions, const FIndexSet Instances);
-		const int32 GetResetInstanceNum() const;
-		const FIndexSet GetResetInstances() const;
-		const TArray<int32>& GetResetInstancesArray() const;
+		UE_API void SetResetInstances(const FIndexSet Instances);
+		UE_API void SetResetInstancesFromCompletions(const TLearningArrayView<1, const ECompletionMode> Completions, const FIndexSet Instances);
+		UE_API const int32 GetResetInstanceNum() const;
+		UE_API const FIndexSet GetResetInstances() const;
+		UE_API const TArray<int32>& GetResetInstancesArray() const;
 
 	private:
 
@@ -74,3 +76,4 @@ namespace UE::Learning
 }
 
 
+#undef UE_API

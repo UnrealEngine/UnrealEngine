@@ -5,22 +5,24 @@
 #include "HAL/CriticalSection.h"
 #include "Internationalization/Text.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
 	* Simple thread-safe structure to record progress of some long-running computation.
 	*/
-	struct LEARNING_API FProgress
+	struct FProgress
 	{
-		int32 GetProgress() const;
-		void SetProgress(const int32 InProgress);
+		UE_API int32 GetProgress() const;
+		UE_API void SetProgress(const int32 InProgress);
 
-		void GetMessage(FText& OutMessage);
-		void SetMessage(const FText& InMessage);
+		UE_API void GetMessage(FText& OutMessage);
+		UE_API void SetMessage(const FText& InMessage);
 
-		void Decrement();
-		void Decrement(const int32 Num);
-		void Done();
+		UE_API void Decrement();
+		UE_API void Decrement(const int32 Num);
+		UE_API void Done();
 
 	private:
 		FRWLock Lock;
@@ -31,12 +33,12 @@ namespace UE::Learning
 	/**
 	* Scoped read lock, which can optionally be null
 	*/
-	struct LEARNING_API FScopeNullableReadLock
+	struct FScopeNullableReadLock
 	{
 	public:
 
-		UE_NODISCARD_CTOR FScopeNullableReadLock(FRWLock* InLock);
-		~FScopeNullableReadLock();
+		UE_NODISCARD_CTOR UE_API FScopeNullableReadLock(FRWLock* InLock);
+		UE_API ~FScopeNullableReadLock();
 
 		FScopeNullableReadLock() = delete;
 		FScopeNullableReadLock(const FScopeNullableReadLock& InScopeLock) = delete;
@@ -49,12 +51,12 @@ namespace UE::Learning
 	/**
 	* Scoped write lock, which can optionally be null
 	*/
-	struct LEARNING_API FScopeNullableWriteLock
+	struct FScopeNullableWriteLock
 	{
 	public:
 
-		UE_NODISCARD_CTOR FScopeNullableWriteLock(FRWLock* InLock);
-		~FScopeNullableWriteLock();
+		UE_NODISCARD_CTOR UE_API FScopeNullableWriteLock(FRWLock* InLock);
+		UE_API ~FScopeNullableWriteLock();
 
 		FScopeNullableWriteLock() = delete;
 		FScopeNullableWriteLock(const FScopeNullableWriteLock& InScopeLock) = delete;
@@ -66,3 +68,4 @@ namespace UE::Learning
 
 }
 
+#undef UE_API

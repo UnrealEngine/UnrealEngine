@@ -10,22 +10,24 @@
 
 #include "LearningAgentsController.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 /**
  * A controller is an object that can be used to construct actions from observations - essentially a hand-made Policy. This can be useful for making 
  * a learning agents system that uses some other existing behavior, e.g. we may want to gather demonstrations from a human or AI behavior tree 
  * controlling our agent(s) for imitation learning purposes.
  */
-UCLASS(Abstract, HideDropdown, BlueprintType, Blueprintable)
-class LEARNINGAGENTS_API ULearningAgentsController : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, Abstract, HideDropdown, BlueprintType, Blueprintable)
+class ULearningAgentsController : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsController();
-	ULearningAgentsController(FVTableHelper& Helper);
-	virtual ~ULearningAgentsController();
+	UE_API ULearningAgentsController();
+	UE_API ULearningAgentsController(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsController();
 
 	/**
 	 * Constructs a new controller for the given agent interactor.
@@ -36,7 +38,7 @@ public:
 	 * @param Name				The controller name
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (DeterminesOutputType = "Class"))
-	static ULearningAgentsController* MakeController(
+	static UE_API ULearningAgentsController* MakeController(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor, 
 		TSubclassOf<ULearningAgentsController> Class,
@@ -44,7 +46,7 @@ public:
 
 	/** Initializes this object to be used with the given agent interactor. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void SetupController(UPARAM(ref) ULearningAgentsManager*& InManager, UPARAM(ref) ULearningAgentsInteractor*& InInteractor);
+	UE_API void SetupController(UPARAM(ref) ULearningAgentsManager*& InManager, UPARAM(ref) ULearningAgentsInteractor*& InInteractor);
 
 	/**
 	 * This callback should be overridden by the Controller and produces an Action Object Element from an Observation Object Element.
@@ -56,7 +58,7 @@ public:
 	 * @param AgentId						Agent id associated with the observation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void EvaluateAgentController(
+	UE_API void EvaluateAgentController(
 		FLearningAgentsActionObjectElement& OutActionObjectElement,
 		ULearningAgentsActionObject* InActionObject,
 		const ULearningAgentsObservationObject* InObservationObject,
@@ -75,7 +77,7 @@ public:
 	 * @param AgentIds						Agent ids associated with each observation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void EvaluateAgentControllers(
+	UE_API void EvaluateAgentControllers(
 		TArray<FLearningAgentsActionObjectElement>& OutActionObjectElements, 
 		ULearningAgentsActionObject* InActionObject, 
 		const ULearningAgentsObservationObject* InObservationObject,
@@ -87,13 +89,13 @@ public:
 	 * GatherObservations but before PerformActions. This will call this controller's EvaluateAgentController event.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EvaluateController();
+	UE_API void EvaluateController();
 
 	/**
 	 * Calls GatherObservations, followed by EvaluateController, followed by PerformActions
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void RunController();
+	UE_API void RunController();
 
 protected:
 
@@ -103,7 +105,7 @@ protected:
 	 * @param AgentClass The class to cast the agent interactor to (in blueprint).
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (DeterminesOutputType = "InteractorClass"))
-	ULearningAgentsInteractor* GetInteractor(const TSubclassOf<ULearningAgentsInteractor> InteractorClass) const;
+	UE_API ULearningAgentsInteractor* GetInteractor(const TSubclassOf<ULearningAgentsInteractor> InteractorClass) const;
 
 protected:
 
@@ -111,3 +113,5 @@ protected:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	TObjectPtr<ULearningAgentsInteractor> Interactor;
 };
+
+#undef UE_API

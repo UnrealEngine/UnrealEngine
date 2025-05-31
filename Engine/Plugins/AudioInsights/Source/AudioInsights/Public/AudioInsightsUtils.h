@@ -8,7 +8,7 @@
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API AudioInsightsUtils
+	class AudioInsightsUtils
 	{
 	public:
 		static FText ConvertToDecibelsText(const float InAmplitude)

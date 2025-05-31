@@ -6,9 +6,11 @@
 
 #include "CustomizableObjectNodeStaticString.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeStaticString : public UCustomizableObjectNode
+
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeStaticString : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -20,11 +22,13 @@ public:
 public:
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 };
+
+#undef UE_API

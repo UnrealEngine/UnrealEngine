@@ -8,6 +8,8 @@
 
 #include "CustomizableObjectNodeModifierClipMorph.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -16,8 +18,8 @@ class UEdGraphPin;
 class UObject;
 struct FPropertyChangedEvent;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipMorph : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierClipMorph : public UCustomizableObjectNodeModifierBase
 {
 public:
 	GENERATED_BODY()
@@ -77,46 +79,48 @@ private:
 
 public:
 	
-	UCustomizableObjectNodeModifierClipMorph();
+	UE_API UCustomizableObjectNodeModifierClipMorph();
 
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UEdGraphPin* GetOutputPin() const;
+	UE_API UEdGraphPin* GetOutputPin() const;
 
-	FVector GetOriginWithOffset() const;
-	void FindLocalAxes(FVector& Right, FVector& Up, FVector& Forward) const;
+	UE_API FVector GetOriginWithOffset() const;
+	UE_API void FindLocalAxes(FVector& Right, FVector& Up, FVector& Forward) const;
 
 	/**
 	 * Change StartOffset from World to Local of the other way around
 	 */
-	void ChangeStartOffsetTransform();
+	UE_API void ChangeStartOffsetTransform();
 
 	/**
 	 * Invert the normals of the Clipping plane
 	 */
-	void InvertNormals();
+	UE_API void InvertNormals();
 	
 	/**
 	 * Update the origin and normal based on the BoneName property
 	 */
-	void UpdateOriginAndNormal();
+	UE_API void UpdateOriginAndNormal();
 
 	/**
 	 * Get the reference skeletal mesh based on the ReferenceSkeletonComponent property
 	 * @return The skeletal mesh component used as reference for the ReferenceSkeletonComponent property.
 	 * Null if the ReferenceSkeletonComponent is not valid
 	 */
-	TStrongObjectPtr<USkeletalMesh> GetReferenceSkeletalMesh() const;
+	UE_API TStrongObjectPtr<USkeletalMesh> GetReferenceSkeletalMesh() const;
 };
+
+#undef UE_API

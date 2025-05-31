@@ -30,10 +30,10 @@ struct FRewindDebuggerTrackType
 /**
  * Interface class which creates tracks
  */
-class REWINDDEBUGGERINTERFACE_API IRewindDebuggerTrackCreator : public IModularFeature
+class IRewindDebuggerTrackCreator : public IModularFeature
 {
 public:
-	static const FName ModularFeatureName;
+	static REWINDDEBUGGERINTERFACE_API const FName ModularFeatureName;
 
 	virtual ~IRewindDebuggerTrackCreator() {}
 

@@ -6,14 +6,16 @@
 
 #include "CustomizableObjectNodeParameter.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
 class UObject;
 
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeParameter : public UCustomizableObjectNode
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeParameter : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -32,21 +34,22 @@ private:
 public:
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsAffectedByLOD() const override { return false; }
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
 	/** Return the pin category of this node. */
 	virtual FName GetCategory() const PURE_VIRTUAL(UCustomizableObjectNodeParameter::GetCategory, return {}; );
-	virtual FString GetParameterName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
-	virtual void SetParameterName(const FString& Name);
+	UE_API virtual FString GetParameterName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API virtual void SetParameterName(const FString& Name);
 };
 
+#undef UE_API

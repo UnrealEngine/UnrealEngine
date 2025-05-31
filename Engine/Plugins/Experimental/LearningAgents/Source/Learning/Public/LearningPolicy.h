@@ -6,13 +6,15 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
 	* Neural-network based policy object. Stores various settings and intermediate
 	* storage required to evaluate the given network for the provided number of instances.
 	*/
-	struct LEARNING_API FNeuralNetworkPolicy
+	struct FNeuralNetworkPolicy
 	{
 		/**
 		 * Create a new Policy Object which takes the encoded observation state, and the memory state, and outputs the encoded action state.
@@ -24,7 +26,7 @@ namespace UE::Learning
 		 * @param InNeuralNetwork				Neural network object
 		 * @param InInferenceSettings			Inference settings
 		 */
-		FNeuralNetworkPolicy(
+		UE_API FNeuralNetworkPolicy(
 			const int32 InMaxInstanceNum,
 			const int32 InObservationEncodedNum,
 			const int32 InActionEncodedNum,
@@ -41,7 +43,7 @@ namespace UE::Learning
 		 * @param InputMemoryState					Input memory state of shape (MaxInstanceNum, MemoryStateNum)
 		 * @param Instances							Set of instances to evaluate
 		 */
-		void Evaluate(
+		UE_API void Evaluate(
 			TLearningArrayView<2, float> OutputActionVectorsEncoded,
 			TLearningArrayView<2, float> OutputMemoryState,
 			const TLearningArrayView<2, const float> InputObservationVectorsEncoded,
@@ -49,10 +51,10 @@ namespace UE::Learning
 			const FIndexSet Instances);
 
 		/** Sets the NeuralNetwork and re-creates the NeuralNetworkInference object */
-		void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
+		UE_API void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
 
 		/** Gets the NeuralNetwork associated with this Policy */
-		const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
+		UE_API const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
 
 	private:
 
@@ -65,3 +67,5 @@ namespace UE::Learning
 		TLearningArray<2, float> Output;
 	};
 }
+
+#undef UE_API

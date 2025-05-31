@@ -14,7 +14,9 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
-class STORAGESERVERWIDGETS_API SBuildActivity : public SCompoundWidget
+#define UE_API STORAGESERVERWIDGETS_API
+
+class SBuildActivity : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SBuildActivity)
 		: _ZenServiceInstance(nullptr)
@@ -33,7 +35,7 @@ class STORAGESERVERWIDGETS_API SBuildActivity : public SCompoundWidget
 		UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer;
 	};
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	void AddBuildTransfer(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
 	{
@@ -45,13 +47,13 @@ class STORAGESERVERWIDGETS_API SBuildActivity : public SCompoundWidget
 	}
 
 private:
-	TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	TSharedRef<SWidget> GetGridPanel();
-	TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
+	UE_API TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	UE_API TSharedRef<SWidget> GetGridPanel();
+	UE_API TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
 
-	bool CanCancelBuildActivity() const;
-	void CancelBuildActivity() const;
-	void ClearCompleted();
+	UE_API bool CanCancelBuildActivity() const;
+	UE_API void CancelBuildActivity() const;
+	UE_API void ClearCompleted();
 
 	TSharedPtr<SListView<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>>> BuildActivityListView;
 	TArray<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>> BuildActivities;
@@ -81,3 +83,5 @@ private:
 	FBuildActivityPtr BuildActivity;
 	TSharedPtr<UE::Zen::Build::FBuildServiceInstance> BuildServiceInstance;
 };
+
+#undef UE_API

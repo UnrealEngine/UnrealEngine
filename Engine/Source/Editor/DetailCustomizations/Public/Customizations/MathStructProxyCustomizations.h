@@ -21,6 +21,8 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class FDetailWidgetRow;
 class IPropertyHandle;
 class IPropertyTypeCustomization;
@@ -162,10 +164,10 @@ class FMathStructProxyCustomization : public FMathStructCustomization
 {
 public:
 	/** IPropertyTypeCustomization interface */
-	DETAILCUSTOMIZATIONS_API virtual void CustomizeChildren( TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;
+	UE_API virtual void CustomizeChildren( TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;
 
 	/** FMathStructCustomization interface */
-	DETAILCUSTOMIZATIONS_API virtual void MakeHeaderRow( TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row ) override;
+	UE_API virtual void MakeHeaderRow( TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row ) override;
 
 protected:
 
@@ -331,7 +333,7 @@ struct FTransformField
  * Proxy struct customization that displays a matrix as a position, rotation & scale.
  */
 template<typename T>
-class DETAILCUSTOMIZATIONS_API FMatrixStructCustomization : public FMathStructProxyCustomization
+class FMatrixStructCustomization : public FMathStructProxyCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
@@ -355,7 +357,7 @@ public:
 	}
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 protected:
 	/** Customization utility functions */
@@ -364,15 +366,15 @@ protected:
 	void CustomizeScale(TSharedRef<class IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& Row);
 
 	/** FMathStructCustomization interface */
-	virtual void MakeHeaderRow(TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
+	UE_API virtual void MakeHeaderRow(TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
 
 	/** FMathStructProxyCustomization interface */
-	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
-	virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
-	virtual FIntVector4 GetSwizzle() const;
+	UE_API virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual FIntVector4 GetSwizzle() const;
 
-	void OnCopy(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
-	void OnPaste(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	UE_API void OnCopy(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	UE_API void OnPaste(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
 
 	void PasteFromText(
 		const FString& InTag,
@@ -421,28 +423,30 @@ public:
 
 protected:
 	/** FMathStructProxyCustomization interface */
-	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
-	virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
-	virtual FIntVector4 GetSwizzle() const override;
+	UE_API virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual FIntVector4 GetSwizzle() const override;
 };
 
 /**
  * Proxy struct customization that displays an FQuat as an euler rotation
  */
 template<typename T>
-class DETAILCUSTOMIZATIONS_API FQuatStructCustomization : public FMatrixStructCustomization<T>
+class FQuatStructCustomization : public FMatrixStructCustomization<T>
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 	/** FMathStructCustomization interface */
-	virtual void MakeHeaderRow(TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
+	UE_API virtual void MakeHeaderRow(TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
 
 protected:
 	/** FMathStructProxyCustomization interface */
-	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
-	virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	UE_API virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "AnimNextRigVMAssetEntry.generated.h"
 
+#define UE_API ANIMNEXTUNCOOKEDONLY_API
+
 class UAnimNextRigVMAssetEditorData;
 enum class ERigVMGraphNotifType : uint8;
 enum class EAnimNextEditorDataNotifType : uint8;
@@ -20,13 +22,13 @@ namespace UE::AnimNext::Editor
 }
 
 /** Base class that defines an entry in a module, e.g. a parameter or a graph */
-UCLASS(BlueprintType, Abstract)
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetEntry : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UAnimNextRigVMAssetEntry : public UObject
 {
 	GENERATED_BODY()
 public:
 	// Binds delegates to owning editor data
-	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData);
+	UE_API virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData);
 
 	// Allow entries the opportunity to handle RigVM modification events
 	virtual void HandleRigVMGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) {}
@@ -50,14 +52,14 @@ public:
 	bool IsHiddenInOutliner() const { return bHiddenInOutliner; }
 
 	// UObject interface
-	virtual bool IsAsset() const override;
+	UE_API virtual bool IsAsset() const override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 
 protected:
-	void BroadcastModified(EAnimNextEditorDataNotifType InType);
+	UE_API void BroadcastModified(EAnimNextEditorDataNotifType InType);
 
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend class UE::AnimNext::Editor::SRigVMAssetView;
@@ -65,3 +67,5 @@ protected:
 	UPROPERTY()
 	uint32 bHiddenInOutliner : 1 = false;
 };
+
+#undef UE_API

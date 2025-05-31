@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 
 
 namespace PlatformInfo
@@ -89,11 +91,11 @@ namespace ProjectLauncher
 
 	extern bool bUseFriendlyBuildTargetSelection;
 
-	class PROJECTLAUNCHER_API FModel : public TSharedFromThis<FModel>
+	class FModel : public TSharedFromThis<FModel>
 	{
 	public:
-		FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager);
-		~FModel();
+		UE_API FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager);
+		UE_API ~FModel();
 
 
 		const TSharedRef<ITargetDeviceProxyManager>& GetDeviceProxyManager() const
@@ -132,73 +134,73 @@ namespace ProjectLauncher
 			return ProfileSelectedDelegate;
 		}
 
-		void SelectProfile(const ILauncherProfilePtr& Profile);
-		void SortProfiles();
+		UE_API void SelectProfile(const ILauncherProfilePtr& Profile);
+		UE_API void SortProfiles();
 
-		EProfileType GetProfileType(const ILauncherProfileRef& Profile) const;
-		bool IsAdvancedProfile(const ILauncherProfileRef& Profile) const;
-		bool IsBasicLaunchProfile( const ILauncherProfilePtr& Profile ) const;
+		UE_API EProfileType GetProfileType(const ILauncherProfileRef& Profile) const;
+		UE_API bool IsAdvancedProfile(const ILauncherProfileRef& Profile) const;
+		UE_API bool IsBasicLaunchProfile( const ILauncherProfilePtr& Profile ) const;
 
-		ILauncherProfileRef CreateCustomProfile( const TCHAR* Name );
-		ILauncherProfileRef CreateBasicLaunchProfile();
-		ILauncherProfilePtr CloneCustomProfile(const ILauncherProfileRef& Profile);
+		UE_API ILauncherProfileRef CreateCustomProfile( const TCHAR* Name );
+		UE_API ILauncherProfileRef CreateBasicLaunchProfile();
+		UE_API ILauncherProfilePtr CloneCustomProfile(const ILauncherProfileRef& Profile);
 
-		const ILauncherProfileRef GetDefaultBasicLaunchProfile() const;
-		const ILauncherProfileRef GetDefaultCustomLaunchProfile() const;
+		UE_API const ILauncherProfileRef GetDefaultBasicLaunchProfile() const;
+		UE_API const ILauncherProfileRef GetDefaultCustomLaunchProfile() const;
 
-		EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
-		void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
+		UE_API EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
+		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
-		TSharedPtr<FLaunchLogMessage> AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log );
-		void ClearLogMessages();
+		UE_API TSharedPtr<FLaunchLogMessage> AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log );
+		UE_API void ClearLogMessages();
 		int32 GetNumLogMessages() const { return LaunchLogMessages.Num(); }
 
 
-		static const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
-		static const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
+		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
+		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
 
-		static bool IsHostPlatform(const ILauncherProfilePtr& Profile);
-		static bool IsHostPlatform(FName PlatformName);
+		static UE_API bool IsHostPlatform(const ILauncherProfilePtr& Profile);
+		static UE_API bool IsHostPlatform(FName PlatformName);
 
-		FTargetInfo GetBuildTargetInfo( FString BuildTargetName, const FString& ProjectPath );
-		FTargetInfo GetBuildTargetInfo( const ILauncherProfileRef& Profile );
+		UE_API FTargetInfo GetBuildTargetInfo( FString BuildTargetName, const FString& ProjectPath );
+		UE_API FTargetInfo GetBuildTargetInfo( const ILauncherProfileRef& Profile );
 
-		static TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
-		void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
-		void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile);
+		static UE_API TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
+		UE_API void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
+		UE_API void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile);
 
-		static FString GetVanillaPlatformName( const FString& PlatformName );
-		static FString GetBuildTargetPlatformName( const FString& PlatformName, const FTargetInfo& BuildTargetInfo );
+		static UE_API FString GetVanillaPlatformName( const FString& PlatformName );
+		static UE_API FString GetBuildTargetPlatformName( const FString& PlatformName, const FTargetInfo& BuildTargetInfo );
 
-		const FProjectSettings GetProjectSettings( const FString& ProjectPath );
-		const FProjectSettings GetProjectSettings( const ILauncherProfileRef& Profile );
+		UE_API const FProjectSettings GetProjectSettings( const FString& ProjectPath );
+		UE_API const FProjectSettings GetProjectSettings( const ILauncherProfileRef& Profile );
 
-		const TCHAR* GetConfigSection() const;
-		const FString& GetConfigIni() const;
+		UE_API const TCHAR* GetConfigSection() const;
+		UE_API const FString& GetConfigIni() const;
 
-		bool AreExtensionsEnabled() const;
+		UE_API bool AreExtensionsEnabled() const;
 
-		TArray<FString> GetAvailableProjectMapNames( const FString& InProjectPath );
-		TArray<FString> GetAvailableProjectMapPaths( const FString& InProjectPath );
-		TArray<FString> GetAvailableEngineMapNames();
-		TArray<FString> GetAvailableEngineMapPaths();
+		UE_API TArray<FString> GetAvailableProjectMapNames( const FString& InProjectPath );
+		UE_API TArray<FString> GetAvailableProjectMapPaths( const FString& InProjectPath );
+		UE_API TArray<FString> GetAvailableEngineMapNames();
+		UE_API TArray<FString> GetAvailableEngineMapPaths();
 
 	private:
 		FString ConfigFileName;
 
-		void LoadConfig();
-		void SaveConfig();
+		UE_API void LoadConfig();
+		UE_API void SaveConfig();
 
-		void HandleProfileManagerProfileAdded(const ILauncherProfileRef& Profile);
-		void HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile);
-		void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
-		void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
+		UE_API void HandleProfileManagerProfileAdded(const ILauncherProfileRef& Profile);
+		UE_API void HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile);
+		UE_API void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
+		UE_API void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
 
-		void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult );
+		UE_API void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult );
 
-		void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
+		UE_API void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
 
-		TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath);
+		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath);
 
 		TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager;
 		TSharedRef<ILauncher> Launcher;
@@ -222,3 +224,5 @@ namespace ProjectLauncher
 		ILauncherProfilePtr DefaultCustomLaunchProfile;
 	};
 }
+
+#undef UE_API

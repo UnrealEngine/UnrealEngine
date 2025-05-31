@@ -15,6 +15,8 @@
 
 #include "LearningAgentsInteractor.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 class ULearningAgentsNeuralNetwork;
 
 /**
@@ -25,17 +27,17 @@ class ULearningAgentsNeuralNetwork;
  * `PerformAgentAction` which will dictate how those observations are gathered, and actions actuated in your
  * environment.
  */
-UCLASS(Abstract, HideDropdown, BlueprintType, Blueprintable)
-class LEARNINGAGENTS_API ULearningAgentsInteractor : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, Abstract, HideDropdown, BlueprintType, Blueprintable)
+class ULearningAgentsInteractor : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsInteractor();
-	ULearningAgentsInteractor(FVTableHelper& Helper);
-	virtual ~ULearningAgentsInteractor();
+	UE_API ULearningAgentsInteractor();
+	UE_API ULearningAgentsInteractor(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsInteractor();
 
 	/**
 	 * Constructs an Interactor.
@@ -45,7 +47,7 @@ public:
 	 * @param Name							The interactor name
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (DeterminesOutputType = "Class"))
-	static ULearningAgentsInteractor* MakeInteractor(
+	static UE_API ULearningAgentsInteractor* MakeInteractor(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		TSubclassOf<ULearningAgentsInteractor> Class,
 		const FName Name = TEXT("Interactor"));
@@ -56,14 +58,14 @@ public:
 	 * @param InManager						The input Manager
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void SetupInteractor(UPARAM(ref) ULearningAgentsManager*& InManager);
+	UE_API void SetupInteractor(UPARAM(ref) ULearningAgentsManager*& InManager);
 
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 // ----- Observations -----
@@ -76,7 +78,7 @@ public:
 	 * @param InObservationSchema				Observation Schema
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void SpecifyAgentObservation(FLearningAgentsObservationSchemaElement& OutObservationSchemaElement, ULearningAgentsObservationSchema* InObservationSchema);
+	UE_API void SpecifyAgentObservation(FLearningAgentsObservationSchemaElement& OutObservationSchemaElement, ULearningAgentsObservationSchema* InObservationSchema);
 
 	/**
 	 * This callback should be overridden by the Interactor and gathers the observations for a single agent. The structure of the Observation Elements 
@@ -87,7 +89,7 @@ public:
 	 * @param AgentId							The Agent Id to gather observations for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentObservation(FLearningAgentsObservationObjectElement& OutObservationObjectElement, ULearningAgentsObservationObject* InObservationObject, const int32 AgentId);
+	UE_API void GatherAgentObservation(FLearningAgentsObservationObjectElement& OutObservationObjectElement, ULearningAgentsObservationObject* InObservationObject, const int32 AgentId);
 
 
 	/**
@@ -99,7 +101,7 @@ public:
 	 * @param AgentIds							Set of Agent Ids to gather observations for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentObservations(TArray<FLearningAgentsObservationObjectElement>& OutObservationObjectElements, ULearningAgentsObservationObject* InObservationObject, const TArray<int32>& AgentIds);
+	UE_API void GatherAgentObservations(TArray<FLearningAgentsObservationObjectElement>& OutObservationObjectElements, ULearningAgentsObservationObject* InObservationObject, const TArray<int32>& AgentIds);
 
 
 // ----- Actions -----
@@ -112,7 +114,7 @@ public:
 	 * @param InActionSchema					Action Schema
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void SpecifyAgentAction(FLearningAgentsActionSchemaElement& OutActionSchemaElement, ULearningAgentsActionSchema* InActionSchema);
+	UE_API void SpecifyAgentAction(FLearningAgentsActionSchemaElement& OutActionSchemaElement, ULearningAgentsActionSchema* InActionSchema);
 
 	/**
 	 * This callback should be overridden by the Interactor and performs the action for the given agent in the world. The 
@@ -123,7 +125,7 @@ public:
 	 * @param AgentId							Agent Id to perform actions for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void PerformAgentAction(const ULearningAgentsActionObject* InActionObject, const FLearningAgentsActionObjectElement& InActionObjectElement, const int32 AgentId);
+	UE_API void PerformAgentAction(const ULearningAgentsActionObject* InActionObject, const FLearningAgentsActionObjectElement& InActionObjectElement, const int32 AgentId);
 
 	/**
 	 * This callback can be overridden by the Interactor and performs all the actions for the given agents in the world. 
@@ -135,7 +137,7 @@ public:
 	 * @param AgentIds							Set of Agent Ids to perform actions for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void PerformAgentActions(const ULearningAgentsActionObject* InActionObject, const TArray<FLearningAgentsActionObjectElement>& InActionObjectElements, const TArray<int32>& AgentIds);
+	UE_API void PerformAgentActions(const ULearningAgentsActionObject* InActionObject, const TArray<FLearningAgentsActionObjectElement>& InActionObjectElements, const TArray<int32>& AgentIds);
 
 	/**
 	 * This callback can be optionally overridden by the Interactor to create an action modifier for a single agent. The structure of the Action 
@@ -148,7 +150,7 @@ public:
 	 * @param AgentId							The Agent Id to make action modifiers for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void MakeAgentActionModifier(
+	UE_API void MakeAgentActionModifier(
 		FLearningAgentsActionModifierElement& OutActionModifierElement, 
 		ULearningAgentsActionModifier* InActionModifier, 
 		const ULearningAgentsObservationObject* InObservationObject,
@@ -167,7 +169,7 @@ public:
 	 * @param AgentIds							Set of Agent Ids to make action modifiers for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void MakeAgentActionModifiers(
+	UE_API void MakeAgentActionModifiers(
 		TArray<FLearningAgentsActionModifierElement>& OutActionModifierElements, 
 		ULearningAgentsActionModifier* InActionModifier, 
 		const ULearningAgentsObservationObject* InObservationObject,
@@ -180,15 +182,15 @@ public:
 
 	/** Gathers all the observations for all agents. This will call GatherAgentObservations. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void GatherObservations();
+	UE_API void GatherObservations();
 
 	/** Makes all the action modifiers for all agents. This will call MakeAgentActionModifiers. Should be called even when Action Modifiers are not used. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void MakeActionModifiers();
+	UE_API void MakeActionModifiers();
 
 	/** Performs all the actions for all agents. This will call PerformAgentActions. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void PerformActions();
+	UE_API void PerformActions();
 
 	/**
 	 * Get the current buffered observation vector for the given agent.
@@ -198,7 +200,7 @@ public:
 	 * @param AgentId							Agent Id to look up the observation vector for.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void GetObservationVector(TArray<float>& OutObservationVector, int32& OutObservationCompatibilityHash, const int32 AgentId);
+	UE_API void GetObservationVector(TArray<float>& OutObservationVector, int32& OutObservationCompatibilityHash, const int32 AgentId);
 
 	/**
 	 * Get the current buffered action modifier vector for the given agent.
@@ -208,7 +210,7 @@ public:
 	 * @param AgentId							Agent Id to look up the observation vector for.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void GetActionModifierVector(TArray<float>& OutActionModifierVector, int32& OutActionCompatibilityHash, const int32 AgentId);
+	UE_API void GetActionModifierVector(TArray<float>& OutActionModifierVector, int32& OutActionCompatibilityHash, const int32 AgentId);
 
 	/**
 	 * Get the current buffered action vector for the given agent.
@@ -218,7 +220,7 @@ public:
 	 * @param AgentId							Agent Id to look up the action vector for.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 AgentId);
+	UE_API void GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 AgentId);
 
 	/**
 	 * Sets the current buffered observation vector for the given agent.
@@ -229,7 +231,7 @@ public:
 	 * @param bIncrementIteration				If to increment the iteration number used to keep track of associated actions and observations.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void SetObservationVector(const TArray<float>& ObservationVector, const int32 InObservationCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
+	UE_API void SetObservationVector(const TArray<float>& ObservationVector, const int32 InObservationCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
 
 	/**
 	 * Sets the current buffered action modifier vector for the given agent.
@@ -240,7 +242,7 @@ public:
 	 * @param bIncrementIteration				If to increment the iteration number used to keep track of associated actions and observations.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void SetActionModifierVector(const TArray<float>& ActionModifierVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
+	UE_API void SetActionModifierVector(const TArray<float>& ActionModifierVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
 
 	/**
 	 * Sets the current buffered action vector for the given agent.
@@ -251,115 +253,115 @@ public:
 	 * @param bIncrementIteration				If to increment the iteration number used to keep track of associated actions and observations.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = "-1"))
-	void SetActionVector(const TArray<float>& ActionVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
+	UE_API void SetActionVector(const TArray<float>& ActionVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration = true);
 
 	/**
 	 * Returns true if GatherObservations or SetObservationVector has been called and the observation vector already set for the given agent.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasObservationVector(const int32 AgentId) const;
+	UE_API bool HasObservationVector(const int32 AgentId) const;
 
 	/**
 	 * Returns true if MakeActionModifiers or SetActionModifierVector has been called and the action modifier vector already set for the given agent.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasActionModifierVector(const int32 AgentId) const;
+	UE_API bool HasActionModifierVector(const int32 AgentId) const;
 
 	/**
 	 * Returns true if DecodeAndSampleActions on the policy or SetActionVector has been called and the action vector already set for the given agent.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasActionVector(const int32 AgentId) const;
+	UE_API bool HasActionVector(const int32 AgentId) const;
 
 	/** Gets the size of the observation vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetObservationVectorSize() const;
+	UE_API int32 GetObservationVectorSize() const;
 
 	/** Gets the size of the encoded observation vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetObservationEncodedVectorSize() const;
+	UE_API int32 GetObservationEncodedVectorSize() const;
 
 	/** Gets the size of the action vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetActionVectorSize() const;
+	UE_API int32 GetActionVectorSize() const;
 
 	/** Gets the size of the action distribution vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetActionDistributionVectorSize() const;
+	UE_API int32 GetActionDistributionVectorSize() const;
 
 	/** Gets the size of the action modifier vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetActionModifierVectorSize() const;
+	UE_API int32 GetActionModifierVectorSize() const;
 
 	/** Gets the size of the encoded action vector used by this interactor. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetActionEncodedVectorSize() const;
+	UE_API int32 GetActionEncodedVectorSize() const;
 
 // ----- Non-blueprint public interface -----
 public:
 
 	/** Encode Observations for a specific set of agents */
-	void GatherObservations(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration = true);
+	UE_API void GatherObservations(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration = true);
 
 	/** Make Action Modifiers for a specific set of agents */
-	void MakeActionModifiers(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration = true);
+	UE_API void MakeActionModifiers(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration = true);
 
 	/** Perform Actions for a specific set of agents */
-	void PerformActions(const UE::Learning::FIndexSet AgentSet);
+	UE_API void PerformActions(const UE::Learning::FIndexSet AgentSet);
 
 	/** Gets the observation schema object */
-	const ULearningAgentsObservationSchema* GetObservationSchema() const;
+	UE_API const ULearningAgentsObservationSchema* GetObservationSchema() const;
 
 	/** Gets the observation schema element */
-	const FLearningAgentsObservationSchemaElement GetObservationSchemaElement() const;
+	UE_API const FLearningAgentsObservationSchemaElement GetObservationSchemaElement() const;
 
 	/** Gets the action schema object */
-	const ULearningAgentsActionSchema* GetActionSchema() const;
+	UE_API const ULearningAgentsActionSchema* GetActionSchema() const;
 
 	/** Gets the action schema element */
-	const FLearningAgentsActionSchemaElement GetActionSchemaElement() const;
+	UE_API const FLearningAgentsActionSchemaElement GetActionSchemaElement() const;
 
 	/** Gets the observation vectors as a const array view. */
-	TLearningArrayView<2, const float> GetObservationVectorsArrayView() const;
+	UE_API TLearningArrayView<2, const float> GetObservationVectorsArrayView() const;
 
 	/** Gets the observation iteration value for the given agent id. */
-	uint64 GetObservationIteration(const int32 AgentId) const;
+	UE_API uint64 GetObservationIteration(const int32 AgentId) const;
 
 	/** Gets the action modifier vectors as a const array view. */
-	TLearningArrayView<2, const float> GetActionModifierVectorsArrayView() const;
+	UE_API TLearningArrayView<2, const float> GetActionModifierVectorsArrayView() const;
 
 	/** Gets the action modifier iteration value for the given agent id. */
-	uint64 GetActionModifierIteration(const int32 AgentId) const;
+	UE_API uint64 GetActionModifierIteration(const int32 AgentId) const;
 
 	/** Gets the action vectors as a const array view. */
-	TLearningArrayView<2, const float> GetActionVectorsArrayView() const;
+	UE_API TLearningArrayView<2, const float> GetActionVectorsArrayView() const;
 
 	/** Gets the action iteration value for the given agent id. */
-	uint64 GetActionIteration(const int32 AgentId) const;
+	UE_API uint64 GetActionIteration(const int32 AgentId) const;
 
 	/** Gets the observation object. */
-	const ULearningAgentsObservationObject* GetObservationObject() const;
+	UE_API const ULearningAgentsObservationObject* GetObservationObject() const;
 
 	/** Gets the observation object elements. */
-	const TArray<FLearningAgentsObservationObjectElement>& GetObservationObjectElements() const;
+	UE_API const TArray<FLearningAgentsObservationObjectElement>& GetObservationObjectElements() const;
 
 	/** Gets the action modifier. */
-	const ULearningAgentsActionModifier* GetActionModifier() const;
+	UE_API const ULearningAgentsActionModifier* GetActionModifier() const;
 
 	/** Gets the action modifier elements. */
-	const TArray<FLearningAgentsActionModifierElement>& GetActionModifierElements() const;
+	UE_API const TArray<FLearningAgentsActionModifierElement>& GetActionModifierElements() const;
 
 	/** Gets the action object. */
-	ULearningAgentsActionObject* GetActionObject();
+	UE_API ULearningAgentsActionObject* GetActionObject();
 
 	/** Gets the action object elements. */
-	TArray<FLearningAgentsActionObjectElement>& GetActionObjectElements();
+	UE_API TArray<FLearningAgentsActionObjectElement>& GetActionObjectElements();
 
 	/** Gets the action vectors as a mutable array view. */
-	TLearningArrayView<2, float> GetActionVectorsArrayView();
+	UE_API TLearningArrayView<2, float> GetActionVectorsArrayView();
 
 	/** Gets the action vector iterations as a mutable array view. */
-	TLearningArrayView<1, uint64> GetActionVectorIterationArrayView();
+	UE_API TLearningArrayView<1, uint64> GetActionVectorIterationArrayView();
 
 private:
 
@@ -435,3 +437,5 @@ private:
 	UE::Learning::FIndexSet ValidAgentSet;
 
 };
+
+#undef UE_API

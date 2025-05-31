@@ -69,22 +69,22 @@ namespace UE::AnimNext
 	}
 
 	// Creates a temporary empty node template registry instance and swaps it for the current one
-	struct ANIMNEXTANIMGRAPHTESTSUITE_API FScopedClearNodeTemplateRegistry final
+	struct FScopedClearNodeTemplateRegistry final
 	{
 		FScopedClearNodeTemplateRegistry(const FScopedClearNodeTemplateRegistry&) = delete;
 		FScopedClearNodeTemplateRegistry& operator=(const FScopedClearNodeTemplateRegistry&) = delete;
 
-		FScopedClearNodeTemplateRegistry();
-		~FScopedClearNodeTemplateRegistry();
+		ANIMNEXTANIMGRAPHTESTSUITE_API FScopedClearNodeTemplateRegistry();
+		ANIMNEXTANIMGRAPHTESTSUITE_API ~FScopedClearNodeTemplateRegistry();
 
 		FNodeTemplateRegistry TmpRegistry;
 	};
 
-	struct ANIMNEXTANIMGRAPHTESTSUITE_API FTestUtils final
+	struct FTestUtils final
 	{
 		// Loads the module data from the provided archive buffer and returns true on success, false otherwise
 		// On success, we resolve every node handle provided as argument
-		static bool LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer);
+		static ANIMNEXTANIMGRAPHTESTSUITE_API bool LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer);
 	};
 }
 

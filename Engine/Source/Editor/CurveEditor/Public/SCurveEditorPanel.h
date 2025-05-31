@@ -29,6 +29,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FExtender;
 class FTabManager;
@@ -55,7 +57,7 @@ namespace UE::CurveEditor { class FPromotedFilterContainer; }
 /**
  * Curve editor widget that reflects the state of an FCurveEditor
  */
-class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
+class SCurveEditorPanel : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SCurveEditorPanel)
 		: _GridLineTint(FLinearColor(0.1f, 0.1f, 0.1f, 1.f))
@@ -82,13 +84,13 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	SCurveEditorPanel();
-	~SCurveEditorPanel();
+	UE_API SCurveEditorPanel();
+	UE_API ~SCurveEditorPanel();
 
 	/**
 	 * Construct a new curve editor panel widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
 
 	/**
 	 * Access the combined command list for this curve editor and panel widget
@@ -122,30 +124,30 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 		return ToolPropertiesPanel;
 	}
 
-	void AddView(TSharedRef<SCurveEditorView> ViewToAdd);
+	UE_API void AddView(TSharedRef<SCurveEditorView> ViewToAdd);
 
-	void RemoveView(TSharedRef<SCurveEditorView> ViewToRemove);
+	UE_API void RemoveView(TSharedRef<SCurveEditorView> ViewToRemove);
 
 	/** This returns an extender which is pre-configured with the standard set of Toolbar Icons. Implementers of SCurveEditorPanel should use this
 	* to generate the icons and then add any additional context-specific icons (such as save buttons in the Asset Editor) to ensure that the Curve
 	* Editor has a consistent set (and order) of icons across all usages.
 	*/
-	TSharedPtr<FExtender> GetToolbarExtender();
+	UE_API TSharedPtr<FExtender> GetToolbarExtender();
 
 	/** Access the cached geometry of the outer scroll panel that contains this panel's views */
-	const FGeometry& GetScrollPanelGeometry() const;
+	UE_API const FGeometry& GetScrollPanelGeometry() const;
 
 	/** Access the cached geometry of container housing all this panel's views */
-	const FGeometry& GetViewContainerGeometry() const;
+	UE_API const FGeometry& GetViewContainerGeometry() const;
 
 	/** Get all the views stored in this panel. */
-	TArrayView<const TSharedPtr<SCurveEditorView>> GetViews() const;
+	UE_API TArrayView<const TSharedPtr<SCurveEditorView>> GetViews() const;
 
 	/** Get the grid line tint to be used for views on panel */
 	FLinearColor GetGridLineTint() const { return GridLineTintAttribute.Get(); }
 
 	/** Scroll this panel's view scroll box vertically by the specified amount */
-	void ScrollBy(float Amount);
+	UE_API void ScrollBy(float Amount);
 
 	/**
 	 * Find all the views that the specified curve is being displayed on
@@ -162,70 +164,70 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 	/**
 	 * Remove the specified curve from all views it is currently displayed on.
 	 */
-	void RemoveCurveFromViews(FCurveModelID InCurveID);
+	UE_API void RemoveCurveFromViews(FCurveModelID InCurveID);
 
 	/** Get the last set View Mode for this UI. Utility function for the UI. */
 	ECurveEditorViewID GetViewMode() const { return DefaultViewID; }
 
 	/** Undo occurred, invalidate or update internal structures */
-	void PostUndo();
+	UE_API void PostUndo();
 
 	/** Reset Stored Min/Max's*/
-	void ResetMinMaxes();
+	UE_API void ResetMinMaxes();
 
 	/** Update the axis snapping based on the settings. */
-	void UpdateAxisSnapping();
+	UE_API void UpdateAxisSnapping();
 
 	/** Delegate for when the chosen filter class has changed */
 	FSimpleDelegate OnFilterClassChanged;
-	void FilterClassChanged();
+	UE_API void FilterClassChanged();
 
 	/** Enable/disable pending focus */
-	void EnablePendingFocusOnHovering(const bool InEnabled);
+	UE_API void EnablePendingFocusOnHovering(const bool InEnabled);
 	
 	/** Broadcasts after the curve views have been rebuilt (by RebuildCurveViews). */
 	FSimpleMulticastDelegate& OnPostRebuildCurveViews() { return OnPostRebuildCurveViewsDelegate; }
 
 private:
 	// SWidget Interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// ~SWidget Interface
 
 	/*~ Keyboard interaction */
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-    virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+    UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	/** @return Extender combining all ICurveEditorModule::GetAllToolBarMenuExtenders and the owning FCurveEditor's ICurveEditorExtensions. */
-	TSharedPtr<FExtender> CombineEditorExtensions() const;
+	UE_API TSharedPtr<FExtender> CombineEditorExtensions() const;
 	/** Adds all base curve editor UI elements to ToolbarBuilder. */
-	void BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender);
+	UE_API void BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender);
 
-	TSharedRef<SWidget> MakeTimeSnapMenu();
-	FText GetTimeSnapMenuTooltip() const;
+	UE_API TSharedRef<SWidget> MakeTimeSnapMenu();
+	UE_API FText GetTimeSnapMenuTooltip() const;
 
-	TSharedRef<SWidget> MakeGridSpacingMenu();
-	TSharedRef<SWidget> MakeAxisSnapMenu();
+	UE_API TSharedRef<SWidget> MakeGridSpacingMenu();
+	UE_API TSharedRef<SWidget> MakeAxisSnapMenu();
 
-	bool IsInlineEditPanelEditable() const;
-	EVisibility ShouldInstructionOverlayBeVisible() const;
+	UE_API bool IsInlineEditPanelEditable() const;
+	UE_API EVisibility ShouldInstructionOverlayBeVisible() const;
 
 private:
 	
-	TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InExtender);
-	FText GetCurrentToolLabel() const;
-	FText GetCurrentToolDescription() const;
-	FSlateIcon GetCurrentToolIcon() const;
+	UE_API TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InExtender);
+	UE_API FText GetCurrentToolLabel() const;
+	UE_API FText GetCurrentToolDescription() const;
+	UE_API FSlateIcon GetCurrentToolIcon() const;
 	
 private:
 	
 	// Tangent mode toolbar combo button
-	TSharedRef<SWidget> MakeTangentModeMenu();
-	FText GetTangentModeLabel() const;
-	FText GetTangentModeTooltip() const;
-	FSlateIcon GetTangentModeIcon() const;
-	bool IsTangentModeComboEnabled() const;
+	UE_API TSharedRef<SWidget> MakeTangentModeMenu();
+	UE_API FText GetTangentModeLabel() const;
+	UE_API FText GetTangentModeTooltip() const;
+	UE_API FSlateIcon GetTangentModeIcon() const;
+	UE_API bool IsTangentModeComboEnabled() const;
 	
 	enum class ETangentModeComboState : uint8
 	{
@@ -242,48 +244,48 @@ private:
 		// The keys are mixed
 		Mixed
 	};
-	ETangentModeComboState DetermineTangentMode() const;
+	UE_API ETangentModeComboState DetermineTangentMode() const;
 	
 private:
 
 	/**
 	 * Get the visibility for the value splitter control
 	 */
-	EVisibility GetSplitterVisibility() const;
+	UE_API EVisibility GetSplitterVisibility() const;
 
 	/*~ Event bindings */
-	void UpdateTime();
-	void UpdateEditBox();
-	void UpdateCommonCurveInfo();
+	UE_API void UpdateTime();
+	UE_API void UpdateEditBox();
+	UE_API void UpdateCommonCurveInfo();
 
 	/** Creates the drop-down list you see when changing Curve View options. */
-	TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
 	/** Creates the drop-down for changing curves on a whole. */
-	TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InExtender);
-	void AddPreInfinityToMenu(FMenuBuilder& InMenuBuilder);
-	void AddPostInfinityToMenu(FMenuBuilder& InMenuBuilder);
-	FSlateIcon GetCurveExtrapolationPreIcon() const;
-	FSlateIcon GetCurveExtrapolationPostIcon() const;
+	UE_API TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InExtender);
+	UE_API void AddPreInfinityToMenu(FMenuBuilder& InMenuBuilder);
+	UE_API void AddPostInfinityToMenu(FMenuBuilder& InMenuBuilder);
+	UE_API FSlateIcon GetCurveExtrapolationPreIcon() const;
+	UE_API FSlateIcon GetCurveExtrapolationPostIcon() const;
 
 	/** Creates the Curve Editor Filter UI and pre-populates it with the specified class. */
-	void ShowCurveFilterUI(TSubclassOf<UCurveEditorFilterBase> FilterClass);
+	UE_API void ShowCurveFilterUI(TSubclassOf<UCurveEditorFilterBase> FilterClass);
 	
 private:
 
 	/**
 	 * Bind command mappings for this widget
 	 */
-	void BindCommands();
+	UE_API void BindCommands();
 	
 	/**
 	 * Assign new attributes to the currently selected keys
 	 */
-	void SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description);
+	UE_API void SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description);
 
 	/**
 	 * Assign new curve attributes to all visible curves
 	 */
-	void SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description);
+	UE_API void SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description);
 
 	/** Compare all the currently selected keys' interp modes against the specified interp mode */
 	bool CompareCommonInterpolationMode(ERichCurveInterpMode InterpMode) const
@@ -318,20 +320,20 @@ private:
 	/**
 	 * Toggle weighted tangents on the current selection
 	 */
-	void ToggleWeightedTangents();
+	UE_API void ToggleWeightedTangents();
 
 	/**
 	 * Check whether we can toggle weighted tangents on the current selection
 	 */
-	bool CanToggleWeightedTangents() const;
+	UE_API bool CanToggleWeightedTangents() const;
 
 	/**
 	 * Check whether or not we can set a key interpolation on the current selection. If no keys are selected, you can't set an interpolation!
 	 */
-	bool CanSetKeyInterpolation() const;
+	UE_API bool CanSetKeyInterpolation() const;
 
 	/** Sets the axis snapping to the specified value. Only supports X, Y and None. */
-	void SetAxisSnapping(ECurveEditorSnapAxis);
+	UE_API void SetAxisSnapping(ECurveEditorSnapAxis);
 
 	/** Get a reference to the curve editor this panel represents. */
 	TSharedPtr<FCurveEditor> GetCurveEditor() const { return CurveEditor; }
@@ -343,9 +345,9 @@ private:
 	}
 
 	/** Called when a column fill percentage is changed by a splitter slot. */
-	void OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex);
+	UE_API void OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex);
 
-	void OnSplitterFinishedResizing();
+	UE_API void OnSplitterFinishedResizing();
 	
 private:
 
@@ -357,7 +359,7 @@ private:
 	 * @param bPinned      Whether the view should be pinned or not
 	 * @return A new view or nullptr if one could not be created
 	 */
-	TSharedPtr<SCurveEditorView> CreateViewOfType(FCurveModelID CurveModelID, ECurveEditorViewID ViewTypeID, bool bPinned);
+	UE_API TSharedPtr<SCurveEditorView> CreateViewOfType(FCurveModelID CurveModelID, ECurveEditorViewID ViewTypeID, bool bPinned);
 
 private:
 
@@ -412,16 +414,16 @@ private:
 private:
 
 	/** Sets the View Mode for the UI to the specified mode. This will destroy and re-create all views, but leave additional pinned views unmodified. */
-	void SetViewMode(const ECurveEditorViewID NewViewMode);
+	UE_API void SetViewMode(const ECurveEditorViewID NewViewMode);
 
 	/** Compare if our current view mode matches the specified one. Utility function for the UI. */
-	bool CompareViewMode(const ECurveEditorViewID InViewMode) const;
+	UE_API bool CompareViewMode(const ECurveEditorViewID InViewMode) const;
 
 	/** Rebuild the Curve Views layout to match the currently specified View Mode. */
-	void RebuildCurveViews();
+	UE_API void RebuildCurveViews();
 
 	/** Reconstructs the properties widget on tool switch */
-	void OnCurveEditorToolChanged(FCurveEditorToolID InToolId);
+	UE_API void OnCurveEditorToolChanged(FCurveEditorToolID InToolId);
 
 	/** Last Output Min and Max values for the views*/
 	double LastOutputMin = DBL_MAX;
@@ -465,3 +467,5 @@ private:
 
 	TWeakPtr<FTabManager> WeakTabManager;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "AnimNextAnimationGraph_EditorData.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPHUNCOOKEDONLY_API
+
 class FAnimationAnimNextRuntimeTest_GraphAddTrait;
 class FAnimationAnimNextRuntimeTest_GraphExecute;
 class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
@@ -39,8 +41,8 @@ public:
 };
 
 /** Editor data for AnimNext animation graphs */
-UCLASS()
-class ANIMNEXTANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraph_EditorData : public UAnimNextDataInterface_EditorData
+UCLASS(MinimalAPI)
+class UAnimNextAnimationGraph_EditorData : public UAnimNextDataInterface_EditorData
 {
 	GENERATED_BODY()
 
@@ -61,23 +63,25 @@ class ANIMNEXTANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraph_EditorData : pub
 
 public:
 	/** Adds an animation graph to this asset */
-	UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 protected:
 	// UAnimNextRigVMAssetEditorData interface
 	virtual TSubclassOf<URigVMController> GetControllerClass() const override { return UAnimNextController::StaticClass(); }
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
-	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
-	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const override;
-	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
-	virtual void InitializeAssetUserData() override;
-	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
-	virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) override;
-	virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) override;
-	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
-	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
-	virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) override;
+	UE_API virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
+	UE_API virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const override;
+	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
+	UE_API virtual void InitializeAssetUserData() override;
+	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
+	UE_API virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) override;
+	UE_API virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) override;
+	UE_API virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
+	UE_API virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
+	UE_API virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) override;
 
 	// Super overrides
-	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const override;
+	UE_API virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const override;
 };
+
+#undef UE_API

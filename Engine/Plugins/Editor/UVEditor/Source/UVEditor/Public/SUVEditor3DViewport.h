@@ -6,15 +6,19 @@
 
 #include "SAssetEditorViewport.h"
 
+#define UE_API UVEDITOR_API
+
 /**
  * Viewport used for live preview in UV editor. Has a custom toolbar overlay at the top.
  */
-class UVEDITOR_API SUVEditor3DViewport : public SAssetEditorViewport 
+class SUVEditor3DViewport : public SAssetEditorViewport 
 {
 public:
 
 	// SAssetEditorViewport
-	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	UE_API virtual void BindCommands() override;
+	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 
 };
+
+#undef UE_API

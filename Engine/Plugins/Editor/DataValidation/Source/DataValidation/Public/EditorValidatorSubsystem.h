@@ -11,6 +11,8 @@
 #include "UObject/Package.h"
 #include "EditorValidatorSubsystem.generated.h"
 
+#define UE_API DATAVALIDATION_API
+
 class UDataValidationChangelist;
 class UEditorValidatorBase;
 class UEditorValidatorSubsystem;
@@ -30,7 +32,7 @@ namespace EMessageSeverity
 
 DECLARE_LOG_CATEGORY_EXTERN(LogContentValidation, Log, All);
 
-struct DATAVALIDATION_API FValidateAssetsExternalObject
+struct FValidateAssetsExternalObject
 {
 	/** Package Name */
 	FName PackageName;
@@ -40,7 +42,7 @@ struct DATAVALIDATION_API FValidateAssetsExternalObject
 };
 
 USTRUCT(BlueprintType)
-struct DATAVALIDATION_API FValidateAssetsDetails
+struct FValidateAssetsDetails
 {
 	GENERATED_BODY()
 
@@ -67,7 +69,7 @@ struct DATAVALIDATION_API FValidateAssetsDetails
 };
 
 USTRUCT(BlueprintType)
-struct DATAVALIDATION_API FValidatorStatistics
+struct FValidatorStatistics
 {
 	GENERATED_BODY()
 
@@ -81,7 +83,7 @@ struct DATAVALIDATION_API FValidatorStatistics
 };
 
 USTRUCT(BlueprintType)
-struct DATAVALIDATION_API FValidateAssetsResults
+struct FValidateAssetsResults
 {
 	GENERATED_BODY()
 
@@ -137,12 +139,12 @@ struct DATAVALIDATION_API FValidateAssetsResults
 };
 
 USTRUCT(BlueprintType)
-struct DATAVALIDATION_API FValidateAssetsSettings
+struct FValidateAssetsSettings
 {
 	GENERATED_BODY()
 
-	FValidateAssetsSettings();
-	~FValidateAssetsSettings();
+	UE_API FValidateAssetsSettings();
+	UE_API ~FValidateAssetsSettings();
 
 	/** If true, will not validate files in excluded directories */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
@@ -215,11 +217,11 @@ struct DATAVALIDATION_API FValidateAssetsSettings
  * Utility to disable "validate on save" in UEditorValidatorSubsystem for the lifetime of this object.
  * Calls UEditorValidatorSubsystem::PushDisableValidateOnSave on construction and UEditorValidatorSubsystem::PopDisableValidateOnSave on destruction.
  */
-struct DATAVALIDATION_API FScopedDisableValidateOnSave
+struct FScopedDisableValidateOnSave
 {
 public:
-	FScopedDisableValidateOnSave();
-	~FScopedDisableValidateOnSave();
+	UE_API FScopedDisableValidateOnSave();
+	UE_API ~FScopedDisableValidateOnSave();
 
 	UE_NONCOPYABLE(FScopedDisableValidateOnSave);
 
@@ -243,29 +245,29 @@ private:
  * validation in your project. If a subclass exist in your project module, it will
  * supercede the engine validation subsystem.
  */
-UCLASS(Config = Editor)
-class DATAVALIDATION_API UEditorValidatorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI, Config = Editor)
+class UEditorValidatorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UEditorValidatorSubsystem();
+	UE_API UEditorValidatorSubsystem();
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual void Initialize(FSubsystemCollectionBase& Collection);
-	virtual void Deinitialize();
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
+	UE_API virtual void Deinitialize();
 
 	/**
 	 * Push a new request to temporarily disable "validate on save".
 	 * Should be paired with a call to PopDisableValidateOnSave.
 	 */
-	void PushDisableValidateOnSave();
+	UE_API void PushDisableValidateOnSave();
 
 	/**
 	 * Pop a previous request to temporarily disable "validate on save".
 	 * Should be paired with a call to PushDisableValidateOnSave.
 	 */
-	void PopDisableValidateOnSave();
+	UE_API void PopDisableValidateOnSave();
 
 	/**
 	 * Called to validate assets from either the UI or a commandlet.
@@ -276,7 +278,7 @@ public:
 	 * @returns Number of assets with validation failures or warnings
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
-	virtual int32 ValidateAssetsWithSettings(
+	UE_API virtual int32 ValidateAssetsWithSettings(
 		const TArray<FAssetData>& AssetDataList,
 		const FValidateAssetsSettings& InSettings,
 		FValidateAssetsResults& OutResults) const;
@@ -290,13 +292,13 @@ public:
 	 * @returns Validation results for the changelist object itself
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
-	virtual EDataValidationResult ValidateChangelist(
+	UE_API virtual EDataValidationResult ValidateChangelist(
 		UDataValidationChangelist* InChangelist,
 		const FValidateAssetsSettings& InSettings,
 		FValidateAssetsResults& OutResults) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
-	virtual EDataValidationResult ValidateChangelists(
+	UE_API virtual EDataValidationResult ValidateChangelists(
 		const TArray<UDataValidationChangelist*> InChangelists,
 		const FValidateAssetsSettings& InSettings,
 		FValidateAssetsResults& OutResults) const;
@@ -305,20 +307,20 @@ public:
 	* Adds a validator to the list, making sure it is a unique instance
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Validation")
-	void AddValidator(UEditorValidatorBase* InValidator);
+	UE_API void AddValidator(UEditorValidatorBase* InValidator);
 
 	/*
 	* Removes a validator
 	* Should be called during module shutdown if a validator was added.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Validation")
-	void RemoveValidator(UEditorValidatorBase* InValidator);
+	UE_API void RemoveValidator(UEditorValidatorBase* InValidator);
 
 	/**
 	 * Iterate the enabled set of validators.
 	 * @note Return true to continue iteration, or false to stop.
 	 */
-	void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback) const;
+	UE_API void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback) const;
 
 	/**
 	 * Runs registered validators on the provided object.
@@ -326,7 +328,7 @@ public:
 	 * @return Returns Valid if the object contains valid data; returns Invalid if the object contains invalid data; returns NotValidated if no validations was performed on the object
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
-	virtual EDataValidationResult IsObjectValid(
+	UE_API virtual EDataValidationResult IsObjectValid(
 		UObject* InObject,
 		TArray<FText>& ValidationErrors,
 		TArray<FText>& ValidationWarnings,
@@ -337,7 +339,7 @@ public:
 	 * Does not add anything to any FMessageLog tabs.
 	 * @return Returns Valid if the object contains valid data; returns Invalid if the object contains invalid data; returns NotValidated if no validations was performed on the object
 	 */
-	virtual EDataValidationResult IsObjectValidWithContext(
+	UE_API virtual EDataValidationResult IsObjectValidWithContext(
 		UObject* InObject,
 		FDataValidationContext& InContext) const;
 
@@ -347,7 +349,7 @@ public:
 	 * @return Returns Valid if the object pointed to by AssetData contains valid data; returns Invalid if the object contains invalid data or does not exist; returns NotValidated if no validations was performed on the object
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
-	virtual EDataValidationResult IsAssetValid(
+	UE_API virtual EDataValidationResult IsAssetValid(
 		const FAssetData& AssetData,
 		TArray<FText>& ValidationErrors,
 		TArray<FText>& ValidationWarnings,
@@ -358,7 +360,7 @@ public:
 	 * Does not add anything to any FMessageLog tabs.
 	 * @return Returns Valid if the object pointed to by AssetData contains valid data; returns Invalid if the object contains invalid data or does not exist; returns NotValidated if no validations was performed on the object
 	 */
-	virtual EDataValidationResult IsAssetValidWithContext(
+	UE_API virtual EDataValidationResult IsAssetValidWithContext(
 		const FAssetData& AssetData,
 		FDataValidationContext& InContext) const;
 
@@ -368,7 +370,7 @@ public:
 	 * @param AssetDataList List of Assets to validate
 	 * @param bProceduralSave True iff this is e.g. a save from the editor, false if it is a procedural change from e.g. cooking
 	 */
-	virtual void ValidateOnSave(TArray<FAssetData> AssetDataList, bool bProceduralSave) const;
+	UE_API virtual void ValidateOnSave(TArray<FAssetData> AssetDataList, bool bProceduralSave) const;
 
 	/**
 	 * Schedule a validation of a saved package, this will activate next frame by default so it can combine them
@@ -376,7 +378,7 @@ public:
 	 * @param PackageName Package to validate
 	 * @param bProceduralSave True iff this is e.g. a save from the editor, false if it is a procedural change from e.g. cooking
 	 */
-	virtual void ValidateSavedPackage(FName PackageName, bool bProceduralSave);
+	UE_API virtual void ValidateSavedPackage(FName PackageName, bool bProceduralSave);
 	
 	/** 
 	 * From a changelist, return a list of assets to validate.
@@ -384,7 +386,7 @@ public:
 	 * Subclasses may wish to validate additional assets based on files in the changelist 
 	 * (e.g. dependencies, relevant code changes, configuration changes, etc)
 	 */
-	virtual void GatherAssetsToValidateFromChangelist(
+	UE_API virtual void GatherAssetsToValidateFromChangelist(
 		UDataValidationChangelist* 		InChangelist,
 		const FValidateAssetsSettings& 	Settings,
 		TSet<FAssetData>& 				OutAssets,
@@ -398,7 +400,7 @@ public:
 	 * Used to determine which assets should be validated when gathering assets from a source such as a changelist.
 	 * Will be ignored when an asset is directly passed for validation.
 	 */
-	virtual bool ShouldValidateAsset(
+	UE_API virtual bool ShouldValidateAsset(
 		const FAssetData& 				Asset,
 		const FValidateAssetsSettings& 	Settings,
 		FDataValidationContext& 		InContext) const;
@@ -407,81 +409,81 @@ public:
 	// Utility functions
 	
 	// Retrieve all assets matching the given filter from the asset registry and then recursively resolve redirectors to produce a single set of assets.
-	TArray<FAssetData> GetAssetsResolvingRedirectors(FARFilter& InFilter);
+	UE_API TArray<FAssetData> GetAssetsResolvingRedirectors(FARFilter& InFilter);
 
 
 protected:
-	bool ShouldValidateOnSave(bool bProceduralSave) const;
+	UE_API bool ShouldValidateOnSave(bool bProceduralSave) const;
 
-	void CleanupValidators();
+	UE_API void CleanupValidators();
 	
-	void WaitForAssetCompilationIfNecessary(EDataValidationUsecase InUsecase, bool bShowProgress = true) const;
+	UE_API void WaitForAssetCompilationIfNecessary(EDataValidationUsecase InUsecase, bool bShowProgress = true) const;
 
 	/**
 	 * @return Returns true if the current Path should be skipped for validation. Returns false otherwise.
 	 */
-	virtual bool IsPathExcludedFromValidation(FStringView Path) const;
+	UE_API virtual bool IsPathExcludedFromValidation(FStringView Path) const;
 
 	/**
 	 * Handles validating all pending save packages
 	 */
-	void ValidateAllSavedPackages();
+	UE_API void ValidateAllSavedPackages();
 
-	void RegisterNativeValidators();
+	UE_API void RegisterNativeValidators();
 
-	void RegisterBlueprintValidators();
+	UE_API void RegisterBlueprintValidators();
 
 	/**
 	 * Validates changelist before SCC submit operation
 	 */
-	void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
 
 	/**
 	 * Handle native modules being loaded or unloaded (@see NativeModulesPendingLoad and NativeModulesPendingUnload)
 	 */
-	void OnNativeModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason);
+	UE_API void OnNativeModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason);
 
 	/**
 	 * Handle Blueprint assets being added or removed (@see ValidatorClassesPendingLoad)
 	 */
-	void OnAssetsAdded(TConstArrayView<FAssetData> InAssets);
-	void OnAssetsRemoved(TConstArrayView<FAssetData> InAssets);
-	void OnAssetsAddedOrRemoved(TConstArrayView<FAssetData> InAssets, TFunctionRef<void(const FTopLevelAssetPath& BPGC)> Callback);
+	UE_API void OnAssetsAdded(TConstArrayView<FAssetData> InAssets);
+	UE_API void OnAssetsRemoved(TConstArrayView<FAssetData> InAssets);
+	UE_API void OnAssetsAddedOrRemoved(TConstArrayView<FAssetData> InAssets, TFunctionRef<void(const FTopLevelAssetPath& BPGC)> Callback);
 
 	/**
 	 * Apply any pending changes to the list of active validators (@see ValidatorClassesPendingLoad, NativeModulesPendingLoad, and NativeModulesPendingUnload)
 	 */
-	void UpdateValidators() const;
-	void UpdateValidators();
+	UE_API void UpdateValidators() const;
+	UE_API void UpdateValidators();
 
 	/*
 	 * Adds a validator to the list making sure it is a unique instance, but wait for the first use to load the class (for Blueprints).
 	 */
-	void AddValidator(const FTopLevelAssetPath& InValidatorClass);
+	UE_API void AddValidator(const FTopLevelAssetPath& InValidatorClass);
 
 	/*
 	 * Remove any validators (active or pending) for the given class.
 	 */
-	void RemoveValidator(const FTopLevelAssetPath& InValidatorClass);
+	UE_API void RemoveValidator(const FTopLevelAssetPath& InValidatorClass);
 
 	/** 
 	 * Validate a set of assets, adding the results to the log/output of a higher level task (e.g. changelist validation).
 	 */
-	EDataValidationResult ValidateAssetsInternal(
+	UE_API EDataValidationResult ValidateAssetsInternal(
 		FMessageLog& 					DataValidationLog,
 		TSet<FAssetData>				Assets,
 		const FValidateAssetsSettings& 	InSettings,
 		FValidateAssetsResults& 		OutResults
 	) const;
 	
-	EDataValidationResult ValidateChangelistsInternal(
+	UE_API EDataValidationResult ValidateChangelistsInternal(
 		TConstArrayView<UDataValidationChangelist*> InChangelists,
 		const FValidateAssetsSettings& 				InSettings,
 		FValidateAssetsResults& 					OutResults) const;
 	
-	void LogAssetValidationSummary(FMessageLog& DataValidationLog, const FValidateAssetsSettings& InSettings, EDataValidationResult Result, const FValidateAssetsResults& Results) const;
+	UE_API void LogAssetValidationSummary(FMessageLog& DataValidationLog, const FValidateAssetsSettings& InSettings, EDataValidationResult Result, const FValidateAssetsResults& Results) const;
 
-	EDataValidationResult ValidateObjectInternal(
+	UE_API EDataValidationResult ValidateObjectInternal(
 		const FAssetData& InAssetData,
 		UObject* InObject,
 		FDataValidationContext& InContext,
@@ -536,3 +538,5 @@ protected:
 	 */
 	uint8 DisableValidateOnSaveCount = 0;
 };
+
+#undef UE_API

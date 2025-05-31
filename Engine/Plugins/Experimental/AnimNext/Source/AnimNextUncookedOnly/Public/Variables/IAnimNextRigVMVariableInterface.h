@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,17 +6,19 @@
 #include "StructUtils/PropertyBag.h"
 #include "IAnimNextRigVMVariableInterface.generated.h"
 
+#define UE_API ANIMNEXTUNCOOKEDONLY_API
+
 struct FAnimNextParamType;
 struct FAnimNextVariableBinding;
 struct FAnimNextVariableBindingData;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMVariableInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UAnimNextRigVMVariableInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class ANIMNEXTUNCOOKEDONLY_API IAnimNextRigVMVariableInterface
+class IAnimNextRigVMVariableInterface
 {
 	GENERATED_BODY()
 
@@ -69,5 +71,7 @@ public:
 	}
 
 	// The name of the value property in the internal property bag
-	static const FLazyName ValueName;
+	static UE_API const FLazyName ValueName;
 };
+
+#undef UE_API

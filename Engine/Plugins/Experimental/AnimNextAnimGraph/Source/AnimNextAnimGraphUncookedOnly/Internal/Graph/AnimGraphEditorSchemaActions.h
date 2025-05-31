@@ -7,17 +7,19 @@
 #include "UncookedOnlyUtils.h"
 #include "AnimGraphEditorSchemaActions.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPHUNCOOKEDONLY_API
+
 USTRUCT()
-struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimNextSchemaAction_AddManifestNode : public FAnimNextSchemaAction
+struct FAnimNextSchemaAction_AddManifestNode : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
 	FAnimNextSchemaAction_AddManifestNode() = default;
 
-	FAnimNextSchemaAction_AddManifestNode(const FAnimNextAssetRegistryManifestNode& InManifestNodeData, const FText& InKeywords = FText::GetEmpty());
+	UE_API FAnimNextSchemaAction_AddManifestNode(const FAnimNextAssetRegistryManifestNode& InManifestNodeData, const FText& InKeywords = FText::GetEmpty());
 
 	// FEdGraphSchemaAction Interface
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 	TSoftObjectPtr<URigVMGraph> ModelGraph;
@@ -25,13 +27,15 @@ struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimNextSchemaAction_AddManifestNode :
 };
 
 USTRUCT()
-struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimNextSchemaAction_NotifyEvent : public FAnimNextSchemaAction
+struct FAnimNextSchemaAction_NotifyEvent : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
-	FAnimNextSchemaAction_NotifyEvent();
+	UE_API FAnimNextSchemaAction_NotifyEvent();
 
 	// FEdGraphSchemaAction Interface
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 };
+
+#undef UE_API

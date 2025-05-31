@@ -6,6 +6,8 @@
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraph.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 class UMetasoundEditorGraphNode;
 
 
@@ -13,25 +15,25 @@ namespace Metasound
 {
 	namespace Editor
 	{
-		struct METASOUNDEDITOR_API FGraphNodeValidationResult
+		struct FGraphNodeValidationResult
 		{
-			FGraphNodeValidationResult(UMetasoundEditorGraphNode& InNode);
+			UE_API FGraphNodeValidationResult(UMetasoundEditorGraphNode& InNode);
 
 			// Whether or not validation operations on result have
 			// dirtied the associated Node (Validation doesn't mark
 			// node as dirtied to avoid resave being required at
 			// asset level)
-			bool GetHasDirtiedNode() const;
+			UE_API bool GetHasDirtiedNode() const;
 
-			UMetasoundEditorGraphNode& GetNodeChecked() const;
+			UE_API UMetasoundEditorGraphNode& GetNodeChecked() const;
 
 			// Whether associated node is in invalid state, i.e.
 			// may fail to build or may result in undefined behavior.
-			bool GetIsInvalid() const;
+			UE_API bool GetIsInvalid() const;
 
-			void SetMessage(EMessageSeverity::Type InSeverity, const FString& InMessage);
-			void SetPinOrphaned(UEdGraphPin& Pin, bool bIsOrphaned);
-			void SetUpgradeMessage(const FText& InMessage);
+			UE_API void SetMessage(EMessageSeverity::Type InSeverity, const FString& InMessage);
+			UE_API void SetPinOrphaned(UEdGraphPin& Pin, bool bIsOrphaned);
+			UE_API void SetUpgradeMessage(const FText& InMessage);
 
 		private:
 			// Node associated with validation result
@@ -41,15 +43,17 @@ namespace Metasound
 			bool bHasDirtiedNode = false;
 		};
 
-		struct METASOUNDEDITOR_API FGraphValidationResults
+		struct FGraphValidationResults
 		{
 			TArray<FGraphNodeValidationResult> NodeResults;
 
 			// Results corresponding with node validation
-			const TArray<FGraphNodeValidationResult>& GetResults() const;
+			UE_API const TArray<FGraphNodeValidationResult>& GetResults() const;
 
 			// Returns highest message severity of validated nodes
-			EMessageSeverity::Type GetHighestMessageSeverity() const;
+			UE_API EMessageSeverity::Type GetHighestMessageSeverity() const;
 		};
 	} // namespace Editor
 } // namespace Metasound
+
+#undef UE_API

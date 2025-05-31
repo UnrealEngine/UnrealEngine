@@ -10,6 +10,8 @@
 
 #include "LearningAgentsImitationTrainer.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 namespace UE::Learning
 {
 	struct FReplayBuffer;
@@ -22,7 +24,7 @@ class ULearningAgentsRecording;
 
 /** The configurable settings for a ULearningAgentsImitationTrainer. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsImitationTrainerSettings
+struct FLearningAgentsImitationTrainerSettings
 {
 	GENERATED_BODY()
 
@@ -35,7 +37,7 @@ public:
 
 /** The configurable settings for the training process. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsImitationTrainerTrainingSettings
+struct FLearningAgentsImitationTrainerTrainingSettings
 {
 	GENERATED_BODY()
 
@@ -117,7 +119,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	FString MLflowTrackingUri = "";
 
-	TSharedRef<FJsonObject> AsJsonConfig() const;
+	UE_API TSharedRef<FJsonObject> AsJsonConfig() const;
 };
 
 /**
@@ -129,8 +131,8 @@ public:
  * @see ULearningAgentsController to understand how we can manually perform actions via a human or AI.
  * @see ULearningAgentsRecorder to understand how to make new recordings.
  */
-UCLASS(BlueprintType, Blueprintable)
-class LEARNINGAGENTSTRAINING_API ULearningAgentsImitationTrainer : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class ULearningAgentsImitationTrainer : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
@@ -138,12 +140,12 @@ class LEARNINGAGENTSTRAINING_API ULearningAgentsImitationTrainer : public ULearn
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsImitationTrainer();
-	ULearningAgentsImitationTrainer(FVTableHelper& Helper);
-	virtual ~ULearningAgentsImitationTrainer();
+	UE_API ULearningAgentsImitationTrainer();
+	UE_API ULearningAgentsImitationTrainer(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsImitationTrainer();
 
 	/** Will automatically call EndTraining if training is still in-progress when the object is destroyed. */
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/**
 	 * Constructs the imitation trainer and runs the setup functions.
@@ -156,7 +158,7 @@ public:
 	 * @param Name				The trainer name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (Class = "/Script/LearningAgentsTraining.LearningAgentsImitationTrainer", DeterminesOutputType = "Class"))
-	static ULearningAgentsImitationTrainer* MakeImitationTrainer(
+	static UE_API ULearningAgentsImitationTrainer* MakeImitationTrainer(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		UPARAM(ref) ULearningAgentsPolicy*& InPolicy,
@@ -172,7 +174,7 @@ public:
 	 * @param InPolicy			The policy we are using.
 	 * @param InCommunicator	The communicator.
 	 */
-	void SetupImitationTrainer(
+	UE_API void SetupImitationTrainer(
 		ULearningAgentsManager* InManager,
 		ULearningAgentsInteractor* InInteractor,
 		ULearningAgentsPolicy* InPolicy,
@@ -180,7 +182,7 @@ public:
 
 	/** Returns true if the trainer is currently training; Otherwise, false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	bool IsTraining() const;
+	UE_API bool IsTraining() const;
 
 	/**
 	 * Returns true if the trainer has failed to communicate with the external training process. This can be used in
@@ -189,7 +191,7 @@ public:
 	 * @returns				True if the training has failed. Otherwise, false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	bool HasTrainingFailed() const;
+	UE_API bool HasTrainingFailed() const;
 
 	/**
 	 * Begins the training process with the provided settings.
@@ -200,7 +202,7 @@ public:
 	 * @param ImitationTrainerPathSettings		The path settings used by the imitation trainer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "ImitationTrainerSettings,ImitationTrainerTrainingSettings,ImitationTrainerPathSettings"))
-	void BeginTraining(
+	UE_API void BeginTraining(
 		const ULearningAgentsRecording* Recording,
 		const FLearningAgentsImitationTrainerSettings& ImitationTrainerSettings = FLearningAgentsImitationTrainerSettings(),
 		const FLearningAgentsImitationTrainerTrainingSettings& ImitationTrainerTrainingSettings = FLearningAgentsImitationTrainerTrainingSettings(),
@@ -208,11 +210,11 @@ public:
 
 	/** Stops the training process. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EndTraining();
+	UE_API void EndTraining();
 
 	/** Iterates the training process and gets the updated policy network. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void IterateTraining();
+	UE_API void IterateTraining();
 
 	/**
 	 * Convenience function that runs a basic training loop. If training has not been started, it will start it. On 
@@ -224,7 +226,7 @@ public:
 	 * @param ImitationTrainerPathSettings		The path settings used by the imitation trainer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "ImitationTrainerSettings,ImitationTrainerTrainingSettings,ImitationTrainerPathSettings"))
-	void RunTraining(
+	UE_API void RunTraining(
 		const ULearningAgentsRecording* Recording,
 		const FLearningAgentsImitationTrainerSettings& ImitationTrainerSettings = FLearningAgentsImitationTrainerSettings(),
 		const FLearningAgentsImitationTrainerTrainingSettings& ImitationTrainerTrainingSettings = FLearningAgentsImitationTrainerTrainingSettings(),
@@ -252,11 +254,11 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	bool bHasTrainingFailed = false;
 
-	TSharedRef<FJsonObject> CreateDataConfig() const;
-	TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const;
-	void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
+	UE_API TSharedRef<FJsonObject> CreateDataConfig() const;
+	UE_API TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const;
+	UE_API void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
 
-	void DoneTraining();
+	UE_API void DoneTraining();
 
 	TUniquePtr<UE::Learning::FReplayBuffer> ReplayBuffer;
 	TSharedPtr<UE::Learning::IExternalTrainer> Trainer;
@@ -271,3 +273,5 @@ private:
 	int32 ActionId = INDEX_NONE;
 	int32 MemoryStateId = INDEX_NONE;
 };
+
+#undef UE_API

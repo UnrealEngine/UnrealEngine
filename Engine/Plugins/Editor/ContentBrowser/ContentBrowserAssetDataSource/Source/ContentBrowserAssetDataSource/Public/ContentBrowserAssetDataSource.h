@@ -11,6 +11,8 @@
 #include "ContentBrowserDataMenuContexts.h"
 #include "ContentBrowserAssetDataSource.generated.h"
 
+#define UE_API CONTENTBROWSERASSETDATASOURCE_API
+
 class FContentBrowserAssetFileItemDataPayload;
 class FContentBrowserAssetFolderItemDataPayload;
 class FContentBrowserUnsupportedAssetFileItemDataPayload;
@@ -29,7 +31,7 @@ class UContentBrowserAssetDataSource;
 class UContentBrowserToolbarMenuContext;
 
 USTRUCT()
-struct CONTENTBROWSERASSETDATASOURCE_API FContentBrowserCompiledAssetDataFilter
+struct FContentBrowserCompiledAssetDataFilter
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ public:
 };
 
 USTRUCT()
-struct CONTENTBROWSERASSETDATASOURCE_API FContentBrowserCompiledUnsupportedAssetDataFilter
+struct FContentBrowserCompiledUnsupportedAssetDataFilter
 {
 	GENERATED_BODY()
 
@@ -79,24 +81,24 @@ public:
 
 enum class EContentBrowserFolderAttributes : uint8;
 
-UCLASS()
-class CONTENTBROWSERASSETDATASOURCE_API UContentBrowserAssetDataSource : public UContentBrowserDataSource
+UCLASS(MinimalAPI)
+class UContentBrowserAssetDataSource : public UContentBrowserDataSource
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(const bool InAutoRegister = true);
+	UE_API void Initialize(const bool InAutoRegister = true);
 
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 
 	/**
 	 * A struct used to cache some data to accelerate the compilation of the filters for the asset data source
 	 */
-	struct CONTENTBROWSERASSETDATASOURCE_API FAssetDataSourceFilterCache
+	struct FAssetDataSourceFilterCache
 	{
 	public:
-		FAssetDataSourceFilterCache();
-		~FAssetDataSourceFilterCache();
+		UE_API FAssetDataSourceFilterCache();
+		UE_API ~FAssetDataSourceFilterCache();
 
 		FAssetDataSourceFilterCache(const FAssetDataSourceFilterCache&) = delete;
 		FAssetDataSourceFilterCache(FAssetDataSourceFilterCache&&) = delete;
@@ -104,18 +106,18 @@ public:
 		FAssetDataSourceFilterCache& operator=(const FAssetDataSourceFilterCache&) = delete;
 		FAssetDataSourceFilterCache& operator=(FAssetDataSourceFilterCache&&) = delete;
 
-		void RemoveUnusedCachedData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter);
-		void ClearCachedData(const FContentBrowserDataFilterCacheIDOwner& IDOwner);
-		void Reset();
+		UE_API void RemoveUnusedCachedData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter);
+		UE_API void ClearCachedData(const FContentBrowserDataFilterCacheIDOwner& IDOwner);
+		UE_API void Reset();
 
 	private:
 		friend UContentBrowserAssetDataSource;
 
-		bool GetCachedCompiledInternalPaths(const FContentBrowserDataFilter& InFilter, FName InVirtualPath, TSet<FName>& OutCompiledInternalPath) const;
-		void CacheCompiledInternalPaths(const FContentBrowserDataFilter& InFilter, FName InVirtualPath, const TSet<FName>& CompiledInternalPaths);
+		UE_API bool GetCachedCompiledInternalPaths(const FContentBrowserDataFilter& InFilter, FName InVirtualPath, TSet<FName>& OutCompiledInternalPath) const;
+		UE_API void CacheCompiledInternalPaths(const FContentBrowserDataFilter& InFilter, FName InVirtualPath, const TSet<FName>& CompiledInternalPaths);
 
-		void OnPathAdded(FName Path, FStringView PathString, uint32 PathHash, FName ParentPath, uint32 ParentPathHash, int32 PathDepth);
-		void OnPathRemoved(FName Path, uint32 PathHash);
+		UE_API void OnPathAdded(FName Path, FStringView PathString, uint32 PathHash, FName ParentPath, uint32 ParentPathHash, int32 PathDepth);
+		UE_API void OnPathRemoved(FName Path, uint32 PathHash);
 
 		struct FCachedDataPerID
 		{
@@ -181,7 +183,7 @@ public:
 	 * 
 	 * @return false if it's not possible to display folders or assets, otherwise true
 	 */
-	static bool PopulateAssetFilterInputParams(FAssetFilterInputParams& Params, UContentBrowserDataSource* DataSource, IAssetRegistry* InAssetRegistry, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, ICollectionManager* CollectionManager = nullptr, FAssetDataSourceFilterCache* InFilterCache = nullptr);
+	static UE_API bool PopulateAssetFilterInputParams(FAssetFilterInputParams& Params, UContentBrowserDataSource* DataSource, IAssetRegistry* InAssetRegistry, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, ICollectionManager* CollectionManager = nullptr, FAssetDataSourceFilterCache* InFilterCache = nullptr);
 	
 	/**
 	 * Call in CompileFilter() after PopulateAssetFilterInputParams() to fill OutCompiledFilter with an FContentBrowserCompiledAssetDataFilter capable of filtering folders
@@ -194,7 +196,7 @@ public:
 	 *
 	 * @return false if it's not possible to display any folders, otherwise true
 	 */
-	static bool CreatePathFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc SubPathEnumeration);
+	static UE_API bool CreatePathFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc SubPathEnumeration);
 	
 	/**
 	 * Call in CompileFilter() after CreatePathFilter() to fill OutCompiledFilter with an FContentBrowserCompiledAssetDataFilter capable of filtering assets
@@ -207,10 +209,10 @@ public:
 	 *
 	 * @return false if it's not possible to display any assets, otherwise true
 	 */
-	static bool CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc* GetSubPackagePathsFunc = nullptr, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc = nullptr);
+	static UE_API bool CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc* GetSubPackagePathsFunc = nullptr, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc = nullptr);
 
 	UE_DEPRECATED(5.3, "Use the override without the function to customize the compilation the ARFilter or duplicate this function logic. This function will no longer be supported and will be removed to allow future performence improvements")
-	static bool CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FCompileARFilterFunc CreateCompiledFilter);
+	static UE_API bool CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FCompileARFilterFunc CreateCompiledFilter);
 	
 	/**
 	 * Call in EnumerateItemsMatchingFilter() to generate a list of folders that match the compiled filter.
@@ -224,7 +226,7 @@ public:
 	 *
 	 * @return 
 	 */
-	static void EnumerateFoldersMatchingFilter(UContentBrowserDataSource* DataSource, const FContentBrowserCompiledAssetDataFilter* AssetDataFilter, const TGetOrEnumerateSink<FContentBrowserItemData>& InSink, FSubPathEnumerationFunc SubPathEnumeration, FCreateFolderItemFunc CreateFolderItem);
+	static UE_API void EnumerateFoldersMatchingFilter(UContentBrowserDataSource* DataSource, const FContentBrowserCompiledAssetDataFilter* AssetDataFilter, const TGetOrEnumerateSink<FContentBrowserItemData>& InSink, FSubPathEnumerationFunc SubPathEnumeration, FCreateFolderItemFunc CreateFolderItem);
 	
 /**
 	 * Call in DoesItemPassFilter() to check if a folder passes the compiled asset data filter.
@@ -236,226 +238,226 @@ public:
 	 *
 	 * @return true if the folder passes the filter
 	 */
-	static bool DoesItemPassFolderFilter(UContentBrowserDataSource* DataSource, const FContentBrowserItemData& InItem, const FContentBrowserCompiledAssetDataFilter& Filter);
+	static UE_API bool DoesItemPassFolderFilter(UContentBrowserDataSource* DataSource, const FContentBrowserItemData& InItem, const FContentBrowserCompiledAssetDataFilter& Filter);
 
-	virtual void CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter) override;
+	UE_API virtual void CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter) override;
 
-	virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
-	virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, const TGetOrEnumerateSink<FContentBrowserItemData>& InSink) override;
+	UE_API virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+	UE_API virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, const TGetOrEnumerateSink<FContentBrowserItemData>& InSink) override;
 
-	virtual void EnumerateItemsAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+	UE_API virtual void EnumerateItemsAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
 
-	virtual bool EnumerateItemsAtPaths(const TArrayView<FContentBrowserItemPath> InPaths, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+	UE_API virtual bool EnumerateItemsAtPaths(const TArrayView<FContentBrowserItemPath> InPaths, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
 
-	virtual bool IsDiscoveringItems(FText* OutStatus = nullptr) override;
+	UE_API virtual bool IsDiscoveringItems(FText* OutStatus = nullptr) override;
 
-	virtual bool PrioritizeSearchPath(const FName InPath) override;
+	UE_API virtual bool PrioritizeSearchPath(const FName InPath) override;
 
-	virtual bool IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter) override;
+	UE_API virtual bool IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter) override;
 
-	virtual bool CanCreateFolder(const FName InPath, FText* OutErrorMsg) override;
+	UE_API virtual bool CanCreateFolder(const FName InPath, FText* OutErrorMsg) override;
 
-	virtual bool CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
+	UE_API virtual bool CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
 
-	virtual bool DoesItemPassFilter(const FContentBrowserItemData& InItem, const FContentBrowserDataCompiledFilter& InFilter) override;
+	UE_API virtual bool DoesItemPassFilter(const FContentBrowserItemData& InItem, const FContentBrowserDataCompiledFilter& InFilter) override;
 
-	virtual bool ConvertItemForFilter(FContentBrowserItemData& Item, const FContentBrowserDataCompiledFilter& InFilter) override;
+	UE_API virtual bool ConvertItemForFilter(FContentBrowserItemData& Item, const FContentBrowserDataCompiledFilter& InFilter) override;
 
-	virtual bool GetItemAttribute(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue) override;
+	UE_API virtual bool GetItemAttribute(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue) override;
 
-	virtual bool GetItemAttributes(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues) override;
+	UE_API virtual bool GetItemAttributes(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues) override;
 
-	virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath) override;
+	UE_API virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath) override;
 
-	virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier) override;
+	UE_API virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier) override;
 
-	virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
 
-	virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
 
-	virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
 
-	virtual bool EditItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool EditItem(const FContentBrowserItemData& InItem) override;
 
-	virtual bool BulkEditItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool BulkEditItems(TArrayView<const FContentBrowserItemData> InItems) override;
 	
-	virtual bool CanViewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool CanViewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
 
-	virtual bool ViewItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool ViewItem(const FContentBrowserItemData& InItem) override;
 
-	virtual bool BulkViewItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool BulkViewItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanPreviewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool CanPreviewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
 
-	virtual bool PreviewItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool PreviewItem(const FContentBrowserItemData& InItem) override;
 
-	virtual bool BulkPreviewItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool BulkPreviewItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanDuplicateItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool CanDuplicateItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
 
-	virtual bool DuplicateItem(const FContentBrowserItemData& InItem, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
+	UE_API virtual bool DuplicateItem(const FContentBrowserItemData& InItem, FContentBrowserItemDataTemporaryContext& OutPendingItem) override;
 
-	virtual bool BulkDuplicateItems(TArrayView<const FContentBrowserItemData> InItems, TArray<FContentBrowserItemData>& OutNewItems) override;
+	UE_API virtual bool BulkDuplicateItems(TArrayView<const FContentBrowserItemData> InItems, TArray<FContentBrowserItemData>& OutNewItems) override;
 
-	virtual bool CanSaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg) override;
+	UE_API virtual bool CanSaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg) override;
 
-	virtual bool SaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags) override;
+	UE_API virtual bool SaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags) override;
 
-	virtual bool BulkSaveItems(TArrayView<const FContentBrowserItemData> InItems, const EContentBrowserItemSaveFlags InSaveFlags) override;
+	UE_API virtual bool BulkSaveItems(TArrayView<const FContentBrowserItemData> InItems, const EContentBrowserItemSaveFlags InSaveFlags) override;
 
-	virtual bool CanDeleteItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool CanDeleteItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
 
-	virtual bool DeleteItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool DeleteItem(const FContentBrowserItemData& InItem) override;
 
-	virtual bool BulkDeleteItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool BulkDeleteItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanPrivatizeItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg);
+	UE_API virtual bool CanPrivatizeItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg);
 
-	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
+	UE_API virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
 
-	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
+	UE_API virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
 
-	virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg) override;
+	UE_API virtual bool CanRenameItem(const FContentBrowserItemData& InItem, const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg) override;
 
-	virtual bool RenameItem(const FContentBrowserItemData& InItem, const FString& InNewName, FContentBrowserItemData& OutNewItem) override;
+	UE_API virtual bool RenameItem(const FContentBrowserItemData& InItem, const FString& InNewName, FContentBrowserItemData& OutNewItem) override;
 
-	virtual bool CanCopyItem(const FContentBrowserItemData& InItem, const FName InDestPath, FText* OutErrorMsg) override;
+	UE_API virtual bool CanCopyItem(const FContentBrowserItemData& InItem, const FName InDestPath, FText* OutErrorMsg) override;
 
-	virtual bool CopyItem(const FContentBrowserItemData& InItem, const FName InDestPath) override;
+	UE_API virtual bool CopyItem(const FContentBrowserItemData& InItem, const FName InDestPath) override;
 
-	virtual bool BulkCopyItems(TArrayView<const FContentBrowserItemData> InItems, const FName InDestPath) override;
+	UE_API virtual bool BulkCopyItems(TArrayView<const FContentBrowserItemData> InItems, const FName InDestPath) override;
 
-	virtual bool CanMoveItem(const FContentBrowserItemData& InItem, const FName InDestPath, FText* OutErrorMsg) override;
+	UE_API virtual bool CanMoveItem(const FContentBrowserItemData& InItem, const FName InDestPath, FText* OutErrorMsg) override;
 
-	virtual bool MoveItem(const FContentBrowserItemData& InItem, const FName InDestPath) override;
+	UE_API virtual bool MoveItem(const FContentBrowserItemData& InItem, const FName InDestPath) override;
 
-	virtual bool BulkMoveItems(TArrayView<const FContentBrowserItemData> InItems, const FName InDestPath) override;
+	UE_API virtual bool BulkMoveItems(TArrayView<const FContentBrowserItemData> InItems, const FName InDestPath) override;
 
-	virtual bool AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr) override;
 
-	virtual bool AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr) override;
 
-	virtual bool AppendItemPackageName(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool AppendItemPackageName(const FContentBrowserItemData& InItem, FString& InOutStr) override;
 
-	virtual bool UpdateThumbnail(const FContentBrowserItemData& InItem, FAssetThumbnail& InThumbnail) override;
+	UE_API virtual bool UpdateThumbnail(const FContentBrowserItemData& InItem, FAssetThumbnail& InThumbnail) override;
 
-	virtual bool HandleDragEnterItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
+	UE_API virtual bool HandleDragEnterItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
 
-	virtual bool HandleDragOverItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
+	UE_API virtual bool HandleDragOverItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
 
-	virtual bool HandleDragLeaveItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
+	UE_API virtual bool HandleDragLeaveItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
 
-	virtual bool HandleDragDropOnItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
+	UE_API virtual bool HandleDragDropOnItem(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) override;
 
-	virtual bool TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId) override;
+	UE_API virtual bool TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId) override;
 
-	virtual bool Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath) override;
+	UE_API virtual bool Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath) override;
 
-	virtual bool Legacy_TryGetAssetData(const FContentBrowserItemData& InItem, FAssetData& OutAssetData) override;
+	UE_API virtual bool Legacy_TryGetAssetData(const FContentBrowserItemData& InItem, FAssetData& OutAssetData) override;
 
-	virtual bool Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath) override;
+	UE_API virtual bool Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath) override;
 
-	virtual bool Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath) override;
+	UE_API virtual bool Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath) override;
 
-	static bool PathPassesCompiledDataFilter(const FContentBrowserCompiledAssetDataFilter& InFilter, const FName InPath);
+	static UE_API bool PathPassesCompiledDataFilter(const FContentBrowserCompiledAssetDataFilter& InFilter, const FName InPath);
 
-	virtual void RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) override;
+	UE_API virtual void RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) override;
 
-	virtual void ClearCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner) override;
+	UE_API virtual void ClearCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner) override;
 
 protected:
-	virtual void BuildRootPathVirtualTree() override;
+	UE_API virtual void BuildRootPathVirtualTree() override;
 
 private:
-	bool IsKnownContentPath(const FName InPackagePath) const;
+	UE_API bool IsKnownContentPath(const FName InPackagePath) const;
 
-	static bool GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc, TArray<FSoftObjectPath>& OutObjectPaths);
+	static UE_API bool GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc, TArray<FSoftObjectPath>& OutObjectPaths);
 
-	FContentBrowserItemData CreateAssetFolderItem(const FName InInternalFolderPath);
+	UE_API FContentBrowserItemData CreateAssetFolderItem(const FName InInternalFolderPath);
 
-	FContentBrowserItemData CreateAssetFileItem(const FAssetData& InAssetData);
+	UE_API FContentBrowserItemData CreateAssetFileItem(const FAssetData& InAssetData);
 
-	FContentBrowserItemData CreateUnsupportedAssetFileItem(const FAssetData& InAssetData);
+	UE_API FContentBrowserItemData CreateUnsupportedAssetFileItem(const FAssetData& InAssetData);
 
-	TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> GetAssetFolderItemPayload(const FContentBrowserItemData& InItem) const;
+	UE_API TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> GetAssetFolderItemPayload(const FContentBrowserItemData& InItem) const;
 
-	TSharedPtr<const FContentBrowserAssetFileItemDataPayload> GetAssetFileItemPayload(const FContentBrowserItemData& InItem) const;
+	UE_API TSharedPtr<const FContentBrowserAssetFileItemDataPayload> GetAssetFileItemPayload(const FContentBrowserItemData& InItem) const;
 
-	TSharedPtr<const FContentBrowserUnsupportedAssetFileItemDataPayload> GetUnsupportedAssetFileItemPayload(const FContentBrowserItemData& InItem) const;
+	UE_API TSharedPtr<const FContentBrowserUnsupportedAssetFileItemDataPayload> GetUnsupportedAssetFileItemPayload(const FContentBrowserItemData& InItem) const;
 
-	bool CanHandleDragDropEvent(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) const;
+	UE_API bool CanHandleDragDropEvent(const FContentBrowserItemData& InItem, const FDragDropEvent& InDragDropEvent) const;
 
-	void OnAssetRegistryFileLoadProgress(const IAssetRegistry::FFileLoadProgressUpdateData& InProgressUpdateData);
+	UE_API void OnAssetRegistryFileLoadProgress(const IAssetRegistry::FFileLoadProgressUpdateData& InProgressUpdateData);
 
-	void OnAssetsAdded(TConstArrayView<FAssetData> InAssets);
+	UE_API void OnAssetsAdded(TConstArrayView<FAssetData> InAssets);
 
-	void OnAssetRemoved(const FAssetData& InAssetData);
+	UE_API void OnAssetRemoved(const FAssetData& InAssetData);
 
-	void OnAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath);
+	UE_API void OnAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath);
 
-	void OnAssetUpdated(const FAssetData& InAssetData);
+	UE_API void OnAssetUpdated(const FAssetData& InAssetData);
 
-	void OnAssetUpdatedOnDisk(const FAssetData& InAssetData);
+	UE_API void OnAssetUpdatedOnDisk(const FAssetData& InAssetData);
 
-	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
-	void OnObjectPreSave(UObject* InObject, class FObjectPreSaveContext InObjectPreSaveContext);
+	UE_API void OnObjectPreSave(UObject* InObject, class FObjectPreSaveContext InObjectPreSaveContext);
 
-	void OnPathsAdded(TConstArrayView<FStringView> Paths);
+	UE_API void OnPathsAdded(TConstArrayView<FStringView> Paths);
 
-	void OnPathsRemoved(TConstArrayView<FStringView> Paths);
+	UE_API void OnPathsRemoved(TConstArrayView<FStringView> Paths);
 
-	void OnPathPopulated(const FAssetData& InAssetData);
+	UE_API void OnPathPopulated(const FAssetData& InAssetData);
 
-	void OnPathPopulated(const FStringView InPath, const EContentBrowserFolderAttributes InAttributesToSet);
+	UE_API void OnPathPopulated(const FStringView InPath, const EContentBrowserFolderAttributes InAttributesToSet);
 
-	void OnAlwaysShowPath(const FString& InPath);
+	UE_API void OnAlwaysShowPath(const FString& InPath);
 
-	void OnContentPathMounted(const FString& InAssetPath, const FString& InFileSystemPath);
+	UE_API void OnContentPathMounted(const FString& InAssetPath, const FString& InFileSystemPath);
 
-	void OnContentPathDismounted(const FString& InAssetPath, const FString& InFileSystemPath);
+	UE_API void OnContentPathDismounted(const FString& InAssetPath, const FString& InFileSystemPath);
 
-	EContentBrowserFolderAttributes GetAssetFolderAttributes(const FName InPath) const;
+	UE_API EContentBrowserFolderAttributes GetAssetFolderAttributes(const FName InPath) const;
 
-	bool SetAssetFolderAttributes(const FName InPath, const EContentBrowserFolderAttributes InAttributesToSet);
+	UE_API bool SetAssetFolderAttributes(const FName InPath, const EContentBrowserFolderAttributes InAttributesToSet);
 
-	bool ClearAssetFolderAttributes(const FName InPath, const EContentBrowserFolderAttributes InAttributesToClear);
+	UE_API bool ClearAssetFolderAttributes(const FName InPath, const EContentBrowserFolderAttributes InAttributesToClear);
 
-	bool HideFolderIfEmpty(const IContentBrowserHideFolderIfEmptyFilter& HideFolderIfEmptyFilter, FName Path, FStringView PathString) const;
+	UE_API bool HideFolderIfEmpty(const IContentBrowserHideFolderIfEmptyFilter& HideFolderIfEmptyFilter, FName Path, FStringView PathString) const;
 
-	void PopulateAddNewContextMenu(UToolMenu* InMenu);
+	UE_API void PopulateAddNewContextMenu(UToolMenu* InMenu);
 
-	void PopulateContentBrowserToolBar(UToolMenu* InMenu);
+	UE_API void PopulateContentBrowserToolBar(UToolMenu* InMenu);
 
-	void PopulateAssetFolderContextMenu(UToolMenu* InMenu);
+	UE_API void PopulateAssetFolderContextMenu(UToolMenu* InMenu);
 
-	void PopulateAssetFileContextMenu(UToolMenu* InMenu);
+	UE_API void PopulateAssetFileContextMenu(UToolMenu* InMenu);
 
-	void PopulateDragDropContextMenu(UToolMenu* InMenu);
+	UE_API void PopulateDragDropContextMenu(UToolMenu* InMenu);
 
-	void OnAdvancedCopyRequested(const TArray<FName>& InAdvancedCopyInputs, const FString& InDestinationPath);
+	UE_API void OnAdvancedCopyRequested(const TArray<FName>& InAdvancedCopyInputs, const FString& InDestinationPath);
 
-	void OnImportAsset(const FName InPath);
+	UE_API void OnImportAsset(const FName InPath);
 
-	void OnNewAssetRequested(const FName InPath, TWeakObjectPtr<UClass> InFactoryClass, UContentBrowserDataMenuContext_AddNewMenu::FOnBeginItemCreation InOnBeginItemCreation);
+	UE_API void OnNewAssetRequested(const FName InPath, TWeakObjectPtr<UClass> InFactoryClass, UContentBrowserDataMenuContext_AddNewMenu::FOnBeginItemCreation InOnBeginItemCreation);
 
-	void OnBeginCreateAsset(const FName InDefaultAssetName, const FName InPackagePath, UClass* InAssetClass, UFactory* InFactory, UContentBrowserDataMenuContext_AddNewMenu::FOnBeginItemCreation InOnBeginItemCreation);
+	UE_API void OnBeginCreateAsset(const FName InDefaultAssetName, const FName InPackagePath, UClass* InAssetClass, UFactory* InFactory, UContentBrowserDataMenuContext_AddNewMenu::FOnBeginItemCreation InOnBeginItemCreation);
 
-	bool OnValidateItemName(const FContentBrowserItemData& InItem, const FString& InProposedName, FText* OutErrorMsg);
+	UE_API bool OnValidateItemName(const FContentBrowserItemData& InItem, const FString& InProposedName, FText* OutErrorMsg);
 
-	FReply OnImportClicked(const UContentBrowserToolbarMenuContext* ContextObject);
+	UE_API FReply OnImportClicked(const UContentBrowserToolbarMenuContext* ContextObject);
 
-	bool IsImportEnabled(const UContentBrowserToolbarMenuContext* ContextObject) const;
+	UE_API bool IsImportEnabled(const UContentBrowserToolbarMenuContext* ContextObject) const;
 
-	FContentBrowserItemData OnFinalizeCreateFolder(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
+	UE_API FContentBrowserItemData OnFinalizeCreateFolder(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
 
-	FContentBrowserItemData OnFinalizeCreateAsset(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
+	UE_API FContentBrowserItemData OnFinalizeCreateAsset(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
 
-	FContentBrowserItemData OnFinalizeDuplicateAsset(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
+	UE_API FContentBrowserItemData OnFinalizeDuplicateAsset(const FContentBrowserItemData& InItemData, const FString& InProposedName, FText* OutErrorMsg);
 
-	void AddRootContentPathToStateMachine(const FString& InAssetPath);
+	UE_API void AddRootContentPathToStateMachine(const FString& InAssetPath);
 
-	void RemoveRootContentPathFromStateMachine(const FString& InAssetPath);
+	UE_API void RemoveRootContentPathFromStateMachine(const FString& InAssetPath);
 
 	IAssetRegistry* AssetRegistry;
 
@@ -547,10 +549,12 @@ private:
 	TMap<FName, EContentBrowserFolderAttributes> RecentlyPopulatedAssetFolders;
 
 	DECLARE_MULTICAST_DELEGATE_SixParams(FOnAssetDataSourcePathAdded, FName, FStringView, uint32, FName, uint32, int32);
-	static FOnAssetDataSourcePathAdded OnAssetPathAddedDelegate;
+	static UE_API FOnAssetDataSourcePathAdded OnAssetPathAddedDelegate;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAssetDataSourcePathRemoved, FName, uint32);
-	static FOnAssetDataSourcePathRemoved OnAssetPathRemovedDelegate;
+	static UE_API FOnAssetDataSourcePathRemoved OnAssetPathRemovedDelegate;
 
 	FAssetDataSourceFilterCache FilterCache;
 };
+
+#undef UE_API

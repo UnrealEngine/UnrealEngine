@@ -32,6 +32,8 @@
 #include "SceneOutlinerSCCHandler.h"
 #include "SceneOutlinerTreeItemSCC.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class FMenuBuilder;
 class UToolMenu;
 class ISceneOutlinerColumn;
@@ -232,7 +234,7 @@ struct FSceneOutlinerItemSelection
 /**
 	* Scene Outliner widget
 	*/
-class SCENEOUTLINER_API SSceneOutliner : public ISceneOutliner, public FEditorUndoClient, public FGCObject
+class SSceneOutliner : public ISceneOutliner, public FEditorUndoClient, public FGCObject
 {
 
 public:
@@ -247,7 +249,7 @@ public:
 			* @param	InArgs		Declaration used by the SNew() macro to construct this widget
 			* @param	InitOptions	Programmer-driven initialization options for this widget
 			*/
-		void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
+		UE_API void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
 
 	/** Default constructor - initializes data that is shared between all tree items */
 	SSceneOutliner() 
@@ -257,20 +259,20 @@ public:
 	{}
 
 	/** SSceneOutliner destructor */
-	virtual ~SSceneOutliner();
+	UE_API virtual ~SSceneOutliner();
 
 	/** SWidget interface */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** Sends a requests to the Scene Outliner to refresh itself the next chance it gets */
-	virtual void Refresh() override;
+	UE_API virtual void Refresh() override;
 
-	void RefreshSelection();
+	UE_API void RefreshSelection();
 
 	//~ Begin FEditorUndoClient Interface
-	virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 	// End of FEditorUndoClient
 
@@ -292,38 +294,38 @@ public:
 	}
 
 	/** @return Returns a string to use for highlighting results in the outliner list */
-	virtual TAttribute<FText> GetFilterHighlightText() const override;
+	UE_API virtual TAttribute<FText> GetFilterHighlightText() const override;
 
 	/** Set the keyboard focus to the outliner */
-	virtual void SetKeyboardFocus() override;
+	UE_API virtual void SetKeyboardFocus() override;
 
 	/** Gets the cached icon for this class name */
-	virtual const FSlateBrush* GetCachedIconForClass(FName InClassName) const override;
+	UE_API virtual const FSlateBrush* GetCachedIconForClass(FName InClassName) const override;
 
 	/** Sets the cached icon for this class name */
-	virtual void CacheIconForClass(FName InClassName, const FSlateBrush* InSlateBrush) override;
+	UE_API virtual void CacheIconForClass(FName InClassName, const FSlateBrush* InSlateBrush) override;
 
 	/** Should the scene outliner accept a request to rename a object */
-	virtual bool CanExecuteRenameRequest(const ISceneOutlinerTreeItem& ItemPtr) const override;
+	UE_API virtual bool CanExecuteRenameRequest(const ISceneOutlinerTreeItem& ItemPtr) const override;
 
 	/**
 	 * Add a filter to the scene outliner
 	 * @param Filter The filter to apply to the scene outliner
 	 * @return The index of the filter.
 	 */
-	virtual int32 AddFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
+	UE_API virtual int32 AddFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
 
 	/** 
 	 * Add a filter to the scene outliner's filter bar
 	 * @param Filter The filter to add
 	 */
-	virtual void AddFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter) override;
+	UE_API virtual void AddFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter) override;
 
 	/** 
 	 * Disable all filters currently active in the filter bar
 	 * @param bRemove if true, the filter will also be unpinned and removed from the filter bar
 	 */
-	virtual void DisableAllFilterBarFilters(bool bRemove) override;
+	UE_API virtual void DisableAllFilterBarFilters(bool bRemove) override;
 	
 
 	/**
@@ -331,31 +333,31 @@ public:
 	 * @param Filter The Filter to remove
 	 * @return True if the filter was removed.
 	 */
-	virtual bool RemoveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
+	UE_API virtual bool RemoveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
 
 	/**
 	 * Add an interactive filter to the scene outliner
 	 * @param Filter The filter used to determine if scene outliner items are interactive.
 	 * @return The index of the filter.
 	 */
-	virtual int32 AddInteractiveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
+	UE_API virtual int32 AddInteractiveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
 
 	/**
 	 * Remove an interactive  filter from the scene outliner
 	 * @param Filter The Filter to remove
 	 * @return True if the filter was removed.
 	 */
-	virtual bool RemoveInteractiveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
+	UE_API virtual bool RemoveInteractiveFilter(const TSharedRef<FSceneOutlinerFilter>& Filter) override;
 
 	/**
 	 * Retrieve the filter at the specified index
 	 * @param Index The index of the filter to retrive
 	 * @return A valid poiter to a filter if the index was valid
 	 */
-	virtual TSharedPtr<FSceneOutlinerFilter> GetFilterAtIndex(int32 Index) override;
+	UE_API virtual TSharedPtr<FSceneOutlinerFilter> GetFilterAtIndex(int32 Index) override;
 
 	/** Get number of filters applied to the scene outliner */
-	virtual int32 GetFilterCount() const override;
+	UE_API virtual int32 GetFilterCount() const override;
 
 	/**
 	 * Add or replace a column of the scene outliner
@@ -363,61 +365,61 @@ public:
 	 * @param ColumnId The id of the column to add
 	 * @param ColumnInfo The struct that contains the information on how to present and retrieve the column
 	 */
-	virtual void AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo) override;
+	UE_API virtual void AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo) override;
 
 	/**
 	 * Remove a column of the scene outliner
 	 * @param ColumnId The name of the column to remove
 	 */
-	virtual void RemoveColumn(FName ColumnId) override;
+	UE_API virtual void RemoveColumn(FName ColumnId) override;
 
-	void SetColumnVisibility(FName ColumnId, bool bIsVisible);
+	UE_API void SetColumnVisibility(FName ColumnId, bool bIsVisible);
 
 	/** Return the name/Id of the columns of the scene outliner */
-	virtual TArray<FName> GetColumnIds() const override;
+	UE_API virtual TArray<FName> GetColumnIds() const override;
 
 	/** @return Returns the current sort mode of the specified column */
-	virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	UE_API virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 
 	/** Request that the tree be sorted at a convenient time */
-	virtual void RequestSort();
+	UE_API virtual void RequestSort();
 
 	/** Returns true if edit delete can be executed */
-	virtual bool Delete_CanExecute();
+	UE_API virtual bool Delete_CanExecute();
 
 	/** Returns true if edit rename can be executed */
-	virtual bool Rename_CanExecute();
+	UE_API virtual bool Rename_CanExecute();
 
 	/** Executes rename. */
-	virtual void Rename_Execute();
+	UE_API virtual void Rename_Execute();
 
 	/** Returns true if edit cut can be executed */
-	virtual bool Cut_CanExecute();
+	UE_API virtual bool Cut_CanExecute();
 
 	/** Returns true if edit copy can be executed */
-	virtual bool Copy_CanExecute();
+	UE_API virtual bool Copy_CanExecute();
 
 	/** Returns true if edit paste can be executed */
-	virtual bool Paste_CanExecute();
+	UE_API virtual bool Paste_CanExecute();
 
 	/** Can the scene outliner rows generated on drag event */
-	virtual bool CanSupportDragAndDrop() const override;
+	UE_API virtual bool CanSupportDragAndDrop() const override;
 
 	/** Tells the scene outliner that it should do a full refresh, which will clear the entire tree and rebuild it from scratch. */
-	virtual void FullRefresh() override;
+	UE_API virtual void FullRefresh() override;
 
 	/** Hook to add custom options to toolbar in a derived class */
 	virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) {}
 
 	/** Check if a filter with the given name exists and is active in the filter bar for this Outliner (if this Outliner has a filter bar). */
-	virtual bool IsFilterActive(const FString& FilterName) const override;
+	UE_API virtual bool IsFilterActive(const FString& FilterName) const override;
 
 	/** Retrieve an ISceneOutlinerTreeItem by its ID if it exists in the tree */
-	virtual FSceneOutlinerTreeItemPtr GetTreeItem(FSceneOutlinerTreeItemID, bool bIncludePending = false) override;
+	UE_API virtual FSceneOutlinerTreeItemPtr GetTreeItem(FSceneOutlinerTreeItemID, bool bIncludePending = false) override;
 	
 	/** Set a delay (in seconds) before the the next requested UI refresh executes. Note: This only applies until the next refresh that executes
 	 * and any subsequent ones will be immediate. */
-	virtual void SetNextUIRefreshDelay(float InDelay) override;
+	UE_API virtual void SetNextUIRefreshDelay(float InDelay) override;
 
 public:
 	/** Event to react to a user double click on a item */
@@ -430,22 +432,22 @@ public:
 	SceneOutliner::FOnItemSelectionChanged& GetOnItemSelectionChanged() { return OnItemSelectionChanged; }
 
 	/** Set the item selection of the outliner based on a selector function. Any items which return true will be added */
-	virtual void SetSelection(const TFunctionRef<bool(ISceneOutlinerTreeItem&)> Selector) override;
+	UE_API virtual void SetSelection(const TFunctionRef<bool(ISceneOutlinerTreeItem&)> Selector) override;
 
 	/** Set the selection status of a set of items in the scene outliner */
-	void SetItemSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	UE_API void SetItemSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Set the selection status of a single item in the scene outliner */
-	void SetItemSelection(const FSceneOutlinerTreeItemPtr& InItem, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	UE_API void SetItemSelection(const FSceneOutlinerTreeItemPtr& InItem, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Adds a set of items to the current selection */
-	void AddToSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	UE_API void AddToSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Remove a set of items from the current selection */
-	void RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);\
+	UE_API void RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);\
 
 	/** Adds a single item to the current selection */
-	void AddToSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	UE_API void AddToSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/**
 		* Returns the list of currently selected tree items
@@ -460,74 +462,74 @@ public:
 	/**
 	 * Pins an item list in the outliner.
 	 */
-	virtual void PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
+	UE_API virtual void PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
 
 	/**
 	 * Unpins an item list in the outliner.
 	 */
-	virtual void UnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
+	UE_API virtual void UnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
 
 	/**
 	 * Returns true if any of the items can be pinned.
 	 */
-	virtual bool CanPinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
+	UE_API virtual bool CanPinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
 
 	/**
 	 * Returns true if any of the items can be unpinned.
 	 */
-	virtual bool CanUnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
+	UE_API virtual bool CanUnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
 
 	/**
 	 * Pin selected items
 	 */
-	virtual void PinSelectedItems() override;
+	UE_API virtual void PinSelectedItems() override;
 
 	/**
 	 * Unpins selected items
 	 */
-	virtual void UnpinSelectedItems() override;
+	UE_API virtual void UnpinSelectedItems() override;
 
 	/**
 	 * Returns true if any of the selected items can be pinned
 	 */
-	virtual bool CanPinSelectedItems() const override;
+	UE_API virtual bool CanPinSelectedItems() const override;
 
 	/**
 	 * Returns true if any of the selected items can be unpinned
 	 */
-	virtual bool CanUnpinSelectedItems() const override;
+	UE_API virtual bool CanUnpinSelectedItems() const override;
 	
 	/**
 	 * Scrolls the outliner to the selected item(s).
 	 * If more are selected, the chosen item is undeterministic.
 	 */
-	virtual void FrameSelectedItems() override;
+	UE_API virtual void FrameSelectedItems() override;
 
 	/**
 	 * Scrolls the outliner to the specified item if it's found.
 	 * No action is done otherwise.
 	 */
-	virtual void FrameItem(const FSceneOutlinerTreeItemID& Item) override;
+	UE_API virtual void FrameItem(const FSceneOutlinerTreeItemID& Item) override;
 
 	/**
 	 * Returns the parent tree item for a given item if it exists, nullptr otherwise.
 	 */
-	FSceneOutlinerTreeItemPtr FindParent(const ISceneOutlinerTreeItem& InItem) const;
+	UE_API FSceneOutlinerTreeItemPtr FindParent(const ISceneOutlinerTreeItem& InItem) const;
 
 	/**
 		* Add a folder to the selection of the scene outliner
 		* @param FolderName The name of the folder to add to selection
 		*/
-	void AddFolderToSelection(const FName& FolderName);
+	UE_API void AddFolderToSelection(const FName& FolderName);
 
 	/**
 		* Remove a folder from the selection of the scene outliner
 		* @param FolderName The name of the folder to remove from the selection
 		*/
-	void RemoveFolderFromSelection(const FName& FolderName);
+	UE_API void RemoveFolderFromSelection(const FName& FolderName);
 
 	/** Deselect all selected items */
-	void ClearSelection();
+	UE_API void ClearSelection();
 
 	/** Sets the next item to rename */
 	void SetPendingRenameItem(const FSceneOutlinerTreeItemPtr& InItem) { PendingRenameItem = InItem; Refresh(); }
@@ -536,19 +538,19 @@ public:
 	TSharedPtr<FSceneOutlinerFilters>& GetFilters() { return Filters; }
 
 	/** Create a drag drop operation */
-	TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const;
+	UE_API TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const;
 
 	/** Parse a drag drop operation into a payload */
-	bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const;
+	UE_API bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const;
 
 	/** Validate a drag drop operation on a drop target */
-	FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
+	UE_API FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
 
 	/** Called when a payload is dropped onto a target */
-	void OnDropPayload(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
+	UE_API void OnDropPayload(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
 
 	/** Called when a payload is dragged over an item */
-	FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const;
+	UE_API FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const;
 
 	/** Used to test if Outliner related selection changes have already been handled */
 	bool GetIsReentrant() const { return bIsReentrant; }
@@ -563,37 +565,37 @@ private:
 	/** Methods that implement structural modification logic for the tree */
 
 	/** Empty all the tree item containers maintained by this outliner */
-	void EmptyTreeItems();
+	UE_API void EmptyTreeItems();
 
 	/** Apply incremental changes to, or a complete repopulation of the tree  */
-	void Populate();
+	UE_API void Populate();
 
 	/** Repopulates the entire tree */
-	void RepopulateEntireTree();
+	UE_API void RepopulateEntireTree();
 
 	/** Adds a single new item to the pending map and creates an add operation for it */
-	void AddPendingItem(FSceneOutlinerTreeItemPtr Item);
+	UE_API void AddPendingItem(FSceneOutlinerTreeItemPtr Item);
 
 	/** Adds a new item and all of its children to the pending items. */
-	void AddPendingItemAndChildren(FSceneOutlinerTreeItemPtr Item);
+	UE_API void AddPendingItemAndChildren(FSceneOutlinerTreeItemPtr Item);
 
 	/** Attempts to add a pending item to the current tree. Will add any parents if required. */
-	bool AddItemToTree(FSceneOutlinerTreeItemRef InItem);
+	UE_API bool AddItemToTree(FSceneOutlinerTreeItemRef InItem);
 
 	/** Add an item to the tree, even if it doesn't match the filter terms. Used to add parent's that would otherwise be filtered out */
-	void AddUnfilteredItemToTree(FSceneOutlinerTreeItemRef Item);
+	UE_API void AddUnfilteredItemToTree(FSceneOutlinerTreeItemRef Item);
 
 	/** Ensure that the specified item's parent is added to the tree, if applicable */
-	FSceneOutlinerTreeItemPtr EnsureParentForItem(FSceneOutlinerTreeItemRef Item);
+	UE_API FSceneOutlinerTreeItemPtr EnsureParentForItem(FSceneOutlinerTreeItemRef Item);
 
 	/** Remove the specified item from the tree */
-	void RemoveItemFromTree(FSceneOutlinerTreeItemRef InItem);
+	UE_API void RemoveItemFromTree(FSceneOutlinerTreeItemRef InItem);
 
 	/** Called when a child has been removed from the specified parent. Will potentially remove the parent from the tree */
-	void OnChildRemovedFromParent(ISceneOutlinerTreeItem& Parent);
+	UE_API void OnChildRemovedFromParent(ISceneOutlinerTreeItem& Parent);
 
 	/** Called when a child has been moved in the tree hierarchy */
-	void OnItemMoved(const FSceneOutlinerTreeItemRef& Item);
+	UE_API void OnItemMoved(const FSceneOutlinerTreeItemRef& Item);
 
 	public:
 		// Test the filters using stack-allocated data to prevent unnecessary heap allocations
@@ -631,7 +633,7 @@ private:
 	}
 
 	/** Instruct the outliner to perform an action on the specified item when it is created */
-	void OnItemAdded(const FSceneOutlinerTreeItemID& ItemID, uint8 ActionMask);
+	UE_API void OnItemAdded(const FSceneOutlinerTreeItemID& ItemID, uint8 ActionMask);
 
 	/** Get the columns to be displayed in this outliner */
 	const TMap<FName, TSharedPtr<ISceneOutlinerColumn>>& GetColumns() const
@@ -639,7 +641,7 @@ private:
 		return Columns;
 	}
 
-	void GetSortedColumnIDs(TArray<FName>& OutColumnIDs) const;
+	UE_API void GetSortedColumnIDs(TArray<FName>& OutColumnIDs) const;
 
 	bool PassesFilters(const ISceneOutlinerTreeItem& Item) const
 	{
@@ -647,7 +649,7 @@ private:
 	}
 
 	/** @return	Returns true if the text filter is currently active */
-	bool IsTextFilterActive() const;
+	UE_API bool IsTextFilterActive() const;
 
 	bool PassesTextFilter(const FSceneOutlinerTreeItemPtr& Item) const
 	{
@@ -678,132 +680,132 @@ private:
 	}
 
 	/** Handler for when a property changes on any item. Called by the mode */
-	void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);
+	UE_API void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);
 private:
 
 	/** BindCommands for this Outliner */
-	void BindCommands();
+	UE_API void BindCommands();
 
 	/** Map of columns that are shown on this outliner. */
 	TMap<FName, TSharedPtr<ISceneOutlinerColumn>> Columns;
 
 	/** Set up the columns required for this outliner */
-	void SetupColumns();
+	UE_API void SetupColumns();
 
-	void HandleHiddenColumnsChanged();
+	UE_API void HandleHiddenColumnsChanged();
 
 	/** Refresh the scene outliner columns */
-	void RefreshColumns();
+	UE_API void RefreshColumns();
 
-	void AddColumn_Internal(const FName& ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo, const TMap<FName, bool>& ColumnVisibilities, int32 InsertPosition = INDEX_NONE);
-	void RemoveColumn_Internal(const FName& ColumnId);
+	UE_API void AddColumn_Internal(const FName& ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo, const TMap<FName, bool>& ColumnVisibilities, int32 InsertPosition = INDEX_NONE);
+	UE_API void RemoveColumn_Internal(const FName& ColumnId);
 	
 	/** Populates OutSearchStrings with the strings associated with TreeItem that should be used in searching */
-	void PopulateSearchStrings( const ISceneOutlinerTreeItem& TreeItem, OUT TArray< FString >& OutSearchStrings ) const;
+	UE_API void PopulateSearchStrings( const ISceneOutlinerTreeItem& TreeItem, OUT TArray< FString >& OutSearchStrings ) const;
 
 	/** Filter Bar related private functionality */
 	
 	/** Creates a TextFilter for ISceneOutlinerTreeItem used to save searches as Text Filters */
-	TSharedPtr< SceneOutliner::TreeItemTextFilter > CreateTextFilter() const;
+	UE_API TSharedPtr< SceneOutliner::TreeItemTextFilter > CreateTextFilter() const;
 
-	bool CompareItemWithClassName(SceneOutliner::FilterBarType InItem, const TSet<FTopLevelAssetPath>&) const;
+	UE_API bool CompareItemWithClassName(SceneOutliner::FilterBarType InItem, const TSet<FTopLevelAssetPath>&) const;
 
 	/** Delegate for when a filter in the filter bar is changed */
-	void OnFilterBarFilterChanged();
+	UE_API void OnFilterBarFilterChanged();
 
 	/** Create the filter bar for this outliner using the specified init options */
-	void CreateFilterBar(const FSceneOutlinerFilterBarOptions& FilterBarOptions);
+	UE_API void CreateFilterBar(const FSceneOutlinerFilterBarOptions& FilterBarOptions);
 	
 public:
 	/** Miscellaneous helper functions */
 
 	/** Scroll the specified item into view */
-	void ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item);
+	UE_API void ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item);
 
-	void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded);
+	UE_API void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded);
 		
-	bool IsItemExpanded(const FSceneOutlinerTreeItemPtr& Item) const;
+	UE_API bool IsItemExpanded(const FSceneOutlinerTreeItemPtr& Item) const;
 
-	void ExpandAll();
-	void CollapseAll();
+	UE_API void ExpandAll();
+	UE_API void CollapseAll();
 
 private:
 
 	/** Check whether we should be showing folders or not in this scene outliner */
-	bool ShouldShowFolders() const;
+	UE_API bool ShouldShowFolders() const;
 
 	/** Get an array of selected folders */
-	void GetSelectedFolders(TArray<FFolderTreeItem*>& OutFolders) const;
+	UE_API void GetSelectedFolders(TArray<FFolderTreeItem*>& OutFolders) const;
 
 private:
 	/** Tree view event bindings */
 
 	/** Called by STreeView to generate a table row for the specified item */
-	TSharedRef< ITableRow > OnGenerateRowForOutlinerTree( FSceneOutlinerTreeItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable );
+	UE_API TSharedRef< ITableRow > OnGenerateRowForOutlinerTree( FSceneOutlinerTreeItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable );
 
 	/** Called by STreeView to generate a table row for the specified item is pinned*/
-	TSharedRef< ITableRow > OnGeneratePinnedRowForOutlinerTree(FSceneOutlinerTreeItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable);
+	UE_API TSharedRef< ITableRow > OnGeneratePinnedRowForOutlinerTree(FSceneOutlinerTreeItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable);
 
 	/** Called by STreeView to get child items for the specified parent item */
-	void OnGetChildrenForOutlinerTree( FSceneOutlinerTreeItemPtr InParent, TArray< FSceneOutlinerTreeItemPtr >& OutChildren );
+	UE_API void OnGetChildrenForOutlinerTree( FSceneOutlinerTreeItemPtr InParent, TArray< FSceneOutlinerTreeItemPtr >& OutChildren );
 
 	/** Called by STreeView when the tree's selection has changed */
-	void OnOutlinerTreeSelectionChanged( FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type SelectInfo );
+	UE_API void OnOutlinerTreeSelectionChanged( FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type SelectInfo );
 
 	/** Called by STreeView when the user double-clicks on an item in the tree */
-	void OnOutlinerTreeDoubleClick( FSceneOutlinerTreeItemPtr TreeItem );
+	UE_API void OnOutlinerTreeDoubleClick( FSceneOutlinerTreeItemPtr TreeItem );
 
 	/** Called by STreeView when the user single-clicks on an item in the tree */
-	void OnOutlinerTreeSingleClick( FSceneOutlinerTreeItemPtr TreeItem ) const;
+	UE_API void OnOutlinerTreeSingleClick( FSceneOutlinerTreeItemPtr TreeItem ) const;
 
 	/** Called by STreeView when an item is scrolled into view */
-	void OnOutlinerTreeItemScrolledIntoView( FSceneOutlinerTreeItemPtr TreeItem, const TSharedPtr<ITableRow>& Widget );
+	UE_API void OnOutlinerTreeItemScrolledIntoView( FSceneOutlinerTreeItemPtr TreeItem, const TSharedPtr<ITableRow>& Widget );
 
 	/** Called when an item in the tree has been collapsed or expanded */
-	void OnItemExpansionChanged(FSceneOutlinerTreeItemPtr TreeItem, bool bIsExpanded) const;
+	UE_API void OnItemExpansionChanged(FSceneOutlinerTreeItemPtr TreeItem, bool bIsExpanded) const;
 
 private:
 	/** Level, editor and other global event hooks required to keep the outliner up to date */
 
-	void OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData Event);
+	UE_API void OnHierarchyChangedEvent(FSceneOutlinerHierarchyChangedData Event);
 
 	/** Handler for when an asset is reloaded */
-	void OnAssetReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+	UE_API void OnAssetReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 
 public:
 	/** Copy specified folders to clipboard, keeping current clipboard contents if they differ from previous clipboard contents (meaning items were copied) */
-	void CopyFoldersToClipboard(const TArray<FName>& InFolders, const FString& InPrevClipboardContents);
+	UE_API void CopyFoldersToClipboard(const TArray<FName>& InFolders, const FString& InPrevClipboardContents);
 
 	/** Called by copy and duplicate */
-	void CopyFoldersBegin();
+	UE_API void CopyFoldersBegin();
 
 	/** Called by copy and duplicate */
-	void CopyFoldersEnd();
+	UE_API void CopyFoldersEnd();
 
 	/** Called by paste and duplicate */
-	void PasteFoldersBegin(TArray<FName> InFolders);
+	UE_API void PasteFoldersBegin(TArray<FName> InFolders);
 
 	/** Paste folders end logic */
-	void PasteFoldersEnd();
+	UE_API void PasteFoldersEnd();
 
 	/** Called by cut and delete */
-	void DeleteFoldersBegin();
+	UE_API void DeleteFoldersBegin();
 
 	/** Called by cut and delete */
-	void DeleteFoldersEnd();
+	UE_API void DeleteFoldersEnd();
 
 	/** Get an array of folders to paste */
-	TArray<FName> GetClipboardPasteFolders() const;
+	UE_API TArray<FName> GetClipboardPasteFolders() const;
 
 	/** Construct folders export string to be used in clipboard */
-	FString ExportFolderList(TArray<FName> InFolders) const;
+	UE_API FString ExportFolderList(TArray<FName> InFolders) const;
 
 	/** Construct array of folders to be created based on input clipboard string */
-	TArray<FName> ImportFolderList(const FString& InStrBuffer) const;
+	UE_API TArray<FName> ImportFolderList(const FString& InStrBuffer) const;
 
 public:
 	/** Duplicates current folder and all descendants */
-	void DuplicateFoldersHierarchy();
+	UE_API void DuplicateFoldersHierarchy();
 
 private:
 	/** Cache selected folders during edit delete */
@@ -828,65 +830,65 @@ private:
 	TSet<FName> CacheHiddenColumns;
 
 private:
-	bool GetCommonRootObjectFromSelection(FFolder::FRootObject& OutCommonRootObject) const;
+	UE_API bool GetCommonRootObjectFromSelection(FFolder::FRootObject& OutCommonRootObject) const;
 
 	/** Miscellaneous bindings required by the UI */
 
 	/** Called by the editable text control when the filter text is changed by the user */
-	void OnFilterTextChanged( const FText& InFilterText );
+	UE_API void OnFilterTextChanged( const FText& InFilterText );
 
 	/** Called by the editable text control when a user presses enter or commits their text change */
-	void OnFilterTextCommitted( const FText& InFilterText, ETextCommit::Type CommitInfo );
+	UE_API void OnFilterTextCommitted( const FText& InFilterText, ETextCommit::Type CommitInfo );
 
 	/** Called by the filter button to get the image to display in the button */
-	const FSlateBrush* GetFilterButtonGlyph() const;
+	UE_API const FSlateBrush* GetFilterButtonGlyph() const;
 
 	/** @return	The filter button tool-tip text */
-	FString GetFilterButtonToolTip() const;
+	UE_API FString GetFilterButtonToolTip() const;
 
 	/** @return	Returns whether the filter status line should be drawn */
-	EVisibility GetFilterStatusVisibility() const;
+	UE_API EVisibility GetFilterStatusVisibility() const;
 
 	/** @return	Returns the filter status text */
-	FText GetFilterStatusText() const;
+	UE_API FText GetFilterStatusText() const;
 
 	/** @return Returns color for the filter status text message, based on success of search filter */
-	FSlateColor GetFilterStatusTextColor() const;
+	UE_API FSlateColor GetFilterStatusTextColor() const;
 
 	/**	Returns the current visibility of the Empty label */
-	EVisibility GetEmptyLabelVisibility() const;
+	UE_API EVisibility GetEmptyLabelVisibility() const;
 
 	/** @return the selection mode; disabled entirely if in PIE/SIE mode */
-	ESelectionMode::Type GetSelectionMode() const;
+	UE_API ESelectionMode::Type GetSelectionMode() const;
 
 	/** @return the content for the view button */
-	TSharedRef<SWidget> GetViewButtonContent(bool bShowFilters);
+	UE_API TSharedRef<SWidget> GetViewButtonContent(bool bShowFilters);
 
 	/** @return the foreground color for the view button */
-	FSlateColor GetViewButtonForegroundColor() const;
+	UE_API FSlateColor GetViewButtonForegroundColor() const;
 
 public:
 
 	/** Open a context menu for this scene outliner */
-	TSharedPtr<SWidget> OnOpenContextMenu();
+	UE_API TSharedPtr<SWidget> OnOpenContextMenu();
 
-	void FillFoldersSubMenu(UToolMenu* Menu) const;
-	void AddMoveToFolderOutliner(UToolMenu* Menu) const;
-	void FillSelectionSubMenu(UToolMenu* Menun) const;
-	TSharedRef<TSet<FFolder>> GatherInvalidMoveToDestinations() const;
+	UE_API void FillFoldersSubMenu(UToolMenu* Menu) const;
+	UE_API void AddMoveToFolderOutliner(UToolMenu* Menu) const;
+	UE_API void FillSelectionSubMenu(UToolMenu* Menun) const;
+	UE_API TSharedRef<TSet<FFolder>> GatherInvalidMoveToDestinations() const;
 
 	/** Called to select descendants of the currently selected folders */
-	void SelectFoldersDescendants(bool bSelectImmediateChildrenOnly = false);
+	UE_API void SelectFoldersDescendants(bool bSelectImmediateChildrenOnly = false);
 
 	/** Moves the current selection to the specified folder path */
-	void MoveSelectionTo(const FFolder& NewParent);
+	UE_API void MoveSelectionTo(const FFolder& NewParent);
 
 	/** Create a new folder under the specified parent name (NAME_None for root) */
-	void CreateFolder();
+	UE_API void CreateFolder();
 
 private:
 	/** Called when the user has clicked the button to add a new folder */
-	FReply OnCreateFolderClicked();
+	UE_API FReply OnCreateFolderClicked();
 
 private:
 
@@ -928,7 +930,7 @@ private:
 private:
 
 	/** Called when SceneOutlinerModule column permission list changes. */
-	void OnColumnPermissionListChanged();
+	UE_API void OnColumnPermissionListChanged();
 
 	/** Structure containing information relating to the expansion state of parent items in the tree */
 	typedef TMap<FSceneOutlinerTreeItemID, bool> FParentsExpansionState;
@@ -1028,55 +1030,57 @@ private:
 	/** true if the hierarchy of items is pinned at the top of the outliner */
 	bool bShouldStackHierarchyHeaders = true;
 
-	void ToggleStackHierarchyHeaders();
+	UE_API void ToggleStackHierarchyHeaders();
 
-	bool ShouldStackHierarchyHeaders() const;
+	UE_API bool ShouldStackHierarchyHeaders() const;
 
 	/** Handles column sorting mode change */
-	void OnColumnSortModeChanged( const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode );
+	UE_API void OnColumnSortModeChanged( const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode );
 
 	/** Sort the specified array of items based on the current sort column */
-	void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items) const;
+	UE_API void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items) const;
 
-	virtual uint32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual uint32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 
 	/** Handler for recursively expanding/collapsing items */
-	void SetItemExpansionRecursive(FSceneOutlinerTreeItemPtr Model, bool bInExpansionState);
+	UE_API void SetItemExpansionRecursive(FSceneOutlinerTreeItemPtr Model, bool bInExpansionState);
 
 	/**
 	 * Get a mutable version of the outliner config for setting values.
 	 * @returns		The outliner config for this outliner.
 	 * @note		If FSceneOutlinerInitializationOptions.OutlinerIdentifier is not set, it is not possible to store settings for this outliner.
 	 */
-	struct FSceneOutlinerConfig* GetMutableConfig();
+	UE_API struct FSceneOutlinerConfig* GetMutableConfig();
 
 	/**
 	 * Get a const version of the outliner config for getting values.
 	 * @returns		The outliner config for this outliner.
 	 * @note		If FSceneOutlinerInitializationOptions.OutlinerIdentifier is not set, it is not possible to retrieve settings for this outliner.
 	 */
-	const FSceneOutlinerConfig* GetConstConfig() const;
+	UE_API const FSceneOutlinerConfig* GetConstConfig() const;
 
-	void SaveConfig();
+	UE_API void SaveConfig();
 
 	TSharedPtr<FSceneOutlinerSCCHandler> SourceControlHandler;
 
 public:
-	virtual TSharedPtr<FSceneOutlinerTreeItemSCC> GetItemSourceControl(const FSceneOutlinerTreeItemPtr& InItem) override;
+	UE_API virtual TSharedPtr<FSceneOutlinerTreeItemSCC> GetItemSourceControl(const FSceneOutlinerTreeItemPtr& InItem) override;
 
-	void AddSourceControlMenuOptions(UToolMenu* Menu);
+	UE_API void AddSourceControlMenuOptions(UToolMenu* Menu);
 
-	void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
-	void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
-	bool NeedsRefresh() const;
+	UE_API void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
+	UE_API void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
+	UE_API bool NeedsRefresh() const;
 
-	void CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter);
-	void ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
-	void DeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
+	UE_API void CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter);
+	UE_API void ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
+	UE_API void DeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
 };
 
-struct SCENEOUTLINER_API FSceneOutlinerMenuHelper
+struct FSceneOutlinerMenuHelper
 {
-	static void AddMenuEntryCreateFolder(FToolMenuSection& InSection, SSceneOutliner& InOutliner);
-	static void AddMenuEntryCleanupFolders(FToolMenuSection& InSection, ULevel* InLevel);
+	static UE_API void AddMenuEntryCreateFolder(FToolMenuSection& InSection, SSceneOutliner& InOutliner);
+	static UE_API void AddMenuEntryCleanupFolders(FToolMenuSection& InSection, ULevel* InLevel);
 };
+
+#undef UE_API

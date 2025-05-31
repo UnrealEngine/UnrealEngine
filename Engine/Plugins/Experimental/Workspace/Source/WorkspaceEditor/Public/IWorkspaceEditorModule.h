@@ -11,6 +11,8 @@
 #include "Modules/ModuleInterface.h"
 #include "IWorkspaceOutlinerItemDetails.h"
 
+#define UE_API WORKSPACEEDITOR_API
+
 class SWidget;
 class UEdGraph;
 class IDetailsView;
@@ -42,13 +44,13 @@ namespace WorkspaceTabs
 	WORKSPACEEDITOR_API extern const FName BottomRightDocumentArea;
 }
 
-struct WORKSPACEEDITOR_API FWorkspaceDocument
+struct FWorkspaceDocument
 {
 	FWorkspaceOutlinerItemExport Export;
 	UObject* Object = nullptr;
 	
 	FWorkspaceDocument() = default;
-	FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExport, UObject* InObject);
+	UE_API FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExport, UObject* InObject);
 
 	bool operator==(const FWorkspaceDocument& InOther) const
 	{
@@ -62,10 +64,10 @@ struct WORKSPACEEDITOR_API FWorkspaceDocument
 };
 
 // Context passed to workspace editor delegates
-struct WORKSPACEEDITOR_API FWorkspaceEditorContext
+struct FWorkspaceEditorContext
 {
-	FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, const FWorkspaceDocument& InDocument);
-	FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject, const FWorkspaceOutlinerItemExport& InExport);
+	UE_API FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, const FWorkspaceDocument& InDocument);
+	UE_API FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject, const FWorkspaceOutlinerItemExport& InExport);
 	FWorkspaceEditorContext() = delete;
 
 	// The current workspace editor
@@ -264,3 +266,5 @@ public:
 };
 
 }
+
+#undef UE_API

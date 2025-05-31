@@ -9,6 +9,8 @@
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
+#define UE_API TEDSOUTLINER_API
+
 namespace UE::Editor::DataStorage
 {
 	namespace QueryStack
@@ -138,12 +140,12 @@ struct FTedsOutlinerParams
 // This class is meant to be a model to hold functionality to create a "table viewer" in TEDS that can be
 // attached to any view/UI.
 // TEDS-Outliner TODO: This class still has a few outliner implementation details leaking in that should be removed
-class TEDSOUTLINER_API FTedsOutlinerImpl : public TSharedFromThis<FTedsOutlinerImpl>
+class FTedsOutlinerImpl : public TSharedFromThis<FTedsOutlinerImpl>
 {
 
 public:
 	// Helper function to create a label widget for a given row
-	static TSharedRef<SWidget> CreateLabelWidget(
+	static UE_API TSharedRef<SWidget> CreateLabelWidget(
 		DataStorage::ICoreProvider& Storage,
 		DataStorage::IUiProvider& StorageUi,
 		const DataStorage::IUiProvider::FPurposeID& Purpose,
@@ -152,79 +154,79 @@ public:
 		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 		bool bInteractable = true);
 
-	FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode);
-	virtual ~FTedsOutlinerImpl();
+	UE_API FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode);
+	UE_API virtual ~FTedsOutlinerImpl();
 
-	void Init();
-	void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
-	void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
+	UE_API void Init();
+	UE_API void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
+	UE_API void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
 
 	// TEDS construct getters
-	DataStorage::ICoreProvider* GetStorage() const;
-	DataStorage::IUiProvider* GetStorageUI() const;
-	DataStorage::ICompatibilityProvider* GetStorageCompatibility() const;
+	UE_API DataStorage::ICoreProvider* GetStorage() const;
+	UE_API DataStorage::IUiProvider* GetStorageUI() const;
+	UE_API DataStorage::ICompatibilityProvider* GetStorageCompatibility() const;
 
-	TOptional<FName> GetSelectionSetName() const;
+	UE_API TOptional<FName> GetSelectionSetName() const;
 
 	// Delegate fired when the selection in TEDS changes, only if SelectionSetName is set
 	DECLARE_MULTICAST_DELEGATE(FOnTedsOutlinerSelectionChanged)
-	FOnTedsOutlinerSelectionChanged& OnSelectionChanged();
+	UE_API FOnTedsOutlinerSelectionChanged& OnSelectionChanged();
 
 	// Delegate fired when the hierarchy changes due to item addition/removal/move
-	ISceneOutlinerHierarchy::FHierarchyChangedEvent& OnHierarchyChanged();
+	UE_API ISceneOutlinerHierarchy::FHierarchyChangedEvent& OnHierarchyChanged();
 
 	// Delegate to check if a certain outliner item is compatible with this TEDS Outliner Impl - set by the system using FTedsOutlinerImpl
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemCompatible, const ISceneOutlinerTreeItem&)
-	FIsItemCompatible& IsItemCompatible();
+	UE_API FIsItemCompatible& IsItemCompatible();
 
 	// Update the selection in TEDS to the input rows, only if SelectionSetName is set
-	void SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows);
+	UE_API void SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows);
 
 	// Helper function to create a label widget for a given row
-	TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle TargetRow, ISceneOutlinerTreeItem& TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& RowItem, bool bIsInteractable = true) const;
+	UE_API TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle TargetRow, ISceneOutlinerTreeItem& TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& RowItem, bool bIsInteractable = true) const;
 
 	// Get the hierarchy data associated with this table viewer
-	const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();
+	UE_API const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();
 	
 	// Add an external query to the Outliner
-	void AddExternalQuery(FName QueryName, const DataStorage::FQueryDescription& InQueryDescription);
-	void RemoveExternalQuery(FName QueryName);
+	UE_API void AddExternalQuery(FName QueryName, const DataStorage::FQueryDescription& InQueryDescription);
+	UE_API void RemoveExternalQuery(FName QueryName);
 
 	// Append all external queries into the given query
-	void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
+	UE_API void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
 	
 	// Outliner specific functionality
-	void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const;
-	void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const;
+	UE_API void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const;
+	UE_API void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const;
 
 	// Get the parent row for a given row
-	DataStorage::RowHandle GetParentRow(DataStorage::RowHandle InRowHandle);
+	UE_API DataStorage::RowHandle GetParentRow(DataStorage::RowHandle InRowHandle);
 
-	bool ShouldForceShowParentRows();
+	UE_API bool ShouldForceShowParentRows();
 
 	// Recompile all queries used by this table viewer
-	void RecompileQueries();
+	UE_API void RecompileQueries();
 
 	// Unregister all queries used by this table viewer
-	void UnregisterQueries();
+	UE_API void UnregisterQueries();
 	
-	void Tick();
+	UE_API void Tick();
 
 protected:
 	
-	void ClearSelection() const;
-	void PostDataStorageUpdate();
+	UE_API void ClearSelection() const;
+	UE_API void PostDataStorageUpdate();
 
-	void CreateFilterQueries();
+	UE_API void CreateFilterQueries();
 
 	// Check if this row can be displayed in this table viewer
-	bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
+	UE_API bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
 
 	// Register this Teds Outliner with TEDS
-	void RegisterTedsOutliner();
+	UE_API void RegisterTedsOutliner();
 
-	void ClearColumns() const;
-	void RegenerateColumns();
+	UE_API void ClearColumns() const;
+	UE_API void RegenerateColumns();
 
 protected:
 	// TEDS Storage Constructs
@@ -310,3 +312,5 @@ protected:
 	TArray<FName> AddedColumns;
 };
 } // namsepace UE::Editor::Outliner
+
+#undef UE_API

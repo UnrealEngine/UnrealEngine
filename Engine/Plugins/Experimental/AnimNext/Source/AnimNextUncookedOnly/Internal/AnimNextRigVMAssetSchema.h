@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,8 +6,10 @@
 #include "RigVMModel/RigVMSchema.h"
 #include "AnimNextRigVMAssetSchema.generated.h"
 
-UCLASS()
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetSchema : public URigVMSchema
+#define UE_API ANIMNEXTUNCOOKEDONLY_API
+
+UCLASS(MinimalAPI)
+class UAnimNextRigVMAssetSchema : public URigVMSchema
 {
 	GENERATED_BODY()
 
@@ -17,6 +19,7 @@ class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetSchema : public URigVMSchema
 	}
 
 protected:
-	UAnimNextRigVMAssetSchema();
+	UE_API UAnimNextRigVMAssetSchema();
 };
 
+#undef UE_API

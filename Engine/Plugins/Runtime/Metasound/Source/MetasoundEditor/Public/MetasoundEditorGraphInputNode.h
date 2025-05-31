@@ -13,12 +13,14 @@
 
 #include "MetasoundEditorGraphInputNode.generated.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
 
 
-UCLASS()
-class METASOUNDEDITOR_API UMetasoundEditorGraphInputNode : public UMetasoundEditorGraphMemberNode
+UCLASS(MinimalAPI)
+class UMetasoundEditorGraphInputNode : public UMetasoundEditorGraphMemberNode
 {
 	GENERATED_BODY()
 
@@ -32,25 +34,25 @@ public:
 	FGuid NodeID;
 
 public:
-	const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
+	UE_API const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
 
-	virtual void CacheTitle() override;
+	UE_API virtual void CacheTitle() override;
 
-	virtual void CacheBreadcrumb() override;
-	virtual UMetasoundEditorGraphMember* GetMember() const override;
-	virtual void ReconstructNode() override;
+	UE_API virtual void CacheBreadcrumb() override;
+	UE_API virtual UMetasoundEditorGraphMember* GetMember() const override;
+	UE_API virtual void ReconstructNode() override;
 
-	virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const;
-	virtual FMetasoundFrontendClassName GetClassName() const;
+	UE_API virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const;
+	UE_API virtual FMetasoundFrontendClassName GetClassName() const;
 
-	FText GetDisplayName() const override;
-	virtual FGuid GetNodeID() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetNodeTitleIcon() const override;
-	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;
-	virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
-	virtual bool EnableInteractWidgets() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API FText GetDisplayName() const override;
+	UE_API virtual FGuid GetNodeID() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetNodeTitleIcon() const override;
+	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;
+	UE_API virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
+	UE_API virtual bool EnableInteractWidgets() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 protected:
 	// Breadcrumb used if associated FrontendNode cannot be found or has been unlinked
@@ -59,3 +61,5 @@ protected:
 
 	friend class Metasound::Editor::FGraphBuilder;
 };
+
+#undef UE_API

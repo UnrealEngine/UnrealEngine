@@ -8,6 +8,8 @@
 #include "Math/Vector.h"
 #include "Math/Quat.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 
@@ -23,60 +25,60 @@ namespace UE::Learning
 	 * using ISPC. If you perform a binary operation on two channels with different frames in the range sets then it will construct a new channel
 	 * which is the intersection of those two inputs.
 	 */
-	struct LEARNING_API FFrameAttribute
+	struct FFrameAttribute
 	{
 	public:
 
 		/** Check if the FrameAttribute is well-formed. */
-		void Check() const;
+		UE_API void Check() const;
 
 		/** True if the FrameAttribute is Empty, otherwise false */
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		/** Empties the FrameAttribute */
-		void Empty();
+		UE_API void Empty();
 
 		/** Gets the internal FrameRangeSet associated to this attribute */
-		const FFrameRangeSet& GetFrameRangeSet() const;
+		UE_API const FFrameRangeSet& GetFrameRangeSet() const;
 
 		/** Gets the total number of frames for this attribute */
-		int32 GetTotalFrameNum() const;
+		UE_API int32 GetTotalFrameNum() const;
 
 		/** Gets the total number of ranges for this attribute */
-		int32 GetTotalRangeNum() const;
+		UE_API int32 GetTotalRangeNum() const;
 
 		/** Gets the number of channels in this attribute */
-		int32 GetChannelNum() const;
+		UE_API int32 GetChannelNum() const;
 
 		/** Gets a view of the complete large array of attribute data stored as (ChannelNum, TotalFrameNum) */
-		TLearningArrayView<2, const float> GetAttributeData() const;
+		UE_API TLearningArrayView<2, const float> GetAttributeData() const;
 
 		/** Gets a view of the complete attribute data for a single channel */
-		TLearningArrayView<1, const float> GetChannelAttributeData(const int32 ChannelIdx) const;
+		UE_API TLearningArrayView<1, const float> GetChannelAttributeData(const int32 ChannelIdx) const;
 
 		/** Gets the attribute value for a given channel and frame index */
-		const float& GetChannelAttributeDataAtFrame(const int32 ChannelIdx, const int32 FrameIdx) const;
+		UE_API const float& GetChannelAttributeDataAtFrame(const int32 ChannelIdx, const int32 FrameIdx) const;
 
 		/** Gets the attribute data associated with a single channel, and range */
-		TLearningArrayView<1, const float> GetChannelEntryRangeAttributeData(const int32 ChannelIdx, const int32 EntryIdx, const int32 RangeIdx) const;
+		UE_API TLearningArrayView<1, const float> GetChannelEntryRangeAttributeData(const int32 ChannelIdx, const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Gets the attribute data associated with range offset and length */
-		TLearningArrayView<1, const float> GetChannelRangeAttributeData(const int32 ChannelIdx, const int32 RangeOffset, const int32 RangeLength) const;
+		UE_API TLearningArrayView<1, const float> GetChannelRangeAttributeData(const int32 ChannelIdx, const int32 RangeOffset, const int32 RangeLength) const;
 
 		/** Gets a view of the complete large array of attribute data stored as (ChannelNum, TotalFrameNum) */
-		TLearningArrayView<2, float> GetAttributeData();
+		UE_API TLearningArrayView<2, float> GetAttributeData();
 
 		/** Gets a view of the complete attribute data for a single channel */
-		TLearningArrayView<1, float> GetChannelAttributeData(const int32 ChannelIdx);
+		UE_API TLearningArrayView<1, float> GetChannelAttributeData(const int32 ChannelIdx);
 
 		/** Gets the attribute value for a given channel and frame index */
-		float& GetChannelAttributeDataAtFrame(const int32 ChannelIdx, const int32 FrameIdx);
+		UE_API float& GetChannelAttributeDataAtFrame(const int32 ChannelIdx, const int32 FrameIdx);
 
 		/** Gets the attribute data associated with a single channel, and range */
-		TLearningArrayView<1, float> GetChannelEntryRangeAttributeData(const int32 ChannelIdx, const int32 EntryIdx, const int32 RangeIdx);
+		UE_API TLearningArrayView<1, float> GetChannelEntryRangeAttributeData(const int32 ChannelIdx, const int32 EntryIdx, const int32 RangeIdx);
 
 		/** Gets the attribute data associated with range offset and length */
-		TLearningArrayView<1, float> GetChannelRangeAttributeData(const int32 ChannelIdx, const int32 RangeOffset, const int32 RangeLength);
+		UE_API TLearningArrayView<1, float> GetChannelRangeAttributeData(const int32 ChannelIdx, const int32 RangeOffset, const int32 RangeLength);
 
 	public:
 
@@ -415,3 +417,5 @@ namespace UE::Learning
 		LEARNING_API void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In);
 	}
 }
+
+#undef UE_API

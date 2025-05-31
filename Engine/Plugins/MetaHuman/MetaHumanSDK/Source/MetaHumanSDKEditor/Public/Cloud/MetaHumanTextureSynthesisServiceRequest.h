@@ -5,6 +5,8 @@
 #include "Templates/PimplPtr.h"
 #include "MetaHumanTypes.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 namespace UE::MetaHuman
 {
 
@@ -44,13 +46,13 @@ namespace UE::MetaHuman
 	using FBodyHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EBodyTextureType>;
 
 	// creation parameters for a request for (potentially) multiple face textures for a given high frequency ID
-	struct METAHUMANSDKEDITOR_API FFaceTextureRequestCreateParams
+	struct FFaceTextureRequestCreateParams
 	{
 		// must be in the range [0, FMetaHumanFaceTextureSynthesizer::GetMaxHighFrequencyIndex() - 1]
 		int32 HighFrequency;
 	};
 	// creation parameters for a request for (potentially) multiple body textures
-	struct METAHUMANSDKEDITOR_API FBodyTextureRequestCreateParams
+	struct FBodyTextureRequestCreateParams
 	{
 		int32 SurfaceMap;
 		int32 Tone;
@@ -62,31 +64,31 @@ namespace UE::MetaHuman
 	namespace detail
 	{
 		// base class for texture face, body, and chest synthesis request types
-		class METAHUMANSDKEDITOR_API FTextureSynthesisServiceRequestBase
+		class FTextureSynthesisServiceRequestBase
 			: public FMetaHumanServiceRequestBase
 		{
 		public:
 			// create a request instance that can live for long enough
-			static TSharedRef<FFaceTextureSynthesisServiceRequest> CreateRequest(const FFaceTextureRequestCreateParams& Params);
+			static UE_API TSharedRef<FFaceTextureSynthesisServiceRequest> CreateRequest(const FFaceTextureRequestCreateParams& Params);
 			// create a request instance that can live for long enough
-			static TSharedRef<FBodyTextureSynthesisServiceRequest> CreateRequest(const FBodyTextureRequestCreateParams& Params);
+			static UE_API TSharedRef<FBodyTextureSynthesisServiceRequest> CreateRequest(const FBodyTextureRequestCreateParams& Params);
 		protected:
 			FTextureSynthesisServiceRequestBase() = default;
 			struct FImpl;
 			TPimplPtr<FImpl> Impl;
 
-			bool CheckCanRequest();
+			UE_API bool CheckCanRequest();
 
-			virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+			UE_API virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 			virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) = 0;
-			virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;
+			UE_API virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;
 		};
 	}
 	
 	/*
 	* A face texture synthesis service request
 	*/
-	class METAHUMANSDKEDITOR_API FFaceTextureSynthesisServiceRequest final
+	class FFaceTextureSynthesisServiceRequest final
 		: public detail::FTextureSynthesisServiceRequestBase
 	{		
 	public:
@@ -98,19 +100,19 @@ namespace UE::MetaHuman
 
 		// Issue requests for the given list of texture types 
 		// NOTE that only ONE success OR ONE failure callback will be invoked
-		void RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams);
+		UE_API void RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams);
 		
 	protected:
-		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
-		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+		UE_API virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
+		UE_API virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 	private:
-		void UpdateHighFrequencyFaceTextureCacheAsync(FRequestContextBasePtr Context);
+		UE_API void UpdateHighFrequencyFaceTextureCacheAsync(FRequestContextBasePtr Context);
 	};
 
 	/*
 	* A body texture synthesis service request
 	*/
-	class METAHUMANSDKEDITOR_API FBodyTextureSynthesisServiceRequest final
+	class FBodyTextureSynthesisServiceRequest final
 		: public detail::FTextureSynthesisServiceRequestBase
 	{
 	public:
@@ -122,12 +124,14 @@ namespace UE::MetaHuman
 
 		// Issue requests for the given list of texture types 
 		// NOTE that only ONE success OR ONE failure callback will be invoked
-		void RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams);
+		UE_API void RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams);
 
 	protected:
-		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
-		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+		UE_API virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
+		UE_API virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 	private:
-		void UpdateHighFrequencyBodyTextureCacheAsync(FRequestContextBasePtr Context);
+		UE_API void UpdateHighFrequencyBodyTextureCacheAsync(FRequestContextBasePtr Context);
 	};
 }
+
+#undef UE_API

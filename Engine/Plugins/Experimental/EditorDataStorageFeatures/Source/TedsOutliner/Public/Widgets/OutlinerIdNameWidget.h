@@ -8,6 +8,8 @@
 
 #include "OutlinerIdNameWidget.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 UCLASS()
 class UOutlinerIdNameWidgetFactory : public UEditorDataStorageFactory
 {
@@ -21,21 +23,23 @@ public:
 };
 
 USTRUCT()
-struct TEDSOUTLINER_API FOutlinerIdNameWidgetConstructor : public FSimpleWidgetConstructor
+struct FOutlinerIdNameWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FOutlinerIdNameWidgetConstructor();
+	UE_API FOutlinerIdNameWidgetConstructor();
 	~FOutlinerIdNameWidgetConstructor() override = default;
 
-	virtual TSharedPtr<SWidget> CreateWidget(
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
-	virtual FText CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage, 
+	UE_API virtual FText CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage, 
 		UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle) const override;
 };
+
+#undef UE_API

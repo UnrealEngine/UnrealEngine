@@ -9,6 +9,8 @@
 
 #include "SkeletalMeshEditorSubsystem.generated.h"
 
+#define UE_API SKELETALMESHEDITOR_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshEditorSubsystem, Log, All);
 
 class USkeletalMesh;
@@ -33,13 +35,13 @@ enum class ESkelSubSysQueryCurvesMetatdataNamesFilter : uint8
 * USkeletalMeshEditorSubsystem
 * Subsystem for exposing skeletal mesh functionality to scripts
 */
-UCLASS()
-class SKELETALMESHEDITOR_API USkeletalMeshEditorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class USkeletalMeshEditorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	USkeletalMeshEditorSubsystem();
+	UE_API USkeletalMeshEditorSubsystem();
 
 	/** Regenerate LODs of the mesh
 	 *
@@ -52,7 +54,7 @@ public:
 	 * @return	true if succeed. If mesh reduction is not available this will return false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities", meta = (ScriptMethod))
-	static bool RegenerateLOD(USkeletalMesh* SkeletalMesh, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
+	static UE_API bool RegenerateLOD(USkeletalMesh* SkeletalMesh, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
 
 	/** Get number of mesh vertices for an LOD of a Skeletal Mesh
 	 *
@@ -61,7 +63,7 @@ public:
 	 * @return Number of vertices. Returns 0 if invalid mesh or LOD index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	int32 GetNumVerts(USkeletalMesh* SkeletalMesh, int32 LODIndex);
+	UE_API int32 GetNumVerts(USkeletalMesh* SkeletalMesh, int32 LODIndex);
 
 	/** Get number of sections for a LOD of a Skeletal Mesh
 	 *
@@ -70,7 +72,7 @@ public:
 	 * @return Number of sections. Returns INDEX_NONE if invalid mesh or LOD index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	int32 GetNumSections(USkeletalMesh* SkeletalMesh, int32 LODIndex);
+	UE_API int32 GetNumSections(USkeletalMesh* SkeletalMesh, int32 LODIndex);
 
 	/** Get bRecomputeTangent from a section of a LOD of a Skeletal Mesh
 	 *
@@ -81,7 +83,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	bool GetSectionRecomputeTangent(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutRecomputeTangent);
+	UE_API bool GetSectionRecomputeTangent(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutRecomputeTangent);
 
 	/** Set bRecomputeTangent for a section of a LOD of a Skeletal Mesh.
 	 *
@@ -92,7 +94,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetSectionRecomputeTangent(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bRecomputeTangent);
+	UE_API bool SetSectionRecomputeTangent(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bRecomputeTangent);
 
 	/** Get RecomputeTangentsVertexMaskChannel from a section of a LOD of a Skeletal Mesh
 	 *
@@ -103,7 +105,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	bool GetSectionRecomputeTangentsVertexMaskChannel(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, uint8& OutRecomputeTangentsVertexMaskChannel);
+	UE_API bool GetSectionRecomputeTangentsVertexMaskChannel(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, uint8& OutRecomputeTangentsVertexMaskChannel);
 
 	/** Set RecomputeTangentsVertexMaskChannel for a section of a LOD of a Skeletal Mesh.
 	 *
@@ -114,7 +116,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetSectionRecomputeTangentsVertexMaskChannel(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const uint8 RecomputeTangentsVertexMaskChannel);
+	UE_API bool SetSectionRecomputeTangentsVertexMaskChannel(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const uint8 RecomputeTangentsVertexMaskChannel);
 
 	/** Get bCastShadow from a section of a LOD of a Skeletal Mesh
 	 *
@@ -125,7 +127,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	bool GetSectionCastShadow(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutCastShadow);
+	UE_API bool GetSectionCastShadow(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutCastShadow);
 
 	/** Set bCastShadow for a section of a LOD of a Skeletal Mesh.
 	 *
@@ -136,7 +138,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetSectionCastShadow(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bCastShadow);
+	UE_API bool SetSectionCastShadow(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bCastShadow);
 
 	/** Get bVisibleInRayTracing from a section of a LOD of a Skeletal Mesh
 	 *
@@ -147,7 +149,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	bool GetSectionVisibleInRayTracing(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutVisibleInRayTracing);
+	UE_API bool GetSectionVisibleInRayTracing(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, bool& bOutVisibleInRayTracing);
 
 	/** Set bVisibleInRayTracing for a section of a LOD of a Skeletal Mesh.
 	 *
@@ -158,7 +160,7 @@ public:
 	 * @return false if invalid mesh or LOD index or section index.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetSectionVisibleInRayTracing(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bVisibleInRayTracing);
+	UE_API bool SetSectionVisibleInRayTracing(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bVisibleInRayTracing);
 
 	/** Get the overlay material for a material slot in a Skeletal Mesh.
 	 *
@@ -167,7 +169,7 @@ public:
 	 * @return the material interface or null if there is no overlay material.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	UMaterialInterface* GetMaterialSlotOverlayMaterial(const USkeletalMesh* SkeletalMesh, const int32 SlotIndex);
+	UE_API UMaterialInterface* GetMaterialSlotOverlayMaterial(const USkeletalMesh* SkeletalMesh, const int32 SlotIndex);
 
 	/** Set the overlay material for a material slot in a Skeletal Mesh.
 	 *
@@ -177,7 +179,7 @@ public:
 	 * @return false if invalid mesh or material slot index is invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetMaterialSlotOverlayMaterial(USkeletalMesh* SkeletalMesh, const int32 SlotIndex, UMaterialInterface* NewSectionOverlayMaterial);
+	UE_API bool SetMaterialSlotOverlayMaterial(USkeletalMesh* SkeletalMesh, const int32 SlotIndex, UMaterialInterface* NewSectionOverlayMaterial);
 
 	/** Get the overlay material for a Skeletal Mesh.
 	 *
@@ -185,7 +187,7 @@ public:
 	 * @return the material interface or null if there is no material.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
-	UMaterialInterface* GetSkeletalMeshOverlayMaterial(const USkeletalMesh* SkeletalMesh);
+	UE_API UMaterialInterface* GetSkeletalMeshOverlayMaterial(const USkeletalMesh* SkeletalMesh);
 
 	/** Set the overlay material for a Skeletal Mesh.
 	 *
@@ -194,7 +196,7 @@ public:
 	 * @return false if invalid mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	bool SetSkeletalMeshOverlayMaterial(USkeletalMesh* SkeletalMesh, UMaterialInterface* NewOverlayMaterial);
+	UE_API bool SetSkeletalMeshOverlayMaterial(USkeletalMesh* SkeletalMesh, UMaterialInterface* NewOverlayMaterial);
 
 	/**
 	 * Gets the material slot used for a specific LOD section.
@@ -204,7 +206,7 @@ public:
 	 * @return  MaterialSlotIndex	Index of the material slot used by the section or INDEX_NONE in case of error.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
-	int32 GetLODMaterialSlot(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex);
+	UE_API int32 GetLODMaterialSlot(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex);
 
 	/** Rename a socket within a skeleton
 	 * @param SkeletalMesh	The mesh inside which we are renaming a socket
@@ -213,7 +215,7 @@ public:
 	 * @return true if the renaming succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities", meta = (ScriptMethod))
-	static bool RenameSocket(USkeletalMesh* SkeletalMesh, FName OldName, FName NewName);
+	static UE_API bool RenameSocket(USkeletalMesh* SkeletalMesh, FName OldName, FName NewName);
 
 	/**
 	 * Retrieve the number of LOD contain in the specified skeletal mesh.
@@ -223,7 +225,7 @@ public:
 	 * @return The LOD number.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static int32 GetLODCount(USkeletalMesh* SkeletalMesh);
+	static UE_API int32 GetLODCount(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * Import or re-import a LOD into the specified base mesh. If the LOD do not exist it will import it and add it to the base static mesh. If the LOD already exist it will re-import the specified LOD.
@@ -235,7 +237,7 @@ public:
 	 * @return The index of the LOD that was imported or re-imported. Will return INDEX_NONE if anything goes bad.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static int32 ImportLOD(USkeletalMesh* BaseMesh, const int32 LODIndex, const FString& SourceFilename);
+	static UE_API int32 ImportLOD(USkeletalMesh* BaseMesh, const int32 LODIndex, const FString& SourceFilename);
 
 	/** Remove all the specified LODs. This function will remove all the valid LODs in the list.
 	 * Valid LOD is any LOD greater then 0 that exist in the skeletalmesh. We cannot remove the base LOD 0.
@@ -246,7 +248,7 @@ public:
 	 * will have removed all valid LODs.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta=(ScriptName="RemoveLods;RemoveLODs"))
-	static bool RemoveLODs(USkeletalMesh* BaseMesh, const TArray<int32> ToRemoveLODs);
+	static UE_API bool RemoveLODs(USkeletalMesh* BaseMesh, const TArray<int32> ToRemoveLODs);
 
 	/**
 	 * This function will strip all triangle in the specified LOD that don't have any UV area pointing on a black pixel in the TextureMask.
@@ -258,7 +260,7 @@ public:
 	 * @Param Threshold: The threshold we want when comparing the texture value with zero.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
+	static UE_API bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
 	
 	/**
 	 * Re-import the specified skeletal mesh and all the custom LODs.
@@ -268,7 +270,7 @@ public:
 	 * @return true if re-import works, false otherwise see log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta=(ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs"))
-	static bool ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh);
+	static UE_API bool ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * Copy the build options with the specified LOD build settings.
@@ -277,7 +279,7 @@ public:
 	 * @param OutBuildOptions - The build settings where we copy the build options.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static void GetLodBuildSettings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, FSkeletalMeshBuildSettings& OutBuildOptions);
+	static UE_API void GetLodBuildSettings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, FSkeletalMeshBuildSettings& OutBuildOptions);
 
 	/**
 	 * Set the LOD build options for the specified LOD index.
@@ -286,7 +288,7 @@ public:
 	 * @param BuildOptions - The build settings we want to apply to the LOD.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static void SetLodBuildSettings(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const FSkeletalMeshBuildSettings& BuildOptions);
+	static UE_API void SetLodBuildSettings(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const FSkeletalMeshBuildSettings& BuildOptions);
 
 	/**
 	 * This function creates a PhysicsAsset for the given SkeletalMesh with the same settings as if it were created through FBX import
@@ -296,7 +298,7 @@ public:
 	 * @Param LodIndex: Use the specified LOD to create the physics asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh, bool bSetToMesh = true, int32 LodIndex = 0);
+	static UE_API UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh, bool bSetToMesh = true, int32 LodIndex = 0);
 
 	/**
 	 * Checks whether a physics asset is compatible with the given SkeletalMesh
@@ -307,7 +309,7 @@ public:
 	 * @return Whether the physics asset is compatible with the target SkeletalMesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static bool IsPhysicsAssetCompatible(USkeletalMesh* TargetMesh, UPhysicsAsset* PhysicsAsset);
+	static UE_API bool IsPhysicsAssetCompatible(USkeletalMesh* TargetMesh, UPhysicsAsset* PhysicsAsset);
 
 	/**
 	 * Assigns a PhysicsAsset to the given SkeletalMesh if it is compatible. Passing
@@ -320,7 +322,7 @@ public:
 	 * @return Whether the physics asset was successfully assigned to the mesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static bool AssignPhysicsAsset(USkeletalMesh* TargetMesh, UPhysicsAsset* PhysicsAsset);
+	static UE_API bool AssignPhysicsAsset(USkeletalMesh* TargetMesh, UPhysicsAsset* PhysicsAsset);
 
 	/**
 	 * Set morph targets has generated by engine.
@@ -330,7 +332,7 @@ public:
 	 * @return Return true if the target mesh was modified, false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static bool SetMorphTargetsToGeneratedByEngine(USkeletalMesh* TargetMesh, const TArray<FString>& OptionalNames);
+	static UE_API bool SetMorphTargetsToGeneratedByEngine(USkeletalMesh* TargetMesh, const TArray<FString>& OptionalNames);
 
 	/**
 	 * Set morph targets has generated by engine for all skeletalmesh in the content.
@@ -339,7 +341,7 @@ public:
 	 * @param OptionalPaths The paths list use to filter the research of the skeletal meshes. If the array is empty we will find all skeletal meshes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static void SetMorphTargetsToGeneratedByEngineForAllSkeletalMesh(const TArray<FString>& OptionalNames, const TArray<FName>& OptionalPaths);
+	static UE_API void SetMorphTargetsToGeneratedByEngineForAllSkeletalMesh(const TArray<FString>& OptionalNames, const TArray<FName>& OptionalPaths);
 
 	/**
 	 * Retrieve all curve metadata name from the skeleton.
@@ -348,5 +350,7 @@ public:
 	 * @param OutNames - Receive all the name of the curves that has metadata in the skeleton.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Skeleton")
-	static void GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter);
+	static UE_API void GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter);
 };
+
+#undef UE_API

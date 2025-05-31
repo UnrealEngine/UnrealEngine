@@ -4,9 +4,11 @@
 
 #include "LearningOptimizer.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
-	struct LEARNING_API FAdamOptimizerSettings
+	struct FAdamOptimizerSettings
 	{
 
 		// The size of the std for finite differencing. This may need to be 
@@ -29,24 +31,24 @@ namespace UE::Learning
 	* Estimates gradient via finite differencing and does gradient descent. 
 	* Roughly based on https://arxiv.org/abs/1910.06513
 	*/
-	struct LEARNING_API FAdamOptimizer : public IOptimizer
+	struct FAdamOptimizer : public IOptimizer
 	{
-		FAdamOptimizer(const uint32 Seed, const FAdamOptimizerSettings& InSettings = FAdamOptimizerSettings());
+		UE_API FAdamOptimizer(const uint32 Seed, const FAdamOptimizerSettings& InSettings = FAdamOptimizerSettings());
 
-		virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
+		UE_API virtual void Resize(const int32 SampleNum, const int32 DimensionsNum) override final;
 
-		virtual void Reset(
+		UE_API virtual void Reset(
 			TLearningArrayView<2, float> OutSamples,
 			const TLearningArrayView<1, const float> InitialGuess) override final;
 
-		virtual void Update(
+		UE_API virtual void Update(
 			TLearningArrayView<2, float> InOutSamples,
 			const TLearningArrayView<1, const float> Losses,
 			const ELogSetting LogSettings = ELogSetting::Normal) override final;
 
 	private:
 
-		void Sample(TLearningArrayView<2, float> OutSamples);
+		UE_API void Sample(TLearningArrayView<2, float> OutSamples);
 
 		uint32 Seed = 0;
 		FAdamOptimizerSettings Settings;
@@ -63,3 +65,4 @@ namespace UE::Learning
 	};
 }
 
+#undef UE_API

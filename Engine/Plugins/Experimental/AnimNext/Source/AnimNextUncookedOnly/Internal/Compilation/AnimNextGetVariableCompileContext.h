@@ -4,22 +4,25 @@
 
 #include "Compilation/AnimNextRigVMAssetCompileContext.h"
 
+#define UE_API ANIMNEXTUNCOOKEDONLY_API
+
 /**
  * Struct holding temporary compilation info during function header population
  */
-struct ANIMNEXTUNCOOKEDONLY_API FAnimNextGetVariableCompileContext
+struct FAnimNextGetVariableCompileContext
 {
-	FAnimNextGetVariableCompileContext(FAnimNextRigVMAssetCompileContext& InCompilerContext);
+	UE_API FAnimNextGetVariableCompileContext(FAnimNextRigVMAssetCompileContext& InCompilerContext);
 
 public:
 
-	const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
+	UE_API const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
 
-	const TArray<FAnimNextProgrammaticVariable>& GetProgrammaticVariables() const;
-	TArray<FAnimNextProgrammaticVariable>& GetMutableProgrammaticVariables();
+	UE_API const TArray<FAnimNextProgrammaticVariable>& GetProgrammaticVariables() const;
+	UE_API TArray<FAnimNextProgrammaticVariable>& GetMutableProgrammaticVariables();
 
 protected:
 
 	FAnimNextRigVMAssetCompileContext& CompilerContext;
 };
 
+#undef UE_API

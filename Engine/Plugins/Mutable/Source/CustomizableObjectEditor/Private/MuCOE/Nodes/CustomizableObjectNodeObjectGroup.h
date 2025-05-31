@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeObjectGroup.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 enum class ECustomizableObjectGroupType : uint8;
 namespace ENodeTitleType { enum Type : int; }
 
@@ -16,13 +18,13 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeObjectGroup : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeObjectGroup : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeObjectGroup();
+	UE_API UCustomizableObjectNodeObjectGroup();
 
 	UPROPERTY(EditAnywhere, Category=GroupInfo, meta = (DisplayName = "Type"))
 	ECustomizableObjectGroupType GroupType;
@@ -42,27 +44,27 @@ public:
 	FEdGraphPinReference NamePin;
 
 	// UObject interface.
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsSingleOutputNode() const override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual bool IsSingleOutputNode() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UEdGraphPin* ObjectsPin() const;
-	UEdGraphPin* GroupProjectorsPin() const;
-	UEdGraphPin* GroupPin() const;
-	FString GetGroupName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
-	void SetGroupName(const FString& Name);
+	UE_API UEdGraphPin* ObjectsPin() const;
+	UE_API UEdGraphPin* GroupProjectorsPin() const;
+	UE_API UEdGraphPin* GroupPin() const;
+	UE_API FString GetGroupName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API void SetGroupName(const FString& Name);
 
 private:
 
@@ -73,3 +75,4 @@ private:
 
 };
 
+#undef UE_API

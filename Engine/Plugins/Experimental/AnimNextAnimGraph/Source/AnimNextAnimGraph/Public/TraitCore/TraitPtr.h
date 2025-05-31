@@ -42,16 +42,16 @@ namespace UE::AnimNext
 		UE_API FTraitPtr& operator=(FTraitPtr&& TraitPtr) noexcept;
 
 		// Returns a pointer to the node instance
-		UE_API FNodeInstance* GetNodeInstance() const noexcept { return reinterpret_cast<FNodeInstance*>(PackedPointerAndFlags & ~FLAGS_MASK); }
+		FNodeInstance* GetNodeInstance() const noexcept { return reinterpret_cast<FNodeInstance*>(PackedPointerAndFlags & ~FLAGS_MASK); }
 
 		// Returns the trait index this pointer handle references
-		UE_API constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
+		constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
 
 		// Returns true when the pointer is valid, false otherwise
-		UE_API constexpr bool IsValid() const noexcept { return PackedPointerAndFlags != 0; }
+		constexpr bool IsValid() const noexcept { return PackedPointerAndFlags != 0; }
 
 		// Returns true if this pointer handle is weak, false otherwise
-		UE_API constexpr bool IsWeak() const noexcept { return (PackedPointerAndFlags & IS_WEAK_BIT) != 0; }
+		constexpr bool IsWeak() const noexcept { return (PackedPointerAndFlags & IS_WEAK_BIT) != 0; }
 
 		// Clears the handle and renders it invalid
 		UE_API void Reset();
@@ -108,13 +108,13 @@ namespace UE::AnimNext
 		UE_API FWeakTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex);
 
 		// Returns a pointer to the node instance
-		UE_API constexpr FNodeInstance* GetNodeInstance() const noexcept { return NodeInstance; }
+		constexpr FNodeInstance* GetNodeInstance() const noexcept { return NodeInstance; }
 
 		// Returns the trait index this pointer handle references
-		UE_API constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
+		constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
 
 		// Returns true when the pointer is valid, false otherwise
-		UE_API constexpr bool IsValid() const noexcept { return NodeInstance != nullptr; }
+		constexpr bool IsValid() const noexcept { return NodeInstance != nullptr; }
 
 		// Clears the handle and renders it invalid
 		UE_API void Reset();

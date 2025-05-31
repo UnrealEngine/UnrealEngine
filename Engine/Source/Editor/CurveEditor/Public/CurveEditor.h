@@ -38,6 +38,8 @@
 #include "Templates/UniquePtr.h"
 #include "Tree/CurveEditorTree.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FCurveEditor;
 class FCurveModel;
@@ -74,7 +76,7 @@ enum class ECurveEditorTangentTypes : int32
 
 };
 
-class CURVEEDITOR_API FCurveEditor 
+class FCurveEditor 
 	: public FEditorUndoClient
 	, public TSharedFromThis<FCurveEditor>
 {
@@ -124,7 +126,7 @@ public:
 	/**
 	 * Constructor
 	 */
-	FCurveEditor();
+	UE_API FCurveEditor();
 
 	/**
 	 * Non-copyable (shared ptr semantics)
@@ -132,27 +134,27 @@ public:
 	FCurveEditor(const FCurveEditor&) = delete;
 	FCurveEditor& operator=(const FCurveEditor&) = delete;
 
-	virtual ~FCurveEditor();
+	UE_API virtual ~FCurveEditor();
 
-	void InitCurveEditor(const FCurveEditorInitParams& InInitParams);
+	UE_API void InitCurveEditor(const FCurveEditorInitParams& InInitParams);
 
-	virtual int32 GetSupportedTangentTypes();
+	UE_API virtual int32 GetSupportedTangentTypes();
 
 	UE::CurveEditor::FTransactionManager* GetTransactionManager() const { return TransactionManager.Get(); }
 
 public:
 
-	void SetPanel(TSharedPtr<SCurveEditorPanel> InPanel);
+	UE_API void SetPanel(TSharedPtr<SCurveEditorPanel> InPanel);
 
-	TSharedPtr<SCurveEditorPanel> GetPanel() const;
+	UE_API TSharedPtr<SCurveEditorPanel> GetPanel() const;
 
-	void SetView(TSharedPtr<SCurveEditorView> InPanel);
+	UE_API void SetView(TSharedPtr<SCurveEditorView> InPanel);
 
-	TSharedPtr<SCurveEditorView> GetView() const;
+	UE_API TSharedPtr<SCurveEditorView> GetView() const;
 
-	FCurveEditorScreenSpaceH GetPanelInputSpace() const;
+	UE_API FCurveEditorScreenSpaceH GetPanelInputSpace() const;
 
-	void ResetMinMaxes();
+	UE_API void ResetMinMaxes();
 
 public:
 	/**
@@ -160,34 +162,34 @@ public:
 	 *
 	 * @param Axes         (Optional) Axes to lock the zoom to
 	 */
-	void ZoomToFit(EAxisList::Type Axes = EAxisList::All);
+	UE_API void ZoomToFit(EAxisList::Type Axes = EAxisList::All);
 	/**
 	 * Zoom the curve editor to fit all the currently visible curves
 	 *
 	 * @param Axes         (Optional) Axes to lock the zoom to
 	 */
-	void ZoomToFitAll(EAxisList::Type Axes = EAxisList::All);
+	UE_API void ZoomToFitAll(EAxisList::Type Axes = EAxisList::All);
 	/**
 	 * Zoom the curve editor to fit the requested curves.
 	 *
 	 * @param CurveModelIDs The curve IDs to zoom to fit.
 	 * @param Axes         (Optional) Axes to lock the zoom to
 	 */
-	void ZoomToFitCurves(TArrayView<const FCurveModelID> CurveModelIDs, EAxisList::Type Axes = EAxisList::All);
+	UE_API void ZoomToFitCurves(TArrayView<const FCurveModelID> CurveModelIDs, EAxisList::Type Axes = EAxisList::All);
 	/**
 	 * Zoom the curve editor to fit all the current key selection. Zooms to fit all if less than 2 keys are selected.
 	 *
 	 * @param Axes         (Optional) Axes to lock the zoom to
 	 */
-	void ZoomToFitSelection(EAxisList::Type Axes = EAxisList::All);
+	UE_API void ZoomToFitSelection(EAxisList::Type Axes = EAxisList::All);
 
 	/** @return The config to use for scaling the zooms. */
-	const FCurveEditorZoomScaleConfig& GetZoomScaleConfig() const;
+	UE_API const FCurveEditorZoomScaleConfig& GetZoomScaleConfig() const;
 	
 	/**
 	* Assign a new bounds container to this curve editor
 	*/
-	void SetBounds(TUniquePtr<ICurveEditorBounds>&& InBounds);
+	UE_API void SetBounds(TUniquePtr<ICurveEditorBounds>&& InBounds);
 	/**
 	 * Retrieve the current curve editor bounds implementation
 	 */
@@ -211,18 +213,18 @@ public:
 	/**
 	* Returns true of the specified tool is currently active.
 	*/
-	bool IsToolActive(const FCurveEditorToolID InToolID) const;
+	UE_API bool IsToolActive(const FCurveEditorToolID InToolID) const;
 	/**
 	* Attempts to make the specified tool the active tool. This will cancel the current tool if there is one.
 	*/
-	void MakeToolActive(const FCurveEditorToolID InToolID);
+	UE_API void MakeToolActive(const FCurveEditorToolID InToolID);
 	/**
 	* Attempts to get the currently active tool. Will return nullptr if there is no active tool.
 	* Do not store a reference to this returned pointer, instead only store FCurveEditorToolIDs!
 	*/
-	ICurveEditorToolExtension* GetCurrentTool() const;
+	UE_API ICurveEditorToolExtension* GetCurrentTool() const;
 
-	FCurveEditorToolID AddTool(TUniquePtr<ICurveEditorToolExtension>&& InTool);
+	UE_API FCurveEditorToolID AddTool(TUniquePtr<ICurveEditorToolExtension>&& InTool);
 
 	/**
 	 * Adds a new axis to this curve editor with the specified name.
@@ -232,78 +234,78 @@ public:
 	 * @param InIdentifier      A unique identifer for this axis that can be subsequently used to look up this axis
 	 * @param InAxis            The axis definition
 	 */
-	void AddAxis(const FName& InIdentifier, TSharedPtr<FCurveEditorAxis> InAxis);
+	UE_API void AddAxis(const FName& InIdentifier, TSharedPtr<FCurveEditorAxis> InAxis);
 
 	/**
 	 * Find an axis by its ID
 	 */
-	TSharedPtr<FCurveEditorAxis> FindAxis(const FName& InIdentifier) const;
+	UE_API TSharedPtr<FCurveEditorAxis> FindAxis(const FName& InIdentifier) const;
 
 	/**
 	 * Remove the axis with the specified ID
 	 */
-	void RemoveAxis(const FName& InIdentifier);
+	UE_API void RemoveAxis(const FName& InIdentifier);
 
 	/**
 	 * Remove all custom axes definitions
 	 */
-	void ClearAxes();
+	UE_API void ClearAxes();
 
 	/** Nudge left or right*/
-	void TranslateSelectedKeys(double SecondsToAdd);
-	void TranslateSelectedKeysLeft();
-	void TranslateSelectedKeysRight();
+	UE_API void TranslateSelectedKeys(double SecondsToAdd);
+	UE_API void TranslateSelectedKeysLeft();
+	UE_API void TranslateSelectedKeysRight();
 
 	/** Snap time to the first selected key */
-	void SnapToSelectedKey();
+	UE_API void SnapToSelectedKey();
 
 	/** Selection range for ie. looping playback */
-	void SetSelectionRangeStart();
-	void SetSelectionRangeEnd();
-	void ClearSelectionRange();
+	UE_API void SetSelectionRangeStart();
+	UE_API void SetSelectionRangeEnd();
+	UE_API void ClearSelectionRange();
 
 	/** Selection */
-	void SelectAllKeys();
-	void SelectForward();
-	void SelectBackward();
-	void SelectNone();
-	void InvertSelection();
+	UE_API void SelectAllKeys();
+	UE_API void SelectForward();
+	UE_API void SelectBackward();
+	UE_API void SelectNone();
+	UE_API void InvertSelection();
 
 	/** Toggle the expansion state of the selected nodes or all nodes if none selected */
-	void ToggleExpandCollapseNodes(bool bRecursive);
+	UE_API void ToggleExpandCollapseNodes(bool bRecursive);
 
 	/**
 	 * Find a curve by its ID
 	 *
 	 * @return a ptr to the curve if found, nullptr otherwise
 	 */
-	FCurveModel* FindCurve(FCurveModelID CurveID) const;
+	UE_API FCurveModel* FindCurve(FCurveModelID CurveID) const;
 	/**
 	* Add a new curve to this editor
 	*/
-	FCurveModelID AddCurve(TUniquePtr<FCurveModel>&& InCurve);
-	FCurveModelID AddCurveForTreeItem(TUniquePtr<FCurveModel>&& InCurve, FCurveEditorTreeItemID TreeItemID);
+	UE_API FCurveModelID AddCurve(TUniquePtr<FCurveModel>&& InCurve);
+	UE_API FCurveModelID AddCurveForTreeItem(TUniquePtr<FCurveModel>&& InCurve, FCurveEditorTreeItemID TreeItemID);
 
 	/**
 	* Remove a curve from this editor.
 	*/
-	void RemoveCurve(FCurveModelID InCurveID);
+	UE_API void RemoveCurve(FCurveModelID InCurveID);
 
 	/** Remove all curves from this editor */
-	void RemoveAllCurves();
+	UE_API void RemoveAllCurves();
 
-	bool IsCurvePinned(FCurveModelID InCurveID) const;
+	UE_API bool IsCurvePinned(FCurveModelID InCurveID) const;
 
-	void PinCurve(FCurveModelID InCurveID);
+	UE_API void PinCurve(FCurveModelID InCurveID);
 
-	void UnpinCurve(FCurveModelID InCurveID);
+	UE_API void UnpinCurve(FCurveModelID InCurveID);
 
 	const TSet<FCurveModelID>& GetPinnedCurves() const
 	{
 		return PinnedCurves;
 	}
 
-	const SCurveEditorView* FindFirstInteractiveView(FCurveModelID InCurveID) const;
+	UE_API const SCurveEditorView* FindFirstInteractiveView(FCurveModelID InCurveID) const;
 
 	/**
 	 * Retrieve this curve editor's settings
@@ -312,7 +314,7 @@ public:
 	/**
 	* Access all the curves currently contained in the Curve Editor regardless of visibility.
 	*/
-	const TMap<FCurveModelID, TUniquePtr<FCurveModel>>& GetCurves() const;
+	UE_API const TMap<FCurveModelID, TUniquePtr<FCurveModel>>& GetCurves() const;
 
 	FCurveEditorSelection& GetSelection() { return Selection; }
 	const FCurveEditorSelection& GetSelection() const { return Selection; }
@@ -320,7 +322,7 @@ public:
 	/**
 	 * Generate a utility struct for snapping values
 	 */
-	FCurveSnapMetrics GetCurveSnapMetrics(FCurveModelID CurveModel) const;
+	UE_API FCurveSnapMetrics GetCurveSnapMetrics(FCurveModelID CurveModel) const;
 
 	/**
 	 * Returns the value grid line spacing state
@@ -340,27 +342,27 @@ public:
 	bool AreBoundTransformUpdatesSuppressed() const { return bBoundTransformUpdatesSuppressed; }
 
 	/** Return the curve model IDs that are selected in the tree or have selected keys */
-	TSet<FCurveModelID> GetSelectionFromTreeAndKeys() const;
+	UE_API TSet<FCurveModelID> GetSelectionFromTreeAndKeys() const;
 
-	TSet<FCurveModelID> GetEditedCurves() const;
+	UE_API TSet<FCurveModelID> GetEditedCurves() const;
 	/** Attribute used for determining default attributes to apply to a newly create key */
 	TAttribute<FKeyAttributes> GetDefaultKeyAttribute() const { return DefaultKeyAttributes; }
 	/** Create a copy of the specified set of curves. */
-	void AddBufferedCurves(const TSet<FCurveModelID>& InCurves);
+	UE_API void AddBufferedCurves(const TSet<FCurveModelID>& InCurves);
 	/** Attempts to apply the buffered curve to the passed in curve set. Returns true on success. */
-	bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves);
+	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves);
 	/** Return the number of stored Buffered Curves. */
 	int32 GetNumBufferedCurves() const { return BufferedCurves.Num(); }
 	/** Return the array of buffered curves */
 	const TArray<TUniquePtr<IBufferedCurveModel>>& GetBufferedCurves() const { return BufferedCurves; }
 	/** Returns whether the buffered curve is to be acted on, ie. selected, in the tree view or with selected keys */
-	bool IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& BufferedCurve) const;
+	UE_API bool IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& BufferedCurve) const;
 
 	// ~FCurveEditor
 
 	// FEditorUndoClient
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 	// ~FEditorUndoClient
 
 	const TArray<TSharedRef<ICurveEditorExtension>> GetEditorExtensions() const
@@ -378,68 +380,68 @@ public:
 	/**
 	 * Retrieve a tree item from its ID
 	 */
-	FCurveEditorTreeItem& GetTreeItem(FCurveEditorTreeItemID ItemID);
+	UE_API FCurveEditorTreeItem& GetTreeItem(FCurveEditorTreeItemID ItemID);
 
 	/**
 	 * Retrieve a tree item from its ID
 	 */
-	const FCurveEditorTreeItem& GetTreeItem(FCurveEditorTreeItemID ItemID) const;
+	UE_API const FCurveEditorTreeItem& GetTreeItem(FCurveEditorTreeItemID ItemID) const;
 
 	/**
 	 * Finds a tree item from its ID
 	 */
-	FCurveEditorTreeItem* FindTreeItem(FCurveEditorTreeItemID ItemID);
+	UE_API FCurveEditorTreeItem* FindTreeItem(FCurveEditorTreeItemID ItemID);
 
 	/**
 	 * Finds a tree item from its ID
 	 */
-	const FCurveEditorTreeItem* FindTreeItem(FCurveEditorTreeItemID ItemID) const;
+	UE_API const FCurveEditorTreeItem* FindTreeItem(FCurveEditorTreeItemID ItemID) const;
 
 	/**
 	 * Get const access to the entire set of root tree items
 	 */
-	const TArray<FCurveEditorTreeItemID>& GetRootTreeItems() const;
+	UE_API const TArray<FCurveEditorTreeItemID>& GetRootTreeItems() const;
 
 
 	/**
 	 * Find a tree ID id associated with a CurveModelID
 	 */
-	FCurveEditorTreeItemID GetTreeIDFromCurveID(FCurveModelID CurveID) const;
+	UE_API FCurveEditorTreeItemID GetTreeIDFromCurveID(FCurveModelID CurveID) const;
 
 	/**
 	 * Add a new tree item to this curve editor
 	 */
-	FCurveEditorTreeItem* AddTreeItem(FCurveEditorTreeItemID ParentID);
+	UE_API FCurveEditorTreeItem* AddTreeItem(FCurveEditorTreeItemID ParentID);
 
 	/**
 	 * Remove a tree item from the curve editor
 	 */
-	void RemoveTreeItem(FCurveEditorTreeItemID ItemID);
+	UE_API void RemoveTreeItem(FCurveEditorTreeItemID ItemID);
 
 	/**
 	 * Remove all tree items from the curve editor
 	 */
-	void RemoveAllTreeItems();
+	UE_API void RemoveAllTreeItems();
 
 	/**
 	 * Set the tree selection directly
 	 */
-	void SetTreeSelection(TArray<FCurveEditorTreeItemID>&& TreeItems);
+	UE_API void SetTreeSelection(TArray<FCurveEditorTreeItemID>&& TreeItems);
 
 	/**
 	 * Removes items from the current tree selection.
 	 */
-	void RemoveFromTreeSelection(TArrayView<const FCurveEditorTreeItemID> TreeItems);
+	UE_API void RemoveFromTreeSelection(TArrayView<const FCurveEditorTreeItemID> TreeItems);
 
 	/**
 	 * Check whether this tree item is selected
 	 */
-	ECurveEditorTreeSelectionState GetTreeSelectionState(FCurveEditorTreeItemID TreeItemID) const;
+	UE_API ECurveEditorTreeSelectionState GetTreeSelectionState(FCurveEditorTreeItemID TreeItemID) const;
 
 	/**
 	 * Retrieve the current tree selection
 	 */
-	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& GetTreeSelection() const;
+	UE_API const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& GetTreeSelection() const;
 
 	/**
 	 * Access the curve editor tree.
@@ -479,20 +481,20 @@ public:
 	/**
 	 * Check whether this curve editor can automatically zoom to the current selection
 	 */
-	bool ShouldAutoFrame() const;
+	UE_API bool ShouldAutoFrame() const;
 public:
 
 	/**
 	 * Check whether keys should be snapped to the input display rate when dragging around
 	 */
-	bool IsInputSnappingEnabled() const;
-	void ToggleInputSnapping();
+	UE_API bool IsInputSnappingEnabled() const;
+	UE_API void ToggleInputSnapping();
 
 	/**
 	 * Check whether keys should be snapped to the output snap interval when dragging around
 	 */
-	bool IsOutputSnappingEnabled() const;
-	void ToggleOutputSnapping();
+	UE_API bool IsOutputSnappingEnabled() const;
+	UE_API void ToggleOutputSnapping();
 
 	/** Curve flip direction types **/
 	enum class ECurveFlipDirection : uint8
@@ -529,10 +531,10 @@ public:
 	/**
 	 * Flip the selected curve horizontally or vertically
 	 */
-	void FlipCurve(ECurveFlipDirection Direction);
-	static void FlipCurveHorizontal(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+	UE_API void FlipCurve(ECurveFlipDirection Direction);
+	static UE_API void FlipCurveHorizontal(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
 											float InRangeMin, float InRangeMax, double CurveMinTime, double CurveMaxTime);
-	static void FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+	static UE_API void FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
 											float InRangeMin, float InRangeMax, double CurveMinVal, double CurveMaxVal);
 
 public:
@@ -540,88 +542,88 @@ public:
 	/**
 	 * Cut the currently selected keys
 	 */
-	void CutSelection();
+	UE_API void CutSelection();
 	
 	/**
 	 * Copy the currently selected keys
 	 */
-	void CopySelection() const;
+	UE_API void CopySelection() const;
 
 	/**
 	 * Returns whether the current clipboard contains objects which CurveEditor can paste
 	 */
-	bool CanPaste(const FString& TextToImport) const;
+	UE_API bool CanPaste(const FString& TextToImport) const;
 
 protected:
-	void ImportCopyBufferFromText(const FString& TextToImport, /*out*/ TArray<UCurveEditorCopyBuffer*>& ImportedCopyBuffers) const;
-	TSet<FCurveModelID> GetTargetCurvesForPaste() const;
+	UE_API void ImportCopyBufferFromText(const FString& TextToImport, /*out*/ TArray<UCurveEditorCopyBuffer*>& ImportedCopyBuffers) const;
+	UE_API TSet<FCurveModelID> GetTargetCurvesForPaste() const;
 	
 	UE_DEPRECATED(5.6, "Use the version that takes in ECurveEditorPasteMode and ECurveEditorPasteFlags instead.")
-	bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset, const bool bInAddToSelection, const bool bInOverwriteRange);
-	bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset,
+	UE_API bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset, const bool bInAddToSelection, const bool bInOverwriteRange);
+	UE_API bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset,
 		UE::CurveEditor::ECurveEditorPasteMode InMode, UE::CurveEditor::ECurveEditorPasteFlags InFlags
 		);
 	
-	void GetChildCurveModelIDs(const FCurveEditorTreeItemID TreeItemID, TSet<FCurveModelID>& CurveModelIDs) const;
+	UE_API void GetChildCurveModelIDs(const FCurveEditorTreeItemID TreeItemID, TSet<FCurveModelID>& CurveModelIDs) const;
 
 public:
 	/** Paste keys*/
 	UE_DEPRECATED(5.6, "Use the version that takes FKeyPasteArg instead.")
-	void PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOverwriteRange = false);
+	UE_API void PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOverwriteRange = false);
 
 	/**
 	 * Pastes keys.
 	 * @param CurveModelIds Only the curve model IDs specified in this set. If empty, paste all in the clipboard.
 	 * @param Flags Flags that modify the operation.
 	 */
-	void PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs = {});
+	UE_API void PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs = {});
 
 	/**
 	 * Delete the currently selected keys
 	 */
-	void DeleteSelection();
+	UE_API void DeleteSelection();
 
 	/**
 	 * Flatten the tangents on the selected keys
 	 */
-	void FlattenSelection();
+	UE_API void FlattenSelection();
 
 	/**
 	 * Straighten the tangents on the selected keys
 	 */
-	void StraightenSelection();
+	UE_API void StraightenSelection();
 
 	/** 
 	* Sets the last keys tangents to match the first, if bFirstToLast is false do the opposite
 	*/
-	void MatchLastTangentToFirst(bool bLastToFirst = true);
+	UE_API void MatchLastTangentToFirst(bool bLastToFirst = true);
 
 	/**
 	 * Set random curve colors
 	 */
-	void SetRandomCurveColorsForSelected();
+	UE_API void SetRandomCurveColorsForSelected();
 
 	/**
 	 * Pick a curve color and set on selected
 	 */	
-	void SetCurveColorsForSelected();
+	UE_API void SetCurveColorsForSelected();
 
 	/**
 	* Do we currently have keys to flatten or straighten?
 	*/
-	bool CanFlattenOrStraightenSelection() const;
+	UE_API bool CanFlattenOrStraightenSelection() const;
 
 	/** Snaps the selected keys to their nearest whole frames and positions them on the frame intersection with the frame. */
-	void SmartSnapSelection();
+	UE_API void SmartSnapSelection();
 	/** @return Whether there is any key selection. */
-	bool CanSmartSnapSelection() const;
+	UE_API bool CanSmartSnapSelection() const;
 
 public:
 
 	/**
 	 * Called by SCurveEditorPanel to update the allocated geometry for this curve editor.
 	 */
-	void UpdateGeometry(const FGeometry& CurrentGeometry);
+	UE_API void UpdateGeometry(const FGeometry& CurrentGeometry);
 
 public:
 
@@ -639,10 +641,10 @@ public:
 	/**
 	 * Bind UI commands that this curve editor responds to
 	 */
-	void BindCommands();
+	UE_API void BindCommands();
 
 	/** @return The object managing which filters are promoted to the toolbar for quick access. */
-	TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> GetToolbarPromotedFilters() const;
+	UE_API TSharedPtr<UE::CurveEditor::FPromotedFilterContainer> GetToolbarPromotedFilters() const;
 
 public:
 
@@ -663,14 +665,14 @@ public:
 		return SuspendBroadcastCount == 0;
 	}
 
-	void BroadcastCurveChanged(FCurveModel* InCurve);
+	UE_API void BroadcastCurveChanged(FCurveModel* InCurve);
 
 protected:
 
 	/**
 	 * Construct grid lines along the current display frame rate or time-base
 	 */
-	void ConstructXGridLines(TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels) const;
+	UE_API void ConstructXGridLines(TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels) const;
 
 	/**
 	 * Internal zoom to fit implementation
@@ -678,15 +680,15 @@ protected:
 	 * @param Axes        The axes to zoom (only X or Y supported)
 	 * @param CurveKeySet Map from curve ID to keys that should be considered for zoom. Empty key sets will cause the entire curve range to be zoomed.
 	 */
-	void ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveModelID, FKeyHandleSet>& CurveKeySet);
+	UE_API void ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveModelID, FKeyHandleSet>& CurveKeySet);
 
 	/**
 	*	Apply a specific buffered curve to a specific target curve.
 	*/
-	void ApplyBufferedCurveToTarget(const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve);
+	UE_API void ApplyBufferedCurveToTarget(const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve);
 
-	void OnCustomColorsChanged();
-	void OnAxisSnappingChanged();
+	UE_API void OnCustomColorsChanged();
+	UE_API void OnAxisSnappingChanged();
 
 protected:
 
@@ -765,3 +767,5 @@ public:
 	*/
 	FOnCurveArrayChanged OnCurveArrayChanged;
 };
+
+#undef UE_API

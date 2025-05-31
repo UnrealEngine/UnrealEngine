@@ -22,6 +22,8 @@
 #include "Tracks/MovieSceneSubTrack.h"
 #include "TimerManager.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FMovieSceneTimeWarpChannel;
 struct FMovieSceneSequenceTransform;
 class ISequencer;
@@ -54,39 +56,39 @@ enum FSubSectionPainterResult
 /**
  * Utility class for drawing sub-sequence sections.
  */
-class MOVIESCENETOOLS_API FSubSectionPainterUtil
+class FSubSectionPainterUtil
 {
 public:
     /** Paints the sub-section, mostly by painting loop boundaries, if appropriate */
-    static FSubSectionPainterResult PaintSection(TSharedPtr<const ISequencer> Sequencer, const UMovieSceneSubSection& SectionObject, FSequencerSectionPainter& InPainter, FSubSectionPainterParams Params);
+    static UE_API FSubSectionPainterResult PaintSection(TSharedPtr<const ISequencer> Sequencer, const UMovieSceneSubSection& SectionObject, FSequencerSectionPainter& InPainter, FSubSectionPainterParams Params);
 
 private:
-    static void PaintSectionBounds(TSharedPtr<const ISequencer> Sequencer, const UMovieSceneSubSection& SectionObject, const UMovieSceneSequence& InnerSequence, FSequencerSectionPainter& InPainter, ESlateDrawEffect DrawEffects);
+    static UE_API void PaintSectionBounds(TSharedPtr<const ISequencer> Sequencer, const UMovieSceneSubSection& SectionObject, const UMovieSceneSequence& InnerSequence, FSequencerSectionPainter& InPainter, ESlateDrawEffect DrawEffects);
 };
 
 /**
  * Utility class for editing (resize/slip) sub-sequence sections.
  */
-class MOVIESCENETOOLS_API FSubSectionEditorUtil
+class FSubSectionEditorUtil
 {
 public:
-    FSubSectionEditorUtil(UMovieSceneSubSection& InSection);
-    ~FSubSectionEditorUtil();
+    UE_API FSubSectionEditorUtil(UMovieSceneSubSection& InSection);
+    UE_API ~FSubSectionEditorUtil();
 
     /** Starts a resize operation */
-    void BeginResizeSection();
+    UE_API void BeginResizeSection();
     /** Resizes the section, returns the new resize time */
-    FFrameNumber ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime);
+    UE_API FFrameNumber ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime);
 
     /** Starts a new slip operation */
-    void BeginSlipSection();
+    UE_API void BeginSlipSection();
     /** Slips the section, returns the new slip time */
-    FFrameNumber SlipSection(FFrameNumber SlipTime);
+    UE_API FFrameNumber SlipSection(FFrameNumber SlipTime);
 
     /** Starts a new dilate operation */
-    void BeginDilateSection();
+    UE_API void BeginDilateSection();
     /** Dilates the section */
-    void DilateSection(const TRange<FFrameNumber>& NewRange, float DilationFactor);
+    UE_API void DilateSection(const TRange<FFrameNumber>& NewRange, float DilationFactor);
 
 private:
     /** The section object this utility class is editing */
@@ -100,7 +102,7 @@ private:
 	double PreDilateTimeScale;
 };
 
-class MOVIESCENETOOLS_API FSubTrackEditorUtil
+class FSubTrackEditorUtil
 {
 public:
 	/**
@@ -112,11 +114,11 @@ public:
 	 * @param Sequence The sequence to check.
 	 * @return true if the sequence can be added as a sub-sequence, false otherwise.
 	 */
-	static bool CanAddSubSequence(const UMovieSceneSequence* CurrentSequence, const UMovieSceneSequence& SubSequence);
+	static UE_API bool CanAddSubSequence(const UMovieSceneSequence* CurrentSequence, const UMovieSceneSequence& SubSequence);
 
-	static UMovieSceneMetaData* FindOrAddMetaData(UMovieSceneSequence* Sequence);
+	static UE_API UMovieSceneMetaData* FindOrAddMetaData(UMovieSceneSequence* Sequence);
 
-	static FText GetMetaDataText(const UMovieSceneSequence* Sequence);
+	static UE_API FText GetMetaDataText(const UMovieSceneSequence* Sequence);
 };
 
 /**
@@ -390,3 +392,5 @@ bool TSubSectionMixin<ParentSectionClass>::RequestDeleteKeyArea( const TArray<FN
 	SubSectionObject.DeleteChannels(KeyAreaNamePath);
 	return true;
 }
+
+#undef UE_API

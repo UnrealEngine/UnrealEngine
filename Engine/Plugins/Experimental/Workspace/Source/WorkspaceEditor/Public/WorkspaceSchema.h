@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,8 +13,8 @@ namespace UE::Workspace
 }
 
 // Workspace schema to configure workspace assets to specific use cases
-UCLASS(Abstract)
-class WORKSPACEEDITOR_API UWorkspaceSchema : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UWorkspaceSchema : public UObject
 {
 	GENERATED_BODY()
 

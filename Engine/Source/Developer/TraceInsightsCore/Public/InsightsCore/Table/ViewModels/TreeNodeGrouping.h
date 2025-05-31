@@ -20,6 +20,8 @@
 
 #include <atomic>
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 struct FSlateBrush;
 
 namespace UE::Insights
@@ -29,9 +31,9 @@ class FTable;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API ITreeNodeGrouping
+class ITreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI_BASE(ITreeNodeGrouping)
+	INSIGHTS_DECLARE_RTTI_BASE(ITreeNodeGrouping, UE_API)
 
 public:
 	virtual FText GetShortName() const = 0;
@@ -46,7 +48,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTreeNodeGroupInfo
+class FTreeNodeGroupInfo
 {
 public:
 	FTreeNodeGroupInfo() = default;
@@ -97,13 +99,13 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTreeNodeGrouping : public ITreeNodeGrouping
+class FTreeNodeGrouping : public ITreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGrouping, ITreeNodeGrouping)
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGrouping, ITreeNodeGrouping, UE_API)
 
 public:
-	FTreeNodeGrouping();
-	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon);
+	UE_API FTreeNodeGrouping();
+	UE_API FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon);
 
 	FTreeNodeGrouping(const FTreeNodeGrouping&) = delete;
 	FTreeNodeGrouping& operator=(FTreeNodeGrouping&) = delete;
@@ -122,9 +124,9 @@ public:
 	virtual void SetColor(const FLinearColor& InColor) { Color = InColor; }
 
 	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const { return FTreeNodeGroupInfo(); }
-	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const;
+	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const;
 
-	static FLinearColor MakeDistinctColor(const FName& InName);
+	static UE_API FLinearColor MakeDistinctColor(const FName& InName);
 
 protected:
 	FText ShortName;
@@ -137,29 +139,29 @@ protected:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a single group for all nodes. */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingFlat : public FTreeNodeGrouping
+class FTreeNodeGroupingFlat : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingFlat, FTreeNodeGrouping)
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingFlat, FTreeNodeGrouping, UE_API)
 
 public:
-	FTreeNodeGroupingFlat();
+	UE_API FTreeNodeGroupingFlat();
 	virtual ~FTreeNodeGroupingFlat() {}
 
-	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
+	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a group for each unique value. */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingByUniqueValue : public FTreeNodeGrouping
+class FTreeNodeGroupingByUniqueValue : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByUniqueValue, FTreeNodeGrouping);
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByUniqueValue, FTreeNodeGrouping, UE_API);
 
 public:
-	FTreeNodeGroupingByUniqueValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FTreeNodeGroupingByUniqueValue(TSharedRef<FTableColumn> InColumnRef);
 	virtual ~FTreeNodeGroupingByUniqueValue() {}
 
-	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
+	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 
 	virtual FName GetColumnId() const override { return ColumnRef->GetId(); }
 	TSharedRef<FTableColumn> GetColumn() const { return ColumnRef; }
@@ -270,58 +272,58 @@ typedef TTreeNodeGroupingByUniqueValue<double> FTreeNodeGroupingByUniqueValueDou
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a group for each unique value (assumes data type of cell values is const TCHAR*). */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingByUniqueValueCString : public FTreeNodeGroupingByUniqueValue
+class FTreeNodeGroupingByUniqueValueCString : public FTreeNodeGroupingByUniqueValue
 {
 public:
 	FTreeNodeGroupingByUniqueValueCString(TSharedRef<FTableColumn> InColumnRef) : FTreeNodeGroupingByUniqueValue(InColumnRef) {}
 	virtual ~FTreeNodeGroupingByUniqueValueCString() {}
 
-	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
+	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
 private:
-	static FName GetGroupName(const TCHAR* Value);
+	static UE_API FName GetGroupName(const TCHAR* Value);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a group for each first letter of node names. */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingByNameFirstLetter : public FTreeNodeGrouping
+class FTreeNodeGroupingByNameFirstLetter : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByNameFirstLetter, FTreeNodeGrouping);
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByNameFirstLetter, FTreeNodeGrouping, UE_API);
 
 public:
-	FTreeNodeGroupingByNameFirstLetter();
+	UE_API FTreeNodeGroupingByNameFirstLetter();
 	virtual ~FTreeNodeGroupingByNameFirstLetter() {}
 
-	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
+	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a group for each type. */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingByType : public FTreeNodeGrouping
+class FTreeNodeGroupingByType : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByType, FTreeNodeGrouping);
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByType, FTreeNodeGrouping, UE_API);
 
 public:
-	FTreeNodeGroupingByType();
+	UE_API FTreeNodeGroupingByType();
 	virtual ~FTreeNodeGroupingByType() {}
 
-	virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
+	UE_API virtual FTreeNodeGroupInfo GetGroupForNode(const FBaseTreeNodePtr InNode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Creates a tree hierarchy out of the path structure of string values. */
-class TRACEINSIGHTSCORE_API FTreeNodeGroupingByPathBreakdown : public FTreeNodeGrouping
+class FTreeNodeGroupingByPathBreakdown : public FTreeNodeGrouping
 {
-	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByPathBreakdown, FTreeNodeGrouping);
+	INSIGHTS_DECLARE_RTTI(FTreeNodeGroupingByPathBreakdown, FTreeNodeGrouping, UE_API);
 
 public:
-	FTreeNodeGroupingByPathBreakdown(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FTreeNodeGroupingByPathBreakdown(TSharedRef<FTableColumn> InColumnRef);
 	virtual ~FTreeNodeGroupingByPathBreakdown() {}
 
-	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
+	UE_API virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
 	virtual FName GetColumnId() const override { return ColumnRef->GetId(); }
 	TSharedRef<FTableColumn> GetColumn() const { return ColumnRef; }
@@ -333,3 +335,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

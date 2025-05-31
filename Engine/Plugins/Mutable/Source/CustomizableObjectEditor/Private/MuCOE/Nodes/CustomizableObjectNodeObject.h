@@ -9,6 +9,8 @@
 
 #include "CustomizableObjectNodeObject.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
@@ -21,7 +23,7 @@ struct FComponentSettings;
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectState
+struct FCustomizableObjectState
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -103,13 +105,13 @@ struct FRealTimeMorphSelectionOverride
     TArray<ECustomizableObjectSelectionOverride> Override_DEPRECATED;
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeObject : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeObject : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeObject();
+	UE_API UCustomizableObjectNodeObject();
 
 protected:
 
@@ -154,29 +156,29 @@ private:
 
 public:
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual void PrepareForCopying() override;
-	virtual void PostPasteNode() override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void PrepareForCopying() override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual bool GetCanRenameNode() const override { return true; }
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostBackwardsCompatibleFixup() override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsNodeSupportedInMacros() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostBackwardsCompatibleFixup() override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual bool IsNodeSupportedInMacros() const override;
 	
 	// Own Interface
-	void SetParentObject(UCustomizableObject* CustomizableParentObject);
-	void SetObjectName(const FString& Name);
-	virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API void SetParentObject(UCustomizableObject* CustomizableParentObject);
+	UE_API void SetObjectName(const FString& Name);
+	UE_API virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 
 	// Own interface
 	UPROPERTY()
@@ -203,19 +205,20 @@ public:
 	}
 
 	
-	virtual bool CanUserDeleteNode() const override;
-	virtual bool CanDuplicateNode() const override;
+	UE_API virtual bool CanUserDeleteNode() const override;
+	UE_API virtual bool CanDuplicateNode() const override;
 	
-	bool IsSingleOutputNode() const override;
+	UE_API bool IsSingleOutputNode() const override;
 	
 	// Array filled in the Details of the node to store all the parameter names of a CO graph (full tree)
 	TArray<FString> ParameterNames;
 
 private:
-	static const FName ChildrenPinName;
-	static const FName ComponentsPinName;
-	static const FName ModifiersPinName;
-	static const FName OutputPinName;
+	static UE_API const FName ChildrenPinName;
+	static UE_API const FName ComponentsPinName;
+	static UE_API const FName ModifiersPinName;
+	static UE_API const FName OutputPinName;
 
 };
 
+#undef UE_API

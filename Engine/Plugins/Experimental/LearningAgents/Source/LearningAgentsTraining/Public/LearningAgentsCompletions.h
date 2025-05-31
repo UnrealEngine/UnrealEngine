@@ -6,6 +6,8 @@
 
 #include "LearningAgentsCompletions.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 class ULearningAgentsManagerListener;
 
 namespace UE::Learning
@@ -36,8 +38,8 @@ namespace UE::Learning::Agents
 	LEARNINGAGENTSTRAINING_API ECompletionMode GetCompletionMode(const ELearningAgentsCompletion Completion);
 }
 
-UCLASS(BlueprintType)
-class LEARNINGAGENTSTRAINING_API ULearningAgentsCompletions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningAgentsCompletions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -45,32 +47,32 @@ public:
 
 	/** Returns true if a completion is running, otherwise false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	static bool IsCompletionRunning(const ELearningAgentsCompletion Completion);
+	static UE_API bool IsCompletionRunning(const ELearningAgentsCompletion Completion);
 
 	/** Returns true if a completion is either truncated or terminated, otherwise false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	static bool IsCompletionCompleted(const ELearningAgentsCompletion Completion);
+	static UE_API bool IsCompletionCompleted(const ELearningAgentsCompletion Completion);
 
 	/** Returns true if a completion is truncated, otherwise false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	static bool IsCompletionTruncation(const ELearningAgentsCompletion Completion);
+	static UE_API bool IsCompletionTruncation(const ELearningAgentsCompletion Completion);
 
 	/** Returns true if a completion is terminated, otherwise false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	static bool IsCompletionTermination(const ELearningAgentsCompletion Completion);
+	static UE_API bool IsCompletionTermination(const ELearningAgentsCompletion Completion);
 
 
 	/** Returns a termination if either input is a termination, otherwise a truncation if either input is a truncation, otherwise returns running. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (CommutativeAssociativeBinaryOperator, DisplayName="Completion OR", CompactNodeTitle = "OR"))
-	static ELearningAgentsCompletion CompletionOr(ELearningAgentsCompletion A, ELearningAgentsCompletion B);
+	static UE_API ELearningAgentsCompletion CompletionOr(ELearningAgentsCompletion A, ELearningAgentsCompletion B);
 
 	/** Returns a termination if both inputs are a termination, otherwise a truncation if both inputs are either a truncation or termination, otherwise returns running. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (CommutativeAssociativeBinaryOperator, DisplayName = "Completion AND", CompactNodeTitle="AND"))
-	static ELearningAgentsCompletion CompletionAnd(ELearningAgentsCompletion A, ELearningAgentsCompletion B);
+	static UE_API ELearningAgentsCompletion CompletionAnd(ELearningAgentsCompletion A, ELearningAgentsCompletion B);
 
 	/** Returns running if the input A is either a termination or truncation, otherwise returns the completion specified by NotRunningType */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (DisplayName = "Completion NOT", CompactNodeTitle = "NOT"))
-	static ELearningAgentsCompletion CompletionNot(ELearningAgentsCompletion A, ELearningAgentsCompletion NotRunningType = ELearningAgentsCompletion::Termination);
+	static UE_API ELearningAgentsCompletion CompletionNot(ELearningAgentsCompletion A, ELearningAgentsCompletion NotRunningType = ELearningAgentsCompletion::Termination);
 
 	/**
 	 * Make a completion.
@@ -85,7 +87,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletion(
+	static UE_API ELearningAgentsCompletion MakeCompletion(
 		const ELearningAgentsCompletion CompletionType = ELearningAgentsCompletion::Termination,
 		const FName Tag = TEXT("Completion"),
 		const bool bVisualLoggerEnabled = false,
@@ -108,7 +110,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnCondition(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnCondition(
 		const bool bCondition, 
 		const ELearningAgentsCompletion CompletionType = ELearningAgentsCompletion::Termination,
 		const FName Tag = TEXT("ConditionCompletion"),
@@ -133,7 +135,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnTimeElapsed(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnTimeElapsed(
 		const float Time, 
 		const float TimeThreshold = 10.0f, 
 		const ELearningAgentsCompletion CompletionType = ELearningAgentsCompletion::Truncation,
@@ -159,7 +161,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnEpisodeStepsRecorded(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnEpisodeStepsRecorded(
 		const int32 EpisodeSteps, 
 		const int32 MaxEpisodeSteps = 64, 
 		const ELearningAgentsCompletion CompletionType = ELearningAgentsCompletion::Truncation,
@@ -186,7 +188,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnLocationDifferenceBelowThreshold(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnLocationDifferenceBelowThreshold(
 		const FVector LocationA, 
 		const FVector LocationB, 
 		const float DistanceThreshold = 100.0f, 
@@ -214,7 +216,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnLocationDifferenceAboveThreshold(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnLocationDifferenceAboveThreshold(
 		const FVector LocationA, 
 		const FVector LocationB, 
 		const float DistanceThreshold = 100.0f, 
@@ -243,7 +245,7 @@ public:
 	 * @return The resulting completion.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 5, DefaultToSelf = "VisualLoggerListener"))
-	static ELearningAgentsCompletion MakeCompletionOnLocationOutsideBounds(
+	static UE_API ELearningAgentsCompletion MakeCompletionOnLocationOutsideBounds(
 		const FVector Location, 
 		const FTransform BoundsTransform = FTransform(),
 		const FVector BoundsMins = FVector(-100.0f, -100.0f, -100.0f),
@@ -256,3 +258,5 @@ public:
 		const FVector VisualLoggerLocation = FVector::ZeroVector,
 		const FLinearColor VisualLoggerColor = FLinearColor::Yellow);
 };
+
+#undef UE_API

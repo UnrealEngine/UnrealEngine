@@ -5,6 +5,8 @@
 #include "LearningArray.h"
 #include "LearningLog.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	struct FProgress;
@@ -16,7 +18,7 @@ namespace UE::Learning
 	* computation is failing ensure `bStableComputation` is set to true
 	* as the non-stable version fails more often than I would expect.
 	*/
-	struct LEARNING_API FPCASettings
+	struct FPCASettings
 	{
 		// Rate at which to subsample the data when computing the PCA encoding. 
 		// Higher values will make the PCA computation faster but less accurate.
@@ -35,7 +37,7 @@ namespace UE::Learning
 	/**
 	* Details of the result of the PCA fitting.
 	*/
-	struct LEARNING_API FPCAResult
+	struct FPCAResult
 	{
 		// Was the PCA transform fit successfully
 		bool bSuccess = false;
@@ -50,16 +52,16 @@ namespace UE::Learning
 	/**
 	* Represents a PCA transformation which can be used to encode data
 	*/
-	struct LEARNING_API FPCAEncoder
+	struct FPCAEncoder
 	{
 		TLearningArray<2, float> Matrix;
 
-		void Empty();
-		bool IsEmpty() const;
-		bool Serialize(FArchive& Ar);
+		UE_API void Empty();
+		UE_API bool IsEmpty() const;
+		UE_API bool Serialize(FArchive& Ar);
 
-		int32 DimensionNum() const;
-		int32 FeatureNum() const;
+		UE_API int32 DimensionNum() const;
+		UE_API int32 FeatureNum() const;
 
 		/**
 		* Fits a PCA transform to some data
@@ -70,7 +72,7 @@ namespace UE::Learning
 		* @param Progress			Optional progress object to report progress
 		* @returns					Result of PCA fitting process. Used to check for success.
 		*/
-		FPCAResult Fit(
+		UE_API FPCAResult Fit(
 			const TLearningArrayView<2, const float> Data,
 			const FPCASettings& Settings,
 			const ELogSetting LogSettings = ELogSetting::Normal,
@@ -83,7 +85,7 @@ namespace UE::Learning
 		* @param Data				Data to transform of shape (SampleNum, FeatureNum)
 		* @param Progress			Optional progress object to report progress
 		*/
-		void Transform(
+		UE_API void Transform(
 			TLearningArrayView<2, float> OutData,
 			const TLearningArrayView<2, const float> Data,
 			FProgress* Progress = nullptr) const;
@@ -94,7 +96,7 @@ namespace UE::Learning
 		* @param OutData			Output transformed data of shape (DimensionNum)
 		* @param Data				Data to transform of shape (FeatureNum)
 		*/
-		void Transform(
+		UE_API void Transform(
 			TLearningArrayView<1, float> OutData,
 			const TLearningArrayView<1, const float> Data) const;
 
@@ -104,10 +106,12 @@ namespace UE::Learning
 		* @param OutData			Output transformed data of shape (FeatureNum)
 		* @param Data				Data to transform of shape (DimensionNum)
 		*/
-		void InverseTransform(
+		UE_API void InverseTransform(
 			TLearningArrayView<1, float> OutData,
 			const TLearningArrayView<1, const float> Data) const;
 	};
 
 
 };
+
+#undef UE_API

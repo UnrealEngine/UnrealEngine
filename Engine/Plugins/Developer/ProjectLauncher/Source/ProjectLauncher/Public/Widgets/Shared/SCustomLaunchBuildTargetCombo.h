@@ -10,7 +10,9 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Model/ProjectLauncherModel.h"
 
-class PROJECTLAUNCHER_API SCustomLaunchBuildTargetCombo
+#define UE_API PROJECTLAUNCHER_API
+
+class SCustomLaunchBuildTargetCombo
 	: public SCompoundWidget
 {
 public:
@@ -28,10 +30,10 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel);
+	UE_API void Construct(	const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel);
 
 protected:
-	FString GetDefaultBuildTargetName() const;
+	UE_API FString GetDefaultBuildTargetName() const;
 
 	TAttribute<TArray<EBuildTargetType>> SupportedTargetTypes;
 	TAttribute<FString> SelectedProject;
@@ -40,10 +42,12 @@ protected:
 	bool bShowAnyProjectOption;
 	TSharedPtr<ProjectLauncher::FModel> Model;
 
-	TSharedRef<SWidget> MakeBuildTargetSelectionWidget();
+	UE_API TSharedRef<SWidget> MakeBuildTargetSelectionWidget();
 
-	FText GetBuildTargetName() const;
-	void SetBuildTargetName(FString BuildTargetName);
+	UE_API FText GetBuildTargetName() const;
+	UE_API void SetBuildTargetName(FString BuildTargetName);
 
 
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "KismetPins/SGraphPinNum.h"
 #include "Widgets/Input/SButton.h"
 
+#define UE_API MATERIALEDITOR_API
+
 template<typename NumericType>
 /** Custom SGraphPin for handling array of inputs */
 class SMaterialExpressionOperatorGraphPin : public SGraphPin
@@ -31,40 +33,42 @@ private:
 };
 
 
-class MATERIALEDITOR_API SGraphNodeMaterialOperator : public SGraphNodeMaterialBase
+class SGraphNodeMaterialOperator : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialOperator) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
 
 protected:
 	// SGraphNode interface
-	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin) const override;
-	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
+	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin) const override;
+	UE_API virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
 	// End of SGraphNode interface
 
 private:
 	/** Get the Material Expression */
-	UMaterialExpressionOperator* GetMaterialExpression() const;
+	UE_API UMaterialExpressionOperator* GetMaterialExpression() const;
 
 	/** Event for adding a pin */
-	FReply OnAddPinClicked();
+	UE_API FReply OnAddPinClicked();
 
 	/** Button on Operator Graph Node for Operator Selection Menu */
 	TWeakPtr<SButton> OperatorButton;
 
 	/** Event for Operator Selection Menu */
-	FReply OnOperatorMenuClicked();
+	UE_API FReply OnOperatorMenuClicked();
 
 	/** Create Operator Selection Menu */
-	TSharedRef<SWidget> BuildOperatorMenu();
+	UE_API TSharedRef<SWidget> BuildOperatorMenu();
 
 	/** Event for selecting operator */
-	void OnOperatorMenuSelected(EMaterialExpressionOperatorKind NewKind);
+	UE_API void OnOperatorMenuSelected(EMaterialExpressionOperatorKind NewKind);
 
 	/** Get Operator Display Name */
-	FText GetOperatorDisplayName() const;
+	UE_API FText GetOperatorDisplayName() const;
 };
+
+#undef UE_API

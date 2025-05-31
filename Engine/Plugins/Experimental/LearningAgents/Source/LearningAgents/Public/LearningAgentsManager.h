@@ -15,6 +15,8 @@
 
 #include "LearningAgentsManager.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 class ULearningAgentsManagerListener;
 
 /**
@@ -24,32 +26,32 @@ class ULearningAgentsManagerListener;
  * If you have multiple different types of objects you want controlled by Learning Agents, you should consider creating
  * one agent manager per object type, rather than trying to share an agent manager.
  */
-UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
-class LEARNINGAGENTS_API ULearningAgentsManager : public UActorComponent
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+class ULearningAgentsManager : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsManager();
-	ULearningAgentsManager(FVTableHelper& Helper);
-	virtual ~ULearningAgentsManager();
+	UE_API ULearningAgentsManager();
+	UE_API ULearningAgentsManager(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsManager();
 
-	virtual void OnRegister() override;
+	UE_API virtual void OnRegister() override;
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 // ----- Agent Management -----
 public:
 
 	/** Returns the maximum number of agents that this manager is configured to handle. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetMaxAgentNum() const;
+	UE_API int32 GetMaxAgentNum() const;
 	
 	/** Sets the maximum number of agents that this manager is configured to handle. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (ClampMin = "1", UIMin = "1"))
-	void SetMaxAgentNum(const int32 InMaxAgentNum);
+	UE_API void SetMaxAgentNum(const int32 InMaxAgentNum);
 
 public:
 
@@ -59,7 +61,7 @@ public:
 	 * @return The agent's newly assigned id.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	int32 AddAgent(UObject* Agent);
+	UE_API int32 AddAgent(UObject* Agent);
 
 	/**
 	 * Adds the given objects as an agents to the manager.
@@ -67,7 +69,7 @@ public:
 	 * @param InAgents The objects to be added.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void AddAgents(TArray<int32>& OutAgentIds, const TArray<UObject*>& InAgents);
+	UE_API void AddAgents(TArray<int32>& OutAgentIds, const TArray<UObject*>& InAgents);
 
 public:
 
@@ -76,18 +78,18 @@ public:
 	 * @param AgentId The id of the agent to remove.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AgentId = "-1"))
-	void RemoveAgent(const int32 AgentId);
+	UE_API void RemoveAgent(const int32 AgentId);
 
 	/**
 	 * Removes the agents with the given ids from the manager.
 	 * @param AgentIds The ids of the agents to remove.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void RemoveAgents(const TArray<int32>& AgentIds);
+	UE_API void RemoveAgents(const TArray<int32>& AgentIds);
 
 	/** Removes all agents from the manager. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void RemoveAllAgents();
+	UE_API void RemoveAllAgents();
 
 public:
 
@@ -96,18 +98,18 @@ public:
 	 * @param AgentId The id of the agent to reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AgentId = "-1"))
-	void ResetAgent(const int32 AgentId);
+	UE_API void ResetAgent(const int32 AgentId);
 
 	/**
 	 * Resets the agents with the given ids on the manager. Used to tell components to reset any state associated with this agent.
 	 * @param AgentIds The ids of the agents to reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void ResetAgents(const TArray<int32>& AgentIds);
+	UE_API void ResetAgents(const TArray<int32>& AgentIds);
 
 	/** Resets all the agents on the manager. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void ResetAllAgents();
+	UE_API void ResetAllAgents();
 
 public:
 
@@ -120,7 +122,7 @@ public:
 	 * @return The agent object.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1", DeterminesOutputType = "AgentClass"))
-	UObject* GetAgent(const int32 AgentId, const TSubclassOf<UObject> AgentClass) const;
+	UE_API UObject* GetAgent(const int32 AgentId, const TSubclassOf<UObject> AgentClass) const;
 
 	/**
 	 * Gets the agents associated with a set of ids. Calling this from blueprint with the appropriate AgentClass will 
@@ -131,7 +133,7 @@ public:
 	 * @param OutAgents The output array of agent objects.
 	 */
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (DeterminesOutputType = "AgentClass", DynamicOutputParam = "OutAgents"))
-	void GetAgents(TArray<UObject*>& OutAgents, const TArray<int32>& AgentIds, const TSubclassOf<UObject> AgentClass) const;
+	UE_API void GetAgents(TArray<UObject*>& OutAgents, const TArray<int32>& AgentIds, const TSubclassOf<UObject> AgentClass) const;
 
 	/**
 	 * Gets all added agents. Calling this from blueprint with the appropriate AgentClass will automatically
@@ -142,7 +144,7 @@ public:
 	 * @param OutAgentIds The output array of agent ids.
 	 */
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (DeterminesOutputType = "AgentClass", DynamicOutputParam = "OutAgents"))
-	void GetAllAgents(TArray<UObject*>& OutAgents, TArray<int32>& OutAgentIds, const TSubclassOf<UObject> AgentClass) const;
+	UE_API void GetAllAgents(TArray<UObject*>& OutAgents, TArray<int32>& OutAgentIds, const TSubclassOf<UObject> AgentClass) const;
 
 	/**
 	 * Gets the agent id associated with a given agent.
@@ -151,7 +153,7 @@ public:
 	 * @return The agent id.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetAgentId(UObject* Agent) const;
+	UE_API int32 GetAgentId(UObject* Agent) const;
 
 	/**
 	 * Gets the agent ids associated with a set of agents.
@@ -160,7 +162,7 @@ public:
 	 * @param InAgents The agent objects.
 	 */
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents")
-	void GetAgentIds(TArray<int32>& OutAgentIds, const TArray<UObject*>& InAgents) const;
+	UE_API void GetAgentIds(TArray<int32>& OutAgentIds, const TArray<UObject*>& InAgents) const;
 
 	/**
 	 * Gets the number of agents added
@@ -168,46 +170,46 @@ public:
 	 * @return The number of agents added.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetAgentNum() const;
+	UE_API int32 GetAgentNum() const;
 
 public:
 
 	/** Returns true if the given object is an agent used by the manager; Otherwise, false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	bool HasAgentObject(UObject* Agent) const;
+	UE_API bool HasAgentObject(UObject* Agent) const;
 
 	/** Returns true if the given id is an agent used by the manager; Otherwise, false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasAgent(const int32 AgentId) const;
+	UE_API bool HasAgent(const int32 AgentId) const;
 
 public:
 
 	/** Adds a listener to be tracked by this manager. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void AddListener(ULearningAgentsManagerListener* Listener);
+	UE_API void AddListener(ULearningAgentsManagerListener* Listener);
 
 	/** Removes a listener from being tracked by this manager. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void RemoveListener(ULearningAgentsManagerListener* Listener);
+	UE_API void RemoveListener(ULearningAgentsManagerListener* Listener);
 
 
 // ----- Non-blueprint public interface -----
 public:
 
 	/** Gets the agent corresponding to the given id. */
-	const UObject* GetAgent(const int32 AgentId) const;
+	UE_API const UObject* GetAgent(const int32 AgentId) const;
 
 	/** Gets the agent corresponding to the given id. */
-	UObject* GetAgent(const int32 AgentId);
+	UE_API UObject* GetAgent(const int32 AgentId);
 
 	/** Gets the set of agent ids currently added */
-	const TArray<int32>& GetAllAgentIds() const;
+	UE_API const TArray<int32>& GetAllAgentIds() const;
 
 	/** Gets the set of agent ids currently added as an FIndexSet */
-	UE::Learning::FIndexSet GetAllAgentSet() const;
+	UE_API UE::Learning::FIndexSet GetAllAgentSet() const;
 
 	/** Get a const array view of this manager's agent objects. */
-	TConstArrayView<TObjectPtr<UObject>> GetAgents() const;
+	UE_API TConstArrayView<TObjectPtr<UObject>> GetAgents() const;
 
 protected:
 
@@ -228,7 +230,7 @@ private:
 private:
 
 	/** Update the agent sets to keep them in sync with the id lists. */
-	void UpdateAgentSets();
+	UE_API void UpdateAgentSets();
 
 	/** Array of agent ids to be passed to events such as ULearningAgentsManagerListener::OnAgentAdded. */
 	TArray<int32> OnEventAgentIds;
@@ -241,3 +243,5 @@ private:
 	TArray<int32> VacantAgentIds;
 	UE::Learning::FIndexSet VacantAgentSet;
 };
+
+#undef UE_API

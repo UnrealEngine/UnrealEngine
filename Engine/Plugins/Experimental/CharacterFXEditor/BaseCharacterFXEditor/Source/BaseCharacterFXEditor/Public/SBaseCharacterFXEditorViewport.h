@@ -5,12 +5,16 @@
 #include "CoreMinimal.h"
 #include "SAssetEditorViewport.h"
 
-class BASECHARACTERFXEDITOR_API SBaseCharacterFXEditorViewport : public SAssetEditorViewport
+#define UE_API BASECHARACTERFXEDITOR_API
+
+class SBaseCharacterFXEditorViewport : public SAssetEditorViewport
 {
 public:
 
 	// These allow the toolkit to add an accept/cancel overlay when needed. PopulateViewportOverlays
 	// is not helpful here because that gets called just once.
-	virtual void AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder = INDEX_NONE);
-	virtual void RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget);
+	UE_API virtual void AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder = INDEX_NONE);
+	UE_API virtual void RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget);
 };
+
+#undef UE_API

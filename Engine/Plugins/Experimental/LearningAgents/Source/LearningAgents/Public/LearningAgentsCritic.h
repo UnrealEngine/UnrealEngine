@@ -10,6 +10,8 @@
 
 #include "LearningAgentsCritic.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 namespace UE::Learning
 {
 	struct FNeuralNetworkCritic;
@@ -21,7 +23,7 @@ class ULearningAgentsPolicy;
 
 /** The configurable settings for a ULearningAgentsCritic. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTS_API FLearningAgentsCriticSettings
+struct FLearningAgentsCriticSettings
 {
 	GENERATED_BODY()
 
@@ -41,17 +43,17 @@ public:
 };
 
 /** A critic used for training the policy. Can be used at inference time to estimate the discounted returns.  */
-UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
-class LEARNINGAGENTS_API ULearningAgentsCritic : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+class ULearningAgentsCritic : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsCritic();
-	ULearningAgentsCritic(FVTableHelper& Helper);
-	virtual ~ULearningAgentsCritic();
+	UE_API ULearningAgentsCritic();
+	UE_API ULearningAgentsCritic(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsCritic();
 
 	/**
 	 * Constructs a Critic to be used with the given agent interactor and critic settings.
@@ -69,7 +71,7 @@ public:
 	 * @param Seed							Random seed to use for initializing the critic weights
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (Class = "/Script/LearningAgents.LearningAgentsCritic", DeterminesOutputType = "Class", AutoCreateRefTerm = "CriticSettings"))
-	static ULearningAgentsCritic* MakeCritic(
+	static UE_API ULearningAgentsCritic* MakeCritic(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		UPARAM(ref) ULearningAgentsPolicy*& InPolicy,
@@ -94,7 +96,7 @@ public:
 	 * @param Seed							Random seed to use for initializing the critic weights
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "CriticSettings"))
-	void SetupCritic(
+	UE_API void SetupCritic(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		UPARAM(ref) ULearningAgentsPolicy*& InPolicy,
@@ -106,9 +108,9 @@ public:
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 // ----- Blueprint public interface -----
@@ -119,7 +121,7 @@ public:
 	 * the output value buffer. This should be called after the corresponding agent interactor's EncodeObservations.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EvaluateCritic();
+	UE_API void EvaluateCritic();
 
 	/**
 	 * Gets an estimate of the average discounted return expected by an agent according to the critic. I.E. the total
@@ -131,17 +133,17 @@ public:
 	 * @returns			The estimated average discounted return according to the critic
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", Meta=(AgentId = -1))
-	float GetEstimatedDiscountedReturn(const int32 AgentId) const;
+	UE_API float GetEstimatedDiscountedReturn(const int32 AgentId) const;
 
 	/** Gets the current Network Asset being used */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	ULearningAgentsNeuralNetwork* GetCriticNetworkAsset();
+	UE_API ULearningAgentsNeuralNetwork* GetCriticNetworkAsset();
 
 // ----- Non-blueprint public interface -----
 public:
 
 	/** Get a reference to this critic's critic function object. */
-	UE::Learning::FNeuralNetworkCritic& GetCriticObject();
+	UE_API UE::Learning::FNeuralNetworkCritic& GetCriticObject();
 
 // ----- Private Data -----
 private:
@@ -171,3 +173,5 @@ private:
 	TArray<int32> ValidAgentIds;
 	UE::Learning::FIndexSet ValidAgentSet;
 };
+
+#undef UE_API

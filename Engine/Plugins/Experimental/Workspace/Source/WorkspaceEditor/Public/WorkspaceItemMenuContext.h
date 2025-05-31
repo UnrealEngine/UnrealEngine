@@ -7,8 +7,8 @@
 
 class FUICommandList;
 
-UCLASS()
-class WORKSPACEEDITOR_API UWorkspaceItemMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UWorkspaceItemMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:

@@ -10,6 +10,8 @@
 
 #include "LearningAgentsPPOTrainer.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 class FJsonObject;
 
 namespace UE::Learning
@@ -28,7 +30,7 @@ class ULearningAgentsTrainingEnvironment;
 
 /** The configurable settings for a ULearningAgentsPPOTrainer. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsPPOTrainerSettings
+struct FLearningAgentsPPOTrainerSettings
 {
 	GENERATED_BODY()
 
@@ -60,7 +62,7 @@ public:
 
 /** The configurable settings for the PPO training process. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsPPOTrainingSettings
+struct FLearningAgentsPPOTrainingSettings
 {
 	GENERATED_BODY()
 
@@ -250,11 +252,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	FString MLflowTrackingUri = "";
 
-	TSharedRef<FJsonObject> AsJsonConfig() const;
+	UE_API TSharedRef<FJsonObject> AsJsonConfig() const;
 };
 
-UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
-class LEARNINGAGENTSTRAINING_API ULearningAgentsPPOTrainer : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+class ULearningAgentsPPOTrainer : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
@@ -262,12 +264,12 @@ class LEARNINGAGENTSTRAINING_API ULearningAgentsPPOTrainer : public ULearningAge
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsPPOTrainer();
-	ULearningAgentsPPOTrainer(FVTableHelper& Helper);
-	virtual ~ULearningAgentsPPOTrainer();
+	UE_API ULearningAgentsPPOTrainer();
+	UE_API ULearningAgentsPPOTrainer(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsPPOTrainer();
 
 	/** Will automatically call EndTraining if training is still in-progress when the object is destroyed. */
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/**
 	 * Constructs the trainer.
@@ -283,7 +285,7 @@ public:
 	 * @param TrainerSettings		The trainer settings to use.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (Class = "/Script/LearningAgents.LearningAgentsPPOTrainer", DeterminesOutputType = "Class", AutoCreateRefTerm = "TrainerSettings"))
-	static ULearningAgentsPPOTrainer* MakePPOTrainer(
+	static UE_API ULearningAgentsPPOTrainer* MakePPOTrainer(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		UPARAM(ref) ULearningAgentsTrainingEnvironment*& InTrainingEnvironment,
@@ -306,7 +308,7 @@ public:
 	 * @param TrainerSettings		The trainer settings to use.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerSettings"))
-	void SetupPPOTrainer(
+	UE_API void SetupPPOTrainer(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		UPARAM(ref) ULearningAgentsTrainingEnvironment*& InTrainingEnvironment,
@@ -318,9 +320,9 @@ public:
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 // ----- Training Process -----
@@ -328,7 +330,7 @@ public:
 
 	/** Returns true if the trainer is currently training; Otherwise, false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	const bool IsTraining() const;
+	UE_API const bool IsTraining() const;
 
 	/**
 	 * Begins the training process with the provided settings.
@@ -338,14 +340,14 @@ public:
 	 * @param bResetAgentsOnBegin		If true, reset all agents at the beginning of training.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerTrainingSettings,TrainingGameSettings"))
-	void BeginTraining(
+	UE_API void BeginTraining(
 		const FLearningAgentsPPOTrainingSettings& TrainerTrainingSettings = FLearningAgentsPPOTrainingSettings(),
 		const FLearningAgentsTrainingGameSettings& TrainingGameSettings = FLearningAgentsTrainingGameSettings(),
 		const bool bResetAgentsOnBegin = true);
 
 	/** Stops the training process. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EndTraining();
+	UE_API void EndTraining();
 
 	/**
 	 * Call this function at the end of each step of your training loop. This takes the current observations/actions/
@@ -356,7 +358,7 @@ public:
 	 * @param bResetAgentsOnUpdate				If true, reset all agents whenever an updated policy is received.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void ProcessExperience(const bool bResetAgentsOnUpdate = true);
+	UE_API void ProcessExperience(const bool bResetAgentsOnUpdate = true);
 
 	/**
 	 * Convenience function that runs a basic training loop. If training has not been started, it will start it, and
@@ -369,7 +371,7 @@ public:
 	 * @param bResetAgentsOnUpdate				If true, reset all agents whenever an updated policy is received.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerTrainingSettings,TrainingGameSettings"))
-	void RunTraining(
+	UE_API void RunTraining(
 		const FLearningAgentsPPOTrainingSettings& TrainerTrainingSettings = FLearningAgentsPPOTrainingSettings(),
 		const FLearningAgentsTrainingGameSettings& TrainingGameSettings = FLearningAgentsTrainingGameSettings(),
 		const bool bResetAgentsOnBegin = true,
@@ -382,7 +384,7 @@ public:
 	 * @returns			The number of recorded episode steps
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	int32 GetEpisodeStepNum(const int32 AgentId) const;
+	UE_API int32 GetEpisodeStepNum(const int32 AgentId) const;
 
 	/**
 	 * Returns true if the trainer has failed to communicate with the external training process. This can be used in
@@ -391,7 +393,7 @@ public:
 	 * @returns				True if the training has failed. Otherwise, false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	bool HasTrainingFailed() const;
+	UE_API bool HasTrainingFailed() const;
 
 // ----- Private Data ----- 
 private:
@@ -431,17 +433,17 @@ private:
 	 * The data config contains the info needed to create the neural network models and the supporting data buffers.
 	 * These need to stay synchronized between UE and the trainer process, otherwise we will run into memory errors.
 	 */
-	TSharedRef<FJsonObject> CreateDataConfig() const;
+	UE_API TSharedRef<FJsonObject> CreateDataConfig() const;
 
 	/**
 	 * The trainer config contains the info needed run our specific training algorithm.
 	 * In theory, most of these values can be easily overridden on the trainer process side without causing any errors.
 	 */
-	TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const;
+	UE_API TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsPPOTrainingSettings& TrainingSettings) const;
 
-	void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
+	UE_API void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
 
-	void DoneTraining();
+	UE_API void DoneTraining();
 
 	UE::Learning::Agents::FGameSettingsState PreviousGameSettingsState;
 
@@ -458,3 +460,5 @@ private:
 	int32 MemoryStateId = INDEX_NONE;
 	int32 RewardId = INDEX_NONE;
 };
+
+#undef UE_API

@@ -19,6 +19,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API CONTENTBROWSERDATA_API
+
 enum class EAssetAccessSpecifier : uint8;
 class FContentBrowserMinimalItemData;
 class IContentBrowserItemDataSink;
@@ -115,7 +117,7 @@ public:
  *
  * @see UContentBrowserDataSource.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemData final
+class FContentBrowserItemData final
 {
 public:
 	/**
@@ -138,7 +140,7 @@ public:
 	 * @param InPayload Any data source defined payload data for this item.
 	 * @param InInternalPath Internal path if any (some items such as "virtual folders" may not have an internal path)
 	 */
-	FContentBrowserItemData(
+	UE_API FContentBrowserItemData(
 		UContentBrowserDataSource* InOwnerDataSource,
 		EContentBrowserItemFlags InItemFlags,
 		FName InVirtualPath,
@@ -162,105 +164,105 @@ public:
 	/**
 	 * Comparison support.
 	 */
-	bool operator==(const FContentBrowserItemData& InOther) const;
-	bool operator!=(const FContentBrowserItemData& InOther) const;
+	UE_API bool operator==(const FContentBrowserItemData& InOther) const;
+	UE_API bool operator!=(const FContentBrowserItemData& InOther) const;
 
 	/**
 	 * Check to see whether this item is valid (is either a folder or a file).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Check to see whether this item is a folder.
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Type_Folder is set on GetItemFlags().
 	 */
-	bool IsFolder() const;
+	UE_API bool IsFolder() const;
 
 	/**
 	 * Check to see whether this item is a file.
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Type_File is set on GetItemFlags().
 	 */
-	bool IsFile() const;
+	UE_API bool IsFile() const;
 
 	/**
 	 * Check to see whether this item is in a plugin. Folders and files inside plugins return true, folders which
 	 * contain and organize plugins do not.
 	 */
-	bool IsPlugin() const;
+	UE_API bool IsPlugin() const;
 
 	/**
 	 * Check if the item is representing a supported item
 	 * The content browser can also display some unsupported asset
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Misc_Unsupported is not set on GetItemFlags()
 	 */
-	bool IsSupported() const;
+	UE_API bool IsSupported() const;
 
 	/**
 	 * Check to see whether this item is temporary.
 	 * @note Equivalent to testing whether any of EContentBrowserItemFlags::Temporary_MASK is set on GetItemFlags().
 	 */
-	bool IsTemporary() const;
+	UE_API bool IsTemporary() const;
 
 	/**
 	 * Check to see whether this item is a display only folder.
 	 * @note Equivalent to testing whether all of EContentBrowserItemFlags::Category_MASK are unset on GetItemFlags().
 	 */
-	bool IsDisplayOnlyFolder() const;
+	UE_API bool IsDisplayOnlyFolder() const;
 
 	/**
 	 * Get the pointer to the data source that manages the thing represented by this item.
 	 * @note This is usually set for valid items, but may be null in rare circumstances (ie, creating a dummy placeholder item with no owner).
 	 */
-	UContentBrowserDataSource* GetOwnerDataSource() const;
+	UE_API UContentBrowserDataSource* GetOwnerDataSource() const;
 
 	/**
 	 * Get the flags denoting basic state information for this item instance.
 	 */
-	EContentBrowserItemFlags GetItemFlags() const;
+	UE_API EContentBrowserItemFlags GetItemFlags() const;
 
 	/**
 	 * Get the flags denoting the item type information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Type_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemType() const;
+	UE_API EContentBrowserItemFlags GetItemType() const;
 
 	/**
 	 * Get the flags denoting the item category information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Category_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemCategory() const;
+	UE_API EContentBrowserItemFlags GetItemCategory() const;
 
 	/**
 	 * Get the flags denoting the item temporary reason information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Temporary_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemTemporaryReason() const;
+	UE_API EContentBrowserItemFlags GetItemTemporaryReason() const;
 
 	/**
 	 * Get the complete virtual path that uniquely identifies this item within its owner data source (eg, "/All/MyRoot/MyFolder/MyFile").
 	 */
-	FName GetVirtualPath() const;
+	UE_API FName GetVirtualPath() const;
 
 	/**
 	 * Get the complete invariant path that uniquely identifies this item within its owner data source (eg, "/MyRoot/MyFolder/MyFile").
 	 * This path will be the same regardless of the options being toggled 'Show All Folder' or 'Organize Folders'
 	 */
-	FName GetInvariantPath() const;
+	UE_API FName GetInvariantPath() const;
 
 	/**
 	 * Get the complete internal path that uniquely identifies this item within its owner data source if it has one (eg, "/MyRoot/MyFolder/MyFile").
 	 */
-	FName GetInternalPath() const;
+	UE_API FName GetInternalPath() const;
 
 	/**
 	 * Get the leaf-name of this item (eg, "MyFile").
 	 */
-	FName GetItemName() const;
+	UE_API FName GetItemName() const;
 
 	/**
 	 * Get the user-facing name of this item (eg, "MyFile").
 	 */
-	FText GetDisplayName() const;
+	UE_API FText GetDisplayName() const;
 
 	/**
 	 * Query the EAssetAccessSpecifier of the item.
@@ -269,19 +271,19 @@ public:
 	 *
 	 * @return True if OutAssetAccessSpecifier was filled.
 	 */
-	bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
+	UE_API bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
 
 	/**
 	 * Query the item's ability to modify its EAssetAccessSpecifier.
 	 *
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
-	bool CanModifyItemAssetAccessSpecifier() const;
+	UE_API bool CanModifyItemAssetAccessSpecifier() const;
 
 	/**
 	 * Get any data source defined payload data for this item.
 	 */
-	TSharedPtr<const IContentBrowserItemDataPayload> GetPayload() const;
+	UE_API TSharedPtr<const IContentBrowserItemDataPayload> GetPayload() const;
 
 private:
 	/** A pointer to the data source that manages the thing represented by this item. This is usually set for valid items, but may be null in rare circumstances (ie, creating a dummy placeholder item with no owner) */
@@ -310,7 +312,7 @@ private:
  * Type describing the meta-data associated with an item attribute value.
  * This provides additional context and information that can be used to interpret and display the value.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemDataAttributeMetaData
+class FContentBrowserItemDataAttributeMetaData
 {
 public:
 	/**
@@ -353,7 +355,7 @@ public:
  * Type describing the value of an item attribute.
  * Internally this is optimized to store the value as either an FString, FName, or FText.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemDataAttributeValue
+class FContentBrowserItemDataAttributeValue
 {
 public:
 	/**
@@ -365,19 +367,19 @@ public:
 	/**
 	 * Construct this attribute value from the given string.
 	 */
-	explicit FContentBrowserItemDataAttributeValue(const TCHAR* InStr);
-	explicit FContentBrowserItemDataAttributeValue(const FString& InStr);
-	explicit FContentBrowserItemDataAttributeValue(FString&& InStr);
+	UE_API explicit FContentBrowserItemDataAttributeValue(const TCHAR* InStr);
+	UE_API explicit FContentBrowserItemDataAttributeValue(const FString& InStr);
+	UE_API explicit FContentBrowserItemDataAttributeValue(FString&& InStr);
 
 	/**
 	 * Construct this attribute value from the given name.
 	 */
-	explicit FContentBrowserItemDataAttributeValue(const FName InName);
+	UE_API explicit FContentBrowserItemDataAttributeValue(const FName InName);
 
 	/**
 	 * Construct this attribute value from the given text.
 	 */
-	explicit FContentBrowserItemDataAttributeValue(FText InText);
+	UE_API explicit FContentBrowserItemDataAttributeValue(FText InText);
 
 	/**
 	 * Copy support.
@@ -394,17 +396,17 @@ public:
 	/**
 	 * Check to see whether this attribute value is valid (has been set to an internal value).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Reset this attribute value to its empty default state.
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Get the value denoting what type of internal value is stored within this attribute value.
 	 */
-	EContentBrowserItemDataAttributeValueType GetValueType() const;
+	UE_API EContentBrowserItemDataAttributeValueType GetValueType() const;
 	
 	/**
 	 * Get this attribute value as the requested type, converting its internal value to the given type if required.
@@ -420,45 +422,45 @@ public:
 	 */
 	template <typename ValueAttrType>
 	void SetValue(ValueAttrType InValue);
-	void SetValue(const TCHAR* InStr);
-	void SetValue(const FString& InStr);
-	void SetValue(FString&& InStr);
-	void SetValue(const FName InName);
-	void SetValue(FText InText);
+	UE_API void SetValue(const TCHAR* InStr);
+	UE_API void SetValue(const FString& InStr);
+	UE_API void SetValue(FString&& InStr);
+	UE_API void SetValue(const FName InName);
+	UE_API void SetValue(FText InText);
 
 	/**
 	 * Get this attribute value as a string view, converting its internal value using the scratch buffer if required (if ValueType == Name).
 	 */
-	FStringView GetValueStringView(FStringBuilderBase& ScratchBuffer) const;
+	UE_API FStringView GetValueStringView(FStringBuilderBase& ScratchBuffer) const;
 
 	/**
 	 * Get the internal string value.
 	 * @note Only valid when ValueType == String.
 	 */
-	const FString& GetValueString() const;
+	UE_API const FString& GetValueString() const;
 
 	/**
 	 * Get the internal name value.
 	 * @note Only valid when ValueType == Name.
 	 */
-	FName GetValueName() const;
+	UE_API FName GetValueName() const;
 
 	/**
 	 * Get the internal text value.
 	 * @note Only valid when ValueType == Name.
 	 */
-	FText GetValueText() const;
+	UE_API FText GetValueText() const;
 
 	/**
 	 * Get the meta-data associated with this attribute value.
 	 */
-	const FContentBrowserItemDataAttributeMetaData& GetMetaData() const;
+	UE_API const FContentBrowserItemDataAttributeMetaData& GetMetaData() const;
 
 	/**
 	 * Set the meta-data associated with this attribute value.
 	 */
-	void SetMetaData(const FContentBrowserItemDataAttributeMetaData& InMetaData);
-	void SetMetaData(FContentBrowserItemDataAttributeMetaData&& InMetaData);
+	UE_API void SetMetaData(const FContentBrowserItemDataAttributeMetaData& InMetaData);
+	UE_API void SetMetaData(FContentBrowserItemDataAttributeMetaData&& InMetaData);
 
 private:
 	/** Value denoting what type of internal value is stored within this attribute value */
@@ -574,7 +576,7 @@ typedef TMap<FName, FContentBrowserItemDataAttributeValue> FContentBrowserItemDa
  * Data sources will return one of these (hosting a temporary item with any required context) when they want to begin the creation or duplication of an item item.
  * UI involved in this creation flow should call ValidateItem for any name changes, as well as before calling FinalizeItem. Once finalized the temporary item should be replaced with the real one.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemDataTemporaryContext
+class FContentBrowserItemDataTemporaryContext
 {
 public:
 	/** Delegate used to validate that the proposed item name is valid */
@@ -596,7 +598,7 @@ public:
 	 * @param InOnValidateItem Delegate used to validate that the proposed item name is valid (optional).
 	 * @param InOnFinalizeItem Delegate used to finalize the creation of the temporary item, and return the real item.
 	 */
-	FContentBrowserItemDataTemporaryContext(FContentBrowserItemData&& InItemData, FOnValidateItem InOnValidateItem, FOnFinalizeItem InOnFinalizeItem);
+	UE_API FContentBrowserItemDataTemporaryContext(FContentBrowserItemData&& InItemData, FOnValidateItem InOnValidateItem, FOnFinalizeItem InOnFinalizeItem);
 
 	/**
 	 * Copy support.
@@ -613,23 +615,23 @@ public:
 	/**
 	 * Check to see whether this context is valid (has been set to a temporary item).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Get the data representing the temporary item instance.
 	 */
-	const FContentBrowserItemData& GetItemData() const;
+	UE_API const FContentBrowserItemData& GetItemData() const;
 
 	/**
 	 * Invoke the delegate used to validate that the proposed item name is valid.
 	 * @note Returns True if no validation delegate is bound.
 	 */
-	bool ValidateItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
+	UE_API bool ValidateItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Invoke the delegate used to finalize the creation of the temporary item, and return the real item.
 	 */
-	FContentBrowserItemData FinalizeItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
+	UE_API FContentBrowserItemData FinalizeItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
 
 private:
 	/** Data representing the temporary item instance */
@@ -647,11 +649,11 @@ private:
  * @note Unlike FContentBrowserItemDataKey this does consider the data source, and unlike FContentBrowserItemKey it considers the data source for folder items.
  *  It can be used to identify a FContentBrowserItemData for removal from an FContentBrowserItem
  */
-class CONTENTBROWSERDATA_API FContentBrowserMinimalItemData
+class FContentBrowserMinimalItemData
 {
 public:
-	explicit FContentBrowserMinimalItemData(const FContentBrowserItemData& InItemData);
-	FContentBrowserMinimalItemData(EContentBrowserItemFlags InItemType, FName InVirtualPath, const UContentBrowserDataSource* InSource);
+	UE_API explicit FContentBrowserMinimalItemData(const FContentBrowserItemData& InItemData);
+	UE_API FContentBrowserMinimalItemData(EContentBrowserItemFlags InItemType, FName InVirtualPath, const UContentBrowserDataSource* InSource);
 
 	bool operator==(const FContentBrowserMinimalItemData& Other) const
 	{
@@ -663,7 +665,7 @@ public:
 	}
 
 	/** Return a string representation for debugging. */
-	FString ToString() const;
+	UE_API FString ToString() const;
 	
 	EContentBrowserItemFlags GetItemType() const
 	{
@@ -701,7 +703,7 @@ private:
  * @note This key doesn't consider the data source, so should only be used for maps within a given data source.
  *		 Use FContentBrowserItemKey for more general use where items may have come from different data sources.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemDataKey
+class FContentBrowserItemDataKey
 {
 public:
 	/**
@@ -713,12 +715,12 @@ public:
 	/**
 	 * Construct this key from the given item.
 	 */
-	explicit FContentBrowserItemDataKey(const FContentBrowserItemData& InItemData);
+	UE_API explicit FContentBrowserItemDataKey(const FContentBrowserItemData& InItemData);
 	
 	/**
 	 * Construct this key from the given item type and virtual path.
 	 */
-	FContentBrowserItemDataKey(EContentBrowserItemFlags InItemType, FName InVirtualPath);
+	UE_API FContentBrowserItemDataKey(EContentBrowserItemFlags InItemType, FName InVirtualPath);
 
 	/**
 	 * Equality support.
@@ -761,43 +763,43 @@ protected:
 /**
  * Type describing an update to an item.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemDataUpdate
+class FContentBrowserItemDataUpdate
 {
 public:
 	/**
 	 * Create an item update for when a new item is added.
 	 */
-	static FContentBrowserItemDataUpdate MakeItemAddedUpdate(FContentBrowserItemData InItemData);
+	static UE_API FContentBrowserItemDataUpdate MakeItemAddedUpdate(FContentBrowserItemData InItemData);
 
 	/**
 	 * Create an item update for when an existing item is updated.
 	 */
-	static FContentBrowserItemDataUpdate MakeItemModifiedUpdate(FContentBrowserItemData InItemData);
+	static UE_API FContentBrowserItemDataUpdate MakeItemModifiedUpdate(FContentBrowserItemData InItemData);
 
 	/**
 	 * Create an item update for when an existing item is moved (or renamed), including its previous virtual path.
 	 */
-	static FContentBrowserItemDataUpdate MakeItemMovedUpdate(FContentBrowserItemData InItemData, FName InPreviousVirtualPath);
+	static UE_API FContentBrowserItemDataUpdate MakeItemMovedUpdate(FContentBrowserItemData InItemData, FName InPreviousVirtualPath);
 
 	/**
 	 * Create an item update for when an item is deleted.
 	 */
-	static FContentBrowserItemDataUpdate MakeItemRemovedUpdate(FContentBrowserItemData InItemData);
+	static UE_API FContentBrowserItemDataUpdate MakeItemRemovedUpdate(FContentBrowserItemData InItemData);
 
 	/**
 	 * Get the value denoting the types of updates that can be emitted for an item.
 	 */
-	EContentBrowserItemUpdateType GetUpdateType() const;
+	UE_API EContentBrowserItemUpdateType GetUpdateType() const;
 
 	/**
 	 * Get the item data for the update.
 	 */
-	const FContentBrowserItemData& GetItemData() const;
+	UE_API const FContentBrowserItemData& GetItemData() const;
 
 	/**
 	 * Get the previous virtual path (UpdateType == Moved).
 	 */
-	FName GetPreviousVirtualPath() const;
+	UE_API FName GetPreviousVirtualPath() const;
 
 private:
 	/** Value denoting the types of updates that can be emitted for an item */
@@ -837,3 +839,5 @@ public:
 	 */
 	virtual void ConvertInternalPathToVirtual(const FStringView InPath, FStringBuilderBase& OutPath) = 0;
 };
+
+#undef UE_API

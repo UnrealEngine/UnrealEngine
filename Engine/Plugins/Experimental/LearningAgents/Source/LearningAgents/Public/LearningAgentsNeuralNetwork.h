@@ -6,6 +6,8 @@
 
 #include "LearningAgentsNeuralNetwork.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 /** Activation functions for neural networks. */
 UENUM(BlueprintType, Category = "LearningAgents")
 enum class ELearningAgentsActivationFunction : uint8
@@ -23,20 +25,20 @@ enum class ELearningAgentsActivationFunction : uint8
 class ULearningNeuralNetworkData;
 
 /** A neural network data asset. */
-UCLASS(BlueprintType)
-class LEARNINGAGENTS_API ULearningAgentsNeuralNetwork : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningAgentsNeuralNetwork : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsNeuralNetwork();
-	ULearningAgentsNeuralNetwork(FVTableHelper& Helper);
-	virtual ~ULearningAgentsNeuralNetwork();
+	UE_API ULearningAgentsNeuralNetwork();
+	UE_API ULearningAgentsNeuralNetwork(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsNeuralNetwork();
 
 	/** Resets this network asset to be empty. */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
-	void ResetNetwork();
+	UE_API void ResetNetwork();
 
 	/**
 	 * Load this network from a snapshot.
@@ -44,7 +46,7 @@ public:
 	 * @param File The snapshot file.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	void LoadNetworkFromSnapshot(const FFilePath& File);
+	UE_API void LoadNetworkFromSnapshot(const FFilePath& File);
 
 	/**
 	 * Save this network into a snapshot.
@@ -52,7 +54,7 @@ public:
 	 * @param File The snapshot file.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	void SaveNetworkToSnapshot(const FFilePath& File);
+	UE_API void SaveNetworkToSnapshot(const FFilePath& File);
 
 	/**
 	 * Copy another asset into this network.
@@ -60,7 +62,7 @@ public:
 	 * @param NeuralNetworkAsset The asset to load from.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void LoadNetworkFromAsset(ULearningAgentsNeuralNetwork* NeuralNetworkAsset);
+	UE_API void LoadNetworkFromAsset(ULearningAgentsNeuralNetwork* NeuralNetworkAsset);
 
 	/**
 	 * Copy this network into another asset.
@@ -68,12 +70,12 @@ public:
 	 * @param NeuralNetworkAsset The asset to save to.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void SaveNetworkToAsset(ULearningAgentsNeuralNetwork* NeuralNetworkAsset);
+	UE_API void SaveNetworkToAsset(ULearningAgentsNeuralNetwork* NeuralNetworkAsset);
 
 public:
 
 	/** Marks this asset as modified even during PIE */
-	void ForceMarkDirty();
+	UE_API void ForceMarkDirty();
 
 public:
 
@@ -81,3 +83,5 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents");
 	TObjectPtr<ULearningNeuralNetworkData> NeuralNetworkData;
 };
+
+#undef UE_API

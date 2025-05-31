@@ -17,7 +17,7 @@ class URigVMGraph;
  * Note: Sub compile contexts give limited access. But feel free to expand
  * the access of any particular sub context as needed.
  */
-struct ANIMNEXTUNCOOKEDONLY_API FAnimNextRigVMAssetCompileContext
+struct FAnimNextRigVMAssetCompileContext
 {
 private:
 	friend class UAnimNextRigVMAssetEditorData;

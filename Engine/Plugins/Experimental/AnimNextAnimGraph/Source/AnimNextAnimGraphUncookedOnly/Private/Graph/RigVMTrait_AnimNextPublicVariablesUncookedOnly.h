@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API ANIMNEXTANIMGRAPHUNCOOKEDONLY_API
+
 struct FRigVMTrait_AnimNextPublicVariables;
 class URigVMController;
 struct FRigVMPinInfoArray;
@@ -12,12 +14,14 @@ namespace UE::AnimNext::UncookedOnly
 {
 
 // UncookedOnly-side impl for FRigVMTrait_AnimNextPublicVariables
-struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FPublicVariablesImpl
+struct FPublicVariablesImpl
 {
-	static void Register();
-	static FString GetDisplayName(const FRigVMTrait_AnimNextPublicVariables& InTrait);
-	static void GetProgrammaticPins(const FRigVMTrait_AnimNextPublicVariables& InTrait, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray);
-	static bool ShouldCreatePinForProperty(const FRigVMTrait_AnimNextPublicVariables& InTrait, const FProperty* InProperty);
+	static UE_API void Register();
+	static UE_API FString GetDisplayName(const FRigVMTrait_AnimNextPublicVariables& InTrait);
+	static UE_API void GetProgrammaticPins(const FRigVMTrait_AnimNextPublicVariables& InTrait, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray);
+	static UE_API bool ShouldCreatePinForProperty(const FRigVMTrait_AnimNextPublicVariables& InTrait, const FProperty* InProperty);
 };
 
 }
+
+#undef UE_API

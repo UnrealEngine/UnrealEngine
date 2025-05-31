@@ -10,7 +10,7 @@
 /**
  * Struct wrapping a RigVM Function header. Also contains some metadata used to drive compilation.
  */
-struct ANIMNEXTUNCOOKEDONLY_API FAnimNextProgrammaticFunctionHeader
+struct FAnimNextProgrammaticFunctionHeader
 {
 	/** RigVM Function Header we are wrapping */
 	FRigVMGraphFunctionHeader Wrapped;

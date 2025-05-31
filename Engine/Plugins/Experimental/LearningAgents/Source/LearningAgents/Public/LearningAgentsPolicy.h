@@ -10,6 +10,8 @@
 
 #include "LearningAgentsPolicy.generated.h"
 
+#define UE_API LEARNINGAGENTS_API
+
 namespace UE::Learning
 {
 	struct FNeuralNetworkPolicy;
@@ -20,7 +22,7 @@ class ULearningAgentsNeuralNetwork;
 
 /** The configurable settings for a ULearningAgentsPolicy. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTS_API FLearningAgentsPolicySettings
+struct FLearningAgentsPolicySettings
 {
 	GENERATED_BODY()
 
@@ -56,17 +58,17 @@ public:
 };
 
 /** A policy that maps from observations to actions. */
-UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
-class LEARNINGAGENTS_API ULearningAgentsPolicy : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+class ULearningAgentsPolicy : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsPolicy();
-	ULearningAgentsPolicy(FVTableHelper& Helper);
-	virtual ~ULearningAgentsPolicy();
+	UE_API ULearningAgentsPolicy();
+	UE_API ULearningAgentsPolicy(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsPolicy();
 
 	/**
 	 * Constructs this object to be used with the given agent interactor and policy settings.
@@ -91,7 +93,7 @@ public:
 	 * @param Seed							Random seed to use for initializing network weights and policy sampling
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta=(Class = "/Script/LearningAgents.LearningAgentsPolicy", DeterminesOutputType = "Class", AutoCreateRefTerm = "PolicySettings"))
-	static ULearningAgentsPolicy* MakePolicy(
+	static UE_API ULearningAgentsPolicy* MakePolicy(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		TSubclassOf<ULearningAgentsPolicy> Class,
@@ -126,7 +128,7 @@ public:
 	 * @param Seed							Random seed to use for initializing network weights and policy sampling
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "PolicySettings"))
-	void SetupPolicy(
+	UE_API void SetupPolicy(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		ULearningAgentsNeuralNetwork* EncoderNeuralNetworkAsset = nullptr,
@@ -141,9 +143,9 @@ public:
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 
@@ -154,14 +156,14 @@ public:
 	 * Encodes the buffered observation vectors using the Encoder network. This should be called after GatherObservations and before EvaluatePolicy.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EncodeObservations();
+	UE_API void EncodeObservations();
 
 	/**
 	 * Calling this function will run the underlying neural network on the previously encoded observations to populate
 	 * the encoded actions. This should be called after EncodeObservations and before DecodeAndSampleActions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EvaluatePolicy();
+	UE_API void EvaluatePolicy();
 
 	/**
 	 * Decodes and samples action vectors using the Decoder network. This should be called after both MakeActionModifiers and EvaluatePolicy, but 
@@ -170,13 +172,13 @@ public:
 	 * @param ActionNoiseScale		Scale of the action noise to use during sampling. Set this to zero to always sample the mean (expected) action.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void DecodeAndSampleActions(const float ActionNoiseScale = 1.0f);
+	UE_API void DecodeAndSampleActions(const float ActionNoiseScale = 1.0f);
 
 	/**
 	 * Calls GatherObservations, EncodeObservations, EvaluatePolicy, DecodeAndSampleActions, PerformActions
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void RunInference(const float ActionNoiseScale = 1.0f);
+	UE_API void RunInference(const float ActionNoiseScale = 1.0f);
 
 	/**
 	 * Gets the current memory state for a given agent as represented by an abstract vector learned by the policy.
@@ -185,7 +187,7 @@ public:
 	 * @param AgentId			The AgentId to get the memory state of
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = -1))
-	void GetMemoryState(TArray<float>& OutMemoryState, const int32 AgentId) const;
+	UE_API void GetMemoryState(TArray<float>& OutMemoryState, const int32 AgentId) const;
 
 	/**
 	 * Sets the current memory state for a given agent as represented by an abstract vector learned by the policy.
@@ -194,48 +196,48 @@ public:
 	 * @param InMemoryState		The input memory state of the agent
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", Meta = (AgentId = -1))
-	void SetMemoryState(const int32 AgentId, const TArray<float>& InMemoryState);
+	UE_API void SetMemoryState(const int32 AgentId, const TArray<float>& InMemoryState);
 
 	/** Gets the size of the memory state */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetMemoryStateSize() const;
+	UE_API int32 GetMemoryStateSize() const;
 
 	/** Gets the current Encoder Network Asset being used */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	ULearningAgentsNeuralNetwork* GetEncoderNetworkAsset();
+	UE_API ULearningAgentsNeuralNetwork* GetEncoderNetworkAsset();
 
 	/** Gets the current Policy Network Asset being used */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	ULearningAgentsNeuralNetwork* GetPolicyNetworkAsset();
+	UE_API ULearningAgentsNeuralNetwork* GetPolicyNetworkAsset();
 
 	/** Gets the current Encoder Network Asset being used */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	ULearningAgentsNeuralNetwork* GetDecoderNetworkAsset();
+	UE_API ULearningAgentsNeuralNetwork* GetDecoderNetworkAsset();
 
 
 // ----- Non-blueprint public interface -----
 public:
 
 	/** Get a reference to this policy's encoder function object. */
-	UE::Learning::FNeuralNetworkFunction& GetEncoderObject();
+	UE_API UE::Learning::FNeuralNetworkFunction& GetEncoderObject();
 
 	/** Get a reference to this policy's policy function object. */
-	UE::Learning::FNeuralNetworkPolicy& GetPolicyObject();
+	UE_API UE::Learning::FNeuralNetworkPolicy& GetPolicyObject();
 
 	/** Get a reference to this policy's decoder function object. */
-	UE::Learning::FNeuralNetworkFunction& GetDecoderObject();
+	UE_API UE::Learning::FNeuralNetworkFunction& GetDecoderObject();
 
 	/** Get a const view to this policy's pre-evaluation memory state. */
-	TLearningArrayView<2, const float> GetPreEvaluationMemoryState() const;
+	UE_API TLearningArrayView<2, const float> GetPreEvaluationMemoryState() const;
 
 	/** Get a const view to this policy's memory state. */
-	TLearningArrayView<2, const float> GetMemoryState() const;
+	UE_API TLearningArrayView<2, const float> GetMemoryState() const;
 
 	/** Get a const view to this policy's encoded observation vectors. */
-	TLearningArrayView<2, const float> GetObservationVectorsEncoded() const;
+	UE_API TLearningArrayView<2, const float> GetObservationVectorsEncoded() const;
 
 	/** Returns true if this policy has encoded observations for the given agent id. Otherwise, false. */
-	bool HasEncodedObservationsForAgent(const int32 AgentId) const;
+	UE_API bool HasEncodedObservationsForAgent(const int32 AgentId) const;
 
 // ----- Private Data -----
 private:
@@ -299,3 +301,5 @@ private:
 	TArray<int32> ValidAgentIds;
 	UE::Learning::FIndexSet ValidAgentSet;
 };
+
+#undef UE_API

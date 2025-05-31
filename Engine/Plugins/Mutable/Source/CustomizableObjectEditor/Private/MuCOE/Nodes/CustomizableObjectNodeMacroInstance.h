@@ -8,10 +8,12 @@
 
 #include "CustomizableObjectNodeMacroInstance.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 
 /** Base class for all Macro Instance Pins. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMacroInstancePinData : public UCustomizableObjectNodePinData
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMacroInstancePinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -39,8 +41,8 @@ public:
 
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMacroInstance : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMacroInstance : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -56,23 +58,25 @@ public:
 public:
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual bool CanUserDeleteNode() const override;
-	UObject* GetJumpTargetForDoubleClick() const override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual bool CanUserDeleteNode() const override;
+	UE_API UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CreateStaticStringPinWidget() const override;
-	virtual bool IsExperimental() const override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CreateStaticStringPinWidget() const override;
+	UE_API virtual bool IsExperimental() const override;
 
 	// Node MacroInstance Interface
 	/** Returns the pin of the Macro's input/output node with the same name */
-	UEdGraphPin* GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const;
+	UE_API UEdGraphPin* GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const;
 
 };
+
+#undef UE_API

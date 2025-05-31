@@ -46,8 +46,8 @@ struct FDebugObjectInfo
 #endif
 };
 
-UCLASS()
-class REWINDDEBUGGERINTERFACE_API URewindDebuggerTrackContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class URewindDebuggerTrackContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -64,12 +64,12 @@ class REWINDDEBUGGERINTERFACE_API UE_DEPRECATED(5.7, "Use URewindDebuggerTrackCo
  * IRewindDebugger
  * Public interface to rewind debugger
  */
-class REWINDDEBUGGERINTERFACE_API IRewindDebugger
+class IRewindDebugger
 {
 public:
-	IRewindDebugger();
+	REWINDDEBUGGERINTERFACE_API IRewindDebugger();
 
-	virtual ~IRewindDebugger();
+	REWINDDEBUGGERINTERFACE_API virtual ~IRewindDebugger();
 
 	/** @return the time the debugger is scrubbed to, in seconds since the capture started (or the recording duration while the game is running) */
 	virtual double CurrentTraceTime() const = 0;
@@ -140,8 +140,8 @@ public:
 	virtual bool ShouldDisplayWorld(uint64 WorldId) = 0;
 
 	/** @return the current IRewindDebugger instance */
-	static IRewindDebugger* Instance();
+	static REWINDDEBUGGERINTERFACE_API IRewindDebugger* Instance();
 
 protected:
-	static IRewindDebugger* InternalInstance;
+	static REWINDDEBUGGERINTERFACE_API IRewindDebugger* InternalInstance;
 };

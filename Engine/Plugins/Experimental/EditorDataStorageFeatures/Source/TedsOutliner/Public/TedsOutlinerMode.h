@@ -9,6 +9,8 @@
 
 #include "TedsOutlinerMode.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 namespace UE::Editor::Outliner
 {
 // TEDS-Outliner TODO: This can probably be moved to a more generic location for all TEDS related drag drops?
@@ -42,31 +44,31 @@ public:
  * See CreateGenericTEDSOutliner() for example usage
  * Inherits from ISceneOutlinerMode - which contains all actions that depend on the type of item you are viewing in the Outliner
  */
-class TEDSOUTLINER_API FTedsOutlinerMode : public ISceneOutlinerMode
+class FTedsOutlinerMode : public ISceneOutlinerMode
 {
 public:
-	explicit FTedsOutlinerMode(const FTedsOutlinerParams& InParams);
-	virtual ~FTedsOutlinerMode() override;
+	UE_API explicit FTedsOutlinerMode(const FTedsOutlinerParams& InParams);
+	UE_API virtual ~FTedsOutlinerMode() override;
 
 	/* ISceneOutlinerMode interface */
-	virtual void Rebuild() override;
-	virtual void SynchronizeSelection() override;
-	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
+	UE_API virtual void Rebuild() override;
+	UE_API virtual void SynchronizeSelection() override;
+	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual bool CanSupportDragAndDrop() const override { return true; } // TODO: Can we check this from TEDS somehow (if the user requests a drag column?)
-	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
-	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
-	virtual TSharedPtr<SWidget> CreateContextMenu() override;
-	virtual void Tick() override;
+	UE_API virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+	UE_API virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
+	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
+	UE_API virtual void Tick() override;
 	/* end ISceneOutlinerMode interface */
 
 protected:
 	
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
+	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// Called by TedsOutlinerImpl when the selection in TEDS changes
-	void OnSelectionChanged();
+	UE_API void OnSelectionChanged();
 
 protected:
 
@@ -84,3 +86,5 @@ class UTedsOutlinerMenuContext : public UObject
 public:
 	SSceneOutliner* OwningSceneOutliner = nullptr;
 };
+
+#undef UE_API

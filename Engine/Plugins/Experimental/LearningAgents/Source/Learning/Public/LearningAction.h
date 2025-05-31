@@ -6,6 +6,8 @@
 
 #include "UObject/NameTypes.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::NNE::RuntimeBasic
 {
 	class FModelBuilderElement;
@@ -181,63 +183,63 @@ namespace UE::Learning::Action
 	 * contains a pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is therefore
 	 * required to access any data about the individual action elements that are created.
 	 */
-	struct LEARNING_API FSchema
+	struct FSchema
 	{
-		FSchemaElement CreateNull(const FName Tag = NAME_None);
-		FSchemaElement CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateDiscreteExclusive(const FSchemaDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateDiscreteInclusive(const FSchemaDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateNamedDiscreteExclusive(const FSchemaNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateNamedDiscreteInclusive(const FSchemaNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateAnd(const FSchemaAndParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateOrExclusive(const FSchemaOrExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateOrInclusive(const FSchemaOrInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateArray(const FSchemaArrayParameters Parameters, const FName Tag = NAME_None);
-		FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateNull(const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateDiscreteExclusive(const FSchemaDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateDiscreteInclusive(const FSchemaDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateNamedDiscreteExclusive(const FSchemaNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateNamedDiscreteInclusive(const FSchemaNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateAnd(const FSchemaAndParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateOrExclusive(const FSchemaOrExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateOrInclusive(const FSchemaOrInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateArray(const FSchemaArrayParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
 
-		FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
-		FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
-		FSchemaDiscreteInclusiveParameters GetDiscreteInclusive(const FSchemaElement Element) const;
-		FSchemaNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FSchemaElement Element) const;
-		FSchemaNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FSchemaElement Element) const;
-		FSchemaAndParameters GetAnd(const FSchemaElement Element) const;
-		FSchemaOrExclusiveParameters GetOrExclusive(const FSchemaElement Element) const;
-		FSchemaOrInclusiveParameters GetOrInclusive(const FSchemaElement Element) const;
-		FSchemaArrayParameters GetArray(const FSchemaElement Element) const;
-		FSchemaEncodingParameters GetEncoding(const FSchemaElement Element) const;
+		UE_API FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
+		UE_API FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
+		UE_API FSchemaDiscreteInclusiveParameters GetDiscreteInclusive(const FSchemaElement Element) const;
+		UE_API FSchemaNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FSchemaElement Element) const;
+		UE_API FSchemaNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FSchemaElement Element) const;
+		UE_API FSchemaAndParameters GetAnd(const FSchemaElement Element) const;
+		UE_API FSchemaOrExclusiveParameters GetOrExclusive(const FSchemaElement Element) const;
+		UE_API FSchemaOrInclusiveParameters GetOrInclusive(const FSchemaElement Element) const;
+		UE_API FSchemaArrayParameters GetArray(const FSchemaElement Element) const;
+		UE_API FSchemaEncodingParameters GetEncoding(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
-		bool IsValid(const FSchemaElement Element) const;
+		UE_API bool IsValid(const FSchemaElement Element) const;
 
 		// Gets the type of the given element
-		EType GetType(const FSchemaElement Element) const;
+		UE_API EType GetType(const FSchemaElement Element) const;
 
 		// Gets the tag of the given element
-		FName GetTag(const FSchemaElement Element) const;
+		UE_API FName GetTag(const FSchemaElement Element) const;
 
 		// Get the encoded vector size of the given element
-		int32 GetEncodedVectorSize(const FSchemaElement Element) const;
+		UE_API int32 GetEncodedVectorSize(const FSchemaElement Element) const;
 
 		// Get the action vector size of the given element
-		int32 GetActionVectorSize(const FSchemaElement Element) const;
+		UE_API int32 GetActionVectorSize(const FSchemaElement Element) const;
 
 		// Get the action distribution vector size of the given element
-		int32 GetActionDistributionVectorSize(const FSchemaElement Element) const;
+		UE_API int32 GetActionDistributionVectorSize(const FSchemaElement Element) const;
 
 		// Get the action modifier vector size of the given element
-		int32 GetActionModifierVectorSize(const FSchemaElement Element) const;
+		UE_API int32 GetActionModifierVectorSize(const FSchemaElement Element) const;
 
 		// Get the current generation
-		uint32 GetGeneration() const;
+		UE_API uint32 GetGeneration() const;
 		
 		// Checks if the given schema is empty of elements.
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		// Empty all internal buffers of elements. This invalidates all existing elements.
-		void Empty();
+		UE_API void Empty();
 
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
-		void Reset();
+		UE_API void Reset();
 
 	private:
 
@@ -422,51 +424,51 @@ namespace UE::Learning::Action
 	 * contains a pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is therefore
 	 * required to access any data about the individual action elements that are created.
 	 */
-	struct LEARNING_API FObject
+	struct FObject
 	{
-		FObjectElement CreateNull(const FName Tag = NAME_None);
-		FObjectElement CreateContinuous(const FObjectContinuousParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateDiscreteExclusive(const FObjectDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateDiscreteInclusive(const FObjectDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateNamedDiscreteExclusive(const FObjectNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateNamedDiscreteInclusive(const FObjectNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateAnd(const FObjectAndParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateOrExclusive(const FObjectOrExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateArray(const FObjectArrayParameters Parameters, const FName Tag = NAME_None);
-		FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateNull(const FName Tag = NAME_None);
+		UE_API FObjectElement CreateContinuous(const FObjectContinuousParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateDiscreteExclusive(const FObjectDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateDiscreteInclusive(const FObjectDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateNamedDiscreteExclusive(const FObjectNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateNamedDiscreteInclusive(const FObjectNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateAnd(const FObjectAndParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateOrExclusive(const FObjectOrExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateArray(const FObjectArrayParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
 
-		FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
-		FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
-		FObjectDiscreteInclusiveParameters GetDiscreteInclusive(const FObjectElement Element) const;
-		FObjectNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FObjectElement Element) const;
-		FObjectNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FObjectElement Element) const;
-		FObjectAndParameters GetAnd(const FObjectElement Element) const;
-		FObjectOrExclusiveParameters GetOrExclusive(const FObjectElement Element) const;
-		FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
-		FObjectArrayParameters GetArray(const FObjectElement Element) const;
-		FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
+		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
+		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
+		UE_API FObjectDiscreteInclusiveParameters GetDiscreteInclusive(const FObjectElement Element) const;
+		UE_API FObjectNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FObjectElement Element) const;
+		UE_API FObjectNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FObjectElement Element) const;
+		UE_API FObjectAndParameters GetAnd(const FObjectElement Element) const;
+		UE_API FObjectOrExclusiveParameters GetOrExclusive(const FObjectElement Element) const;
+		UE_API FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
+		UE_API FObjectArrayParameters GetArray(const FObjectElement Element) const;
+		UE_API FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
-		bool IsValid(const FObjectElement Element) const;
+		UE_API bool IsValid(const FObjectElement Element) const;
 
 		// Gets the type of the given element
-		EType GetType(const FObjectElement Element) const;
+		UE_API EType GetType(const FObjectElement Element) const;
 
 		// Gets the tag of the given element
-		FName GetTag(const FObjectElement Element) const;
+		UE_API FName GetTag(const FObjectElement Element) const;
 
 		// Get the current generation
-		uint32 GetGeneration() const;
+		UE_API uint32 GetGeneration() const;
 
 		// Checks if the given object is empty of elements.
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		// Empty all internal buffers of elements. This invalidates all existing elements.
-		void Empty();
+		UE_API void Empty();
 
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
-		void Reset();
+		UE_API void Reset();
 
 	private:
 
@@ -582,51 +584,51 @@ namespace UE::Learning::Action
 	 * pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is therefore
 	 * required to access any data about the individual action modifier elements that are created.
 	 */
-	struct LEARNING_API FModifier
+	struct FModifier
 	{
-		FModifierElement CreateNull(const FName Tag = NAME_None);
-		FModifierElement CreateContinuous(const FModifierContinuousParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateDiscreteExclusive(const FModifierDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateDiscreteInclusive(const FModifierDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateNamedDiscreteExclusive(const FModifierNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateNamedDiscreteInclusive(const FModifierNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateAnd(const FModifierAndParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateArray(const FModifierArrayParameters Parameters, const FName Tag = NAME_None);
-		FModifierElement CreateEncoding(const FModifierEncodingParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateNull(const FName Tag = NAME_None);
+		UE_API FModifierElement CreateContinuous(const FModifierContinuousParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateDiscreteExclusive(const FModifierDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateDiscreteInclusive(const FModifierDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateNamedDiscreteExclusive(const FModifierNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateNamedDiscreteInclusive(const FModifierNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateAnd(const FModifierAndParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateArray(const FModifierArrayParameters Parameters, const FName Tag = NAME_None);
+		UE_API FModifierElement CreateEncoding(const FModifierEncodingParameters Parameters, const FName Tag = NAME_None);
 
-		FModifierContinuousParameters GetContinuous(const FModifierElement Element) const;
-		FModifierDiscreteExclusiveParameters GetDiscreteExclusive(const FModifierElement Element) const;
-		FModifierDiscreteInclusiveParameters GetDiscreteInclusive(const FModifierElement Element) const;
-		FModifierNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FModifierElement Element) const;
-		FModifierNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FModifierElement Element) const;
-		FModifierAndParameters GetAnd(const FModifierElement Element) const;
-		FModifierOrExclusiveParameters GetOrExclusive(const FModifierElement Element) const;
-		FModifierOrInclusiveParameters GetOrInclusive(const FModifierElement Element) const;
-		FModifierArrayParameters GetArray(const FModifierElement Element) const;
-		FModifierEncodingParameters GetEncoding(const FModifierElement Element) const;
+		UE_API FModifierContinuousParameters GetContinuous(const FModifierElement Element) const;
+		UE_API FModifierDiscreteExclusiveParameters GetDiscreteExclusive(const FModifierElement Element) const;
+		UE_API FModifierDiscreteInclusiveParameters GetDiscreteInclusive(const FModifierElement Element) const;
+		UE_API FModifierNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FModifierElement Element) const;
+		UE_API FModifierNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FModifierElement Element) const;
+		UE_API FModifierAndParameters GetAnd(const FModifierElement Element) const;
+		UE_API FModifierOrExclusiveParameters GetOrExclusive(const FModifierElement Element) const;
+		UE_API FModifierOrInclusiveParameters GetOrInclusive(const FModifierElement Element) const;
+		UE_API FModifierArrayParameters GetArray(const FModifierElement Element) const;
+		UE_API FModifierEncodingParameters GetEncoding(const FModifierElement Element) const;
 
 		// Checks if the given element is valid
-		bool IsValid(const FModifierElement Element) const;
+		UE_API bool IsValid(const FModifierElement Element) const;
 
 		// Gets the type of the given element
-		EType GetType(const FModifierElement Element) const;
+		UE_API EType GetType(const FModifierElement Element) const;
 
 		// Gets the tag of the given element
-		FName GetTag(const FModifierElement Element) const;
+		UE_API FName GetTag(const FModifierElement Element) const;
 
 		// Get the current generation
-		uint32 GetGeneration() const;
+		UE_API uint32 GetGeneration() const;
 
 		// Checks if the given object is empty of elements.
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		// Empty all internal buffers of elements. This invalidates all existing elements.
-		void Empty();
+		UE_API void Empty();
 
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
-		void Reset();
+		UE_API void Reset();
 
 	private:
 
@@ -690,7 +692,7 @@ namespace UE::Learning::Action
 	/**
 	 * Settings for building a network from a schema.
 	 */
-	struct LEARNING_API FNetworkSettings
+	struct FNetworkSettings
 	{
 		// If to use compressed linear layers. This reduces the memory usage by half at the cost of some small impact on quality and evaluation speed.
 		bool bUseCompressedLinearLayers = false;
@@ -821,3 +823,5 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const TLearningArrayView<1, const float> ActionModifierVector);
 }
+
+#undef UE_API

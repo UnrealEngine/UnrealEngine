@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "LearningAgentsGymsManager.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 class ALearningAgentsGymBase;
 class UNavigationSystemV1;
 
@@ -35,12 +37,12 @@ struct FSpawnGymInfo
 /**
  * The Learning Agents GymsManager centralizes the start and reset of training for multiple gym templates.
  */
-UCLASS(ClassGroup = (LearningAgents), Blueprintable)
-class LEARNINGAGENTSTRAINING_API ALearningAgentsGymsManager : public AActor
+UCLASS(MinimalAPI, ClassGroup = (LearningAgents), Blueprintable)
+class ALearningAgentsGymsManager : public AActor
 {
 	GENERATED_BODY()
 	
-	ALearningAgentsGymsManager();
+	UE_API ALearningAgentsGymsManager();
 
 public:		
 	/** The random seed to initialize the random stream used by the GymsManager. */
@@ -53,11 +55,11 @@ public:
 
 	/** Spawns and initializes gym instances. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void Start();
+	UE_API void Start();
 
 	/** Get the number of gyms managed by the GymsManager. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	int32 GetGymsCount() const;
+	UE_API int32 GetGymsCount() const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
@@ -67,7 +69,9 @@ private:
 
 	TSharedPtr<FRandomStream> RandomStream;
 
-	void InitializeRandomStream();
+	UE_API void InitializeRandomStream();
 
-	void SpawnGyms();
+	UE_API void SpawnGyms();
 };
+
+#undef UE_API

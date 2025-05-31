@@ -7,36 +7,38 @@
 
 #include "CustomizableObjectNodeMeshMorph.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
 struct FMeshReshapeBoneReference;
 enum class EBoneDeformSelectionMethod : uint8;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMeshMorph : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMeshMorph : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeMeshMorph();
+	UE_API UCustomizableObjectNodeMeshMorph();
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsNodeOutDatedAndNeedsRefresh() override;
-	virtual FString GetRefreshMessage() const override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual bool CreateStaticStringPinWidget() const override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	UE_API virtual FString GetRefreshMessage() const override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual bool CreateStaticStringPinWidget() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 
 	// Own interface
-	class UCustomizableObjectNodeSkeletalMesh* GetSourceSkeletalMesh() const;
+	UE_API class UCustomizableObjectNodeSkeletalMesh* GetSourceSkeletalMesh() const;
 
 	UEdGraphPin* MeshPin() const
 	{
@@ -48,9 +50,9 @@ public:
 		return FindPin(TEXT("Factor"));
 	}
 
-	UEdGraphPin* MorphTargetNamePin() const;
+	UE_API UEdGraphPin* MorphTargetNamePin() const;
 
-	void Serialize(FArchive& Ar) override;
+	UE_API void Serialize(FArchive& Ar) override;
 
 	UPROPERTY(Category=MeshMorph, EditAnywhere)
 	FString MorphTargetName;
@@ -91,3 +93,4 @@ private:
 
 };
 
+#undef UE_API

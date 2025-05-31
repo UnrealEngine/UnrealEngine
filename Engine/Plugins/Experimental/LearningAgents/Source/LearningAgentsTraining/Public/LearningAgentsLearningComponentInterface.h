@@ -14,7 +14,7 @@ class ULearningAgentsLearningComponentInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class LEARNINGAGENTSTRAINING_API ILearningAgentsLearningComponentInterface
+class ILearningAgentsLearningComponentInterface
 {
 	GENERATED_BODY()
 

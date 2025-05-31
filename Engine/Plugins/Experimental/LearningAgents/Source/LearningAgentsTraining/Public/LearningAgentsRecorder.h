@@ -13,18 +13,20 @@
 
 #include "LearningAgentsRecorder.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 struct FLearningAgentsRecord;
 class ULearningAgentsRecording;
 
 /** The path settings for the recorder. */
 USTRUCT(BlueprintType, Category = "LearningAgents")
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsRecorderPathSettings
+struct FLearningAgentsRecorderPathSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	FLearningAgentsRecorderPathSettings();
+	UE_API FLearningAgentsRecorderPathSettings();
 
 	/** The relative path to the Intermediate directory. Defaults to FPaths::ProjectIntermediateDir. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents", meta = (RelativePath))
@@ -36,8 +38,8 @@ public:
 };
 
 /** A component that can be used to create recordings of training data for imitation learning. */
-UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
-class LEARNINGAGENTSTRAINING_API ULearningAgentsRecorder : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+class ULearningAgentsRecorder : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
@@ -45,12 +47,12 @@ class LEARNINGAGENTSTRAINING_API ULearningAgentsRecorder : public ULearningAgent
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsRecorder();
-	ULearningAgentsRecorder(FVTableHelper& Helper);
-	virtual ~ULearningAgentsRecorder();
+	UE_API ULearningAgentsRecorder();
+	UE_API ULearningAgentsRecorder(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsRecorder();
 
 	/** Will automatically call EndRecording if recording is still in-progress when the object is destroyed. */
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/**
 	 * Constructs this object and runs the setup functions for the underlying data storage.
@@ -65,7 +67,7 @@ public:
 	 * @pram bReinitializeRecording		If to reinitialize the recording asset
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (Class = "/Script/LearningAgentsTraining.LearningAgentsRecorder", DeterminesOutputType = "Class", AutoCreateRefTerm = "RecorderPathSettings"))
-	static ULearningAgentsRecorder* MakeRecorder(
+	static UE_API ULearningAgentsRecorder* MakeRecorder(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		TSubclassOf<ULearningAgentsRecorder> Class,
@@ -85,7 +87,7 @@ public:
 	 * @pram bReinitializeRecording		If to reinitialize the recording asset
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "RecorderPathSettings"))
-	void SetupRecorder(
+	UE_API void SetupRecorder(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		UPARAM(ref) ULearningAgentsInteractor*& InInteractor,
 		const FLearningAgentsRecorderPathSettings& RecorderPathSettings = FLearningAgentsRecorderPathSettings(),
@@ -95,8 +97,8 @@ public:
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 // ----- Recording Process -----
@@ -104,19 +106,19 @@ public:
 
 	/** Begins the recording of the observations and actions of each added agent. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void BeginRecording();
+	UE_API void BeginRecording();
 
 	/** Ends the recording of the observations and actions of each agent and stores them in the current recording object. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EndRecording();
+	UE_API void EndRecording();
 
 	/** Ends the recording of the observations and actions of each agent and discards them. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void EndRecordingAndDiscard();
+	UE_API void EndRecordingAndDiscard();
 
 	/** Returns true if recording is active; Otherwise, false. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	bool IsRecording() const;
+	UE_API bool IsRecording() const;
 
 	/**
 	 * While recording, adds the current buffered observations and actions of the added agents to the internal buffer. Call this after 
@@ -124,11 +126,11 @@ public:
 	 * another policy).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void AddExperience();
+	UE_API void AddExperience();
 
 	/** Gets the current recording object. Note: this may be empty until EndRecording has been called. */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
-	const ULearningAgentsRecording* GetRecordingAsset() const;
+	UE_API const ULearningAgentsRecording* GetRecordingAsset() const;
 
 
 // ----- Private Data ----- 
@@ -149,7 +151,7 @@ private:
 // ----- Private Functions -----
 private:
 	
-	void SaveSchemaConfig();
+	UE_API void SaveSchemaConfig();
 
 // ----- Private Data ----- 
 private:
@@ -199,3 +201,5 @@ private:
 	/** Array of recording buffers for each agent */
 	TArray<FAgentRecordBuffer, TInlineAllocator<32>> RecordBuffers;
 };
+
+#undef UE_API

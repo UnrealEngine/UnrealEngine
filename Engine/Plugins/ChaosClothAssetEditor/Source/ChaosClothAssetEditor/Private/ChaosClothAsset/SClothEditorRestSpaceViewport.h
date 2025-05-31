@@ -6,10 +6,12 @@
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
+#define UE_API CHAOSCLOTHASSETEDITOR_API
+
 class UChaosClothAssetEditorMode;
 namespace UE::Chaos::ClothAsset { class FChaosClothEditorRestSpaceViewportClient; }
 
-class CHAOSCLOTHASSETEDITOR_API SChaosClothAssetEditorRestSpaceViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
+class SChaosClothAssetEditorRestSpaceViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
 public:
 
@@ -18,26 +20,28 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<UE::Chaos::ClothAsset::FChaosClothEditorRestSpaceViewportClient>, RestSpaceViewportClient)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+	UE_API void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
 
 	// SEditorViewport
-	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
-	virtual void OnFocusViewportToSelection() override;
-	virtual bool IsVisible() const override;
+	UE_API virtual void BindCommands() override;
+	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	UE_API virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
+	UE_API virtual void OnFocusViewportToSelection() override;
+	UE_API virtual bool IsVisible() const override;
 
 	// ICommonEditorViewportToolbarInfoProvider
-	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
-	virtual TSharedPtr<FExtender> GetExtenders() const override;
-	virtual void OnFloatingButtonClicked() override;
+	UE_API virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
+	UE_API virtual TSharedPtr<FExtender> GetExtenders() const override;
+	UE_API virtual void OnFloatingButtonClicked() override;
 
 private:
 
-	UChaosClothAssetEditorMode* GetEdMode() const;
+	UE_API UChaosClothAssetEditorMode* GetEdMode() const;
 	
-	FText GetDisplayString() const; 
+	UE_API FText GetDisplayString() const; 
 
 	TSharedPtr<UE::Chaos::ClothAsset::FChaosClothEditorRestSpaceViewportClient> RestSpaceViewportClient;
 
 };
+
+#undef UE_API

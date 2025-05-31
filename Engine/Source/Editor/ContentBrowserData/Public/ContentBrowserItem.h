@@ -19,6 +19,8 @@
 
 #include "ContentBrowserItem.generated.h"
 
+#define UE_API CONTENTBROWSERDATA_API
+
 enum class EAssetAccessSpecifier : uint8;
 struct FContentBrowserItemPath;
 class FAssetThumbnail;
@@ -36,7 +38,7 @@ struct FFrame;
  * and defers back to these internal items to provide its functionality (via the data source that owns each internal item).
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserItem
+struct FContentBrowserItem
 {
 	GENERATED_BODY()
 
@@ -52,9 +54,9 @@ public:
 	/**
 	 * Construct this composite item from the given internal item(s).
 	 */
-	explicit FContentBrowserItem(FContentBrowserItemData&& InItem);
-	explicit FContentBrowserItem(const FContentBrowserItemData& InItem);
-	explicit FContentBrowserItem(TArrayView<const FContentBrowserItemData> InItems);
+	UE_API explicit FContentBrowserItem(FContentBrowserItemData&& InItem);
+	UE_API explicit FContentBrowserItem(const FContentBrowserItemData& InItem);
+	UE_API explicit FContentBrowserItem(TArrayView<const FContentBrowserItemData> InItems);
 
 	/**
 	 * Copy support.
@@ -71,152 +73,152 @@ public:
 	/**
 	 * Check to see whether this item is valid (contains at least one internal item).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Append the given item to this one, asserting if the combination isn't possible.
 	 */
-	void Append(const FContentBrowserItem& InOther);
+	UE_API void Append(const FContentBrowserItem& InOther);
 
 	/**
 	 * Attempt to append the given item to this one, providing error information if the combination isn't possible.
 	 * @return True if the combination was possible, false otherwise.
 	 */
-	bool TryAppend(const FContentBrowserItem& InOther, FText* OutError = nullptr);
+	UE_API bool TryAppend(const FContentBrowserItem& InOther, FText* OutError = nullptr);
 
 	/**
 	 * Append the given item to this one, asserting if the combination isn't possible.
 	 */
-	void Append(const FContentBrowserItemData& InOther);
+	UE_API void Append(const FContentBrowserItemData& InOther);
 
 	/**
 	 * Attempt to append the given item to this one, providing error information if the combination isn't possible.
 	 * @return True if the combination was possible, false otherwise.
 	 */
-	bool TryAppend(const FContentBrowserItemData& InOther, FText* OutError = nullptr);
+	UE_API bool TryAppend(const FContentBrowserItemData& InOther, FText* OutError = nullptr);
 
 	/**
 	 * Remove the given item from this one, asserting if the removal wasn't possible.
 	 */
-	void Remove(const FContentBrowserItem& InOther);
+	UE_API void Remove(const FContentBrowserItem& InOther);
 
 	/**
 	 * Attempt to remove the given item from this one, providing error information if the removal wasn't possible.
 	 * @return True if the removal was possible, false otherwise.
 	 */
-	bool TryRemove(const FContentBrowserItem& InOther, FText* OutError = nullptr);
+	UE_API bool TryRemove(const FContentBrowserItem& InOther, FText* OutError = nullptr);
 
 	/**
 	 * Remove the given item from this one, asserting if the removal wasn't possible.
 	 */
-	void Remove(const FContentBrowserItemData& InOther);
+	UE_API void Remove(const FContentBrowserItemData& InOther);
 
 	/**
 	 * Attempt to remove the given item from this one, providing error information if the removal wasn't possible.
 	 * @return True if the removal was possible, false otherwise.
 	 */
-	bool TryRemove(const FContentBrowserItemData& InOther, FText* OutError = nullptr);
+	UE_API bool TryRemove(const FContentBrowserItemData& InOther, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to remove an item matching the given minimal representation from this one, providing error information if the removal wasn't possible.
 	 * @return A valid item data (IsValid) if anything was removed, an invalid one otherwise. 
 	 */
-	FContentBrowserItemData TryRemove(const FContentBrowserMinimalItemData& InKey, FText* OutError = nullptr);
+	UE_API FContentBrowserItemData TryRemove(const FContentBrowserMinimalItemData& InKey, FText* OutError = nullptr);
 
 	/**
 	 * Get the array of internal items that comprise this composite item.
 	 */
-	FItemDataArrayView GetInternalItems() const;
+	UE_API FItemDataArrayView GetInternalItems() const;
 
 	/**
 	 * Get the primary internal item from this composite item, if any.
 	 */
-	const FContentBrowserItemData* GetPrimaryInternalItem() const;
+	UE_API const FContentBrowserItemData* GetPrimaryInternalItem() const;
 
 	/**
 	 * Check to see whether this item is a folder.
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Type_Folder is set on GetItemFlags().
 	 */
-	bool IsFolder() const;
+	UE_API bool IsFolder() const;
 
 	/**
 	 * Check to see whether this item is a file.
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Type_File is set on GetItemFlags().
 	 */
-	bool IsFile() const;
+	UE_API bool IsFile() const;
 
 	/**
 	 * Check to see whether this item is in a plugin.
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Category_Plugin is set on GetItemFlags().
 	 */
-	bool IsInPlugin() const;
+	UE_API bool IsInPlugin() const;
 
 	/**
 	 * Check if the item is representing a supported item
 	 * The content browser can also display some unsupported asset
 	 * @note Equivalent to testing whether EContentBrowserItemFlags::Misc_Unsupported is not set on GetItemFlags()
 	 */
-	bool IsSupported() const;
+	UE_API bool IsSupported() const;
 
 	/**
 	 * Check to see whether this item is temporary.
 	 * @note Equivalent to testing whether any of EContentBrowserItemFlags::Temporary_MASK is set on GetItemFlags().
 	 */
-	bool IsTemporary() const;
+	UE_API bool IsTemporary() const;
 
 	/**
 	 * Check to see whether this item is a display only folder.
 	 * @note Equivalent to testing whether all of EContentBrowserItemFlags::Category_MASK are unset on GetItemFlags().
 	 */
-	bool IsDisplayOnlyFolder() const;
+	UE_API bool IsDisplayOnlyFolder() const;
 
 	/**
 	 * Get the flags denoting basic state information for this item instance.
 	 */
-	EContentBrowserItemFlags GetItemFlags() const;
+	UE_API EContentBrowserItemFlags GetItemFlags() const;
 
 	/**
 	 * Get the flags denoting the item type information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Type_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemType() const;
+	UE_API EContentBrowserItemFlags GetItemType() const;
 
 	/**
 	 * Get the flags denoting the item category information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Category_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemCategory() const;
+	UE_API EContentBrowserItemFlags GetItemCategory() const;
 
 	/**
 	 * Get the flags denoting the item temporary reason information for this item instance.
 	 * @note Equivalent to applying EContentBrowserItemFlags::Temporary_MASK to GetItemFlags().
 	 */
-	EContentBrowserItemFlags GetItemTemporaryReason() const;
+	UE_API EContentBrowserItemFlags GetItemTemporaryReason() const;
 
 	/**
 	 * Get the complete virtual path that uniquely identifies this item within its owner data source (eg, "/MyRoot/MyFolder/MyFile").
 	 */
-	FName GetVirtualPath() const;
+	UE_API FName GetVirtualPath() const;
 
 	/**
 	 * Gets the path that will not change based on toggling "Show All Folder", "Organize Folders" or other rules (eg,. "/Plugins").
 	 */
-	FName GetInvariantPath() const;
+	UE_API FName GetInvariantPath() const;
 
 	/**
 	 * Gets the internal path if it has one (eg,. "/Game").
 	 */
-	FName GetInternalPath() const;
+	UE_API FName GetInternalPath() const;
 
 	/**
 	 * Get the leaf-name of this item (eg, "MyFile").
 	 */
-	FName GetItemName() const;
+	UE_API FName GetItemName() const;
 
 	/**
 	 * Get the user-facing name of this item (eg, "MyFile").
 	 */
-	FText GetDisplayName() const;
+	UE_API FText GetDisplayName() const;
 
 	/**
 	 * Query the EAssetAccessSpecifier of the item.
@@ -225,14 +227,14 @@ public:
 	 *
 	 * @return True if OutAssetAccessSpecifier was filled.
 	 */
-	bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
+	UE_API bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
 
 	/**
 	 * Query the item's ability to modify its EAssetAccessSpecifier.
 	 *
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
-	bool CanModifyItemAssetAccessSpecifier() const;
+	UE_API bool CanModifyItemAssetAccessSpecifier() const;
 
 	/**
 	 * Query the value of the given attribute on this item.
@@ -242,7 +244,7 @@ public:
 	 * 
 	 * @return The attribute value (test for validity).
 	 */
-	FContentBrowserItemDataAttributeValue GetItemAttribute(const FName InAttributeKey, const bool InIncludeMetaData = false) const;
+	UE_API FContentBrowserItemDataAttributeValue GetItemAttribute(const FName InAttributeKey, const bool InIncludeMetaData = false) const;
 
 	/**
 	 * Query the values of all attributes on this item.
@@ -251,7 +253,7 @@ public:
 	 *
 	 * @return Map of any attributes available on this item, along with their values.
 	 */
-	FContentBrowserItemDataAttributeValues GetItemAttributes(const bool InIncludeMetaData = false) const;
+	UE_API FContentBrowserItemDataAttributeValues GetItemAttributes(const bool InIncludeMetaData = false) const;
 
 	/**
 	 * Query the physical (on-disk) path of this item.
@@ -260,13 +262,13 @@ public:
 	 *
 	 * @return True if the physical path was found and the result filled, false otherwise.
 	 */
-	bool GetItemPhysicalPath(FString& OutDiskPath) const;
+	UE_API bool GetItemPhysicalPath(FString& OutDiskPath) const;
 
 	/**
 	 * Query whether this item is considered dirty (ie, has unsaved changes).
 	 * @return True if the item is considered dirty, false otherwise.
 	 */
-	bool IsDirty() const;
+	UE_API bool IsDirty() const;
 
 	/**
 	 * Query whether this item is can be edited, optionally providing error information if it cannot.
@@ -275,13 +277,13 @@ public:
 	 *
 	 * @return True if the item can be edited, false otherwise.
 	 */
-	bool CanEdit(FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanEdit(FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to open this item for editing.
 	 * @return True if the item was opened for editing, false otherwise.
 	 */
-	bool Edit() const;
+	UE_API bool Edit() const;
 
 	/**
 	 * Query whether this item is can be previewed, optionally providing error information if it cannot.
@@ -290,7 +292,7 @@ public:
 	 *
 	 * @return True if the item can be previewed, false otherwise.
 	 */
-	bool CanPreview(FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanPreview(FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Query whether the given item is can be viewed (a read-only asset editor), optionally providing error information if it cannot.
@@ -299,13 +301,13 @@ public:
 	 *
 	 * @return True if the item can be viewed in a read-only editor, false otherwise.
 	 */
-	bool CanView(FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanView(FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to preview this item.
 	 * @return True if the item was previewed, false otherwise.
 	 */
-	bool Preview() const;
+	UE_API bool Preview() const;
 
 	/**
 	 * Query whether this item is can be duplicated, optionally providing error information if it cannot.
@@ -314,7 +316,7 @@ public:
 	 *
 	 * @return True if the item can be duplicated, false otherwise.
 	 */
-	bool CanDuplicate(FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanDuplicate(FText* OutErrorMsg = nullptr) const;
 
 	/*
 	 * Attempt to begin the process of asynchronously duplicating this item, populating a temporary item that can be finalized or canceled by the user.
@@ -322,7 +324,7 @@ public:
 	 *
 	 * @return The temporary context of the duplicate item (test for validity).
 	 */
-	FContentBrowserItemDataTemporaryContext Duplicate() const;
+	UE_API FContentBrowserItemDataTemporaryContext Duplicate() const;
 
 	/**
 	 * Query whether this item is can be saved, optionally providing error information if it cannot.
@@ -332,7 +334,7 @@ public:
 	 *
 	 * @return True if the item can be saved, false otherwise.
 	 */
-	bool CanSave(const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanSave(const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to save this item.
@@ -341,7 +343,7 @@ public:
 	 *
 	 * @return True if the item was saved, false otherwise.
 	 */
-	bool Save(const EContentBrowserItemSaveFlags InSaveFlags) const;
+	UE_API bool Save(const EContentBrowserItemSaveFlags InSaveFlags) const;
 
 	/**
 	 * Query whether this item is can be deleted, optionally providing error information if it cannot.
@@ -350,13 +352,13 @@ public:
 	 *
 	 * @return True if the item can be deleted, false otherwise.
 	 */
-	bool CanDelete(FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanDelete(FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to delete this item.
 	 * @return True if the item was deleted, false otherwise.
 	 */
-	bool Delete() const;
+	UE_API bool Delete() const;
 
 	/**
 	 * Query whether this item is can be renamed, optionally providing error information if it cannot.
@@ -366,7 +368,7 @@ public:
 	 *
 	 * @return True if the item can be renamed, false otherwise.
 	 */
-	bool CanRename(const FString* InNewName, FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanRename(const FString* InNewName, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Query whether this item is can be renamed, optionally providing error information if it cannot.
@@ -377,7 +379,7 @@ public:
 	 *
 	 * @return True if the item can be renamed, false otherwise.
 	 */
-	bool CanRename(const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanRename(const FString* InNewName, const IContentBrowserHideFolderIfEmptyFilter* HideFolderIfEmptyFilter, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to rename this item.
@@ -387,7 +389,7 @@ public:
 	 *
 	 * @return True if the item was renamed, false otherwise.
 	 */
-	bool Rename(const FString& InNewName, FContentBrowserItem* OutNewItem = nullptr) const;
+	UE_API bool Rename(const FString& InNewName, FContentBrowserItem* OutNewItem = nullptr) const;
 
 	/**
 	 * Query whether this item is can be copied, optionally providing error information if it cannot.
@@ -397,7 +399,7 @@ public:
 	 *
 	 * @return True if the item can be copied, false otherwise.
 	 */
-	bool CanCopy(const FName InDestPath, FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanCopy(const FName InDestPath, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to copy this item to the given virtual path.
@@ -406,7 +408,7 @@ public:
 	 *
 	 * @return True if the item was copied, false otherwise.
 	 */
-	bool Copy(const FName InDestPath) const;
+	UE_API bool Copy(const FName InDestPath) const;
 
 	/**
 	 * Query whether this item is can be moved, optionally providing error information if it cannot.
@@ -416,7 +418,7 @@ public:
 	 *
 	 * @return True if the item can be moved, false otherwise.
 	 */
-	bool CanMove(const FName InDestPath, FText* OutErrorMsg = nullptr) const;
+	UE_API bool CanMove(const FName InDestPath, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Attempt to move this item to the given virtual path.
@@ -425,7 +427,7 @@ public:
 	 *
 	 * @return True if the item was moved, false otherwise.
 	 */
-	bool Move(const FName InDestPath) const;
+	UE_API bool Move(const FName InDestPath) const;
 
 	/**
 	 * Attempt to append any path references for this item to the given string.
@@ -435,7 +437,7 @@ public:
 	 *
 	 * @return True if references were appended, false otherwise.
 	 */
-	bool AppendItemReference(FString& InOutStr) const;
+	UE_API bool AppendItemReference(FString& InOutStr) const;
 
 	/**
 	 * Attempt to append any object path for this item to the given string.
@@ -445,7 +447,7 @@ public:
 	 *
 	 * @return True if references were appended, false otherwise.
 	 */
-	bool AppendItemObjectPath(FString& InOutStr) const;
+	UE_API bool AppendItemObjectPath(FString& InOutStr) const;
 
 	/**
 	 * Attempt to append any package name for this item to the given string.
@@ -455,7 +457,7 @@ public:
 	 *
 	 * @return True if references were appended, false otherwise.
 	 */
-	bool AppendItemPackageName(FString& InOutStr) const;
+	UE_API bool AppendItemPackageName(FString& InOutStr) const;
 
 	/**
 	 * Attempt to update the thumbnail associated with this item.
@@ -464,7 +466,7 @@ public:
 	 *
 	 * @return True if the thumbnail was updated, false otherwise.
 	 */
-	bool UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
+	UE_API bool UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
 
 	/**
 	 * Attempt to retrieve the identifier that should be used when storing a reference to this item within a collection.
@@ -473,7 +475,7 @@ public:
 	 *
 	 * @return True if the ID was retrieved, false otherwise.
 	 */
-	bool TryGetCollectionId(FSoftObjectPath& OutCollectionId) const;
+	UE_API bool TryGetCollectionId(FSoftObjectPath& OutCollectionId) const;
 
 	/**
 	 * Attempt to retrieve the package path associated with this item.
@@ -483,7 +485,7 @@ public:
 	 *
 	 * @return True if the package path was retrieved, false otherwise.
 	 */
-	bool Legacy_TryGetPackagePath(FName& OutPackagePath) const;
+	UE_API bool Legacy_TryGetPackagePath(FName& OutPackagePath) const;
 
 	/**
 	 * Attempt to retrieve the asset data associated with this item.
@@ -493,13 +495,13 @@ public:
 	 *
 	 * @return True if the asset data was retrieved, false otherwise.
 	 */
-	bool Legacy_TryGetAssetData(FAssetData& OutAssetData) const;
+	UE_API bool Legacy_TryGetAssetData(FAssetData& OutAssetData) const;
 
 	/**
 	 * Creates a ContentBrowserItemPath, potentially looking up internal paths.
 	 * @return The Item Path.
 	 */
-	FContentBrowserItemPath GetItemPath() const;
+	UE_API FContentBrowserItemPath GetItemPath() const;
 
 private:
 	/**
@@ -510,23 +512,23 @@ private:
 };
 
 // TODO: Script API exposure
-UCLASS()
-class CONTENTBROWSERDATA_API UContentBrowserItemLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UContentBrowserItemLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	
 public:
 	UFUNCTION(BlueprintPure, Category="ContentBrowser", meta=(ScriptMethod))
-	static bool IsFolder(const FContentBrowserItem& Item);
+	static UE_API bool IsFolder(const FContentBrowserItem& Item);
 
 	UFUNCTION(BlueprintPure, Category="ContentBrowser", meta=(ScriptMethod))
-	static bool IsFile(const FContentBrowserItem& Item);
+	static UE_API bool IsFile(const FContentBrowserItem& Item);
 
 	UFUNCTION(BlueprintPure, Category="ContentBrowser", meta=(ScriptMethod))
-	static FName GetVirtualPath(const FContentBrowserItem& Item);
+	static UE_API FName GetVirtualPath(const FContentBrowserItem& Item);
 
 	UFUNCTION(BlueprintPure, Category="ContentBrowser", meta=(ScriptMethod))
-	static FText GetDisplayName(const FContentBrowserItem& Item);
+	static UE_API FText GetDisplayName(const FContentBrowserItem& Item);
 };
 
 /**
@@ -534,34 +536,34 @@ public:
  * Data sources will return one of these (hosting a temporary item with any required context) when they want to begin the creation or duplication of an item item.
  * UI involved in this creation flow should call ValidateItem for any name changes, as well as before calling FinalizeItem. Once finalized the temporary item should be replaced with the real one.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemTemporaryContext
+class FContentBrowserItemTemporaryContext
 {
 public:
 	/**
 	 * Check to see whether this context is valid (has been set to a temporary item).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Append the given context to this one.
 	 */
-	void AppendContext(FContentBrowserItemDataTemporaryContext&& InContext);
+	UE_API void AppendContext(FContentBrowserItemDataTemporaryContext&& InContext);
 
 	/**
 	 * Get the data representing the temporary item instance.
 	 */
-	const FContentBrowserItem& GetItem() const;
+	UE_API const FContentBrowserItem& GetItem() const;
 
 	/**
 	 * Invoke the delegate used to validate that the proposed item name is valid.
 	 * @note Returns True if no validation delegate is bound.
 	 */
-	bool ValidateItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
+	UE_API bool ValidateItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
 
 	/**
 	 * Invoke the delegate used to finalize the creation of the temporary item, and return the real item.
 	 */
-	FContentBrowserItem FinalizeItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
+	UE_API FContentBrowserItem FinalizeItem(const FString& InProposedName, FText* OutErrorMsg = nullptr) const;
 
 private:
 	/**
@@ -579,7 +581,7 @@ private:
 /**
  * Minimal representation of a FContentBrowserItem instance that can be used as a map key.
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemKey : public FContentBrowserItemDataKey
+class FContentBrowserItemKey : public FContentBrowserItemDataKey
 {
 public:
 	/**
@@ -591,13 +593,13 @@ public:
 	/**
 	 * Construct this key from the given item.
 	 */
-	explicit FContentBrowserItemKey(const FContentBrowserItem& InItem);
-	explicit FContentBrowserItemKey(const FContentBrowserItemData& InItemData);
+	UE_API explicit FContentBrowserItemKey(const FContentBrowserItem& InItem);
+	UE_API explicit FContentBrowserItemKey(const FContentBrowserItemData& InItemData);
 	
 	/**
 	 * Construct this key from the given item type, virtual path, and data source.
 	 */
-	FContentBrowserItemKey(EContentBrowserItemFlags InItemType, FName InPath, const UContentBrowserDataSource* InDataSource);
+	UE_API FContentBrowserItemKey(EContentBrowserItemFlags InItemType, FName InPath, const UContentBrowserDataSource* InDataSource);
 
 	/**
 	 * Equality support.
@@ -628,7 +630,7 @@ protected:
 	/**
 	 * Internal common function shared by the FContentBrowserItem and FContentBrowserItemData constructors.
 	 */
-	void Initialize(const FContentBrowserItemData& InItemData);
+	UE_API void Initialize(const FContentBrowserItemData& InItemData);
 
 	/** A pointer to the data source that manages the thing represented by this key */
 	const UContentBrowserDataSource* DataSource = nullptr;
@@ -638,28 +640,28 @@ protected:
  * Type describing an update to an item.
  * @note This is only really useful for script exposure, as it's more efficient for C++ to use FContentBrowserItemDataUpdate directly
  */
-class CONTENTBROWSERDATA_API FContentBrowserItemUpdate
+class FContentBrowserItemUpdate
 {
 public:
 	/**
 	 * Create an item update from an internal update event.
 	 */
-	explicit FContentBrowserItemUpdate(const FContentBrowserItemDataUpdate& InItemDataUpdate);
+	UE_API explicit FContentBrowserItemUpdate(const FContentBrowserItemDataUpdate& InItemDataUpdate);
 
 	/**
 	 * Get the value denoting the types of updates that can be emitted for an item.
 	 */
-	EContentBrowserItemUpdateType GetUpdateType() const;
+	UE_API EContentBrowserItemUpdateType GetUpdateType() const;
 
 	/**
 	 * Get the item data for the update.
 	 */
-	const FContentBrowserItem& GetItemData() const;
+	UE_API const FContentBrowserItem& GetItemData() const;
 
 	/**
 	 * Get the previous virtual path (UpdateType == Moved).
 	 */
-	FName GetPreviousVirtualPath() const;
+	UE_API FName GetPreviousVirtualPath() const;
 
 private:
 	/** Value denoting the types of updates that can be emitted for an item */
@@ -671,3 +673,5 @@ private:
 	/** Previous virtual path (UpdateType == Moved) */
 	FName PreviousVirtualPath;
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "LearningArray.h"
 
+#define UE_API LEARNING_API
+
 namespace UE::Learning
 {
 	/**
@@ -24,82 +26,82 @@ namespace UE::Learning
 	 * This data-structure is related to the FrameRangeSet data-structure, which essentially acts the same way but stores frame ranges instead of 
 	 * individual frames.
 	 */
-	struct LEARNING_API FFrameSet
+	struct FFrameSet
 	{
 	public:
 
 		/** Check if the FrameSet is well-formed (i.e. correctly sorted without duplicate entries) */
-		void Check() const;
+		UE_API void Check() const;
 
 		/**
 		 * Adds the given frames associated with the given sequence to the set. Assumes this sequence (and no sequences with a larger index)
 		 * are already added to the set.
 		 */
-		void AddEntry(
+		UE_API void AddEntry(
 			const int32 InSequence,
 			const TLearningArrayView<1, const int32> InFrames);
 
 		/** True if the FrameSet is Empty, otherwise false */
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		/** Empties the FrameSet */
-		void Empty();
+		UE_API void Empty();
 
 		/** Gets the number of entries in the FrameSet */
-		int32 GetEntryNum() const;
+		UE_API int32 GetEntryNum() const;
 
 		/** Returns and array of sequences corresponding to each entry */
-		TLearningArrayView<1, const int32> GetEntrySequences() const;
+		UE_API TLearningArrayView<1, const int32> GetEntrySequences() const;
 
 		/** Returns an array containing the number of frames corresponding in each entry */
-		TLearningArrayView<1, const int32> GetEntryFrameNums() const;
+		UE_API TLearningArrayView<1, const int32> GetEntryFrameNums() const;
 
 		/** Gets the sequence associated with a given entry */
-		int32 GetEntrySequence(const int32 EntryIdx) const;
+		UE_API int32 GetEntrySequence(const int32 EntryIdx) const;
 
 		/** Gets the number of frames for a given entry */
-		int32 GetEntryFrameNum(const int32 EntryIdx) const;
+		UE_API int32 GetEntryFrameNum(const int32 EntryIdx) const;
 
 		/** Gets the array of frames associated with a given entry */
-		TLearningArrayView<1, const int32> GetEntryFrames(const int32 EntryIdx) const;
+		UE_API TLearningArrayView<1, const int32> GetEntryFrames(const int32 EntryIdx) const;
 
 		/** Gets the frame number for an entry and entry frame index */
-		int32 GetEntryFrame(const int32 EntryIdx, const int32 FrameIdx) const;
+		UE_API int32 GetEntryFrame(const int32 EntryIdx, const int32 FrameIdx) const;
 
 		/** Gets the frame time associated with an entry and entry frame index */
-		float GetEntryFrameTime(const int32 EntryIdx, const int32 FrameIdx, const float FrameDeltaTime) const;
+		UE_API float GetEntryFrameTime(const int32 EntryIdx, const int32 FrameIdx, const float FrameDeltaTime) const;
 
 		/** Gets the flat offset associated with a particular entry if you were to flatten this data structure */
-		int32 GetEntryOffset(const int32 EntryIdx) const;
+		UE_API int32 GetEntryOffset(const int32 EntryIdx) const;
 
 		/** Gets the total number of frames if you were to flatten this data structure */
-		int32 GetTotalFrameNum() const;
+		UE_API int32 GetTotalFrameNum() const;
 
 		/** Checks if this FrameSet contains a given sequence */
-		bool ContainsSequence(const int32 Sequence) const;
+		UE_API bool ContainsSequence(const int32 Sequence) const;
 
 		/** Checks if this FrameSet contains a given sequence and frame in that sequence */
-		bool Contains(const int32 Sequence, const int32 Frame) const;
+		UE_API bool Contains(const int32 Sequence, const int32 Frame) const;
 
 		/** Finds the entry index associated with a given sequence */
-		int32 FindSequenceEntry(const int32 Sequence) const;
+		UE_API int32 FindSequenceEntry(const int32 Sequence) const;
 
 		/** Finds the entry index and frame index associated with a given sequence and frame in that sequence */
-		bool Find(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Sequence, const int32 Frame) const;
+		UE_API bool Find(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Sequence, const int32 Frame) const;
 
 		/** Finds the nearest entry index, frame index, and the frame difference, for some given sequence and frame in that sequence */
-		bool FindNearest(int32& OutEntryIdx, int32& OutFrameIdx, int32& OutFrameDifference, const int32 Sequence, const int32 Frame) const;
+		UE_API bool FindNearest(int32& OutEntryIdx, int32& OutFrameIdx, int32& OutFrameDifference, const int32 Sequence, const int32 Frame) const;
 
 		/** 
 		 * Finds the nearest entry index, frame index, and the frame difference, for some given sequence and frame in that sequence, 
 		 * limited to a given range
 		 */
-		bool FindNearestInRange(
+		UE_API bool FindNearestInRange(
 			int32& OutEntryIdx, int32& OutFrameIdx, int32& OutFrameDifference, 
 			const int32 Sequence, const int32 Frame, const int32 RangeStart, const int32 RangeLength) const;
 
 		/** Finds entry index and frame index associated with some flat offset */
-		bool FindOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Offset) const;
+		UE_API bool FindOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Offset) const;
 
 	public:
 
@@ -168,3 +170,5 @@ namespace UE::Learning
 				const int32 RangeIdx)> Body);
 	}
 }
+
+#undef UE_API

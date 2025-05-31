@@ -12,6 +12,8 @@
 
 #include "MetasoundEditorSettings.generated.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 // Forward Declarations
 class USlateWidgetStyleAsset;
 struct FAudioMaterialKnobStyle;
@@ -101,17 +103,17 @@ struct FMetasoundAnalyzerAnimationSettings
 	float WireScalarMax = 4.5f;
 };
 
-UCLASS(config=EditorPerProjectUserSettings)
-class METASOUNDEDITOR_API UMetasoundEditorSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UMetasoundEditorSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// Represents auditioning any platform using the default target/cook settings
-	static const FName DefaultAuditionPlatform;
+	static UE_API const FName DefaultAuditionPlatform;
 
 	// Represents auditioning as the editor, ignoring any explicit target/cook settings
-	static const FName EditorAuditionPlatform;
+	static UE_API const FName EditorAuditionPlatform;
 
 	/** Whether to pin the MetaSound Patch asset type when creating new assets.
 	  * Requires editor restart for change to take effect.*/
@@ -162,34 +164,34 @@ private:
 public:
 #if WITH_EDITOR
 	/* Currently set page audition mode. */
-	void SetAuditionPageMode(EAuditionPageMode InMode);
-	EAuditionPageMode GetAuditionPageMode() const;
+	UE_API void SetAuditionPageMode(EAuditionPageMode InMode);
+	UE_API EAuditionPageMode GetAuditionPageMode() const;
 
 	/** Name of platform to mock when previewing playback. This will limit playback
 	  * to fallback only to paged data that are cooked for the given platform.
 	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order)
 	  * If set to 'Editor', ignores cook settings and allows fallback to all page.
 	  */
-	void SetAuditionPlatform(FName InPlatform);
+	UE_API void SetAuditionPlatform(FName InPlatform);
 	
 	/** Name of platform to mock when previewing playback. This will limit playback
 	  * to fallback only to paged data that are cooked for the given platform.
 	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order)
 	  * If set to 'Editor', ignores cook settings and allows fallback to all page.
 	  */
-	FName GetAuditionPlatform() const;
+	UE_API FName GetAuditionPlatform() const;
 	
 	/** Name of the page to audition in editor. If unimplemented on the auditioned MetaSound, uses order of cooked pages
 	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order) falling back to lower index-ordered page implemented
 	  * in MetaSound asset.
 	  */
-	void SetAuditionPage(FName InPage);
+	UE_API void SetAuditionPage(FName InPage);
 	
 	/** Name of the page to audition in editor. If unimplemented on the auditioned MetaSound, uses order of cooked pages
 	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order) falling back to lower index-ordered page implemented
 	  * in MetaSound asset.
 	  */
-	FName GetAuditionPage() const;
+	UE_API FName GetAuditionPage() const;
 #endif
 
 
@@ -298,24 +300,26 @@ public:
 
 	//UObject
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~UObject
 	
 	/** Returns the page override data derived from the AuditionPlatform and AuditionPage */
-	Metasound::Engine::FTargetPageOverride GetPageForAudition() const;
+	UE_API Metasound::Engine::FTargetPageOverride GetPageForAudition() const;
 
-	Metasound::Engine::FTargetPageOverride ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
+	UE_API Metasound::Engine::FTargetPageOverride ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
 	
 	/** Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const;
+	UE_API FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const;
 
 	/** Given the provided class input and AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID) const;
+	UE_API FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID) const;
 
 	UFUNCTION()
-	static TArray<FName> GetAuditionPageNames();
+	static UE_API TArray<FName> GetAuditionPageNames();
 
 	UFUNCTION()
-	static TArray<FName> GetAuditionPlatformNames();
+	static UE_API TArray<FName> GetAuditionPlatformNames();
 };
+
+#undef UE_API

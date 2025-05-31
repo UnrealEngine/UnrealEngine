@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,13 +17,13 @@ enum class EAnimNextExportAccessSpecifier : int32
 	Public,
 };
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMExportInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UAnimNextRigVMExportInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class ANIMNEXTUNCOOKEDONLY_API IAnimNextRigVMExportInterface
+class IAnimNextRigVMExportInterface
 {
 	GENERATED_BODY()
 

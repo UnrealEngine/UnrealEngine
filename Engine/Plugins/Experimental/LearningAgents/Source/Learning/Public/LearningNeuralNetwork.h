@@ -8,6 +8,8 @@
 
 #include "LearningNeuralNetwork.generated.h"
 
+#define UE_API LEARNING_API
+
 class UNNEModelData;
 
 namespace UE::NNE
@@ -32,15 +34,15 @@ namespace UE::Learning
  * Internally this also stores the various things required to map between NNE style inference and the style of inference used in Learning via 
  * FNeuralNetwork and FNeuralNetworkInference.
  */
-UCLASS(BlueprintType)
-class LEARNING_API ULearningNeuralNetworkData : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class ULearningNeuralNetworkData : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	// Get the FNeuralNetwork object that can be used to do inference.
-	TSharedPtr<UE::Learning::FNeuralNetwork>& GetNetwork();
+	UE_API TSharedPtr<UE::Learning::FNeuralNetwork>& GetNetwork();
 
 	/**
 	 * Initialize the ULearningNeuralNetworkData object given some input and output sizes as well as a compatibility hash and FileData.
@@ -50,46 +52,46 @@ public:
 	 * @param InCompatibilityHash	Compatibility Hash
 	 * @param InFileData			Network FileData
 	 */
-	void Init(
+	UE_API void Init(
 		const int32 InInputSize, 
 		const int32 InOutputSize, 
 		const int32 InCompatibilityHash, 
 		const TArrayView<const uint8> InFileData);
 
 	// Initialize this network from another ULearningNeuralNetworkData object
-	void InitFrom(const ULearningNeuralNetworkData* OtherNetworkData);
+	UE_API void InitFrom(const ULearningNeuralNetworkData* OtherNetworkData);
 
 	// Load a snapshot of this network from the given array of bytes
-	bool LoadFromSnapshot(const TArrayView<const uint8> InBytes);
+	UE_API bool LoadFromSnapshot(const TArrayView<const uint8> InBytes);
 
 	// Save a snapshot of this network to the given array of bytes
-	void SaveToSnapshot(TArrayView<uint8> OutBytes) const;
+	UE_API void SaveToSnapshot(TArrayView<uint8> OutBytes) const;
 
 	// Number of bytes required to save or load a snapshot of this network
-	int32 GetSnapshotByteNum() const;
+	UE_API int32 GetSnapshotByteNum() const;
 
 	// If this network is empty or not
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
 	// Gets the network input size
-	int32 GetInputSize() const;
+	UE_API int32 GetInputSize() const;
 	
 	// Gets the network output size
-	int32 GetOutputSize() const;
+	UE_API int32 GetOutputSize() const;
 	
 	// Gets the compatibility hash
-	int32 GetCompatibilityHash() const;
+	UE_API int32 GetCompatibilityHash() const;
 
 	// Gets the content hash
-	int32 GetContentHash() const;
+	UE_API int32 GetContentHash() const;
 
 private:
 
 	// Calls UpdateNetwork to update the internal representation.
-	virtual void PostLoad() override final;
+	UE_API virtual void PostLoad() override final;
 
 	// Uploads the FileData to NNE and updates the internal in-memory representation of the network used for inference.
-	void UpdateNetwork();
+	UE_API void UpdateNetwork();
 
 	// Size of the inputs expected by this network
 	UPROPERTY(VisibleAnywhere, Category = "Network Properties")
@@ -124,7 +126,7 @@ namespace UE::Learning
 	/**
 	* Settings object for a neural network instance
 	*/
-	struct LEARNING_API FNeuralNetworkInferenceSettings
+	struct FNeuralNetworkInferenceSettings
 	{
 		// If to allow for multi-threaded evaluation
 		bool bParallelEvaluation = true;
@@ -136,18 +138,18 @@ namespace UE::Learning
 	/**
 	* Neural Network Object
 	*/
-	struct LEARNING_API FNeuralNetwork
+	struct FNeuralNetwork
 	{
 		/** Create a new inference object for this network with the given maximum batch size and inference settings. */
-		TSharedRef<FNeuralNetworkInference> CreateInferenceObject(
+		UE_API TSharedRef<FNeuralNetworkInference> CreateInferenceObject(
 			const int32 MaxBatchSize,
 			const FNeuralNetworkInferenceSettings& Settings = FNeuralNetworkInferenceSettings());
 
-		bool IsEmpty() const;
-		int32 GetInputSize() const;
-		int32 GetOutputSize() const;
+		UE_API bool IsEmpty() const;
+		UE_API int32 GetInputSize() const;
+		UE_API int32 GetOutputSize() const;
 
-		void UpdateModel(const TSharedPtr<NNE::IModelCPU>& InModel, const int32 InInputSize, const int32 InOutputSize);
+		UE_API void UpdateModel(const TSharedPtr<NNE::IModelCPU>& InModel, const int32 InInputSize, const int32 InOutputSize);
 
 	private:
 
@@ -161,7 +163,7 @@ namespace UE::Learning
 	/**
 	* Neural Network Inference Object
 	*/
-	struct LEARNING_API FNeuralNetworkInference
+	struct FNeuralNetworkInference
 	{
 		/**
 		 * Constructs a new network inference object. Generally this should not be called directly and FNeuralNetwork::CreateInferenceObject should 
@@ -173,7 +175,7 @@ namespace UE::Learning
 		 * @param InOutputSize		Network output size
 		 * @param InSettings		Inference settings
 		 */
-		FNeuralNetworkInference(
+		UE_API FNeuralNetworkInference(
 			UE::NNE::IModelCPU& InModel,
 			const int32 InMaxBatchSize,
 			const int32 InInputSize,
@@ -186,14 +188,14 @@ namespace UE::Learning
 		 * @param Output		The Output Buffer of shape (<= MaxBatchSize, OutputSize)
 		 * @param Input			The Input Buffer of shape (<= MaxBatchSize, InputSize)
 		 */
-		void Evaluate(TLearningArrayView<2, float> Output, const TLearningArrayView<2, const float> Input);
+		UE_API void Evaluate(TLearningArrayView<2, float> Output, const TLearningArrayView<2, const float> Input);
 
 		// This function will re-build the internal Model Instances used for multi-threading. It should be called whenever the given Model is updated. 
-		void ReloadModelInstances(NNE::IModelCPU& Model, const int32 InInputSize, const int32 InOutputSize);
+		UE_API void ReloadModelInstances(NNE::IModelCPU& Model, const int32 InInputSize, const int32 InOutputSize);
 
-		int32 GetMaxBatchSize() const;
-		int32 GetInputSize() const;
-		int32 GetOutputSize() const;
+		UE_API int32 GetMaxBatchSize() const;
+		UE_API int32 GetInputSize() const;
+		UE_API int32 GetOutputSize() const;
 
 	private:
 
@@ -207,7 +209,7 @@ namespace UE::Learning
 	/**
 	* Neural-network based function object.
 	*/
-	struct LEARNING_API FNeuralNetworkFunction
+	struct FNeuralNetworkFunction
 	{
 		/**
 		 * Constructs a Neural Network Function from the given Neural Network
@@ -216,7 +218,7 @@ namespace UE::Learning
 		 * @param InNeuralNetwork		Neural network to use
 		 * @param InInferenceSettings	Inference settings
 		 */
-		FNeuralNetworkFunction(
+		UE_API FNeuralNetworkFunction(
 			const int32 InMaxInstanceNum,
 			const TSharedPtr<FNeuralNetwork>& InNeuralNetwork,
 			const FNeuralNetworkInferenceSettings& InInferenceSettings = FNeuralNetworkInferenceSettings());
@@ -232,16 +234,16 @@ namespace UE::Learning
 		 * @param Input			The Input Buffer of shape (<= MaxInstanceNum, InputSize)
 		 * @param Instances		The instances to evaluate
 		 */
-		void Evaluate(
+		UE_API void Evaluate(
 			TLearningArrayView<2, float> Output,
 			const TLearningArrayView<2, const float> Input,
 			const FIndexSet Instances);
 
 		/** Sets the NeuralNetwork and re-creates the NeuralNetworkInference object. */
-		void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
+		UE_API void UpdateNeuralNetwork(const TSharedPtr<FNeuralNetwork>& NewNeuralNetwork);
 
 		/** Gets the NeuralNetwork associated with this function */
-		const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
+		UE_API const TSharedPtr<FNeuralNetwork>& GetNeuralNetwork() const;
 
 	private:
 
@@ -255,3 +257,5 @@ namespace UE::Learning
 	};
 
 }
+
+#undef UE_API

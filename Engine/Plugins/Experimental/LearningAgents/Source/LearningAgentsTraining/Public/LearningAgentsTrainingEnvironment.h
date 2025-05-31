@@ -7,13 +7,15 @@
 
 #include "LearningAgentsTrainingEnvironment.generated.h"
 
+#define UE_API LEARNINGAGENTSTRAINING_API
+
 namespace UE::Learning
 {
 	struct FResetInstanceBuffer;
 }
 
-UCLASS(Abstract, HideDropdown, BlueprintType, Blueprintable)
-class LEARNINGAGENTSTRAINING_API ULearningAgentsTrainingEnvironment : public ULearningAgentsManagerListener
+UCLASS(MinimalAPI, Abstract, HideDropdown, BlueprintType, Blueprintable)
+class ULearningAgentsTrainingEnvironment : public ULearningAgentsManagerListener
 {
 	GENERATED_BODY()
 
@@ -21,15 +23,15 @@ class LEARNINGAGENTSTRAINING_API ULearningAgentsTrainingEnvironment : public ULe
 public:
 
 	// These constructors/destructors are needed to make forward declarations happy
-	ULearningAgentsTrainingEnvironment();
-	ULearningAgentsTrainingEnvironment(FVTableHelper& Helper);
-	virtual ~ULearningAgentsTrainingEnvironment();
+	UE_API ULearningAgentsTrainingEnvironment();
+	UE_API ULearningAgentsTrainingEnvironment(FVTableHelper& Helper);
+	UE_API virtual ~ULearningAgentsTrainingEnvironment();
 
 	/**
 	 * Constructs the training environment and runs the setup functions for rewards and completions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (DeterminesOutputType = "Class", AutoCreateRefTerm = "TrainerSettings"))
-	static ULearningAgentsTrainingEnvironment* MakeTrainingEnvironment(
+	static UE_API ULearningAgentsTrainingEnvironment* MakeTrainingEnvironment(
 		UPARAM(ref) ULearningAgentsManager*& InManager,
 		TSubclassOf<ULearningAgentsTrainingEnvironment> Class,
 		const FName Name = TEXT("TrainingEnvironment"));
@@ -38,15 +40,15 @@ public:
 	 * Initializes the training environment and runs the setup functions for rewards and completions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerSettings"))
-	void SetupTrainingEnvironment(UPARAM(ref) ULearningAgentsManager*& InManager);
+	UE_API void SetupTrainingEnvironment(UPARAM(ref) ULearningAgentsManager*& InManager);
 
 public:
 
 	//~ Begin ULearningAgentsManagerListener Interface
-	virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
-	virtual void OnAgentsManagerTick_Implementation(const TArray<int32>& AgentIds, const float DeltaTime) override;
+	UE_API virtual void OnAgentsAdded_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsRemoved_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsReset_Implementation(const TArray<int32>& AgentIds) override;
+	UE_API virtual void OnAgentsManagerTick_Implementation(const TArray<int32>& AgentIds, const float DeltaTime) override;
 	//~ End ULearningAgentsManagerListener Interface
 
 // ----- Rewards -----
@@ -59,7 +61,7 @@ public:
 	 * @param AgentId			Agent id to gather reward for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentReward(float& OutReward, const int32 AgentId);
+	UE_API void GatherAgentReward(float& OutReward, const int32 AgentId);
 
 
 	/**
@@ -70,7 +72,7 @@ public:
 	 * @param AgentIds			Agents to gather rewards for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentRewards(TArray<float>& OutRewards, const TArray<int32>& AgentIds);
+	UE_API void GatherAgentRewards(TArray<float>& OutRewards, const TArray<int32>& AgentIds);
 
 // ----- Completions ----- 
 public:
@@ -82,7 +84,7 @@ public:
 	 * @param AgentId			Agent id to gather completion for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentCompletion(ELearningAgentsCompletion& OutCompletion, const int32 AgentId);
+	UE_API void GatherAgentCompletion(ELearningAgentsCompletion& OutCompletion, const int32 AgentId);
 
 	/**
 	 * This callback can be overridden by the Trainer and gathers all the completions for the given set of agents. By default this will call
@@ -92,7 +94,7 @@ public:
 	 * @param AgentIds			Agents to gather completions for.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void GatherAgentCompletions(TArray<ELearningAgentsCompletion>& OutCompletions, const TArray<int32>& AgentIds);
+	UE_API void GatherAgentCompletions(TArray<ELearningAgentsCompletion>& OutCompletions, const TArray<int32>& AgentIds);
 
 // ----- Resets ----- 
 public:
@@ -103,7 +105,7 @@ public:
 	 * @param AgentId			The id of the agent that need resetting.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void ResetAgentEpisode(const int32 AgentId);
+	UE_API void ResetAgentEpisode(const int32 AgentId);
 
 	/**
 	 * This callback can be overridden by the Trainer and resets all episodes for each agent in the given set. By default this will call
@@ -112,7 +114,7 @@ public:
 	 * @param AgentIds			The ids of the agents that need resetting.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "LearningAgents", Meta = (ForceAsFunction))
-	void ResetAgentEpisodes(const TArray<int32>& AgentIds);
+	UE_API void ResetAgentEpisodes(const TArray<int32>& AgentIds);
 
 	// ----- Training Process -----
 public:
@@ -123,7 +125,7 @@ public:
 	 * the next state before evaluating the rewards.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void GatherRewards();
+	UE_API void GatherRewards();
 
 	/**
 	 * Call this function when it is time to evaluate the completions for your agents. This should be done at the beginning
@@ -131,19 +133,19 @@ public:
 	 * the next state before evaluating the completions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	void GatherCompletions();
+	UE_API void GatherCompletions();
 
 	/**
 	 * Returns true if GatherRewards has been called and the reward already set for the given agent.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasReward(const int32 AgentId) const;
+	UE_API bool HasReward(const int32 AgentId) const;
 
 	/**
 	 * Returns true if GatherCompletions has been called and the completion already set for the given agent.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	bool HasCompletion(const int32 AgentId) const;
+	UE_API bool HasCompletion(const int32 AgentId) const;
 
 	/**
 	 * Gets the current reward for an agent. Should be called only after GatherRewards.
@@ -152,7 +154,7 @@ public:
 	 * @returns			The reward
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	float GetReward(const int32 AgentId) const;
+	UE_API float GetReward(const int32 AgentId) const;
 
 	/**
 	 * Gets the current completion for an agent. Should be called only after GatherCompletions.
@@ -161,7 +163,7 @@ public:
 	 * @returns			The completion type
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	ELearningAgentsCompletion GetCompletion(const int32 AgentId) const;
+	UE_API ELearningAgentsCompletion GetCompletion(const int32 AgentId) const;
 
 	/**
 	 * Gets the current elapsed episode time for the given agent.
@@ -170,36 +172,36 @@ public:
 	 * @returns			The elapsed episode time
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AgentId = "-1"))
-	float GetEpisodeTime(const int32 AgentId) const;
+	UE_API float GetEpisodeTime(const int32 AgentId) const;
 
 // ----- Non-blueprint public interface -----
 public:
 
 	/** Gets the rewards as a const array view. */
-	const TLearningArrayView<1, const float> GetRewardArrayView() const;
+	UE_API const TLearningArrayView<1, const float> GetRewardArrayView() const;
 
 	/** Gets the reward iteration value for the given agent id. */
-	uint64 GetRewardIteration(const int32 AgentId) const;
+	UE_API uint64 GetRewardIteration(const int32 AgentId) const;
 
 	/** Gets the agent completion mode for the given agent id. */
-	UE::Learning::ECompletionMode GetAgentCompletion(const int32 AgentId) const;
+	UE_API UE::Learning::ECompletionMode GetAgentCompletion(const int32 AgentId) const;
 
 	/** Gets the agent completions as a const array view. */
-	const TLearningArrayView<1, const UE::Learning::ECompletionMode> GetAgentCompletions() const;
+	UE_API const TLearningArrayView<1, const UE::Learning::ECompletionMode> GetAgentCompletions() const;
 
 	/** Gets the all completions as a const array view. */
-	const TLearningArrayView<1, const UE::Learning::ECompletionMode> GetAllCompletions() const;
+	UE_API const TLearningArrayView<1, const UE::Learning::ECompletionMode> GetAllCompletions() const;
 
 	/** Computes a combined completion buffer for agents that have been completed manually and those which have reached the maximum episode length. */
-	void SetAllCompletions(UE::Learning::FIndexSet AgentSet);
+	UE_API void SetAllCompletions(UE::Learning::FIndexSet AgentSet);
 
 	/** Gets the episode completions as a mutable array view. */
-	TLearningArrayView<1, UE::Learning::ECompletionMode> GetEpisodeCompletions();
+	UE_API TLearningArrayView<1, UE::Learning::ECompletionMode> GetEpisodeCompletions();
 
 	/** Gets the completion iteration value for the given agent id. */
-	uint64 GetCompletionIteration(const int32 AgentId) const;
+	UE_API uint64 GetCompletionIteration(const int32 AgentId) const;
 
-	UE::Learning::FResetInstanceBuffer& GetResetBuffer() const;
+	UE_API UE::Learning::FResetInstanceBuffer& GetResetBuffer() const;
 
 // ----- Private Data ----- 
 private:
@@ -233,3 +235,5 @@ private:
 	/** Number of times completions have been evaluated for all agents */
 	TLearningArray<1, uint64, TInlineAllocator<32>> CompletionIteration;
 };
+
+#undef UE_API

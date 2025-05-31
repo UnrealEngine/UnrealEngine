@@ -4,6 +4,8 @@
 
 #include "Tools/BaseAssetToolkit.h"
 
+#define UE_API WORKSPACEEDITOR_API
+
 class UWorkspaceAssetEditor;
 class UWorkspaceSchema;
 class UWorkspace;
@@ -18,10 +20,10 @@ using FOnClearGlobalSelection = FSimpleDelegate;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocussedDocumentChanged, TObjectPtr<UObject>);
 
 // RAII helper allowing for a multi-widget selection scope within a WorkspaceEditor instance
-struct WORKSPACEEDITOR_API FWorkspaceEditorSelectionScope
+struct FWorkspaceEditorSelectionScope
 {
-	FWorkspaceEditorSelectionScope(const TSharedPtr<class IWorkspaceEditor>& InWorkspaceEditor);	
-	~FWorkspaceEditorSelectionScope();
+	UE_API FWorkspaceEditorSelectionScope(const TSharedPtr<class IWorkspaceEditor>& InWorkspaceEditor);	
+	UE_API ~FWorkspaceEditorSelectionScope();
 
 	TWeakPtr<class IWorkspaceEditor> WeakWorkspaceEditor; 
 };
@@ -106,3 +108,5 @@ public:
 };
 
 }
+
+#undef UE_API

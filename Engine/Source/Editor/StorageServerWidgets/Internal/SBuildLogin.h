@@ -10,7 +10,9 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class STORAGESERVERWIDGETS_API SBuildLogin : public SCompoundWidget
+#define UE_API STORAGESERVERWIDGETS_API
+
+class SBuildLogin : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SBuildLogin)
 		: _ZenServiceInstance(nullptr)
@@ -22,12 +24,14 @@ class STORAGESERVERWIDGETS_API SBuildLogin : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
-	TSharedRef<SWidget> GetGridPanel();
+	UE_API TSharedRef<SWidget> GetGridPanel();
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
 };
+
+#undef UE_API

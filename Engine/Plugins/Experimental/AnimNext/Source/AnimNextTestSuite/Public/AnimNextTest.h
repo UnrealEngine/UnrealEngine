@@ -4,6 +4,8 @@
 
 #include "AnimNextTest.generated.h"
 
+#define UE_API ANIMNEXTTESTSUITE_API
+
 //// --- Raw type ---
 USTRUCT()
 struct FAnimNextTestData
@@ -17,10 +19,12 @@ struct FAnimNextTestData
 namespace UE::AnimNext::Tests
 {
 
-struct ANIMNEXTTESTSUITE_API FUtils final
+struct FUtils final
 {
 	// Clean up after tests. Clears transaction buffer, collects garbage
-	static void CleanupAfterTests();
+	static UE_API void CleanupAfterTests();
 };
 
 }
+
+#undef UE_API

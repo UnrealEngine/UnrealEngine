@@ -275,7 +275,7 @@ public:
 };
 
 USTRUCT()
-struct WORKSPACEEDITOR_API FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemData
+struct FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemData
 {
 	GENERATED_BODY()
 
