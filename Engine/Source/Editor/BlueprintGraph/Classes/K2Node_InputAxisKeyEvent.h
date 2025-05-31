@@ -16,6 +16,8 @@
 
 #include "K2Node_InputAxisKeyEvent.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FBlueprintActionDatabaseRegistrar;
 class UClass;
@@ -24,8 +26,8 @@ class UEdGraph;
 class UObject;
 struct FLinearColor;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_InputAxisKeyEvent : public UK2Node_Event
+UCLASS(MinimalAPI)
+class UK2Node_InputAxisKeyEvent : public UK2Node_Event
 {
 	GENERATED_UCLASS_BODY()
 
@@ -45,29 +47,31 @@ class BLUEPRINTGRAPH_API UK2Node_InputAxisKeyEvent : public UK2Node_Event
 	uint32 bOverrideParentBinding : 1;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin EdGraphNode Interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
 	//~ End EdGraphNode Interface
 
 	//~ Begin UK2Node Interface
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
 	virtual bool ShouldShowNodeProperties() const override{ return true; }
-	virtual UClass* GetDynamicBindingClass() const override;
-	virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FBlueprintNodeSignature GetSignature() const override;
+	UE_API virtual UClass* GetDynamicBindingClass() const override;
+	UE_API virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FBlueprintNodeSignature GetSignature() const override;
 	//~ End UK2Node Interface
 
-	void Initialize(const FKey AxisKey);
+	UE_API void Initialize(const FKey AxisKey);
 
 private:
 	/** Constructing FText strings can be costly, so we cache the node's tooltip */
 	FNodeTextCache CachedTooltip;
 };
+
+#undef UE_API

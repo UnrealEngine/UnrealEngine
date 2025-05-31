@@ -21,12 +21,14 @@
 
 #include <limits>
 
+#define UE_API TRACEINSIGHTS_API
+
 class FTimingTrackViewport;
 struct FGraphSeriesEvent;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FGraphValueViewport
+class FGraphValueViewport
 {
 public:
 	/**
@@ -72,12 +74,12 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FGraphSeries
+class FGraphSeries
 {
 	friend class FGraphTrack;
 	friend class FGraphTrackBuilder;
 
-	INSIGHTS_DECLARE_RTTI_BASE(FGraphSeries)
+	INSIGHTS_DECLARE_RTTI_BASE(FGraphSeries, UE_API)
 
 public:
 	struct FBox
@@ -88,8 +90,8 @@ public:
 	};
 
 public:
-	FGraphSeries();
-	virtual ~FGraphSeries();
+	UE_API FGraphSeries();
+	UE_API virtual ~FGraphSeries();
 
 	const FText& GetName() const { return Name; }
 	void SetName(const TCHAR* InName) { Name = FText::FromString(InName); }
@@ -215,15 +217,15 @@ public:
 	 * @return A pointer to an Event located at (X, Y) coordinates, if any; nullptr if no event is located at respective coordinates
 	 * The returned pointer is valid only temporary until next Reset() or next usage of FGraphTrackBuilder for this series/track.
 	 */
-	const FGraphSeriesEvent* GetEvent(const float PosX, const float PosY, const FTimingTrackViewport& Viewport, bool bCheckLine, bool bCheckBox) const;
+	UE_API const FGraphSeriesEvent* GetEvent(const float PosX, const float PosY, const FTimingTrackViewport& Viewport, bool bCheckLine, bool bCheckBox) const;
 
 	/** Updates the track's auto-zoom. Does nothing if IsAutoZoomEnabled() is false. */
-	void UpdateAutoZoom(const float InTopY, const float InBottomY, const double InMinEventValue, const double InMaxEventValue, const bool bIsAutoZoomAnimated = true);
+	UE_API void UpdateAutoZoom(const float InTopY, const float InBottomY, const double InMinEventValue, const double InMaxEventValue, const bool bIsAutoZoomAnimated = true);
 
 	/** Updates the track's auto-zoom. Returns true if viewport was changed. Sets bIsAutoZoomDirty=true if needs another update. */
-	bool UpdateAutoZoomEx(const float InTopY, const float InBottomY, const double InMinEventValue, const double InMaxEventValue, const bool bIsAutoZoomAnimated);
+	UE_API bool UpdateAutoZoomEx(const float InTopY, const float InBottomY, const double InMinEventValue, const double InMaxEventValue, const bool bIsAutoZoomAnimated);
 
-	virtual FString FormatValue(double Value) const;
+	UE_API virtual FString FormatValue(double Value) const;
 
 private:
 	FText Name;
@@ -252,3 +254,5 @@ protected:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

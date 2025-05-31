@@ -13,6 +13,8 @@
 
 #include "AssetDefinition.generated.h"
 
+#define UE_API ASSETDEFINITION_API
+
 class IToolkitHost;
 class UThumbnailInfo;
 struct FAssetDisplayInfo;
@@ -267,29 +269,29 @@ struct FAssetOpenSupportArgs
  * These are just some common asset categories.  You're not at all limited to these, and can register an "Advanced"
  * category with the IAssetTools::RegisterAdvancedAssetCategory.
  */
-struct ASSETDEFINITION_API EAssetCategoryPaths
+struct EAssetCategoryPaths
 {
 	// This category is special, "Basic" assets appear at the very top level and are not placed into any submenu.
 	// Arguably the basic category should not exist and should instead be user configurable on what they feel should be
 	// top level assets.
-	static FAssetCategoryPath Basic;
+	static UE_API FAssetCategoryPath Basic;
 	
-	static FAssetCategoryPath Animation;
-	static FAssetCategoryPath Audio;
-	static FAssetCategoryPath Blueprint;
-	static FAssetCategoryPath Cinematics;
-	static FAssetCategoryPath Foliage;
-	static FAssetCategoryPath FX;
-	static FAssetCategoryPath Gameplay;
-	static FAssetCategoryPath AI;
-	static FAssetCategoryPath Input;
-	static FAssetCategoryPath Material;
-	static FAssetCategoryPath Media;
-	static FAssetCategoryPath Misc;
-	static FAssetCategoryPath Physics;
-	static FAssetCategoryPath Texture;
-	static FAssetCategoryPath UI;
-	static FAssetCategoryPath World;
+	static UE_API FAssetCategoryPath Animation;
+	static UE_API FAssetCategoryPath Audio;
+	static UE_API FAssetCategoryPath Blueprint;
+	static UE_API FAssetCategoryPath Cinematics;
+	static UE_API FAssetCategoryPath Foliage;
+	static UE_API FAssetCategoryPath FX;
+	static UE_API FAssetCategoryPath Gameplay;
+	static UE_API FAssetCategoryPath AI;
+	static UE_API FAssetCategoryPath Input;
+	static UE_API FAssetCategoryPath Material;
+	static UE_API FAssetCategoryPath Media;
+	static UE_API FAssetCategoryPath Misc;
+	static UE_API FAssetCategoryPath Physics;
+	static UE_API FAssetCategoryPath Texture;
+	static UE_API FAssetCategoryPath UI;
+	static UE_API FAssetCategoryPath World;
 };
 
 struct FAssetOpenSupport
@@ -448,16 +450,16 @@ public:
  * Blueprints provide a filter for Blueprint Class, but they also provide the filters for Blueprint Interface, Blueprint Macro Library and Blueprint Function library,
  * which are all UBlueprint assets, but differ based on Asset Tag data.
  */
-UCLASS(Abstract)
-class ASSETDEFINITION_API UAssetDefinition : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UAssetDefinition : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UAssetDefinition();
+	UE_API UAssetDefinition();
 
 	//Begin UObject
-	virtual void PostCDOContruct() override;
+	UE_API virtual void PostCDOContruct() override;
 	//End UObject
 	
 public:
@@ -483,7 +485,7 @@ public:
 	virtual FText GetAssetDescription(const FAssetData& AssetData) const { return FText::GetEmpty(); }
 
 	/** Gets a list of categories this asset is in, these categories are used to help organize */
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const;
+	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const;
 	
 public:
 	// Common Operations
@@ -551,7 +553,7 @@ public:
 	}
 
 protected:
-	virtual void BuildFilters(TArray<FAssetFilterData>& OutFilters) const;
+	UE_API virtual void BuildFilters(TArray<FAssetFilterData>& OutFilters) const;
 
 public:
 	// Extras
@@ -567,10 +569,10 @@ public:
 	 * @param InArgs The asset data of the assets we want the source files from and in which format we want the file path to be.
 	 * @param SourceFileFunc A function that is called for each source file found. The call back must return true to continue the enumeration.
 	 */
-	virtual EAssetCommandResult GetSourceFiles(const FAssetSourceFilesArgs& InArgs, TFunctionRef<bool(const FAssetSourceFilesResult& InSourceFile)> SourceFileFunc) const;
+	UE_API virtual EAssetCommandResult GetSourceFiles(const FAssetSourceFilesArgs& InArgs, TFunctionRef<bool(const FAssetSourceFilesResult& InSourceFile)> SourceFileFunc) const;
 
 	UE_DEPRECATED(5.3, "This override will be removed because it doesn't account that the resolution of a relative path to its absolute path may varies based on the asset implementation.")
-	virtual EAssetCommandResult GetSourceFiles(const FAssetData& InAsset, TFunctionRef<void(const FAssetImportInfo& AssetImportData)> SourceFileFunc) const;
+	UE_API virtual EAssetCommandResult GetSourceFiles(const FAssetData& InAsset, TFunctionRef<void(const FAssetImportInfo& AssetImportData)> SourceFileFunc) const;
 
 	// Diffing Assets
 	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
@@ -646,7 +648,7 @@ public:
 	//    Please continue to use EAssetCommandResult and FAssetSupportResponse, for those kinds of commands.
 
 protected:
-	virtual bool CanRegisterStatically() const;
+	UE_API virtual bool CanRegisterStatically() const;
 
 protected:
 	EIncludeClassInFilter IncludeClassInFilter = EIncludeClassInFilter::IfClassIsNotAbstract;
@@ -656,3 +658,5 @@ private:
 
 	friend class UAssetDefinitionRegistry;
 };
+
+#undef UE_API

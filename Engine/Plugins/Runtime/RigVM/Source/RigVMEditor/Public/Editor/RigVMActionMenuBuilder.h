@@ -9,6 +9,8 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class FBlueprintActionFilter;
 class FRigVMEditorBase;
 
@@ -29,7 +31,7 @@ struct FBlueprintActionInfo;
  * FRigVMActionMenuItems for actions that pass. Takes care of generating the 
  * each menu item's category/name/etc.
  */
-struct RIGVMEDITOR_API FRigVMActionMenuBuilder : public FGraphActionListBuilderBase
+struct FRigVMActionMenuBuilder : public FGraphActionListBuilderBase
 {
 public:
 	/** Flags used to configure the builder. */
@@ -51,10 +53,10 @@ public:
 	 * 
 	 * @param Flags	- Optional configuration flags.
 	 */
-	FRigVMActionMenuBuilder(EConfigFlags Flags = EConfigFlags::DefaultConfig);
+	UE_API FRigVMActionMenuBuilder(EConfigFlags Flags = EConfigFlags::DefaultConfig);
 	
 	// FGraphActionListBuilderBase interface
-	virtual void Empty() override;
+	UE_API virtual void Empty() override;
 	// End FGraphActionListBuilderBase interface
 	
 	/**
@@ -69,27 +71,27 @@ public:
 	 * @param  MenuOrder The sort order to assign this section of the menu (higher numbers come first).
 	 * @param  Flags	 Set of ESectionFlags to customize this menu section.
 	 */
-	void AddMenuSection(FBlueprintActionFilter const& Filter, FText const& Heading = FText::GetEmpty());
+	UE_API void AddMenuSection(FBlueprintActionFilter const& Filter, FText const& Heading = FText::GetEmpty());
 	
 	/**
 	 * Regenerates the entire menu list from the cached menu sections. Filters 
 	 * and adds action items from the blueprint action database (as defined by 
 	 * the MenuSections list).
 	 */
-	void RebuildActionList();
+	UE_API void RebuildActionList();
 
 	/** Returns the current number of actions that are still pending */
-	int32 GetNumPendingActions() const;
+	UE_API int32 GetNumPendingActions() const;
 
 	/** Processes any actions that may be added asynchronously or across multiple frames. Returns true if one or more actions were added into the list. */
-	bool ProcessPendingActions();
+	UE_API bool ProcessPendingActions();
 
 	/** Returns the normalized completion state when processing pending actions (e.g. for a status indicator) */
-	float GetPendingActionsProgress() const;
+	UE_API float GetPendingActionsProgress() const;
 
 protected:
 	// Adds menu items for the given database action.
-	void MakeMenuItems(FBlueprintActionInfo& InAction);
+	UE_API void MakeMenuItems(FBlueprintActionInfo& InAction);
 
 
 private:
@@ -111,3 +113,5 @@ private:
 };
 
 ENUM_CLASS_FLAGS(FRigVMActionMenuBuilder::EConfigFlags);
+
+#undef UE_API

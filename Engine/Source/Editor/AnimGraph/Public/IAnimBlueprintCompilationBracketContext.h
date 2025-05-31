@@ -8,7 +8,7 @@ class FCompilerResultsLog;
 class UAnimGraphNode_Base;
 
 // Interface passed to start/end compilation delegates
-class ANIMGRAPH_API IAnimBlueprintCompilationBracketContext
+class IAnimBlueprintCompilationBracketContext
 {
 public:	
 	virtual ~IAnimBlueprintCompilationBracketContext() {}

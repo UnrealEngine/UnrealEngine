@@ -6,28 +6,32 @@
 
 #include "PythonAutomationTest.generated.h"
 
-UCLASS(meta = (ScriptName = "PyAutomationTest"))
-class PYTHONAUTOMATIONTEST_API UPyAutomationTestLibrary : public UBlueprintFunctionLibrary
+#define UE_API PYTHONAUTOMATIONTEST_API
+
+UCLASS(MinimalAPI, meta = (ScriptName = "PyAutomationTest"))
+class UPyAutomationTestLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "PyAutomationTest")
-	static void SetIsRunningPyLatentCommand(bool isRunning);
+	static UE_API void SetIsRunningPyLatentCommand(bool isRunning);
 
 	UFUNCTION(BlueprintCallable, Category = "PyAutomationTest")
-	static bool GetIsRunningPyLatentCommand();
+	static UE_API bool GetIsRunningPyLatentCommand();
 
 	UFUNCTION(BlueprintCallable, Category = "PyAutomationTest")
-	static void SetPyLatentCommandTimeout(float Seconds);
+	static UE_API void SetPyLatentCommandTimeout(float Seconds);
 
 	UFUNCTION(BlueprintCallable, Category = "PyAutomationTest")
-	static float GetPyLatentCommandTimeout();
+	static UE_API float GetPyLatentCommandTimeout();
 
 	UFUNCTION(BlueprintCallable, Category = "PyAutomationTest")
-	static void ResetPyLatentCommand();
+	static UE_API void ResetPyLatentCommand();
 
 private:
-	static bool IsRunningPyLatentCommand;
-	static float PyLatentCommandTimeout;
+	static UE_API bool IsRunningPyLatentCommand;
+	static UE_API float PyLatentCommandTimeout;
 };
+
+#undef UE_API

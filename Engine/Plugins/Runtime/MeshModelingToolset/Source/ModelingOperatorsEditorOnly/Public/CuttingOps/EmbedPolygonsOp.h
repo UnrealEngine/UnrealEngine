@@ -10,6 +10,8 @@
 
 #include "EmbedPolygonsOp.generated.h"
 
+#define UE_API MODELINGOPERATORSEDITORONLY_API
+
 
 UENUM()
 enum class EEmbeddedPolygonOpMethod : uint8
@@ -27,7 +29,7 @@ namespace Geometry
 {
 
 
-class MODELINGOPERATORSEDITORONLY_API FEmbedPolygonsOp : public FDynamicMeshOperator
+class FEmbedPolygonsOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FEmbedPolygonsOp() {}
@@ -57,7 +59,7 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 	// Outputs
@@ -66,16 +68,17 @@ public:
 	bool bOperationSucceeded;
 
 private:
-	void RecordEmbeddedEdges(TArray<int>& PathVertIDs);
+	UE_API void RecordEmbeddedEdges(TArray<int>& PathVertIDs);
 
-	void BooleanPath(FProgressCancel* Progress);
+	UE_API void BooleanPath(FProgressCancel* Progress);
 
 	// Fix issues like self-intersection on an input polygon
 	// Note: We could change this to return an array of general polygons in the future, to handle the most general case,
 	// but currently the embedding process does not support holes
-	TArray<FPolygon2d> CleanPolygon(const FPolygon2d& Input);
+	UE_API TArray<FPolygon2d> CleanPolygon(const FPolygon2d& Input);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

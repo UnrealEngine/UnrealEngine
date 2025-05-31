@@ -50,7 +50,7 @@ DECLARE_EVENT_OneParam(URigVMBlueprint, FOnRigVMRequestInspectObject, const TArr
 DECLARE_EVENT_OneParam(URigVMBlueprint, FOnRigVMRequestInspectMemoryStorage, const TArray<FRigVMMemoryStorageStruct*>&);
 
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMPythonSettings
+struct FRigVMPythonSettings
 {
 	GENERATED_BODY();
 
@@ -69,7 +69,7 @@ enum class ERigVMTagDisplayMode : uint8
 };
 
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMEdGraphDisplaySettings
+struct FRigVMEdGraphDisplaySettings
 {
 	GENERATED_BODY();
 
@@ -159,10 +159,10 @@ struct RIGVMDEVELOPER_API FRigVMEdGraphDisplaySettings
 	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
 	ERigVMTagDisplayMode TagDisplayMode;
 
-	void SetTotalMicroSeconds(double InTotalMicroSeconds);
-	void SetLastMinMicroSeconds(double InMinMicroSeconds);
-	void SetLastMaxMicroSeconds(double InMaxMicroSeconds);
-	double AggregateAverage(TArray<double>& InFrames, double InPrevious, double InNext) const;
+	RIGVMDEVELOPER_API void SetTotalMicroSeconds(double InTotalMicroSeconds);
+	RIGVMDEVELOPER_API void SetLastMinMicroSeconds(double InMinMicroSeconds);
+	RIGVMDEVELOPER_API void SetLastMaxMicroSeconds(double InMaxMicroSeconds);
+	RIGVMDEVELOPER_API double AggregateAverage(TArray<double>& InFrames, double InPrevious, double InNext) const;
 };
 
 enum class UE_DEPRECATED(5.4, "Pease, use ERigVMLoadType") ERigVMBlueprintLoadType : uint8
@@ -172,7 +172,7 @@ enum class UE_DEPRECATED(5.4, "Pease, use ERigVMLoadType") ERigVMBlueprintLoadTy
 };
 
 USTRUCT(meta = (Deprecated = "5.2"))
-struct RIGVMDEVELOPER_API FRigVMOldPublicFunctionArg
+struct FRigVMOldPublicFunctionArg
 {
 	GENERATED_BODY();
 	
@@ -199,11 +199,11 @@ struct RIGVMDEVELOPER_API FRigVMOldPublicFunctionArg
 	UPROPERTY()
 	ERigVMPinDirection Direction;
 
-	FEdGraphPinType GetPinType() const;
+	RIGVMDEVELOPER_API FEdGraphPinType GetPinType() const;
 };
 
 USTRUCT(meta = (Deprecated = "5.2"))
-struct RIGVMDEVELOPER_API FRigVMOldPublicFunctionData
+struct FRigVMOldPublicFunctionData
 {
 	GENERATED_BODY();
 
@@ -229,75 +229,75 @@ struct RIGVMDEVELOPER_API FRigVMOldPublicFunctionData
 	UPROPERTY()
 	TArray<FRigVMOldPublicFunctionArg> Arguments;
 
-	bool IsMutable() const;
+	RIGVMDEVELOPER_API bool IsMutable() const;
 };
 
 
-UCLASS(BlueprintType, meta=(IgnoreClassThumbnail))
-class RIGVMDEVELOPER_API URigVMBlueprint : public UBlueprint, public IRigVMClientHost, public IRigVMExternalDependencyManager
+UCLASS(MinimalAPI, BlueprintType, meta=(IgnoreClassThumbnail))
+class URigVMBlueprint : public UBlueprint, public IRigVMClientHost, public IRigVMExternalDependencyManager
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	URigVMBlueprint();
+	RIGVMDEVELOPER_API URigVMBlueprint();
 
-	void CommonInitialization(const FObjectInitializer& ObjectInitializer);
+	RIGVMDEVELOPER_API void CommonInitialization(const FObjectInitializer& ObjectInitializer);
 	
-	void InitializeModelIfRequired(bool bRecompileVM = true);
+	RIGVMDEVELOPER_API void InitializeModelIfRequired(bool bRecompileVM = true);
 
 	/** Get the (full) generated class for this rigvm blueprint */
-	URigVMBlueprintGeneratedClass* GetRigVMBlueprintGeneratedClass() const;
+	RIGVMDEVELOPER_API URigVMBlueprintGeneratedClass* GetRigVMBlueprintGeneratedClass() const;
 
 	/** Get the (skeleton) generated class for this rigvm blueprint */
-	URigVMBlueprintGeneratedClass* GetRigVMBlueprintSkeletonClass() const;
+	RIGVMDEVELOPER_API URigVMBlueprintGeneratedClass* GetRigVMBlueprintSkeletonClass() const;
 
 	/** Returns the class used as the super class for all generated classes */
 	virtual UClass* GetRigVMBlueprintGeneratedClassPrototype() const { return URigVMBlueprintGeneratedClass::StaticClass(); }
 
 	/** Returns the settings defaults for this blueprint */
-	URigVMEditorSettings* GetRigVMEditorSettings() const;
+	RIGVMDEVELOPER_API URigVMEditorSettings* GetRigVMEditorSettings() const;
 
 #if WITH_EDITOR
 	/** Returns true if a given panel node factory is compatible this blueprint */
-	virtual const FLazyName& GetPanelNodeFactoryName() const;
+	RIGVMDEVELOPER_API virtual const FLazyName& GetPanelNodeFactoryName() const;
 
 	/** Returns true if a given panel pin factory is compatible this blueprint */
-	virtual const FLazyName& GetPanelPinFactoryName() const;
+	RIGVMDEVELOPER_API virtual const FLazyName& GetPanelPinFactoryName() const;
 
 	static inline const FLazyName RigVMPanelNodeFactoryName = FLazyName(TEXT("FRigVMEdGraphPanelNodeFactory"));
 	static inline const FLazyName RigVMPanelPinFactoryName = FLazyName(TEXT("FRigVMEdGraphPanelPinFactory"));
 
 	/** Returns the editor module to be used for this blueprint */
-	virtual IRigVMEditorModule* GetEditorModule() const;
+	RIGVMDEVELOPER_API virtual IRigVMEditorModule* GetEditorModule() const;
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	RIGVMDEVELOPER_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 
 	// UBlueprint interface
-	virtual UClass* GetBlueprintClass() const override;
-	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
+	RIGVMDEVELOPER_API virtual UClass* GetBlueprintClass() const override;
+	RIGVMDEVELOPER_API virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) override;
 	virtual bool SupportedByDefaultBlueprintFactory() const override { return false; }
 	virtual bool IsValidForBytecodeOnlyRecompile() const override { return false; }
-	virtual void LoadModulesRequiredForCompilation() override;
-	virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void SetObjectBeingDebugged(UObject* NewObject) override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	virtual void PostLoad() override;
+	RIGVMDEVELOPER_API virtual void LoadModulesRequiredForCompilation() override;
+	RIGVMDEVELOPER_API virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	RIGVMDEVELOPER_API virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	RIGVMDEVELOPER_API virtual void SetObjectBeingDebugged(UObject* NewObject) override;
+	RIGVMDEVELOPER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	RIGVMDEVELOPER_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	RIGVMDEVELOPER_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static RIGVMDEVELOPER_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 	virtual bool IsPostLoadThreadSafe() const override { return false; }
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
-	virtual void ReplaceDeprecatedNodes() override;
-	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	RIGVMDEVELOPER_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	RIGVMDEVELOPER_API virtual void ReplaceDeprecatedNodes() override;
+	RIGVMDEVELOPER_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	RIGVMDEVELOPER_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	RIGVMDEVELOPER_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	RIGVMDEVELOPER_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	virtual bool SupportsGlobalVariables() const override { return true; }
 	virtual bool SupportsLocalVariables() const override { return true; }
@@ -306,16 +306,16 @@ public:
 	virtual bool SupportsDelegates() const override { return false; }
 	virtual bool SupportsEventGraphs() const override { return true; }
 	virtual bool SupportsAnimLayers() const override { return false; }
-	virtual bool ExportGraphToText(UEdGraph* InEdGraph, FString& OutText) override;
-	virtual bool TryImportGraphFromText(const FString& InClipboardText, UEdGraph** OutGraphPtr = nullptr) override;
-	virtual bool CanImportGraphFromText(const FString& InClipboardText) override;
-	virtual bool RequiresForceLoadMembers(UObject* InObject) const override;
+	RIGVMDEVELOPER_API virtual bool ExportGraphToText(UEdGraph* InEdGraph, FString& OutText) override;
+	RIGVMDEVELOPER_API virtual bool TryImportGraphFromText(const FString& InClipboardText, UEdGraph** OutGraphPtr = nullptr) override;
+	RIGVMDEVELOPER_API virtual bool CanImportGraphFromText(const FString& InClipboardText) override;
+	RIGVMDEVELOPER_API virtual bool RequiresForceLoadMembers(UObject* InObject) const override;
 
 	// UObject interface
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
+	RIGVMDEVELOPER_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	RIGVMDEVELOPER_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	/** Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. */
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	RIGVMDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 
 	//  --- IRigVMClientHost interface Start---
 	virtual FString GetAssetName() const override { return GetName(); }
@@ -325,103 +325,103 @@ public:
 	virtual UClass* GetRigVMEdGraphNodeClass() const override { return URigVMEdGraphNode::StaticClass(); }
 	virtual UClass* GetRigVMEdGraphSchemaClass() const override { return URigVMEdGraphSchema::StaticClass(); }
 	virtual UClass* GetRigVMEditorSettingsClass() const override { return URigVMEditorSettings::StaticClass(); }
-	virtual FRigVMClient* GetRigVMClient() override;
-	virtual const FRigVMClient* GetRigVMClient() const override;
-	virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() override;
-	virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const override;
-	virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const override;
-	virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const override;
-	virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override;
-	virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override;
-	virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override;
-	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
-	virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const override;
+	RIGVMDEVELOPER_API virtual FRigVMClient* GetRigVMClient() override;
+	RIGVMDEVELOPER_API virtual const FRigVMClient* GetRigVMClient() const override;
+	RIGVMDEVELOPER_API virtual IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() override;
+	RIGVMDEVELOPER_API virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const override;
+	RIGVMDEVELOPER_API virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const override;
+	RIGVMDEVELOPER_API virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override;
+	RIGVMDEVELOPER_API virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override;
+	RIGVMDEVELOPER_API virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override;
+	RIGVMDEVELOPER_API virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
+	RIGVMDEVELOPER_API virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const override;
 
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual void RecompileVM() override;
+	RIGVMDEVELOPER_API virtual void RecompileVM() override;
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual void RecompileVMIfRequired() override;
+	RIGVMDEVELOPER_API virtual void RecompileVMIfRequired() override;
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual void RequestAutoVMRecompilation() override;
+	RIGVMDEVELOPER_API virtual void RequestAutoVMRecompilation() override;
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	virtual void SetAutoVMRecompile(bool bAutoRecompile) override { bAutoRecompileVM = bAutoRecompile; }
 	UFUNCTION(BlueprintPure, Category = "RigVM Blueprint")
 	virtual bool GetAutoVMRecompile() const override { return bAutoRecompileVM; }
 
-	virtual void IncrementVMRecompileBracket() override;
-	virtual void DecrementVMRecompileBracket() override;
+	RIGVMDEVELOPER_API virtual void IncrementVMRecompileBracket() override;
+	RIGVMDEVELOPER_API virtual void DecrementVMRecompileBracket() override;
 
 	// this is needed since even after load
 	// model data can change while the RigVM BP is not opened
 	// for example, if a user defined struct changed after BP load,
 	// any pin that references the struct needs to be regenerated
-	virtual void RefreshAllModels(ERigVMLoadType InLoadType = ERigVMLoadType::PostLoad) override;
+	RIGVMDEVELOPER_API virtual void RefreshAllModels(ERigVMLoadType InLoadType = ERigVMLoadType::PostLoad) override;
 
 	// RigVMRegistry changes can be triggered when new user defined types(structs/enums) are added/removed
 	// in which case we have to refresh the model
-	virtual void OnRigVMRegistryChanged() override;
+	RIGVMDEVELOPER_API virtual void OnRigVMRegistryChanged() override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual void RequestRigVMInit() override;
+	RIGVMDEVELOPER_API virtual void RequestRigVMInit() override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const override;
-	virtual URigVMGraph* GetModel(const FString& InNodePath) const override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* GetModel(const FString& InNodePath) const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMGraph* GetDefaultModel() const override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* GetDefaultModel() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual TArray<URigVMGraph*> GetAllModels() const override;
+	RIGVMDEVELOPER_API virtual TArray<URigVMGraph*> GetAllModels() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const override;
+	RIGVMDEVELOPER_API virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo = true) override;
+	RIGVMDEVELOPER_API virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo = true) override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
+	RIGVMDEVELOPER_API virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override;
 
-	virtual FRigVMGetFocusedGraph& OnGetFocusedGraph() override;
-	virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const override;
-
-	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMGraph* GetFocusedModel() const override;
+	RIGVMDEVELOPER_API virtual FRigVMGetFocusedGraph& OnGetFocusedGraph() override;
+	RIGVMDEVELOPER_API virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const override;
+	RIGVMDEVELOPER_API virtual URigVMGraph* GetFocusedModel() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const override;
+	RIGVMDEVELOPER_API virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override;
-
-	virtual URigVMController* GetController(const UEdGraph* InEdGraph) const override;
-	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override;
+	RIGVMDEVELOPER_API virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const override;
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
+	RIGVMDEVELOPER_API virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override;
+
+	RIGVMDEVELOPER_API virtual URigVMController* GetController(const UEdGraph* InEdGraph) const override;
+	RIGVMDEVELOPER_API virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override;
+
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
+	RIGVMDEVELOPER_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
 
 	virtual void SetupPinRedirectorsForBackwardsCompatibility() override {};
 
-	virtual FRigVMGraphModifiedEvent& OnModified() override;
+	RIGVMDEVELOPER_API virtual FRigVMGraphModifiedEvent& OnModified() override;
 
-	virtual bool IsFunctionPublic(const FName& InFunctionName) const override;
-	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override;
+	RIGVMDEVELOPER_API virtual bool IsFunctionPublic(const FName& InFunctionName) const override;
+	RIGVMDEVELOPER_API virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override;
 
-	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override;
+	RIGVMDEVELOPER_API virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override;
 
 	//  --- IRigVMClientHost interface End ---
 
 	//  --- IRigVMExternalDependencyManager interface Start ---
 
-	virtual TArray<FRigVMExternalDependency> GetExternalDependenciesForCategory(const FName& InCategory) const override;
+	RIGVMDEVELOPER_API virtual TArray<FRigVMExternalDependency> GetExternalDependenciesForCategory(const FName& InCategory) const override;
 	
 	//  --- IRigVMExternalDependencyManager interface End ---
 
@@ -432,7 +432,7 @@ public:
 	FOnRigVMRequestInspectMemoryStorage& OnRequestInspectMemoryStorage() { return OnRequestInspectMemoryStorageEvent; }
 	void RequestInspectMemoryStorage(const TArray<FRigVMMemoryStorageStruct*>& InMemoryStorageStructs) { OnRequestInspectMemoryStorageEvent.Broadcast(InMemoryStorageStructs); }
 
-	void AddVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const;
+	RIGVMDEVELOPER_API void AddVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const;
 
 #endif	// #if WITH_EDITOR
 
@@ -440,12 +440,12 @@ public:
 
 	virtual bool ShouldBeMarkedDirtyUponTransaction() const override { return false; }
 
-	URigVMGraph* GetTemplateModel(bool bIsFunctionLibrary = false);
-	URigVMController* GetTemplateController(bool bIsFunctionLibrary = false);
+	RIGVMDEVELOPER_API URigVMGraph* GetTemplateModel(bool bIsFunctionLibrary = false);
+	RIGVMDEVELOPER_API URigVMController* GetTemplateController(bool bIsFunctionLibrary = false);
 
 #if WITH_EDITOR
-	UEdGraph* GetEdGraph(const URigVMGraph* InModel) const;
-	UEdGraph* GetEdGraph(const FString& InNodePath) const;
+	RIGVMDEVELOPER_API UEdGraph* GetEdGraph(const URigVMGraph* InModel) const;
+	RIGVMDEVELOPER_API UEdGraph* GetEdGraph(const FString& InNodePath) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -455,19 +455,19 @@ public:
 
 	// Returns a list of dependencies of this blueprint.
 	// Dependencies are blueprints that contain functions used in this blueprint
-	TArray<URigVMBlueprint*> GetDependencies(bool bRecursive = false) const;
+	RIGVMDEVELOPER_API TArray<URigVMBlueprint*> GetDependencies(bool bRecursive = false) const;
 
 	// Returns a list of dependents as unresolved soft object pointers.
 	// A dependent is a blueprint which uses a function defined in this blueprint.
 	// This function is not recursive, since it avoids opening the asset.
 	// Use GetDependentBlueprints as an alternative.
-	TArray<FAssetData> GetDependentAssets() const;
+	RIGVMDEVELOPER_API TArray<FAssetData> GetDependentAssets() const;
 
 	// Returns a list of dependents as resolved blueprints.
 	// A dependent is a blueprint which uses a function defined in this blueprint.
 	// If bOnlyLoaded is false, this function loads the dependent assets and can introduce a large cost
 	// depending on the size / count of assets in the project.
-	TArray<URigVMBlueprint*> GetDependentBlueprints(bool bRecursive = false, bool bOnlyLoaded = false) const;
+	RIGVMDEVELOPER_API TArray<URigVMBlueprint*> GetDependentBlueprints(bool bRecursive = false, bool bOnlyLoaded = false) const;
 
 	UPROPERTY(EditAnywhere, Category = "User Interface")
 	FRigVMEdGraphDisplaySettings RigGraphDisplaySettings;
@@ -542,56 +542,56 @@ public:
 	bool bSuspendModelNotificationsForSelf;
 	bool bSuspendAllNotifications;
 
-	void RebuildGraphFromModel();
+	RIGVMDEVELOPER_API void RebuildGraphFromModel();
 
-	FOnRigVMCompiledEvent& OnVMCompiled();
-
-	UFUNCTION(BlueprintCallable, Category = "VM")
-	UClass* GetRigVMHostClass() const;
+	RIGVMDEVELOPER_API FOnRigVMCompiledEvent& OnVMCompiled();
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	URigVMHost* CreateRigVMHost();
+	RIGVMDEVELOPER_API UClass* GetRigVMHostClass() const;
+
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	RIGVMDEVELOPER_API URigVMHost* CreateRigVMHost();
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	URigVMHost* GetDebuggedRigVMHost() { return Cast<URigVMHost>(GetObjectBeingDebugged()); }
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	virtual TArray<UStruct*> GetAvailableRigVMStructs() const;
+	RIGVMDEVELOPER_API virtual TArray<UStruct*> GetAvailableRigVMStructs() const;
 
 #if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = "Variables")
-	TArray<FRigVMGraphVariableDescription> GetMemberVariables() const;
+	RIGVMDEVELOPER_API TArray<FRigVMGraphVariableDescription> GetMemberVariables() const;
 	
 	UFUNCTION(BlueprintCallable, Category = "Variables")
-	FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
+	RIGVMDEVELOPER_API FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "Variables")
-	bool RemoveMemberVariable(const FName& InName);
+	RIGVMDEVELOPER_API bool RemoveMemberVariable(const FName& InName);
 
 	UFUNCTION(BlueprintCallable, Category = "Variables")
-	bool RenameMemberVariable(const FName& InOldName, const FName& InNewName);
+	RIGVMDEVELOPER_API bool RenameMemberVariable(const FName& InOldName, const FName& InNewName);
 
 	UFUNCTION(BlueprintCallable, Category = "Variables")
-	bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
+	RIGVMDEVELOPER_API bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
 
 	const FRigVMVariant& GetAssetVariant() const { return AssetVariant; }
 
 	UFUNCTION(BlueprintPure, Category = "Variants", meta = (DisplayName = "GetAssetVariant", ScriptName = "GetAssetVariant"))
-	FRigVMVariant GetAssetVariantBP() const;
+	RIGVMDEVELOPER_API FRigVMVariant GetAssetVariantBP() const;
 
 	UFUNCTION(BlueprintPure, Category = "Variants")
-	FRigVMVariantRef GetAssetVariantRef() const;
+	RIGVMDEVELOPER_API FRigVMVariantRef GetAssetVariantRef() const;
 
 	/** Resets the asset's guid to a new one and splits it from the former variant set */
 	UFUNCTION(BlueprintCallable, Category = "Variants")
-	bool SplitAssetVariant();
+	RIGVMDEVELOPER_API bool SplitAssetVariant();
 
 	/** Merges the asset's guid with a provided one to join the variant set */
 	UFUNCTION(BlueprintCallable, Category = "Variants")
-	bool JoinAssetVariant(const FGuid& InGuid);
+	RIGVMDEVELOPER_API bool JoinAssetVariant(const FGuid& InGuid);
 
 	UFUNCTION(BlueprintPure, Category = "Variants")
-	TArray<FRigVMVariantRef> GetMatchingVariants() const;
+	RIGVMDEVELOPER_API TArray<FRigVMVariantRef> GetMatchingVariants() const;
 
 #endif
 
@@ -617,15 +617,15 @@ private:
     bool bSkipDirtyBlueprintStatus;
 
 	FRigVMGraphModifiedEvent ModifiedEvent;
-	void Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject);
-	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	RIGVMDEVELOPER_API void Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject);
+	RIGVMDEVELOPER_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
-	void ReplaceFunctionIdentifiers(const FString& OldAssetPath, const FString& NewAssetPath);
+	RIGVMDEVELOPER_API void ReplaceFunctionIdentifiers(const FString& OldAssetPath, const FString& NewAssetPath);
 
 #if WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	void SuspendNotifications(bool bSuspendNotifs);
+	RIGVMDEVELOPER_API void SuspendNotifications(bool bSuspendNotifs);
 
 	FOnRigVMRefreshEditorEvent RefreshEditorEvent;
 	FOnRigVMVariableDroppedEvent VariableDroppedEvent;
@@ -645,37 +645,37 @@ private:
 	FOnRigVMCompiledEvent VMCompiledEvent;
 
 	virtual void PathDomainSpecificContentOnLoad() {}
-	virtual void PatchBoundVariables();
-	virtual void PatchVariableNodesWithIncorrectType();
+	RIGVMDEVELOPER_API virtual void PatchBoundVariables();
+	RIGVMDEVELOPER_API virtual void PatchVariableNodesWithIncorrectType();
 	virtual void PatchParameterNodesOnLoad() {}
-	virtual void PatchLinksWithCast();
-	virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName> &BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
+	RIGVMDEVELOPER_API virtual void PatchLinksWithCast();
+	RIGVMDEVELOPER_API virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName> &BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
 
 protected:
 
 #if WITH_EDITOR
-	static FName FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameValidator> InNameValidator, const FString& InBaseName);
-	static int32 AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue);
-	FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString());
+	static RIGVMDEVELOPER_API FName FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameValidator> InNameValidator, const FString& InBaseName);
+	static RIGVMDEVELOPER_API int32 AddHostMemberVariable(URigVMBlueprint* InBlueprint, const FName& InVarName, FEdGraphPinType InVarType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue);
+	RIGVMDEVELOPER_API FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString());
 #endif
 	
-	virtual void CreateMemberVariablesOnLoad();
-	virtual void PatchVariableNodesOnLoad();
+	RIGVMDEVELOPER_API virtual void CreateMemberVariablesOnLoad();
+	RIGVMDEVELOPER_API virtual void PatchVariableNodesOnLoad();
 	TMap<FName, int32> AddedMemberVariableMap;
 	TArray<FBPVariableDescription> LastNewVariables;
 
 public:
-	void PropagateRuntimeSettingsFromBPToInstances();
-	void InitializeArchetypeInstances();
+	RIGVMDEVELOPER_API void PropagateRuntimeSettingsFromBPToInstances();
+	RIGVMDEVELOPER_API void InitializeArchetypeInstances();
 
 private:
 
 #if WITH_EDITOR
-	void HandlePackageDone(const FEndLoadPackageContext& Context);
+	RIGVMDEVELOPER_API void HandlePackageDone(const FEndLoadPackageContext& Context);
 
 protected:
 	
-	virtual void HandlePackageDone();
+	RIGVMDEVELOPER_API virtual void HandlePackageDone();
 
 	/** Our currently running rig vm instance */
 	UPROPERTY(transient)
@@ -684,7 +684,7 @@ protected:
 private:
 	
 	// RigVMBP, once end-loaded, will inform other RigVM-Dependent systems that Host instances are ready.
-	void BroadcastRigVMPackageDone();
+	RIGVMDEVELOPER_API void BroadcastRigVMPackageDone();
 
 	// Previously some memory classes were parented to the asset object
 	// however it is no longer supported since classes are now identified 
@@ -692,7 +692,7 @@ private:
 	// this function removes those deprecated class.
 	// new classes should be created by RecompileVM and parented to the Package
 	// during PostLoad
-	void RemoveDeprecatedVMMemoryClass();
+	RIGVMDEVELOPER_API void RemoveDeprecatedVMMemoryClass();
 
 #if WITH_EDITORONLY_DATA
 	// During load, we do not want the GC to destroy the generator classes until all URigVMMemoryStorage objects
@@ -710,24 +710,24 @@ public:
 
 	FOnRigVMExternalVariablesChanged& OnExternalVariablesChanged() { return ExternalVariablesChangedEvent; }
 
-	virtual void OnPreVariableChange(UObject* InObject);
-	virtual void OnPostVariableChange(UBlueprint* InBlueprint);
-	virtual void OnVariableAdded(const FName& InVarName);
-	virtual void OnVariableRemoved(const FName& InVarName);
-	virtual void OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName);
-	virtual void OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType);
+	RIGVMDEVELOPER_API virtual void OnPreVariableChange(UObject* InObject);
+	RIGVMDEVELOPER_API virtual void OnPostVariableChange(UBlueprint* InBlueprint);
+	RIGVMDEVELOPER_API virtual void OnVariableAdded(const FName& InVarName);
+	RIGVMDEVELOPER_API virtual void OnVariableRemoved(const FName& InVarName);
+	RIGVMDEVELOPER_API virtual void OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName);
+	RIGVMDEVELOPER_API virtual void OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType);
 
 	FOnRigVMNodeDoubleClicked& OnNodeDoubleClicked() { return NodeDoubleClickedEvent; }
-	void BroadcastNodeDoubleClicked(URigVMNode* InNode);
+	RIGVMDEVELOPER_API void BroadcastNodeDoubleClicked(URigVMNode* InNode);
 
 	FOnRigVMGraphImported& OnGraphImported() { return GraphImportedEvent; }
-	void BroadcastGraphImported(UEdGraph* InGraph);
+	RIGVMDEVELOPER_API void BroadcastGraphImported(UEdGraph* InGraph);
 
 	FOnRigVMPostEditChangeChainProperty& OnPostEditChangeChainProperty() { return PostEditChangeChainPropertyEvent; }
-	void BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent);
+	RIGVMDEVELOPER_API void BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent);
 
 	FOnRigVMLocalizeFunctionDialogRequested& OnRequestLocalizeFunctionDialog() { return RequestLocalizeFunctionDialog; }
-	void BroadcastRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier InFunction, bool bForce = false);
+	RIGVMDEVELOPER_API void BroadcastRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier InFunction, bool bForce = false);
 
 	FRigVMOnBulkEditDialogRequestedDelegate& OnRequestBulkEditDialog() { return RequestBulkEditDialog; }
 
@@ -738,7 +738,7 @@ public:
 	FRigVMController_RequestJumpToHyperlinkDelegate& OnRequestJumpToHyperlink() { return RequestJumpToHyperlink; };
 
 	FOnRigVMReportCompilerMessage& OnReportCompilerMessage() { return ReportCompilerMessageEvent; }
-	void BroadCastReportCompilerMessage(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+	RIGVMDEVELOPER_API void BroadCastReportCompilerMessage(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
 	const FCompilerResultsLog& GetCompileLog() const { return CompileLog; }
 	FCompilerResultsLog& GetCompileLog() { return CompileLog; }
@@ -747,7 +747,7 @@ private:
 
 	FOnRigVMExternalVariablesChanged ExternalVariablesChangedEvent;
 	bool bUpdatingExternalVariables;
-	void BroadcastExternalVariablesChangedEvent();
+	RIGVMDEVELOPER_API void BroadcastExternalVariablesChangedEvent();
 	FCompilerResultsLog CompileLog;
 
 	FOnRigVMNodeDoubleClicked NodeDoubleClickedEvent;
@@ -762,16 +762,16 @@ private:
 
 #endif
 
-	UEdGraph* CreateEdGraph(URigVMGraph* InModel, bool bForce = false);
-	bool RemoveEdGraph(URigVMGraph* InModel);
-	void DestroyObject(UObject* InObject);
-	void CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNode* InNode, bool bForce = false);
-	bool RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify = false);
-	void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+	RIGVMDEVELOPER_API UEdGraph* CreateEdGraph(URigVMGraph* InModel, bool bForce = false);
+	RIGVMDEVELOPER_API bool RemoveEdGraph(URigVMGraph* InModel);
+	RIGVMDEVELOPER_API void DestroyObject(UObject* InObject);
+	RIGVMDEVELOPER_API void CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNode* InNode, bool bForce = false);
+	RIGVMDEVELOPER_API bool RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify = false);
+	RIGVMDEVELOPER_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
 protected:
 	
-	TArray<IRigVMGraphFunctionHost*> GetReferencedFunctionHosts(bool bForceLoad);
+	RIGVMDEVELOPER_API TArray<IRigVMGraphFunctionHost*> GetReferencedFunctionHosts(bool bForceLoad);
 	
 #if WITH_EDITOR
 private:
@@ -785,50 +785,50 @@ private:
 public:
 
 	/** Sets the execution mode. In Release mode the rig will ignore all breakpoints. */
-	void SetDebugMode(const bool bValue);
+	RIGVMDEVELOPER_API void SetDebugMode(const bool bValue);
 
 	/** Returns the execution mode */
 	bool IsInDebugMode() const { return bCompileInDebugMode; }
 
 	/** Removes all the breakpoints from the blueprint and the VM */
-	void ClearBreakpoints();
+	RIGVMDEVELOPER_API void ClearBreakpoints();
 
 	/** Adds a breakpoint to all loaded blueprints which use the node indicated by InBreakpointNodePath 
 	  * If the node is inside a public function, it will add a breakpoint to all blueprints calling this function. */
-	bool AddBreakpoint(const FString& InBreakpointNodePath);
+	RIGVMDEVELOPER_API bool AddBreakpoint(const FString& InBreakpointNodePath);
 
 	/** Adds a breakpoint to all loaded blueprints which use the InBreakpointNode. 
 	  * If LibraryNode is not null, it indicates that the library uses the InBreapointNode, and the function will add
 	  * breakpoints to any other loaded blueprint that references this library. */
-	bool AddBreakpoint(URigVMNode* InBreakpointNode, URigVMLibraryNode* LibraryNode = nullptr);
+	RIGVMDEVELOPER_API bool AddBreakpoint(URigVMNode* InBreakpointNode, URigVMLibraryNode* LibraryNode = nullptr);
 
 	/** Adds a breakpoint to the first instruction of each callpath related to the InBreakpointNode */
-	bool AddBreakpointToHost(URigVMNode* InBreakpointNode);
+	RIGVMDEVELOPER_API bool AddBreakpointToHost(URigVMNode* InBreakpointNode);
 
 	/** Removes the given breakpoint from all the loaded blueprints that use this node, and recomputes all breakpoints
 	  * in the VM  */
-	bool RemoveBreakpoint(const FString& InBreakpointNodePath);
-	bool RemoveBreakpoint(URigVMNode* InBreakpointNode);
+	RIGVMDEVELOPER_API bool RemoveBreakpoint(const FString& InBreakpointNodePath);
+	RIGVMDEVELOPER_API bool RemoveBreakpoint(URigVMNode* InBreakpointNode);
 
 	/** Recomputes the instruction breakpoints given the node breakpoints in the blueprint */
-	void RefreshBreakpoints();
+	RIGVMDEVELOPER_API void RefreshBreakpoints();
 
 	/** Shape libraries to load during package load completed */ 
 	TArray<FString> ShapeLibrariesToLoadOnPackageLoaded;
 
-	TArray<FRigVMReferenceNodeData> GetReferenceNodeData() const;
+	RIGVMDEVELOPER_API TArray<FRigVMReferenceNodeData> GetReferenceNodeData() const;
 
 #endif
 
 protected:
 
-	static FSoftObjectPath PreDuplicateAssetPath;
-	static FSoftObjectPath PreDuplicateHostPath;
-	static TArray<URigVMBlueprint*> sCurrentlyOpenedRigVMBlueprints;
+	static RIGVMDEVELOPER_API FSoftObjectPath PreDuplicateAssetPath;
+	static RIGVMDEVELOPER_API FSoftObjectPath PreDuplicateHostPath;
+	static RIGVMDEVELOPER_API TArray<URigVMBlueprint*> sCurrentlyOpenedRigVMBlueprints;
 
 	void MarkDirtyDuringLoad() { bDirtyDuringLoad = true; }
 	
-	virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
+	RIGVMDEVELOPER_API virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
 
 public:
 	
@@ -844,13 +844,13 @@ private:
 
 public:
 
-	static void QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate);
-	static void ClearQueuedCompilerMessageDelegates();
+	static RIGVMDEVELOPER_API void QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate);
+	static RIGVMDEVELOPER_API void ClearQueuedCompilerMessageDelegates();
 	
 private:
 
-	static FCriticalSection QueuedCompilerMessageDelegatesMutex;
-	static TArray<FOnRigVMReportCompilerMessage::FDelegate> QueuedCompilerMessageDelegates;
+	static RIGVMDEVELOPER_API FCriticalSection QueuedCompilerMessageDelegatesMutex;
+	static RIGVMDEVELOPER_API TArray<FOnRigVMReportCompilerMessage::FDelegate> QueuedCompilerMessageDelegates;
 
 #endif
 
@@ -871,7 +871,7 @@ private:
 	friend class UE::RigVM::Editor::Tools::FFilterByAssetTag;
 };
 
-class RIGVMDEVELOPER_API FRigVMBlueprintCompileScope
+class FRigVMBlueprintCompileScope
 {
 public:
    

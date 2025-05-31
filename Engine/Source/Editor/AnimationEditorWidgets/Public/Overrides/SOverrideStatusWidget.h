@@ -6,6 +6,8 @@
 #include "Styling/StyleColors.h"
 #include "UObject/OverriddenPropertySet.h"
 
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
 class SImage;
 
 namespace EOverrideWidgetStatus
@@ -23,7 +25,7 @@ namespace EOverrideWidgetStatus
 	};
 }
 
-struct ANIMATIONEDITORWIDGETS_API FOverrideStatusWidgetStyle
+struct FOverrideStatusWidgetStyle
 {
 	const FSlateBrush* Icon = nullptr;
 	const FSlateBrush* HoveredIcon = nullptr;
@@ -36,7 +38,7 @@ struct ANIMATIONEDITORWIDGETS_API FOverrideStatusWidgetStyle
 DECLARE_DELEGATE_RetVal_OneParam(const FOverrideStatusWidgetStyle*, FOverrideStatusWidgetGetStyle, EOverrideWidgetStatus::Type);
 DECLARE_DELEGATE_RetVal_OneParam(FText, FOverrideStatusWidgetGetTooltip, EOverrideWidgetStatus::Type);
 
-class ANIMATIONEDITORWIDGETS_API SOverrideStatusWidget : public SCompoundWidget
+class SOverrideStatusWidget : public SCompoundWidget
 {
 	SLATE_DECLARE_WIDGET(SOverrideStatusWidget, SCompoundWidget)
 public:
@@ -53,29 +55,29 @@ public:
 		SLATE_ATTRIBUTE(bool, IsHovered)
 	SLATE_END_ARGS()
 public:
-	SOverrideStatusWidget();
-	virtual ~SOverrideStatusWidget() override;
+	UE_API SOverrideStatusWidget();
+	UE_API virtual ~SOverrideStatusWidget() override;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	EOverrideWidgetStatus::Type GetStatus() const;
-	void SetStatus(EOverrideWidgetStatus::Type InStatus);
+	UE_API EOverrideWidgetStatus::Type GetStatus() const;
+	UE_API void SetStatus(EOverrideWidgetStatus::Type InStatus);
 
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	
-	void QueueRepaint();
+	UE_API void QueueRepaint();
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	static const FOverrideStatusWidgetStyle* GetStyleFromStatus(EOverrideWidgetStatus::Type InStatus);
+	static UE_API const FOverrideStatusWidgetStyle* GetStyleFromStatus(EOverrideWidgetStatus::Type InStatus);
 
 private:
 	
-	FReply HandleClick();
-	static const FOverrideStatusWidgetStyle* GetStyleFromStatus_Fallback(EOverrideWidgetStatus::Type InStatus);
+	UE_API FReply HandleClick();
+	static UE_API const FOverrideStatusWidgetStyle* GetStyleFromStatus_Fallback(EOverrideWidgetStatus::Type InStatus);
 	
 	/**
 	 * Style used for the button.
@@ -94,3 +96,5 @@ private:
 	FOverrideStatusWidgetGetStyle OnGetStyle;
 	FOverrideStatusWidgetGetTooltip OnGetTooltip;
 };
+
+#undef UE_API

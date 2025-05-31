@@ -11,31 +11,33 @@
 
 #include "Async/CaptureTimerManager.h"
 
-class LIVELINKHUBCAPTUREMESSAGING_API FConnectAcceptor : public FFeatureBase
+#define UE_API LIVELINKHUBCAPTUREMESSAGING_API
+
+class FConnectAcceptor : public FFeatureBase
 {
 public:
 
 	DECLARE_DELEGATE_RetVal_TwoParams(FConnectResponse*, FConnectAccepted, const FConnectRequest& InRequest, const FMessageAddress& InAddress);
 	DECLARE_DELEGATE_OneParam(FConnectionLostHandler, const FMessageAddress& InAddress);
 
-	FConnectAcceptor();
-	virtual ~FConnectAcceptor() override;
+	UE_API FConnectAcceptor();
+	UE_API virtual ~FConnectAcceptor() override;
 
-	void SetConnectionHandler(FConnectAccepted InConnectHandler,
+	UE_API void SetConnectionHandler(FConnectAccepted InConnectHandler,
 							  FConnectionLostHandler InConnectionLostHandler);
-	void Disconnect();
-	bool IsConnected() const;
+	UE_API void Disconnect();
+	UE_API bool IsConnected() const;
 
 protected:
 
-	void Initialize(FMessageEndpointBuilder& InBuilder);
+	UE_API void Initialize(FMessageEndpointBuilder& InBuilder);
 
 private:
 
-	void ConnectRequestHandler(const FConnectRequest& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
-	void HandleKeepAlive(const FPingMessage& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	UE_API void ConnectRequestHandler(const FConnectRequest& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	UE_API void HandleKeepAlive(const FPingMessage& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
-	void CheckConnectionActivity();
+	UE_API void CheckConnectionActivity();
 
 	double LastPingRequest = 0.0f;
 	double InactivityTimeout = 20.0f; // seconds
@@ -51,3 +53,5 @@ private:
 
 	std::atomic_bool bConnected = false;
 };
+
+#undef UE_API

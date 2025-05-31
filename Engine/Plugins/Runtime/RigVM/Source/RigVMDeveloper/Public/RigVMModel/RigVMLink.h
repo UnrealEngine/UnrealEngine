@@ -7,6 +7,8 @@
 #include "RigVMPin.h"
 #include "RigVMLink.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class URigVMGraph;
 
 /**
@@ -15,8 +17,8 @@ class URigVMGraph;
  * Graph itself - or through the URigVMPin::GetLinks()
  * method.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMLink : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMLink : public UObject
 {
 	GENERATED_BODY()
 
@@ -26,82 +28,82 @@ public:
 	URigVMLink() = default;
 
 	// Serialization override
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// Returns the current index of this Link within its owning Graph.
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	int32 GetLinkIndex() const;
+	UE_API int32 GetLinkIndex() const;
 
 	// Returns the Link's owning Graph/
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMGraph* GetGraph() const;
+	UE_API URigVMGraph* GetGraph() const;
 
 	// Returns the graph nesting depth of this link
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	int32 GetGraphDepth() const;
+	UE_API int32 GetGraphDepth() const;
 
 	// Returns the source Pin of this Link (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMPin* GetSourcePin() const;
+	UE_API URigVMPin* GetSourcePin() const;
 
 	// Returns the target Pin of this Link (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMPin* GetTargetPin() const;
+	UE_API URigVMPin* GetTargetPin() const;
 
 	// Returns the source Node of this Link (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMNode* GetSourceNode() const;
+	UE_API URigVMNode* GetSourceNode() const;
 
 	// Returns the target Node of this Link (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMNode* GetTargetNode() const;
+	UE_API URigVMNode* GetTargetNode() const;
 
 	// Returns the source pin's path pin of this Link
-	FString GetSourcePinPath() const;
+	UE_API FString GetSourcePinPath() const;
 
 	// Returns the target pin's path pin of this Link
-	FString GetTargetPinPath() const;
+	UE_API FString GetTargetPinPath() const;
 
 	// Sets the source pin's path pin of this Link
-	bool SetSourcePinPath(const FString& InPinPath);
+	UE_API bool SetSourcePinPath(const FString& InPinPath);
 
 	// Sets the target pin's path pin of this Link
-	bool SetTargetPinPath(const FString& InPinPath);
+	UE_API bool SetTargetPinPath(const FString& InPinPath);
 
 	// Sets the target pin's path pin of this Link
-	bool SetSourceAndTargetPinPaths(const FString& InSourcePinPath, const FString& InTargetPinPath);
+	UE_API bool SetSourceAndTargetPinPaths(const FString& InSourcePinPath, const FString& InTargetPinPath);
 
 	// Returns the opposite Pin of this Link given one of its edges (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	URigVMPin* GetOppositePin(const URigVMPin* InPin) const;
+	UE_API URigVMPin* GetOppositePin(const URigVMPin* InPin) const;
 
 	// Returns a string representation of the Link,
 	// for example: "NodeA.Color.R -> NodeB.Translation.X"
 	// note: can be split again using SplitPinPathRepresentation
 	UFUNCTION(BlueprintCallable, Category = RigVMLink)
-	FString GetPinPathRepresentation() const;
+	UE_API FString GetPinPathRepresentation() const;
 
 	// Returns a string representation of the Link given the two pin paths
 	// for example: "NodeA.Color.R -> NodeB.Translation.X"
 	// note: can be split again using SplitPinPathRepresentation
-	static FString GetPinPathRepresentation(const FString& InSourcePinPath, const FString& InTargetPinPath);
+	static UE_API FString GetPinPathRepresentation(const FString& InSourcePinPath, const FString& InTargetPinPath);
 
 	// Splits a pin path representation of a link
 	// for example: "NodeA.Color.R -> NodeB.Translation.X"
 	// into its two pin paths
-	static bool SplitPinPathRepresentation(const FString& InString, FString& OutSource, FString& OutTarget);
+	static UE_API bool SplitPinPathRepresentation(const FString& InString, FString& OutSource, FString& OutTarget);
 
-	void UpdatePinPaths();
-	void UpdatePinPointers() const;
-	bool Detach();
+	UE_API void UpdatePinPaths();
+	UE_API void UpdatePinPointers() const;
+	UE_API bool Detach();
 	
 private:
 
 	// Returns true if the link is attached.
 	// Attached links rely on the pin pointers first and the pin path second.
 	// Deattached links never rely on the pin pointers and always try to resolve from string.
-	bool IsAttached() const;
-	bool Attach(FString* OutFailureReason = nullptr);
+	UE_API bool IsAttached() const;
+	UE_API bool Attach(FString* OutFailureReason = nullptr);
 
 	UPROPERTY()
 	FString SourcePinPath;
@@ -113,3 +115,4 @@ private:
 	mutable URigVMPin* TargetPin = nullptr;
 };
 
+#undef UE_API

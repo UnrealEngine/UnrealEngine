@@ -15,8 +15,8 @@
 class UObject;
 
 
-UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API AEditorUtilityCamera : public ACameraActor
+UCLASS(MinimalAPI, Abstract, Blueprintable, meta = (ShowWorldContextPin))
+class AEditorUtilityCamera : public ACameraActor
 {
 	GENERATED_UCLASS_BODY()
 

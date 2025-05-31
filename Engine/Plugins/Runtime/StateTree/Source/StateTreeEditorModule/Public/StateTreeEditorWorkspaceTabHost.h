@@ -6,6 +6,8 @@
 #include "Textures/SlateIcon.h"
 #include "Framework/Docking/TabManager.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class SDockTab;
 
 namespace UE::StateTreeEditor
@@ -26,35 +28,37 @@ namespace UE::StateTreeEditor
 	};
 
 	// Interface required for re-using the same tab management across different AssetEditors
-	class STATETREEEDITORMODULE_API FWorkspaceTabHost : public TSharedFromThis<FWorkspaceTabHost>
+	class FWorkspaceTabHost : public TSharedFromThis<FWorkspaceTabHost>
 	{
 	public:
-		static const FLazyName BindingTabId;
-		static const FLazyName DebuggerTabId;
-		static const FLazyName OutlinerTabId;
-		static const FLazyName SearchTabId;
-		static const FLazyName StatisticsTabId;
+		static UE_API const FLazyName BindingTabId;
+		static UE_API const FLazyName DebuggerTabId;
+		static UE_API const FLazyName OutlinerTabId;
+		static UE_API const FLazyName SearchTabId;
+		static UE_API const FLazyName StatisticsTabId;
 
 	public:
 		virtual ~FWorkspaceTabHost() = default;
 
-		FOnSpawnTab CreateSpawnDelegate(FName TabID);
-		TConstArrayView<FMinorWorkspaceTabConfig> GetTabConfigs() const;
+		UE_API FOnSpawnTab CreateSpawnDelegate(FName TabID);
+		UE_API TConstArrayView<FMinorWorkspaceTabConfig> GetTabConfigs() const;
 
 		TConstArrayView<FSpawnedWorkspaceTab> GetSpawnedTabs() const
 		{
 			return SpawnedTabs;
 		}
 
-		TSharedRef<SDockTab> Spawn(FName TabID);
+		UE_API TSharedRef<SDockTab> Spawn(FName TabID);
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorkspaceSpawnTab, FSpawnedWorkspaceTab);
 		FOnWorkspaceSpawnTab OnTabSpawned;
 		FOnWorkspaceSpawnTab OnTabClosed;
 
 	private:
-		TSharedRef<SDockTab> HandleSpawnDelegate(const FSpawnTabArgs& Args, FName TabID);
-		void HandleTabClosed(TSharedRef<SDockTab>);
+		UE_API TSharedRef<SDockTab> HandleSpawnDelegate(const FSpawnTabArgs& Args, FName TabID);
+		UE_API void HandleTabClosed(TSharedRef<SDockTab>);
 		TArray<FSpawnedWorkspaceTab> SpawnedTabs;
 	};
 }
+
+#undef UE_API

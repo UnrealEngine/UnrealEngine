@@ -7,14 +7,16 @@
 #include "SceneViewExtension.h"
 #include "LateUpdateManager.h"
 
+#define UE_API XRBASE_API
+
 /** 
  * Default base implementation of IXRCamera.
  * Can either be used directly by implementations or extended with platform-specific features.
  */
-class XRBASE_API  FDefaultXRCamera : public IXRCamera, public FHMDSceneViewExtension
+class  FDefaultXRCamera : public IXRCamera, public FHMDSceneViewExtension
 {
 public:
-	FDefaultXRCamera(const FAutoRegister&, IXRTrackingSystem* InTrackingSystem, int32 InDeviceId);
+	UE_API FDefaultXRCamera(const FAutoRegister&, IXRTrackingSystem* InTrackingSystem, int32 InDeviceId);
 
 	virtual ~FDefaultXRCamera()
 	{}
@@ -57,30 +59,30 @@ public:
 	 * headset to the PC's rotation. If this is not done then the PC will face
 	 * differently than the camera, which might be good (depending on the game).
 	 */
-	virtual void ApplyHMDRotation(APlayerController* PC, FRotator& ViewRotation) override;
+	UE_API virtual void ApplyHMDRotation(APlayerController* PC, FRotator& ViewRotation) override;
 
 	/**
 	 * Apply the orientation and position of the headset to the Camera.
 	 */
-	virtual bool UpdatePlayerCamera(FQuat& CurrentOrientation, FVector& CurrentPosition, float DeltaTime) override;
+	UE_API virtual bool UpdatePlayerCamera(FQuat& CurrentOrientation, FVector& CurrentPosition, float DeltaTime) override;
 	
-	virtual void OverrideFOV(float& InOutFOV) override;
+	UE_API virtual void OverrideFOV(float& InOutFOV) override;
 
 	/** Setup state for applying the render thread late update */
-	virtual void SetupLateUpdate(const FTransform& ParentToWorld, USceneComponent* Component, bool bSkipLateUpdate) override;
+	UE_API virtual void SetupLateUpdate(const FTransform& ParentToWorld, USceneComponent* Component, bool bSkipLateUpdate) override;
 
-	virtual void CalculateStereoCameraOffset(const int32 ViewIndex, FRotator& ViewRotation, FVector& ViewLocation) override;
+	UE_API virtual void CalculateStereoCameraOffset(const int32 ViewIndex, FRotator& ViewRotation, FVector& ViewLocation) override;
 
 	// ISceneViewExtension interface:
 public:
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
-	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
-	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
+	UE_API virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
+	UE_API virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
+	UE_API virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
+	UE_API virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
+	UE_API virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 
 	// FWorldSceneViewExtension interface:
-	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
+	UE_API virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 	
 
 protected:
@@ -97,3 +99,5 @@ private:
 	bool bUseImplicitHMDPosition;
 	mutable bool bCurrentFrameIsStereoRendering;
 };
+
+#undef UE_API

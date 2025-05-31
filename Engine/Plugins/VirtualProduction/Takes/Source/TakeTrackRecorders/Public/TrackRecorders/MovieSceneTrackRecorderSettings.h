@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "MovieSceneTrackRecorderSettings.generated.h"
 
-UCLASS(BlueprintType)
-class TAKETRACKRECORDERS_API UMovieSceneTrackRecorderSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieSceneTrackRecorderSettings : public UObject
 {
 	GENERATED_BODY()
 };

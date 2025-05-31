@@ -12,6 +12,8 @@
 
 #include "InsightsCore/Common/SimpleRtti.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 struct FSlateBrush;
 
 namespace UE::Insights
@@ -38,9 +40,9 @@ typedef TWeakPtr<class FBaseTreeNode> FBaseTreeNodeWeak;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FBaseTreeNode : public TSharedFromThis<FBaseTreeNode>
+class FBaseTreeNode : public TSharedFromThis<FBaseTreeNode>
 {
-	INSIGHTS_DECLARE_RTTI_BASE(FBaseTreeNode)
+	INSIGHTS_DECLARE_RTTI_BASE(FBaseTreeNode, UE_API)
 
 protected:
 	enum class EGroupNodeFlags : uint32
@@ -90,17 +92,17 @@ public:
 	/**
 	 * @returns a name of this node to display in tree view.
 	 */
-	virtual const FText GetDisplayName() const;
+	UE_API virtual const FText GetDisplayName() const;
 
 	/**
 	 * @returns a name suffix for this node to display in tree view. Ex.: group nodes may include additional info, like the number of visible / total children.
 	 */
-	virtual const FText GetExtraDisplayName() const;
+	UE_API virtual const FText GetExtraDisplayName() const;
 
 	/**
 	 * @returns true if the node has an extra display name (a name suffix to display in tree view).
 	 */
-	virtual bool HasExtraDisplayName() const;
+	UE_API virtual bool HasExtraDisplayName() const;
 
 	/**
 	 * @returns a descriptive text for this node to display in a tooltip.
@@ -113,7 +115,7 @@ public:
 	/**
 	 * @returns the default icon for a group/leaf node.
 	 */
-	static const FSlateBrush* GetDefaultIcon(bool bIsGroupNode);
+	static UE_API const FSlateBrush* GetDefaultIcon(bool bIsGroupNode);
 
 	/**
 	 * @returns the brush icon for this node.
@@ -126,7 +128,7 @@ public:
 	/**
 	 * @returns the default color tint for a group or leaf node.
 	 */
-	static FLinearColor GetDefaultIconColor(bool bIsGroupNode);
+	static UE_API FLinearColor GetDefaultIconColor(bool bIsGroupNode);
 
 	/**
 	 * @returns the color tint to be used for the icon of this node.
@@ -139,7 +141,7 @@ public:
 	/**
 	 * @returns the default color tint for a group or leaf node.
 	 */
-	static FLinearColor GetDefaultColor(bool bIsGroupNode);
+	static UE_API FLinearColor GetDefaultColor(bool bIsGroupNode);
 
 	/**
 	 * @returns the color tint to be used for the name text of this node.
@@ -237,7 +239,7 @@ public:
 		return GroupData->Children;
 	}
 
-	void SortChildren(const ITableCellValueSorter& Sorter, ESortMode SortMode);
+	UE_API void SortChildren(const ITableCellValueSorter& Sorter, ESortMode SortMode);
 
 	template <typename PredicateType>
 	void SortChildren(PredicateType Predicate)
@@ -416,7 +418,7 @@ public:
 		return *GroupData->FilteredChildrenPtr;
 	}
 
-	void SortFilteredChildren(const ITableCellValueSorter& Sorter, ESortMode SortMode);
+	UE_API void SortFilteredChildren(const ITableCellValueSorter& Sorter, ESortMode SortMode);
 
 	template <typename PredicateType>
 	void SortFilteredChildren(PredicateType Predicate)
@@ -525,9 +527,11 @@ private:
 	FGroupNodeData* GroupData;
 
 	/** The only group data for "not a group" nodes. */
-	static FGroupNodeData DefaultGroupData;
+	static UE_API FGroupNodeData DefaultGroupData;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

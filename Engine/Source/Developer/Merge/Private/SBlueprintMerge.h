@@ -8,15 +8,17 @@
 #include "MergeUtils.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API MERGE_API
+
 class FBlueprintDifferenceTreeEntry;
 class UBlueprint;
 struct FAssetRevisionInfo;
 struct FDiffSingleResult;
 
-class MERGE_API SBlueprintMerge : public SCompoundWidget
+class SBlueprintMerge : public SCompoundWidget
 {
 public:
-	SBlueprintMerge();
+	UE_API SBlueprintMerge();
 
 	SLATE_BEGIN_ARGS(SBlueprintMerge)
 		: _bForcePickAssets(false)
@@ -25,30 +27,30 @@ public:
 		SLATE_EVENT(FOnMergeResolved, OnMergeResolved)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments InArgs, const FBlueprintMergeData& InData);
+	UE_API void Construct(const FArguments InArgs, const FBlueprintMergeData& InData);
 
 private:
 	/** Helper functions */
-	UBlueprint* GetTargetBlueprint();
+	UE_API UBlueprint* GetTargetBlueprint();
 
 	/** Event handlers */
-	void NextDiff();
-	void PrevDiff();
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	UE_API void NextDiff();
+	UE_API void PrevDiff();
+	UE_API bool HasNextDiff() const;
+	UE_API bool HasPrevDiff() const;
 
-	void NextConflict();
-	void PrevConflict();
-	bool HasNextConflict() const;
-	bool HasPrevConflict() const;
+	UE_API void NextConflict();
+	UE_API void PrevConflict();
+	UE_API bool HasNextConflict() const;
+	UE_API bool HasPrevConflict() const;
 
-	void OnStartMerge();
-	void OnFinishMerge();
-	void OnCancelClicked();
-	void OnModeChanged(FName NewMode);
-	void OnAcceptRemote();
-	void OnAcceptLocal();
-	void ResolveMerge(UBlueprint* Result);
+	UE_API void OnStartMerge();
+	UE_API void OnFinishMerge();
+	UE_API void OnCancelClicked();
+	UE_API void OnModeChanged(FName NewMode);
+	UE_API void OnAcceptRemote();
+	UE_API void OnAcceptLocal();
+	UE_API void ResolveMerge(UBlueprint* Result);
 
 	/** 
 	 * If the user has yet to pick their remote/base/local assets, then they're
@@ -57,7 +59,7 @@ private:
 	 *
 	 * @return False if the AssetPickerControl should be up, otherwise true.
 	 */
-	bool IsActivelyMerging() const;
+	UE_API bool IsActivelyMerging() const;
 
 	/** 
 	 * The user cannot start a merge until they have chosen a remote, base, &
@@ -66,7 +68,7 @@ private:
 	 *
 	 * @return True, if the user has selected all three merge assets.
 	 */
-	bool CanStartMerge() const;
+	UE_API bool CanStartMerge() const;
 
 	/** 
 	 * Callback function, utilized every time the user picks an asset/revision  
@@ -76,7 +78,7 @@ private:
 	 * @param  AssetId		Defines the asset that was altered (remote, base, or local).
 	 * @param  AssetInfo	Defines the asset selection (name, revision, etc.)
 	 */
-	void OnMergeAssetSelected(EMergeAssetId::Type AssetId, const FAssetRevisionInfo& AssetInfo);
+	UE_API void OnMergeAssetSelected(EMergeAssetId::Type AssetId, const FAssetRevisionInfo& AssetInfo);
 
 	FBlueprintMergeData		Data; 
 	FString					BackupSubDir;
@@ -128,3 +130,5 @@ private:
 	TArray< TSharedPtr<struct FDiffSingleResult> > LocalDiffResults;
 	TArray< TSharedPtr<struct FDiffSingleResult> > RemoteDiffResults;
 };
+
+#undef UE_API

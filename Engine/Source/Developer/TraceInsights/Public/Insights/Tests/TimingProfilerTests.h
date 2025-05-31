@@ -9,6 +9,8 @@
 // TraceServices
 #include "TraceServices/Model/TimingProfiler.h" // for TraceServices::EEventSortOrder
 
+#define UE_API TRACEINSIGHTS_API
+
 DECLARE_LOG_CATEGORY_EXTERN(TimingProfilerTests, Log, All);
 
 class FAutomationTestBase;
@@ -18,7 +20,7 @@ class FAutomationTestBase;
  * A class containing code for parametric tests for Insight functionality
  * Intended to be called from automatic or user triggered tests
  */
-class TRACEINSIGHTS_API FTimingProfilerTests
+class FTimingProfilerTests
 {
 public:
 	struct FCheckValues
@@ -38,12 +40,14 @@ public:
 		TraceServices::EEventSortOrder SortOrder = TraceServices::EEventSortOrder::ByEndTime;
 	};
 
-	static void RunEnumerateBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static void RunEnumerateAsyncBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static void RunEnumerateAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static void RunEnumerateAsyncAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static bool RunEnumerateSyncAsyncComparisonTest(FAutomationTestBase& Test, const FEnumerateTestParams& InParam, bool bGameThreadOnly);
+	static UE_API void RunEnumerateBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+	static UE_API void RunEnumerateAsyncBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+	static UE_API void RunEnumerateAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+	static UE_API void RunEnumerateAsyncAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+	static UE_API bool RunEnumerateSyncAsyncComparisonTest(FAutomationTestBase& Test, const FEnumerateTestParams& InParam, bool bGameThreadOnly);
 
-	static uint32 GetTimelineIndex(const TCHAR* InName);
-	static void VerifyCheckValues(FAutomationTestBase& Test, FCheckValues First, FCheckValues Second);
+	static UE_API uint32 GetTimelineIndex(const TCHAR* InName);
+	static UE_API void VerifyCheckValues(FAutomationTestBase& Test, FCheckValues First, FCheckValues Second);
 };
+
+#undef UE_API

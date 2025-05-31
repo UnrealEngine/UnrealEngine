@@ -19,6 +19,8 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Colors/SColorPicker.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 
 // Forward Declarations
 class UMetasoundEditorGraphNode;
@@ -104,7 +106,7 @@ namespace Metasound
 			void OnValueCommitted(const FText& InValueText, FMetasoundFrontendLiteral& OutNewLiteral, int32 InIndex);
 		};
 
-		class METASOUNDEDITOR_API SMetasoundPinValueInspector : public SPinValueInspector
+		class SMetasoundPinValueInspector : public SPinValueInspector
 		{
 			TSharedPtr<FMetasoundNumericDebugLineItem> LineItem;
 
@@ -114,12 +116,13 @@ namespace Metasound
 			}
 			SLATE_END_ARGS()
 
-			void Construct(const FArguments& InArgs);
+			UE_API void Construct(const FArguments& InArgs);
 
-			void UpdateMessage();
+			UE_API void UpdateMessage();
 
-			virtual void PopulateTreeView() override;
+			UE_API virtual void PopulateTreeView() override;
 		};
 	} // namespace Editor
 } // namespace Metasound
 
+#undef UE_API

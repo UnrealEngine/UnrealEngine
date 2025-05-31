@@ -7,27 +7,31 @@
 #include "AnimGraphNode_Base.h"
 #include "AnimGraphNode_BlendListBase.generated.h"
 
-UCLASS(Abstract)
-class ANIMGRAPH_API UAnimGraphNode_BlendListBase : public UAnimGraphNode_Base
+#define UE_API ANIMGRAPH_API
+
+UCLASS(MinimalAPI, Abstract)
+class UAnimGraphNode_BlendListBase : public UAnimGraphNode_Base
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// UEdGraphNode interface
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
 	// End of UEdGraphNode interface
 
 	// UAnimGraphNode_Base interface
-	virtual FString GetNodeCategory() const override;
-	virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	UE_API virtual FString GetNodeCategory() const override;
+	UE_API virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
 	// End of UAnimGraphNode_Base interface
 
 protected:
 	// removes removed pins and adjusts array indices of remained pins
-	void RemovePinsFromOldPins(TArray<UEdGraphPin*>& OldPins, int32 RemovedArrayIndex);
+	UE_API void RemovePinsFromOldPins(TArray<UEdGraphPin*>& OldPins, int32 RemovedArrayIndex);
 
 	int32 RemovedPinArrayIndex;
 };
+
+#undef UE_API

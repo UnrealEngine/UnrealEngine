@@ -13,6 +13,8 @@
 #include "SGraphPin.h"
 #include "Editor/GraphEditor/Private/DragNode.h"
 
+#define UE_API AIGRAPH_API
+
 class SGraphPanel;
 class SToolTip;
 class UAIGraphNode;
@@ -33,65 +35,67 @@ protected:
 	typedef FDragNode Super;
 };
 
-class AIGRAPH_API SGraphNodeAI : public SGraphNode
+class SGraphNodeAI : public SGraphNode
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeAI){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UAIGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, UAIGraphNode* InNode);
 
 	//~ Begin SGraphNode Interface
-	virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void SetOwner(const TSharedRef<SGraphPanel>& OwnerPanel) override;
-	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
+	UE_API virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void SetOwner(const TSharedRef<SGraphPanel>& OwnerPanel) override;
+	UE_API virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 	//~ End SGraphNode Interface
 
 	/** handle mouse down on the node */
-	FReply OnMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply OnMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
 
 	/** adds subnode widget inside current node */
-	virtual void AddSubNode(TSharedPtr<SGraphNode> SubNodeWidget);
+	UE_API virtual void AddSubNode(TSharedPtr<SGraphNode> SubNodeWidget);
 
 	/** gets decorator or service node if one is found under mouse cursor */
-	TSharedPtr<SGraphNode> GetSubNodeUnderCursor(const FGeometry& WidgetGeometry, const FPointerEvent& MouseEvent);
+	UE_API TSharedPtr<SGraphNode> GetSubNodeUnderCursor(const FGeometry& WidgetGeometry, const FPointerEvent& MouseEvent);
 
 	/** gets drag over marker visibility */
-	EVisibility GetDragOverMarkerVisibility() const;
+	UE_API EVisibility GetDragOverMarkerVisibility() const;
 
 	/** sets drag marker visible or collapsed on this node */
-	void SetDragMarker(bool bEnabled);
+	UE_API void SetDragMarker(bool bEnabled);
 
 protected:
 	TArray< TSharedPtr<SGraphNode> > SubNodes;
 
 	uint32 bDragMarkerVisible : 1;
 
-	virtual FText GetTitle() const;
-	virtual FText GetDescription() const;
-	virtual EVisibility GetDescriptionVisibility() const;
+	UE_API virtual FText GetTitle() const;
+	UE_API virtual FText GetDescription() const;
+	UE_API virtual EVisibility GetDescriptionVisibility() const;
 
-	virtual FText GetPreviewCornerText() const;
-	virtual const FSlateBrush* GetNameIcon() const;
+	UE_API virtual FText GetPreviewCornerText() const;
+	UE_API virtual const FSlateBrush* GetNameIcon() const;
 };
 
-class AIGRAPH_API SGraphPinAI : public SGraphPin
+class SGraphPinAI : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinAI){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
 protected:
 	//~ Begin SGraphPin Interface
-	virtual FSlateColor GetPinColor() const override;
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual FSlateColor GetPinColor() const override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
-	const FSlateBrush* GetPinBorder() const;
+	UE_API const FSlateBrush* GetPinBorder() const;
 };
+
+#undef UE_API

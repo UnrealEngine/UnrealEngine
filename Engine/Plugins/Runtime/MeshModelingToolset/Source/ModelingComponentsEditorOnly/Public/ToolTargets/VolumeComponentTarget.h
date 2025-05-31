@@ -8,27 +8,29 @@
 #include "ConversionUtils/VolumeToDynamicMesh.h"
 #include "MeshDescription.h"
 
-class MODELINGCOMPONENTSEDITORONLY_API FVolumeComponentTargetFactory : public FComponentTargetFactory
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
+class FVolumeComponentTargetFactory : public FComponentTargetFactory
 {
 public:
-	bool CanBuild(UActorComponent* Candidate) override;
-	TUniquePtr<FPrimitiveComponentTarget> Build(UPrimitiveComponent* PrimitiveComponent) override;
+	UE_API bool CanBuild(UActorComponent* Candidate) override;
+	UE_API TUniquePtr<FPrimitiveComponentTarget> Build(UPrimitiveComponent* PrimitiveComponent) override;
 };
 
 /** Deprecated. Use the tool target instead. */
-class MODELINGCOMPONENTSEDITORONLY_API FVolumeComponentTarget : public FPrimitiveComponentTarget
+class FVolumeComponentTarget : public FPrimitiveComponentTarget
 {
 public:
 
-	FVolumeComponentTarget(UPrimitiveComponent* Component);
+	UE_API FVolumeComponentTarget(UPrimitiveComponent* Component);
 
-	FMeshDescription* GetMesh() override;
-	void CommitMesh(const FCommitter&) override;
+	UE_API FMeshDescription* GetMesh() override;
+	UE_API void CommitMesh(const FCommitter&) override;
 
-	virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bAssetMaterials) const override;
+	UE_API virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bAssetMaterials) const override;
 	virtual void CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset) override {};
 
-	virtual bool HasSameSourceData(const FPrimitiveComponentTarget& OtherTarget) const override;
+	UE_API virtual bool HasSameSourceData(const FPrimitiveComponentTarget& OtherTarget) const override;
 
 	const UE::Conversion::FVolumeToMeshOptions& GetVolumeToMeshOptions() { return VolumeToMeshOptions; }
 
@@ -37,3 +39,5 @@ protected:
 
 	UE::Conversion::FVolumeToMeshOptions VolumeToMeshOptions;
 };
+
+#undef UE_API

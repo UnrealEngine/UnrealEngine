@@ -7,12 +7,14 @@
 // TraceInsights
 #include "Insights/ViewModels/ITimingEvent.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FGraphTrack;
 class FGraphSeries;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTS_API FGraphSeriesEvent
+struct FGraphSeriesEvent
 {
 	double Time;
 	double Duration;
@@ -26,9 +28,9 @@ struct TRACEINSIGHTS_API FGraphSeriesEvent
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FGraphTrackEvent : public ITimingEvent
+class FGraphTrackEvent : public ITimingEvent
 {
-	INSIGHTS_DECLARE_RTTI(FGraphTrackEvent, ITimingEvent)
+	INSIGHTS_DECLARE_RTTI(FGraphTrackEvent, ITimingEvent, UE_API)
 
 public:
 	explicit FGraphTrackEvent(const TSharedRef<const FGraphTrack> InTrack, const TSharedRef<const FGraphSeries> InSeries, const FGraphSeriesEvent& InSeriesEvent)
@@ -40,7 +42,7 @@ public:
 	//////////////////////////////////////////////////
 	// ITimingEvent interface
 
-	virtual const TSharedRef<const FBaseTimingTrack> GetTrack() const override;
+	UE_API virtual const TSharedRef<const FBaseTimingTrack> GetTrack() const override;
 
 	virtual uint32 GetDepth() const override { return 0; }
 
@@ -77,3 +79,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

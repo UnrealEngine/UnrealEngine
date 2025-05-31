@@ -19,7 +19,7 @@ public:
 	UBACONTROLLER_API static FUbaControllerModule& Get();
 	UBACONTROLLER_API virtual bool IsSupported() override final;
 
-	UBACONTROLLER_API virtual const FString GetName() override final { return FString("UBA Controller"); };
+	virtual const FString GetName() override final { return FString("UBA Controller"); };
 	
 	virtual void StartupModule() override final;
 	virtual void ShutdownModule() override final;

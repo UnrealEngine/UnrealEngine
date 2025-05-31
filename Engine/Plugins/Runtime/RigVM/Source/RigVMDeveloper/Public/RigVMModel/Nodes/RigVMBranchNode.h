@@ -10,8 +10,8 @@ class UObject;
 /**
  * A branch node is used to branch between two blocks of execution
  */
-UCLASS(BlueprintType, Deprecated)
-class RIGVMDEVELOPER_API UDEPRECATED_RigVMBranchNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType, Deprecated)
+class UDEPRECATED_RigVMBranchNode : public URigVMNode
 {
 	GENERATED_BODY()
 };

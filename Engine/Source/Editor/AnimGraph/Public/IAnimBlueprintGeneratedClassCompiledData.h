@@ -13,7 +13,7 @@ struct FBlueprintDebugData;
 struct FAnimBlueprintDebugData;
 
 /** Interface to the writable parts of the generated class that handlers can operate on */
-class ANIMGRAPH_API IAnimBlueprintGeneratedClassCompiledData
+class IAnimBlueprintGeneratedClassCompiledData
 {
 public:
 	// Get the baked state machines data for the currently-compiled class

@@ -8,6 +8,8 @@
 
 #include "MVVMBlueprintViewBinding.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UWidgetBlueprint;
 class UMVVMBlueprintView;
 class UMVVMBlueprintViewConversionFunction;
@@ -16,7 +18,7 @@ class UMVVMBlueprintViewConversionFunction;
 *
 */
 USTRUCT(BlueprintType)
-struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintViewConversionPath
+struct FMVVMBlueprintViewConversionPath
 {
 	GENERATED_BODY()
 
@@ -72,9 +74,9 @@ public:
 		return bSourceToDestination ? SourceToDestinationConversion : DestinationToSourceConversion;
 	}
 
-	void GenerateWrapper(UBlueprint* Blueprint);
-	void SavePinValues(UBlueprint* Blueprint);
-	void DeprecateViewConversionFunction(UBlueprint* Blueprint, FMVVMBlueprintViewBinding& Owner);
+	UE_API void GenerateWrapper(UBlueprint* Blueprint);
+	UE_API void SavePinValues(UBlueprint* Blueprint);
+	UE_API void DeprecateViewConversionFunction(UBlueprint* Blueprint, FMVVMBlueprintViewBinding& Owner);
 
 public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -88,7 +90,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 *
 */
 USTRUCT(BlueprintType)
-struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintViewBinding
+struct FMVVMBlueprintViewBinding
 {
 	GENERATED_BODY()
 
@@ -127,18 +129,20 @@ struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintViewBinding
 	/**
 	 * Get an internal name. For use in the UI, use GetDisplayNameString()
 	 */
-	FName GetFName() const;
+	UE_API FName GetFName() const;
 
 	/** 
 	 * Get a string that identifies this binding. 
 	 * This is of the form: Widget.Property <- ViewModel.Property
 	 */
-	FString GetDisplayNameString(const UWidgetBlueprint* WidgetBlueprint, bool bUseDisplayName = false) const;
+	UE_API FString GetDisplayNameString(const UWidgetBlueprint* WidgetBlueprint, bool bUseDisplayName = false) const;
 
 	/**
 	 * Get a string that identifies this binding and is specifically formatted for search. 
 	 * This includes the display name and variable name of all fields and widgets, as well as all function keywords.
 	 * For use in the UI, use GetDisplayNameString()
 	 */
-	FString GetSearchableString(const UWidgetBlueprint* WidgetBlueprint) const;
+	UE_API FString GetSearchableString(const UWidgetBlueprint* WidgetBlueprint) const;
 };
+
+#undef UE_API

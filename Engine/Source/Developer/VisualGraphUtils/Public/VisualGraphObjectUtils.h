@@ -5,14 +5,16 @@
 #include "Containers/Array.h"
 #include "VisualGraph.h"
 
+#define UE_API VISUALGRAPHUTILS_API
+
 class UClass;
 class UObject;
 
-class VISUALGRAPHUTILS_API FVisualGraphObjectUtils
+class FVisualGraphObjectUtils
 {
 public:
 
-	static FVisualGraph TraverseUObjectReferences(
+	static UE_API FVisualGraph TraverseUObjectReferences(
 		const TArray<UObject*>& InObjects,
 		const TArray<UClass*>& InClassesToSkip = TArray<UClass*>(),
 		const TArray<UObject*>& InOutersToSkip = TArray<UObject*>(),
@@ -22,8 +24,9 @@ public:
 		bool bRecursive = true
 		);
 
-	static FVisualGraph TraverseTickOrder(
+	static UE_API FVisualGraph TraverseTickOrder(
 		const TArray<UObject*>& InObjects
 		);
 };
 
+#undef UE_API

@@ -8,40 +8,42 @@
 
 #include "UObject/StrongObjectPtr.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 
 class UDynamicMesh;
 class UStaticMesh;
 class UStaticMeshComponent;
 
 
-class MODELINGCOMPONENTSEDITORONLY_API FStaticMeshSelector : public FBaseDynamicMeshSelector
+class FStaticMeshSelector : public FBaseDynamicMeshSelector
 {
 public:
 	using FBaseDynamicMeshSelector::Initialize;
 
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		FGeometryIdentifier SourceGeometryIdentifier);
 
 	//
 	// IGeometrySelector API implementation
 	//
 
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 	// disable sleep on StaticMesh Selector until we can properly track changes...
 	virtual bool SupportsSleep() const override { return false; }
 	//virtual bool Sleep();
 	//virtual bool Restore();
 
 
-	virtual bool IsLockable() const override;
-	virtual bool IsLocked() const override;
-	virtual void SetLockedState(bool bLocked) override;
+	UE_API virtual bool IsLockable() const override;
+	UE_API virtual bool IsLocked() const override;
+	UE_API virtual void SetLockedState(bool bLocked) override;
 
 
-	virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
-	virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
+	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
+	UE_API virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
 
-	virtual void UpdateAfterGeometryEdit(
+	UE_API virtual void UpdateAfterGeometryEdit(
 		IToolsContextTransactionsAPI* TransactionsAPI,
 		bool bInTransaction,
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> DynamicMeshChange,
@@ -54,15 +56,15 @@ protected:
 
 	// TODO: this is not a great design, it would be better if something external could own this mesh...
 	TStrongObjectPtr<UDynamicMesh> LocalTargetMesh;
-	void CopyFromStaticMesh();
+	UE_API void CopyFromStaticMesh();
 
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
-	void CommitMeshTransform();
+	UE_API void CommitMeshTransform();
 
 
 public:
-	static void SetAssetUnlockedOnCreation(UStaticMesh* StaticMesh);
-	static void ResetUnlockedStaticMeshAssets();
+	static UE_API void SetAssetUnlockedOnCreation(UStaticMesh* StaticMesh);
+	static UE_API void ResetUnlockedStaticMeshAssets();
 };
 
 
@@ -71,13 +73,14 @@ public:
  * FStaticMeshComponentSelectorFactory constructs FStaticMeshSelector instances 
  * for UStaticMeshComponents
  */
-class MODELINGCOMPONENTSEDITORONLY_API FStaticMeshComponentSelectorFactory : public IGeometrySelectorFactory
+class FStaticMeshComponentSelectorFactory : public IGeometrySelectorFactory
 {
 public:
-	virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
-	virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
 };
 
 
 
 
+#undef UE_API

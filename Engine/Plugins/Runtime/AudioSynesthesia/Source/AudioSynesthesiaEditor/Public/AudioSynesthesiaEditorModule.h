@@ -10,7 +10,7 @@ AUDIOSYNESTHESIAEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogAudioSynesthesiaEditor
 extern const FName AudioSynesthesiaEditorAppIdentifier;
 
 /** audio analyzer editor module interface */
-class AUDIOSYNESTHESIAEDITOR_API IAudioSynesthesiaEditorModule :	public IModuleInterface
+class IAudioSynesthesiaEditorModule :	public IModuleInterface
 {
 public:
 	/** Registers audio analyzer asset actions. */

@@ -16,10 +16,10 @@ class IMassMovementEditor;
 /**
 * The public interface to this module
 */
-class MASSMOVEMENTEDITOR_API FMassMovementEditorModule : public IModuleInterface//, public IHasMenuExtensibility, public IHasToolBarExtensibility
+class FMassMovementEditorModule : public IModuleInterface//, public IHasMenuExtensibility, public IHasToolBarExtensibility
 {
 public:
 	// Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	MASSMOVEMENTEDITOR_API virtual void StartupModule() override;
+	MASSMOVEMENTEDITOR_API virtual void ShutdownModule() override;
 };

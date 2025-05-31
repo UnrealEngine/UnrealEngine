@@ -375,7 +375,7 @@ public:
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-class XRBASE_API FSimpleLayerManager : public TStereoLayerManager<IStereoLayers::FLayerDesc>, public FGCObject
+class FSimpleLayerManager : public TStereoLayerManager<IStereoLayers::FLayerDesc>, public FGCObject
 {
 protected:
 	virtual void MarkTextureForUpdate(uint32 LayerId) override

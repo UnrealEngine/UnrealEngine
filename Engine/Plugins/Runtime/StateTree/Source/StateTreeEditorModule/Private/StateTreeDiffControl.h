@@ -9,6 +9,8 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class FBlueprintDifferenceTreeEntry;
 class FStateTreeViewModel;
 class FUICommandList;
@@ -21,13 +23,13 @@ namespace UE::StateTree::Diff
 {
 struct FSingleDiffEntry;
 
-class STATETREEEDITORMODULE_API FDiffWidgets
+class FDiffWidgets
 {
 public:
-	explicit FDiffWidgets(const UStateTree* InStateTree);
+	UE_API explicit FDiffWidgets(const UStateTree* InStateTree);
 
 	/** Returns actual widget that is used to display trees */
-	TSharedRef<SStateTreeView> GetStateTreeWidget() const;
+	UE_API TSharedRef<SStateTreeView> GetStateTreeWidget() const;
 
 private:
 	TSharedPtr<SStateTreeView> StateTreeTreeView;
@@ -36,35 +38,35 @@ private:
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateDiffEntryFocused, const FSingleDiffEntry&)
 
-class STATETREEEDITORMODULE_API FDiffControl : public TSharedFromThis<FDiffControl>
+class FDiffControl : public TSharedFromThis<FDiffControl>
 {
 public:
 	FDiffControl() = delete;
 	FDiffControl(const FDiffControl& Other) = delete;
 	FDiffControl(const FDiffControl&& Other) = delete;
-	FDiffControl(const UStateTree* InOldObject, const UStateTree* InNewObject, const FOnDiffEntryFocused& InSelectionCallback);
-	~FDiffControl();
+	UE_API FDiffControl(const UStateTree* InOldObject, const UStateTree* InNewObject, const FOnDiffEntryFocused& InSelectionCallback);
+	UE_API ~FDiffControl();
 
-	TSharedRef<SStateTreeView> GetDetailsWidget(const UStateTree* Object) const;
+	UE_API TSharedRef<SStateTreeView> GetDetailsWidget(const UStateTree* Object) const;
 
 	FOnStateDiffEntryFocused& GetOnStateDiffEntryFocused()
 	{
 		return OnStateDiffEntryFocused;
 	};
 
-	void GenerateTreeEntries(TArray<TSharedPtr<FBlueprintDifferenceTreeEntry>>& OutDifferences);
+	UE_API void GenerateTreeEntries(TArray<TSharedPtr<FBlueprintDifferenceTreeEntry>>& OutDifferences);
 	TConstArrayView<FSingleDiffEntry> GetBindingDifferences() const
 	{
 		return BindingDiffs;
 	}
 
 protected:
-	static FText RightRevision;
-	static TSharedRef<SWidget> GenerateSingleEntryWidget(FSingleDiffEntry DiffEntry, FText ObjectName);
+	static UE_API FText RightRevision;
+	static UE_API TSharedRef<SWidget> GenerateSingleEntryWidget(FSingleDiffEntry DiffEntry, FText ObjectName);
 
-	TSharedRef<SStateTreeView> InsertObject(TNotNull<const UStateTree*> StateTree);
+	UE_API TSharedRef<SStateTreeView> InsertObject(TNotNull<const UStateTree*> StateTree);
 
-	void OnSelectDiffEntry(const FSingleDiffEntry StateDiff);
+	UE_API void OnSelectDiffEntry(const FSingleDiffEntry StateDiff);
 
 	FOnDiffEntryFocused OnDiffEntryFocused;
 	FOnStateDiffEntryFocused OnStateDiffEntryFocused;
@@ -82,3 +84,5 @@ protected:
 };
 
 } // UE::StateTree::Diff
+
+#undef UE_API

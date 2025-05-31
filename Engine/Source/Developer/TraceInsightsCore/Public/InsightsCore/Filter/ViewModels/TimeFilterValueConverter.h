@@ -9,15 +9,19 @@
 
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSCORE_API FTimeFilterValueConverter : public IFilterValueConverter
+class FTimeFilterValueConverter : public IFilterValueConverter
 {
 public:
-	virtual bool Convert(const FString& Input, double& Output, FText& OutError) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetHintText() const override;
+	UE_API virtual bool Convert(const FString& Input, double& Output, FText& OutError) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetHintText() const override;
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

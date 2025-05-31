@@ -6,6 +6,8 @@
 #include "EdGraphSchema_K2.h"
 #include "StateTreeBlueprintPropertyRefDetails.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class SWidget;
 class IPropertyHandle;
 
@@ -28,10 +30,12 @@ private:
 /**
  * Specific property ref schema to allow customizing the requirements (e.g. supported containers).
  */
-UCLASS()
-class STATETREEEDITORMODULE_API UStateTreePropertyRefSchema : public UEdGraphSchema_K2
+UCLASS(MinimalAPI)
+class UStateTreePropertyRefSchema : public UEdGraphSchema_K2
 {
 	GENERATED_BODY()
 public:
-	virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override;
+	UE_API virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override;
 };
+
+#undef UE_API

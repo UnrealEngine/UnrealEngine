@@ -42,7 +42,7 @@ public:
 	BLUEPRINTGRAPH_API UEdGraphPin* GetInputPin(int32 InputPinIndex);
 
 	/** Returns the number of additional input pins that this node has */
-	BLUEPRINTGRAPH_API int32 GetNumberOfAdditionalInputs() const { return NumAdditionalInputs; }
+	int32 GetNumberOfAdditionalInputs() const { return NumAdditionalInputs; }
 
 	virtual void RemoveInputPin(UEdGraphPin* Pin) override;
 

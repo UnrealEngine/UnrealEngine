@@ -8,8 +8,8 @@
 
 #include "USDAssetUserData.generated.h"
 
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdAssetUserData : public UAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -30,8 +30,8 @@ public:
 	FString OriginalHash;
 };
 
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdAnimSequenceAssetUserData : public UUsdAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdAnimSequenceAssetUserData : public UUsdAssetUserData
 {
 	GENERATED_BODY()
 
@@ -58,8 +58,8 @@ struct FUsdPrimPathList
 };
 
 /** AssetImportData assigned to Unreal materials that are generated when parsing USD Material prims */
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdMaterialAssetUserData : public UUsdAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdMaterialAssetUserData : public UUsdAssetUserData
 {
 	GENERATED_BODY()
 
@@ -86,8 +86,8 @@ public:
 };
 
 /** We assign these to UStaticMeshes or USkeletalMeshes generated from USD */
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdMeshAssetUserData : public UUsdAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdMeshAssetUserData : public UUsdAssetUserData
 {
 	GENERATED_BODY()
 
@@ -106,8 +106,8 @@ public:
 };
 
 /** We assign these to UGeometryCaches generated from USD */
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdGeometryCacheAssetUserData : public UUsdMeshAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdGeometryCacheAssetUserData : public UUsdMeshAssetUserData
 {
 	GENERATED_BODY()
 
@@ -146,8 +146,8 @@ public:
 /**
  * We use this mainly to help in mapping between stage timeCode and the FrameIndex for animated SVTs
  */
-UCLASS(BlueprintType)
-class USDCLASSES_API UUsdSparseVolumeTextureAssetUserData : public UUsdAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UUsdSparseVolumeTextureAssetUserData : public UUsdAssetUserData
 {
 	GENERATED_BODY()
 

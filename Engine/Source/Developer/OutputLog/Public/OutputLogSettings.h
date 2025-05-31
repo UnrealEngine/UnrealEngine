@@ -81,8 +81,8 @@ struct FOutputLogFilterSettings
 /**
  * Implements the Editor style settings.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class OUTPUTLOG_API UOutputLogSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UOutputLogSettings : public UObject
 {
 	GENERATED_BODY()
 

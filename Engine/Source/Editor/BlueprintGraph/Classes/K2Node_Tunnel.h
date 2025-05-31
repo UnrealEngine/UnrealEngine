@@ -19,6 +19,8 @@
 
 #include "K2Node_Tunnel.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FCompilerResultsLog;
 class UBlueprint;
@@ -27,8 +29,8 @@ class UEdGraphPin;
 class UObject;
 struct FEdGraphPinType;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_Tunnel : public UK2Node_EditablePinBase
+UCLASS(MinimalAPI)
+class UK2Node_Tunnel : public UK2Node_EditablePinBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -57,35 +59,35 @@ class BLUEPRINTGRAPH_API UK2Node_Tunnel : public UK2Node_EditablePinBase
 	struct FKismetUserDeclaredFunctionMetadata MetaData;
 
 	//~ Begin UEdGraphNode Interface.
-	virtual void DestroyNode() override;
-	virtual void PostPasteNode() override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual bool CanUserDeleteNode() const override;
-	virtual bool CanDuplicateNode() const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual FName CreateUniquePinName(FName SourcePinName) const override;
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* InGraph) const override;
+	UE_API virtual void DestroyNode() override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual bool CanUserDeleteNode() const override;
+	UE_API virtual bool CanDuplicateNode() const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual FName CreateUniquePinName(FName SourcePinName) const override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* InGraph) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin UK2Node Interface.
-	virtual bool IsNodeSafeToIgnore() const override;
-	virtual bool DrawNodeAsEntry() const override;
-	virtual bool DrawNodeAsExit() const override;
+	UE_API virtual bool IsNodeSafeToIgnore() const override;
+	UE_API virtual bool DrawNodeAsEntry() const override;
+	UE_API virtual bool DrawNodeAsExit() const override;
 	virtual bool NodeCausesStructuralBlueprintChange() const override { return true; }
-	virtual void ClearCachedBlueprintData(UBlueprint* Blueprint) override;
-	virtual void ValidateNodeDuringCompilation(FCompilerResultsLog& MessageLog) const override;
-	virtual void FixupPinStringDataReferences(FArchive* SavingArchive) override;
+	UE_API virtual void ClearCachedBlueprintData(UBlueprint* Blueprint) override;
+	UE_API virtual void ValidateNodeDuringCompilation(FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual void FixupPinStringDataReferences(FArchive* SavingArchive) override;
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_EditablePinBase Interface.
-	virtual UEdGraphPin* CreatePinFromUserDefinition(const TSharedPtr<FUserPinInfo> NewPinInfo) override;
-	virtual bool CanModifyExecutionWires() override;
-	virtual ERenamePinResult RenameUserDefinedPinImpl(const FName OldName, const FName NewName, bool bTest = false) override;
+	UE_API virtual UEdGraphPin* CreatePinFromUserDefinition(const TSharedPtr<FUserPinInfo> NewPinInfo) override;
+	UE_API virtual bool CanModifyExecutionWires() override;
+	UE_API virtual ERenamePinResult RenameUserDefinedPinImpl(const FName OldName, const FName NewName, bool bTest = false) override;
 	virtual bool CanUseRefParams() const override { return true; }
-	virtual bool CanCreateUserDefinedPin(const FEdGraphPinType& InPinType, EEdGraphPinDirection InDesiredDirection, FText& OutErrorMessage) override;
-	virtual bool ModifyUserDefinedPinDefaultValue(TSharedPtr<FUserPinInfo> PinInfo, const FString& NewDefaultValue) override;
+	UE_API virtual bool CanCreateUserDefinedPin(const FEdGraphPinType& InPinType, EEdGraphPinDirection InDesiredDirection, FText& OutErrorMessage) override;
+	UE_API virtual bool ModifyUserDefinedPinDefaultValue(TSharedPtr<FUserPinInfo> PinInfo, const FString& NewDefaultValue) override;
 	//~ End UK2Node_EditablePinBase Interface
 
 protected:
@@ -97,21 +99,22 @@ protected:
 	virtual void PostFixupAllWildcardPins(bool bInAllWildcardPinsUnlinked) {}
 	// Feature flag for 'smart' wildcard inference which allows for multiple 
 	// types to be inferred.
-	static bool ShouldDoSmartWildcardInference();
+	static UE_API bool ShouldDoSmartWildcardInference();
 
 	// Utility function that subclasses must call after allocating their default pins
-	void CacheWildcardPins();
+	UE_API void CacheWildcardPins();
 
 	// Cache of the pins that were created as wildcards
 	TArray<UEdGraphPin*> WildcardPins;
 
 public:
 	// The input pins of this tunnel go to the output pins of InputSinkNode (can be NULL).
-	virtual UK2Node_Tunnel* GetInputSink() const;
+	UE_API virtual UK2Node_Tunnel* GetInputSink() const;
 
 	// The output pins of this tunnel node came from the input pins of OutputSourceNode (can be NULL).
-	virtual UK2Node_Tunnel* GetOutputSource() const;
+	UE_API virtual UK2Node_Tunnel* GetOutputSource() const;
 };
 
 
 
+#undef UE_API

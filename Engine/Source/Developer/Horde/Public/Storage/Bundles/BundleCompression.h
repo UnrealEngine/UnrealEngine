@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Memory/MemoryView.h"
 
+#define UE_API HORDE_API
+
 /** Indicates the compression format in a bundle */
 enum EBundleCompressionFormat : unsigned char
 {
@@ -27,14 +29,16 @@ enum EBundleCompressionFormat : unsigned char
 /*
  * Utility methods for compressing bundles
  */
-struct HORDE_API FBundleCompression
+struct FBundleCompression
 {
 	/** Gets the maximum size of the buffer required to compress the given data. */
-	static size_t GetMaxSize(EBundleCompressionFormat Format, const FMemoryView& Input);
+	static UE_API size_t GetMaxSize(EBundleCompressionFormat Format, const FMemoryView& Input);
 
 	/** Compress a data packet. */
-	static size_t Compress(EBundleCompressionFormat Format, const FMemoryView& Input, const FMutableMemoryView& Output);
+	static UE_API size_t Compress(EBundleCompressionFormat Format, const FMemoryView& Input, const FMutableMemoryView& Output);
 
 	/** Decompress a packet of data. */
-	static void Decompress(EBundleCompressionFormat Format, const FMemoryView& Input, const FMutableMemoryView& Output);
+	static UE_API void Decompress(EBundleCompressionFormat Format, const FMemoryView& Input, const FMutableMemoryView& Output);
 };
+
+#undef UE_API

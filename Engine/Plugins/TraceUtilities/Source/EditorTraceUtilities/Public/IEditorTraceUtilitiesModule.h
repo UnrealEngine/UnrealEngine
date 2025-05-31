@@ -18,7 +18,7 @@ struct FStatusBarTraceSettings
 	ETraceDestination TraceDestination = ETraceDestination::TraceStore;
 };
 
-class EDITORTRACEUTILITIES_API IEditorTraceUtilitiesModule : public IModuleInterface
+class IEditorTraceUtilitiesModule : public IModuleInterface
 {
 public:
 

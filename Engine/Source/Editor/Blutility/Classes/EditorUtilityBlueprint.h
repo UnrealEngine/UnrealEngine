@@ -12,15 +12,19 @@
 
 #include "EditorUtilityBlueprint.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class UObject;
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityBlueprint : public UBlueprint
+UCLASS(MinimalAPI)
+class UEditorUtilityBlueprint : public UBlueprint
 {
 	GENERATED_UCLASS_BODY()
 
 	// UBlueprint interface
-	virtual bool SupportedByDefaultBlueprintFactory() const override;
-	virtual bool AlwaysCompileOnLoad() const override;
+	UE_API virtual bool SupportedByDefaultBlueprintFactory() const override;
+	UE_API virtual bool AlwaysCompileOnLoad() const override;
 	// End of UBlueprint interface
 };
+
+#undef UE_API

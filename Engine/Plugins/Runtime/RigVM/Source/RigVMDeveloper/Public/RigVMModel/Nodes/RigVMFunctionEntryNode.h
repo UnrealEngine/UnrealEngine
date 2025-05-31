@@ -5,12 +5,14 @@
 #include "RigVMModel/Nodes/RigVMFunctionInterfaceNode.h"
 #include "RigVMFunctionEntryNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * The Function Entry node is used to provide access to the 
  * input pins of the library node for links within.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMFunctionEntryNode : public URigVMFunctionInterfaceNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMFunctionEntryNode : public URigVMFunctionInterfaceNode
 {
 	GENERATED_BODY()
 
@@ -22,13 +24,14 @@ public:
 	virtual FName GetNotation() const override { return NAME_None; }
 
 	// Override node functions
-	virtual bool IsWithinLoop() const override;
+	UE_API virtual bool IsWithinLoop() const override;
 
 	// URigVMNode interface
-	virtual FString GetNodeTitle() const override;
+	UE_API virtual FString GetNodeTitle() const override;
 
 private:
 
 	friend class URigVMController;
 };
 
+#undef UE_API

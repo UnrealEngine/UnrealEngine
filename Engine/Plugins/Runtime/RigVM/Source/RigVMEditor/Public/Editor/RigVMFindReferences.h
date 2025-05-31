@@ -9,6 +9,8 @@
 #include "Textures/SlateIcon.h"
 #include "EdGraph/EdGraphSchema.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class SWidget;
 class SDockTab;
 class UBlueprint;
@@ -16,30 +18,30 @@ class FUICommandList;
 class URigVMBlueprint;
 
 
-class RIGVMEDITOR_API FRigVMFindResult : public TSharedFromThis< FRigVMFindResult >
+class FRigVMFindResult : public TSharedFromThis< FRigVMFindResult >
 {
 public:
 	FRigVMFindResult() = default;
 	virtual ~FRigVMFindResult() = default;
 
 	/* Create a root */
-	explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint, const FText& InDisplayText);
+	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
+	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint, const FText& InDisplayText);
 
 	/* Called when user clicks on the search item */
-	virtual FReply OnClick();
+	UE_API virtual FReply OnClick();
 
 	/* Get Category for this search result */
-	virtual FText GetCategory() const;
+	UE_API virtual FText GetCategory() const;
 
 	/* Create an icon to represent the result */
-	virtual TSharedRef<SWidget>	CreateIcon() const;
+	UE_API virtual TSharedRef<SWidget>	CreateIcon() const;
 
 	/** Finalizes any content for the search data that was unsafe to do on a separate thread */
 	virtual void FinalizeSearchData() {};
 
 	/** gets the blueprint housing all these search results */
-	URigVMBlueprint* GetBlueprint() const;
+	UE_API URigVMBlueprint* GetBlueprint() const;
 
 	/**
 	* Parses search info for specific data important for displaying the search result in an easy to understand format
@@ -50,10 +52,10 @@ public:
 	virtual void ParseSearchInfo(FText InKey, FText InValue) {};
 
 	/** Returns the Object represented by this search information give the Blueprint it can be found in */
-	virtual UObject* GetObject(URigVMBlueprint* InBlueprint) const;
+	UE_API virtual UObject* GetObject(URigVMBlueprint* InBlueprint) const;
 
 	/** Returns the display string for the row */
-	FText GetDisplayString() const;
+	UE_API FText GetDisplayString() const;
 
 public:
 	/*Any children listed under this category */
@@ -200,55 +202,55 @@ private:
 };
 
 /*Widget for searching for (functions/events) across all blueprints or just a single blueprint */
-class RIGVMEDITOR_API SRigVMFindReferences: public SCompoundWidget
+class SRigVMFindReferences: public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SRigVMFindReferences )
 	{}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<class FRigVMEditorBase> InBlueprintEditor = nullptr);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<class FRigVMEditorBase> InBlueprintEditor = nullptr);
 
 	/** Focuses this widget's search box, and changes the mode as well, and optionally the search terms */
-	void FocusForUse(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false);
+	UE_API void FocusForUse(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false);
 
 	/** SWidget overrides */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 	
 	/** The main function that will find references and build the tree */
-	void FindReferences(const FString& SearchTerms);
+	UE_API void FindReferences(const FString& SearchTerms);
 
 	/** Register any Find-in-Blueprint commands */
-	void RegisterCommands();
+	UE_API void RegisterCommands();
 
 	/*Called when user changes the text they are searching for */
-	void OnSearchTextChanged(const FText& Text);
+	UE_API void OnSearchTextChanged(const FText& Text);
 
 	/*Called when user changes commits text to the search box */
-	void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	UE_API void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	/* Get the children of a row */
-	void OnGetChildren( FRigVMSearchResult InItem, TArray< FRigVMSearchResult >& OutChildren );
+	UE_API void OnGetChildren( FRigVMSearchResult InItem, TArray< FRigVMSearchResult >& OutChildren );
 
 	/* Called when user double clicks on a new result */
-	void OnTreeSelectionDoubleClicked( FRigVMSearchResult Item );
+	UE_API void OnTreeSelectionDoubleClicked( FRigVMSearchResult Item );
 
 	/* Called when a new row is being generated */
-	TSharedRef<ITableRow> OnGenerateRow(FRigVMSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(FRigVMSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Callback to build the context menu when right clicking in the tree */
-	TSharedPtr<SWidget> OnContextMenuOpening();
+	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Helper function to select all items */
-	void SelectAllItemsHelper(FRigVMSearchResult InItemToSelect);
+	UE_API void SelectAllItemsHelper(FRigVMSearchResult InItemToSelect);
 
 	/** Callback when user attempts to select all items in the search results */
-	void OnSelectAllAction();
+	UE_API void OnSelectAllAction();
 
 	/** Callback when user attempts to copy their selection in the Find-in-Blueprints */
-	void OnCopyAction();
+	UE_API void OnCopyAction();
 
 private:
 	/** Pointer back to the blueprint editor that owns us */
@@ -275,3 +277,5 @@ private:
 	/** Commands handled by this widget */
 	TSharedPtr< FUICommandList > CommandList;
 };
+
+#undef UE_API

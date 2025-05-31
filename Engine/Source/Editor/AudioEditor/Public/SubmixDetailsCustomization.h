@@ -16,6 +16,8 @@
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API AUDIOEDITOR_API
+
 class IDetailGroup;
 class IDetailLayoutBuilder;
 class SWidget;
@@ -58,53 +60,55 @@ private:
 	TWeakPtr<FNameSelectorGenerator> WeakThis;
 };
 
-class AUDIOEDITOR_API FSoundfieldSubmixDetailsCustomization : public IDetailCustomization
+class FSoundfieldSubmixDetailsCustomization : public IDetailCustomization
 {
 protected:
 	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
-	FSoundfieldSubmixDetailsCustomization(FPrivateToken);
+	UE_API FSoundfieldSubmixDetailsCustomization(FPrivateToken);
 
 	// Makes a new instance of this detail layout class
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	// IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
 private:
 	TSharedPtr<FNameSelectorGenerator> SoundfieldFormatNameSelectorGenerator;
 };
 
-class AUDIOEDITOR_API FEndpointSubmixDetailsCustomization : public IDetailCustomization, public FNameSelectorGenerator
+class FEndpointSubmixDetailsCustomization : public IDetailCustomization, public FNameSelectorGenerator
 {
 public:
-	FEndpointSubmixDetailsCustomization(FProtectedToken);
+	UE_API FEndpointSubmixDetailsCustomization(FProtectedToken);
 
 	// Makes a new instance of this detail layout class
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	// IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
 private:
 	TSharedPtr<FNameSelectorGenerator> EndpointTypeNameSelectorGenerator;
 };
 
-class AUDIOEDITOR_API FSoundfieldEndpointSubmixDetailsCustomization : public IDetailCustomization, public FNameSelectorGenerator
+class FSoundfieldEndpointSubmixDetailsCustomization : public IDetailCustomization, public FNameSelectorGenerator
 {
 public:
-	FSoundfieldEndpointSubmixDetailsCustomization(FProtectedToken);
+	UE_API FSoundfieldEndpointSubmixDetailsCustomization(FProtectedToken);
 
 	// Makes a new instance of this detail layout class
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	// IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
 private:
 	TSharedPtr<FNameSelectorGenerator> EndpointTypeNameSelectorGenerator;
 };
+
+#undef UE_API

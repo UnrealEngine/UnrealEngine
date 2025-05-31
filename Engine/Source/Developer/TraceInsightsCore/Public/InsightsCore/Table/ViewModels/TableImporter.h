@@ -8,6 +8,8 @@
 #include "TraceServices/Model/TableImport.h"
 #include "TraceServices/Containers/Tables.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class SDockTab;
 class FSpawnTabArgs;
 
@@ -23,7 +25,7 @@ class SUntypedTableTreeView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableImporter : public TSharedFromThis<FTableImporter>
+class FTableImporter : public TSharedFromThis<FTableImporter>
 {
 private:
 	struct FOpenTableTabData
@@ -38,27 +40,27 @@ private:
 	};
 
 public:
-	FTableImporter(FName InLogListingName);
-	virtual ~FTableImporter();
+	UE_API FTableImporter(FName InLogListingName);
+	UE_API virtual ~FTableImporter();
 
-	void StartImportProcess();
-	void ImportFile(const FString& Filename);
+	UE_API void StartImportProcess();
+	UE_API void ImportFile(const FString& Filename);
 
-	void StartDiffProcess();
-	void DiffFiles(const FString& FilenameA, const FString& FilenameB);
+	UE_API void StartDiffProcess();
+	UE_API void DiffFiles(const FString& FilenameA, const FString& FilenameB);
 
-	void CloseAllOpenTabs();
+	UE_API void CloseAllOpenTabs();
 
 private:
-	TSharedRef<SDockTab> SpawnTab_TableImportTreeView(const FSpawnTabArgs& Args, FName TableViewID, FText InDisplayName);
-	TSharedRef<SDockTab> SpawnTab_TableDiffTreeView(const FSpawnTabArgs& Args, FName TableViewID, FText InDisplayName);
-	void OnTableImportTreeViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+	UE_API TSharedRef<SDockTab> SpawnTab_TableImportTreeView(const FSpawnTabArgs& Args, FName TableViewID, FText InDisplayName);
+	UE_API TSharedRef<SDockTab> SpawnTab_TableDiffTreeView(const FSpawnTabArgs& Args, FName TableViewID, FText InDisplayName);
+	UE_API void OnTableImportTreeViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
-	void DisplayImportTable(FName TableViewID);
-	void DisplayDiffTable(FName TableViewID);
-	void TableImportServiceCallback(TSharedPtr<TraceServices::FTableImportCallbackParams> Params);
+	UE_API void DisplayImportTable(FName TableViewID);
+	UE_API void DisplayDiffTable(FName TableViewID);
+	UE_API void TableImportServiceCallback(TSharedPtr<TraceServices::FTableImportCallbackParams> Params);
 
-	FName GetTableID(const FString& Path);
+	UE_API FName GetTableID(const FString& Path);
 
 private:
 	FName LogListingName;
@@ -68,3 +70,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

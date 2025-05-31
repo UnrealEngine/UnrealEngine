@@ -8,8 +8,8 @@
 /**
  * Implement settings for the Interchange Import Test
  */
-UCLASS(config=Engine, defaultconfig)
-class INTERCHANGETESTS_API UInterchangeImportTestSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UInterchangeImportTestSettings : public UObject
 {
 	GENERATED_BODY()
 

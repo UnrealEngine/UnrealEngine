@@ -5,18 +5,22 @@
 #include "FrameRange.h"
 #include "PropertyCustomizationHelpers.h"
 
-class CAPTUREDATAEDITOR_API FFrameRangeArrayBuilder : public FDetailArrayBuilder
+#define UE_API CAPTUREDATAEDITOR_API
+
+class FFrameRangeArrayBuilder : public FDetailArrayBuilder
 {
 public:
 
 	DECLARE_DELEGATE_RetVal(FFrameNumber, FOnGetCurrentFrame);
 
-	FFrameRangeArrayBuilder(TSharedRef<IPropertyHandle> InBaseProperty, TArray<FFrameRange>& InOutFrameRange, FOnGetCurrentFrame* InOnGetCurrentFrameDelegate = nullptr);
+	UE_API FFrameRangeArrayBuilder(TSharedRef<IPropertyHandle> InBaseProperty, TArray<FFrameRange>& InOutFrameRange, FOnGetCurrentFrame* InOnGetCurrentFrameDelegate = nullptr);
 
-	virtual void GenerateChildContent(IDetailChildrenBuilder& InOutChildrenBuilder) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& InOutChildrenBuilder) override;
 
 private:
 
 	TArray<FFrameRange>& FrameRange;
 	FOnGetCurrentFrame* OnGetCurrentFrameDelegate = nullptr;
 };
+
+#undef UE_API

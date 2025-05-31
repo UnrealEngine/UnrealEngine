@@ -7,6 +7,8 @@
 
 #include "EditorGeometryGenerationSubsystem.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGEDITOR_API
+
 class AGeneratedDynamicMeshActor;
 
 
@@ -22,14 +24,14 @@ class AGeneratedDynamicMeshActor;
  * this regeneration will be more carefully managed via throttling / timeslicing / etc.
  * 
  */
-UCLASS()
-class GEOMETRYSCRIPTINGEDITOR_API UEditorGeometryGenerationSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UEditorGeometryGenerationSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 public:
 	UPROPERTY()
@@ -40,16 +42,16 @@ public:
 	// Static functions that simplify registration of an Actor w/ the Subsystem
 	//
 public:
-	static bool RegisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
-	static void UnregisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
+	static UE_API bool RegisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
+	static UE_API void UnregisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
 
 
 protected:
 	// callback connected to engine/editor shutdown events to set bIsShuttingDown, which disables the subsystem static functions above
-	virtual void OnShutdown();
+	UE_API virtual void OnShutdown();
 
 private:
-	static bool bIsShuttingDown;
+	static UE_API bool bIsShuttingDown;
 };
 
 
@@ -59,26 +61,28 @@ private:
  * UEditorGeometryGenerationManager is a class used by UEditorGeometryGenerationSubsystem to
  * store registrations and provide a Tick()
  */
-UCLASS()
-class GEOMETRYSCRIPTINGEDITOR_API UEditorGeometryGenerationManager : public UObject, public FTickableEditorObject
+UCLASS(MinimalAPI)
+class UEditorGeometryGenerationManager : public UObject, public FTickableEditorObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Shutdown();
+	UE_API virtual void Shutdown();
 
-	virtual void RegisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
-	virtual void UnregisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
+	UE_API virtual void RegisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
+	UE_API virtual void UnregisterGeneratedMeshActor(AGeneratedDynamicMeshActor* Actor);
 
 public:
 
 	//~ Begin FTickableEditorObject interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; }
-	virtual bool IsTickable() const override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableEditorObject interface
 
 protected:
 	TSet<AGeneratedDynamicMeshActor*> ActiveGeneratedActors;
 };
+
+#undef UE_API

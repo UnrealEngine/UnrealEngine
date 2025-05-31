@@ -14,6 +14,8 @@
 
 #include "ClothingAssetFactoryInterface.generated.h"
 
+#define UE_API CLOTHINGSYSTEMEDITORINTERFACE_API
+
 namespace nvidia
 {
 	namespace apex
@@ -28,8 +30,8 @@ struct FSkeletalMeshClothBuildParams;
 
 // Clothing asset factories should inherit this interface/uobject to provide functionality
 // to build clothing assets from .apx files imported to the engine
-UCLASS(Abstract)
-class CLOTHINGSYSTEMEDITORINTERFACE_API UClothingAssetFactoryBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UClothingAssetFactoryBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -98,12 +100,14 @@ public:
 
 // An interface for a class that will provide a clothing asset factory, this should be
 // registered as a feature under its FeatureName to be picked up by the engine
-class CLOTHINGSYSTEMEDITORINTERFACE_API IClothingAssetFactoryProvider : public IModularFeature
+class IClothingAssetFactoryProvider : public IModularFeature
 {
 public:
-	static const FName FeatureName;
+	static UE_API const FName FeatureName;
 
 	// Called by the engine to retrieve a valid factory from a provider
 	// This can be the default object for the factory class or a full instance
 	virtual UClothingAssetFactoryBase* GetFactory() = 0;
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "EditorUndoClient.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 class UWorld;
 class AActor;
 
@@ -23,27 +25,27 @@ class AActor;
  * to know this information.
  * 
  */
-class MODELINGCOMPONENTSEDITORONLY_API FLevelObjectsObserver : public FEditorUndoClient
+class FLevelObjectsObserver : public FEditorUndoClient
 {
 public:
 	/**
 	 * Destructor.
 	 */
-	virtual ~FLevelObjectsObserver();
+	UE_API virtual ~FLevelObjectsObserver();
 
 	/**
 	 * Begin watching WorldIn. This will emit OnActorAdded for all Actors in the World.
 	 */
-	void Initialize(UWorld* WorldIn);
+	UE_API void Initialize(UWorld* WorldIn);
 
 	/**
 	 * Stop watching WorldIn. This will emit OnActorRemoved for all Actors that the Observer is currently aware of.
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	// FEditorUndoClient implementation
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActorAddRemoveSignature, AActor*);
 
@@ -66,7 +68,9 @@ protected:
 	FDelegateHandle OnActorAddedHandle;
 	FDelegateHandle OnActorListChangedHandle;
 
-	void OnUntrackedLevelChange();
-	void HandleActorAddedEvent(AActor* Actor);
-	void HandleActorDeletedEvent(AActor* Actor);
+	UE_API void OnUntrackedLevelChange();
+	UE_API void HandleActorAddedEvent(AActor* Actor);
+	UE_API void HandleActorDeletedEvent(AActor* Actor);
 };
+
+#undef UE_API

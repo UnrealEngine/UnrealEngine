@@ -19,6 +19,8 @@
 
 #include "BlueprintFieldNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FProperty;
 class UClass;
 class UEdGraph;
@@ -32,8 +34,8 @@ class UObject;
  * functions, enums, structs, properties, etc.). Acts as the "action" portion
  * for certain FBlueprintActionMenuItems. 
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintFieldNodeSpawner : public UBlueprintNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintFieldNodeSpawner : public UBlueprintNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 	DECLARE_DELEGATE_TwoParams(FSetNodeFieldDelegate, UEdGraphNode*, FFieldVariant);
@@ -50,11 +52,11 @@ public:
 	 * @param  OwnerClass	The class that the variable is a member of or the class it is associated with if it is in a sidecar data structure.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintFieldNodeSpawner* Create(TSubclassOf<UK2Node> NodeClass, FFieldVariant Field, UObject* Outer = nullptr, UClass const* OwnerClass = nullptr);
+	static UE_API UBlueprintFieldNodeSpawner* Create(TSubclassOf<UK2Node> NodeClass, FFieldVariant Field, UObject* Outer = nullptr, UClass const* OwnerClass = nullptr);
 
 	// UBlueprintNodeSpawner interface
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
 	// End UBlueprintNodeSpawner interface
 
 	/** Callback to define how the field should be applied to new nodes */
@@ -66,14 +68,14 @@ public:
 	 *
 	 * @return The field that this class was initialized with.
 	 */
-	FFieldVariant GetField() const;
+	UE_API FFieldVariant GetField() const;
 
 protected:
 
 	/**
 	 * Sets the field for this spawner 
 	 */
-	void SetField(FFieldVariant InField);
+	UE_API void SetField(FFieldVariant InField);
 
 	/** The owning class to configure new nodes with. */
 	UPROPERTY()
@@ -87,3 +89,5 @@ private:
 	UPROPERTY()
 	TFieldPath<FProperty> Property;
 };
+
+#undef UE_API

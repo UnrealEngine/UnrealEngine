@@ -54,7 +54,7 @@ namespace UE
 namespace UsdToUnreal
 {
 	/** Common options to mesh conversion functions */
-	struct USDUTILITIES_API FUsdMeshConversionOptions
+	struct FUsdMeshConversionOptions
 	{
 		/** This enum must match EInterchangeUsdPrimvar in InterchangeUsdDefinitions.h*/
 		enum EImportPrimvar
@@ -74,10 +74,10 @@ namespace UsdToUnreal
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FUsdMeshConversionOptions(const FUsdMeshConversionOptions& Other) = default;
 		FUsdMeshConversionOptions& operator=(const FUsdMeshConversionOptions& Other) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		USDUTILITIES_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const static FUsdMeshConversionOptions DefaultOptions;
-		FUsdMeshConversionOptions();
+		USDUTILITIES_API FUsdMeshConversionOptions();
 
 		// List of the primvars that should be stored on the MeshDescription
 		TSet<FString> PrimvarNames;

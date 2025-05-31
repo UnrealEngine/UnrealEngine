@@ -17,7 +17,7 @@ struct FReferenceSkeleton;
 struct FSkeletalMaterial;
 
 
-struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
+struct FStaticToSkeletalMeshConverter
 {
 	/** Creates a skeleton from a static mesh with a single root bone.
 	 *
@@ -28,7 +28,7 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 	 *    at the center of the bottom of the static mesh's bbox.
 	 *  @return \c true if the operation succeeded. 
 	 */
-	static bool InitializeSkeletonFromStaticMesh(
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletonFromStaticMesh(
 		USkeleton* InSkeleton,
 		const UStaticMesh* InStaticMesh,
 		const FVector& InRelativeRootPosition 
@@ -47,7 +47,7 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 	 *  @param InIntermediaryJointCount Number of joints to create between the root and the end effector.  
 	 *  @return \c true if the operation succeeded. 
 	 */
-	static bool InitializeSkeletonFromStaticMesh(
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletonFromStaticMesh(
 		USkeleton* InSkeleton,
 		const UStaticMesh* InStaticMesh,
 		const FVector& InRelativeRootPosition,
@@ -62,7 +62,7 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 	 *  @param InReferenceSkeleton The reference skeleton to use.
 	 *  @param InBindBone The bone to bind to. If no bone name is given, the binding defaults to the root bone.
 	 */
-	static bool InitializeSkeletalMeshFromStaticMesh(
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromStaticMesh(
 		USkeletalMesh* InSkeletalMesh, 
 		const UStaticMesh* InStaticMesh,
 		const FReferenceSkeleton& InReferenceSkeleton,
@@ -81,7 +81,7 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 	 *  @param bInRecomputeTangents Recompute tangents when the mesh is generated from the mesh description.
 	 *  @param bCacheOptimize Enable the cache optimization of the index buffer.
 	 */
-	static bool InitializeSkeletalMeshFromMeshDescriptions(
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromMeshDescriptions(
 		USkeletalMesh* InSkeletalMesh,
 		TArrayView<const FMeshDescription*> InMeshDescriptions,
 		TConstArrayView<FSkeletalMaterial> InMaterials,

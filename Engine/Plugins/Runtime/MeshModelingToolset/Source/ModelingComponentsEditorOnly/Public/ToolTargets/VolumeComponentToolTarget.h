@@ -16,6 +16,8 @@
 
 #include "VolumeComponentToolTarget.generated.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 /**
  * The CVar "modeling.VolumeMaxTriCount" is used as a cap on triangles that the various Modeling Mode
  * Tools will allow an output AVolume to have. If this triangle count is exceeded, the mesh used to
@@ -28,8 +30,8 @@ extern MODELINGCOMPONENTSEDITORONLY_API TAutoConsoleVariable<int32> CVarModeling
 /**
  * A tool target backed by AVolume
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTSEDITORONLY_API UVolumeComponentToolTarget : public UPrimitiveComponentToolTarget,
+UCLASS(MinimalAPI, Transient)
+class UVolumeComponentToolTarget : public UPrimitiveComponentToolTarget,
 	public IMaterialProvider, public IPhysicsDataSource,
 	public IDynamicMeshCommitter, public IDynamicMeshProvider,
 	public IMeshDescriptionCommitter, public IMeshDescriptionProvider
@@ -38,36 +40,36 @@ class MODELINGCOMPONENTSEDITORONLY_API UVolumeComponentToolTarget : public UPrim
 
 public:
 
-	UVolumeComponentToolTarget();
+	UE_API UVolumeComponentToolTarget();
 
 	const UE::Conversion::FVolumeToMeshOptions& GetVolumeToMeshOptions() { return VolumeToMeshOptions; }
 
 	// IDynamicMeshProvider implementation
-	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh() override;
+	UE_API virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh() override;
 
 	// IDynamicMeshCommitter implementation
-	virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo&) override;
+	UE_API virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo&) override;
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
 	// IMaterialProvider implementation
-	virtual int32 GetNumMaterials() const override;
-	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	UE_API virtual int32 GetNumMaterials() const override;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	// Ignores bPreferAssetMaterials
-	virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const override;
+	UE_API virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const override;
 
 	// Doesn't actually do anything for a volume
 	virtual bool CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset) override { return false; }
 
 	// IMeshDescriptionProvider implementation
-	virtual const FMeshDescription* GetMeshDescription(const FGetMeshParameters& GetMeshParams = FGetMeshParameters()) override;
-	virtual FMeshDescription GetEmptyMeshDescription() override;
+	UE_API virtual const FMeshDescription* GetMeshDescription(const FGetMeshParameters& GetMeshParams = FGetMeshParameters()) override;
+	UE_API virtual FMeshDescription GetEmptyMeshDescription() override;
 
 	// IMeshDescritpionCommitter implementation
-	virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitMeshParams = FCommitMeshParameters()) override;
+	UE_API virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitMeshParams = FCommitMeshParameters()) override;
 	using IMeshDescriptionCommitter::CommitMeshDescription; // unhide the other overload
 
 	// IPhysicsDataSource implementation
-	virtual UBodySetup* GetBodySetup() const override;
+	UE_API virtual UBodySetup* GetBodySetup() const override;
 	// always returns null because volumes do not support IInterface_CollisionDataProvider
 	virtual IInterface_CollisionDataProvider* GetComplexCollisionProvider() const override { return nullptr; }
 
@@ -84,14 +86,16 @@ protected:
 };
 
 /** Factory for UVolumeComponentToolTarget to be used by the target manager. */
-UCLASS(Transient)
-class MODELINGCOMPONENTSEDITORONLY_API UVolumeComponentToolTargetFactory : public UToolTargetFactory
+UCLASS(MinimalAPI, Transient)
+class UVolumeComponentToolTargetFactory : public UToolTargetFactory
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
+	UE_API virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
 
-	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
+	UE_API virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
 };
+
+#undef UE_API

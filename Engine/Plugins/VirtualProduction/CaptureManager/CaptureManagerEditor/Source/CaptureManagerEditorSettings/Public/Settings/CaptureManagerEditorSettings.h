@@ -9,34 +9,36 @@
 
 #include "CaptureManagerEditorSettings.generated.h"
 
+#define UE_API CAPTUREMANAGEREDITORSETTINGS_API
+
 class UCaptureManagerIngestNamingTokens;
 class UCaptureManagerVideoNamingTokens;
 class UCaptureManagerAudioNamingTokens;
 class UCaptureManagerCalibrationNamingTokens;
 class UCaptureManagerLensFileNamingTokens;
 
-UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "Capture Manager"), defaultconfig)
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (DisplayName = "Capture Manager"), defaultconfig)
+class UCaptureManagerEditorSettings : public UDeveloperSettings
 {
 public:
 	GENERATED_BODY()
 
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Get the import naming tokens for Capture Manager Editor. */
-	TObjectPtr<const UCaptureManagerIngestNamingTokens> GetGeneralNamingTokens() const;
+	UE_API TObjectPtr<const UCaptureManagerIngestNamingTokens> GetGeneralNamingTokens() const;
 
 	/** Get the video naming tokens for Capture Manager Editor. */
-	TObjectPtr<const UCaptureManagerVideoNamingTokens> GetVideoNamingTokens() const;
+	UE_API TObjectPtr<const UCaptureManagerVideoNamingTokens> GetVideoNamingTokens() const;
 
 	/** Get the audio naming tokens for Capture Manager Editor. */
-	TObjectPtr<const UCaptureManagerAudioNamingTokens> GetAudioNamingTokens() const;
+	UE_API TObjectPtr<const UCaptureManagerAudioNamingTokens> GetAudioNamingTokens() const;
 
 	/** Get the calibration naming tokens for Capture Manager Editor. */
-	TObjectPtr<const UCaptureManagerCalibrationNamingTokens> GetCalibrationNamingTokens() const;
+	UE_API TObjectPtr<const UCaptureManagerCalibrationNamingTokens> GetCalibrationNamingTokens() const;
 
 	/** Get the calibration naming tokens for Capture Manager Editor. */
-	TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
+	UE_API TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
 
 	/** Location to store ingested media data. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
@@ -107,24 +109,24 @@ public:
 	FText GlobalTokens;
 
 	/** Returns verified import directory. Avoid accessing Import Directory property directly. */
-	FString GetVerifiedImportDirectory();
+	UE_API FString GetVerifiedImportDirectory();
 
 private:
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 
-	FString GetBaseImportDirectory() const;
-	void ResetImportDirectory();
-	void InitializeValuesIfNotSet();
+	UE_API FString GetBaseImportDirectory() const;
+	UE_API void ResetImportDirectory();
+	UE_API void InitializeValuesIfNotSet();
 
 	/** Handler used to update the connection state and source id when a connection with a hub instance is established. */
-	void OnHubConnectionEstablished(FGuid SourceId);
+	UE_API void OnHubConnectionEstablished(FGuid SourceId);
 
 	/** Check whether the hub connection is still active. */
-	void CheckHubConnection();
+	UE_API void CheckHubConnection();
 
 	/** Start the ingest server */
-	bool StartIngestServer();
+	UE_API bool StartIngestServer();
 
 	/**
 	* Naming tokens for Capture Manager Editor, instantiated each load based on the naming tokens class.
@@ -162,3 +164,5 @@ private:
 	/** Cached base of the import directory. The base directory differs when used in UE or UEFN */
 	FString CachedBaseImportDirectory;
 };
+
+#undef UE_API

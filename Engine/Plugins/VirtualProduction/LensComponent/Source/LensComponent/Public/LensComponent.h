@@ -10,6 +10,8 @@
 
 #include "LensComponent.generated.h"
 
+#define UE_API LENSCOMPONENT_API
+
 class FLensComponentDetailCustomization;
 class UCineCameraComponent;
 
@@ -68,30 +70,30 @@ enum class EDistortionRenderingMode : uint8
 };
 
 /** Component for applying a post-process lens distortion effect to a CineCameraComponent on the same actor */
-UCLASS(HideCategories=(Tags, Activation, Cooking, AssetUserData, Collision), meta=(BlueprintSpawnableComponent))
-class LENSCOMPONENT_API ULensComponent : public UActorComponent
+UCLASS(MinimalAPI, HideCategories=(Tags, Activation, Cooking, AssetUserData, Collision), meta=(BlueprintSpawnableComponent))
+class ULensComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 	friend FLensComponentDetailCustomization;
 
 public:
-	ULensComponent();
+	UE_API ULensComponent();
 
 	//~ Begin UActorComponent interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	virtual void DestroyComponent(bool bPromoteChildren = false) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void DestroyComponent(bool bPromoteChildren = false) override;
 	//~ End UActorComponent interface
 
 	//~ Begin UObject interface
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void PostEditImport() override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 
@@ -103,115 +105,115 @@ public:
 
 	/** Get the LensFile picker used by this component */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	FLensFilePicker GetLensFilePicker() const;
+	UE_API FLensFilePicker GetLensFilePicker() const;
 
 	/** Get the LensFile used by this component */
 	UFUNCTION(BlueprintPure, Category="Lens Component")
-	ULensFile* GetLensFile() const;
+	UE_API ULensFile* GetLensFile() const;
 
 	/** Set the LensFile picker used by this component */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetLensFilePicker(FLensFilePicker LensFile);
+	UE_API void SetLensFilePicker(FLensFilePicker LensFile);
 
 	/** Set the LensFile used by this component */
 	UFUNCTION(BlueprintCallable, Category="Lens Component")
-	void SetLensFile(ULensFile* LensFile);
+	UE_API void SetLensFile(ULensFile* LensFile);
 
 	/** Get the evaluation mode used to evaluate the LensFile */
 	UFUNCTION(BlueprintPure, Category="Lens Component", meta = (DisplayName = "Get FIZ Evaluation Mode"))
-	EFIZEvaluationMode GetFIZEvaluationMode() const;
+	UE_API EFIZEvaluationMode GetFIZEvaluationMode() const;
 
 	/** Set the evaluation mode used to evaluate the LensFile */
 	UFUNCTION(BlueprintCallable, Category="Lens Component", meta=(DisplayName="Set FIZ Evaluation Mode"))
-	void SetFIZEvaluationMode(EFIZEvaluationMode Mode);
+	UE_API void SetFIZEvaluationMode(EFIZEvaluationMode Mode);
 
 	/** Get the evaluation mode used to evaluate the LensFile */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	float GetOverscanMultiplier() const;
+	UE_API float GetOverscanMultiplier() const;
 
 	/** Set the LensFile used by this component */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetOverscanMultiplier(float Multiplier);
+	UE_API void SetOverscanMultiplier(float Multiplier);
 
 	/** Get the filmback override setting */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	EFilmbackOverrideSource GetFilmbackOverrideSetting() const;
+	UE_API EFilmbackOverrideSource GetFilmbackOverrideSetting() const;
 
 	/** Set the filmback override setting */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetFilmbackOverrideSetting(EFilmbackOverrideSource Setting);
+	UE_API void SetFilmbackOverrideSetting(EFilmbackOverrideSource Setting);
 
 	/** Get the cropped filmback (only relevant if the filmback override setting is set to use the CroppedFilmback */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	FCameraFilmbackSettings GetCroppedFilmback() const;
+	UE_API FCameraFilmbackSettings GetCroppedFilmback() const;
 
 	/** Set the cropped filmback (only relevant if the filmback override setting is set to use the CroppedFilmback */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetCroppedFilmback(FCameraFilmbackSettings Filmback);
+	UE_API void SetCroppedFilmback(FCameraFilmbackSettings Filmback);
 
 	/** Returns true if nodal offset will be automatically applied during this component's tick, false otherwise */
 	UFUNCTION(BlueprintPure, Category="Lens Component")
-	bool ShouldApplyNodalOffsetOnTick() const;
+	UE_API bool ShouldApplyNodalOffsetOnTick() const;
 
 	/** Set whether nodal offset should be automatically applied during this component's tick */
 	UFUNCTION(BlueprintCallable, Category="Lens Component")
-	void SetApplyNodalOffsetOnTick(bool bApplyNodalOffset);
+	UE_API void SetApplyNodalOffsetOnTick(bool bApplyNodalOffset);
 
 	/** Get the distortion source setting */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	EDistortionSource GetDistortionSource() const;
+	UE_API EDistortionSource GetDistortionSource() const;
 
 	/** Set the distortion source setting */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetDistortionSource(EDistortionSource Source);
+	UE_API void SetDistortionSource(EDistortionSource Source);
 
 	/** Whether distortion should be applied to the target camera */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	bool ShouldApplyDistortion() const;
+	UE_API bool ShouldApplyDistortion() const;
 
 	/** Set whether distortion should be applied to the target camera */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetApplyDistortion(bool bApply);
+	UE_API void SetApplyDistortion(bool bApply);
 
 	/** Get the current lens model */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	TSubclassOf<ULensModel> GetLensModel() const;
+	UE_API TSubclassOf<ULensModel> GetLensModel() const;
 
 	/** Set the current lens model */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetLensModel(TSubclassOf<ULensModel> Model);
+	UE_API void SetLensModel(TSubclassOf<ULensModel> Model);
 
 	/** Get the current distortion state */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	FLensDistortionState GetDistortionState() const;
+	UE_API FLensDistortionState GetDistortionState() const;
 
 	/** Set the current distortion state */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetDistortionState(FLensDistortionState State);
+	UE_API void SetDistortionState(FLensDistortionState State);
 
 	/** Reset the distortion state to defaults to represent "no distortion" */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void ClearDistortionState();
+	UE_API void ClearDistortionState();
 
 	/** Get the original (not adjusted for overscan) focal length of the camera */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	float GetOriginalFocalLength() const;
+	UE_API float GetOriginalFocalLength() const;
 
 	/** Get the data used by this component to evaluate the LensFile */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	const FLensFileEvaluationInputs& GetLensFileEvaluationInputs() const;
+	UE_API const FLensFileEvaluationInputs& GetLensFileEvaluationInputs() const;
 
 	/** Set the data used by this component to evaluate the LensFile */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	void SetLensFileEvaluationInputs(float InFocus, float InZoom);
+	UE_API void SetLensFileEvaluationInputs(float InFocus, float InZoom);
 
 	/** Returns true if nodal offset was applied during the current tick, false otherwise */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	bool WasNodalOffsetAppliedThisTick() const;
+	UE_API bool WasNodalOffsetAppliedThisTick() const;
 
 	/** Returns true if distortion was evaluated this tick */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
-	bool WasDistortionEvaluated() const;
+	UE_API bool WasDistortionEvaluated() const;
 
 	/** 
 	 * Manually apply nodal offset to the specified component. 
@@ -219,19 +221,19 @@ public:
 	 * If bUseManualInputs is false, the LensFile be will evaluated based on the Lens Component's evaluation mode.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Lens Component", meta=(AdvancedDisplay=1))
-	void ApplyNodalOffset(USceneComponent* ComponentToOffset, bool bUseManualInputs = false, float ManualFocusInput = 0.0f, float ManualZoomInput = 0.0f);
+	UE_API void ApplyNodalOffset(USceneComponent* ComponentToOffset, bool bUseManualInputs = false, float ManualFocusInput = 0.0f, float ManualZoomInput = 0.0f);
 
 public:
 	/** Returns the LensDistortionHandler in use for the current LensModel */
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
-	ULensDistortionModelHandlerBase* GetLensDistortionHandler() const;
+	UE_API ULensDistortionModelHandlerBase* GetLensDistortionHandler() const;
 
 	/** Reset the tracked component back to its original tracked pose and reapply nodal offset to it by re-evaluating the LensFile */
-	void ReapplyNodalOffset();
+	UE_API void ReapplyNodalOffset();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.1, "This property is deprecated. Use GetDistortionSource() and SetDistortionSource() instead.")
-	FDistortionHandlerPicker GetDistortionHandlerPicker() const;
+	UE_API FDistortionHandlerPicker GetDistortionHandlerPicker() const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
@@ -239,46 +241,46 @@ private:
 	void ApplyNodalOffset();
 
 	/** Evaluate the focal length from the LensFile and applies the calibrated value to the camera */
-	void EvaluateFocalLength(UCineCameraComponent* CineCameraComponent);
+	UE_API void EvaluateFocalLength(UCineCameraComponent* CineCameraComponent);
 
 	/** If TargetCameraComponent is not set, initialize it to the first CineCameraComponent on the same actor as this component */
-	void InitDefaultCamera();
+	UE_API void InitDefaultCamera();
 
 	/** Remove the last distortion MID applied to the input CineCameraComponent and reset its FOV to use no overscan */
-	void CleanupDistortion(UCineCameraComponent* CineCameraComponent);
+	UE_API void CleanupDistortion(UCineCameraComponent* CineCameraComponent);
 
 	/** Register a new lens distortion handler with the camera calibration subsystem using the selected lens file */
-	void CreateDistortionHandler();
+	UE_API void CreateDistortionHandler();
 
 	/** Register to the new LiveLink component's callback to be notified when its controller map changes */
-	void OnLiveLinkComponentRegistered(ULiveLinkComponentController* LiveLinkComponent);
+	UE_API void OnLiveLinkComponentRegistered(ULiveLinkComponentController* LiveLinkComponent);
 	
 	/** Triggered when the LensFile model changes */
-	void OnLensFileModelChanged(const TSubclassOf<ULensModel>& Model);
+	UE_API void OnLensFileModelChanged(const TSubclassOf<ULensModel>& Model);
 
 	/** Callback executed when a LiveLink component on the same actor ticks */
-	void ProcessLiveLinkData(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
+	UE_API void ProcessLiveLinkData(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
 
 	/** Inspects the subject data and LiveLink transform controller to determine which component (if any) had tracking data applied to it */
-	void UpdateTrackedComponent(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
+	UE_API void UpdateTrackedComponent(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
 
 	/** Inspects the subject data and LiveLink camera controller cache the FIZ that was input for the target camera */
-	void UpdateLiveLinkFIZ(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
+	UE_API void UpdateLiveLinkFIZ(const ULiveLinkComponentController* const LiveLinkComponent, const FLiveLinkSubjectFrameData& SubjectData);
 
 	/** Updates the focus and zoom inputs that will be used to evaluate the LensFile based on the evaluation mode */
-	void UpdateLensFileEvaluationInputs(UCineCameraComponent* CineCameraComponent);
+	UE_API void UpdateLensFileEvaluationInputs(UCineCameraComponent* CineCameraComponent);
 
 	/** Updates the camera's filmback based on the filmback override settings */
-	void UpdateCameraFilmback(UCineCameraComponent* CineCameraComponent);
+	UE_API void UpdateCameraFilmback(UCineCameraComponent* CineCameraComponent);
 
 	/** Returns the sensor width of the input CineCamera, factoring in its squeeze factor */
-	float GetDesqueezedSensorWidth(UCineCameraComponent* const CineCameraComponent) const;
+	UE_API float GetDesqueezedSensorWidth(UCineCameraComponent* const CineCameraComponent) const;
 
 	/** Get the original transform of the tracked component (rebuilt from the location and rotation vectors) */
-	FTransform GetOriginalTrackedComponentTransform();
+	UE_API FTransform GetOriginalTrackedComponentTransform();
 
 	/** Set the original transform of the tracked component (and also the location and rotation vectors) */
-	void SetOriginalTrackedComponentTransform(const FTransform& NewTransform);
+	UE_API void SetOriginalTrackedComponentTransform(const FTransform& NewTransform);
 
 protected:
 	/** Lens File used to drive distortion with current camera settings */
@@ -433,3 +435,5 @@ private:
 	/** Delegate that is triggered when the LensModel changes */
 	FOnLensComponentModelChanged OnLensComponentModelChangedDelegate;
 };
+
+#undef UE_API

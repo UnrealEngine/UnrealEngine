@@ -19,6 +19,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class FDocumentTabFactory;
 class FDocumentTracker;
 class FObjectPostSaveContext;
@@ -37,233 +39,233 @@ class UPackage;
 struct FBlackboardEntry;
 struct FPropertyChangedEvent;
 
-class BEHAVIORTREEEDITOR_API FBehaviorTreeEditor : public IBehaviorTreeEditor, public FAIGraphEditor, public FNotifyHook
+class FBehaviorTreeEditor : public IBehaviorTreeEditor, public FAIGraphEditor, public FNotifyHook
 {
 public:
-	FBehaviorTreeEditor();
+	UE_API FBehaviorTreeEditor();
 	/** Destructor */
-	virtual ~FBehaviorTreeEditor();
+	UE_API virtual ~FBehaviorTreeEditor();
 
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
-	virtual void InitBehaviorTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UObject* InObject);
+	UE_API virtual void InitBehaviorTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UObject* InObject);
 
 	//~ Begin IToolkit Interface
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	virtual FText GetToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
 	//~ End IToolkit Interface
 
 	//~ Begin IBehaviorTreeEditor Interface
-	virtual void InitializeDebuggerState(class FBehaviorTreeDebugger* ParentDebugger) const override;
-	virtual UEdGraphNode* FindInjectedNode(int32 Index) const override;
-	virtual void DoubleClickNode(class UEdGraphNode* Node) override;
-	virtual void FocusAttentionOnNode(UEdGraphNode* Node) override;
-	virtual void FocusWindow(UObject* ObjectToFocusOn = NULL) override;
+	UE_API virtual void InitializeDebuggerState(class FBehaviorTreeDebugger* ParentDebugger) const override;
+	UE_API virtual UEdGraphNode* FindInjectedNode(int32 Index) const override;
+	UE_API virtual void DoubleClickNode(class UEdGraphNode* Node) override;
+	UE_API virtual void FocusAttentionOnNode(UEdGraphNode* Node) override;
+	UE_API virtual void FocusWindow(UObject* ObjectToFocusOn = NULL) override;
 	//~ End IBehaviorTreeEditor Interface
 
 	//~ Begin IAssetEditorInstance Interface
-	virtual bool IncludeAssetInRestoreOpenAssetsPrompt(UObject* Asset) const override;
+	UE_API virtual bool IncludeAssetInRestoreOpenAssetsPrompt(UObject* Asset) const override;
 	//~ End IAssetEditorInstance Interface
 
 	//~ Begin FEditorUndoClient Interface
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
 
 	//~ Begin FNotifyHook Interface
-	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
+	UE_API virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
 	// End of FNotifyHook
 
 	// Delegates
-	void OnNodeDoubleClicked(class UEdGraphNode* Node);
-	void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
-	void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
+	UE_API void OnNodeDoubleClicked(class UEdGraphNode* Node);
+	UE_API void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
+	UE_API void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
 
-	void OnAddInputPin();
-	bool CanAddInputPin() const;
-	void OnRemoveInputPin();
-	bool CanRemoveInputPin() const;
+	UE_API void OnAddInputPin();
+	UE_API bool CanAddInputPin() const;
+	UE_API void OnRemoveInputPin();
+	UE_API bool CanRemoveInputPin() const;
 
-	void OnEnableBreakpoint();
-	bool CanEnableBreakpoint() const;
-	void OnToggleBreakpoint();
-	bool CanToggleBreakpoint() const;
-	void OnDisableBreakpoint();
-	bool CanDisableBreakpoint() const;
-	void OnAddBreakpoint();
-	bool CanAddBreakpoint() const;
-	void OnRemoveBreakpoint();
-	bool CanRemoveBreakpoint() const;
+	UE_API void OnEnableBreakpoint();
+	UE_API bool CanEnableBreakpoint() const;
+	UE_API void OnToggleBreakpoint();
+	UE_API bool CanToggleBreakpoint() const;
+	UE_API void OnDisableBreakpoint();
+	UE_API bool CanDisableBreakpoint() const;
+	UE_API void OnAddBreakpoint();
+	UE_API bool CanAddBreakpoint() const;
+	UE_API void OnRemoveBreakpoint();
+	UE_API bool CanRemoveBreakpoint() const;
 
-	void SearchTree();
-	bool CanSearchTree() const;
+	UE_API void SearchTree();
+	UE_API bool CanSearchTree() const;
 
-	void JumpToNode(const UEdGraphNode* Node);
+	UE_API void JumpToNode(const UEdGraphNode* Node);
 
-	bool IsPropertyEditable() const;
-	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
-	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
-	virtual void OnClassListUpdated() override;
+	UE_API bool IsPropertyEditable() const;
+	UE_API void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
+	UE_API void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API virtual void OnClassListUpdated() override;
 
-	void UpdateToolbar();
-	bool IsDebuggerReady() const;
+	UE_API void UpdateToolbar();
+	UE_API bool IsDebuggerReady() const;
 
 	/** Get whether the debugger is currently running and the PIE session is paused */
-	bool IsDebuggerPaused() const;
+	UE_API bool IsDebuggerPaused() const;
 
 	/** Get whether we can edit the tree/blackboard with the debugger active */
-	bool CanEditWithDebuggerActive() const;
+	UE_API bool CanEditWithDebuggerActive() const;
 
-	TSharedRef<class SWidget> OnGetDebuggerActorsMenu();
-	void OnDebuggerActorSelected(TWeakObjectPtr<UBehaviorTreeComponent> InstanceToDebug);
-	FText GetDebuggerActorDesc() const;
-	FGraphAppearanceInfo GetGraphAppearance() const;
-	bool InEditingMode(bool bGraphIsEditable) const;
+	UE_API TSharedRef<class SWidget> OnGetDebuggerActorsMenu();
+	UE_API void OnDebuggerActorSelected(TWeakObjectPtr<UBehaviorTreeComponent> InstanceToDebug);
+	UE_API FText GetDebuggerActorDesc() const;
+	UE_API FGraphAppearanceInfo GetGraphAppearance() const;
+	UE_API bool InEditingMode(bool bGraphIsEditable) const;
 
-	void DebuggerSwitchAsset(UBehaviorTree* NewAsset);
-	void DebuggerUpdateGraph();
+	UE_API void DebuggerSwitchAsset(UBehaviorTree* NewAsset);
+	UE_API void DebuggerUpdateGraph();
 
-	EVisibility GetDebuggerDetailsVisibility() const;
-	EVisibility GetRangeLowerVisibility() const;
-	EVisibility GetRangeSelfVisibility() const;
-	EVisibility GetInjectedNodeVisibility() const;
-	EVisibility GetRootLevelNodeVisibility() const;
+	UE_API EVisibility GetDebuggerDetailsVisibility() const;
+	UE_API EVisibility GetRangeLowerVisibility() const;
+	UE_API EVisibility GetRangeSelfVisibility() const;
+	UE_API EVisibility GetInjectedNodeVisibility() const;
+	UE_API EVisibility GetRootLevelNodeVisibility() const;
 
-	TWeakPtr<SGraphEditor> GetFocusedGraphPtr() const;
+	UE_API TWeakPtr<SGraphEditor> GetFocusedGraphPtr() const;
 
 	/** Check whether the behavior tree mode can be accessed (i.e whether we have a valid tree to edit) */
-	bool CanAccessBehaviorTreeMode() const;
+	UE_API bool CanAccessBehaviorTreeMode() const;
 
 	/** Check whether the blackboard mode can be accessed (i.e whether we have a valid blackboard to edit) */
-	bool CanAccessBlackboardMode() const;
+	UE_API bool CanAccessBlackboardMode() const;
 
 	/** 
 	 * Get the localized text to display for the specified mode 
 	 * @param	InMode	The mode to display
 	 * @return the localized text representation of the mode
 	 */
-	static FText GetLocalizedMode(FName InMode);
+	static UE_API FText GetLocalizedMode(FName InMode);
 
 	/** Access the toolbar builder for this editor */
 	TSharedPtr<class FBehaviorTreeEditorToolbar> GetToolbarBuilder() { return ToolbarBuilder; }
 
 	/** Get the behavior tree we are editing (if any) */
-	UBehaviorTree* GetBehaviorTree() const;
+	UE_API UBehaviorTree* GetBehaviorTree() const;
 
 	/** Get the blackboard we are editing (if any) */
-	UBlackboardData* GetBlackboardData() const;
+	UE_API UBlackboardData* GetBlackboardData() const;
 
 	/** Spawns the tab with the update graph inside */
-	TSharedRef<SWidget> SpawnProperties();
+	UE_API TSharedRef<SWidget> SpawnProperties();
 
 	/** Spawns the search tab */
-	TSharedRef<SWidget> SpawnSearch();
+	UE_API TSharedRef<SWidget> SpawnSearch();
 
 	/** Spawn blackboard details tab */
-	TSharedRef<SWidget> SpawnBlackboardDetails();
+	UE_API TSharedRef<SWidget> SpawnBlackboardDetails();
 
 	/** Spawn blackboard view tab */
-	TSharedRef<SWidget> SpawnBlackboardView();
+	UE_API TSharedRef<SWidget> SpawnBlackboardView();
 
 	/** Spawn blackboard editor tab */
-	TSharedRef<SWidget> SpawnBlackboardEditor();
+	UE_API TSharedRef<SWidget> SpawnBlackboardEditor();
 
 	// @todo This is a hack for now until we reconcile the default toolbar with application modes [duplicated from counterpart in Blueprint Editor]
-	void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
+	UE_API void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
 
 	/** Restores the behavior tree graph we were editing or creates a new one if none is available */
-	void RestoreBehaviorTree();
+	UE_API void RestoreBehaviorTree();
 
 	/** Save the graph state for later editing */
-	void SaveEditedObjectState();
+	UE_API void SaveEditedObjectState();
 
 	/** Delegate handler for selection in the blackboard entry list */
-	void HandleBlackboardEntrySelected(const FBlackboardEntry* BlackboardEntry, bool bIsInherited);
+	UE_API void HandleBlackboardEntrySelected(const FBlackboardEntry* BlackboardEntry, bool bIsInherited);
 
 	/** Delegate handler used to retrieve current blackboard selection */
-	int32 HandleGetSelectedBlackboardItemIndex(bool& bOutIsInherited);
+	UE_API int32 HandleGetSelectedBlackboardItemIndex(bool& bOutIsInherited);
 
 	/** Delegate handler for displaying debugger values */
-	FText HandleGetDebugKeyValue(const FName& InKeyName, bool bUseCurrentState) const;
+	UE_API FText HandleGetDebugKeyValue(const FName& InKeyName, bool bUseCurrentState) const;
 
 	/** Delegate handler for retrieving timestamp to display */
-	double HandleGetDebugTimeStamp(bool bUseCurrentState) const;
+	UE_API double HandleGetDebugTimeStamp(bool bUseCurrentState) const;
 
 	/** Delegate handler for when the debugged blackboard changes */
-	void HandleDebuggedBlackboardChanged(UBlackboardData* InObject);
+	UE_API void HandleDebuggedBlackboardChanged(UBlackboardData* InObject);
 
 	/** Delegate handler for determining whether to display the current state */
-	bool HandleGetDisplayCurrentState() const;
+	UE_API bool HandleGetDisplayCurrentState() const;
 
 	/** Check whether blackboard mode is current */
-	bool HandleIsBlackboardModeActive() const;
+	UE_API bool HandleIsBlackboardModeActive() const;
 
 	/** Get the currently selected blackboard entry */
-	void GetBlackboardSelectionInfo(int32& OutSelectionIndex, bool& bOutIsInherited) const;
+	UE_API void GetBlackboardSelectionInfo(int32& OutSelectionIndex, bool& bOutIsInherited) const;
 
 	/** Check to see if we can create a new task node */
-	bool CanCreateNewTask() const;
+	UE_API bool CanCreateNewTask() const;
 
 	/** Check to see if we can create a new decorator node */
-	bool CanCreateNewDecorator() const;
+	UE_API bool CanCreateNewDecorator() const;
 
 	/** Check to see if we can create a new service node */
-	bool CanCreateNewService() const;
+	UE_API bool CanCreateNewService() const;
 
 	/** Create the menu used to make a new task node */
-	TSharedRef<SWidget> HandleCreateNewTaskMenu() const;
+	UE_API TSharedRef<SWidget> HandleCreateNewTaskMenu() const;
 
 	/** Create the menu used to make a new decorator */
-	TSharedRef<SWidget> HandleCreateNewDecoratorMenu() const;
+	UE_API TSharedRef<SWidget> HandleCreateNewDecoratorMenu() const;
 
 	/** Create the menu used to make a new service */
-	TSharedRef<SWidget> HandleCreateNewServiceMenu() const;
+	UE_API TSharedRef<SWidget> HandleCreateNewServiceMenu() const;
 
 	/** Handler for when a node class is picked */
-	void HandleNewNodeClassPicked(UClass* InClass) const;
+	UE_API void HandleNewNodeClassPicked(UClass* InClass) const;
 
 	/** Create a new task from UBTTask_BlueprintBase */
-	void CreateNewTask() const;
+	UE_API void CreateNewTask() const;
 
 	/** Whether the single button to create a new Blueprint-based task is visible */
-	bool IsNewTaskButtonVisible() const;
+	UE_API bool IsNewTaskButtonVisible() const;
 
 	/** Whether the combo button to create a new Blueprint-based task from all available base classes is visible */
-	bool IsNewTaskComboVisible() const;
+	UE_API bool IsNewTaskComboVisible() const;
 
 	/** Create a new decorator from UBTDecorator_BlueprintBase */
-	void CreateNewDecorator() const;
+	UE_API void CreateNewDecorator() const;
 
 	/** Whether the single button to create a new Blueprint-based decorator is visible */
-	bool IsNewDecoratorButtonVisible() const;
+	UE_API bool IsNewDecoratorButtonVisible() const;
 
 	/** Whether the combo button to create a new Blueprint-based decorator from all available base classes is visible */
-	bool IsNewDecoratorComboVisible() const;
+	UE_API bool IsNewDecoratorComboVisible() const;
 
 	/** Create a new service from UBTService_BlueprintBase */
-	void CreateNewService() const;
+	UE_API void CreateNewService() const;
 
 	/** Whether the single button to create a new Blueprint-based service is visible */
-	bool IsNewServiceButtonVisible() const;
+	UE_API bool IsNewServiceButtonVisible() const;
 
 	/** Whether the combo button to create a new Blueprint-based service from all available base classes is visible */
-	bool IsNewServiceComboVisible() const;
+	UE_API bool IsNewServiceComboVisible() const;
 
 	/** Create a new Blackboard alongside the currently-edited behavior tree */
-	void CreateNewBlackboard();
+	UE_API void CreateNewBlackboard();
 
 	/** Whether we can currently create a new Blackboard */
-	bool CanCreateNewBlackboard() const;
+	UE_API bool CanCreateNewBlackboard() const;
 
 protected:
 	/** Called when "Save" is clicked for this asset */
-	virtual void SaveAsset_Execute() override;
+	UE_API virtual void SaveAsset_Execute() override;
 
-	void SetToolbarCreateActionsEnabled(bool bActionsEnabled);
+	UE_API void SetToolbarCreateActionsEnabled(bool bActionsEnabled);
 
 	TSubclassOf<UBehaviorTreeGraph> GraphClass;
 	FName GraphName;
@@ -273,34 +275,34 @@ protected:
 
 private:
 	/** Create widget for graph editing */
-	TSharedRef<class SGraphEditor> CreateGraphEditorWidget(UEdGraph* InGraph);
+	UE_API TSharedRef<class SGraphEditor> CreateGraphEditorWidget(UEdGraph* InGraph);
 
 	/** Creates all internal widgets for the tabs to point at */
-	void CreateInternalWidgets();
+	UE_API void CreateInternalWidgets();
 
 	/** Add custom menu options */
-	void ExtendMenu();
+	UE_API void ExtendMenu();
 
 	/** Setup common commands */
-	void BindCommonCommands();
+	UE_API void BindCommonCommands();
 
 	/** Setup commands */
-	void BindDebuggerToolbarCommands();
+	UE_API void BindDebuggerToolbarCommands();
 
 	/** Called when the selection changes in the GraphEditor */
-	virtual void OnSelectedNodesChanged(const TSet<class UObject*>& NewSelection) override;
+	UE_API virtual void OnSelectedNodesChanged(const TSet<class UObject*>& NewSelection) override;
 
 	/** prepare range of nodes that can be aborted by this decorator */
-	void GetAbortModePreview(const class UBehaviorTreeGraphNode_CompositeDecorator* Node, struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
+	UE_API void GetAbortModePreview(const class UBehaviorTreeGraphNode_CompositeDecorator* Node, struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
 
 	/** prepare range of nodes that can be aborted by this decorator */
-	void GetAbortModePreview(const class UBTDecorator* DecoratorOb, struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
+	UE_API void GetAbortModePreview(const class UBTDecorator* DecoratorOb, struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
 
 	/** Refresh the debugger's display */
-	void RefreshDebugger();
+	UE_API void RefreshDebugger();
 
 	/** Push new associated Blackboard data to Blackboard views */
-	void RefreshBlackboardViewsAssociatedObject();
+	UE_API void RefreshBlackboardViewsAssociatedObject();
 
 	TSharedPtr<FDocumentTracker> DocumentManager;
 	TWeakPtr<FDocumentTabFactory> GraphEditorTabFactoryPtr;
@@ -353,9 +355,11 @@ private:
 
 public:
 	/** Modes in mode switcher */
-	static const FName BehaviorTreeMode;
-	static const FName BlackboardMode;
+	static UE_API const FName BehaviorTreeMode;
+	static UE_API const FName BlackboardMode;
 
-	static FText BehaviorTreeModeText;
-	static FText BlackboardModeText;
+	static UE_API FText BehaviorTreeModeText;
+	static UE_API FText BlackboardModeText;
 };
+
+#undef UE_API

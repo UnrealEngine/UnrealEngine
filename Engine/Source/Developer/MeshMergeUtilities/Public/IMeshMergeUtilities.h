@@ -35,7 +35,7 @@ enum class EFlattenMaterialProperties : uint8;
 // Typedef pair of FVector2Ds, key == uv position offset and value == uv scaling factor
 typedef TPair<FVector2D, FVector2D> FUVOffsetScalePair;
 
-class MESHMERGEUTILITIES_API IMeshMergeUtilities
+class IMeshMergeUtilities
 {
 public:
 	virtual ~IMeshMergeUtilities() {};

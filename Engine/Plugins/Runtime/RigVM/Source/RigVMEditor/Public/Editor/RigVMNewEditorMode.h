@@ -6,30 +6,32 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMBlueprint;
 class FRigVMNewEditor;
 
-struct RIGVMEDITOR_API FRigVMNewEditorApplicationModes
+struct FRigVMNewEditorApplicationModes
 {
 	// Mode identifiers
-	static const FName StandardRigVMEditorMode();
-	static const FName RigVMDefaultsMode();
+	static UE_API const FName StandardRigVMEditorMode();
+	static UE_API const FName RigVMDefaultsMode();
 	
 private:
 	FRigVMNewEditorApplicationModes() {}
 };
 
-class RIGVMEDITOR_API FRigVMNewEditorMode : public FApplicationMode
+class FRigVMNewEditorMode : public FApplicationMode
 {
 public:
-	FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRigVMEditor); 
+	UE_API FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRigVMEditor); 
 
 	// FApplicationMode interface
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 
-	void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
+	UE_API void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
 
-	virtual void PostActivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 
 protected:
 	// Set of spawnable tabs
@@ -37,3 +39,5 @@ protected:
 
 	TWeakPtr<FRigVMNewEditor> Editor;
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 #include "InsightsCore/Filter/ViewModels/FilterConfiguratorNode.h"
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class SDockTab;
 
 namespace UE::Insights
@@ -23,14 +25,14 @@ class SFilterConfigurator;
 /**
  * A custom widget used to configure custom filters.
  */
-class TRACEINSIGHTSCORE_API SAdvancedFilter: public SCompoundWidget
+class SAdvancedFilter: public SCompoundWidget
 {
 public:
 	/** Default constructor. */
-	SAdvancedFilter();
+	UE_API SAdvancedFilter();
 
 	/** Virtual destructor. */
-	virtual ~SAdvancedFilter();
+	UE_API virtual ~SAdvancedFilter();
 
 	SLATE_BEGIN_ARGS(SAdvancedFilter) {}
 	SLATE_END_ARGS()
@@ -39,21 +41,21 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedPtr<FFilterConfigurator> InFilterConfiguratorViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FFilterConfigurator> InFilterConfiguratorViewModel);
 
-	void Reset();
+	UE_API void Reset();
 
 	void SetParentTab(const TSharedPtr<SDockTab> InTab) { ParentTab = InTab; }
 	const TWeakPtr<SDockTab> GetParentTab() { return ParentTab; };
 
-	void RequestClose();
+	UE_API void RequestClose();
 
 private:
-	void InitCommandList();
+	UE_API void InitCommandList();
 
-	FReply OK_OnClicked();
+	UE_API FReply OK_OnClicked();
 
-	FReply Cancel_OnClicked();
+	UE_API FReply Cancel_OnClicked();
 
 private:
 	TSharedPtr<SFilterConfigurator> FilterConfigurator;
@@ -70,3 +72,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

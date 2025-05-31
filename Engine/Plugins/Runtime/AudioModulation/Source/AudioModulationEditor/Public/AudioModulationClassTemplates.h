@@ -9,14 +9,14 @@
 #include "AudioModulationClassTemplates.generated.h"
 
 
-UCLASS(Abstract)
-class AUDIOMODULATIONEDITOR_API USoundModulationClassTemplate : public UPluginClassTemplate
+UCLASS(MinimalAPI, Abstract)
+class USoundModulationClassTemplate : public UPluginClassTemplate
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class AUDIOMODULATIONEDITOR_API USoundModulationGeneratorClassTemplate : public USoundModulationClassTemplate
+UCLASS(MinimalAPI)
+class USoundModulationGeneratorClassTemplate : public USoundModulationClassTemplate
 {
 	GENERATED_UCLASS_BODY()
 };

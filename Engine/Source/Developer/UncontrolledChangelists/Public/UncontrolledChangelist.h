@@ -9,18 +9,20 @@
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API UNCONTROLLEDCHANGELISTS_API
+
 class FText;
 
-class UNCONTROLLEDCHANGELISTS_API FUncontrolledChangelist : public TSharedFromThis<FUncontrolledChangelist, ESPMode::ThreadSafe>
+class FUncontrolledChangelist : public TSharedFromThis<FUncontrolledChangelist, ESPMode::ThreadSafe>
 {
 public:
 	static constexpr const TCHAR* GUID_NAME = TEXT("guid");
-	static const FGuid DEFAULT_UNCONTROLLED_CHANGELIST_GUID;
+	static UE_API const FGuid DEFAULT_UNCONTROLLED_CHANGELIST_GUID;
 
 public:
-	FUncontrolledChangelist();
+	UE_API FUncontrolledChangelist();
 	
-	FUncontrolledChangelist(const FGuid& InGuid);
+	UE_API FUncontrolledChangelist(const FGuid& InGuid);
 	
 	bool operator==(const FUncontrolledChangelist& InOther) const
 	{
@@ -51,14 +53,14 @@ public:
 	 * Serialize the Uncontrolled Changelist to a Json Object.
 	 * @param	OutJsonObject	The Json Object used to serialize.
 	 */
-	void Serialize(TSharedRef<class FJsonObject> OutJsonObject) const;
+	UE_API void Serialize(TSharedRef<class FJsonObject> OutJsonObject) const;
 	
 	/**
 	 * Deserialize the Uncontrolled Changelist from a Json Object.
 	 * @param 	InJsonValue 	The Json Object to read from.
 	 * @return 	True if Deserialization succeeded.
 	 */
-	bool Deserialize(const TSharedRef<class FJsonObject> InJsonValue);
+	UE_API bool Deserialize(const TSharedRef<class FJsonObject> InJsonValue);
 
 private:
 	FGuid		Guid;
@@ -66,3 +68,5 @@ private:
 
 typedef TSharedPtr<FUncontrolledChangelist, ESPMode::ThreadSafe> FUncontrolledChangelistPtr;
 typedef TSharedRef<FUncontrolledChangelist, ESPMode::ThreadSafe> FUncontrolledChangelistRef;
+
+#undef UE_API

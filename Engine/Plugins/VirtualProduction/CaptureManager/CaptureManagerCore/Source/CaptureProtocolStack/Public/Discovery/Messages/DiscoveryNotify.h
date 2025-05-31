@@ -9,14 +9,16 @@
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 
+#define UE_API CAPTUREPROTOCOLSTACK_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREPROTOCOLSTACK_API FDiscoveryNotify
+class FDiscoveryNotify
 {
 public:
 
-	static const uint32 MinPayloadSize;
+	static UE_API const uint32 MinPayloadSize;
 
 	using FServerId = TStaticArray<uint8, 16>;
 
@@ -29,25 +31,25 @@ public:
 	};
 
 	UE_DEPRECATED(5.6, "This constructor is no longer supported")
-	FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, EConnectionState InConnectionState, TArray<uint16> InSupportedVersions);
+	UE_API FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, EConnectionState InConnectionState, TArray<uint16> InSupportedVersions);
 	
-	FDiscoveryNotify(FServerId InServerId, FString InServerName, uint16 InControlPort, EConnectionState InConnectionState);
+	UE_API FDiscoveryNotify(FServerId InServerId, FString InServerName, uint16 InControlPort, EConnectionState InConnectionState);
 
-	static TProtocolResult<FDiscoveryNotify> Deserialize(const FDiscoveryPacket& InPacket);
-	static TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryNotify& InNotify);
+	static UE_API TProtocolResult<FDiscoveryNotify> Deserialize(const FDiscoveryPacket& InPacket);
+	static UE_API TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryNotify& InNotify);
 
-	const FServerId& GetServerId() const;
-	const FString& GetServerName() const;
-	uint16 GetControlPort() const;
-	EConnectionState GetConnectionState() const;
+	UE_API const FServerId& GetServerId() const;
+	UE_API const FString& GetServerName() const;
+	UE_API uint16 GetControlPort() const;
+	UE_API EConnectionState GetConnectionState() const;
 	
 	UE_DEPRECATED(5.6, "GetSupportedVersions is no longer supported")
-	const TArray<uint16>& GetSupportedVersions() const;
+	UE_API const TArray<uint16>& GetSupportedVersions() const;
 
 private:
 
-	static EConnectionState ToConnectionState(uint8 InConnectionState);
-	static uint8 FromConnectionState(EConnectionState InConnectionState);
+	static UE_API EConnectionState ToConnectionState(uint8 InConnectionState);
+	static UE_API uint8 FromConnectionState(EConnectionState InConnectionState);
 
 	FServerId ServerId;
 	FString ServerName;
@@ -59,3 +61,5 @@ private:
 };
 
 }
+
+#undef UE_API

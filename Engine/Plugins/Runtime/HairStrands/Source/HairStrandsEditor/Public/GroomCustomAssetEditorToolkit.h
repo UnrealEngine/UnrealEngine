@@ -11,6 +11,8 @@
 #include "HairStrandsInterface.h"
 #include "GroomEditorStyle.h"
 
+#define UE_API HAIRSTRANDSEDITOR_API
+
 class FAssetThumbnailPool;
 class UGroomAsset; 
 class UGroomComponent;
@@ -25,7 +27,7 @@ class UGroomBindingAsset;
 class UGroomBindingAssetList;
 class UAnimationAsset;
 
-class HAIRSTRANDSEDITOR_API IGroomCustomAssetEditorToolkit : public FAssetEditorToolkit
+class IGroomCustomAssetEditorToolkit : public FAssetEditorToolkit
 {
 public:
 	/** Retrieves the current custom asset. */
@@ -42,12 +44,12 @@ public:
 	virtual FGroomEditorStyle* GetSlateStyle() const { return nullptr; };
 };
 
-class HAIRSTRANDSEDITOR_API FGroomCustomAssetEditorToolkit : public IGroomCustomAssetEditorToolkit
+class FGroomCustomAssetEditorToolkit : public IGroomCustomAssetEditorToolkit
 {
 public:
 
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 
 	/**
 	 * Edits the specified asset object
@@ -56,99 +58,99 @@ public:
 	 * @param	InitToolkitHost			When Mode is WorldCentric, this is the level editor instance to spawn this editor within
 	 * @param	InCustomAsset			The Custom Asset to Edit
 	 */
-	void InitCustomAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UGroomAsset* InCustomAsset);
+	UE_API void InitCustomAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UGroomAsset* InCustomAsset);
 
-	FGroomCustomAssetEditorToolkit();
+	UE_API FGroomCustomAssetEditorToolkit();
 
 	/** Destructor */
-	virtual ~FGroomCustomAssetEditorToolkit();
+	UE_API virtual ~FGroomCustomAssetEditorToolkit();
 
 	/** Begin IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FText GetToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	virtual bool IsPrimaryEditor() const override { return true; }
-	virtual void OnClose() override;
+	UE_API virtual void OnClose() override;
 	/** End IToolkit interface */
 
 	/** Retrieves the current custom asset. */
-	virtual UGroomAsset* GetCustomAsset() const override;
+	UE_API virtual UGroomAsset* GetCustomAsset() const override;
 
 	/** Set the current custom asset. */
-	virtual void SetCustomAsset(UGroomAsset* InCustomAsset) override;	
+	UE_API virtual void SetCustomAsset(UGroomAsset* InCustomAsset) override;	
 
 	/** Set preview of a particular binding. */
-	virtual void PreviewBinding(int32 BindingIndex) override;
+	UE_API virtual void PreviewBinding(int32 BindingIndex) override;
 
 	/** Return the index of the active binding. */
-	virtual int32 GetActiveBindingIndex() const override;
+	UE_API virtual int32 GetActiveBindingIndex() const override;
 
 	/** Return groom editor style. */
-	FGroomEditorStyle* GetSlateStyle() const override;
+	UE_API FGroomEditorStyle* GetSlateStyle() const override;
 
 private:
 
 	// called when The Play simulation button is pressed
-	void OnPlaySimulation();
-	bool CanPlaySimulation() const;
+	UE_API void OnPlaySimulation();
+	UE_API bool CanPlaySimulation() const;
 	
 	// Called when the pause simulation button is pressed
-	void OnPauseSimulation();
-	bool CanPauseSimulation() const;
+	UE_API void OnPauseSimulation();
+	UE_API bool CanPauseSimulation() const;
 
 	// Called when the reset simulation button is pressed
-	void OnResetSimulation();
-	bool CanResetSimulation() const;
+	UE_API void OnResetSimulation();
+	UE_API bool CanResetSimulation() const;
 
 	// Called when the play animation button is pressed
-	void OnPlayAnimation();
-	bool CanPlayAnimation() const;
+	UE_API void OnPlayAnimation();
+	UE_API bool CanPlayAnimation() const;
 
 	// Called when the stop animation button is pressed
-	void OnStopAnimation();
-	bool CanStopAnimation() const;
+	UE_API void OnStopAnimation();
+	UE_API bool CanStopAnimation() const;
 
 	// Add buttons to to the toolbar
-	void ExtendToolbar();
+	UE_API void ExtendToolbar();
 
 	// THis should be called when the properties of the Document are changed
-	void DocPropChanged(UObject *, FPropertyChangedEvent &);
+	UE_API void DocPropChanged(UObject *, FPropertyChangedEvent &);
 
 	// THis is called when the groom target object changes and needs updating
-	void OnSkeletalGroomTargetChanged(USkeletalMesh *NewTarget);
+	UE_API void OnSkeletalGroomTargetChanged(USkeletalMesh *NewTarget);
 
 	// Return true if the animation asset should be filtered out (not compatible with the preview skel. mesh)
-	bool OnShouldFilterAnimAsset(const FAssetData& AssetData);
-	void OnObjectChangedAnimAsset(const FAssetData& AssetData);
-	bool OnIsEnabledAnimAsset();
-	FString GetCurrentAnimAssetPath() const;
+	UE_API bool OnShouldFilterAnimAsset(const FAssetData& AssetData);
+	UE_API void OnObjectChangedAnimAsset(const FAssetData& AssetData);
+	UE_API bool OnIsEnabledAnimAsset();
+	UE_API FString GetCurrentAnimAssetPath() const;
 
 	// create the custom components we need
-	void InitPreviewComponents();
+	UE_API void InitPreviewComponents();
 
 	// Initialized the content of the binding tab
-	void InitializeBindingAssetTabContent();
+	UE_API void InitializeBindingAssetTabContent();
 
 	// return a pointer to the groom preview component
-	UGroomComponent*		GetPreview_GroomComponent() const;
-	USkeletalMeshComponent*	GetPreview_SkeletalMeshComponent() const;
+	UE_API UGroomComponent*		GetPreview_GroomComponent() const;
+	UE_API USkeletalMeshComponent*	GetPreview_SkeletalMeshComponent() const;
 
-	TSharedRef<SDockTab> SpawnViewportTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnViewportTab(const FSpawnTabArgs& Args);
 
-	TSharedRef<SDockTab> SpawnTab_LODProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_InterpolationProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_RenderingProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_CardsProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_MeshesProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PhysicsProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PreviewGroomComponent(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_BindingProperties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_DataflowProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_LODProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_InterpolationProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_RenderingProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_CardsProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_MeshesProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_PhysicsProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_PreviewGroomComponent(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_BindingProperties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_DataflowProperties(const FSpawnTabArgs& Args);
 	
 private:
 
@@ -168,20 +170,20 @@ private:
 	TSharedPtr<class IDetailsView> DetailView_PreviewSceneProperties;
 	TSharedPtr<class IDetailsView> DetailView_DataflowProperties;
 
-	static const FName ToolkitFName;
-	static const FName TabId_Viewport;
+	static UE_API const FName ToolkitFName;
+	static UE_API const FName TabId_Viewport;
 
-	static const FName TabId_LODProperties;
-	static const FName TabId_InterpolationProperties;
-	static const FName TabId_RenderingProperties;
-	static const FName TabId_CardsProperties;
-	static const FName TabId_MeshesProperties;
-	static const FName TabId_MaterialProperties;
-	static const FName TabId_PhysicsProperties;
-	static const FName TabId_PreviewGroomComponent;
-	static const FName TabId_BindingProperties;
-	static const FName TabId_PreviewSceneProperties;
-	static const FName TabId_DataflowProperties;
+	static UE_API const FName TabId_LODProperties;
+	static UE_API const FName TabId_InterpolationProperties;
+	static UE_API const FName TabId_RenderingProperties;
+	static UE_API const FName TabId_CardsProperties;
+	static UE_API const FName TabId_MeshesProperties;
+	static UE_API const FName TabId_MaterialProperties;
+	static UE_API const FName TabId_PhysicsProperties;
+	static UE_API const FName TabId_PreviewGroomComponent;
+	static UE_API const FName TabId_BindingProperties;
+	static UE_API const FName TabId_PreviewSceneProperties;
+	static UE_API const FName TabId_DataflowProperties;
 
 
 	bool bIsTabManagerInitialized = false;
@@ -201,3 +203,4 @@ private:
 	TSharedPtr<FGroomEditorStyle> GroomEditorStyle;
 };
 
+#undef UE_API

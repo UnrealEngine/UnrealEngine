@@ -17,6 +17,8 @@
 
 #include "MaterialUtilities.generated.h"
 
+#define UE_API MATERIALUTILITIES_API
+
 class ALandscapeProxy;
 class Error;
 class ULandscapeComponent;
@@ -198,17 +200,17 @@ private:
 };
 
 /** Export material proxy cache*/
-struct MATERIALUTILITIES_API FExportMaterialProxyCache
+struct FExportMaterialProxyCache
 {
 	// Material proxies for each property. Note: we're not handling all properties here,
 	// so hold only up to MP_Normal inclusive.
 	class FMaterialRenderProxy* Proxies[MP_MAX];
 
-	FExportMaterialProxyCache();
-	~FExportMaterialProxyCache();
+	UE_API FExportMaterialProxyCache();
+	UE_API ~FExportMaterialProxyCache();
 
 	/** Releasing the cached render proxies */
-	void Release();
+	UE_API void Release();
 };
 
 /** Intermediate material merging data */
@@ -286,12 +288,12 @@ namespace UE::Geometry { class FDynamicMesh3; }
 /**
  * Material utilities
  */
-class MATERIALUTILITIES_API FMaterialUtilities : public IModuleInterface
+class FMaterialUtilities : public IModuleInterface
 {
 public:
 	/** Begin IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	/** End IModuleInterface implementation */
 
 	/**
@@ -302,14 +304,14 @@ public:
 	*
 	* @return Size (width and height)
 	*/
-	static FIntPoint FindMaxTextureSize(UMaterialInterface* InMaterialInterface, FIntPoint MinimumSize = FIntPoint(1, 1));
+	static UE_API FIntPoint FindMaxTextureSize(UMaterialInterface* InMaterialInterface, FIntPoint MinimumSize = FIntPoint(1, 1));
 
 	/**
 	 * Whether material utilities support exporting specified material blend mode and property 
 	 */
 	UE_DEPRECATED(5.2, "Use SupportsExport(bool bIsOpaque, ...) function instead")
-	static bool SupportsExport(EBlendMode InBlendMode, EMaterialProperty InMaterialProperty);
-	static bool SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty);
+	static UE_API bool SupportsExport(EBlendMode InBlendMode, EMaterialProperty InMaterialProperty);
+	static UE_API bool SupportsExport(bool bIsOpaque, EMaterialProperty InMaterialProperty);
 
 	/**
 	 * Flattens specified landscape material
@@ -318,7 +320,7 @@ public:
 	 * @param OutFlattenMaterial	Output flattened material
 	 * @return						Whether operation was successful
 	 */
-	static bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, FFlattenMaterial& OutFlattenMaterial);
+	static UE_API bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, FFlattenMaterial& OutFlattenMaterial);
 
 	/**
 	 * Flattens specified landscape material
@@ -328,7 +330,7 @@ public:
 	 * @param OutFlattenMaterial	Output flattened material
 	 * @return						Whether operation was successful
 	 */
-	static bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, const TSet<FPrimitiveComponentId>& HiddenPrimitives, FFlattenMaterial& OutFlattenMaterial);
+	static UE_API bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, const TSet<FPrimitiveComponentId>& HiddenPrimitives, FFlattenMaterial& OutFlattenMaterial);
 	
 	/**
  	 * Generates a texture from an array of samples 
@@ -344,7 +346,7 @@ public:
 	 * @param SourceGuidHash		(optional) Hash (stored as Guid) to use part of the texture source's DDC key.
 	 * @return						The new texture.
 	 */
-	static UTexture2D* CreateTexture(UPackage* Outer, const FString& AssetLongName, FIntPoint Size, const TArray<FColor>& Samples, TextureCompressionSettings CompressionSettings, TextureGroup LODGroup, EObjectFlags Flags, bool bSRGB, const FGuid& SourceGuidHash = FGuid());
+	static UE_API UTexture2D* CreateTexture(UPackage* Outer, const FString& AssetLongName, FIntPoint Size, const TArray<FColor>& Samples, TextureCompressionSettings CompressionSettings, TextureGroup LODGroup, EObjectFlags Flags, bool bSRGB, const FGuid& SourceGuidHash = FGuid());
 
 	/**
 	 * Generates a texture from an array of samples
@@ -357,7 +359,7 @@ public:
 	 * @param Flags					ObjectFlags for the new texture
 	 * @return						The new texture.
 	 */
-	static UTexture2D* CreateTexture(UPackage* Outer, const FString& AssetLongName, FIntPoint Size, const TArray<FColor>& Samples, const FCreateTexture2DParameters& CreateParams, EObjectFlags Flags);
+	static UE_API UTexture2D* CreateTexture(UPackage* Outer, const FString& AssetLongName, FIntPoint Size, const TArray<FColor>& Samples, const FCreateTexture2DParameters& CreateParams, EObjectFlags Flags);
 
 	/**
 	 * Creates UMaterial object from a flatten material
@@ -368,7 +370,7 @@ public:
 	 * @param OutGeneratedAssets	List of generated assets - material, textures
 	 * @return						Returns a pointer to the constructed UMaterial object.
 	 */
-	static UMaterial* CreateMaterial(const FFlattenMaterial& InFlattenMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags, const struct FMaterialProxySettings& MaterialProxySettings, TArray<UObject*>& OutGeneratedAssets, const TextureGroup& InTextureGroup = TEXTUREGROUP_World);
+	static UE_API UMaterial* CreateMaterial(const FFlattenMaterial& InFlattenMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags, const struct FMaterialProxySettings& MaterialProxySettings, TArray<UObject*>& OutGeneratedAssets, const TextureGroup& InTextureGroup = TEXTUREGROUP_World);
 
 	/** 
 	* Creates an instanced material based of BaseMaterial
@@ -378,7 +380,7 @@ public:
 	* @return						Returns a pointer to the constructed UMaterialInstanceConstant object.
 	*/
 
-	static UMaterialInstanceConstant* CreateInstancedMaterial(UMaterialInterface* BaseMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags);
+	static UE_API UMaterialInstanceConstant* CreateInstancedMaterial(UMaterialInterface* BaseMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags);
 
 	/**
 	* Creates bakes textures for a ULandscapeComponent
@@ -386,7 +388,7 @@ public:
 	* @param LandscapeComponent		The component to bake textures for
 	* @return						Whether operation was successful
 	*/
-	static bool ExportBaseColor(ULandscapeComponent* LandscapeComponent, int32 TextureSize, TArray<FColor>& OutSamples);
+	static UE_API bool ExportBaseColor(ULandscapeComponent* LandscapeComponent, int32 TextureSize, TArray<FColor>& OutSamples);
 
 	/**
 	* Creates a FFlattenMaterial instance with the given MaterialProxySettings data
@@ -394,7 +396,7 @@ public:
 	* @param InMaterialLODSettings  Settings containing how to material should be merged
 	* @return						Set up FFlattenMaterial according to the given settings
 	*/
-	static FFlattenMaterial CreateFlattenMaterialWithSettings(const FMaterialProxySettings& InMaterialLODSettings);
+	static UE_API FFlattenMaterial CreateFlattenMaterialWithSettings(const FMaterialProxySettings& InMaterialLODSettings);
 
 	/**
 	* Analyzes given material to determine how many texture coordinates and whether or not vertex colors are used within the material Graph
@@ -404,9 +406,9 @@ public:
 	* @param OutNumTexCoords		Number of texture coordinates used across all properties flagged for merging
 	* @param OutRequiresVertexData	Flag whether or not Vertex Data is used in the material graph for the properties flagged for merging
 	*/
-	static void AnalyzeMaterial(class UMaterialInterface* InMaterial, const struct FMaterialProxySettings& InMaterialSettings, int32& OutNumTexCoords, bool& OutRequiresVertexData);
+	static UE_API void AnalyzeMaterial(class UMaterialInterface* InMaterial, const struct FMaterialProxySettings& InMaterialSettings, int32& OutNumTexCoords, bool& OutRequiresVertexData);
 
-	static void AnalyzeMaterial(class UMaterialInterface* InMaterial, const TArray<EMaterialProperty>& Properties, int32& OutNumTexCoords, bool& OutRequiresVertexData);
+	static UE_API void AnalyzeMaterial(class UMaterialInterface* InMaterial, const TArray<EMaterialProperty>& Properties, int32& OutNumTexCoords, bool& OutRequiresVertexData);
 
 	/**
 	* Remaps material indices where possible to reduce the number of materials required for creating a proxy material
@@ -421,30 +423,30 @@ public:
 	* @param OutMaterialMap					Map of MeshIDAndLOD keys with a material index array as value mapping InMeshData to the OutMaterials array
 	* @param OutMaterials					List of Material interfaces (unique)
 	*/
-	static void RemapUniqueMaterialIndices(const TArray<struct FSectionInfo>& InSections, const TArray<struct FRawMeshExt>& InMeshData, const TMap<FIntPoint, TArray<int32> >& InMaterialMap, const FMaterialProxySettings& InMaterialProxySettings, const bool bBakeVertexData, const bool bMergeMaterials, TArray<bool>& OutMeshShouldBakeVertexData, TMap<FIntPoint, TArray<int32> >& OutMaterialMap, TArray<struct FSectionInfo>& OutSections);
+	static UE_API void RemapUniqueMaterialIndices(const TArray<struct FSectionInfo>& InSections, const TArray<struct FRawMeshExt>& InMeshData, const TMap<FIntPoint, TArray<int32> >& InMaterialMap, const FMaterialProxySettings& InMaterialProxySettings, const bool bBakeVertexData, const bool bMergeMaterials, TArray<bool>& OutMeshShouldBakeVertexData, TMap<FIntPoint, TArray<int32> >& OutMaterialMap, TArray<struct FSectionInfo>& OutSections);
 
 	/**
 	* Tries to optimize the flatten material's data by picking out constant values for the various properties
 	*
 	* @param InFlattenMaterial				Flatten material to optimize
 	*/
-	static void OptimizeFlattenMaterial(FFlattenMaterial& InFlattenMaterial);
+	static UE_API void OptimizeFlattenMaterial(FFlattenMaterial& InFlattenMaterial);
 
 	/**
 	* Resizes flatten material's data if applicable by comparing it with the original settings
 	*
 	* @param InFlattenMaterial				Flatten material to optimize
 	*/
-	static void ResizeFlattenMaterial(FFlattenMaterial& InFlattenMaterial, const struct FMeshProxySettings& InMeshProxySettings);
+	static UE_API void ResizeFlattenMaterial(FFlattenMaterial& InFlattenMaterial, const struct FMeshProxySettings& InMeshProxySettings);
 
 	/** Tries to optimize the sample array (will set to const value if all samples are equal) */
-	static void OptimizeSampleArray(TArray<FColor>& InSamples, FIntPoint& InSampleSize);
+	static UE_API void OptimizeSampleArray(TArray<FColor>& InSamples, FIntPoint& InSampleSize);
 
 	/**
 	* Contains errors generated when exporting material texcoord scales. 
 	* Used to prevent displaying duplicates, as instances using the same shaders get the same issues.
 	*/
-	class MATERIALUTILITIES_API FExportErrorManager
+	class FExportErrorManager
 	{
 	public:
 
@@ -464,12 +466,12 @@ public:
 		* @param RegisterIndex		The register index bound to this texture.
 		* @param ErrorType			The issue encountered.
 		*/
-		void Register(const UMaterialInterface* Material, FName TextureName, int32 RegisterIndex, EErrorType ErrorType);
+		UE_API void Register(const UMaterialInterface* Material, FName TextureName, int32 RegisterIndex, EErrorType ErrorType);
 
 		/**
 		* Output all errors registered.
 		*/
-		void OutputToLog();
+		UE_API void OutputToLog();
 
 	private:
 
@@ -503,21 +505,21 @@ public:
 	* @param OutErrors			Manager to log errors (removes duplicates and similar errors)	
 	* @return					Whether operation was successful
 	*/
-	static bool ExportMaterialUVDensities(UMaterialInterface* InMaterial, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel, FExportErrorManager& OutErrors);
+	static UE_API bool ExportMaterialUVDensities(UMaterialInterface* InMaterial, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel, FExportErrorManager& OutErrors);
 
 	/** Calculates an importance value for the given set of materials according to the texture sampler usage */
-	static void DetermineMaterialImportance(const TArray<UMaterialInterface*>& InMaterials, TArray<float>& OutImportance);
+	static UE_API void DetermineMaterialImportance(const TArray<UMaterialInterface*>& InMaterials, TArray<float>& OutImportance);
 	/** Generates a set of texture boxes according to the given weights and final atlas texture size */
-	static void GeneratedBinnedTextureSquares(const FVector2D DestinationSize, TArray<float>& InTexureWeights, TArray<FBox2D>& OutGeneratedBoxes);
+	static UE_API void GeneratedBinnedTextureSquares(const FVector2D DestinationSize, TArray<float>& InTexureWeights, TArray<FBox2D>& OutGeneratedBoxes);
 
 	/** Creates a proxy material and the required texture assets */
-	static UMaterialInterface* CreateProxyMaterialAndTextures(UPackage* OuterPackage, const FString& AssetName, const FBakeOutput& BakeOutput, const FMeshData& MeshData, const FMaterialData& MaterialData, UMaterialOptions* Options);
+	static UE_API UMaterialInterface* CreateProxyMaterialAndTextures(UPackage* OuterPackage, const FString& AssetName, const FBakeOutput& BakeOutput, const FMeshData& MeshData, const FMaterialData& MaterialData, UMaterialOptions* Options);
 
 	/** Creates a proxy material and the required texture assets */
-	static UMaterialInterface* CreateProxyMaterialAndTextures(const FString& PackageName, const FString& AssetName, const FBakeOutput& BakeOutput, const FMeshData& MeshData, const FMaterialData& MaterialData, UMaterialOptions* Options);
+	static UE_API UMaterialInterface* CreateProxyMaterialAndTextures(const FString& PackageName, const FString& AssetName, const FBakeOutput& BakeOutput, const FMeshData& MeshData, const FMaterialData& MaterialData, UMaterialOptions* Options);
 
 	/** Creates a flatten material instance and the required texture assets */
-	static UMaterialInstanceConstant* CreateFlattenMaterialInstance(UPackage* InOuter, const FMaterialProxySettings& InMaterialProxySettings, UMaterialInterface* InBaseMaterial, const FFlattenMaterial& FlattenMaterial, const FString& AssetBasePath, const FString& AssetBaseName, TArray<UObject*>& OutAssetsToSync, FMaterialUpdateContext* MaterialUpdateContext = nullptr);
+	static UE_API UMaterialInstanceConstant* CreateFlattenMaterialInstance(UPackage* InOuter, const FMaterialProxySettings& InMaterialProxySettings, UMaterialInterface* InBaseMaterial, const FFlattenMaterial& FlattenMaterial, const FString& AssetBasePath, const FString& AssetBaseName, TArray<UObject*>& OutAssetsToSync, FMaterialUpdateContext* MaterialUpdateContext = nullptr);
 
 	/** Compute the required texel density needed to properly represent an object/objects covering the provided world space radius
 	* 
@@ -525,7 +527,7 @@ public:
 	* @param InWorldSpaceRadius	World space radius of the objects
 	* @return					The required texel density per METER
 	*/
-	static float ComputeRequiredTexelDensityFromScreenSize(const float InScreenSize, float InWorldSpaceRadius);
+	static UE_API float ComputeRequiredTexelDensityFromScreenSize(const float InScreenSize, float InWorldSpaceRadius);
 
 	/** Compute the required texel density needed to properly represent an object/objects covering the provided world space radius
 	*
@@ -533,34 +535,34 @@ public:
 	* @param InWorldSpaceRadius	World space radius of the objects
 	* @return					The required texel density per METER
 	*/
-	static float ComputeRequiredTexelDensityFromDrawDistance(const float InDrawDistance, float InWorldSpaceRadius);
+	static UE_API float ComputeRequiredTexelDensityFromDrawDistance(const float InDrawDistance, float InWorldSpaceRadius);
 
 	/** Compute the required texture size to achieve a target texel density for the given mesh.
 	* @param InMesh					The mesh for which we want to create a flatten material.
 	* @param InTargetTexelDensity	The target texel density.
 	* @return The texture size needed to achieve the required texel density.
 	*/
-	static int32 GetTextureSizeFromTargetTexelDensity(const FMeshDescription& InMesh, float InTargetTexelDensity);
+	static UE_API int32 GetTextureSizeFromTargetTexelDensity(const FMeshDescription& InMesh, float InTargetTexelDensity);
 
 	/** Compute the required texture size to achieve a target texel density for the given mesh.
 	* @param InMesh					The mesh for which we want to create a flatten material.
 	* @param InTargetTexelDensity	The target texel density.
 	* @return The texture size needed to achieve the required texel density.
 	*/
-	static int32 GetTextureSizeFromTargetTexelDensity(const UE::Geometry::FDynamicMesh3& Mesh, float TargetTexelDensity);
+	static UE_API int32 GetTextureSizeFromTargetTexelDensity(const UE::Geometry::FDynamicMesh3& Mesh, float TargetTexelDensity);
 
 	/** Compute the required texture size to achieve a target texel density, given the world to UV space ratio.
 	* @param InMesh3DArea	World space area of the mesh
 	* @param InMeshUVArea	UV space area of the mesh
 	* @return The texture size needed to achieve the required texel density.
 	*/
-	static int32 GetTextureSizeFromTargetTexelDensity(double InMesh3DArea, double InMeshUVArea, double InTargetTexelDensity);
+	static UE_API int32 GetTextureSizeFromTargetTexelDensity(double InMesh3DArea, double InMeshUVArea, double InTargetTexelDensity);
 
 	/** Validate that the provided material has all the required parameters needed to be considered a flattening material */
-	static bool IsValidFlattenMaterial(const UMaterialInterface* InBaseMaterial);
+	static UE_API bool IsValidFlattenMaterial(const UMaterialInterface* InBaseMaterial);
 
 	/** Get the name of the Texture parameter associated with a given flatten material property */
-	static FString GetFlattenMaterialTextureName(EFlattenMaterialProperties InProperty, UMaterialInterface* InBaseMaterial);
+	static UE_API FString GetFlattenMaterialTextureName(EFlattenMaterialProperties InProperty, UMaterialInterface* InBaseMaterial);
 
 private:
 	
@@ -572,16 +574,18 @@ private:
 	* @param InTargetSize			Dimensions of the render target
 	* @return						Created render target
 	*/
-	static UTextureRenderTarget2D* CreateRenderTarget(bool bInForceLinearGamma, bool bNormalMap, EPixelFormat InPixelFormat, FIntPoint& InTargetSize );
+	static UE_API UTextureRenderTarget2D* CreateRenderTarget(bool bInForceLinearGamma, bool bNormalMap, EPixelFormat InPixelFormat, FIntPoint& InTargetSize );
 	
 	/** Clears the pool with available render targets */
-	static void ClearRenderTargetPool();	
+	static UE_API void ClearRenderTargetPool();	
 
 	/** Call back for garbage collector, cleans up the RenderTargetPool if CurrentlyRendering is set to false */
-	void OnPreGarbageCollect();
+	UE_API void OnPreGarbageCollect();
 private:
 	/** Flag to indicate whether or not a texture is currently being rendered out */
-	static bool CurrentlyRendering;
+	static UE_API bool CurrentlyRendering;
 	/** Pool of available render targets, cached for re-using on consecutive property rendering */
-	static TArray<UTextureRenderTarget2D*> RenderTargetPool;
+	static UE_API TArray<UTextureRenderTarget2D*> RenderTargetPool;
 };
+
+#undef UE_API

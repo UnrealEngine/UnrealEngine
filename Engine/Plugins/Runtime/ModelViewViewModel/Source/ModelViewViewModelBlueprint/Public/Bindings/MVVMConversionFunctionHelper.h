@@ -47,7 +47,7 @@ namespace UE::MVVM::ConversionFunctionHelper
 	 */
 	MODELVIEWVIEWMODELBLUEPRINT_API TValueOrError<void, FText> CanCreateSetterGraph(UBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& PropertyPath);
 
-	struct MODELVIEWVIEWMODELBLUEPRINT_API FCreateGraphResult
+	struct FCreateGraphResult
 	{
 		/** The new graph created. */
 		UEdGraph* NewGraph = nullptr;
@@ -59,7 +59,7 @@ namespace UE::MVVM::ConversionFunctionHelper
 		bool bIsUbergraphPage = false;
 	};
 
-	struct MODELVIEWVIEWMODELBLUEPRINT_API FCreateGraphParams
+	struct FCreateGraphParams
 	{
 		bool bIsConst = false;
 		bool bTransient = false;

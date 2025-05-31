@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "IPreviewProfileController.h"
 
+#define UE_API ADVANCEDPREVIEWSCENE_API
+
 class UAssetViewerSettings;
 class UEditorPerProjectUserSettings;
 
@@ -15,23 +17,23 @@ class UEditorPerProjectUserSettings;
  * @note This class was created to decouple UnrealEd from AdvancedPreviewScene and prevent
  *       circular dependencies between the modules.
  */
-class ADVANCEDPREVIEWSCENE_API FPreviewProfileController : public IPreviewProfileController
+class FPreviewProfileController : public IPreviewProfileController
 {
 public:
-	FPreviewProfileController();
-	virtual ~FPreviewProfileController();
+	UE_API FPreviewProfileController();
+	UE_API virtual ~FPreviewProfileController();
 
 	/** Returns the list of available preview profiles names. */
-	virtual TArray<FString> GetPreviewProfiles(int32& OutCurrentProfileIndex) const override;
+	UE_API virtual TArray<FString> GetPreviewProfiles(int32& OutCurrentProfileIndex) const override;
 
 	/** Set the specified preview profiles as the active one. */
-	virtual bool SetActiveProfile(const FString& ProfileName) override;
+	UE_API virtual bool SetActiveProfile(const FString& ProfileName) override;
 
 	/** Returns the preview profiles currently active. */
-	virtual FString GetActiveProfile() const override;
+	UE_API virtual FString GetActiveProfile() const override;
 
 	/** Returns true if user has added one or more of their own profiles */
-	virtual bool HasAnyUserProfiles() const override;
+	UE_API virtual bool HasAnyUserProfiles() const override;
 
 	/** Invoked after the list of available profiles has changed. */
 	virtual FOnPreviewProfileListChanged& OnPreviewProfileListChanged() override { return OnPreviewProfileListChangedDelegate; }
@@ -40,8 +42,8 @@ public:
 	virtual FOnPreviewProfileChanged& OnPreviewProfileChanged() override { return OnPreviewSettingChangedDelegate; }
 
 private:
-	void UpdateAssetViewerProfiles();
-	void EnsureProfilesStateCoherence() const;
+	UE_API void UpdateAssetViewerProfiles();
+	UE_API void EnsureProfilesStateCoherence() const;
 
 private:
 	/** Provides the list of available preview profiles along with the profile change delegates (to update the profile combo box selection) */
@@ -62,3 +64,5 @@ private:
 	FDelegateHandle AssetViewerSettingsProfileAddRemoveHandle;
 	FDelegateHandle AssetViewerSettingsChangedHandle;
 };
+
+#undef UE_API

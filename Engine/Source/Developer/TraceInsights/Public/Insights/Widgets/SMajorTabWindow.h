@@ -12,6 +12,8 @@
 // TraceInsights
 #include "Insights/IUnrealInsightsModule.h" // for FInsightsMajorTabExtender
 
+#define UE_API TRACEINSIGHTS_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FActiveTimerHandle;
@@ -26,14 +28,14 @@ namespace Insights
 {
 
 /** Implements the base class for a major tab window. */
-class TRACEINSIGHTS_API SMajorTabWindow : public SCompoundWidget
+class SMajorTabWindow : public SCompoundWidget
 {
 public:
 	/** Default constructor. */
-	SMajorTabWindow(const FName& InMajorTabId);
+	UE_API SMajorTabWindow(const FName& InMajorTabId);
 
 	/** Virtual destructor. */
-	virtual ~SMajorTabWindow();
+	UE_API virtual ~SMajorTabWindow();
 
 	SLATE_BEGIN_ARGS(SMajorTabWindow) {}
 	SLATE_END_ARGS()
@@ -43,15 +45,15 @@ public:
 	TSharedPtr<FWorkspaceItem> GetWorkspaceMenuGroup() const { return WorkspaceMenuGroup; }
 	const TSharedPtr<FUICommandList> GetCommandList() const { return CommandList; }
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/** Constructs this widget. */
-	void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
 
-	void ShowTab(const FName& TabId);
-	void HideTab(const FName& TabId);
+	UE_API void ShowTab(const FName& TabId);
+	UE_API void HideTab(const FName& TabId);
 	void ShowHideTab(const FName& TabId, bool bShow) { bShow ? ShowTab(TabId) : HideTab(TabId); }
-	void CloseAllOpenTabs();
+	UE_API void CloseAllOpenTabs();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// OnWindowClosedEvent
@@ -64,16 +66,16 @@ private:
 	FWindowClosedEvent WindowClosedEvent;
 
 protected:
-	virtual const TCHAR* GetAnalyticsEventName() const;
-	virtual TSharedRef<FWorkspaceItem> CreateWorkspaceMenuGroup();
-	virtual void RegisterTabSpawners();
-	virtual TSharedRef<FTabManager::FLayout> CreateDefaultTabLayout() const;
-	virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender);
+	UE_API virtual const TCHAR* GetAnalyticsEventName() const;
+	UE_API virtual TSharedRef<FWorkspaceItem> CreateWorkspaceMenuGroup();
+	UE_API virtual void RegisterTabSpawners();
+	UE_API virtual TSharedRef<FTabManager::FLayout> CreateDefaultTabLayout() const;
+	UE_API virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender);
 
 	void SetCommandList(const TSharedPtr<FUICommandList> InCommandList) { CommandList = InCommandList; }
 
-	void AddOpenTab(const TSharedRef<SDockTab>& DockTab);
-	void RemoveOpenTab(const TSharedRef<SDockTab>& DockTab);
+	UE_API void AddOpenTab(const TSharedRef<SDockTab>& DockTab);
+	UE_API void RemoveOpenTab(const TSharedRef<SDockTab>& DockTab);
 
 private:
 	/**
@@ -82,13 +84,13 @@ private:
 	 * @param MenuBuilder The multi-box builder that should be filled with content for this pull-down menu.
 	 * @param TabManager A Tab Manager from which to populate tab spawner menu items.
 	 */
-	static void FillMenu(FMenuBuilder& MenuBuilder, const TSharedPtr<FTabManager> TabManager);
+	static UE_API void FillMenu(FMenuBuilder& MenuBuilder, const TSharedPtr<FTabManager> TabManager);
 
 	/** Returns true if the current analysis session is valid. */
-	bool IsValidSession() const;
+	UE_API bool IsValidSession() const;
 
 	/** Updates the amount of time the window has been active. */
-	EActiveTimerReturnType UpdateActiveDuration(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType UpdateActiveDuration(double InCurrentTime, float InDeltaTime);
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has entered it. This event is NOT bubbled.
@@ -96,14 +98,14 @@ private:
 	 * @param MyGeometry The Geometry of the widget receiving the event
 	 * @param MouseEvent Information about the input event
 	 */
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has left it. This event is NOT bubbled.
 	 *
 	 * @param MouseEvent Information about the input event
 	 */
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * Called after a key is pressed when this widget has focus
@@ -113,7 +115,7 @@ private:
 	 *
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/**
 	 * Called when the user is dropping something onto a widget; terminates drag and drop.
@@ -123,7 +125,7 @@ private:
 	 *
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called during drag and drop when the the mouse is being dragged over a widget.
@@ -133,7 +135,7 @@ private:
 	 *
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)  override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)  override;
 
 private:
 	/** The major tab id for this window. */
@@ -162,3 +164,5 @@ private:
 };
 
 } // namespace Insights
+
+#undef UE_API

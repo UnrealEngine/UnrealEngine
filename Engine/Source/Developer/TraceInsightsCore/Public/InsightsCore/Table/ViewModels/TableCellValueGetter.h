@@ -8,6 +8,8 @@
 
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -16,7 +18,7 @@ class FTableColumn;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API ITableCellValueGetter
+class ITableCellValueGetter
 {
 public:
 	virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const = 0;
@@ -25,7 +27,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableCellValueGetter : public ITableCellValueGetter
+class FTableCellValueGetter : public ITableCellValueGetter
 {
 public:
 	FTableCellValueGetter() {}
@@ -37,20 +39,22 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FNameValueGetter : public FTableCellValueGetter
+class FNameValueGetter : public FTableCellValueGetter
 {
 public:
-	virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
+	UE_API virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FDisplayNameValueGetter : public FTableCellValueGetter
+class FDisplayNameValueGetter : public FTableCellValueGetter
 {
 public:
-	virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
+	UE_API virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

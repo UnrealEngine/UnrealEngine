@@ -6,7 +6,9 @@
 #include "SRigVMGraphNode.h"
 #include "Editor/RigVMMinimalEnvironment.h"
 
-class RIGVMEDITOR_API SRigVMNodePreviewWidget : public SCompoundWidget
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMNodePreviewWidget : public SCompoundWidget
 {
 public:
 	
@@ -17,12 +19,14 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<FRigVMMinimalEnvironment>, Environment)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
-	void UpdateNodeWidget();
+	UE_API void UpdateNodeWidget();
 	
 	TSharedPtr<FRigVMMinimalEnvironment> Environment;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Behaviors/ScriptableToolBehaviorDelegates.h"
 #include "ScriptableModularBehaviorTool.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
+
 class UScriptableToolSingleClickBehavior;
 class UScriptableToolDoubleClickBehavior;
 class UScriptableToolClickDragBehavior;
@@ -20,8 +22,8 @@ class UScriptableToolKeyInputBehavior;
 /**
  A Scriptable tool base blueprint class which provides support for user defined mouse interaction behaviors
  */ 
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableModularBehaviorTool :	public UScriptableInteractiveTool
+UCLASS(MinimalAPI)
+class UScriptableModularBehaviorTool :	public UScriptableInteractiveTool
 {
 	GENERATED_BODY()
 
@@ -47,7 +49,7 @@ public:
 	*	@param MouseButton Determines which mouse button the behavior captures on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority, MouseButton, bHitTestOnRelease"))
-	void AddSingleClickBehavior(
+	UE_API void AddSingleClickBehavior(
 		const FTestIfHitByClickDelegate IfHitByClick,
 		const FOnHitByClickDelegate OnHitByClick,
 		const FMouseBehaviorModiferCheckDelegate CaptureCheck,
@@ -73,7 +75,7 @@ public:
 	*	@param MouseButton Determines which mouse button the behavior captures on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority, MouseButton, bHitTestOnRelease"))
-	void AddDoubleClickBehavior(
+	UE_API void AddDoubleClickBehavior(
 		const FTestIfHitByClickDelegate IfHitByClick,
 		const FOnHitByClickDelegate OnHitByClick,
 		const FMouseBehaviorModiferCheckDelegate CaptureCheck,
@@ -102,7 +104,7 @@ public:
 	*	@param MouseButton Determines which mouse button the behavior captures on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority, MouseButton, bUpdateModifiersDuringDrag"))
-	void AddClickDragBehavior(		
+	UE_API void AddClickDragBehavior(		
 		const FTestCanBeginClickDragSequenceDelegate CanBeginClickDragSequence,
 		const FOnClickPressDelegate OnClickPress,
 		const FOnClickDragDelegate OnClickDrag,
@@ -140,7 +142,7 @@ public:
 	*	@param MouseButton Determines which mouse button the behavior captures on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority, MouseButton, bBeginDragIfClickTargetNotHit, ClickDistanceThreshold"))
-	void AddSingleClickOrDragBehavior(		
+	UE_API void AddSingleClickOrDragBehavior(		
 		FTestIfHitByClickDelegate IfHitByClick,
 		FOnHitByClickDelegate OnHitByClick,
 		FTestCanBeginClickDragSequenceDelegate CanBeginClickDragSequence,
@@ -163,7 +165,7 @@ public:
 	*	@param CapturePriority The priority is used to resolve situations where multiple behaviors want the same capture
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority"))
-	void AddMouseWheelBehavior(		
+	UE_API void AddMouseWheelBehavior(		
 		FTestShouldRespondToMouseWheelDelegate TestShouldRespondToMouseWheel,
 		FOnMouseWheelScrollUpDelegate OnMouseWheelScrollUp,
 		FOnMouseWheelScrollDownDelegate OnMouseWheelScrollDown,
@@ -198,7 +200,7 @@ public:
 	*	@param MouseButton Determines which mouse button the behavior captures on
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, HoverCaptureCheck, CapturePriority, MouseButton"))
-	void AddMultiClickSequenceBehavior(		
+	UE_API void AddMultiClickSequenceBehavior(		
 		FOnBeginSequencePreviewDelegate OnBeginSequencePreview,
 		FCanBeginClickSequenceDelegate CanBeginClickSequence,
 		FOnBeginClickSequenceDelegate OnBeginClickSequence,
@@ -221,7 +223,7 @@ public:
 	*	@param CapturePriority The priority is used to resolve situations where multiple behaviors want the same capture
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority"))
-	void AddMouseHoverBehavior(
+	UE_API void AddMouseHoverBehavior(
 		FBeginHoverSequenceHitTestDelegate BeginHoverSequenceHitTest,
 		FOnBeginHoverDelegate OnBeginHover,
 		FOnUpdateHoverDelegate OnUpdateHover,
@@ -244,7 +246,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority"))
-	void AddSingleKeyInputBehavior(
+	UE_API void AddSingleKeyInputBehavior(
 		FOnKeyStateToggleDelegate OnKeyPressed,
 		FOnKeyStateToggleDelegate OnKeyReleased,
 		FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
@@ -279,7 +281,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input", meta = (AdvancedDisplay = "CaptureCheck, CapturePriority"))
-		void AddMultiKeyInputBehavior(
+		UE_API void AddMultiKeyInputBehavior(
 			FOnKeyStateToggleDelegate OnKeyPressed,
 			FOnKeyStateToggleDelegate OnKeyReleased,
 			FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
@@ -337,21 +339,21 @@ public:
 
 	/** @return true if the Shift key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Shift Down") bool IsShiftDown() const;
+	UE_API UPARAM(DisplayName="Shift Down") bool IsShiftDown() const;
 
 	/** @return true if the Ctrl key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Ctrl Down") bool IsCtrlDown() const;
+	UE_API UPARAM(DisplayName="Ctrl Down") bool IsCtrlDown() const;
 
 	/** @return true if the Alt key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Alt Down") bool IsAltDown() const;
+	UE_API UPARAM(DisplayName="Alt Down") bool IsAltDown() const;
 
 	/** @return a struct containing the current Modifier key states */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	FScriptableToolModifierStates GetActiveModifiers();
+	UE_API FScriptableToolModifierStates GetActiveModifiers();
 
-	void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API void OnUpdateModifierState(int ModifierID, bool bIsOn);
 
 private:
 
@@ -380,3 +382,4 @@ private:
 
 
 
+#undef UE_API

@@ -8,7 +8,7 @@ class IAutomationDriver;
 class IAsyncAutomationDriver;
 class FDriverConfiguration;
 
-class AUTOMATIONDRIVER_API IAutomationDriverModule
+class IAutomationDriverModule
 	: public IModuleInterface
 {
 public:

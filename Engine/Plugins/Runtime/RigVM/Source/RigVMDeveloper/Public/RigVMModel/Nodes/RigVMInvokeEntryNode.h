@@ -5,26 +5,28 @@
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMInvokeEntryNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * The Invoke Entry Node is used to invoke another entry from the 
  * the currently running entry.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMInvokeEntryNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMInvokeEntryNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	URigVMInvokeEntryNode();
+	UE_API URigVMInvokeEntryNode();
 
 	// Override of node title
-	virtual FString GetNodeTitle() const;
+	UE_API virtual FString GetNodeTitle() const;
 
 	// Returns the name of the entry to run
 	UFUNCTION(BlueprintCallable, Category = RigVMInvokeEntryNode)
-	FName GetEntryName() const;
+	UE_API FName GetEntryName() const;
 
 	// Override of node title
 	virtual FLinearColor GetNodeColor() const override { return FLinearColor::Red; }
@@ -34,7 +36,7 @@ private:
 
 	static const inline TCHAR* EntryName = TEXT("Entry");
 
-	URigVMPin* GetEntryNamePin() const;
+	UE_API URigVMPin* GetEntryNamePin() const;
 	
 
 	friend class URigVMController;
@@ -44,3 +46,4 @@ private:
 	friend class URigVMPin;
 };
 
+#undef UE_API

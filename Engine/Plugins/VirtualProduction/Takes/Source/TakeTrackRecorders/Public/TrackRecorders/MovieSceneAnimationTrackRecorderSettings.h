@@ -9,14 +9,16 @@
 #include "AnimationRecorder.h"
 #include "MovieSceneAnimationTrackRecorderSettings.generated.h"
 
-UCLASS(Abstract, BlueprintType, config=EditorSettings, DisplayName="Animation Recorder")
-class TAKETRACKRECORDERS_API UMovieSceneAnimationTrackRecorderEditorSettings : public UMovieSceneTrackRecorderSettings
+#define UE_API TAKETRACKRECORDERS_API
+
+UCLASS(MinimalAPI, Abstract, BlueprintType, config=EditorSettings, DisplayName="Animation Recorder")
+class UMovieSceneAnimationTrackRecorderEditorSettings : public UMovieSceneTrackRecorderSettings
 {
 	GENERATED_BODY()
 public:
-	UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit);
+	UE_API UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit);
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Name of the recorded animation track. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (NamingTokens))
@@ -69,8 +71,8 @@ public:
 	FTimecodeBoneMethod TimecodeBoneMethod;
 };
 
-UCLASS(BlueprintType, config = EditorSettings, DisplayName = "Animation Recorder Settings")
-class TAKETRACKRECORDERS_API UMovieSceneAnimationTrackRecorderSettings : public UMovieSceneAnimationTrackRecorderEditorSettings
+UCLASS(MinimalAPI, BlueprintType, config = EditorSettings, DisplayName = "Animation Recorder Settings")
+class UMovieSceneAnimationTrackRecorderSettings : public UMovieSceneAnimationTrackRecorderEditorSettings
 {
 	GENERATED_BODY()
 public:
@@ -79,3 +81,5 @@ public:
 	{
 	}
 };
+
+#undef UE_API

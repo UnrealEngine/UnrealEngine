@@ -10,6 +10,8 @@
 #include "PropertyHandle.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 // Forward Declarations
 class IDetailPropertyRow;
 class IPropertyHandle;
@@ -22,7 +24,7 @@ class UMetasoundEditorGraphNode;
 
 namespace Metasound::Editor
 {
-	class METASOUNDEDITOR_API FMetasoundDefaultLiteralCustomizationBase
+	class FMetasoundDefaultLiteralCustomizationBase
 	{
 	protected:
 		IDetailCategoryBuilder* DefaultCategoryBuilder = nullptr;
@@ -30,31 +32,31 @@ namespace Metasound::Editor
 	public:
 		using FOnDefaultPageRowAdded = TFunction<void(IDetailPropertyRow& /* Value Row */, TSharedRef<IPropertyHandle> /* Page Property Handle */)>;
 
-		FMetasoundDefaultLiteralCustomizationBase(IDetailCategoryBuilder& InDefaultCategoryBuilder);
-		virtual ~FMetasoundDefaultLiteralCustomizationBase();
+		UE_API FMetasoundDefaultLiteralCustomizationBase(IDetailCategoryBuilder& InDefaultCategoryBuilder);
+		UE_API virtual ~FMetasoundDefaultLiteralCustomizationBase();
 
-		virtual void CustomizeDefaults(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
+		UE_API virtual void CustomizeDefaults(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
 
 		UE_DEPRECATED(5.5, "Use CustomizeDefaults instead and provide returned customized handles")
-		virtual TArray<IDetailPropertyRow*> CustomizeLiteral(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
+		UE_API virtual TArray<IDetailPropertyRow*> CustomizeLiteral(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
 
-		virtual TAttribute<EVisibility> GetDefaultVisibility() const;
-		virtual TAttribute<bool> GetEnabled() const;
+		UE_API virtual TAttribute<EVisibility> GetDefaultVisibility() const;
+		UE_API virtual TAttribute<bool> GetEnabled() const;
 
-		virtual void SetDefaultVisibility(TAttribute<EVisibility> VisibilityAttribute);
-		virtual void SetEnabled(TAttribute<bool> EnableAttribute);
-		virtual void SetResetOverride(const TOptional<FResetToDefaultOverride>& InResetOverride);
+		UE_API virtual void SetDefaultVisibility(TAttribute<EVisibility> VisibilityAttribute);
+		UE_API virtual void SetEnabled(TAttribute<bool> EnableAttribute);
+		UE_API virtual void SetResetOverride(const TOptional<FResetToDefaultOverride>& InResetOverride);
 
 	protected:
-		void CustomizePageDefaultRows(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
-		virtual void BuildDefaultValueWidget(IDetailPropertyRow& ValueRow, TSharedPtr<IPropertyHandle> ValueProperty);
+		UE_API void CustomizePageDefaultRows(UMetasoundEditorGraphMemberDefaultLiteral& InLiteral, IDetailLayoutBuilder& InDetailLayout);
+		UE_API virtual void BuildDefaultValueWidget(IDetailPropertyRow& ValueRow, TSharedPtr<IPropertyHandle> ValueProperty);
 
 		TArray<TSharedPtr<IPropertyHandle>> DefaultProperties;
 
 	private:
-		TSharedRef<SWidget> BuildPageDefaultNameWidget(UMetasoundEditorGraphMemberDefaultLiteral& Literal, TSharedRef<IPropertyHandle> ElementProperty);
-		void BuildPageDefaultComboBox(UMetasoundEditorGraphMemberDefaultLiteral& Literal, FText RowName);
-		void UpdatePagePickerNames(TWeakObjectPtr<UMetasoundEditorGraphMemberDefaultLiteral> LiteralPtr);
+		UE_API TSharedRef<SWidget> BuildPageDefaultNameWidget(UMetasoundEditorGraphMemberDefaultLiteral& Literal, TSharedRef<IPropertyHandle> ElementProperty);
+		UE_API void BuildPageDefaultComboBox(UMetasoundEditorGraphMemberDefaultLiteral& Literal, FText RowName);
+		UE_API void UpdatePagePickerNames(TWeakObjectPtr<UMetasoundEditorGraphMemberDefaultLiteral> LiteralPtr);
 
 		TArray<TSharedPtr<FString>> AddablePageStringNames;
 		TSet<FName> ImplementedPageNames;
@@ -66,7 +68,7 @@ namespace Metasound::Editor
 		TOptional<FResetToDefaultOverride> ResetOverride;
 	};
 
-	class METASOUNDEDITOR_API IMemberDefaultLiteralCustomizationFactory
+	class IMemberDefaultLiteralCustomizationFactory
 	{
 	public:
 		virtual ~IMemberDefaultLiteralCustomizationFactory() = default;
@@ -74,3 +76,5 @@ namespace Metasound::Editor
 		virtual TUniquePtr<FMetasoundDefaultLiteralCustomizationBase> CreateLiteralCustomization(IDetailCategoryBuilder& DefaultCategoryBuilder) const = 0;
 	};
 } // namespace Metasound::Editor
+
+#undef UE_API

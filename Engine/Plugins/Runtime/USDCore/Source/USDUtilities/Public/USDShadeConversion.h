@@ -51,7 +51,7 @@ namespace UE
 
 namespace UsdToUnreal
 {
-	struct USDUTILITIES_API FTextureParameterValue
+	struct FTextureParameterValue
 	{
 		UTexture* Texture = nullptr;	// Only used for the ConvertMaterial overloads that receive TexturesCache
 
@@ -73,10 +73,10 @@ namespace UsdToUnreal
 	public:
 		// Returns whether the texture should be parsed as sRGB or not, given the actually
 		// authored "bSRGB" member and the fallback opinion provided by the texture group
-		bool GetSRGBValue() const;
+		USDUTILITIES_API bool GetSRGBValue() const;
 	};
 
-	struct USDUTILITIES_API FPrimvarReaderParameterValue
+	struct FPrimvarReaderParameterValue
 	{
 		FString PrimvarName;
 		FVector FallbackValue;
@@ -84,7 +84,7 @@ namespace UsdToUnreal
 
 	using FParameterValue = TVariant<float, FVector, FTextureParameterValue, FPrimvarReaderParameterValue, bool>;
 
-	struct USDUTILITIES_API FUsdPreviewSurfaceMaterialData
+	struct FUsdPreviewSurfaceMaterialData
 	{
 		TMap<FString, FParameterValue> Parameters;
 

@@ -4,12 +4,14 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API HORDE_API
+
 /**
  * Options for adding a new ref
  */ 
-struct HORDE_API FRefOptions
+struct FRefOptions
 {
-	static const FRefOptions Default;
+	static UE_API const FRefOptions Default;
 
 	/** Time until a ref is expired. If zero, the ref does not expire. */
 	FTimespan Lifetime;
@@ -17,5 +19,7 @@ struct HORDE_API FRefOptions
 	/** Whether to extend the remaining lifetime of a ref whenever it is fetched. Defaults to true. */
 	bool bExtend = true;
 
-	FRefOptions();
+	UE_API FRefOptions();
 };
+
+#undef UE_API

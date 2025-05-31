@@ -9,10 +9,12 @@
 #include "UObject/WeakInterfacePtr.h"
 #include "RigVMClient.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 struct FRigVMClient;
 
-UINTERFACE()
-class RIGVMDEVELOPER_API URigVMClientHost : public UInterface
+UINTERFACE(MinimalAPI)
+class URigVMClientHost : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -26,7 +28,7 @@ enum class ERigVMLoadType : uint8
 DECLARE_DELEGATE_RetVal(URigVMGraph*, FRigVMGetFocusedGraph);
 
 // Interface that allows an object to host a rig VM client. Used by graph edting code to interact with the controller.
-class RIGVMDEVELOPER_API IRigVMClientHost
+class IRigVMClientHost
 {
 	GENERATED_BODY()
 
@@ -85,7 +87,7 @@ public:
 
 	// Given a type name for a user-defined type, either struct or an enum, returns a pointer to the object definition
 	// or nullptr if the client host has no knowledge of such a type.
-	virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
+	UE_API virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
 	// Recompiles the VM if not already being compiled
 	virtual void RecompileVM() = 0;
@@ -156,14 +158,14 @@ public:
 	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) = 0;
 };
 
-UINTERFACE()
-class RIGVMDEVELOPER_API URigVMEditorSideObject : public UInterface
+UINTERFACE(MinimalAPI)
+class URigVMEditorSideObject : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface that allows a UI graph to identify itself against a model graph
-class RIGVMDEVELOPER_API IRigVMEditorSideObject
+class IRigVMEditorSideObject
 {
 	GENERATED_BODY()
 
@@ -179,14 +181,14 @@ public:
 	virtual void HandleRigVMGraphRenamed(const FString& InOldNodePath, const FString& InNewNodePath) = 0;
 };
 
-UINTERFACE()
-class RIGVMDEVELOPER_API URigVMClientExternalModelHost : public UInterface
+UINTERFACE(MinimalAPI)
+class URigVMClientExternalModelHost : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface that allows access to externally-hosted models
-class RIGVMDEVELOPER_API IRigVMClientExternalModelHost
+class IRigVMClientExternalModelHost
 {
 	GENERATED_BODY()
 
@@ -202,7 +204,7 @@ public:
 
 // A management struct containing graphs and controllers.
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMClient
+struct FRigVMClient
 {
 public:
 
@@ -225,108 +227,108 @@ public:
 
 	UE_DEPRECATED(5.5, "Please use SetDefaultSchemaClass or set a schema per controller/graph.")
 	void SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass) { SetDefaultSchemaClass(InSchemaClass); }
-	void SetDefaultSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
-	void SetControllerClass(TSubclassOf<URigVMController> InControllerClass);
-	void SetOuterClientHost(UObject* InOuterClientHost, const FName& InOuterClientHostPropertyName);
-	void SetFromDeprecatedData(URigVMGraph* InDefaultGraph, URigVMFunctionLibrary* InFunctionLibrary);
-	void SetExternalModelHost(IRigVMClientExternalModelHost* InExternalModelHost);
+	UE_API void SetDefaultSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
+	UE_API void SetControllerClass(TSubclassOf<URigVMController> InControllerClass);
+	UE_API void SetOuterClientHost(UObject* InOuterClientHost, const FName& InOuterClientHostPropertyName);
+	UE_API void SetFromDeprecatedData(URigVMGraph* InDefaultGraph, URigVMFunctionLibrary* InFunctionLibrary);
+	UE_API void SetExternalModelHost(IRigVMClientExternalModelHost* InExternalModelHost);
 
-	void Reset();
+	UE_API void Reset();
 	int32 Num() const { return GetModels().Num(); }
 	UE_DEPRECATED(5.5, "Please use GetDefaultSchema or get a schema per controller/graph.")
 	URigVMSchema* GetSchema() { return GetDefaultSchema(); }
-	URigVMSchema* GetDefaultSchema() const;
+	UE_API URigVMSchema* GetDefaultSchema() const;
 	TSubclassOf<URigVMSchema> GetDefaultSchemaClass() const { return DefaultSchemaClass; }
 	UE_DEPRECATED(5.5, "Please use GetSchema or get a schema per controller/graph.")
 	URigVMSchema* GetOrCreateSchema() { return GetDefaultSchema(); }
-	URigVMGraph* GetDefaultModel() const;
-	URigVMGraph* GetModel(int32 InIndex) const;
-	URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
-	URigVMGraph* GetModel(const FString& InNodePathOrName) const;
-	URigVMGraph* GetModel(const UObject* InEditorSideObject) const;
-	void RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostLoadHashing, bool& bIsCompiling);
-	const TArray<TObjectPtr<URigVMGraph>>& GetModels() const;
-	TArray<URigVMGraph*> GetAllModels(bool bIncludeFunctionLibrary, bool bRecursive) const;
-	TArray<URigVMGraph*> GetAllModelsLeavesFirst(bool bIncludeFunctionLibrary) const;
-	URigVMController* GetController(int32 InIndex) const;
-	URigVMController* GetController(const FString& InNodePathOrName) const;
-	URigVMController* GetController(const URigVMGraph* InModel) const;
-	URigVMController* GetController(const UObject* InEditorSideObject) const;
-	URigVMController* GetOrCreateController(int32 InIndex);
-	URigVMController* GetOrCreateController(const FString& InNodePathOrName);
-	URigVMController* GetOrCreateController(const URigVMGraph* InModel);
-	URigVMController* GetOrCreateController(const UObject* InEditorSideObject);
-	URigVMController* GetControllerByName(const FString InGraphName) const;
-	bool RemoveController(const URigVMGraph* InModel);
+	UE_API URigVMGraph* GetDefaultModel() const;
+	UE_API URigVMGraph* GetModel(int32 InIndex) const;
+	UE_API URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
+	UE_API URigVMGraph* GetModel(const FString& InNodePathOrName) const;
+	UE_API URigVMGraph* GetModel(const UObject* InEditorSideObject) const;
+	UE_API void RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostLoadHashing, bool& bIsCompiling);
+	UE_API const TArray<TObjectPtr<URigVMGraph>>& GetModels() const;
+	UE_API TArray<URigVMGraph*> GetAllModels(bool bIncludeFunctionLibrary, bool bRecursive) const;
+	UE_API TArray<URigVMGraph*> GetAllModelsLeavesFirst(bool bIncludeFunctionLibrary) const;
+	UE_API URigVMController* GetController(int32 InIndex) const;
+	UE_API URigVMController* GetController(const FString& InNodePathOrName) const;
+	UE_API URigVMController* GetController(const URigVMGraph* InModel) const;
+	UE_API URigVMController* GetController(const UObject* InEditorSideObject) const;
+	UE_API URigVMController* GetOrCreateController(int32 InIndex);
+	UE_API URigVMController* GetOrCreateController(const FString& InNodePathOrName);
+	UE_API URigVMController* GetOrCreateController(const URigVMGraph* InModel);
+	UE_API URigVMController* GetOrCreateController(const UObject* InEditorSideObject);
+	UE_API URigVMController* GetControllerByName(const FString InGraphName) const;
+	UE_API bool RemoveController(const URigVMGraph* InModel);
 	URigVMFunctionLibrary* GetFunctionLibrary() const { return FunctionLibrary; }
-	URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
-	URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
-	TArray<FName> GetEntryNames(UScriptStruct* InUnitScriptStructFilter = nullptr) const;
+	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
+	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
+	UE_API TArray<FName> GetEntryNames(UScriptStruct* InUnitScriptStructFilter = nullptr) const;
 	UE_DEPRECATED(5.5, "Please use GetDefaultExecuteContextStruct or get an execute context from a graph/controller schema.")
 	UScriptStruct* GetExecuteContextStruct() const { return GetDefaultExecuteContextStruct(); }
-	UScriptStruct* GetDefaultExecuteContextStruct() const;
+	UE_API UScriptStruct* GetDefaultExecuteContextStruct() const;
 	UE_DEPRECATED(5.5, "Please use SetDefaultExecuteContextStruct or set an execute context on a graph/controller schema.")
 	void SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct) { SetDefaultExecuteContextStruct(InExecuteContextStruct); }
-	void SetDefaultExecuteContextStruct(UScriptStruct* InExecuteContextStruct);
+	UE_API void SetDefaultExecuteContextStruct(UScriptStruct* InExecuteContextStruct);
 
 	FRigVMGetFocusedGraph& OnGetFocusedGraph() { return OnGetFocusedGraphDelegate;}
 	const FRigVMGetFocusedGraph& OnGetFocusedGraph() const { return OnGetFocusedGraphDelegate; }
-	URigVMGraph* GetFocusedModel() const;
-	URigVMGraph* AddModel(const FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
-	URigVMGraph* AddModel(const FName& InName, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
-	URigVMGraph* AddModel(const FName& InName, TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
+	UE_API URigVMGraph* GetFocusedModel() const;
+	UE_API URigVMGraph* AddModel(const FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
+	UE_API URigVMGraph* AddModel(const FName& InName, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
+	UE_API URigVMGraph* AddModel(const FName& InName, TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 
-	URigVMGraph* CreateModel(const FName& InName, TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, UObject* InOuter, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
-	TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name);
+	UE_API URigVMGraph* CreateModel(const FName& InName, TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, UObject* InOuter, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
+	UE_API TObjectPtr<URigVMGraph> CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name);
 	
-	void AddModel(URigVMGraph* InModel, bool bCreateController);
-	bool RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
-	bool RemoveModel(const FString& InNodePathOrName, bool bSetupUndoRedo);
-	FName RenameModel(const FString& InNodePathOrName, const FName& InNewName, bool bSetupUndoRedo);
-	void PostTransacted(const FTransactionObjectEvent& TransactionEvent);
-	void OnCollapseNodeRenamed(const URigVMCollapseNode* InCollapseNode);
-	void OnCollapseNodeRemoved(const URigVMCollapseNode* InCollapseNode);
+	UE_API void AddModel(URigVMGraph* InModel, bool bCreateController);
+	UE_API bool RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
+	UE_API bool RemoveModel(const FString& InNodePathOrName, bool bSetupUndoRedo);
+	UE_API FName RenameModel(const FString& InNodePathOrName, const FName& InNewName, bool bSetupUndoRedo);
+	UE_API void PostTransacted(const FTransactionObjectEvent& TransactionEvent);
+	UE_API void OnCollapseNodeRenamed(const URigVMCollapseNode* InCollapseNode);
+	UE_API void OnCollapseNodeRemoved(const URigVMCollapseNode* InCollapseNode);
 
-	URigVMNode* FindNode(const FString& InNodePathOrName) const;
-	URigVMPin* FindPin(const FString& InPinPath) const;
+	UE_API URigVMNode* FindNode(const FString& InNodePathOrName) const;
+	UE_API URigVMPin* FindPin(const FString& InPinPath) const;
 	
 	TArray<TObjectPtr<URigVMGraph>>::RangedForIteratorType      begin() { return const_cast<TArray<TObjectPtr<URigVMGraph>>&>(GetModels()).begin(); }
 	TArray<TObjectPtr<URigVMGraph>>::RangedForConstIteratorType begin() const { return GetModels().begin(); }
 	TArray<TObjectPtr<URigVMGraph>>::RangedForIteratorType      end() { return const_cast<TArray<TObjectPtr<URigVMGraph>>&>(GetModels()).end(); }
 	TArray<TObjectPtr<URigVMGraph>>::RangedForConstIteratorType end() const { return GetModels().end(); }
 
-	UObject* GetOuter() const;
-	FProperty* GetOuterClientProperty() const;
-	void NotifyOuterOfPropertyChange(EPropertyChangeType::Type ChangeType = EPropertyChangeType::Interactive) const;
-	FName GetUniqueName(const FName& InDesiredName) const;
-	static FName GetUniqueName(UObject* InOuter, const FName& InDesiredName);
-	static void DestroyObject(UObject* InObject);
+	UE_API UObject* GetOuter() const;
+	UE_API FProperty* GetOuterClientProperty() const;
+	UE_API void NotifyOuterOfPropertyChange(EPropertyChangeType::Type ChangeType = EPropertyChangeType::Interactive) const;
+	UE_API FName GetUniqueName(const FName& InDesiredName) const;
+	static UE_API FName GetUniqueName(UObject* InOuter, const FName& InDesiredName);
+	static UE_API void DestroyObject(UObject* InObject);
 
-	uint32 GetStructureHash() const;
-	uint32 GetSerializedStructureHash() const;
+	UE_API uint32 GetStructureHash() const;
+	UE_API uint32 GetSerializedStructureHash() const;
 
 	// backwards compatibility
-	FRigVMClientPatchResult PatchModelsOnLoad();
-	void PatchFunctionReferencesOnLoad();
-	void PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
-	FRigVMClientPatchResult PatchPinDefaultValues();
+	UE_API FRigVMClientPatchResult PatchModelsOnLoad();
+	UE_API void PatchFunctionReferencesOnLoad();
+	UE_API void PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
+	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 
 	// try to reattach detached links and delete remaining ones
-	void ProcessDetachedLinks();
+	UE_API void ProcessDetachedLinks();
 
 	// work to be done before saving
-	void PreSave(FObjectPreSaveContext ObjectSaveContext);
+	UE_API void PreSave(FObjectPreSaveContext ObjectSaveContext);
 
-	void HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
-	FRigVMGraphFunctionStore* FindFunctionStore(const URigVMLibraryNode* InLibraryNode);
-	bool UpdateGraphFunctionData(const URigVMLibraryNode* InLibraryNode);
-	bool UpdateExternalVariablesForFunction(const URigVMLibraryNode* InLibraryNode);
-	bool UpdateDependenciesForFunction(const URigVMLibraryNode* InLibraryNode);
-	bool UpdateFunctionReferences(const FRigVMGraphFunctionHeader& InHeader, bool bUpdateDependencies, bool bUpdateExternalVariables);
-	bool DirtyGraphFunctionCompilationData(URigVMLibraryNode* InLibraryNode);
-	bool UpdateGraphFunctionSerializedGraph(URigVMLibraryNode* InLibraryNode);
-	bool IsFunctionPublic(URigVMLibraryNode* InLibraryNode);
+	UE_API FRigVMGraphFunctionStore* FindFunctionStore(const URigVMLibraryNode* InLibraryNode);
+	UE_API bool UpdateGraphFunctionData(const URigVMLibraryNode* InLibraryNode);
+	UE_API bool UpdateExternalVariablesForFunction(const URigVMLibraryNode* InLibraryNode);
+	UE_API bool UpdateDependenciesForFunction(const URigVMLibraryNode* InLibraryNode);
+	UE_API bool UpdateFunctionReferences(const FRigVMGraphFunctionHeader& InHeader, bool bUpdateDependencies, bool bUpdateExternalVariables);
+	UE_API bool DirtyGraphFunctionCompilationData(URigVMLibraryNode* InLibraryNode);
+	UE_API bool UpdateGraphFunctionSerializedGraph(URigVMLibraryNode* InLibraryNode);
+	UE_API bool IsFunctionPublic(URigVMLibraryNode* InLibraryNode);
 
 	static constexpr TCHAR RigVMModelPrefix[] = TEXT("RigVMModel");
 
@@ -346,9 +348,9 @@ private:
 		FString OtherNodePath;
 	};
 
-	URigVMController* CreateController(const URigVMGraph* InModel);
-	URigVMActionStack* GetOrCreateActionStack();
-	void ResetActionStack();
+	UE_API URigVMController* CreateController(const URigVMGraph* InModel);
+	UE_API URigVMActionStack* GetOrCreateActionStack();
+	UE_API void ResetActionStack();
 
 	FRigVMGetFocusedGraph OnGetFocusedGraphDelegate;
 
@@ -390,3 +392,5 @@ private:
 	friend class UEngineTestClientHost;
 	friend class URigVMBlueprint;
 };
+
+#undef UE_API

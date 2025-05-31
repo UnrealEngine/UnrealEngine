@@ -13,6 +13,8 @@
 #include "ITreeMapCustomization.h"
 #include "TreeMapStyle.h"
 
+#define UE_API TREEMAP_API
+
 class FPaintArgs;
 class FSlateWindowElementList;
 class FWidgetPath;
@@ -20,7 +22,7 @@ class FWidgetPath;
 /**
  * Graphical tree map widget with interactive controls
  */
-class TREEMAP_API STreeMap : public SLeafWidget
+class STreeMap : public SLeafWidget
 {
 
 public:
@@ -109,20 +111,20 @@ public:
 	 * @param	InTreeMapNodeData	The node data we'll be visualizing and editing (root node)
 	 * @param	InCustomization		An optional 'customization' of the tree that allows for filtering and displaying the tree map data according to various attributes
 	 */
-	void Construct( const FArguments& InArgs, const TSharedRef<class FTreeMapNodeData>& InTreeMapNodeData, const TSharedPtr< ITreeMapCustomization >& InCustomization );
+	UE_API void Construct( const FArguments& InArgs, const TSharedRef<class FTreeMapNodeData>& InTreeMapNodeData, const TSharedPtr< ITreeMapCustomization >& InCustomization );
 
 	/** SWidget overrides */
-	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	virtual FReply OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
-	virtual FReply OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
-	virtual FReply OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
-	virtual void OnMouseLeave( const FPointerEvent& InMouseEvent ) override;
-	virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
-	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyboardEvent ) override;
+	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual void OnMouseLeave( const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyboardEvent ) override;
 
 	/**
 	 * Sets a new "active root" for the tree.  This is used to "drill down" to child tree nodes or "climb up" back to the root.
@@ -131,16 +133,16 @@ public:
 	 * @param	NewRoot						The tree's new root.  This can be any node within the tree
 	 * @param	bShouldPlayTransition		If enabled, an animation will play
 	 */
-	void SetTreeRoot( const FTreeMapNodeDataRef& NewRoot, const bool bShouldPlayTransition );
+	UE_API void SetTreeRoot( const FTreeMapNodeDataRef& NewRoot, const bool bShouldPlayTransition );
 
 	/** Returns true if it is possible to zoom out */
-	bool CanZoomOut() const;
+	UE_API bool CanZoomOut() const;
 
 	/** Zooms out, setting root to it's parent if possible, returns false if not */
-	bool ZoomOut();
+	UE_API bool ZoomOut();
 
 	/** Returns the current tree root, which is the largest node visible */
-	FTreeMapNodeDataPtr GetTreeRoot() const;
+	UE_API FTreeMapNodeDataPtr GetTreeRoot() const;
 
 	/**
 	 * Refreshes the tree map from its source data.  The current active root will remain as the base of the tree.  Call this
@@ -148,61 +150,61 @@ public:
 	 * 
 	 * @param	bShouldPlayTransition		If enabled, an animation will play
 	 */
-	void RebuildTreeMap( const bool bShouldPlayTransition );
+	UE_API void RebuildTreeMap( const bool bShouldPlayTransition );
 		
 
 protected:
 
 	/** Finds the node visual that's under the cursor */
-	struct FTreeMapNodeVisualInfo* FindNodeVisualUnderCursor( const FGeometry& MyGeometry, const FVector2D& ScreenSpaceCursorPosition );
+	UE_API struct FTreeMapNodeVisualInfo* FindNodeVisualUnderCursor( const FGeometry& MyGeometry, const FVector2D& ScreenSpaceCursorPosition );
 
 	/** Blends between the current visual state and the state before the last navigation transition, by the specified amount */
-	void MakeBlendedNodeVisual( const int32 VisualIndex, const float NavigationAlpha, FTreeMapNodeVisualInfo& OutVisual ) const;
+	UE_API void MakeBlendedNodeVisual( const int32 VisualIndex, const float NavigationAlpha, FTreeMapNodeVisualInfo& OutVisual ) const;
 
 	/** @return True if we're playing a transition after a navigation action (zoom!) */
-	bool IsNavigationTransitionActive() const;
+	UE_API bool IsNavigationTransitionActive() const;
 
 	/** Grabs a snapshot of the current tree so we can restore it if the user performs an Undo action */
-	void TakeUndoSnapshot();
+	UE_API void TakeUndoSnapshot();
 
 	/** Undoes the last action */
-	void Undo();
+	UE_API void Undo();
 
 	/** Redoes the last action */
-	void Redo();
+	UE_API void Redo();
 
 	/** Reparents DroppedNode to NewParentNode (undoable!) */
-	void ReparentNode( const FTreeMapNodeDataRef DroppedNode, const FTreeMapNodeDataRef NewParentNode );
+	UE_API void ReparentNode( const FTreeMapNodeDataRef DroppedNode, const FTreeMapNodeDataRef NewParentNode );
 
 	/** Deletes the node under the mouse cursor, if any (undoable!) */
-	FReply DeleteHoveredNode();
+	UE_API FReply DeleteHoveredNode();
 
 	/** Insert a new node as a child of the node under the cursor */
-	FReply InsertNewNodeAsChildOfHoveredNode( const FGeometry& MyGeometry );
+	UE_API FReply InsertNewNodeAsChildOfHoveredNode( const FGeometry& MyGeometry );
 
 	/** Searches for the specified node in an identical copy of the node tree. */
-	FTreeMapNodeDataPtr FindNodeInCopiedTree( const FTreeMapNodeDataRef& NodeToFind, const FTreeMapNodeDataRef& OriginalNode, const FTreeMapNodeDataRef& CopiedRootNode ) const;
+	UE_API FTreeMapNodeDataPtr FindNodeInCopiedTree( const FTreeMapNodeDataRef& NodeToFind, const FTreeMapNodeDataRef& OriginalNode, const FTreeMapNodeDataRef& CopiedRootNode ) const;
 
 	/** Pops up a box to allow the user to start renaming a node's title (undoable!) */
-	void StartRenamingNode( const FGeometry& MyGeometry, const FTreeMapNodeDataRef& NodeData, const FVector2D& RelativePosition, const bool bIsNewNode );
+	UE_API void StartRenamingNode( const FGeometry& MyGeometry, const FTreeMapNodeDataRef& NodeData, const FVector2D& RelativePosition, const bool bIsNewNode );
 
 	/** Called when the user commits a rename change */
-	void RenamingNode_OnTextCommitted( const FText& NewText, ETextCommit::Type, TSharedRef<FTreeMapNodeData> NodeToRename );
+	UE_API void RenamingNode_OnTextCommitted( const FText& NewText, ETextCommit::Type, TSharedRef<FTreeMapNodeData> NodeToRename );
 
 	/** Stops renaming a node, committing whatever text was entered */
-	void StopRenamingNode();
+	UE_API void StopRenamingNode();
 
 	/** Called to apply the current 'size based on' and 'color based on' settings to the tree */
-	void ApplyVisualizationToNodes( const FTreeMapNodeDataRef& Node );
+	UE_API void ApplyVisualizationToNodes( const FTreeMapNodeDataRef& Node );
 
 	/** Recursively applies the active visualization to all nodes, such as size by attribute, or color by attribute */
-	void ApplyVisualizationToNodesRecursively( const FTreeMapNodeDataRef& Node, const FLinearColor& DefaultColor, const int32 TreeDepth );
+	UE_API void ApplyVisualizationToNodesRecursively( const FTreeMapNodeDataRef& Node, const FLinearColor& DefaultColor, const int32 TreeDepth );
 
 	/** Displays a context menu at the specified location with options for configuring the tree display */
-	void ShowOptionsMenuAt( const FPointerEvent& InMouseEvent );
+	UE_API void ShowOptionsMenuAt( const FPointerEvent& InMouseEvent );
 
 private:
-	void ShowOptionsMenuAtInternal(const FVector2D& ScreenSpacePosition, const FWidgetPath& WidgetPath);
+	UE_API void ShowOptionsMenuAtInternal(const FVector2D& ScreenSpacePosition, const FWidgetPath& WidgetPath);
 
 private:
 
@@ -354,3 +356,5 @@ private:
 	double HighlightPulseStartTime;
 
 };
+
+#undef UE_API

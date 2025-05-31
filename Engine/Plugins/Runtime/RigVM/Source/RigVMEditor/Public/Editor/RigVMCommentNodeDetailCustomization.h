@@ -10,10 +10,12 @@
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class IRigVMEditor;
 class IPropertyHandle;
 
-class RIGVMEDITOR_API FRigVMCommentNodeDetailCustomization : public IDetailCustomization
+class FRigVMCommentNodeDetailCustomization : public IDetailCustomization
 {
 	FRigVMCommentNodeDetailCustomization()
 	: BlueprintBeingCustomized(nullptr)
@@ -29,31 +31,31 @@ public:
 	}
 
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
 
 	URigVMBlueprint* BlueprintBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
 
-	void GetValuesFromNode(TWeakObjectPtr<URigVMCommentNode> Node);
-	void SetValues(TWeakObjectPtr<URigVMCommentNode> Node);
+	UE_API void GetValuesFromNode(TWeakObjectPtr<URigVMCommentNode> Node);
+	UE_API void SetValues(TWeakObjectPtr<URigVMCommentNode> Node);
 	
-	FText GetText() const;
-	void SetText(const FText& InNewText, ETextCommit::Type InCommitType);
+	UE_API FText GetText() const;
+	UE_API void SetText(const FText& InNewText, ETextCommit::Type InCommitType);
 
-	FLinearColor GetColor() const;
-	FReply OnChooseColor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-	void OnColorPicked(FLinearColor LinearColor);
+	UE_API FLinearColor GetColor() const;
+	UE_API FReply OnChooseColor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API void OnColorPicked(FLinearColor LinearColor);
 
-	ECheckBoxState IsShowingBubbleEnabled() const;
-	void OnShowingBubbleStateChanged(ECheckBoxState InValue);
+	UE_API ECheckBoxState IsShowingBubbleEnabled() const;
+	UE_API void OnShowingBubbleStateChanged(ECheckBoxState InValue);
 
-	ECheckBoxState IsColorBubbleEnabled() const;
-	void OnColorBubbleStateChanged(ECheckBoxState InValue);
+	UE_API ECheckBoxState IsColorBubbleEnabled() const;
+	UE_API void OnColorBubbleStateChanged(ECheckBoxState InValue);
 
-	TOptional<int> GetFontSize() const;
-	void OnFontSizeChanged(int32 InValue, ETextCommit::Type Arg);
+	UE_API TOptional<int> GetFontSize() const;
+	UE_API void OnFontSizeChanged(int32 InValue, ETextCommit::Type Arg);
 	
 	FString CommentText;
 	bool bShowingBubble;
@@ -63,3 +65,4 @@ private:
 
 
 
+#undef UE_API

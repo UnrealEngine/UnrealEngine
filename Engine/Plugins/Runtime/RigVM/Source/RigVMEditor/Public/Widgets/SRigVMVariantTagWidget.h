@@ -8,6 +8,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "RigVMCore/RigVMVariant.h"
 
+#define UE_API RIGVMEDITOR_API
+
 DECLARE_DELEGATE_RetVal(TArray<FRigVMTag>, FRigVMVariant_OnGetTags);
 DECLARE_DELEGATE_OneParam(FRigVMVariant_OnAddTag, const FName&);
 DECLARE_DELEGATE_OneParam(FRigVMVariant_OnRemoveTag, const FName&);
@@ -55,7 +57,7 @@ private:
 	TAttribute<bool> EnableContextMenu;
 };
 
-class RIGVMEDITOR_API SRigVMVariantTagWidget : public SBox
+class SRigVMVariantTagWidget : public SBox
 {
 public:
 
@@ -79,18 +81,18 @@ public:
 	SLATE_ATTRIBUTE(const FSlateBrush*, CapsuleTagBorder)
 	SLATE_END_ARGS()
 
-	SRigVMVariantTagWidget();
-	virtual ~SRigVMVariantTagWidget() override;
+	UE_API SRigVMVariantTagWidget();
+	UE_API virtual ~SRigVMVariantTagWidget() override;
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 
-	void UpdateCapsules();
-	FReply OnAddTagClicked(const FName& InTagName) const;
-	TSharedRef<SWidget> OnBuildAddTagMenuContent() const;
+	UE_API void UpdateCapsules();
+	UE_API FReply OnAddTagClicked(const FName& InTagName) const;
+	UE_API TSharedRef<SWidget> OnBuildAddTagMenuContent() const;
 
 	TSharedPtr<SVerticalBox> VerticalCapsuleBox;
 	TSharedPtr<SHorizontalBox> HorizontalCapsuleBox;
@@ -105,3 +107,5 @@ private:
 	uint32 LastTagHash;
 	float MinDesiredLabelWidth;
 };
+
+#undef UE_API

@@ -8,7 +8,7 @@
 #include "Widgets/SWindow.h"
 
 template<typename InWidgetType = SRigVMBulkEditWidget>
-class RIGVMEDITOR_API SRigVMBulkEditDialog : public SWindow
+class SRigVMBulkEditDialog : public SWindow
 {
 public:
 

@@ -16,10 +16,12 @@
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMEdGraphFunctionRefNodeSpawner.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMEdGraphNode;
 
-UCLASS(Transient)
-class RIGVMEDITOR_API URigVMEdGraphFunctionRefNodeSpawner : public URigVMEdGraphNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class URigVMEdGraphFunctionRefNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 	GENERATED_BODY()
 
@@ -30,22 +32,22 @@ public:
 	 * 
 	 * @return A newly allocated instance of this class.
 	 */
-	static URigVMEdGraphFunctionRefNodeSpawner* CreateFromFunction(URigVMLibraryNode* InFunction);
+	static UE_API URigVMEdGraphFunctionRefNodeSpawner* CreateFromFunction(URigVMLibraryNode* InFunction);
 
 	/**
 	 * Creates a new URigVMEdGraphFunctionRefNodeSpawner, charged with spawning a function reference
 	 * 
 	 * @return A newly allocated instance of this class.
 	 */
-	static URigVMEdGraphFunctionRefNodeSpawner* CreateFromAssetData(const FAssetData& InAssetData, const FRigVMGraphFunctionHeader& InPublicFunction);
-	static URigVMEdGraphFunctionRefNodeSpawner* CreateFromAssetData(const FAssetData& InAssetData, const FRigVMOldPublicFunctionData& InPublicFunction);
+	static UE_API URigVMEdGraphFunctionRefNodeSpawner* CreateFromAssetData(const FAssetData& InAssetData, const FRigVMGraphFunctionHeader& InPublicFunction);
+	static UE_API URigVMEdGraphFunctionRefNodeSpawner* CreateFromAssetData(const FAssetData& InAssetData, const FRigVMOldPublicFunctionData& InPublicFunction);
 
 	// UBlueprintNodeSpawner interface
-	virtual void Prime() override;
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
-	virtual bool IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const override;
+	UE_API virtual void Prime() override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual bool IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const override;
 	// End UBlueprintNodeSpawner interface
 
 private:
@@ -61,8 +63,10 @@ private:
 	UPROPERTY()
 	FSoftObjectPath AssetPath;
 
-	static URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;
 };
+
+#undef UE_API

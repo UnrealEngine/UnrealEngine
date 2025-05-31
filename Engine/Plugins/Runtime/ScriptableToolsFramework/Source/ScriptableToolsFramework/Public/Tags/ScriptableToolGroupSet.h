@@ -8,8 +8,10 @@
 
 #include "ScriptableToolGroupSet.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
+
 USTRUCT()
-struct SCRIPTABLETOOLSFRAMEWORK_API FScriptableToolGroupSet
+struct FScriptableToolGroupSet
 {
 	GENERATED_BODY()
 
@@ -43,8 +45,10 @@ public:
 
 private:
 
-	void  SanitizeGroups();
+	UE_API void  SanitizeGroups();
 
 	UPROPERTY()
 	TSet<TSubclassOf<UScriptableToolGroupTag>> Groups;
 };
+
+#undef UE_API

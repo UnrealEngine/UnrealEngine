@@ -5,37 +5,39 @@
 #include "CoreMinimal.h"
 #include "BlobWriter.h"
 
+#define UE_API HORDE_API
+
 /**
  * Writes data to a series of memory blocks
  */
-class HORDE_API FChunkedBufferWriter
+class FChunkedBufferWriter
 {
 public:
-	FChunkedBufferWriter(size_t InitialSize = 1024);
+	UE_API FChunkedBufferWriter(size_t InitialSize = 1024);
 	FChunkedBufferWriter(const FChunkedBufferWriter&) = delete;
 	FChunkedBufferWriter& operator = (const FChunkedBufferWriter&) = delete;
-	virtual ~FChunkedBufferWriter();
+	UE_API virtual ~FChunkedBufferWriter();
 
 	/** Reset the contents of this writer. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Gets the current written length of this buffer. */
-	size_t GetLength() const;
+	UE_API size_t GetLength() const;
 
 	/** Get a handle to part of the written buffer */
-	FSharedBufferView Slice(size_t Offset, size_t Length) const;
+	UE_API FSharedBufferView Slice(size_t Offset, size_t Length) const;
 
 	/** Gets a view over the underlying buffer. */
-	TArray<FMemoryView> GetView() const;
+	UE_API TArray<FMemoryView> GetView() const;
 
 	/** Copies the entire contents of this writer to another buffer. */
-	void CopyTo(void* Buffer) const;
+	UE_API void CopyTo(void* Buffer) const;
 
 	/** Gets an output buffer for writing. */
-	FMutableMemoryView GetOutputBuffer(size_t UsedSize, size_t DesiredSize);
+	UE_API FMutableMemoryView GetOutputBuffer(size_t UsedSize, size_t DesiredSize);
 
 	/** Increase the length of the written data. */
-	void Advance(size_t Size);
+	UE_API void Advance(size_t Size);
 
 private:
 	struct FChunk;
@@ -43,3 +45,5 @@ private:
 	TArray<FChunk> Chunks;
 	size_t WrittenLength;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "TakeRecorderParameters.generated.h"
 
+#define UE_API TAKERECORDER_API
+
 class UTakePreset;
 
 USTRUCT(BlueprintType)
@@ -188,7 +190,7 @@ struct FTakeRecorderParameters
  * Parameters for initializing a new sequence.
  */
 USTRUCT(Blueprintable)
-struct TAKERECORDER_API FTakeRecorderSequenceParameters
+struct FTakeRecorderSequenceParameters
 {
 	GENERATED_BODY()
 	
@@ -209,8 +211,10 @@ struct TAKERECORDER_API FTakeRecorderSequenceParameters
 	TObjectPtr<ULevelSequence> SequenceToView;
 
 	/** Checks whether we have any valid data present. */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 	
-	bool operator==(const FTakeRecorderSequenceParameters& Other) const;
-	bool operator!=(const FTakeRecorderSequenceParameters& Other) const;
+	UE_API bool operator==(const FTakeRecorderSequenceParameters& Other) const;
+	UE_API bool operator!=(const FTakeRecorderSequenceParameters& Other) const;
 };
+
+#undef UE_API

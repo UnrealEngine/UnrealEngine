@@ -8,6 +8,8 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "WaveTableSettings.h"
 
+#define UE_API WAVETABLEEDITOR_API
+
 class FSpawnTabArgs;
 enum class EWaveTableCurveSource : uint8;
 namespace WaveTable::Editor { class FWaveTableCurveModel; }
@@ -25,30 +27,30 @@ namespace WaveTable
 {
 	namespace Editor
 	{
-		class WAVETABLEEDITOR_API FBankEditorBase : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
+		class FBankEditorBase : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{
 		public:
-			FBankEditorBase();
+			UE_API FBankEditorBase();
 			virtual ~FBankEditorBase() = default;
 
-			void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UObject* InParentObject);
+			UE_API void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UObject* InParentObject);
 
 			/** FAssetEditorToolkit interface */
-			virtual FName GetToolkitFName() const override;
-			virtual FText GetBaseToolkitName() const override;
-			virtual FString GetWorldCentricTabPrefix() const override;
-			virtual FLinearColor GetWorldCentricTabColorScale() const override;
-			virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-			virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+			UE_API virtual FName GetToolkitFName() const override;
+			UE_API virtual FText GetBaseToolkitName() const override;
+			UE_API virtual FString GetWorldCentricTabPrefix() const override;
+			UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+			UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+			UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 
 			/** FNotifyHook interface */
-			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+			UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 			// Regenerates curves set to "file" without refreshing whole stack view
-			void RegenerateFileCurves();
+			UE_API void RegenerateFileCurves();
 
 			/** Updates & redraws curves. */
-			void RefreshCurves();
+			UE_API void RefreshCurves();
 
 		protected:
 			struct FCurveData
@@ -65,8 +67,8 @@ namespace WaveTable
 				}
 			};
 
-			virtual void PostUndo(bool bSuccess) override;
-			virtual void PostRedo(bool bSuccess) override;
+			UE_API virtual void PostUndo(bool bSuccess) override;
+			UE_API virtual void PostRedo(bool bSuccess) override;
 
 			virtual bool GetIsPropertyEditorDisabled() const { return false; }
 
@@ -93,33 +95,33 @@ namespace WaveTable
 			// Returns the number of transforms associated with the given bank.
 			virtual int32 GetNumTransforms() const = 0;
 
-			void SetCurve(int32 InTransformIndex, FRichCurve& InRichCurve, EWaveTableCurveSource InSource);
+			UE_API void SetCurve(int32 InTransformIndex, FRichCurve& InRichCurve, EWaveTableCurveSource InSource);
 
 		private:
 			// Regenerates expression curve at the given index. If curve is a 'File' and source PCM data in Transform
 			// is too long, inline edits are not included in recalculation for better interact performance.
-			void GenerateExpressionCurve(FCurveData& OutCurveData, int32 InTransformIndex, bool bInIsUnset = false);
+			UE_API void GenerateExpressionCurve(FCurveData& OutCurveData, int32 InTransformIndex, bool bInIsUnset = false);
 
-			void InitCurves();
+			UE_API void InitCurves();
 
-			void ResetCurves();
-
-			/**	Spawns the tab allowing for editing/viewing the output curve(s) */
-			TSharedRef<SDockTab> SpawnTab_OutputCurve(const FSpawnTabArgs& Args);
+			UE_API void ResetCurves();
 
 			/**	Spawns the tab allowing for editing/viewing the output curve(s) */
-			TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
+			UE_API TSharedRef<SDockTab> SpawnTab_OutputCurve(const FSpawnTabArgs& Args);
+
+			/**	Spawns the tab allowing for editing/viewing the output curve(s) */
+			UE_API TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
 
 			/** Get the orientation for the snap value controls. */
-			EOrientation GetSnapLabelOrientation() const;
+			UE_API EOrientation GetSnapLabelOrientation() const;
 
 			/** Trims keys out-of-bounds in provided curve */
-			static void TrimKeys(FRichCurve& OutCurve);
+			static UE_API void TrimKeys(FRichCurve& OutCurve);
 
 			/** Clears the expression curve at the given input index */
-			void ClearExpressionCurve(int32 InTransformIndex);
+			UE_API void ClearExpressionCurve(int32 InTransformIndex);
 
-			bool RequiresNewCurve(int32 InTransformIndex, const FRichCurve& InRichCurve) const;
+			UE_API bool RequiresNewCurve(int32 InTransformIndex, const FRichCurve& InRichCurve) const;
 
 			TSharedPtr<FUICommandList> ToolbarCurveTargetCommands;
 
@@ -132,26 +134,28 @@ namespace WaveTable
 			TSharedPtr<IDetailsView> PropertiesView;
 
 			/** Settings Editor App Identifier */
-			static const FName AppIdentifier;
-			static const FName CurveTabId;
-			static const FName PropertiesTabId;
+			static UE_API const FName AppIdentifier;
+			static UE_API const FName CurveTabId;
+			static UE_API const FName PropertiesTabId;
 		};
 
-		class WAVETABLEEDITOR_API FBankEditor : public FBankEditorBase
+		class FBankEditor : public FBankEditorBase
 		{
 		public:
 			FBankEditor() = default;
 			virtual ~FBankEditor() = default;
 
 		protected:
-			virtual EWaveTableResolution GetBankResolution() const override;
-			virtual EWaveTableSamplingMode GetBankSamplingMode() const override;
-			virtual int32 GetBankSampleRate() const override;
-			virtual bool GetBankIsBipolar() const override;
-			virtual int32 GetNumTransforms() const override;
-			virtual FWaveTableTransform* GetTransform(int32 InIndex) const override;
+			UE_API virtual EWaveTableResolution GetBankResolution() const override;
+			UE_API virtual EWaveTableSamplingMode GetBankSamplingMode() const override;
+			UE_API virtual int32 GetBankSampleRate() const override;
+			UE_API virtual bool GetBankIsBipolar() const override;
+			UE_API virtual int32 GetNumTransforms() const override;
+			UE_API virtual FWaveTableTransform* GetTransform(int32 InIndex) const override;
 
-			virtual TUniquePtr<FWaveTableCurveModel> ConstructCurveModel(FRichCurve& InRichCurve, UObject* InParentObject, EWaveTableCurveSource InSource) override;
+			UE_API virtual TUniquePtr<FWaveTableCurveModel> ConstructCurveModel(FRichCurve& InRichCurve, UObject* InParentObject, EWaveTableCurveSource InSource) override;
 		};
 	} // namespace Editor
 } // namespace WaveTable
+
+#undef UE_API

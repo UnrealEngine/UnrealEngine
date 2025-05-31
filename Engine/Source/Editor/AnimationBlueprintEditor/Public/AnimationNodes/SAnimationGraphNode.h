@@ -15,6 +15,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API ANIMATIONBLUEPRINTEDITOR_API
+
 class IDetailTreeNode;
 class IPropertyRowGenerator;
 class SGraphNode;
@@ -33,7 +35,7 @@ struct FNodeInfoContext;
 struct FOverlayWidgetInfo;
 template <typename FuncType> class TFunctionRef;
 
-class ANIMATIONBLUEPRINTEDITOR_API SAnimationGraphNode : public SGraphNodeK2Base
+class SAnimationGraphNode : public SGraphNodeK2Base
 {
 public:
 	SLATE_BEGIN_ARGS(SAnimationGraphNode) {}
@@ -45,41 +47,41 @@ public:
 	// Reverse index of the tag/functions slot
 	static const int32 TagAndFunctionsSlotReverseIndex = 1;
 	
-	void Construct(const FArguments& InArgs, UAnimGraphNode_Base* InNode);
+	UE_API void Construct(const FArguments& InArgs, UAnimGraphNode_Base* InNode);
 
 	// Tweak any created pin widgets so they respond to bindings
-	static void ReconfigurePinWidgetsForPropertyBindings(UAnimGraphNode_Base* InAnimGraphNode, TSharedRef<SGraphNode> InGraphNodeWidget, TFunctionRef<TSharedPtr<SGraphPin>(UEdGraphPin*)> InFindWidgetForPin);
+	static UE_API void ReconfigurePinWidgetsForPropertyBindings(UAnimGraphNode_Base* InAnimGraphNode, TSharedRef<SGraphNode> InGraphNodeWidget, TFunctionRef<TSharedPtr<SGraphPin>(UEdGraphPin*)> InFindWidgetForPin);
 
 	// Create below-widget controls for editing anim node functions
-	static TSharedRef<SWidget> CreateNodeFunctionsWidget(UAnimGraphNode_Base* InAnimNode, TAttribute<bool> InUseLowDetail);
+	static UE_API TSharedRef<SWidget> CreateNodeFunctionsWidget(UAnimGraphNode_Base* InAnimNode, TAttribute<bool> InUseLowDetail);
 
 	// Create below-widget controls for editing anim node tags
-	static TSharedRef<SWidget> CreateNodeTagWidget(UAnimGraphNode_Base* InAnimNode, TAttribute<bool> InUseLowDetail);
+	static UE_API TSharedRef<SWidget> CreateNodeTagWidget(UAnimGraphNode_Base* InAnimNode, TAttribute<bool> InUseLowDetail);
 	
 protected:
 	// SWidget interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// End of SWidget interface
 
 	// SGraphNode interface
-	virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const override;
-	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> InNodeTitle) override;
-	virtual void GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraphInformationPopupInfo>& Popups) const override;
-	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
-	virtual TSharedRef<SWidget> CreateNodeContentArea() override;
+	UE_API virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> InNodeTitle) override;
+	UE_API virtual void GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraphInformationPopupInfo>& Popups) const override;
+	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual TSharedRef<SWidget> CreateNodeContentArea() override;
 	virtual bool IsHidingPinWidgets() const override { return UseLowDetailNodeContent(); }
 	// End of SGraphNode interface
 
 private:
 	// Handle the node informing us that the title has changed
-	void HandleNodeTitleChanged();
+	UE_API void HandleNodeTitleChanged();
 
 	// LOD related functions for content area
-	bool UseLowDetailNodeContent() const;
-	FVector2D GetLowDetailDesiredSize() const;
+	UE_API bool UseLowDetailNodeContent() const;
+	UE_API FVector2D GetLowDetailDesiredSize() const;
 
 	// Handler for pose watches changing
-	void HandlePoseWatchesChanged(UAnimBlueprint* InAnimBlueprint, UEdGraphNode* InNode);
+	UE_API void HandlePoseWatchesChanged(UAnimBlueprint* InAnimBlueprint, UEdGraphNode* InNode);
 
 	/** Keep a reference to the indicator widget handing around */
 	TSharedPtr<SWidget> IndicatorWidget;
@@ -96,3 +98,5 @@ private:
 	/** Cached content area widget (used to derive LastHighDetailSize) */
 	TSharedPtr<SWidget> CachedContentArea;
 };
+
+#undef UE_API

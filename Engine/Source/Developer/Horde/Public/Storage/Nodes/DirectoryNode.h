@@ -8,6 +8,8 @@
 #include "../BlobType.h"
 #include "../StorageClient.h"
 
+#define UE_API HORDE_API
+
 /**
  * Flags for a directory node
  */
@@ -20,18 +22,20 @@ enum class EDirectoryFlags
 /**
  * Stores the contents of a directory in a blob
  */
-class HORDE_API FDirectoryNode
+class FDirectoryNode
 {
 public:
-	static const FBlobType BlobType;
+	static UE_API const FBlobType BlobType;
 
 	EDirectoryFlags Flags;
 	TMap<FUtf8String, FFileEntry> NameToFile;
 	TMap<FUtf8String, FDirectoryEntry> NameToDirectory;
 
-	FDirectoryNode(EDirectoryFlags InFlags = EDirectoryFlags::None);
-	~FDirectoryNode();
+	UE_API FDirectoryNode(EDirectoryFlags InFlags = EDirectoryFlags::None);
+	UE_API ~FDirectoryNode();
 
-	static FDirectoryNode Read(const FBlob& Blob);
-	FBlobHandle Write(FBlobWriter& Writer) const;
+	static UE_API FDirectoryNode Read(const FBlob& Blob);
+	UE_API FBlobHandle Write(FBlobWriter& Writer) const;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "StateTreeEvents.h"
 #include "StateTreeState.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class UStateTreeState;
 class UStateTree;
 
@@ -75,15 +77,15 @@ struct FStateTreeTransitionDelegateListener
  * Editor representation of a transition in StateTree
  */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeTransition
+struct FStateTreeTransition
 {
 	GENERATED_BODY()
 
 	// Macro needed to avoid deprecation errors with members being copied or created.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeTransition() = default;
-	FStateTreeTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
-	FStateTreeTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
+	UE_API FStateTreeTransition(const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
+	UE_API FStateTreeTransition(const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr);
 	FStateTreeTransition(const FStateTreeTransition&) = default;
 	FStateTreeTransition(FStateTreeTransition&&) = default;
 	FStateTreeTransition& operator=(const FStateTreeTransition&) = default;
@@ -109,7 +111,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
 	}
 
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	/** When to try trigger the transition. */
 	UPROPERTY(EditDefaultsOnly, Category = "Transition")
@@ -176,7 +178,7 @@ struct TStructOpsTypeTraits<FStateTreeTransition> : public TStructOpsTypeTraitsB
 
 
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeStateParameters
+struct FStateTreeStateParameters
 {
 	GENERATED_BODY()
 
@@ -188,7 +190,7 @@ struct STATETREEEDITORMODULE_API FStateTreeStateParameters
 	}
 
 	/** Removes overrides that do appear in Parameters. */
-	void RemoveUnusedOverrides();
+	UE_API void RemoveUnusedOverrides();
 	
 	UPROPERTY(EditDefaultsOnly, Category = Parameters)
 	FInstancedPropertyBag Parameters;
@@ -207,28 +209,28 @@ struct STATETREEEDITORMODULE_API FStateTreeStateParameters
 /**
  * Editor representation of a state in StateTree
  */
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories)
-class STATETREEEDITORMODULE_API UStateTreeState : public UObject, public IStateTreeSchemaProvider
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories)
+class UStateTreeState : public UObject, public IStateTreeSchemaProvider
 {
 	GENERATED_BODY()
 
 public:
-	UStateTreeState(const FObjectInitializer& ObjectInitializer);
-	virtual ~UStateTreeState() override;
+	UE_API UStateTreeState(const FObjectInitializer& ObjectInitializer);
+	UE_API virtual ~UStateTreeState() override;
 
-	virtual void PostInitProperties() override;
-	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void PostLoad() override;;
-	void UpdateParametersFromLinkedSubtree();
-	void OnTreeCompiled(const UStateTree& StateTree);
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;;
+	UE_API void UpdateParametersFromLinkedSubtree();
+	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
-	const UStateTreeState* GetRootState() const;
-	const UStateTreeState* GetNextSiblingState() const;
-	const UStateTreeState* GetNextSelectableSiblingState() const;
+	UE_API const UStateTreeState* GetRootState() const;
+	UE_API const UStateTreeState* GetNextSiblingState() const;
+	UE_API const UStateTreeState* GetNextSelectableSiblingState() const;
 
 	/** @return the path of the state as string. */
-	FString GetPath() const;
+	UE_API FString GetPath() const;
 	
 	/** @return true if the property of specified ID is overridden. */
 	bool IsParametersPropertyOverridden(const FGuid PropertyID) const
@@ -237,14 +239,14 @@ public:
 	}
 
 	/** Sets the override status of specified property by ID. */
-	void SetParametersPropertyOverridden(const FGuid PropertyID, const bool bIsOverridden);
+	UE_API void SetParametersPropertyOverridden(const FGuid PropertyID, const bool bIsOverridden);
 
 	/** @returns Default parameters from linked state or asset). */
-	const FInstancedPropertyBag* GetDefaultParameters() const;
+	UE_API const FInstancedPropertyBag* GetDefaultParameters() const;
 	
 	//~ StateTree Builder API
 	/** @return state link to this state. */
-	FStateTreeStateLink GetLinkToState() const;
+	UE_API FStateTreeStateLink GetLinkToState() const;
 	
 	/** Adds child state with specified name. */
 	UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State)
@@ -295,10 +297,10 @@ public:
 	}
 
 	/** Sets linked state and updates parameters to match the linked state. */
-	void SetLinkedState(FStateTreeStateLink InStateLink);
+	UE_API void SetLinkedState(FStateTreeStateLink InStateLink);
 
 	/** Sets linked asset and updates parameters to match the linked asset. */
-	void SetLinkedStateAsset(UStateTree* InLinkedAsset);
+	UE_API void SetLinkedStateAsset(UStateTree* InLinkedAsset);
 	
 	/**
 	 * Adds Transition.
@@ -325,7 +327,7 @@ public:
 
 	//~ IStateTreeSchemaProvider API
 	/**  @return Class of schema used by the state tree containing this state. */
-	virtual TSubclassOf<UStateTreeSchema> GetSchema() const override;
+	UE_API virtual TSubclassOf<UStateTreeSchema> GetSchema() const override;
 
 	//~IStateTreeSchemaProvider API
 
@@ -433,3 +435,5 @@ public:
 	UPROPERTY(meta = (ExcludeFromHash))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
 };
+
+#undef UE_API

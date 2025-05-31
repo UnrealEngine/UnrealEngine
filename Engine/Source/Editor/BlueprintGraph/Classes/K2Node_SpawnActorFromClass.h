@@ -18,6 +18,8 @@
 
 #include "K2Node_SpawnActorFromClass.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FBlueprintActionDatabaseRegistrar;
 class FString;
 class UClass;
@@ -27,51 +29,53 @@ class UObject;
 struct FLinearColor;
 template <typename KeyType, typename ValueType> struct TKeyValuePair;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_SpawnActorFromClass : public UK2Node_ConstructObjectFromClass
+UCLASS(MinimalAPI)
+class UK2Node_SpawnActorFromClass : public UK2Node_ConstructObjectFromClass
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UEdGraphNode Interface.
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
-	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
-	virtual void PostPlacedNewNode() override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
+	UE_API virtual void PostPlacedNewNode() override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject Interface
 	
 	//~ Begin UK2Node Interface
 	virtual bool IsNodeSafeToIgnore() const override { return true; }
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual void GetNodeAttributes( TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes ) const override;
-	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual void GetNodeAttributes( TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes ) const override;
+	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_ConstructObjectFromClass Interface
-	virtual UClass* GetClassPinBaseClass() const;
-	virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;
+	UE_API virtual UClass* GetClassPinBaseClass() const;
+	UE_API virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;
 	//~ End UK2Node_ConstructObjectFromClass Interface
 
 	
 private:
-	void FixupScaleMethodPin();
+	UE_API void FixupScaleMethodPin();
 	
 	/** Get the spawn transform input pin */	
-	UEdGraphPin* GetSpawnTransformPin() const;
+	UE_API UEdGraphPin* GetSpawnTransformPin() const;
 	/** Get the collision handling method input pin */
-	UEdGraphPin* GetCollisionHandlingOverridePin() const;
+	UE_API UEdGraphPin* GetCollisionHandlingOverridePin() const;
 	/** Get the collision handling method input pin */
-	UEdGraphPin* GetScaleMethodPin() const;
-	UEdGraphPin* TryGetScaleMethodPin() const;
+	UE_API UEdGraphPin* GetScaleMethodPin() const;
+	UE_API UEdGraphPin* TryGetScaleMethodPin() const;
 	/** Get the actor owner pin */
-	UEdGraphPin* GetOwnerPin() const;
+	UE_API UEdGraphPin* GetOwnerPin() const;
 
-	void MaybeUpdateCollisionPin(TArray<UEdGraphPin*>& OldPins);
+	UE_API void MaybeUpdateCollisionPin(TArray<UEdGraphPin*>& OldPins);
 };
+
+#undef UE_API

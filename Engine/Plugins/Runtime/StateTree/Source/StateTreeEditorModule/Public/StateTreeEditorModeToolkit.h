@@ -6,6 +6,8 @@
 #include "IStateTreeEditorHost.h"
 #include "Toolkits/BaseToolkit.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class UStateTreeEditorMode;
 struct FPropertyBindingBindingCollection;
 namespace UE::StateTreeEditor
@@ -13,45 +15,45 @@ namespace UE::StateTreeEditor
 	struct FSpawnedWorkspaceTab;
 }
 
-class STATETREEEDITORMODULE_API FStateTreeEditorModeToolkit : public FModeToolkit
+class FStateTreeEditorModeToolkit : public FModeToolkit
 {
 public:
 
-	FStateTreeEditorModeToolkit(UStateTreeEditorMode* InEditorMode);
+	UE_API FStateTreeEditorModeToolkit(UStateTreeEditorMode* InEditorMode);
 	
 	/** IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
 
-	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
-	virtual void InvokeUI() override;
-	virtual void RequestModeUITabs() override;
+	UE_API virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
+	UE_API virtual void InvokeUI() override;
+	UE_API virtual void RequestModeUITabs() override;
 	
-	virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
+	UE_API virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
 		
-	void OnStateTreeChanged();
+	UE_API void OnStateTreeChanged();
 
 protected:
-	FSlateIcon GetCompileStatusImage() const;
+	UE_API FSlateIcon GetCompileStatusImage() const;
 
-	static FSlateIcon GetNewTaskButtonImage();
-	TSharedRef<SWidget> GenerateTaskBPBaseClassesMenu() const;
+	static UE_API FSlateIcon GetNewTaskButtonImage();
+	UE_API TSharedRef<SWidget> GenerateTaskBPBaseClassesMenu() const;
 
-	static FSlateIcon GetNewConditionButtonImage();
-	TSharedRef<SWidget> GenerateConditionBPBaseClassesMenu() const;
+	static UE_API FSlateIcon GetNewConditionButtonImage();
+	UE_API TSharedRef<SWidget> GenerateConditionBPBaseClassesMenu() const;
     
-	static FSlateIcon GetNewConsiderationButtonImage();
-	TSharedRef<SWidget> GenerateConsiderationBPBaseClassesMenu() const;
+	static UE_API FSlateIcon GetNewConsiderationButtonImage();
+	UE_API TSharedRef<SWidget> GenerateConsiderationBPBaseClassesMenu() const;
 
-	void OnNodeBPBaseClassPicked(UClass* NodeClass) const;
+	UE_API void OnNodeBPBaseClassPicked(UClass* NodeClass) const;
 	
-	FText GetStatisticsText() const;
-	const FPropertyBindingBindingCollection* GetBindingCollection() const;
+	UE_API FText GetStatisticsText() const;
+	UE_API const FPropertyBindingBindingCollection* GetBindingCollection() const;
 
-	void UpdateStateTreeOutliner();
+	UE_API void UpdateStateTreeOutliner();
 
-	void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
-	void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
+	UE_API void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
+	UE_API void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
 
 protected:
 	TWeakObjectPtr<UStateTreeEditorMode> WeakEditorMode;
@@ -62,10 +64,11 @@ protected:
 	TWeakPtr<SDockTab> WeakOutlinerTab = nullptr;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
-	void UpdateDebuggerView();
+	UE_API void UpdateDebuggerView();
 	TWeakPtr<SDockTab> WeakDebuggerTab = nullptr;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 };
 
 
+#undef UE_API

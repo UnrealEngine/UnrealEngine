@@ -8,6 +8,8 @@
 #include "IEditorUtilityExtension.h"
 #include "AssetActionUtility.generated.h"
 
+#define UE_API BLUTILITY_API
+
 namespace AssetActionUtilityTags
 {
 	extern const FName BlutilityTagVersion;
@@ -54,8 +56,8 @@ struct FAssetActionSupportCondition
  * Any functions/events that are exposed on derived classes that have the correct signature will be
  * included as menu options when right-clicking on a group of assets in the content browser.
  */
-UCLASS(Abstract, hideCategories=(Object), Blueprintable)
-class BLUTILITY_API UAssetActionUtility : public UEditorUtilityObject, public IEditorUtilityExtension
+UCLASS(MinimalAPI, Abstract, hideCategories=(Object), Blueprintable)
+class UAssetActionUtility : public UEditorUtilityObject, public IEditorUtilityExtension
 {
 	GENERATED_BODY()
 
@@ -66,7 +68,7 @@ public:
 	 */
 	UE_DEPRECATED(5.2, "GetSupportedClasses() instead, but ideally you're not requesting this directly and are instead using the FAssetActionUtilityPrototype to wrap access to an unload utility asset.")
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, Category="Assets", meta=(DeprecatedFunction, DeprecationMessage="If you were just returning a single class add it to the SupportedClasses array (you can find it listed in the Class Defaults).  If you were doing complex logic to simulate having multiple classes act as filters, add them to the SupportedClasses array.  If you were doing 'other' logic, you'll need to do that upon action execution."))
-	UClass* GetSupportedClass() const;
+	UE_API UClass* GetSupportedClass() const;
 
 	/**
 	 * Returns whether or not this action is designed to work specifically on Blueprints (true) or on all assets (false).
@@ -74,7 +76,7 @@ public:
 	 * @note Returns the value of bIsActionForBlueprints by default.
 	 */
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category="Assets")
-	bool IsActionForBlueprints() const;
+	UE_API bool IsActionForBlueprints() const;
 
 	/**
 	 * Gets the statically determined supported classes, these classes are used as a first pass filter when determining
@@ -85,9 +87,9 @@ public:
 
 public:
 	// Begin UObject
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// End UObject
 
 protected:
@@ -114,3 +116,5 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Asset Support")
 	TArray<FAssetActionSupportCondition> SupportedConditions;
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 
 #include "SkeletonModifier.generated.h"
 
+#define UE_API SKELETALMESHMODIFIERS_API
+
 class USkeletalMesh;
 class FName;
 struct FMeshDescription;
@@ -54,7 +56,7 @@ ENUM_CLASS_FLAGS(ESkeletonModificationType)
  */
 
 USTRUCT(BlueprintType)
-struct SKELETALMESHMODIFIERS_API FMirrorOptions
+struct FMirrorOptions
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -73,8 +75,8 @@ struct SKELETALMESHMODIFIERS_API FMirrorOptions
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Mirror")
 	bool bMirrorChildren = true;
 
-	FTransform MirrorTransform(const FTransform& InGlobalTransform) const;
-	FVector MirrorVector(const FVector& InVector) const;
+	UE_API FTransform MirrorTransform(const FTransform& InGlobalTransform) const;
+	UE_API FVector MirrorVector(const FVector& InVector) const;
 };
 
 /**
@@ -94,7 +96,7 @@ enum class EOrientAxis : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SKELETALMESHMODIFIERS_API FOrientOptions
+struct FOrientOptions
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -113,22 +115,22 @@ struct SKELETALMESHMODIFIERS_API FOrientOptions
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Orient", meta=(EditCondition="Primary != EOrientAxis::None"))
 	bool bOrientChildren = true;
 
-	FTransform OrientTransform(const FVector& InPrimaryTarget, const FTransform& InTransform) const;
+	UE_API FTransform OrientTransform(const FVector& InPrimaryTarget, const FTransform& InTransform) const;
 };
 
 /**
  * FSkeletalMeshSkeletonModifier
  */
 
-UCLASS(BlueprintType)
-class SKELETALMESHMODIFIERS_API USkeletonModifier : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class USkeletonModifier : public UObject
 {
 	GENERATED_BODY()
 	
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Mesh")
-	bool SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	UE_API bool SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 
 	/** Creates a new bone in the skeleton hierarchy at desired transform
 	 *  @param InBoneName The new bone's name.
@@ -137,9 +139,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool AddBone(const FName InBoneName, const FName InParentName, const FTransform& InTransform);
+	UE_API bool AddBone(const FName InBoneName, const FName InParentName, const FTransform& InTransform);
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool AddBones(const TArray<FName>& InBonesName, const TArray<FName>& InParentsName, const TArray<FTransform>& InTransforms);
+	UE_API bool AddBones(const TArray<FName>& InBonesName, const TArray<FName>& InParentsName, const TArray<FTransform>& InTransforms);
 
 	/** Mirror bones
 	 *  @param InBoneName The new bone's name.
@@ -147,9 +149,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool MirrorBone(const FName InBoneName, const FMirrorOptions& InOptions = FMirrorOptions());
+	UE_API bool MirrorBone(const FName InBoneName, const FMirrorOptions& InOptions = FMirrorOptions());
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool MirrorBones(const TArray<FName>& InBonesName, const FMirrorOptions& InOptions = FMirrorOptions());
+	UE_API bool MirrorBones(const TArray<FName>& InBonesName, const FMirrorOptions& InOptions = FMirrorOptions());
 
 	/** Sets the bone the desired local transform
 	 *  @param InBoneName The new bone's name that needs to be moved.
@@ -158,9 +160,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool SetBoneTransform(const FName InBoneName, const FTransform& InNewTransform, const bool bMoveChildren);
+	UE_API bool SetBoneTransform(const FName InBoneName, const FTransform& InNewTransform, const bool bMoveChildren);
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool SetBonesTransforms(const TArray<FName>& InBoneNames, const TArray<FTransform>& InNewTransforms, const bool bMoveChildren);
+	UE_API bool SetBonesTransforms(const TArray<FName>& InBoneNames, const TArray<FTransform>& InNewTransforms, const bool bMoveChildren);
 
 	/** Remove a bone in the skeleton hierarchy
 	 *  @param InBoneName The new bone's name.
@@ -168,9 +170,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool RemoveBone(const FName InBoneName, const bool bRemoveChildren);
+	UE_API bool RemoveBone(const FName InBoneName, const bool bRemoveChildren);
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool RemoveBones(const TArray<FName>& InBoneNames, const bool bRemoveChildren);
+	UE_API bool RemoveBones(const TArray<FName>& InBoneNames, const bool bRemoveChildren);
 
 	/** Rename bones
 	 *  @param InOldBoneName The current bone's name.
@@ -178,9 +180,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool RenameBone(const FName InOldBoneName, const FName InNewBoneName);
+	UE_API bool RenameBone(const FName InOldBoneName, const FName InNewBoneName);
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool RenameBones(const TArray<FName>& InOldBoneNames, const TArray<FName>& InNewBoneNames);
+	UE_API bool RenameBones(const TArray<FName>& InOldBoneNames, const TArray<FName>& InNewBoneNames);
 	
 	/** Parent bones
 	 *  @param InBoneName The current bone's name.
@@ -188,9 +190,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool ParentBone(const FName InBoneName, const FName InParentName);
+	UE_API bool ParentBone(const FName InBoneName, const FName InParentName);
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool ParentBones(const TArray<FName>& InBoneNames, const TArray<FName>& InParentNames);
+	UE_API bool ParentBones(const TArray<FName>& InBoneNames, const TArray<FName>& InParentNames);
 
 	/** Align bones
 	 *  @param InBoneName The current bone's name.
@@ -198,9 +200,9 @@ public:
 	 *  @return \c true if the operation succeeded, false otherwise. 
 	 */
 	 UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool OrientBone(const FName InBoneName, const FOrientOptions& InOptions = FOrientOptions());
+	UE_API bool OrientBone(const FName InBoneName, const FOrientOptions& InOptions = FOrientOptions());
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	bool OrientBones(const TArray<FName>& InBoneNames, const FOrientOptions& InOptions = FOrientOptions());
+	UE_API bool OrientBones(const TArray<FName>& InBoneNames, const FOrientOptions& InOptions = FOrientOptions());
 
 	/** Get Bone Transform
 	 *  @param InBoneName The current bone's name.
@@ -208,14 +210,14 @@ public:
 	 *  @return \c The current bone's transform 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	FTransform GetBoneTransform(const FName InBoneName, const bool bGlobal = false) const;
+	UE_API FTransform GetBoneTransform(const FName InBoneName, const bool bGlobal = false) const;
 
 	/** Get Parent Name
 	 *  @param InBoneName The current bone's name.
 	 *  @return \c The current bone's parent name 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	FName GetParentName(const FName InBoneName) const;
+	UE_API FName GetParentName(const FName InBoneName) const;
 
 	/** Get Children Names
 	 *  @param InBoneName The parent's name.
@@ -223,59 +225,59 @@ public:
 	 *  @return \c The children names list 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	TArray<FName> GetChildrenNames(const FName InBoneName, const bool bRecursive = false) const;
+	UE_API TArray<FName> GetChildrenNames(const FName InBoneName, const bool bRecursive = false) const;
 
 	/** Get All Bone Names
 	 *  @return \c All bone names list
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
-	TArray<FName> GetAllBoneNames() const;
+	UE_API TArray<FName> GetAllBoneNames() const;
 	
 	/**
 	 * Actually applies the skeleton modifications to the skeletal mesh.
 	 * @return true if commit succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh")
-	bool CommitSkeletonToSkeletalMesh();
+	UE_API bool CommitSkeletonToSkeletalMesh();
 
-	void ExternalUpdate(const FReferenceSkeleton& InRefSkeleton, const TArray<int32>& InIndexTracker);
+	UE_API void ExternalUpdate(const FReferenceSkeleton& InRefSkeleton, const TArray<int32>& InIndexTracker);
 	
-	FName GetUniqueName(const FName InBoneName, const TArray<FName>& InBoneNames = {}) const;
+	UE_API FName GetUniqueName(const FName InBoneName, const TArray<FName>& InBoneNames = {}) const;
 	
-	const FReferenceSkeleton& GetReferenceSkeleton() const;
-	const TArray<int32>& GetBoneIndexTracker() const;
+	UE_API const FReferenceSkeleton& GetReferenceSkeleton() const;
+	UE_API const TArray<int32>& GetBoneIndexTracker() const;
 	
-	const FTransform& GetTransform(const int32 InBoneIndex, const bool bGlobal = false) const;
+	UE_API const FTransform& GetTransform(const int32 InBoneIndex, const bool bGlobal = false) const;
 	
 private:
 
-	bool IsReferenceSkeletonValid(const bool bLog = true) const;
+	UE_API bool IsReferenceSkeletonValid(const bool bLog = true) const;
 
-	void UpdateBoneTracker(const TArray<FMeshBoneInfo>& InOtherInfos);
+	UE_API void UpdateBoneTracker(const TArray<FMeshBoneInfo>& InOtherInfos);
 	
 	// mirroring functions
-	void GetBonesToMirror(const TArray<FName>& InBonesName, const FMirrorOptions& InOptions, TArray<int32>& OutBonesToMirror) const;
-	void GetMirroredNames(const TArray<int32>& InBonesToMirror, const FMirrorOptions& InOptions, TArray<FName>& OutBonesName) const;
-	void GetMirroredBones(const TArray<int32>& InBonesToMirror, const TArray<FName>& InMirroredNames, TArray<int32>& OutMirroredBones);
-	void GetMirroredTransforms(	const TArray<int32>& InBonesToMirror, const TArray<int32>& InMirroredBones,
+	UE_API void GetBonesToMirror(const TArray<FName>& InBonesName, const FMirrorOptions& InOptions, TArray<int32>& OutBonesToMirror) const;
+	UE_API void GetMirroredNames(const TArray<int32>& InBonesToMirror, const FMirrorOptions& InOptions, TArray<FName>& OutBonesName) const;
+	UE_API void GetMirroredBones(const TArray<int32>& InBonesToMirror, const TArray<FName>& InMirroredNames, TArray<int32>& OutMirroredBones);
+	UE_API void GetMirroredTransforms(	const TArray<int32>& InBonesToMirror, const TArray<int32>& InMirroredBones,
 								const FMirrorOptions& InOptions, TArray<FTransform>& OutMirroredTransforms) const;
 
 	// orient function
-	void GetBonesToOrient(const TArray<FName>& InBonesName, const FOrientOptions& InOptions, TArray<int32>& OutBonesToOrient) const;
+	UE_API void GetBonesToOrient(const TArray<FName>& InBonesName, const FOrientOptions& InOptions, TArray<int32>& OutBonesToOrient) const;
 
 	// pre/post commit
-	ESkeletalMeshModificationType PreCommitSkeletalMesh();
-	ESkeletonModificationType PreCommitSkeleton(const ESkeletalMeshModificationType InSkeletalMeshModifications) const;
-	void PostCommitSkeleton(const ESkeletonModificationType InSkeletonModifications) const;
+	UE_API ESkeletalMeshModificationType PreCommitSkeletalMesh();
+	UE_API ESkeletonModificationType PreCommitSkeleton(const ESkeletalMeshModificationType InSkeletalMeshModifications) const;
+	UE_API void PostCommitSkeleton(const ESkeletonModificationType InSkeletonModifications) const;
 
 	// does the skeleton have any references other than the skeletal mesh currently being edited
-	bool HasAnyOtherReferences(const bool bSkeletalMeshOnly) const;
+	UE_API bool HasAnyOtherReferences(const bool bSkeletalMeshOnly) const;
 
 	// update mesh description on commit
-	void CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications);
+	UE_API void CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications);
 	
 	// notification
-	void NotifyFromSkeletonChanges() const;
+	UE_API void NotifyFromSkeletonChanges() const;
 	
 	UPROPERTY(transient)
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
@@ -369,3 +371,5 @@ public:
 	UPROPERTY(EditAnywhere, Category="Merge", meta=(EditCondition="MergeType==ESKeletalMeshMergeType::Merge"))
 	bool bMergeAll = false;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "BodySetupEnums.h"
 #include "CreateNewAssetUtilityFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGEDITOR_API
+
 
 class UMaterialInterface;
 class UStaticMesh;
@@ -17,7 +19,7 @@ class AVolume;
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptUniqueAssetNameOptions
+struct FGeometryScriptUniqueAssetNameOptions
 {
 	GENERATED_BODY()
 public:
@@ -27,7 +29,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptCreateNewVolumeFromMeshOptions
+struct FGeometryScriptCreateNewVolumeFromMeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -43,7 +45,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptCreateNewStaticMeshAssetOptions
+struct FGeometryScriptCreateNewStaticMeshAssetOptions
 {
 	GENERATED_BODY()
 public:
@@ -78,7 +80,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptCreateNewSkeletalMeshAssetOptions
+struct FGeometryScriptCreateNewSkeletalMeshAssetOptions
 {
 	GENERATED_BODY()
 public:
@@ -111,7 +113,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptCreateNewTexture2DAssetOptions
+struct FGeometryScriptCreateNewTexture2DAssetOptions
 {
 	GENERATED_BODY()
 public:
@@ -121,14 +123,14 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_NewAssetUtils"))
-class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_CreateNewAssetFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_NewAssetUtils"))
+class UGeometryScriptLibrary_CreateNewAssetFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
-	static void
+	static UE_API void
 	CreateUniqueNewAssetPathName(
 		FString AssetFolderPath,
 		FString BaseAssetName,
@@ -143,7 +145,7 @@ public:
 	 * Create a new Volume from a Dynamic Mesh, in the same world as the calling blueprint.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh", WorldContext = "WorldContextObject"))
-	static UPARAM(DisplayName = "Volume Actor") AVolume*
+	static UE_API UPARAM(DisplayName = "Volume Actor") AVolume*
 	CreateNewVolumeFromMesh_WorldContext(
 		UObject* WorldContextObject,
 		UDynamicMesh* FromDynamicMesh,
@@ -157,7 +159,7 @@ public:
 	 * Create a new Volume from a Dynamic Mesh, in the specified world.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh In Target World"))
-	static UPARAM(DisplayName = "Volume Actor") AVolume* 
+	static UE_API UPARAM(DisplayName = "Volume Actor") AVolume* 
 	CreateNewVolumeFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
 		UPARAM(ref) UWorld* CreateInWorld,
@@ -171,7 +173,7 @@ public:
 	 * Create a new StaticMesh asset from a DynamicMesh. Save the asset at the AssetPathAndName location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
+	static UE_API UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
 	CreateNewStaticMeshAssetFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
 		FString AssetPathAndName,
@@ -184,7 +186,7 @@ public:
 	 * Save the asset at the AssetPathAndName location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ScriptName="CreateNewStaticMeshAssetFromMeshLods;CreateNewStaticMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
+	static UE_API UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
 	CreateNewStaticMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMesh, 
 		FString AssetPathAndName,
@@ -197,7 +199,7 @@ public:
 	 * Save the asset at the AssetPathAndName location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
+	static UE_API UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
 	CreateNewSkeletalMeshAssetFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
 		USkeleton* InSkeleton,
@@ -211,7 +213,7 @@ public:
 	 * Save the asset at the AssetPathAndName location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ScriptName="CreateNewSkeletalMeshAssetFromMeshLods;CreateNewSkeletalMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
+	static UE_API UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
 	CreateNewSkeletalMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMeshLODs, 
 		USkeleton* InSkeleton,
@@ -221,7 +223,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Texture 2D Asset") UTexture2D* 
+	static UE_API UPARAM(DisplayName = "Texture 2D Asset") UTexture2D* 
 	CreateNewTexture2DAsset(
 		UTexture2D* FromTexture, 
 		FString AssetPathAndName,
@@ -231,3 +233,4 @@ public:
 
 };
 
+#undef UE_API

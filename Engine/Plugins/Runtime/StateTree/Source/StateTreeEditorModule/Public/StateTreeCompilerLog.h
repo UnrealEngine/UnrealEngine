@@ -6,11 +6,13 @@
 #include "StateTreePropertyBindings.h"
 #include "StateTreeCompilerLog.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class UStateTreeState;
 
 /** StateTree compiler log message */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeCompilerLogMessage
+struct FStateTreeCompilerLogMessage
 {
 	GENERATED_BODY()
 
@@ -42,7 +44,7 @@ struct STATETREEEDITORMODULE_API FStateTreeCompilerLogMessage
 
 /** Message log for StateTree compilation */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeCompilerLog
+struct FStateTreeCompilerLog
 {
 	GENERATED_BODY()
 
@@ -92,13 +94,13 @@ struct STATETREEEDITORMODULE_API FStateTreeCompilerLog
 	}
 
 	/** Generates tokenized messages from the messages in this log */
-	TArray<TSharedRef<FTokenizedMessage>> ToTokenizedMessages() const;
+	UE_API TArray<TSharedRef<FTokenizedMessage>> ToTokenizedMessages() const;
 
 	/** Appends StateTree log to log listing. */
-	void AppendToLog(class IMessageLogListing* LogListing) const;
+	UE_API void AppendToLog(class IMessageLogListing* LogListing) const;
 
 	/** Dumps StateTree log to log */
-	void DumpToLog(const FLogCategoryBase& Category) const;
+	UE_API void DumpToLog(const FLogCategoryBase& Category) const;
 	
 protected:
 	UPROPERTY()
@@ -126,3 +128,5 @@ struct FStateTreeCompilerLogStateScope
 	FStateTreeCompilerLog& Log; 
 	const UStateTreeState* State = nullptr;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 namespace ESelectInfo
 {
 	enum Type : int;
@@ -20,16 +22,16 @@ class SWidget;
 class UBlackboardData;
 struct FValueOrBlackboardKeyBase;
 
-class BEHAVIORTREEEDITOR_API FValueOrBBKeyDetails : public IPropertyTypeCustomization
+class FValueOrBBKeyDetails : public IPropertyTypeCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
-	bool CanEditDefaultValue() const;
+	UE_API bool CanEditDefaultValue() const;
 
 protected:
 	TSharedPtr<IPropertyHandle> StructProperty;
@@ -38,15 +40,15 @@ protected:
 	TSharedPtr<IPropertyUtilities> CachedUtils;
 	TArray<FName> MatchingKeys;
 
-	virtual void ValidateData();
-	virtual TSharedRef<SWidget> CreateDefaultValueWidget();
+	UE_API virtual void ValidateData();
+	UE_API virtual TSharedRef<SWidget> CreateDefaultValueWidget();
 
-	void GetMatchingKeys(TArray<FName>& OutNames);
-	bool HasAccessToBlackboard() const;
-	TSharedRef<SWidget> OnGetKeyNames();
-	void OnKeyChanged(int32 Index);
-	FText GetKeyDesc() const;
-	const FValueOrBlackboardKeyBase* GetDataPtr() const;
+	UE_API void GetMatchingKeys(TArray<FName>& OutNames);
+	UE_API bool HasAccessToBlackboard() const;
+	UE_API TSharedRef<SWidget> OnGetKeyNames();
+	UE_API void OnKeyChanged(int32 Index);
+	UE_API FText GetKeyDesc() const;
+	UE_API const FValueOrBlackboardKeyBase* GetDataPtr() const;
 };
 
 class FValueOrBBKeyDetails_Class : public FValueOrBBKeyDetails
@@ -127,10 +129,12 @@ protected:
 	TSharedPtr<IPropertyHandle> EditDefaultsOnlyProperty;
 };
 
-class BEHAVIORTREEEDITOR_API FValueOrBBKeyDetails_WithChild : public FValueOrBBKeyDetails
+class FValueOrBBKeyDetails_WithChild : public FValueOrBBKeyDetails
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 };
+
+#undef UE_API

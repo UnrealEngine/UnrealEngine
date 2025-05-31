@@ -9,6 +9,8 @@
 
 #include "CameraCalibration.generated.h"
 
+#define UE_API CAPTUREDATACORE_API
+
 
 USTRUCT(BlueprintType)
 struct FExtendedLensFile
@@ -41,7 +43,7 @@ public:
 	uint32 CameraIndex2 {};
 };
 
-struct CAPTUREDATACORE_API FCameraCalibration
+struct FCameraCalibration
 {
 public:
 
@@ -80,16 +82,16 @@ public:
 *   used in footage for MetaHuman Identity and Performance assets.
 * 
 **/
-UCLASS(BlueprintType)
-class CAPTUREDATACORE_API UCameraCalibration : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UCameraCalibration : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	//~Begin UObject interface
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	//~End UObject interface
 
 	UPROPERTY(EditAnywhere, Category = Calibration)
@@ -104,18 +106,20 @@ public:
 	TObjectPtr<UAssetImportData> AssetImportData;
 #endif // WITH_EDITORONLY_DATA
 
-	bool ConvertToTrackerNodeCameraModels(TArray<FCameraCalibration>& OutCalibrations,
+	UE_API bool ConvertToTrackerNodeCameraModels(TArray<FCameraCalibration>& OutCalibrations,
 										  TArray<TPair<FString, FString>>& OutStereoReconstructionPairs) const;
 
-	bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, bool bInUsingUnrealCoordinateSystem = false);
-	bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, const TMap<FString, FString>& InLensAssetNamesMap, bool bInUsingUnrealCoordinateSystem = false);
+	UE_API bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, bool bInUsingUnrealCoordinateSystem = false);
+	UE_API bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, const TMap<FString, FString>& InLensAssetNamesMap, bool bInUsingUnrealCoordinateSystem = false);
 
-	int32 GetCalibrationIndexByName(const FString& InName) const;
+	UE_API int32 GetCalibrationIndexByName(const FString& InName) const;
 
 private:
 
-	void CreateLensFileForCalibration(const FCameraCalibration& InCalibration, const FString& InAssetName, bool bInUsingUnrealCoordinateSystem);
-	void AddStereoPair();
+	UE_API void CreateLensFileForCalibration(const FCameraCalibration& InCalibration, const FString& InAssetName, bool bInUsingUnrealCoordinateSystem);
+	UE_API void AddStereoPair();
 	
 	EMediaOrientation CameraOrientation;
 };
+
+#undef UE_API

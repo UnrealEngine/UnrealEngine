@@ -9,7 +9,9 @@
 #include "Widgets/Views/STreeView.h"
 #include "Misc/TextFilter.h"
 
-class UNDOHISTORY_API SUndoHistoryDetails : public SCompoundWidget
+#define UE_API UNDOHISTORY_API
+
+class SUndoHistoryDetails : public SCompoundWidget
 {
 
 public:
@@ -23,21 +25,21 @@ public:
 	 *
 	 * @param InArgs The declaration data for this widget.
 	 */
-	void Construct(const FArguments& InArgs, TSharedRef<UE::UndoHistory::IReflectionDataProvider> InReflectionData = UE::UndoHistory::CreateDefaultReflectionProvider());
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<UE::UndoHistory::IReflectionDataProvider> InReflectionData = UE::UndoHistory::CreateDefaultReflectionProvider());
 
 	/**
 	 * Set the transaction to be displayed in the details panel.
 	 */
-	void SetSelectedTransaction(const struct FTransactionDiff& InTransactionDiff);
+	UE_API void SetSelectedTransaction(const struct FTransactionDiff& InTransactionDiff);
 
 	/**
 	 * Clear the details panel.
 	 */
-	void Reset();
+	UE_API void Reset();
 
 
 	/** SWidget interface */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 
@@ -67,43 +69,43 @@ private:
 private:
 
 	/** Create a changed object node. */
-	FUndoDetailsTreeNodePtr CreateTreeNode(const FString& InObjectPathName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const;
+	UE_API FUndoDetailsTreeNodePtr CreateTreeNode(const FString& InObjectPathName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const;
 
 	/** Create a tooltip text for a property. */
-	FText CreateToolTipText(EPropertyFlags InFlags) const;
+	UE_API FText CreateToolTipText(EPropertyFlags InFlags) const;
 
 	/** Whether the type row will be generated */
-	bool SupportsTypeRow() const;
+	UE_API bool SupportsTypeRow() const;
 
 	/** Callback to handle a change in the filter box. */
-	void OnFilterTextChanged(const FText& InFilterText);
+	UE_API void OnFilterTextChanged(const FText& InFilterText);
 
 	/** Refresh the details tree view. */
-	void FullRefresh();
+	UE_API void FullRefresh();
 
 	/** Populate the search strings for the filter. */
-	void PopulateSearchStrings(const FString&, TArray<FString>& OutSearchStrings) const;
+	UE_API void PopulateSearchStrings(const FString&, TArray<FString>& OutSearchStrings) const;
 
 	/** Populate the details tree. */
-	void Populate();
+	UE_API void Populate();
 
 	/** Callback for generating a UndoHistoryDetailsRow */
-	TSharedRef<ITableRow> HandleGenerateRow(FUndoDetailsTreeNodePtr InNode, const TSharedRef<STableViewBase>& OwnerTable) const;
+	UE_API TSharedRef<ITableRow> HandleGenerateRow(FUndoDetailsTreeNodePtr InNode, const TSharedRef<STableViewBase>& OwnerTable) const;
 
 	/** Callback for getting the filter highlight text. */
-	FText HandleGetFilterHighlightText() const;
+	UE_API FText HandleGetFilterHighlightText() const;
 
 	/** Callback for getting the details visibility. */
-	EVisibility HandleDetailsVisibility() const;
+	UE_API EVisibility HandleDetailsVisibility() const;
 
 	/** Callback for getting the transaction name. */
-	FText HandleTransactionName() const;
+	UE_API FText HandleTransactionName() const;
 
 	/* Callback for getting the transaction id. */
-	FText HandleTransactionId() const;
+	UE_API FText HandleTransactionId() const;
 
 	/** Callback for handling a click on the transaction id. */
-	void HandleTransactionIdNavigate();
+	UE_API void HandleTransactionIdNavigate();
 
 private:
 
@@ -137,3 +139,5 @@ private:
 	/** If the tree items need to be expanded (ie. When the filter text changes). */
 	bool bNeedsExpansion;
 };
+
+#undef UE_API

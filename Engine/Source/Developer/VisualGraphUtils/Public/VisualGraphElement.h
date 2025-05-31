@@ -14,6 +14,8 @@
 
 #include "VisualGraphElement.generated.h"
 
+#define UE_API VISUALGRAPHUTILS_API
+
 class FVisualGraph;
 
 UENUM()
@@ -42,7 +44,7 @@ enum class EVisualGraphStyle : uint8
 	Bold
 };
 
-class VISUALGRAPHUTILS_API FVisualGraphElement
+class FVisualGraphElement
 {
 public:
 
@@ -69,10 +71,10 @@ public:
 protected:
 
 	virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const = 0;
-	static FString DumpDotIndentation(int32 InIndentation);
-	static FString DumpDotColor(const TOptional<FLinearColor>& InColor);
-	static FString DumpDotShape(const TOptional<EVisualGraphShape>& InShape);
-	static FString DumpDotStyle(const TOptional<EVisualGraphStyle>& InStyle);
+	static UE_API FString DumpDotIndentation(int32 InIndentation);
+	static UE_API FString DumpDotColor(const TOptional<FLinearColor>& InColor);
+	static UE_API FString DumpDotShape(const TOptional<EVisualGraphShape>& InShape);
+	static UE_API FString DumpDotStyle(const TOptional<EVisualGraphStyle>& InStyle);
 
 	FName Name;
 	TOptional<FName> DisplayName;
@@ -84,3 +86,4 @@ protected:
 	friend class FVisualGraph;
 };
 
+#undef UE_API

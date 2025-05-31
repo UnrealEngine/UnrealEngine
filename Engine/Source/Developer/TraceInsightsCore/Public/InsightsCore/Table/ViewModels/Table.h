@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -22,11 +24,11 @@ class FTableColumn;
  * Table View Model.
  * View model class for the STableListView and STableTreeView widgets.
  */
-class TRACEINSIGHTSCORE_API FTable : public TSharedFromThis<FTable>
+class FTable : public TSharedFromThis<FTable>
 {
 public:
-	FTable();
-	virtual ~FTable();
+	UE_API FTable();
+	UE_API virtual ~FTable();
 
 	const FText& GetDisplayName() const { return DisplayName; }
 	void SetDisplayName(const FText& InDisplayName) { DisplayName = InDisplayName; }
@@ -34,15 +36,15 @@ public:
 	const FText& GetDescription() const { return Description; }
 	void SetDescription(const FText& InDescription) { Description = InDescription; }
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	int32 GetColumnCount() const { return Columns.Num(); }
 	bool IsValid() const { return Columns.Num() > 0; }
 
 	const TArray<TSharedRef<FTableColumn>>& GetColumns() const { return Columns; }
-	void SetColumns(const TArray<TSharedRef<FTableColumn>>& InColumns);
+	UE_API void SetColumns(const TArray<TSharedRef<FTableColumn>>& InColumns);
 
-	void GetVisibleColumns(TArray<TSharedRef<FTableColumn>>& InArray) const;
+	UE_API void GetVisibleColumns(TArray<TSharedRef<FTableColumn>>& InArray) const;
 
 	TSharedRef<FTableColumn> FindColumnChecked(const FName& ColumnId) const
 	{
@@ -59,16 +61,16 @@ public:
 		return nullptr;
 	}
 
-	int32 GetColumnPositionIndex(const FName& ColumnId) const;
+	UE_API int32 GetColumnPositionIndex(const FName& ColumnId) const;
 
-	void GetVisibleColumnsData(const TArray<TSharedPtr<FBaseTreeNode>>& InNodes, const FName& LogListingName, TCHAR Separator, bool bIncludeHeaders, FString& OutData) const;
+	UE_API void GetVisibleColumnsData(const TArray<TSharedPtr<FBaseTreeNode>>& InNodes, const FName& LogListingName, TCHAR Separator, bool bIncludeHeaders, FString& OutData) const;
 
-	static const FName GetHierarchyColumnId();
+	static UE_API const FName GetHierarchyColumnId();
 
 protected:
 	void ResetColumns() { Columns.Reset(); }
-	void AddColumn(TSharedRef<FTableColumn> Column);
-	void AddHierarchyColumn(int32 ColumnIndex, const TCHAR* ColumnName);
+	UE_API void AddColumn(TSharedRef<FTableColumn> Column);
+	UE_API void AddHierarchyColumn(int32 ColumnIndex, const TCHAR* ColumnName);
 
 private:
 	FText DisplayName;
@@ -84,3 +86,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

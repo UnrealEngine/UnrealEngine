@@ -7,6 +7,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class FSpawnTabArgs;
 class FTabManager;
 class FUICommandList;
@@ -21,7 +23,7 @@ namespace UE::StateTree::Diff
 
 
 /** Panel used to display the state tree */
-struct STATETREEEDITORMODULE_API FDiffPanel
+struct FDiffPanel
 {
 	/** The asset that owns the state tree view we are showing */
 	TStrongObjectPtr<const UStateTree> StateTree = nullptr;
@@ -41,7 +43,7 @@ private:
 };
 
 /** Visual Diff between two StateTree assets */
-class STATETREEEDITORMODULE_API SDiffWidget : public SCompoundWidget
+class SDiffWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDiffWidget) {}
@@ -53,32 +55,32 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	SDiffWidget();
-	void Construct(const FArguments& InArgs);
-	virtual ~SDiffWidget();
+	UE_API SDiffWidget();
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SDiffWidget();
 
 	/** Helper function to create a window that holds a diff widget */
-	static TSharedRef<SDiffWidget> CreateDiffWindow(FText WindowTitle, TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
+	static UE_API TSharedRef<SDiffWidget> CreateDiffWindow(FText WindowTitle, TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
 
 	/** Helper function to create a window that holds a diff widget (default window title) */
-	static TSharedRef<SDiffWidget> CreateDiffWindow(TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* StateTreeClass);
+	static UE_API TSharedRef<SDiffWidget> CreateDiffWindow(TNotNull<const UStateTree*> OldStateTree, TNotNull<const UStateTree*> NewStateTree, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* StateTreeClass);
 
 protected:
 	/** Called when user clicks button to go to next difference */
-	void NextDiff() const;
+	UE_API void NextDiff() const;
 
 	/** Called when user clicks button to go to prev difference */
-	void PrevDiff() const;
+	UE_API void PrevDiff() const;
 
 	/** Called to determine whether we have a list of differences to cycle through */
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	UE_API bool HasNextDiff() const;
+	UE_API bool HasPrevDiff() const;
 
 	/** Function used to generate the list of differences and the widgets needed to calculate that list */
-	void GenerateDifferencesList();
+	UE_API void GenerateDifferencesList();
 
 	/** Called when editor may need to be closed */
-	void HandleAssetEditorRequestClose(UObject* Asset, EAssetEditorCloseReason CloseReason);
+	UE_API void HandleAssetEditorRequestClose(UObject* Asset, EAssetEditorCloseReason CloseReason);
 
 	struct FStateTreePanel
 	{
@@ -86,26 +88,26 @@ protected:
 		TSharedPtr<FDiffControl> DiffControl;
 	};
 
-	void GenerateDiffPanel();
+	UE_API void GenerateDiffPanel();
 
-	void HandleStateDiffEntryFocused(const FSingleDiffEntry& StateDiff);
+	UE_API void HandleStateDiffEntryFocused(const FSingleDiffEntry& StateDiff);
 	
-	void SetDetailsDiff(const UStateTreeState* OldState = nullptr, const UStateTreeState* NewState = nullptr);
+	UE_API void SetDetailsDiff(const UStateTreeState* OldState = nullptr, const UStateTreeState* NewState = nullptr);
 
-	static void AddStateTreeExtensionToDetailsView(const TSharedRef<IDetailsView>& DetailsView);
+	static UE_API void AddStateTreeExtensionToDetailsView(const TSharedRef<IDetailsView>& DetailsView);
 
-	void AddBindingDiffToDiffEntries(TArray<FSingleObjectDiffEntry>& OutEntries);
+	UE_API void AddBindingDiffToDiffEntries(TArray<FSingleObjectDiffEntry>& OutEntries);
 
-	static TSharedRef<SWidget> GenerateCustomDiffEntryWidget(const FSingleObjectDiffEntry& DiffEntry, FText& ObjectName, const UStateTreeState* OldState, const UStateTreeState* NewState);
+	static UE_API TSharedRef<SWidget> GenerateCustomDiffEntryWidget(const FSingleObjectDiffEntry& DiffEntry, FText& ObjectName, const UStateTreeState* OldState, const UStateTreeState* NewState);
 
-	static void OrganizeDiffEntries(TArray<TSharedPtr<FBlueprintDifferenceTreeEntry>>& OutDiffTreeEntries, const TArray<FSingleObjectDiffEntry>& DiffEntries,
+	static UE_API void OrganizeDiffEntries(TArray<TSharedPtr<FBlueprintDifferenceTreeEntry>>& OutDiffTreeEntries, const TArray<FSingleObjectDiffEntry>& DiffEntries,
 		TFunctionRef<TSharedPtr<FBlueprintDifferenceTreeEntry>(const FSingleObjectDiffEntry&)> GenerateDiffTreeEntry,
 		TFunctionRef<TSharedPtr<FBlueprintDifferenceTreeEntry>(FText&)> GenerateCategoryEntry,
 		const UStateTreeState* OldState, const UStateTreeState* NewState);
 
-	bool ShouldHighlightRow(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
+	UE_API bool ShouldHighlightRow(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
 
-	static FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
+	static UE_API FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
 
 	/** The panel used to show the old revision */
 	FDiffPanel OldAssetPanel;
@@ -142,3 +144,5 @@ private:
 };
 
 } // UE::StateTree::Diff
+
+#undef UE_API

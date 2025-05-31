@@ -5,24 +5,28 @@
 #include "Modules/ModuleInterface.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CLOTHINGSYSTEMEDITORINTERFACE_API
+
 class ISimulationEditorExtender;
 class UClothingAssetFactoryBase;
 
-class CLOTHINGSYSTEMEDITORINTERFACE_API FClothingSystemEditorInterfaceModule : public IModuleInterface
+class FClothingSystemEditorInterfaceModule : public IModuleInterface
 {
 
 public:
 
-	const static FName ExtenderFeatureName;
+	UE_API const static FName ExtenderFeatureName;
 
-	FClothingSystemEditorInterfaceModule();
+	UE_API FClothingSystemEditorInterfaceModule();
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	UClothingAssetFactoryBase* GetClothingAssetFactory();
-	ISimulationEditorExtender* GetSimulationEditorExtender(FName InSimulationFactoryClassName);
+	UE_API UClothingAssetFactoryBase* GetClothingAssetFactory();
+	UE_API ISimulationEditorExtender* GetSimulationEditorExtender(FName InSimulationFactoryClassName);
 
 private:
 
 };
+
+#undef UE_API

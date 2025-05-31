@@ -13,6 +13,8 @@
 #include "AnimNodes/AnimNode_CopyPoseFromMesh.h"
 #include "AnimPreviewInstance.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 /** Enum to know how montage is being played */
 UENUM()
 enum EMontagePreviewType : int
@@ -27,7 +29,7 @@ enum EMontagePreviewType : int
 
 /** Proxy override for this UAnimInstance-derived class */
 USTRUCT()
-struct ANIMGRAPH_API FAnimPreviewInstanceProxy : public FAnimSingleNodeInstanceProxy
+struct FAnimPreviewInstanceProxy : public FAnimSingleNodeInstanceProxy
 {
 	GENERATED_BODY()
 
@@ -46,20 +48,20 @@ public:
 		bCanProcessAdditiveAnimations = true;
 	}
 
-	virtual void Initialize(UAnimInstance* InAnimInstance) override;
-	virtual void Update(float DeltaSeconds) override;
-	virtual void UpdateAnimationNode(const FAnimationUpdateContext& InContext) override;
-	virtual bool Evaluate(FPoseContext& Output) override;
-	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
-	virtual void SetAnimationAsset(UAnimationAsset* NewAsset, USkeletalMeshComponent* MeshComponent, bool bIsLooping, float InPlayRate) override;
+	UE_API virtual void Initialize(UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Update(float DeltaSeconds) override;
+	UE_API virtual void UpdateAnimationNode(const FAnimationUpdateContext& InContext) override;
+	UE_API virtual bool Evaluate(FPoseContext& Output) override;
+	UE_API virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	UE_API virtual void SetAnimationAsset(UAnimationAsset* NewAsset, USkeletalMeshComponent* MeshComponent, bool bIsLooping, float InPlayRate) override;
 
-	void ResetModifiedBone(bool bCurveController = false);
+	UE_API void ResetModifiedBone(bool bCurveController = false);
 
-	FAnimNode_ModifyBone* FindModifiedBone(const FName& InBoneName, bool bCurveController = false);	
+	UE_API FAnimNode_ModifyBone* FindModifiedBone(const FName& InBoneName, bool bCurveController = false);	
 
-	FAnimNode_ModifyBone& ModifyBone(const FName& InBoneName, bool bCurveController = false);
+	UE_API FAnimNode_ModifyBone& ModifyBone(const FName& InBoneName, bool bCurveController = false);
 
-	void RemoveBoneModification(const FName& InBoneName, bool bCurveController = false);
+	UE_API void RemoveBoneModification(const FName& InBoneName, bool bCurveController = false);
 
 	void EnableControllers(bool bEnable)
 	{
@@ -88,7 +90,7 @@ public:
 	}
 #endif
 
-	void RefreshCurveBoneControllers(UAnimationAsset* AssetToRefreshFrom);
+	UE_API void RefreshCurveBoneControllers(UAnimationAsset* AssetToRefreshFrom);
 
 	TArray<FAnimNode_ModifyBone>& GetBoneControllers()
 	{
@@ -103,19 +105,19 @@ public:
 	virtual void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None) {}
 
 	/** Sets an external debug skeletal mesh component to use to debug */
-	void SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
+	UE_API void SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
 
 	/** Gets the external debug skeletal mesh component we are debugging */
-	USkeletalMeshComponent* GetDebugSkeletalMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetDebugSkeletalMeshComponent() const;
 
 private:
-	void UpdateCurveController();
+	UE_API void UpdateCurveController();
 
-	void ApplyBoneControllers(TArray<FAnimNode_ModifyBone> &InBoneControllers, FComponentSpacePoseContext& ComponentSpacePoseContext);
+	UE_API void ApplyBoneControllers(TArray<FAnimNode_ModifyBone> &InBoneControllers, FComponentSpacePoseContext& ComponentSpacePoseContext);
 
-	void SetKeyImplementation(const FCompactPose& PreControllerInLocalSpace, const FCompactPose& PostControllerInLocalSpace);
+	UE_API void SetKeyImplementation(const FCompactPose& PreControllerInLocalSpace, const FCompactPose& PostControllerInLocalSpace);
 
-	void AddKeyToSequence(UAnimSequence* Sequence, float Time, const FName& BoneName, const FTransform& AdditiveTransform);
+	UE_API void AddKeyToSequence(UAnimSequence* Sequence, float Time, const FName& BoneName, const FTransform& AdditiveTransform);
 
 private:
 	/** Controllers for individual bones */
@@ -158,8 +160,8 @@ private:
  * Used by Preview in AnimGraph, Playing single animation in Kismet2 and etc
  */
 
-UCLASS(transient, NotBlueprintable, noteditinlinenew)
-class ANIMGRAPH_API UAnimPreviewInstance : public UAnimSingleNodeInstance
+UCLASS(MinimalAPI, transient, NotBlueprintable, noteditinlinenew)
+class UAnimPreviewInstance : public UAnimSingleNodeInstance
 {
 	GENERATED_UCLASS_BODY()
 
@@ -171,49 +173,49 @@ class ANIMGRAPH_API UAnimPreviewInstance : public UAnimSingleNodeInstance
 	int32 MontagePreviewStartSectionIdx;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin UAnimInstance Interface
-	virtual void NativeInitializeAnimation() override;
-	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	UE_API virtual void NativeInitializeAnimation() override;
+	UE_API virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 	virtual bool CanRunParallelWork() const { return false; }
 protected:
-	virtual void Montage_Advance(float DeltaTime) override;
+	UE_API virtual void Montage_Advance(float DeltaTime) override;
 	//~ End UAnimInstance Interface
 
 public:
 	/** Set SkeletalControl Alpha**/
-	void SetSkeletalControlAlpha(float SkeletalControlAlpha);
+	UE_API void SetSkeletalControlAlpha(float SkeletalControlAlpha);
 
-	UAnimSequence* GetAnimSequence();
+	UE_API UAnimSequence* GetAnimSequence();
 
 	//~ Begin UAnimSingleNodeInstance Interface
-	virtual void RestartMontage(UAnimMontage* Montage, FName FromSection = FName()) override;
-	virtual void SetAnimationAsset(UAnimationAsset* NewAsset, bool bIsLooping = true, float InPlayRate = 1.f) override;
+	UE_API virtual void RestartMontage(UAnimMontage* Montage, FName FromSection = FName()) override;
+	UE_API virtual void SetAnimationAsset(UAnimationAsset* NewAsset, bool bIsLooping = true, float InPlayRate = 1.f) override;
 	//~ End UAnimSingleNodeInstance Interface
 
 	/** Montage preview functions */
-	void MontagePreview_JumpToStart();
-	void MontagePreview_JumpToEnd();
-	void MontagePreview_JumpToPreviewStart();
-	void MontagePreview_Restart();
-	void MontagePreview_PreviewNormal(int32 FromSectionIdx = INDEX_NONE, bool bPlay = true);
-	void MontagePreview_SetLoopNormal(bool bIsLooping, int32 PreferSectionIdx = INDEX_NONE);
-	void MontagePreview_PreviewAllSections(bool bPlay = true);
-	void MontagePreview_SetLoopAllSections(bool bIsLooping);
-	void MontagePreview_SetLoopAllSetupSections(bool bIsLooping);
-	void MontagePreview_ResetSectionsOrder();
-	void MontagePreview_SetLooping(bool bIsLooping);
-	void MontagePreview_SetPlaying(bool bIsPlaying);
-	void MontagePreview_SetReverse(bool bInReverse);
-	void MontagePreview_StepForward();
-	void MontagePreview_StepBackward();
-	void MontagePreview_JumpToPosition(float NewPosition);
-	int32 MontagePreview_FindFirstSectionAsInMontage(int32 AnySectionIdx);
-	int32 MontagePreview_FindLastSection(int32 StartSectionIdx);
-	float MontagePreview_CalculateStepLength();
-	void MontagePreview_RemoveBlendOut();
+	UE_API void MontagePreview_JumpToStart();
+	UE_API void MontagePreview_JumpToEnd();
+	UE_API void MontagePreview_JumpToPreviewStart();
+	UE_API void MontagePreview_Restart();
+	UE_API void MontagePreview_PreviewNormal(int32 FromSectionIdx = INDEX_NONE, bool bPlay = true);
+	UE_API void MontagePreview_SetLoopNormal(bool bIsLooping, int32 PreferSectionIdx = INDEX_NONE);
+	UE_API void MontagePreview_PreviewAllSections(bool bPlay = true);
+	UE_API void MontagePreview_SetLoopAllSections(bool bIsLooping);
+	UE_API void MontagePreview_SetLoopAllSetupSections(bool bIsLooping);
+	UE_API void MontagePreview_ResetSectionsOrder();
+	UE_API void MontagePreview_SetLooping(bool bIsLooping);
+	UE_API void MontagePreview_SetPlaying(bool bIsPlaying);
+	UE_API void MontagePreview_SetReverse(bool bInReverse);
+	UE_API void MontagePreview_StepForward();
+	UE_API void MontagePreview_StepBackward();
+	UE_API void MontagePreview_JumpToPosition(float NewPosition);
+	UE_API int32 MontagePreview_FindFirstSectionAsInMontage(int32 AnySectionIdx);
+	UE_API int32 MontagePreview_FindLastSection(int32 StartSectionIdx);
+	UE_API float MontagePreview_CalculateStepLength();
+	UE_API void MontagePreview_RemoveBlendOut();
 	bool IsPlayingMontage() { return GetActiveMontageInstance() != NULL; }
 
 	/** 
@@ -221,30 +223,30 @@ public:
 	 * @param	InBoneName	The name of the bone modification to find
 	 * @return the bone modification or NULL if no current modification was found
 	 */
-	FAnimNode_ModifyBone* FindModifiedBone(const FName& InBoneName, bool bCurveController=false);
+	UE_API FAnimNode_ModifyBone* FindModifiedBone(const FName& InBoneName, bool bCurveController=false);
 
 	/** 
 	 * Modifies a single bone. Create a new FAnimNode_ModifyBone if one does not exist for the passed-in bone.
 	 * @param	InBoneName	The name of the bone to modify
 	 * @return the new or existing bone modification
 	 */
-	FAnimNode_ModifyBone& ModifyBone(const FName& InBoneName, bool bCurveController=false);
+	UE_API FAnimNode_ModifyBone& ModifyBone(const FName& InBoneName, bool bCurveController=false);
 
 	/**
 	 * Removes an existing bone modification
 	 * @param	InBoneName	The name of the existing modification to remove
 	 */
-	void RemoveBoneModification(const FName& InBoneName, bool bCurveController=false);
+	UE_API void RemoveBoneModification(const FName& InBoneName, bool bCurveController=false);
 
 	/**
 	 * Reset all bone modified
 	 */
-	void ResetModifiedBone(bool bCurveController=false);
+	UE_API void ResetModifiedBone(bool bCurveController=false);
 
 	/**
 	 * Returns all currently active bone controllers on this instance's proxy
 	 */
-	const TArray<FAnimNode_ModifyBone>& GetBoneControllers();
+	UE_API const TArray<FAnimNode_ModifyBone>& GetBoneControllers();
 
 #if WITH_EDITOR	
 	/**
@@ -253,43 +255,44 @@ public:
 	 * It does wait until next update, and it gets the delta of transform before applying curves, and 
 	 * creates curves from it, so you'll need delegate if you'd like to do something after (set with SetKeyCompleteDelegate)
 	 */
-	void SetKey();
+	UE_API void SetKey();
 
 	/**
 	 * Add the delegate to be called when a key is set.
 	 * 
 	 * @param Delegate To be called once set key is completed
 	 */
-	FDelegateHandle AddKeyCompleteDelegate(FSimpleMulticastDelegate::FDelegate InOnSetKeyCompleteDelegate);
+	UE_API FDelegateHandle AddKeyCompleteDelegate(FSimpleMulticastDelegate::FDelegate InOnSetKeyCompleteDelegate);
 
 	/**
 	 * Add the delegate to be called when a key is set.
 	 * 
 	 * @param Delegate To be called once set key is completed
 	 */
-	void RemoveKeyCompleteDelegate(FDelegateHandle InDelegateHandle);
+	UE_API void RemoveKeyCompleteDelegate(FDelegateHandle InDelegateHandle);
 #endif
 
 	/** 
 	 * Refresh Curve Bone Controllers based on TransformCurves from Animation data
 	 */
-	void RefreshCurveBoneControllers();
+	UE_API void RefreshCurveBoneControllers();
 
 	/** 
 	 * Enable Controllers
 	 * This is used by when editing, when controller has to be disabled
 	 */
-	void EnableControllers(bool bEnable);
+	UE_API void EnableControllers(bool bEnable);
 
 	/** Preview physics interaction */
-	void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None);
+	UE_API void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None);
 
 	/** Sets an external debug skeletal mesh component to use to debug */
-	void SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
+	UE_API void SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
 
 	/** Gets the external debug skeletal mesh component we are debugging */
-	USkeletalMeshComponent* GetDebugSkeletalMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetDebugSkeletalMeshComponent() const;
 };
 
 
 
+#undef UE_API

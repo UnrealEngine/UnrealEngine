@@ -6,20 +6,24 @@
 #include "InterchangeTestFunction.h"
 #include "PointLightImportTestFunctions.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 struct FInterchangeTestFunctionResult;
 
 
-UCLASS()
-class INTERCHANGETESTS_API UPointLightImportTestFunctions : public ULightImportTestFunctions
+UCLASS(MinimalAPI)
+class UPointLightImportTestFunctions : public ULightImportTestFunctions
 {
 	GENERATED_BODY()
 
 public:
 
 	// UImportTestFunctionsBase interface
-	virtual UClass* GetAssociatedAssetType() const override;
+	UE_API virtual UClass* GetAssociatedAssetType() const override;
 
 	/** Check whether the light falloff exponent is correct*/
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckLightFalloffExponent(APointLight* Light, float ExpectedLightFalloff);
+	static UE_API FInterchangeTestFunctionResult CheckLightFalloffExponent(APointLight* Light, float ExpectedLightFalloff);
 };
+
+#undef UE_API

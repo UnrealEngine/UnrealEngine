@@ -11,12 +11,14 @@
 
 #include "VRNotificationsComponent.generated.h"
 
+#define UE_API XRBASE_API
+
 class UObject;
 
 class IXRTrackingSystem;
 
-UCLASS(Blueprintable, meta = (BlueprintSpawnableComponent), ClassGroup = HeadMountedDisplay)
-class XRBASE_API UVRNotificationsComponent : public UActorComponent
+UCLASS(MinimalAPI, Blueprintable, meta = (BlueprintSpawnableComponent), ClassGroup = HeadMountedDisplay)
+class UVRNotificationsComponent : public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -80,8 +82,8 @@ class XRBASE_API UVRNotificationsComponent : public UActorComponent
 	FVRNotificationsDelegate XRInteractionProfileChangedDelegate;
 
 public:
-	void OnRegister() override;
-	void OnUnregister() override;
+	UE_API void OnRegister() override;
+	UE_API void OnUnregister() override;
 
 private:
 	/** Native handlers that get registered with the actual FCoreDelegates, and then proceed to broadcast to the delegates above */
@@ -101,3 +103,4 @@ private:
 
 
 
+#undef UE_API

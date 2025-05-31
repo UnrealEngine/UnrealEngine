@@ -5,18 +5,20 @@
 #include "KismetCompilerModule.h"
 #include "KismetCompiler.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class FRigVMBlueprintCompilerContext;
 class URigVMBlueprintGeneratedClass;
 
-class RIGVMDEVELOPER_API FRigVMBlueprintCompiler : public IBlueprintCompiler
+class FRigVMBlueprintCompiler : public IBlueprintCompiler
 {
 public:
 	/** IBlueprintCompiler interface */
 	virtual bool CanCompile(const UBlueprint* Blueprint) override { return false; } // to be implemented by the specializations
-	virtual void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
+	UE_API virtual void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
 };
 
-class RIGVMDEVELOPER_API FRigVMBlueprintCompilerContext : public FKismetCompilerContext
+class FRigVMBlueprintCompilerContext : public FKismetCompilerContext
 {
 public:
 	FRigVMBlueprintCompilerContext(UBlueprint* SourceSketch, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompilerOptions)
@@ -32,24 +34,26 @@ public:
 	virtual bool CanIgnoreNode(const UEdGraphNode* Node) const override { return true; }
 	virtual bool ShouldForceKeepNode(const UEdGraphNode* Node) const override { return false; }
 	virtual void PrecompileFunction(FKismetFunctionContext& Context, EInternalCompilerFlags InternalFlags) override {}
-	virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& Context) override;
-	virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject) override;
-	virtual void EnsureProperGeneratedClass(UClass*& TargetUClass) override;
-	virtual void SpawnNewClass(const FString& NewClassName) override;
-	virtual void OnNewClassSet(UBlueprintGeneratedClass* ClassToUse) override;
+	UE_API virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& Context) override;
+	UE_API virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject) override;
+	UE_API virtual void EnsureProperGeneratedClass(UClass*& TargetUClass) override;
+	UE_API virtual void SpawnNewClass(const FString& NewClassName) override;
+	UE_API virtual void OnNewClassSet(UBlueprintGeneratedClass* ClassToUse) override;
 	virtual void PruneIsolatedNodes(const TArray<UEdGraphNode*>& RootSet, TArray<UEdGraphNode*>& GraphNodes) override {}
-	virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& InOldCDO) override;
+	UE_API virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& InOldCDO) override;
 	virtual void MergeUbergraphPagesIn(UEdGraph* Ubergraph) override {};
-	virtual void PreCompileUpdateBlueprintOnLoad(UBlueprint* BP) override;
+	UE_API virtual void PreCompileUpdateBlueprintOnLoad(UBlueprint* BP) override;
 	virtual void CreateFunctionList() override {}
 	virtual void ProcessOneFunctionGraph(UEdGraph* SourceGraph, bool bInternalFunction = false) override {}
 
 private:
 
 	// used to fail a compilation and mark the blueprint in error
-	void MarkCompilationFailed(const FString& Message);
+	UE_API void MarkCompilationFailed(const FString& Message);
 
 protected:
 	/** the new class we are generating */
 	URigVMBlueprintGeneratedClass* NewRigVMBlueprintGeneratedClass;
 };
+
+#undef UE_API

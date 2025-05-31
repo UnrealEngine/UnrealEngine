@@ -9,18 +9,20 @@
 #include "ViewModel/MVVMInstancedViewModelGeneratedClass.h"
 #include "MVVMBlueprintInstancedViewModel.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 /**
  *
  */
-UCLASS(Abstract, Within = MVVMBlueprintView)
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintInstancedViewModelBase : public UObject
+UCLASS(MinimalAPI, Abstract, Within = MVVMBlueprintView)
+class UMVVMBlueprintInstancedViewModelBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMVVMBlueprintInstancedViewModelBase();
+	UE_API UMVVMBlueprintInstancedViewModelBase();
 
-	void GenerateClass(bool bForceGeneration);
+	UE_API void GenerateClass(bool bForceGeneration);
 
 	UClass* GetGeneratedClass() const
 	{
@@ -28,13 +30,13 @@ public:
 	}
 
 protected:
-	virtual void PreloadObjectsForCompilation();
-	virtual bool IsClassDirty() const;
-	virtual void CleanClass();
-	virtual void AddProperties();
-	virtual void ConstructClass();
-	virtual void SetDefaultValues();
-	virtual void ClassGenerated();
+	UE_API virtual void PreloadObjectsForCompilation();
+	UE_API virtual bool IsClassDirty() const;
+	UE_API virtual void CleanClass();
+	UE_API virtual void AddProperties();
+	UE_API virtual void ConstructClass();
+	UE_API virtual void SetDefaultValues();
+	UE_API virtual void ClassGenerated();
 
 protected:
 	struct FInitializePropertyArgs
@@ -45,16 +47,16 @@ protected:
 		bool bPrivate = false;
 	};
 
-	bool IsValidFieldName(const FName NewPropertyName) const;
-	bool IsValidFieldName(const FName NewPropertyName, UStruct* NewOwner) const;
-	FProperty* CreateProperty(const FProperty* FromProperty, UStruct* NewOwner);
-	FProperty* CreateProperty(const FProperty* FromProperty, UStruct* NewOwner, FName NewPropertyName);
-	void InitializeProperty(FProperty* NewProperty, FInitializePropertyArgs& Args);
-	void LinkProperty(FProperty* NewProperty) const;
-	void LinkProperty(FProperty* NewProperty, UStruct* NewOwner) const;
-	void AddOnRepFunction(FProperty* NewProperty);
-	void SafeRename(UObject* Object);
-	void SetDefaultValue(const FProperty* SourceProperty, void const* SourceValuePtr, const FProperty* DestinationProperty);
+	UE_API bool IsValidFieldName(const FName NewPropertyName) const;
+	UE_API bool IsValidFieldName(const FName NewPropertyName, UStruct* NewOwner) const;
+	UE_API FProperty* CreateProperty(const FProperty* FromProperty, UStruct* NewOwner);
+	UE_API FProperty* CreateProperty(const FProperty* FromProperty, UStruct* NewOwner, FName NewPropertyName);
+	UE_API void InitializeProperty(FProperty* NewProperty, FInitializePropertyArgs& Args);
+	UE_API void LinkProperty(FProperty* NewProperty) const;
+	UE_API void LinkProperty(FProperty* NewProperty, UStruct* NewOwner) const;
+	UE_API void AddOnRepFunction(FProperty* NewProperty);
+	UE_API void SafeRename(UObject* Object);
+	UE_API void SetDefaultValue(const FProperty* SourceProperty, void const* SourceValuePtr, const FProperty* DestinationProperty);
 
 public:
 	/** The base object of the generated class. */
@@ -73,8 +75,8 @@ protected:
 /**
  *
  */
-UCLASS()
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintInstancedViewModel_PropertyBag : public UMVVMBlueprintInstancedViewModelBase
+UCLASS(MinimalAPI)
+class UMVVMBlueprintInstancedViewModel_PropertyBag : public UMVVMBlueprintInstancedViewModelBase
 {
 	GENERATED_BODY()
 
@@ -90,11 +92,11 @@ public:
 	}
 
 protected:
-	virtual bool IsClassDirty() const override;
-	virtual void CleanClass() override;
-	virtual void AddProperties() override;
-	virtual void SetDefaultValues() override;
-	virtual void ClassGenerated() override;
+	UE_API virtual bool IsClassDirty() const override;
+	UE_API virtual void CleanClass() override;
+	UE_API virtual void AddProperties() override;
+	UE_API virtual void SetDefaultValues() override;
+	UE_API virtual void ClassGenerated() override;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Viewmodel")
@@ -107,6 +109,8 @@ private:
 
 public:
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 };
+
+#undef UE_API

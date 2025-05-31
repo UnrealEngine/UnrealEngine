@@ -23,6 +23,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API ASSETTAGSEDITOR_API
+
 class SWidget;
 struct FSlateBrush;
 
@@ -97,7 +99,7 @@ private:
 };
 
 /** A single asset tag item in the tags and collections tree. */
-class ASSETTAGSEDITOR_API SAssetTagItem : public SCompoundWidget
+class SAssetTagItem : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAssetTagItem)
@@ -153,7 +155,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	void RequestRename()
 	{
@@ -216,3 +218,5 @@ private:
 	/** The widget to display the name of the asset tag item and allows for renaming */
 	TSharedPtr<SInlineEditableTextBlock> InlineRenameWidget;
 };
+
+#undef UE_API

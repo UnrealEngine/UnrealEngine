@@ -6,12 +6,14 @@
 #include "UserInterface/Widgets/PropertyUpdatedWidgetBuilder.h"
 #include "OverrideStatusSubject.h"
 
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
 class FOverrideStatusDetailsDisplayManager;
 
 /**
  * A Display builder for the override status combo button
  */
-class ANIMATIONEDITORWIDGETS_API FOverrideStatusDetailsWidgetBuilder : public FPropertyUpdatedWidgetBuilder
+class FOverrideStatusDetailsWidgetBuilder : public FPropertyUpdatedWidgetBuilder
 {
 public:
 	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetWidget);
@@ -25,7 +27,7 @@ public:
 	 * @param InDetailsDisplayManager the FDetailsDisplayManager which manages the details display
 	 * than a property row   
 	 */
-	FOverrideStatusDetailsWidgetBuilder(
+	UE_API FOverrideStatusDetailsWidgetBuilder(
 		const TSharedRef<FOverrideStatusDetailsDisplayManager>& InDetailsDisplayManager,
 		const TArray<FOverrideStatusObject>& InObjects,
 		const TSharedPtr<const FPropertyPath>& InPropertyPath,
@@ -34,21 +36,21 @@ public:
 	/**
 	 * Implements the generation of the Category Menu button SWidget
 	 */
-	virtual TSharedPtr<SWidget> GenerateWidget() override;
+	UE_API virtual TSharedPtr<SWidget> GenerateWidget() override;
 
 	/**
 	 * Converts this into the SWidget it builds
 	 */
-	virtual ~FOverrideStatusDetailsWidgetBuilder() override;
+	UE_API virtual ~FOverrideStatusDetailsWidgetBuilder() override;
 
-	FOverrideStatus_CanCreateWidget& OnCanCreateWidget();
-	FOverrideStatus_GetStatus& OnGetStatus();
-	FOverrideStatus_OnWidgetClicked& OnWidgetClicked();
-	FOverrideStatus_OnGetMenuContent& OnGetMenuContent();
-	FOverrideStatus_AddOverride& OnAddOverride();
-	FOverrideStatus_ClearOverride& OnClearOverride();
-	FOverrideStatus_ResetToDefault& OnResetToDefault();
-	FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
+	UE_API FOverrideStatus_CanCreateWidget& OnCanCreateWidget();
+	UE_API FOverrideStatus_GetStatus& OnGetStatus();
+	UE_API FOverrideStatus_OnWidgetClicked& OnWidgetClicked();
+	UE_API FOverrideStatus_OnGetMenuContent& OnGetMenuContent();
+	UE_API FOverrideStatus_AddOverride& OnAddOverride();
+	UE_API FOverrideStatus_ClearOverride& OnClearOverride();
+	UE_API FOverrideStatus_ResetToDefault& OnResetToDefault();
+	UE_API FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
 
 private:
 
@@ -60,3 +62,5 @@ private:
 
 	FOverrideStatusSubject Subject;
 };
+
+#undef UE_API

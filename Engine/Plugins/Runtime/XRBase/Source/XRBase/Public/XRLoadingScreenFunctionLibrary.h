@@ -9,13 +9,15 @@
 #include "IXRLoadingScreen.h"
 #include "XRLoadingScreenFunctionLibrary.generated.h"
 
+#define UE_API XRBASE_API
+
 
 
 /**
  * XR Loading Screen Function Library 
  */
-UCLASS()
-class XRBASE_API UXRLoadingScreenFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UXRLoadingScreenFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
@@ -29,10 +31,10 @@ class XRBASE_API UXRLoadingScreenFunctionLibrary : public UBlueprintFunctionLibr
 	 * @param bShowOnSet		(in) If true, immediately show the loading screen after it's set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|LoadingScreen")
-	static void SetLoadingScreen(class UTexture* Texture, FVector2D Scale = FVector2D(1.0f, 1.0f), FVector Offset = FVector::ZeroVector, bool bShowLoadingMovie = false, bool bShowOnSet = false);
+	static UE_API void SetLoadingScreen(class UTexture* Texture, FVector2D Scale = FVector2D(1.0f, 1.0f), FVector Offset = FVector::ZeroVector, bool bShowLoadingMovie = false, bool bShowOnSet = false);
 	
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|LoadingScreen")
-	static void ClearLoadingScreenSplashes();
+	static UE_API void ClearLoadingScreenSplashes();
 
 	/**
      * Adds a splash element to the loading screen.
@@ -45,17 +47,19 @@ class XRBASE_API UXRLoadingScreenFunctionLibrary : public UBlueprintFunctionLibr
 	 * @param bClearBeforeAdd	(in) If true, clears splashes before adding a new one.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|LoadingScreen")
-	static void AddLoadingScreenSplash(class UTexture* Texture, FVector Translation, FRotator Rotation, FVector2D Size = FVector2D(1.0f, 1.0f), FRotator DeltaRotation = FRotator::ZeroRotator, bool bClearBeforeAdd = false);
+	static UE_API void AddLoadingScreenSplash(class UTexture* Texture, FVector Translation, FRotator Rotation, FVector2D Size = FVector2D(1.0f, 1.0f), FRotator DeltaRotation = FRotator::ZeroRotator, bool bClearBeforeAdd = false);
 	
 	/**
 	 * Show the loading screen and override the VR display
 	 */	
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|LoadingScreen")
-	static void ShowLoadingScreen();
+	static UE_API void ShowLoadingScreen();
 
 	/**
 	 * Hide the splash screen and return to normal display.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|LoadingScreen")
-	static void HideLoadingScreen();
+	static UE_API void HideLoadingScreen();
 };
+
+#undef UE_API

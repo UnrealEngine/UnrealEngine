@@ -8,6 +8,8 @@
 
 #include "Delegates/Delegate.h"
 
+#define UE_API CAPTUREPROTOCOLSTACK_API
+
 namespace UE::CaptureManager
 {
 
@@ -18,94 +20,94 @@ public:
 	static TProtocolResult<TSharedRef<FControlUpdate>> Create(const FString& InAddressPath);
 };
 
-class CAPTUREPROTOCOLSTACK_API FControlUpdate
+class FControlUpdate
 {
 public:
 
 	DECLARE_DELEGATE_OneParam(FOnUpdateMessage, TSharedPtr<FControlUpdate> InUpdateMessage);
 
-	FControlUpdate(FString InAddressPath);
+	UE_API FControlUpdate(FString InAddressPath);
 	virtual ~FControlUpdate() = default;
 
-	const FString& GetAddressPath() const;
+	UE_API const FString& GetAddressPath() const;
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody);
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody);
 
 private:
 
 	FString AddressPath;
 };
 
-class CAPTUREPROTOCOLSTACK_API FSessionStopped final : public FControlUpdate
+class FSessionStopped final : public FControlUpdate
 {
 public:
 
-	FSessionStopped();
+	UE_API FSessionStopped();
 };
 
-class CAPTUREPROTOCOLSTACK_API FRecordingStatusUpdate final : public FControlUpdate
+class FRecordingStatusUpdate final : public FControlUpdate
 {
 public:
 
-	FRecordingStatusUpdate();
+	UE_API FRecordingStatusUpdate();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	bool IsRecording() const;
+	UE_API bool IsRecording() const;
 
 private:
 
 	bool bIsRecording;
 };
 
-class CAPTUREPROTOCOLSTACK_API FBaseTakeUpdate : public FControlUpdate
+class FBaseTakeUpdate : public FControlUpdate
 {
 public:
 
 	using FControlUpdate::FControlUpdate;
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const FString& GetTakeName() const;
+	UE_API const FString& GetTakeName() const;
 
 private:
 
 	FString TakeName;
 };
 
-class CAPTUREPROTOCOLSTACK_API FTakeAddedUpdate final : public FBaseTakeUpdate
+class FTakeAddedUpdate final : public FBaseTakeUpdate
 {
 public:
 
-	FTakeAddedUpdate();
+	UE_API FTakeAddedUpdate();
 };
 
-class CAPTUREPROTOCOLSTACK_API FTakeRemovedUpdate final : public FBaseTakeUpdate
+class FTakeRemovedUpdate final : public FBaseTakeUpdate
 {
 public:
 
-	FTakeRemovedUpdate();
+	UE_API FTakeRemovedUpdate();
 };
 
-class CAPTUREPROTOCOLSTACK_API FTakeUpdatedUpdate final : public FBaseTakeUpdate
+class FTakeUpdatedUpdate final : public FBaseTakeUpdate
 {
 public:
 
-	FTakeUpdatedUpdate();
+	UE_API FTakeUpdatedUpdate();
 };
 
 // IOS
 
-class CAPTUREPROTOCOLSTACK_API FDiskCapacityUpdate final : public FControlUpdate
+class FDiskCapacityUpdate final : public FControlUpdate
 {
 public:
 
-	FDiskCapacityUpdate();
+	UE_API FDiskCapacityUpdate();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	uint64 GetTotal() const;
-	uint64 GetRemaining() const;
+	UE_API uint64 GetTotal() const;
+	UE_API uint64 GetRemaining() const;
 
 private:
 
@@ -113,22 +115,22 @@ private:
 	uint64 Remaining = 0;
 };
 
-class CAPTUREPROTOCOLSTACK_API FBatteryPercentageUpdate final : public FControlUpdate
+class FBatteryPercentageUpdate final : public FControlUpdate
 {
 public:
 
-	FBatteryPercentageUpdate();
+	UE_API FBatteryPercentageUpdate();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	float GetLevel() const;
+	UE_API float GetLevel() const;
 
 private:
 
 	float Level = 0.0f;
 };
 
-class CAPTUREPROTOCOLSTACK_API FThermalStateUpdate final : public FControlUpdate
+class FThermalStateUpdate final : public FControlUpdate
 {
 public:
 
@@ -142,17 +144,19 @@ public:
 		Invalid
 	};
 
-	FThermalStateUpdate();
+	UE_API FThermalStateUpdate();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	EState GetState() const;
+	UE_API EState GetState() const;
 
 private:
 
-	static EState ConvertState(const FString& InStateString);
+	static UE_API EState ConvertState(const FString& InStateString);
 
 	EState State;
 };
 
 }
+
+#undef UE_API

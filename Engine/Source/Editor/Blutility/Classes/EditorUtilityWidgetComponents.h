@@ -32,119 +32,123 @@
 
 #include "EditorUtilityWidgetComponents.generated.h"
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityButton : public UButton
+#define UE_API BLUTILITY_API
+
+UCLASS(MinimalAPI)
+class UEditorUtilityButton : public UButton
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityCheckBox : public UCheckBox
+UCLASS(MinimalAPI)
+class UEditorUtilityCheckBox : public UCheckBox
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityCircularThrobber : public UCircularThrobber
+UCLASS(MinimalAPI)
+class UEditorUtilityCircularThrobber : public UCircularThrobber
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityComboBoxKey : public UComboBoxKey
+UCLASS(MinimalAPI)
+class UEditorUtilityComboBoxKey : public UComboBoxKey
 {
 	GENERATED_BODY()
 	
 public:
-	UEditorUtilityComboBoxKey();
+	UE_API UEditorUtilityComboBoxKey();
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityComboBoxString : public UComboBoxString
+UCLASS(MinimalAPI)
+class UEditorUtilityComboBoxString : public UComboBoxString
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityEditableText : public UEditableText
+UCLASS(MinimalAPI)
+class UEditorUtilityEditableText : public UEditableText
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityEditableTextBox : public UEditableTextBox
+UCLASS(MinimalAPI)
+class UEditorUtilityEditableTextBox : public UEditableTextBox
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityExpandableArea : public UExpandableArea
+UCLASS(MinimalAPI)
+class UEditorUtilityExpandableArea : public UExpandableArea
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityInputKeySelector : public UInputKeySelector
+UCLASS(MinimalAPI)
+class UEditorUtilityInputKeySelector : public UInputKeySelector
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityListView : public UListView
+UCLASS(MinimalAPI)
+class UEditorUtilityListView : public UListView
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityMultiLineEditableText : public UMultiLineEditableText
+UCLASS(MinimalAPI)
+class UEditorUtilityMultiLineEditableText : public UMultiLineEditableText
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityMultiLineEditableTextBox : public UMultiLineEditableTextBox
+UCLASS(MinimalAPI)
+class UEditorUtilityMultiLineEditableTextBox : public UMultiLineEditableTextBox
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityProgressBar : public UProgressBar
+UCLASS(MinimalAPI)
+class UEditorUtilityProgressBar : public UProgressBar
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityScrollBar : public UScrollBar
+UCLASS(MinimalAPI)
+class UEditorUtilityScrollBar : public UScrollBar
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityScrollBox : public UScrollBox
+UCLASS(MinimalAPI)
+class UEditorUtilityScrollBox : public UScrollBox
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilitySlider : public USlider
+UCLASS(MinimalAPI)
+class UEditorUtilitySlider : public USlider
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilitySpinBox : public USpinBox
+UCLASS(MinimalAPI)
+class UEditorUtilitySpinBox : public USpinBox
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityThrobber : public UThrobber
+UCLASS(MinimalAPI)
+class UEditorUtilityThrobber : public UThrobber
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityTreeView : public UTreeView
+UCLASS(MinimalAPI)
+class UEditorUtilityTreeView : public UTreeView
 {
 	GENERATED_UCLASS_BODY()
 };
+
+#undef UE_API

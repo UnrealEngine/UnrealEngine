@@ -7,6 +7,8 @@
 #include "BlobType.h"
 #include "IO/IoHash.h"
 
+#define UE_API HORDE_API
+
 struct FBlob;
 class FBlobHandleData;
 class FBlobLocator;
@@ -14,7 +16,7 @@ class FBlobLocator;
 /**
  * Handle to a blob. Can be used to reference blobs that have not been flushed yet. Implemented as a shared pointer to a FBlobHandleData object.
  */
-class HORDE_API FBlobHandle : public TSharedPtr<FBlobHandleData>
+class FBlobHandle : public TSharedPtr<FBlobHandleData>
 {
 public:
 	using Super = TSharedPtr<FBlobHandleData>;
@@ -43,8 +45,8 @@ public:
 		: TSharedPtr<FBlobHandleData>(StaticCastSharedPtr<FBlobHandleData, T>(Value.ToSharedPtr()))
 	{ }
 
-	bool operator==(const FBlobHandle& Other) const;
-	bool operator!=(const FBlobHandle& Other) const;
+	UE_API bool operator==(const FBlobHandle& Other) const;
+	UE_API bool operator!=(const FBlobHandle& Other) const;
 
 	friend uint32 GetTypeHash(const FBlobHandle& Handle);
 };
@@ -70,10 +72,10 @@ public:
 /**
  * Base interface for a blob.
  */
-class HORDE_API FBlobHandleData
+class FBlobHandleData
 {
 public:
-	virtual ~FBlobHandleData();
+	UE_API virtual ~FBlobHandleData();
 
 	/** Gets the type name of this derived blob handle instance. */
 	virtual const char* GetType() const = 0;
@@ -91,31 +93,31 @@ public:
 	virtual FBlob Read() const = 0;
 
 	/** Gets the type of this blob. */
-	virtual FBlobType ReadType() const;
+	UE_API virtual FBlobType ReadType() const;
 
 	/** Gets the outward references from this blob. */
-	virtual void ReadImports(TArray<FBlobHandle>& OutImports) const;
+	UE_API virtual void ReadImports(TArray<FBlobHandle>& OutImports) const;
 
 	/** Reads part of the blob, and returns a handle that can be used to access the data. */
-	virtual FSharedBufferView ReadBody() const;
+	UE_API virtual FSharedBufferView ReadBody() const;
 
 	/** Reads part of the blob, and returns a handle that can be used to access the data. */
-	virtual FSharedBufferView ReadBody(size_t Offset, TOptional<size_t> Length = TOptional<size_t>()) const;
+	UE_API virtual FSharedBufferView ReadBody(size_t Offset, TOptional<size_t> Length = TOptional<size_t>()) const;
 
 	/** Gets a locator for this blob, by calling TryAppendLocator recursively. */
-	FBlobLocator GetLocator() const;
+	UE_API FBlobLocator GetLocator() const;
 
 	/** Gets an identifier for this blob, relative to its outer. */
 	virtual bool TryAppendIdentifier(FUtf8String& OutBuffer) const = 0;
 
 	/** Gets a handle to a nested blob object. */
-	virtual FBlobHandle GetFragmentHandle(const FUtf8StringView& Fragment) const;
+	UE_API virtual FBlobHandle GetFragmentHandle(const FUtf8StringView& Fragment) const;
 };
 
 /**
  * Stores a blob handle along with a hash of the target node.
  */
-struct HORDE_API FBlobHandleWithHash
+struct FBlobHandleWithHash
 {
 	FBlobHandle Handle;
 	FIoHash Hash;
@@ -125,3 +127,5 @@ struct HORDE_API FBlobHandleWithHash
 		, Hash(InHash)
 	{ }
 };
+
+#undef UE_API

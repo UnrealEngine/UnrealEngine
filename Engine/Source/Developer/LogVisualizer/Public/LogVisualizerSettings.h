@@ -148,8 +148,8 @@ private:
 
 struct FCategoryFiltersManager;
 
-UCLASS(config = EditorPerProjectUserSettings)
-class LOGVISUALIZER_API ULogVisualizerSettings : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class ULogVisualizerSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 	friend struct FCategoryFiltersManager;
@@ -224,18 +224,18 @@ public:
 
 	// UObject overrides
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	LOGVISUALIZER_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	class UMaterial* GetDebugMeshMaterial();
+	LOGVISUALIZER_API class UMaterial* GetDebugMeshMaterial();
 
-	void SavePersistentData();
+	LOGVISUALIZER_API void SavePersistentData();
 
-	void ClearPersistentData();
+	LOGVISUALIZER_API void ClearPersistentData();
 
-	void LoadPersistentData();
+	LOGVISUALIZER_API void LoadPersistentData();
 
-	void ConfigureVisLog();
+	LOGVISUALIZER_API void ConfigureVisLog();
 
 protected:
 	UPROPERTY(config)

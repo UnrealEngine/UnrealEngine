@@ -16,6 +16,8 @@
 
 #include "RigVMDispatchNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UObject;
 class URigVMPin;
 class UScriptStruct;
@@ -26,35 +28,35 @@ struct FRigVMDispatchFactory;
  * declared on a USTRUCT. Struct Nodes have input / output pins for all
  * struct UPROPERTY members.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMDispatchNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMDispatchNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Override node functions
-	virtual FString GetNodeTitle() const override;
-	virtual FText GetToolTipText() const override;
-	virtual FLinearColor GetNodeColor() const override;
-	virtual bool IsDefinedAsConstant() const override;
-	virtual bool IsDefinedAsVarying() const override;
-	virtual const TArray<FName>& GetControlFlowBlocks() const override;
-	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override;
-	virtual TArray<URigVMPin*> GetAggregateInputs() const override;
-	virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
-	virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FString GetNodeTitle() const override;
+	UE_API virtual FText GetToolTipText() const override;
+	UE_API virtual FLinearColor GetNodeColor() const override;
+	UE_API virtual bool IsDefinedAsConstant() const override;
+	UE_API virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual const TArray<FName>& GetControlFlowBlocks() const override;
+	UE_API virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override;
+	UE_API virtual TArray<URigVMPin*> GetAggregateInputs() const override;
+	UE_API virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
+	UE_API virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
-	const FRigVMDispatchFactory* GetFactory() const;
-	virtual bool IsOutDated() const override;
-	virtual FString GetDeprecatedMetadata() const override;
+	UE_API const FRigVMDispatchFactory* GetFactory() const;
+	UE_API virtual bool IsOutDated() const override;
+	UE_API virtual FString GetDeprecatedMetadata() const override;
 
-	FRigVMDispatchContext GetDispatchContext() const;
+	UE_API FRigVMDispatchContext GetDispatchContext() const;
 
 	// Returns an instance of the factory with the current values.
 	// @param bUseDefault If set to true the default struct will be created - otherwise the struct will contains the values from the node
-	TSharedPtr<FStructOnScope> ConstructFactoryInstance(bool bUseDefault = false, FString* OutFactoryDefault = nullptr) const;
+	UE_API TSharedPtr<FStructOnScope> ConstructFactoryInstance(bool bUseDefault = false, FString* OutFactoryDefault = nullptr) const;
 
 	// Returns a copy of the struct with the current values
 	template <
@@ -75,12 +77,12 @@ public:
 	
 protected:
 
-	virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
-	const UScriptStruct* GetFactoryStruct() const;
-	virtual void InvalidateCache() override;
-	virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const override;
-	virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
-	FString GetFactoryDefaultValue() const;
+	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
+	UE_API const UScriptStruct* GetFactoryStruct() const;
+	UE_API virtual void InvalidateCache() override;
+	UE_API virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const override;
+	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
+	UE_API FString GetFactoryDefaultValue() const;
 
 private:
 
@@ -90,3 +92,4 @@ private:
 	friend class URigVMController;
 };
 
+#undef UE_API

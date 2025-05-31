@@ -22,13 +22,13 @@ public:
 	FComputeSocket& operator=(const FComputeSocket&) = delete;
 
 	// Begins communication with the agent
-	HORDE_API virtual void StartCommunication() = 0;
+	virtual void StartCommunication() = 0;
 
 	// Attaches a new buffer for receiving data
-	HORDE_API virtual void AttachRecvBuffer(int ChannelId, FComputeBuffer RecvBuffer) = 0;
+	virtual void AttachRecvBuffer(int ChannelId, FComputeBuffer RecvBuffer) = 0;
 
 	// Attaches a new buffer for sending data */
-	HORDE_API virtual void AttachSendBuffer(int ChannelId, FComputeBuffer SendBuffer) = 0;
+	virtual void AttachSendBuffer(int ChannelId, FComputeBuffer SendBuffer) = 0;
 
 	// Attaches a channel to this socket
 	HORDE_API TSharedPtr<FComputeChannel> CreateChannel(int ChannelId, bool Anonymous = false);

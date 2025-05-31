@@ -8,38 +8,40 @@
 #include "Dialogs/Dialogs.h"
 #include "IAssetTypeActions.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class SRigVMGraphFunctionBulkEditWidget;
 
-class RIGVMEDITOR_API SRigVMGraphFunctionBulkEditWidget : public SCompoundWidget
+class SRigVMGraphFunctionBulkEditWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphFunctionBulkEditWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, URigVMBlueprint* InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
+	UE_API void Construct(const FArguments& InArgs, URigVMBlueprint* InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
 
 private:
 
 	/** Handler for when an asset context menu has been requested. */
-	TSharedPtr<SWidget> OnGetAssetContextMenu( const TArray<FAssetData>& SelectedAssets );
+	UE_API TSharedPtr<SWidget> OnGetAssetContextMenu( const TArray<FAssetData>& SelectedAssets );
 
 	/** Handler for when the user double clicks, presses enter, or presses space on an asset */
-	void OnAssetsActivated(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod);
+	UE_API void OnAssetsActivated(const TArray<FAssetData>& ActivatedAssets, EAssetTypeActivationMethod::Type ActivationMethod);
 
 	/** Show a progress bar and load all of the assets */
-	void LoadAffectedAssets();
+	UE_API void LoadAffectedAssets();
 
 	URigVMBlueprint* Blueprint;
 	URigVMController* Controller;
 	URigVMLibraryNode* Function;
 	ERigVMControllerBulkEditType EditType;
 
-	TSharedRef<SWidget> MakeAssetViewForReferencedAssets();
+	UE_API TSharedRef<SWidget> MakeAssetViewForReferencedAssets();
 
 	friend class SRigVMGraphFunctionBulkEditDialog;
 };
 
-class RIGVMEDITOR_API SRigVMGraphFunctionBulkEditDialog : public SWindow
+class SRigVMGraphFunctionBulkEditDialog : public SWindow
 {
 public:
 	
@@ -53,15 +55,17 @@ public:
 	SLATE_ARGUMENT(ERigVMControllerBulkEditType, EditType)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	EAppReturnType::Type ShowModal();
+	UE_API EAppReturnType::Type ShowModal();
 
 protected:
 
 	TSharedPtr<SRigVMGraphFunctionBulkEditWidget> BulkEditWidget;
 	
-	FReply OnButtonClick(EAppReturnType::Type ButtonID);
-	bool IsOkButtonEnabled() const;
+	UE_API FReply OnButtonClick(EAppReturnType::Type ButtonID);
+	UE_API bool IsOkButtonEnabled() const;
 	EAppReturnType::Type UserResponse;
 };
+
+#undef UE_API

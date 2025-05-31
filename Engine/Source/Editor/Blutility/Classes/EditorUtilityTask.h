@@ -15,6 +15,8 @@
 
 #include "EditorUtilityTask.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class FAsyncTaskNotification;
 class FText;
 class UEditorUtilitySubsystem;
@@ -26,8 +28,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorUtilityTaskDelegate, UEditorUtility
 /**
  * 
  */
-UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API UEditorUtilityTask : public UObject, public IAssetRegistryTagProviderInterface
+UCLASS(MinimalAPI, Abstract, Blueprintable, meta = (ShowWorldContextPin))
+class UEditorUtilityTask : public UObject, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 
@@ -35,10 +37,10 @@ public:
 	FOnEditorUtilityTaskDelegate OnFinished;
 
 public:
-	UEditorUtilityTask();
+	UE_API UEditorUtilityTask();
 
 	UFUNCTION()
-	void Run();
+	UE_API void Run();
 
 	//~ Begin IAssetRegistryTagProviderInterface interface
 	virtual bool ShouldAddCDOTagsToBlueprintClass() const override
@@ -47,41 +49,41 @@ public:
 	}
 	//~ End IAssetRegistryTagProviderInterface interface
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category=Task)
-	void FinishExecutingTask(const bool bSuccess = true);
+	UE_API void FinishExecutingTask(const bool bSuccess = true);
 
 	UFUNCTION(BlueprintCallable, Category = Task)
-	void SetTaskNotificationText(const FText& Text);
+	UE_API void SetTaskNotificationText(const FText& Text);
 
 	// Calls CancelRequested() and ReceiveCancelRequested()
-	void RequestCancel();
+	UE_API void RequestCancel();
 
 	UFUNCTION(BlueprintCallable, Category = Task)
-	bool WasCancelRequested() const;
+	UE_API bool WasCancelRequested() const;
 
 protected:
 	virtual void BeginExecution() {}
 	virtual void CancelRequested() {}
-	virtual FText GetTaskTitle() const;
+	UE_API virtual FText GetTaskTitle() const;
 
 	UFUNCTION(BlueprintImplementableEvent, Category=Task, meta=(DisplayName="BeginExecution"))
-	void ReceiveBeginExecution();
+	UE_API void ReceiveBeginExecution();
 
 	UFUNCTION(BlueprintImplementableEvent, Category=Task, meta=(DisplayName="CancelRequested"))
-	void ReceiveCancelRequested();
+	UE_API void ReceiveCancelRequested();
 
 	UFUNCTION(BlueprintImplementableEvent, Category=Task)
-	FText GetTaskTitleOverride() const;
+	UE_API FText GetTaskTitleOverride() const;
 
 private:
 	// Calls GetTaskTitle() and GetTaskTitleOverride()
-	void CreateNotification();
+	UE_API void CreateNotification();
 
 	// Calls BeginExecution() and ReceiveBeginExecution()
-	void StartExecutingTask();
+	UE_API void StartExecutingTask();
 
 protected:
 	/** Run this editor utility on start-up (after asset discovery)? */
@@ -104,3 +106,5 @@ private:
 
 	friend UEditorUtilitySubsystem;
 };
+
+#undef UE_API

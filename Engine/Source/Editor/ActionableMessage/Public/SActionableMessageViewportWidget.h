@@ -9,31 +9,33 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 
-class ACTIONABLEMESSAGE_API SActionableMessageEntry : public SCompoundWidget
+#define UE_API ACTIONABLEMESSAGE_API
+
+class SActionableMessageEntry : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SActionableMessageEntry) {}
 	SLATE_ARGUMENT(TSharedPtr<FActionableMessage>, ActionableMessage)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	void SetActionableMessage(TSharedPtr<FActionableMessage> InActionableMessage);
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API void SetActionableMessage(TSharedPtr<FActionableMessage> InActionableMessage);
 
 private:
 	TSharedPtr<FActionableMessage> ActionableMessage;
 	FOnClicked OnClicked;
 };
 
-class ACTIONABLEMESSAGE_API SActionableMessageViewportWidget : public SCompoundWidget
+class SActionableMessageViewportWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SActionableMessageViewportWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	EVisibility GetVisibility();
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API EVisibility GetVisibility();
 
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FActionableMessage> InActionableMessage, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FActionableMessage> InActionableMessage, const TSharedRef<STableViewBase>& OwnerTable);
 
 private:
 	bool IsExpanded() const { return bExpanded || bForceExpand;	}
@@ -47,3 +49,5 @@ private:
 	bool bExpanded = false;
 	bool bForceExpand = false;
 };
+
+#undef UE_API

@@ -14,11 +14,13 @@
 #include "CaptureData.h"
 #include "CameraCalibration.h"
 
+#define UE_API DATAINGESTCOREEDITOR_API
+
 namespace UE::CaptureManager
 {
 
 /** Data used to create assets. */
-struct DATAINGESTCOREEDITOR_API FCreateAssetsData
+struct FCreateAssetsData
 {
 	/** Image sequence information. */
 	struct FImageSequenceData
@@ -76,7 +78,7 @@ struct DATAINGESTCOREEDITOR_API FCreateAssetsData
 };
 
 /** Capture data asset information. */
-struct DATAINGESTCOREEDITOR_API FCaptureDataAssetInfo
+struct FCaptureDataAssetInfo
 {
 	/** Image sequence information. */
 	struct FImageSequence
@@ -113,7 +115,7 @@ struct DATAINGESTCOREEDITOR_API FCaptureDataAssetInfo
 };
 
 /** Facilitates creation, retrieval and removal of capture data assets. */
-class DATAINGESTCOREEDITOR_API FIngestAssetCreator
+class FIngestAssetCreator
 {
 public:
 	using FAssetCreationResult = TValueOrError<void, FAssetCreationError>;
@@ -121,11 +123,11 @@ public:
 	using FPerTakeCallback = TManagedDelegate<FPerTakeResult>;
 
 	/** Creates assets from asset data. */
-	static TArray<FCaptureDataAssetInfo> CreateAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetDataList,
+	static UE_API TArray<FCaptureDataAssetInfo> CreateAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetDataList,
 																 FPerTakeCallback InPerTakeCallback);
 
 	/** Gets an asset if it exists. */
-	static UObject* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName);
+	static UE_API UObject* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName);
 
 	template<class TReturnType>
 	static TReturnType* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)
@@ -148,58 +150,60 @@ public:
 	}
 
 private:
-	static void CreateTakeAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetsData,
+	static UE_API void CreateTakeAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetsData,
 											const FPerTakeCallback& InPerTakeCallback,
 											TArray<FCaptureDataAssetInfo>& OutTakes);
 
-	static void VerifyIngestedData_GameThread(const TArray<FCreateAssetsData>& InCreateAssetsData,
+	static UE_API void VerifyIngestedData_GameThread(const TArray<FCreateAssetsData>& InCreateAssetsData,
 											  const TArray<FCaptureDataAssetInfo>& InCreatedTakes,
 											  const FPerTakeCallback& InPerTakeCallback);
 
-	static TValueOrError<void, FText> CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetDate,
+	static UE_API TValueOrError<void, FText> CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetDate,
 												FCaptureDataAssetInfo& OutTake);
 
 	/** Adds audio asset to capture data asset info. */
-	static FAssetCreationResult AssignAudioAsset(const FCreateAssetsData::FAudioData& AudioClip,
+	static UE_API FAssetCreationResult AssignAudioAsset(const FCreateAssetsData::FAudioData& AudioClip,
 												 const TObjectPtr<UAssetImportTask>& InAssetImportTask,
 												 FCaptureDataAssetInfo& OutTake);
 
 
 	/** Deletes all assets at specified package path. */
-	static void RemoveAssetsByPath(const FString& InPackagePath);
+	static UE_API void RemoveAssetsByPath(const FString& InPackagePath);
 
 	/** Converts timecode to string. */
-	static FString CreateTimecodeString(FTimecode InTimecode, FFrameRate InFrameRate);
+	static UE_API FString CreateTimecodeString(FTimecode InTimecode, FFrameRate InFrameRate);
 
 	/** Creates asset path from import task. */
-	static FString CreateAssetPathString(const UAssetImportTask* InAssetImportTask);
+	static UE_API FString CreateAssetPathString(const UAssetImportTask* InAssetImportTask);
 
 	/** Adds timecode to soundwave asset. */
-	static void StampWithTakeMetadataTimecode(const FCreateAssetsData::FAudioData& InAudioClip, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave);
+	static UE_API void StampWithTakeMetadataTimecode(const FCreateAssetsData::FAudioData& InAudioClip, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave);
 	
 	/** Checks whether timecode rate is valid. */
-	static bool IsValidAudioTimecodeRate(FFrameRate InTimecodeRate, uint32 InNumSamplesPerSecond);
+	static UE_API bool IsValidAudioTimecodeRate(FFrameRate InTimecodeRate, uint32 InNumSamplesPerSecond);
 	
 	/** Creates sound wave asset. */
-	static void PrepareSoundWave(const FCreateAssetsData::FAudioData& InAudioClip, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave);
+	static UE_API void PrepareSoundWave(const FCreateAssetsData::FAudioData& InAudioClip, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave);
 	
 
-	static FAssetCreationResult CheckCreatedTakeAssets_GameThread(const FCreateAssetsData& InCreateAssetsData);
-	static FAssetCreationResult CheckCreatedTakeStruct_GameThread(const FCaptureDataAssetInfo& InCreatedTakeStruct);
+	static UE_API FAssetCreationResult CheckCreatedTakeAssets_GameThread(const FCreateAssetsData& InCreateAssetsData);
+	static UE_API FAssetCreationResult CheckCreatedTakeStruct_GameThread(const FCaptureDataAssetInfo& InCreatedTakeStruct);
 
 	/** Deletes specified takes from take list. */
-	static void RemoveTakes(TArray<int32> InTakesToRemove,
+	static UE_API void RemoveTakes(TArray<int32> InTakesToRemove,
 								  TArray<FCaptureDataAssetInfo>& OutTakeList);
 
 	/** Checks validity of assets in the take. */
-	static FAssetCreationResult CheckTakeAssets(const FCaptureDataAssetInfo& InTake);
+	static UE_API FAssetCreationResult CheckTakeAssets(const FCaptureDataAssetInfo& InTake);
 
 
-	static UObject* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
-	static UObject* CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
+	static UE_API UObject* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
+	static UE_API UObject* CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
 
-	static TValueOrError<TObjectPtr<class UImgMediaSource>, FText> CreateImageSequenceAsset(const FString& InPackagePath,
+	static UE_API TValueOrError<TObjectPtr<class UImgMediaSource>, FText> CreateImageSequenceAsset(const FString& InPackagePath,
 																	  const FCreateAssetsData::FImageSequenceData& InImageSequenceData);
 
 };
 }
+
+#undef UE_API

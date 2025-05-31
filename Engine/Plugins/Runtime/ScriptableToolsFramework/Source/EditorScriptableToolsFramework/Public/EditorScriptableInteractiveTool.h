@@ -8,8 +8,8 @@
 /**
  * Editor-Only variant of UScriptableInteractiveTool, which gives access to Editor-Only BP functions
  */
-UCLASS(Transient, Blueprintable)
-class EDITORSCRIPTABLETOOLSFRAMEWORK_API UEditorScriptableInteractiveTool : public UScriptableInteractiveTool
+UCLASS(MinimalAPI, Transient, Blueprintable)
+class UEditorScriptableInteractiveTool : public UScriptableInteractiveTool
 {
 	GENERATED_BODY()
 public:
@@ -17,8 +17,8 @@ public:
 };
 
 
-UCLASS(Transient, Blueprintable)
-class EDITORSCRIPTABLETOOLSFRAMEWORK_API UEditorScriptableInteractiveToolPropertySet : public UScriptableInteractiveToolPropertySet
+UCLASS(MinimalAPI, Transient, Blueprintable)
+class UEditorScriptableInteractiveToolPropertySet : public UScriptableInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

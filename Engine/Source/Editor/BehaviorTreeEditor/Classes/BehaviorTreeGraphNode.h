@@ -14,6 +14,8 @@
 
 #include "BehaviorTreeGraphNode.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class ISlateStyle;
 class UBehaviorTreeGraph;
 class UEdGraph;
@@ -21,8 +23,8 @@ class UEdGraphSchema;
 class UObject;
 template <typename T> struct TObjectPtr;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode : public UAIGraphNode
+UCLASS(MinimalAPI)
+class UBehaviorTreeGraphNode : public UAIGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
@@ -35,42 +37,42 @@ class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode : public UAIGraphNode
 	TArray<TObjectPtr<UBehaviorTreeGraphNode>> Services;
 
 	//~ Begin UEdGraphNode Interface
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetTooltipText() const override;
-	virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
-	virtual void FindDiffs(class UEdGraphNode* OtherNode, struct FDiffResults& Results) override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
+	UE_API virtual void FindDiffs(class UEdGraphNode* OtherNode, struct FDiffResults& Results) override;
 	//~ End UEdGraphNode Interface
 
 #if WITH_EDITOR
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 
-	virtual FText GetDescription() const override;
-	virtual bool HasErrors() const override;
-	virtual void InitializeInstance() override;
-	virtual void OnSubNodeAdded(UAIGraphNode* SubNode) override;
-	virtual void OnSubNodeRemoved(UAIGraphNode* SubNode) override;
-	virtual void RemoveAllSubNodes() override;
-	virtual int32 FindSubNodeDropIndex(UAIGraphNode* SubNode) const override;
-	virtual void InsertSubNodeAt(UAIGraphNode* SubNode, int32 DropIndex) override;
-	virtual void UpdateErrorMessage() override;
+	UE_API virtual FText GetDescription() const override;
+	UE_API virtual bool HasErrors() const override;
+	UE_API virtual void InitializeInstance() override;
+	UE_API virtual void OnSubNodeAdded(UAIGraphNode* SubNode) override;
+	UE_API virtual void OnSubNodeRemoved(UAIGraphNode* SubNode) override;
+	UE_API virtual void RemoveAllSubNodes() override;
+	UE_API virtual int32 FindSubNodeDropIndex(UAIGraphNode* SubNode) const override;
+	UE_API virtual void InsertSubNodeAt(UAIGraphNode* SubNode, int32 DropIndex) override;
+	UE_API virtual void UpdateErrorMessage() override;
 
 	UE_DEPRECATED(5.4, "Use GetOwnerBehaviorTreeGraph instead.")
-	virtual UBehaviorTreeGraph* GetBehaviorTreeGraph();
-	virtual UBehaviorTreeGraph* GetOwnerBehaviorTreeGraph() const;
+	UE_API virtual UBehaviorTreeGraph* GetBehaviorTreeGraph();
+	UE_API virtual UBehaviorTreeGraph* GetOwnerBehaviorTreeGraph() const;
 
-	virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const;
+	UE_API virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const;
 
 	/** check if node can accept breakpoints */
 	virtual bool CanPlaceBreakpoints() const { return false; }
 
-	void ClearDebuggerState();
+	UE_API void ClearDebuggerState();
 
 	/** gets the style set from which GetNameIcon is queried */
-	virtual const ISlateStyle& GetNameIconStyleSet() const;
+	UE_API virtual const ISlateStyle& GetNameIconStyleSet() const;
 
 	/** gets icon resource name for title bar */
-	virtual FName GetNameIcon() const;
+	UE_API virtual FName GetNameIcon() const;
 
 	/** if set, this node was injected from subtree and shouldn't be edited */
 	UPROPERTY()
@@ -148,14 +150,16 @@ class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode : public UAIGraphNode
 protected:
 
 	/** creates add decorator... submenu */
-	void CreateAddDecoratorSubMenu(class UToolMenu* Menu, UEdGraph* Graph) const;
+	UE_API void CreateAddDecoratorSubMenu(class UToolMenu* Menu, UEdGraph* Graph) const;
 
 	/** creates add service... submenu */
-	void CreateAddServiceSubMenu(class UToolMenu* Menu, UEdGraph* Graph) const;
+	UE_API void CreateAddServiceSubMenu(class UToolMenu* Menu, UEdGraph* Graph) const;
 
 	/** add right click menu to create subnodes: Decorators */
-	void AddContextMenuActionsDecorators(class UToolMenu* Menu, const FName SectionName, class UGraphNodeContextMenuContext* Context) const;
+	UE_API void AddContextMenuActionsDecorators(class UToolMenu* Menu, const FName SectionName, class UGraphNodeContextMenuContext* Context) const;
 
 	/** add right click menu to create subnodes: Services */
-	void AddContextMenuActionsServices(class UToolMenu* Menu, const FName SectionName, class UGraphNodeContextMenuContext* Context) const;
+	UE_API void AddContextMenuActionsServices(class UToolMenu* Menu, const FName SectionName, class UGraphNodeContextMenuContext* Context) const;
 };
+
+#undef UE_API

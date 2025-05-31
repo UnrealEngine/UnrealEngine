@@ -11,7 +11,9 @@
 #include "IPropertyAccessEditor.h"
 #include "RigVMBlueprint.h"
 
-class RIGVMEDITOR_API SRigVMGraphVariableBinding : public SCompoundWidget
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMGraphVariableBinding : public SCompoundWidget
 {
 public:
 
@@ -31,21 +33,21 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 protected:
 
-	FText GetBindingText(URigVMPin* ModelPin) const;
-	FText GetBindingText() const;
-	const FSlateBrush* GetBindingImage() const;
-	FLinearColor GetBindingColor() const;
-	bool OnCanBindProperty(FProperty* InProperty) const;
-	bool OnCanBindToClass(UClass* InClass) const;
-	void OnAddBinding(FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain);
-	bool OnCanRemoveBinding(FName InPropertyName);
-	void OnRemoveBinding(FName InPropertyName);
-	void FillLocalVariableMenu( FMenuBuilder& MenuBuilder );
-	void HandleBindToLocalVariable(FRigVMGraphVariableDescription InLocalVariable);
+	UE_API FText GetBindingText(URigVMPin* ModelPin) const;
+	UE_API FText GetBindingText() const;
+	UE_API const FSlateBrush* GetBindingImage() const;
+	UE_API FLinearColor GetBindingColor() const;
+	UE_API bool OnCanBindProperty(FProperty* InProperty) const;
+	UE_API bool OnCanBindToClass(UClass* InClass) const;
+	UE_API void OnAddBinding(FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain);
+	UE_API bool OnCanRemoveBinding(FName InPropertyName);
+	UE_API void OnRemoveBinding(FName InPropertyName);
+	UE_API void FillLocalVariableMenu( FMenuBuilder& MenuBuilder );
+	UE_API void HandleBindToLocalVariable(FRigVMGraphVariableDescription InLocalVariable);
 
 	TArray<URigVMPin*> ModelPins;
 	URigVMFunctionReferenceNode* FunctionReferenceNode;
@@ -55,7 +57,7 @@ protected:
 	bool bCanRemoveBinding;
 };
 
-class RIGVMEDITOR_API SRigVMGraphPinVariableBinding : public SGraphPin
+class SRigVMGraphPinVariableBinding : public SGraphPin
 {
 public:
 
@@ -66,14 +68,16 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
 	TArray<URigVMPin*> ModelPins;
 	URigVMBlueprint* Blueprint;
 };
+
+#undef UE_API

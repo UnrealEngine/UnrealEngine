@@ -20,6 +20,8 @@
 
 #include "EdGraphSchema_BehaviorTreeDecorator.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
@@ -63,35 +65,37 @@ struct FDecoratorSchemaAction_NewNode : public FEdGraphSchemaAction
 	}
 };
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UEdGraphSchema_BehaviorTreeDecorator : public UEdGraphSchema
+UCLASS(MinimalAPI)
+class UEdGraphSchema_BehaviorTreeDecorator : public UEdGraphSchema
 {
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY()
 	FString PC_Boolean;
 
-	void AddPin(class UEdGraphNode* InGraphNode);
-	void RemovePin(class UEdGraphPin* InGraphPin);
+	UE_API void AddPin(class UEdGraphNode* InGraphNode);
+	UE_API void RemovePin(class UEdGraphPin* InGraphPin);
 
 	//~ Begin EdGraphSchema Interface
-	virtual void CreateDefaultNodesForGraph(UEdGraph& Graph) const override;
-	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
-	virtual void GetContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual void CreateDefaultNodesForGraph(UEdGraph& Graph) const override;
+	UE_API virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
+	UE_API virtual void GetContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	virtual FName GetParentContextMenuName() const override { return NAME_None; }
-	virtual const FPinConnectionResponse CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const override;
-	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
-	virtual bool ShouldHidePinDefaultValue(UEdGraphPin* Pin) const override;
-	virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
-	virtual int32 GetCurrentVisualizationCacheID() const override;
-	virtual void ForceVisualizationCacheClear() const override;
+	UE_API virtual const FPinConnectionResponse CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const override;
+	UE_API virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
+	UE_API virtual bool ShouldHidePinDefaultValue(UEdGraphPin* Pin) const override;
+	UE_API virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
+	UE_API virtual int32 GetCurrentVisualizationCacheID() const override;
+	UE_API virtual void ForceVisualizationCacheClear() const override;
 	//~ End EdGraphSchema Interface
 
-	static TSharedPtr<FDecoratorSchemaAction_NewNode> AddNewDecoratorAction(FGraphContextMenuBuilder& ContextMenuBuilder, const FText& Category, const FText& MenuDesc, const FText& Tooltip);
+	static UE_API TSharedPtr<FDecoratorSchemaAction_NewNode> AddNewDecoratorAction(FGraphContextMenuBuilder& ContextMenuBuilder, const FText& Category, const FText& MenuDesc, const FText& Tooltip);
 
 protected:
-	virtual FGraphNodeClassHelper& GetClassCache() const;
+	UE_API virtual FGraphNodeClassHelper& GetClassCache() const;
 
 private:
 	inline static int32 CurrentCacheRefreshID = 0;
 };
+
+#undef UE_API

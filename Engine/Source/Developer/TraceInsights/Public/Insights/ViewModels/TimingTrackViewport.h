@@ -7,6 +7,8 @@
 // TraceInsights
 #include "Insights/ViewModels/TimingViewLayout.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class SScrollBar;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -58,7 +60,7 @@ ENUM_CLASS_FLAGS(ETimingTrackViewportDirtyFlags);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTimingTrackViewport
+class FTimingTrackViewport
 {
 public:
 	FTimingTrackViewport()
@@ -97,7 +99,7 @@ public:
 	/** Height of viewport, in pixels. [px] */
 	float GetHeight() const { return Height; }
 
-	bool UpdateSize(const float InWidth, const float InHeight);
+	UE_API bool UpdateSize(const float InWidth, const float InHeight);
 
 	/** Minimum session time, in seconds. [s] */
 	double GetMinValidTime() const { return MinValidTime; }
@@ -160,25 +162,25 @@ public:
 		return AlignTimeToPixel(Time, ScaleX);
 	}
 
-	double RestrictEndTime(const double InEndTime) const;
-	double RestrictDuration(const double InStartTime, const double InEndTime) const;
+	UE_API double RestrictEndTime(const double InEndTime) const;
+	UE_API double RestrictDuration(const double InStartTime, const double InEndTime) const;
 
 	//////////////////////////////////////////////////
 	// Scrolling
 
-	bool ScrollAtTime(const double Time);
-	bool CenterOnTimeInterval(const double Time, const double Duration);
+	UE_API bool ScrollAtTime(const double Time);
+	UE_API bool CenterOnTimeInterval(const double Time, const double Duration);
 
-	void GetHorizontalScrollLimits(double& OutMinT, double& OutMaxT);
-	bool EnforceHorizontalScrollLimits(const double U);
+	UE_API void GetHorizontalScrollLimits(double& OutMinT, double& OutMaxT);
+	UE_API bool EnforceHorizontalScrollLimits(const double U);
 
 	//////////////////////////////////////////////////
 	// Zooming
 
-	bool ZoomOnTimeInterval(const double Time, const double Duration);
-	bool RelativeZoomWithFixedX(const float Delta, const float X);
-	bool ZoomWithFixedX(const double NewScaleX, const float X);
-	bool SetScaleX(const double NewScaleX);
+	UE_API bool ZoomOnTimeInterval(const double Time, const double Duration);
+	UE_API bool RelativeZoomWithFixedX(const float Delta, const float X);
+	UE_API bool ZoomWithFixedX(const double NewScaleX, const float X);
+	UE_API bool SetScaleX(const double NewScaleX);
 
 	//////////////////////////////////////////////////
 	// Vertical axis
@@ -208,7 +210,7 @@ public:
 	float GetViewportY(const float Y) const { return PosY + TopOffset + Y - ScrollPosY; }
 
 	const FTimingViewLayout& GetLayout() const { return Layout; }
-	void UpdateLayout();
+	UE_API void UpdateLayout();
 
 	bool IsLayoutCompactModeEnabled() const { return Layout.bIsCompactMode; }
 
@@ -235,11 +237,11 @@ public:
 
 	//////////////////////////////////////////////////
 
-	bool OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
-	void UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const;
+	UE_API bool OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
+	UE_API void UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const;
 
-	bool OnUserScrolledY(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
-	void UpdateScrollBarY(TSharedPtr<SScrollBar> ScrollBar) const;
+	UE_API bool OnUserScrolledY(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
+	UE_API void UpdateScrollBarY(TSharedPtr<SScrollBar> ScrollBar) const;
 
 	//////////////////////////////////////////////////
 
@@ -276,3 +278,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

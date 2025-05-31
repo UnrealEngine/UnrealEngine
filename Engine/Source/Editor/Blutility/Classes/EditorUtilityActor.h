@@ -17,23 +17,25 @@
 
 #include "EditorUtilityActor.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class UInputComponent;
 class UObject;
 struct FFrame;
 struct FPropertyChangedEvent;
 
-UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API AEditorUtilityActor : public AActor
+UCLASS(MinimalAPI, Abstract, Blueprintable, meta = (ShowWorldContextPin))
+class AEditorUtilityActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
 	// Standard function to execute
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
-	void Run();
+	UE_API void Run();
 
-	virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Returns the current InputComponent on this utility actor. This will be NULL unless bReceivesEditorInput is set to true. */
@@ -44,7 +46,7 @@ class BLUTILITY_API AEditorUtilityActor : public AActor
 	}
 	
 	UFUNCTION(BlueprintSetter, Category = "Input|Editor")
-	void SetReceivesEditorInput(bool bInValue);
+	UE_API void SetReceivesEditorInput(bool bInValue);
 	
 	UFUNCTION(BlueprintGetter, BlueprintPure, Category = "Input|Editor")
 	bool GetReceivesEditorInput() const
@@ -55,10 +57,10 @@ class BLUTILITY_API AEditorUtilityActor : public AActor
 private:
 
 	/** Creates the EditorOnlyInputComponent if it does not already exist and registers all subobject callbacks to it */
-	void CreateEditorInput();
+	UE_API void CreateEditorInput();
 
 	/** Removes the EditorOnlyInputComponent from this utility actor */
-	void RemoveEditorInput();
+	UE_API void RemoveEditorInput();
 	
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UInputComponent> EditorOnlyInputComponent;
@@ -67,3 +69,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Input|Editor", BlueprintSetter = SetReceivesEditorInput, BlueprintGetter = GetReceivesEditorInput)
 	bool bReceivesEditorInput = false;
 };
+
+#undef UE_API

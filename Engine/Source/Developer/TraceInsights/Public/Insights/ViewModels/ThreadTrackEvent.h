@@ -7,24 +7,28 @@
 // TraceInsights
 #include "Insights/ViewModels/TimingEvent.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FThreadTrackEvent : public FTimingEvent
+class FThreadTrackEvent : public FTimingEvent
 {
-	INSIGHTS_DECLARE_RTTI(FThreadTrackEvent, FTimingEvent)
+	INSIGHTS_DECLARE_RTTI(FThreadTrackEvent, FTimingEvent, UE_API)
 
 public:
-	FThreadTrackEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth);
+	UE_API FThreadTrackEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth);
 	virtual ~FThreadTrackEvent() {}
 
-	uint32 GetTimerIndex() const;
-	void SetTimerIndex(uint32 InTimerIndex);
+	UE_API uint32 GetTimerIndex() const;
+	UE_API void SetTimerIndex(uint32 InTimerIndex);
 
-	uint32 GetTimerId() const;
-	void SetTimerId(uint32 InTimerId);
+	UE_API uint32 GetTimerId() const;
+	UE_API void SetTimerId(uint32 InTimerId);
 
 private:
 	uint32 TimerIndex = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

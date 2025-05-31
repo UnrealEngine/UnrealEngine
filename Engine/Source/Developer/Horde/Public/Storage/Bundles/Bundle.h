@@ -4,6 +4,8 @@
 
 #include "Storage/Blob.h"
 
+#define UE_API HORDE_API
+
 /** Bundle version number */
 enum class EBundleVersion : unsigned char
 {
@@ -41,15 +43,15 @@ enum class EBundleVersion : unsigned char
 /**
  * General bundle properties
  */
-struct HORDE_API FBundle
+struct FBundle
 {
-	static const FBlobType BlobType;
+	static UE_API const FBlobType BlobType;
 };
 
 /**
  * Signature for a bundle
  */
-struct HORDE_API FBundleSignature
+struct FBundleSignature
 {
 	/** Number of bytes in a serialized signature. */
 	static const int NumBytes = 8;
@@ -60,7 +62,9 @@ struct HORDE_API FBundleSignature
 	/** Length of the packet, including the length of the signature itself. */
 	size_t Length;
 
-	FBundleSignature(EBundleVersion InVersion, size_t InLength);
-	static FBundleSignature Read(const void* Data);
-	void Write(void* Data);
+	UE_API FBundleSignature(EBundleVersion InVersion, size_t InLength);
+	static UE_API FBundleSignature Read(const void* Data);
+	UE_API void Write(void* Data);
 };
+
+#undef UE_API

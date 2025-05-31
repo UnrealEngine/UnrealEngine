@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "DetailLayoutBuilder.h"
 
+#define UE_API SHAREDSETTINGSWIDGETS_API
+
 class IDetailLayoutBuilder;
 class IPropertyHandle;
 class ITargetPlatform;
@@ -15,7 +17,7 @@ enum class ECheckBoxState : uint8;
 /**
  * Helper which implements details panel customizations for a device profiles parent property
  */
-class SHAREDSETTINGSWIDGETS_API FShaderFormatsPropertyDetails
+class FShaderFormatsPropertyDetails
 : public TSharedFromThis<FShaderFormatsPropertyDetails>
 {
 public:
@@ -31,16 +33,16 @@ public:
 	 * @param InProperty - The category name to override
 	 * @param InTitle - Title for display
 	 */
-	FShaderFormatsPropertyDetails(IDetailLayoutBuilder* InDetailBuilder, const TCHAR* InProperty = TEXT("TargetedRHIs"), const TCHAR* InTitle = TEXT("Targeted RHIs"));
+	UE_API FShaderFormatsPropertyDetails(IDetailLayoutBuilder* InDetailBuilder, const TCHAR* InProperty = TEXT("TargetedRHIs"), const TCHAR* InTitle = TEXT("Targeted RHIs"));
 
 	/** Simple delegate for updating shader version warning */
-	void SetOnUpdateShaderWarning(const FSimpleDelegate& Delegate);
+	UE_API void SetOnUpdateShaderWarning(const FSimpleDelegate& Delegate);
 	
 	/** Create the UI to select which windows shader formats we are targeting */
-	void CreateTargetShaderFormatsPropertyView(ITargetPlatformSettings* TargetPlatform, GetFriendlyNameFromRHINameFnc* FriendlyNameFnc, FilterShaderPlatformFnc* FilterShaderPlatformFunc = nullptr, ECategoryPriority::Type InPriority = ECategoryPriority::Default);
+	UE_API void CreateTargetShaderFormatsPropertyView(ITargetPlatformSettings* TargetPlatform, GetFriendlyNameFromRHINameFnc* FriendlyNameFnc, FilterShaderPlatformFnc* FilterShaderPlatformFunc = nullptr, ECategoryPriority::Type InPriority = ECategoryPriority::Default);
 	
 	UE_DEPRECATED(5.5, "CreateTargetShaderFormatsPropertyView now takes a ITargetPlatformSettings* as first argument instead of ITargetPlatform*. Please change your callback function as this is a breaking change.")
-	void CreateTargetShaderFormatsPropertyView(ITargetPlatform* TargetPlatform, GetFriendlyNameFromRHINameFnc* FriendlyNameFnc, FilterShaderPlatformFnc* FilterShaderPlatformFunc = nullptr, ECategoryPriority::Type InPriority = ECategoryPriority::Default);
+	UE_API void CreateTargetShaderFormatsPropertyView(ITargetPlatform* TargetPlatform, GetFriendlyNameFromRHINameFnc* FriendlyNameFnc, FilterShaderPlatformFnc* FilterShaderPlatformFunc = nullptr, ECategoryPriority::Type InPriority = ECategoryPriority::Default);
 
 	UE_DEPRECATED(5.1, "CreateTargetShaderFormatsPropertyView now gets RHI names via FName instead of FString. Please change your callback function as this is a breaking change.")
 	void CreateTargetShaderFormatsPropertyView(ITargetPlatform* TargetPlatform, Deprecated_GetFriendlyNameFromRHINameFnc* FriendlyNameFnc)
@@ -51,12 +53,12 @@ public:
 	 * @param InRHIName - The input RHI to check
 	 * @returns Whether this RHI is currently enabled
 	 */
-	ECheckBoxState IsTargetedRHIChecked(FName InRHIName) const;
+	UE_API ECheckBoxState IsTargetedRHIChecked(FName InRHIName) const;
 	
 private:
 	
 	// Supported/Targeted RHI check boxes
-	void OnTargetedRHIChanged(ECheckBoxState InNewValue, FName InRHIName);
+	UE_API void OnTargetedRHIChanged(ECheckBoxState InNewValue, FName InRHIName);
 	
 private:
 	
@@ -76,3 +78,5 @@ private:
 	/** Preserve shader format order when writing to property */
 	TMap<FName, int> ShaderFormatOrder;
 };
+
+#undef UE_API

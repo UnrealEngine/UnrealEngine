@@ -8,6 +8,8 @@
 
 #include "WaveTableCurveEditorViewStacked.generated.h"
 
+#define UE_API WAVETABLEEDITOR_API
+
 
 // Forward Declarations
 class UCurveFloat;
@@ -30,23 +32,23 @@ namespace WaveTable
 {
 	namespace Editor
 	{
-		class WAVETABLEEDITOR_API FWaveTableCurveModel : public FRichCurveEditorModelRaw
+		class FWaveTableCurveModel : public FRichCurveEditorModelRaw
 		{
 		public:
-			static ECurveEditorViewID WaveTableViewId;
+			static UE_API ECurveEditorViewID WaveTableViewId;
 
-			FWaveTableCurveModel(FRichCurve& InRichCurve, UObject* InOwner, EWaveTableCurveSource InSource);
+			UE_API FWaveTableCurveModel(FRichCurve& InRichCurve, UObject* InOwner, EWaveTableCurveSource InSource);
 
-			const FText& GetAxesDescriptor() const;
-			const UObject* GetParentObject() const;
-			EWaveTableCurveSource GetSource() const;
-			void Refresh(const FWaveTableTransform& InTransform, int32 InCurveIndex, bool bInIsBipolar, EWaveTableSamplingMode InSamplingMode = EWaveTableSamplingMode::FixedResolution);
+			UE_API const FText& GetAxesDescriptor() const;
+			UE_API const UObject* GetParentObject() const;
+			UE_API EWaveTableCurveSource GetSource() const;
+			UE_API void Refresh(const FWaveTableTransform& InTransform, int32 InCurveIndex, bool bInIsBipolar, EWaveTableSamplingMode InSamplingMode = EWaveTableSamplingMode::FixedResolution);
 
 			virtual ECurveEditorViewID GetViewId() const { return WaveTableViewId; }
-			virtual bool IsReadOnly() const override;
-			virtual FLinearColor GetColor() const override;
-			virtual void GetTimeRange(double& MinValue, double& MaxValue) const override;
-			virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
+			UE_API virtual bool IsReadOnly() const override;
+			UE_API virtual FLinearColor GetColor() const override;
+			UE_API virtual void GetTimeRange(double& MinValue, double& MaxValue) const override;
+			UE_API virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
 
 			float GetCurveDuration() const { return CurveDuration; }
 			int32 GetCurveIndex() const { return CurveIndex; }
@@ -56,10 +58,10 @@ namespace WaveTable
 			int32 GetNumSamples() const { return NumSamples; }
 			EWaveTableSamplingMode GetSamplingMode() const { return SamplingMode; }
 		protected:
-			virtual void RefreshCurveDescriptorText(const FWaveTableTransform& InTransform, FText& OutShortDisplayName, FText& OutInputAxisName, FText& OutOutputAxisName);
-			virtual FColor GetCurveColor() const;
-			virtual bool GetPropertyEditorDisabled() const;
-			virtual FText GetPropertyEditorDisabledText() const;
+			UE_API virtual void RefreshCurveDescriptorText(const FWaveTableTransform& InTransform, FText& OutShortDisplayName, FText& OutInputAxisName, FText& OutOutputAxisName);
+			UE_API virtual FColor GetCurveColor() const;
+			UE_API virtual bool GetPropertyEditorDisabled() const;
+			UE_API virtual FText GetPropertyEditorDisabledText() const;
 
 			TWeakObjectPtr<UObject> ParentObject;
 
@@ -80,13 +82,13 @@ namespace WaveTable
 			FText AxesDescriptor;
 		};
 
-		class WAVETABLEEDITOR_API SViewStacked : public SCurveEditorViewStacked
+		class SViewStacked : public SCurveEditorViewStacked
 		{
 		public:
-			void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor);
+			UE_API void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor);
 
 		protected:
-			virtual void PaintView(
+			UE_API virtual void PaintView(
 				const FPaintArgs& Args,
 				const FGeometry& AllottedGeometry,
 				const FSlateRect& MyCullingRect,
@@ -95,12 +97,12 @@ namespace WaveTable
 				const FWidgetStyle& InWidgetStyle,
 				bool bParentEnabled) const override;
 
-			virtual void DrawViewGrids(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const override;
-			virtual void DrawLabels(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const override;
+			UE_API virtual void DrawViewGrids(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const override;
+			UE_API virtual void DrawLabels(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const override;
 
-			virtual void FormatInputLabel(const FWaveTableCurveModel& EditorModel, const FNumberFormattingOptions& InLabelFormat, FText& InOutLabel) const;
+			UE_API virtual void FormatInputLabel(const FWaveTableCurveModel& EditorModel, const FNumberFormattingOptions& InLabelFormat, FText& InOutLabel) const;
 			virtual void FormatOutputLabel(const FWaveTableCurveModel& EditorModel, const FNumberFormattingOptions& InLabelFormat, FText& InOutLabel) const { }
-			virtual FText FormatToolTipTime(const FCurveModel& CurveModel, double EvaluatedTime) const override;
+			UE_API virtual FText FormatToolTipTime(const FCurveModel& CurveModel, double EvaluatedTime) const override;
 
 		private:
 			struct FGridDrawInfo
@@ -143,8 +145,10 @@ namespace WaveTable
 				double GetPixelTop() const;
 			};
 
-			void DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffect, double OffsetAlpha, bool bIsMajor) const;
-			void DrawViewGridLineY(const float VerticalLine, FSlateWindowElementList& OutDrawElements, FGridDrawInfo &DrawInfo, ESlateDrawEffect DrawEffects, const FText* Label, bool bIsMajor) const;
+			UE_API void DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffect, double OffsetAlpha, bool bIsMajor) const;
+			UE_API void DrawViewGridLineY(const float VerticalLine, FSlateWindowElementList& OutDrawElements, FGridDrawInfo &DrawInfo, ESlateDrawEffect DrawEffects, const FText* Label, bool bIsMajor) const;
 		};
 	} // namespace Editor
 } // namespace WaveTable
+
+#undef UE_API

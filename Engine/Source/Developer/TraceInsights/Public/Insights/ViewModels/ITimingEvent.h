@@ -24,9 +24,9 @@ namespace UE::Insights { class FDrawContext; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API ITimingEvent
+class ITimingEvent
 {
-	INSIGHTS_DECLARE_RTTI_BASE(ITimingEvent)
+	INSIGHTS_DECLARE_RTTI_BASE(ITimingEvent, TRACEINSIGHTS_API)
 
 public:
 	virtual const TSharedRef<const FBaseTimingTrack> GetTrack() const = 0;
@@ -54,9 +54,9 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API ITimingEventFilter
+class ITimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI_BASE(ITimingEventFilter)
+	INSIGHTS_DECLARE_RTTI_BASE(ITimingEventFilter, TRACEINSIGHTS_API)
 
 public:
 	/**
@@ -78,9 +78,9 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API ITimingEventRelation
+class ITimingEventRelation
 {
-	INSIGHTS_DECLARE_RTTI_BASE(ITimingEventRelation)
+	INSIGHTS_DECLARE_RTTI_BASE(ITimingEventRelation, TRACEINSIGHTS_API)
 
 public:
 	enum class EDrawFilter

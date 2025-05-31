@@ -10,8 +10,8 @@
 #include "EditorUtilityToolMenu.generated.h"
 
 
-UCLASS(Blueprintable, abstract)
-class BLUTILITY_API UEditorUtilityToolMenuEntry : public UToolMenuEntryScript, public IAssetRegistryTagProviderInterface
+UCLASS(MinimalAPI, Blueprintable, abstract)
+class UEditorUtilityToolMenuEntry : public UToolMenuEntryScript, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 
@@ -28,8 +28,8 @@ protected:
 	bool bRunEditorUtilityOnStartup = false;
 };
 
-UCLASS(Blueprintable, abstract)
-class BLUTILITY_API UEditorUtilityToolMenuSection : public UToolMenuSectionDynamic, public IAssetRegistryTagProviderInterface
+UCLASS(MinimalAPI, Blueprintable, abstract)
+class UEditorUtilityToolMenuSection : public UToolMenuSectionDynamic, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 

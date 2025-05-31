@@ -11,6 +11,8 @@
 
 #include "K2Node_AddComponentByClass.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FKismetCompilerContext;
 class UClass;
 class UEdGraph;
@@ -20,37 +22,39 @@ class UObject;
 /**
  * Implementation of K2Node for creating a component based on a selected or passed in class
  */
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_AddComponentByClass : public UK2Node_ConstructObjectFromClass
+UCLASS(MinimalAPI)
+class UK2Node_AddComponentByClass : public UK2Node_ConstructObjectFromClass
 {
 	GENERATED_BODY()
 
 public:
-	UK2Node_AddComponentByClass(const FObjectInitializer& ObjectInitializer);
+	UE_API UK2Node_AddComponentByClass(const FObjectInitializer& ObjectInitializer);
 	
 	//~ Begin UEdGraphNode Interface.
-	virtual void AllocateDefaultPins() override;
-	virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node_ConstructObjectFromClass Interface
-	virtual void CreatePinsForClass(UClass* InClass, TArray<UEdGraphPin*>* OutClassPins) override;
+	UE_API virtual void CreatePinsForClass(UClass* InClass, TArray<UEdGraphPin*>* OutClassPins) override;
 
 protected:
-	virtual FText GetBaseNodeTitle() const override;
-	virtual FText GetDefaultNodeTitle() const override;
-	virtual FText GetNodeTitleFormat() const override;
-	virtual UClass* GetClassPinBaseClass() const override;
-	virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;
+	UE_API virtual FText GetBaseNodeTitle() const override;
+	UE_API virtual FText GetDefaultNodeTitle() const override;
+	UE_API virtual FText GetNodeTitleFormat() const override;
+	UE_API virtual UClass* GetClassPinBaseClass() const override;
+	UE_API virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;
 	//~ End UK2Node_ConstructObjectFromClass Interface
 
-	UEdGraphPin* GetRelativeTransformPin() const;
-	UEdGraphPin* GetManualAttachmentPin() const;
+	UE_API UEdGraphPin* GetRelativeTransformPin() const;
+	UE_API UEdGraphPin* GetManualAttachmentPin() const;
 
 	/** Returns true if the currently selected or linked class is known to be a scene component */
-	bool IsSceneComponent() const;
+	UE_API bool IsSceneComponent() const;
 
 	/** Utility function to set whether the scene component specific pins are hidden or not */
-	void SetSceneComponentPinsHidden(bool bHidden);
+	UE_API void SetSceneComponentPinsHidden(bool bHidden);
 };
+
+#undef UE_API

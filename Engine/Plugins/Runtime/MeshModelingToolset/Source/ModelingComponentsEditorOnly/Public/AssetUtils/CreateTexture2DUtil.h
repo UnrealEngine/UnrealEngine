@@ -28,7 +28,7 @@ namespace AssetUtils
 	/**
 	 * Options for new UTexture asset created by Create() functions below.
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FTexture2DAssetOptions
+	struct FTexture2DAssetOptions
 	{
 		// this package will be used if it is not null, otherwise a new package will be created at NewAssetPath
 		UPackage* UsePackage = nullptr;
@@ -44,7 +44,7 @@ namespace AssetUtils
 	 * Output information about a newly-created UTexture2D, returned by Create functions below.
 	 * Some fields may be null, if the relevant function did not create that type of object
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FTexture2DAssetResults
+	struct FTexture2DAssetResults
 	{
 		UTexture2D* Texture = nullptr;
 	};

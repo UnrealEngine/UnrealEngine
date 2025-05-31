@@ -4,13 +4,15 @@
 
 #include "UploadDataMessage.h"
 
+#define UE_API LIVELINKHUBEXPORTSERVER_API
+
 namespace UE::CaptureManager
 {
 class FTcpServer;
 class FTcpClientHandler;
 }
 
-class LIVELINKHUBEXPORTSERVER_API FLiveLinkHubExportServer
+class FLiveLinkHubExportServer
 {
 public:
 
@@ -29,26 +31,26 @@ public:
 		InvalidIPAddress
 	};
 
-	FLiveLinkHubExportServer();
-	~FLiveLinkHubExportServer();
+	UE_API FLiveLinkHubExportServer();
+	UE_API ~FLiveLinkHubExportServer();
 
-	bool Start();
-	bool Start(uint16 InPort);
-	bool Stop();
+	UE_API bool Start();
+	UE_API bool Start(uint16 InPort);
+	UE_API bool Stop();
 
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
-	TValueOrError<FServerInfo, EServerError> GetServerInfo() const;
+	UE_API TValueOrError<FServerInfo, EServerError> GetServerInfo() const;
 
-	void RegisterFileDownloadHandler(FString InClientId, FFileDataHandler InFileDataHandler);
-	void UnregisterFileDownloadHandler(FString InClientId);
+	UE_API void RegisterFileDownloadHandler(FString InClientId, FFileDataHandler InFileDataHandler);
+	UE_API void UnregisterFileDownloadHandler(FString InClientId);
 
 private:
 
 	class FLiveLinkHubClientExportRunner;
 
-	void OnConnectionChanged(TWeakPtr<UE::CaptureManager::FTcpClientHandler> InClient, bool bIsConnected);
-	bool HandleFileData(TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient, FUploadDataHeader Header);
+	UE_API void OnConnectionChanged(TWeakPtr<UE::CaptureManager::FTcpClientHandler> InClient, bool bIsConnected);
+	UE_API bool HandleFileData(TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient, FUploadDataHeader Header);
 
 	TSharedPtr<UE::CaptureManager::FTcpServer> TcpServer;
 
@@ -58,3 +60,5 @@ private:
 	TMap<FString, TUniquePtr<FLiveLinkHubClientExportRunner>> Runners;
 	TMap<FString, TUniquePtr<FRunnableThread>> Threads;
 };
+
+#undef UE_API

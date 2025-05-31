@@ -9,40 +9,44 @@
 
 #include "StateTreeEditingSubsystem.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class SWidget;
 class FStateTreeViewModel;
 class FUICommandList;
 struct FStateTreeCompilerLog;
 
-UCLASS()
-class STATETREEEDITORMODULE_API UStateTreeEditingSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UStateTreeEditingSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 public:
-	UStateTreeEditingSubsystem();
-	virtual void BeginDestroy() override;
+	UE_API UStateTreeEditingSubsystem();
+	UE_API virtual void BeginDestroy() override;
 	
-	TSharedRef<FStateTreeViewModel> FindOrAddViewModel(TNotNull<UStateTree*> InStateTree);
+	UE_API TSharedRef<FStateTreeViewModel> FindOrAddViewModel(TNotNull<UStateTree*> InStateTree);
 	
-	static bool CompileStateTree(TNotNull<UStateTree*> InStateTree,  FStateTreeCompilerLog& InOutLog);
+	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree,  FStateTreeCompilerLog& InOutLog);
 	
 	/** Create a StateTreeView widget for the viewmodel. */
-	static TSharedRef<SWidget> GetStateTreeView(TSharedRef<FStateTreeViewModel> InViewModel, const TSharedRef<FUICommandList>& TreeViewCommandList);
+	static UE_API TSharedRef<SWidget> GetStateTreeView(TSharedRef<FStateTreeViewModel> InViewModel, const TSharedRef<FUICommandList>& TreeViewCommandList);
 	
 	/**
 	 * Validates and applies the schema restrictions on the StateTree.
 	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
 	 * Updates state's link, removes the unused node while validating the StateTree asset.
 	 */
-	static void ValidateStateTree(TNotNull<UStateTree*> InStateTree);
+	static UE_API void ValidateStateTree(TNotNull<UStateTree*> InStateTree);
 
 	/** Calculates editor data hash of the asset. */
-	static uint32 CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree);
+	static UE_API uint32 CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree);
 	
 private:
-	void HandlePostGarbageCollect();
+	UE_API void HandlePostGarbageCollect();
 
 protected:
 	TMap<FObjectKey, TSharedPtr<FStateTreeViewModel>> StateTreeViewModels;
 	FDelegateHandle PostGarbageCollectHandle;
 };
+
+#undef UE_API

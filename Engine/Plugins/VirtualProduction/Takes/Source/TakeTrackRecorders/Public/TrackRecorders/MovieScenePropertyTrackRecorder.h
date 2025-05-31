@@ -10,10 +10,12 @@
 #include "Serializers/MovieScenePropertySerialization.h"
 #include "MovieScenePropertyTrackRecorder.generated.h"
 
+#define UE_API TAKETRACKRECORDERS_API
+
 // Forward Declare
 class UObject;
 
-class TAKETRACKRECORDERS_API FMovieScenePropertyTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
+class FMovieScenePropertyTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
 	virtual ~FMovieScenePropertyTrackRecorderFactory() {}
@@ -22,8 +24,8 @@ public:
 	virtual bool CanRecordObject(UObject* InObjectToRecord) const override { return false; }
 	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override { return nullptr; }
 
-	virtual bool CanRecordProperty(UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override;
-	virtual class UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override;
+	UE_API virtual bool CanRecordProperty(UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override;
+	UE_API virtual class UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override;
 	
 
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("MovieScenePropertyTrackTrackRecorderFactory", "DisplayName", "Property Track"); }
@@ -31,27 +33,27 @@ public:
 	virtual bool IsSerializable() const override { return true; }
 	virtual FName GetSerializedType() const override { return FName("Property"); }
 
-	UMovieSceneTrackRecorder* CreateTrackRecorderForPropertyEnum(ESerializedPropertyType ePropertyType, const FName& InPropertyToRecord) const;
+	UE_API UMovieSceneTrackRecorder* CreateTrackRecorderForPropertyEnum(ESerializedPropertyType ePropertyType, const FName& InPropertyToRecord) const;
 
 };
 
-UCLASS(BlueprintType)
-class TAKETRACKRECORDERS_API UMovieScenePropertyTrackRecorder : public UMovieSceneTrackRecorder
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieScenePropertyTrackRecorder : public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 protected:
 	// UMovieSceneTrackRecorder Interface
-	virtual void CreateTrackImpl() override;
-	virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
-	virtual void FinalizeTrackImpl() override;
-	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual void CreateTrackImpl() override;
+	UE_API virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
+	UE_API virtual void FinalizeTrackImpl() override;
+	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
 	// ~UMovieSceneTrackRecorder Interface
 
 	virtual void SetSavedRecordingDirectory(const FString& InDirectory) override
 	{
 		Directory = InDirectory;
 	}
-	virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
+	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
 
 
 public:
@@ -64,3 +66,5 @@ public:
 	/** Cached Directory Name for serialization, used later when we create the PropertyRecorder*/
 	FString Directory;
 };
+
+#undef UE_API

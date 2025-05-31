@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "MeshBuilder.h"
 
+#define UE_API MESHBUILDER_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshBuilder, Log, All);
 
 class UStaticMesh;
@@ -13,10 +15,10 @@ class FStaticMeshLODGroup;
 class USkeletalMesh;
 class FSkeletalMeshRenderData;
 
-class MESHBUILDER_API FSkeletalMeshBuilder : public FMeshBuilder
+class FSkeletalMeshBuilder : public FMeshBuilder
 {
 public:
-	FSkeletalMeshBuilder();
+	UE_API FSkeletalMeshBuilder();
 
 	//No support for static mesh build in this class
 	virtual bool Build(FStaticMeshRenderData& OutRenderData, const struct FStaticMeshBuildParameters& BuildParameters) override
@@ -37,7 +39,7 @@ public:
 		return false;
 	}
 	
-	virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
+	UE_API virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
 
 	virtual ~FSkeletalMeshBuilder() {}
 
@@ -45,3 +47,4 @@ private:
 
 };
 
+#undef UE_API

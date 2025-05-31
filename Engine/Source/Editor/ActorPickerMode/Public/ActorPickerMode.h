@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API ACTORPICKERMODE_API
+
 class AActor;
 class FEditorModeTools;
 
@@ -15,12 +17,12 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterActor, const AActor*);
 /**
  * Actor picker mode module
  */
-class ACTORPICKERMODE_API FActorPickerModeModule : public IModuleInterface
+class FActorPickerModeModule : public IModuleInterface
 {
 public:
 	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	// End of IModuleInterface
 
 	/** 
@@ -29,21 +31,23 @@ public:
 	 * @param	InOnShouldFilterActor	Delegate used to only allow particular actors (empty to accept all actors; works alongside InOnGetAllowedClasses)
 	 * @param	InOnActorSelected		Delegate to call when a valid actor is selected
 	 */
-	void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const;
+	UE_API void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const;
 
 	/** Exit actor picking mode */
-	void EndActorPickingMode() const;
+	UE_API void EndActorPickingMode() const;
 
 	/** @return Whether or not actor picking mode is currently active */
-	bool IsInActorPickingMode() const;
+	UE_API bool IsInActorPickingMode() const;
 	
 private:
 
 	/** Handler for when the application is deactivated. */
-	void OnApplicationDeactivated(const bool IsActive) const;
+	UE_API void OnApplicationDeactivated(const bool IsActive) const;
 
-	static FEditorModeTools* GetLevelEditorModeManager();
+	static UE_API FEditorModeTools* GetLevelEditorModeManager();
 
 private:
 	FDelegateHandle OnApplicationDeactivatedHandle;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "MVVMDeveloperProjectSettings.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UK2Node;
 class UListViewBase;
 class UMVVMViewModelContextResolver;
@@ -63,25 +65,25 @@ enum class EMVVMDeveloperConversionFunctionFilterType : uint8
 /**
  * Implements the settings for the MVVM Editor
  */
-UCLASS(config=ModelViewViewModel, defaultconfig)
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMDeveloperProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=ModelViewViewModel, defaultconfig)
+class UMVVMDeveloperProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UMVVMDeveloperProjectSettings();
+	UE_API UMVVMDeveloperProjectSettings();
 
-	virtual FName GetCategoryName() const override;
-	virtual FText GetSectionText() const override;
+	UE_API virtual FName GetCategoryName() const override;
+	UE_API virtual FText GetSectionText() const override;
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
-	bool PropertyHasFiltering(const UStruct* ObjectStruct, const FProperty* Property) const;
-	bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property) const;
-	bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function) const;
-	bool IsConversionFunctionAllowed(const UBlueprint* Context, const UFunction* Function) const;
-	bool IsConversionFunctionAllowed(const UBlueprint* Context, const TSubclassOf<UK2Node> Function) const;
+	UE_API bool PropertyHasFiltering(const UStruct* ObjectStruct, const FProperty* Property) const;
+	UE_API bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property) const;
+	UE_API bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function) const;
+	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const UFunction* Function) const;
+	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const TSubclassOf<UK2Node> Function) const;
 
 	bool IsExecutionModeAllowed(EMVVMExecutionMode ExecutionMode) const
 	{
@@ -98,11 +100,11 @@ public:
 		return ConversionFunctionFilter;
 	}
 
-	TArray<const UClass*> GetAllowedConversionFunctionClasses() const;
-	TArray<const UClass*> GetDeniedConversionFunctionClasses() const;
+	UE_API TArray<const UClass*> GetAllowedConversionFunctionClasses() const;
+	UE_API TArray<const UClass*> GetDeniedConversionFunctionClasses() const;
 
-	bool IsExtensionSupportedForPanelClass(TSubclassOf<UPanelWidget> ClassToSupport) const;
-	bool IsExtensionSupportedForListViewBaseClass(TSubclassOf<UListViewBase> ClassToSupport) const;
+	UE_API bool IsExtensionSupportedForPanelClass(TSubclassOf<UPanelWidget> ClassToSupport) const;
+	UE_API bool IsExtensionSupportedForListViewBaseClass(TSubclassOf<UListViewBase> ClassToSupport) const;
 
 	/** Get generated functions permission list. */
 	FPathPermissionList& GetGeneratedFunctionPermissions() { return GeneratedFunctionPermissions; }
@@ -213,3 +215,5 @@ private:
 	/** MVVM Generated function permission list */
 	FPathPermissionList GeneratedFunctionPermissions;
 };
+
+#undef UE_API

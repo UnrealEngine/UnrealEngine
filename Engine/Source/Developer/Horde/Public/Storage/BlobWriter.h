@@ -9,16 +9,18 @@
 #include "RefName.h"
 #include "../SharedBufferView.h"
 
+#define UE_API HORDE_API
+
 struct FAliasInfo;
 struct FRefOptions;
 
 /**
  * Interface for writing data to the storage system.
  */
-class HORDE_API FBlobWriter
+class FBlobWriter
 {
 public:
-	virtual ~FBlobWriter();
+	UE_API virtual ~FBlobWriter();
 
 	/** Create another writer instance, allowing multiple threads to write in parallel. */
 	virtual TUniquePtr<FBlobWriter> Fork() = 0;
@@ -30,11 +32,11 @@ public:
 	virtual void AddImport(FBlobHandle Target) = 0;
 
 	/** Adds a named reference to the blob being built. */
-	void AddRef(const FRefName& RefName);
+	UE_API void AddRef(const FRefName& RefName);
 	virtual void AddRef(const FRefName& RefName, const FRefOptions& Options) = 0;
 
 	/** Gets a block of memory of the given size. */
-	void* GetOutputBuffer(size_t Size);
+	UE_API void* GetOutputBuffer(size_t Size);
 
 	/** Gets a block of memory, at least the given size. */
 	virtual FMutableMemoryView GetOutputBufferAsSpan(size_t UsedSize, size_t DesiredSize) = 0;
@@ -69,3 +71,5 @@ HORDE_API size_t MeasureString(const FUtf8StringView& Text);
 HORDE_API void WriteString(FBlobWriter& Writer, const char* Text);
 HORDE_API void WriteString(FBlobWriter& Writer, const FUtf8StringView& Text);
 HORDE_API void WriteString(FBlobWriter& Writer, const FUtf8String& Text);
+
+#undef UE_API

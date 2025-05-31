@@ -13,15 +13,17 @@
 
 #include "EditorUtilityObject.generated.h"
 
+#define UE_API BLUTILITY_API
 
-UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API UEditorUtilityObject : public UObject, public IAssetRegistryTagProviderInterface
+
+UCLASS(MinimalAPI, Abstract, Blueprintable, meta = (ShowWorldContextPin))
+class UEditorUtilityObject : public UObject, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_UCLASS_BODY()
 
 	// Standard function to execute
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
-	void Run();
+	UE_API void Run();
 
 	// we use this to call tool started delegate
 	virtual void PostLoad() override;
@@ -38,3 +40,5 @@ protected:
 	UPROPERTY(Category=Settings, EditDefaultsOnly, AssetRegistrySearchable, DisplayName="Run on Start-up")
 	bool bRunEditorUtilityOnStartup = false;
 };
+
+#undef UE_API

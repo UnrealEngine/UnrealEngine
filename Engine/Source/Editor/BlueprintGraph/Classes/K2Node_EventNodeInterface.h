@@ -9,13 +9,13 @@
 
 struct FEdGraphSchemaAction;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class BLUEPRINTGRAPH_API UK2Node_EventNodeInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UK2Node_EventNodeInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class BLUEPRINTGRAPH_API IK2Node_EventNodeInterface
+class IK2Node_EventNodeInterface
 {
 	GENERATED_BODY()
 

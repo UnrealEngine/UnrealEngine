@@ -7,7 +7,7 @@
 
 
 /** ZoneGraph Editor public interface */
-class ZONEGRAPHEDITOR_API IZoneGraphEditor : public FAssetEditorToolkit
+class IZoneGraphEditor : public FAssetEditorToolkit
 {
 public:
 

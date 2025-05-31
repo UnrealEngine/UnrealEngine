@@ -11,6 +11,8 @@
 
 #include "RigVMSelectNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UObject;
 class URigVMPin;
 struct FRigVMTemplate;
@@ -18,16 +20,16 @@ struct FRigVMTemplate;
 /**
  * A select node is used to select between multiple values
  */
-UCLASS(BlueprintType, Deprecated)
-class RIGVMDEVELOPER_API UDEPRECATED_RigVMSelectNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType, Deprecated)
+class UDEPRECATED_RigVMSelectNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Override from URigVMTemplateNode
-	virtual FName GetNotation() const override;
-	virtual const FRigVMTemplate* GetTemplate() const override;
+	UE_API virtual FName GetNotation() const override;
+	UE_API virtual const FRigVMTemplate* GetTemplate() const override;
 	virtual bool IsSingleton() const override { return false; }
 
 	// Override from URigVMNode
@@ -36,7 +38,7 @@ public:
 	
 protected:
 
-	virtual bool AllowsLinksOn(const URigVMPin* InPin) const override;
+	UE_API virtual bool AllowsLinksOn(const URigVMPin* InPin) const override;
 
 private:
 
@@ -55,3 +57,4 @@ private:
 	friend class URigVMPin;
 };
 
+#undef UE_API

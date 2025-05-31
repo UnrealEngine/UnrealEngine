@@ -7,6 +7,8 @@
 #include "UObject/ObjectMacros.h"
 #include "MVVMDebugItemId.h"
 
+#define UE_API MODELVIEWVIEWMODELDEBUGGER_API
+
 struct FMVVMViewDebugEntry;
 struct FMVVMViewClassDebugEntry;
 struct FMVVMViewModelDebugEntry;
@@ -15,7 +17,7 @@ class UMVVMViewClass;
 namespace UE::MVVM
 {
 
-class MODELVIEWVIEWMODELDEBUGGER_API FDebugSnapshot
+class FDebugSnapshot
 {
 private:
 	TArray<TSharedPtr<FMVVMViewDebugEntry>> Views;
@@ -32,13 +34,15 @@ public:
 		return ViewModels;
 	}
 
-	TSharedPtr<FMVVMViewDebugEntry> FindView(FGuid Id) const;
-	TSharedPtr<FMVVMViewModelDebugEntry> FindViewModel(FGuid Id) const;
+	UE_API TSharedPtr<FMVVMViewDebugEntry> FindView(FGuid Id) const;
+	UE_API TSharedPtr<FMVVMViewModelDebugEntry> FindViewModel(FGuid Id) const;
 
-	static TSharedPtr<FDebugSnapshot> CreateSnapshot();
+	static UE_API TSharedPtr<FDebugSnapshot> CreateSnapshot();
 
 private:
-	TSharedRef<FMVVMViewClassDebugEntry> FindOrAddViewClassEntry(const UMVVMViewClass* ViewClass);
+	UE_API TSharedRef<FMVVMViewClassDebugEntry> FindOrAddViewClassEntry(const UMVVMViewClass* ViewClass);
 };
 
 };
+
+#undef UE_API

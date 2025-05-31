@@ -18,21 +18,23 @@
 
 #include "RigVMCompiler.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class URigVMFunctionReferenceNode;
 struct FRigVMGraphFunctionData;
 struct FRigVMGraphFunctionHeader;
 struct FRigVMFunctionCompilationData;
 
 USTRUCT(BlueprintType)
-struct RIGVMDEVELOPER_API FRigVMCompileSettings
+struct FRigVMCompileSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	FRigVMCompileSettings();
+	UE_API FRigVMCompileSettings();
 
-	FRigVMCompileSettings(UScriptStruct* InExecuteContextScriptStruct);
+	UE_API FRigVMCompileSettings(UScriptStruct* InExecuteContextScriptStruct);
 
 	UScriptStruct* GetExecuteContextStruct() const { return ASTSettings.ExecuteContextStruct; }
 	void SetExecuteContextStruct(UScriptStruct* InExecuteContextScriptStruct) { ASTSettings.ExecuteContextStruct = InExecuteContextScriptStruct; }
@@ -85,9 +87,9 @@ public:
 		return Settings;
 	}
 
-	void ReportInfo(const FString& InMessage) const;
-	void ReportWarning(const FString& InMessage) const;
-	void ReportError(const FString& InMessage) const;
+	UE_API void ReportInfo(const FString& InMessage) const;
+	UE_API void ReportWarning(const FString& InMessage) const;
+	UE_API void ReportError(const FString& InMessage) const;
 
 	template <typename... Types>
 		void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
@@ -122,7 +124,7 @@ public:
 	}
 };
 
-class RIGVMDEVELOPER_API FRigVMCompileSettingsDuringLoadGuard
+class FRigVMCompileSettingsDuringLoadGuard
 {
 public:
 
@@ -135,7 +137,7 @@ private:
 	TGuardValue<bool> ASTErrorsAsNotifications;
 };
 
-struct RIGVMDEVELOPER_API FRigVMCompilerWorkData
+struct FRigVMCompilerWorkData
 {
 public:
 	FRigVMCompileSettings Settings;
@@ -186,13 +188,13 @@ public:
 	TMap<ERigVMMemoryType, TArray<FRigVMPropertyPathDescription>> PropertyPathDescriptions;
 	TMap<ERigVMMemoryType, TArray<FRigVMPropertyDescription>> PropertyDescriptions;
 
-	FRigVMOperand AddProperty(ERigVMMemoryType InMemoryType, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue = FString());
-	FRigVMOperand FindProperty(ERigVMMemoryType InMemoryType, const FName& InName) const;
-	FRigVMPropertyDescription GetProperty(const FRigVMOperand& InOperand);
-	int32 FindOrAddPropertyPath(const FRigVMOperand& InOperand, const FString& InHeadCPPType, const FString& InSegmentPath);
-	const FProperty* GetPropertyForOperand(const FRigVMOperand& InOperand) const;
-	TRigVMTypeIndex GetTypeIndexForOperand(const FRigVMOperand& InOperand) const;
-	FName GetUniquePropertyName(ERigVMMemoryType InMemoryType, const FName& InDesiredName) const;
+	UE_API FRigVMOperand AddProperty(ERigVMMemoryType InMemoryType, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue = FString());
+	UE_API FRigVMOperand FindProperty(ERigVMMemoryType InMemoryType, const FName& InName) const;
+	UE_API FRigVMPropertyDescription GetProperty(const FRigVMOperand& InOperand);
+	UE_API int32 FindOrAddPropertyPath(const FRigVMOperand& InOperand, const FString& InHeadCPPType, const FString& InSegmentPath);
+	UE_API const FProperty* GetPropertyForOperand(const FRigVMOperand& InOperand) const;
+	UE_API TRigVMTypeIndex GetTypeIndexForOperand(const FRigVMOperand& InOperand) const;
+	UE_API FName GetUniquePropertyName(ERigVMMemoryType InMemoryType, const FName& InDesiredName) const;
 
 	TSharedPtr<FRigVMParserAST> AST;
 	
@@ -229,9 +231,9 @@ public:
 	TArray<uint32> LazyBlocksToProcess;
 	TOptional<uint32> CurrentBlockHash;
 
-	void ReportInfo(const FString& InMessage) const;
-	void ReportWarning(const FString& InMessage) const;
-	void ReportError(const FString& InMessage) const;
+	UE_API void ReportInfo(const FString& InMessage) const;
+	UE_API void ReportWarning(const FString& InMessage) const;
+	UE_API void ReportError(const FString& InMessage) const;
 
 	template <typename... Types>
 	void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
@@ -252,8 +254,8 @@ public:
 	}
 
 	FRigVMReportDelegate OriginalReportDelegate;
-	void OverrideReportDelegate(bool& bEncounteredASTError, bool& bSurpressedASTError);
-	void RemoveOverrideReportDelegate();
+	UE_API void OverrideReportDelegate(bool& bEncounteredASTError, bool& bSurpressedASTError);
+	UE_API void RemoveOverrideReportDelegate();
 
 	void Clear()
 	{
@@ -291,14 +293,14 @@ public:
 
 DECLARE_DELEGATE_RetVal_OneParam(const FRigVMFunctionCompilationData*, FRigVMCompiler_GetFunctionCompilationData, const FRigVMGraphFunctionHeader& Header);
 
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMCompiler : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMCompiler : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	URigVMCompiler();
+	UE_API URigVMCompiler();
 
 	UPROPERTY()
 	FRigVMCompileSettings Settings_DEPRECATED;
@@ -316,58 +318,58 @@ public:
 	bool Compile(TArray<URigVMGraph*> InGraphs, URigVMController* InController, URigVM* OutVM, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InAST = TSharedPtr<FRigVMParserAST>(), FRigVMFunctionCompilationData* OutFunctionCompilationData = nullptr) { return false; }
 
 	UE_DEPRECATED(5.4, "Please use CompileFunction with Settings param.")
-	bool Compile(TArray<URigVMGraph*> InGraphs, URigVMController* InController, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InAST = TSharedPtr<FRigVMParserAST>(), FRigVMFunctionCompilationData* OutFunctionCompilationData = nullptr);
+	UE_API bool Compile(TArray<URigVMGraph*> InGraphs, URigVMController* InController, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InAST = TSharedPtr<FRigVMParserAST>(), FRigVMFunctionCompilationData* OutFunctionCompilationData = nullptr);
 
-	bool Compile(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*> InGraphs, URigVMController* InController, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InAST = TSharedPtr<FRigVMParserAST>(), FRigVMFunctionCompilationData* OutFunctionCompilationData = nullptr);
+	UE_API bool Compile(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*> InGraphs, URigVMController* InController, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InAST = TSharedPtr<FRigVMParserAST>(), FRigVMFunctionCompilationData* OutFunctionCompilationData = nullptr);
 
 	UE_DEPRECATED(5.3, "Please use CompileFunction with Context param.")
 	bool CompileFunction(const URigVMLibraryNode* InLibraryNode, URigVMController* InController, FRigVMFunctionCompilationData* OutFunctionCompilationData) { return false; }
 
 	UE_DEPRECATED(5.4, "Please use CompileFunction with Settings param.")
-	bool CompileFunction(const URigVMLibraryNode* InLibraryNode, URigVMController* InController, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
+	UE_API bool CompileFunction(const URigVMLibraryNode* InLibraryNode, URigVMController* InController, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
 
-	bool CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
+	UE_API bool CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
 
 	FRigVMCompiler_GetFunctionCompilationData GetFunctionCompilationData;
 	TMap<FString, const FRigVMFunctionCompilationData*> CompiledFunctions;
 
-	static UScriptStruct* GetScriptStructForCPPType(const FString& InCPPType);
-	static FString GetPinHash(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue = false, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
+	static UE_API UScriptStruct* GetScriptStructForCPPType(const FString& InCPPType);
+	static UE_API FString GetPinHash(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue = false, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
 
 	// follows assignment expressions to find the source ref counted containers
 	// since ref counted containers are not copied for assignments.
 	// this is currently only used for arrays.
-	static const FRigVMVarExprAST* GetSourceVarExpr(const FRigVMExprAST* InExpr);
+	static UE_API const FRigVMVarExprAST* GetSourceVarExpr(const FRigVMExprAST* InExpr);
 
-	void MarkDebugWatch(const FRigVMCompileSettings& InSettings, bool bRequired, URigVMPin* InPin, URigVM* OutVM, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InRuntimeAST);
+	UE_API void MarkDebugWatch(const FRigVMCompileSettings& InSettings, bool bRequired, URigVMPin* InPin, URigVM* OutVM, TMap<FString, FRigVMOperand>* OutOperands, TSharedPtr<FRigVMParserAST> InRuntimeAST);
 
 private:
 
 	const URigVMLibraryNode* CurrentCompilationFunction = nullptr;
 	TSet<const URigVMLibraryNode*> FunctionCompilationStack;
 
-	TArray<URigVMPin*> GetLinkedPins(URigVMPin* InPin, bool bInputs = true, bool bOutputs = true, bool bRecursive = true);
-	int32 GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct);
+	UE_API TArray<URigVMPin*> GetLinkedPins(URigVMPin* InPin, bool bInputs = true, bool bOutputs = true, bool bRecursive = true);
+	UE_API int32 GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct);
 
-	static FString GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue = false, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
+	static UE_API FString GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue = false, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
 
-	bool TraverseExpression(const FRigVMExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseChildren(const FRigVMExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseBlock(const FRigVMBlockExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseLiteral(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseExternalVar(const FRigVMExternalVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseCopy(const FRigVMCopyExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseCachedValue(const FRigVMCachedValueExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseExit(const FRigVMExitExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
-	bool TraverseInvokeEntry(const FRigVMInvokeEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseExpression(const FRigVMExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseChildren(const FRigVMExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseBlock(const FRigVMBlockExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseLiteral(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseExternalVar(const FRigVMExternalVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseCopy(const FRigVMCopyExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseCachedValue(const FRigVMCachedValueExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseExit(const FRigVMExitExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseInvokeEntry(const FRigVMInvokeEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 
-	void AddCopyOperator(
+	UE_API void AddCopyOperator(
 		const FRigVMCopyOp& InOp,
 		const FRigVMAssignExprAST* InAssignExpr,
 		const FRigVMVarExprAST* InSourceExpr,
@@ -375,22 +377,22 @@ private:
 		FRigVMCompilerWorkData& WorkData,
 		bool bDelayCopyOperations = true);
 
-	void AddCopyOperator(
+	UE_API void AddCopyOperator(
 		const FRigVMCompilerWorkData::FCopyOpInfo& CopyOpInfo,
 		FRigVMCompilerWorkData& WorkData,
 		bool bDelayCopyOperations = true);
 
-	FRigVMOperand FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData, bool bIsDebugValue = false);
-	const FRigVMCompilerWorkData::FRigVMASTProxyArray& FindProxiesWithSharedOperand(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API FRigVMOperand FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData, bool bIsDebugValue = false);
+	UE_API const FRigVMCompilerWorkData::FRigVMASTProxyArray& FindProxiesWithSharedOperand(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData);
 
-	static FString GetPinNameWithDirectionPrefix(const URigVMPin* Pin);
-	static int32 GetOperandFunctionInterfaceParameterIndex(const TArray<FString>& OperandsPinNames, const FRigVMFunctionCompilationData* FunctionCompilationData, const FRigVMOperand& Operand);
+	static UE_API FString GetPinNameWithDirectionPrefix(const URigVMPin* Pin);
+	static UE_API int32 GetOperandFunctionInterfaceParameterIndex(const TArray<FString>& OperandsPinNames, const FRigVMFunctionCompilationData* FunctionCompilationData, const FRigVMOperand& Operand);
 
-	bool ValidateNode(const FRigVMCompileSettings& InSettings, URigVMNode* InNode, bool bCheck = true);
+	UE_API bool ValidateNode(const FRigVMCompileSettings& InSettings, URigVMNode* InNode, bool bCheck = true);
 	
-	void ReportInfo(const FRigVMCompileSettings& InSettings, const FString& InMessage);
-	void ReportWarning(const FRigVMCompileSettings& InSettings, const FString& InMessage);
-	void ReportError(const FRigVMCompileSettings& InSettings, const FString& InMessage);
+	UE_API void ReportInfo(const FRigVMCompileSettings& InSettings, const FString& InMessage);
+	UE_API void ReportWarning(const FRigVMCompileSettings& InSettings, const FString& InMessage);
+	UE_API void ReportError(const FRigVMCompileSettings& InSettings, const FString& InMessage);
 
 	template <typename... Types>
 	void ReportInfof(const FRigVMCompileSettings& InSettings, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
@@ -414,7 +416,7 @@ private:
 	friend class FFunctionCompilationScope;
 };
 
-class RIGVMDEVELOPER_API FFunctionCompilationScope
+class FFunctionCompilationScope
 {
 public:
 	FFunctionCompilationScope(URigVMCompiler* InCompiler, const URigVMLibraryNode* InLibraryNode)
@@ -432,3 +434,5 @@ private:
 	URigVMCompiler* Compiler;
 	const URigVMLibraryNode* LibraryNode;
 };
+
+#undef UE_API

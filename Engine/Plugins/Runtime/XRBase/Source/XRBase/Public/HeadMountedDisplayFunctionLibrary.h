@@ -9,11 +9,13 @@
 #include "IIdentifiableXRDevice.h" // for FXRDeviceId
 #include "HeadMountedDisplayFunctionLibrary.generated.h"
 
+#define UE_API XRBASE_API
+
 DECLARE_DYNAMIC_DELEGATE_OneParam(FXRDeviceOnDisconnectDelegate, const FString, OutReason);
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FXRTimedInputActionDelegate, const float, Value, const FTimespan, Time);
 
-UCLASS()
-class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
@@ -23,7 +25,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return (Boolean)  status of HMD
 	 */
 	UFUNCTION(BlueprintPure, Category="Input|HeadMountedDisplay", meta = (KeyWords = "HMD"))
-	static bool IsHeadMountedDisplayEnabled();
+	static UE_API bool IsHeadMountedDisplayEnabled();
 
 	/**
 	* Returns whether or not the HMD hardware is connected and ready to use.  It may or may not actually be in use.
@@ -31,7 +33,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @return (Boolean)  status whether the HMD hardware is connected and ready to use.  It may or may not actually be in use. 
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (KeyWords = "HMD"))
-	static bool IsHeadMountedDisplayConnected();
+	static UE_API bool IsHeadMountedDisplayConnected();
 
 	/**
 	 * Switches to/from using HMD and stereo rendering.
@@ -40,7 +42,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return (Boolean)		True, if the request was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|HeadMountedDisplay")
-	static bool EnableHMD(bool bEnable);
+	static UE_API bool EnableHMD(bool bEnable);
 
 	/**
 	 * Returns the name of the device, so scripts can modify their behaviour appropriately
@@ -48,7 +50,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return	FName specific to the currently active HMD device type.  "None" implies no device, "Unknown" implies a device with no description.
 	 */
 	UFUNCTION(BlueprintPure, Category="Input|HeadMountedDisplay")
-	static FName GetHMDDeviceName();
+	static UE_API FName GetHMDDeviceName();
 
 	/**
 	 * Returns the flags for the device, so scripts can modify their behaviour appropriately
@@ -56,13 +58,13 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return	IsAR, IsTablet, IsHeadMounted.  Returns false
 	 */
 	UFUNCTION(BlueprintPure, Category="Input|HeadMountedDisplay")
-	static int32 GetXRSystemFlags();
+	static UE_API int32 GetXRSystemFlags();
 
 	/**
 	 * Returns name of tracking system specific version string.
 	 */
 	UFUNCTION(BlueprintPure, Category = "HeadMountedDisplay")
-	static FString GetVersionString();
+	static UE_API FString GetVersionString();
 
 	/**
 	* Returns the worn state of the device.
@@ -70,7 +72,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @return	Unknown, Worn, NotWorn.  If the platform does not detect this it will always return Unknown.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay")
-	static EHMDWornState::Type GetHMDWornState();
+	static UE_API EHMDWornState::Type GetHMDWornState();
 
 	/**
 	 * Grabs the current orientation and position for the HMD.  If positional tracking is not available, DevicePosition will be a zero vector
@@ -79,19 +81,19 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param DevicePosition	(out) The device's current position, in its own tracking space
 	 */
 	UFUNCTION(BlueprintPure, Category="Input|HeadMountedDisplay")
-	static void GetOrientationAndPosition(FRotator& DeviceRotation, FVector& DevicePosition);
+	static UE_API void GetOrientationAndPosition(FRotator& DeviceRotation, FVector& DevicePosition);
 
 	/**
 	* If the HMD supports positional tracking, whether or not we are currently being tracked
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay")
-	static bool HasValidTrackingPosition();
+	static UE_API bool HasValidTrackingPosition();
 
 	/**
 	* If the HMD has multiple positional tracking sensors, return a total number of them currently connected.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay")
-	static int32 GetNumOfTrackingSensors();
+	static UE_API int32 GetNumOfTrackingSensors();
 
 	/**
 	 * If the HMD has a positional sensor, this will return the game-world location of it, as well as the parameters for the bounding region of tracking.
@@ -110,7 +112,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param IsActive			(out) True, if the query for the specified sensor succeeded.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (AdvancedDisplay = "LeftFOV,RightFOV,TopFOV,BottomFOV,Distance,NearPlane,FarPlane"))
-	static void GetTrackingSensorParameters(FVector& Origin, FRotator& Rotation, float& LeftFOV, float& RightFOV, float& TopFOV, float& BottomFOV, float& Distance, float& NearPlane, float& FarPlane, bool& IsActive, int32 Index = 0);
+	static UE_API void GetTrackingSensorParameters(FVector& Origin, FRotator& Rotation, float& LeftFOV, float& RightFOV, float& TopFOV, float& BottomFOV, float& Distance, float& NearPlane, float& FarPlane, bool& IsActive, int32 Index = 0);
 
 	/** 
 	 * Resets orientation by setting roll and pitch to 0, assuming that current yaw is forward direction and assuming
@@ -120,7 +122,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param Options			(in) specifies either position, orientation or both should be reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|HeadMountedDisplay")
-	static void ResetOrientationAndPosition(float Yaw = 0.f, EOrientPositionSelector::Type Options = EOrientPositionSelector::OrientationAndPosition);
+	static UE_API void ResetOrientationAndPosition(float Yaw = 0.f, EOrientPositionSelector::Type Options = EOrientPositionSelector::OrientationAndPosition);
 
 	/** 
 	 * Sets near and far clipping planes (NCP and FCP) for stereo rendering. Similar to 'stereo ncp= fcp' console command, but NCP and FCP set by this
@@ -130,7 +132,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param Far				(in) Far clipping plane, in centimeters
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|HeadMountedDisplay")
-	static void SetClippingPlanes(float Near, float Far);
+	static UE_API void SetClippingPlanes(float Near, float Far);
 
 	/**
 	 * Returns the current XR secondary screen precentage. This sets the final
@@ -145,7 +147,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return (float)	The secondary screen percentage to be used in XR mode.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (DisplayName = "Get XR Secondary Screen Percentage"))
-	static float GetXRSecondaryScreenPercentage();
+	static UE_API float GetXRSecondaryScreenPercentage();
 
 	/** 
 	 * Returns the current XR pixel density. This sets the final
@@ -173,7 +175,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @param NewScale	Specifies how many Unreal units correspond to one meter in the real world
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay", meta = (WorldContext = "WorldContext"))
-	static void SetWorldToMetersScale(UObject* WorldContext, float NewScale = 100.f);
+	static UE_API void SetWorldToMetersScale(UObject* WorldContext, float NewScale = 100.f);
 
 	/**
 	* Returns the World to Meters scale, which corresponds to the scale of the world as perceived by the player
@@ -181,26 +183,26 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @return	How many Unreal units correspond to one meter in the real world
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (WorldContext = "WorldContext"))
-	static float GetWorldToMetersScale(UObject* WorldContext);
+	static UE_API float GetWorldToMetersScale(UObject* WorldContext);
 
 	/**
 	 * Sets current tracking origin type (eye level or floor level).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay")
-	static void SetTrackingOrigin(TEnumAsByte<EHMDTrackingOrigin::Type> Origin);
+	static UE_API void SetTrackingOrigin(TEnumAsByte<EHMDTrackingOrigin::Type> Origin);
 
 	/**
 	 * Returns current tracking origin type (eye level or floor level).
 	 */
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay")
-	static TEnumAsByte<EHMDTrackingOrigin::Type> GetTrackingOrigin();
+	static UE_API TEnumAsByte<EHMDTrackingOrigin::Type> GetTrackingOrigin();
 
 	/**
 	 * Returns a transform that can be used to convert points from tracking space to world space.
 	 * Does NOT include the set WorldToMeters scale, as that is added in by the backing XR system to their tracking space poses.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay",  meta=(WorldContext="WorldContext"))
-	static FTransform GetTrackingToWorldTransform(UObject* WorldContext);
+	static UE_API FTransform GetTrackingToWorldTransform(UObject* WorldContext);
 
 	/**
 	* Called to calibrate the offset transform between an external tracking source and the internal tracking source
@@ -212,7 +214,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @param ExternalTrackingTransform		The transform in world-coordinates, of the reference marker of the external tracking system
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|ExternalTracking")
-	static void CalibrateExternalTrackingToHMD(const FTransform& ExternalTrackingTransform);
+	static UE_API void CalibrateExternalTrackingToHMD(const FTransform& ExternalTrackingTransform);
 
 	/**
 	* Called after calibration to attempt to pull the internal tracker (e.g. HMD tracking) in line with the external tracker
@@ -223,7 +225,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @param ExternalTrackingTransform		The transform in world-coordinates, of the reference marker of the external tracking system
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|ExternalTracking")
-	static void UpdateExternalTrackingHMDPosition(const FTransform& ExternalTrackingTransform);
+	static UE_API void UpdateExternalTrackingHMDPosition(const FTransform& ExternalTrackingTransform);
 
 	/**
 	 * Returns current state of VR focus.
@@ -232,27 +234,27 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param bHasFocus		(out) if set to true, then this App currently has VR focus.
 	 */
 	UFUNCTION(BlueprintPure, Category="Input|HeadMountedDisplay", meta=(DisplayName="Get VR Focus State"))
-	static void GetVRFocusState(bool& bUseFocus, bool& bHasFocus);
+	static UE_API void GetVRFocusState(bool& bUseFocus, bool& bHasFocus);
 
 	/**
 	* Return true if spectator screen mode control is available.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay|SpectatorScreen")
-	static bool IsSpectatorScreenModeControllable();
+	static UE_API bool IsSpectatorScreenModeControllable();
 
 	/**
 	* Sets the social screen mode.
 	* @param Mode				(in) The social screen Mode.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|SpectatorScreen")
-	static void SetSpectatorScreenMode(ESpectatorScreenMode Mode);
+	static UE_API void SetSpectatorScreenMode(ESpectatorScreenMode Mode);
 
 	/**
 	* Change the texture displayed on the social screen
 	* @param	InTexture: new Texture2D
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|SpectatorScreen")
-	static void SetSpectatorScreenTexture(UTexture* InTexture);
+	static UE_API void SetSpectatorScreenTexture(UTexture* InTexture);
 
 	/**
 	* Setup the layout for ESpectatorScreenMode::TexturePlusEye.
@@ -264,7 +266,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* @param	bClearBlack: if true the render target will be drawn black before either rect is drawn.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay|SpectatorScreen")
-	static void SetSpectatorScreenModeTexturePlusEyeLayout(FVector2D EyeRectMin, FVector2D EyeRectMax, FVector2D TextureRectMin, FVector2D TextureRectMax, bool bDrawEyeFirst = true, bool bClearBlack = false, bool bUseAlpha = false);
+	static UE_API void SetSpectatorScreenModeTexturePlusEyeLayout(FVector2D EyeRectMin, FVector2D EyeRectMax, FVector2D TextureRectMin, FVector2D TextureRectMax, bool bDrawEyeFirst = true, bool bClearBlack = false, bool bUseAlpha = false);
 
 	/**
 	 * Multiply the post-compositor frame by a color and add a bias.
@@ -276,7 +278,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return  (boolean)		True if successful, false if unsuccessful or unsupported.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|HeadMountedDisplay")
-	static bool SetHMDColorScaleAndBias(FLinearColor ColorScale, FLinearColor ColorBias);
+	static UE_API bool SetHMDColorScaleAndBias(FLinearColor ColorScale, FLinearColor ColorBias);
 
 	/**
 	 * Cross XR-System query that will list all XR devices currently being tracked.
@@ -287,7 +289,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @return A list of device identifiers matching the query. Use these to query and operate on the device (e.g. through GetDevicePose, AddDeviceVisualizationComponent, etc.)
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|XRTracking")
-	static TArray<FXRDeviceId> EnumerateTrackedDevices(const FName SystemId = NAME_None, EXRTrackedDeviceType DeviceType = EXRTrackedDeviceType::Any);
+	static UE_API TArray<FXRDeviceId> EnumerateTrackedDevices(const FName SystemId = NAME_None, EXRTrackedDeviceType DeviceType = EXRTrackedDeviceType::Any);
 
 	/**
 	 * Cross XR-System query that returns a specific device's tracked position and orientation (in tracking space).
@@ -299,7 +301,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  Position					[out] Represents the device's current position - NOTE: this value is not late updated and will be behind the render thread
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|XRTracking")
-	static void GetDevicePose(const FXRDeviceId& XRDeviceId, bool& bIsTracked, FRotator& Orientation, bool& bHasPositionalTracking, FVector& Position);
+	static UE_API void GetDevicePose(const FXRDeviceId& XRDeviceId, bool& bIsTracked, FRotator& Orientation, bool& bHasPositionalTracking, FVector& Position);
 
 	/**
 	 * Cross XR-System query that returns a specific device's position and orientation in world space.
@@ -311,7 +313,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  Position					[out] Represents the device's current position - NOTE: this value is not late updated and will be behind the render thread
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|XRTracking",  meta=(WorldContext="WorldContext"))
-	static void GetDeviceWorldPose(UObject* WorldContext, const FXRDeviceId& XRDeviceId, bool& bIsTracked, FRotator& Orientation, bool& bHasPositionalTracking, FVector& Position);
+	static UE_API void GetDeviceWorldPose(UObject* WorldContext, const FXRDeviceId& XRDeviceId, bool& bIsTracked, FRotator& Orientation, bool& bHasPositionalTracking, FVector& Position);
 
 	/**
 	 * Cross XR-System query that returns whether the specified device is tracked or not.
@@ -319,13 +321,13 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  XRDeviceId	Specifies the device you're querying for.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input|XRTracking")
-	static bool IsDeviceTracking(const FXRDeviceId& XRDeviceId);
+	static UE_API bool IsDeviceTracking(const FXRDeviceId& XRDeviceId);
 
 	/**
 	 * Cross XR-System query that returns critical information about the HMD display (position, orientation, device name)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static void GetHMDData(UObject* WorldContext, FXRHMDData& HMDData);
+	static UE_API void GetHMDData(UObject* WorldContext, FXRHMDData& HMDData);
 
 	/**
 	 * Cross XR-System query that returns critical information about the motion controller (position, orientation, hand/finger position)
@@ -335,7 +337,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  MotionControllerData		[out] Struct filled with information about the motion controller state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking", meta=(DeprecatedFunction, Deprecationmessage="Replaced with GetMotionControllerState/GetHandTrackingState for 5.5."))
-	static void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData);
+	static UE_API void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData);
 
 	/**
 	 * Cross XR-System query that returns critical information about the motion controller (position, orientation)
@@ -346,7 +348,7 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  MotionControllerData		[out] Struct filled with information about the motion controller state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType ControllerPoseType, FXRMotionControllerState& MotionControllerState);
+	static UE_API void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType ControllerPoseType, FXRMotionControllerState& MotionControllerState);
 
 	/**
 	 * Cross XR-System query that returns critical information about the motion controller (position, orientation, hand/finger position)
@@ -357,24 +359,24 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	 * @param  HandTrackingData			[out] Struct filled with information about the hand tracking state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState);
+	static UE_API void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState);
 
 	/**
 	 * Get the openXR interaction profile name for the given controller. Returns true if the openxr call is successfully made.  The string may be empty
 	 * if there is no interaction profile associated with the controller.
 	 */	
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking|OpenXR")
-	static bool GetCurrentInteractionProfile(const EControllerHand Hand, FString& InteractionProfile);
+	static UE_API bool GetCurrentInteractionProfile(const EControllerHand Hand, FString& InteractionProfile);
 	
 	/** Connect to a remote device */
 	UFUNCTION(BlueprintCallable, Category = "XR|HeadMountedDisplay")
-	static EXRDeviceConnectionResult::Type ConnectRemoteXRDevice(const FString& IpAddress, const int32 BitRate);
+	static UE_API EXRDeviceConnectionResult::Type ConnectRemoteXRDevice(const FString& IpAddress, const int32 BitRate);
 	/** Disconnect remote AR Device */
 	UFUNCTION(BlueprintCallable, Category = "XR|HeadMountedDisplay")
-	static void DisconnectRemoteXRDevice();
+	static UE_API void DisconnectRemoteXRDevice();
 	UFUNCTION(BlueprintCallable, Category = "XR|HeadMountedDisplay")
-	static void SetXRDisconnectDelegate(const FXRDeviceOnDisconnectDelegate& InDisconnectedDelegate);
-	static FXRDeviceOnDisconnectDelegate OnXRDeviceOnDisconnectDelegate;
+	static UE_API void SetXRDisconnectDelegate(const FXRDeviceOnDisconnectDelegate& InDisconnectedDelegate);
+	static UE_API FXRDeviceOnDisconnectDelegate OnXRDeviceOnDisconnectDelegate;
 
 	/** 
 	* Hook up a delegate to get an OpenXR action event with action time.  
@@ -384,11 +386,11 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* Note: this is likely to be replaced by native support for event times in the core input system at some time in the future.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static void SetXRTimedInputActionDelegate(const FName& ActionName, const FXRTimedInputActionDelegate& InDelegate);
+	static UE_API void SetXRTimedInputActionDelegate(const FName& ActionName, const FXRTimedInputActionDelegate& InDelegate);
 	//** Clear a delegate to get an OpenXR action event with action time.*/
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static void ClearXRTimedInputActionDelegate(const FName& ActionPath);
-	static TMap<FName, FXRTimedInputActionDelegate> OnXRTimedInputActionDelegateMap;
+	static UE_API void ClearXRTimedInputActionDelegate(const FName& ActionPath);
+	static UE_API TMap<FName, FXRTimedInputActionDelegate> OnXRTimedInputActionDelegateMap;
 
 	/**
 	* Get the transform and potentially velocity data at a specified time near the current frame in unreal world space.
@@ -402,27 +404,29 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	* In some cases that is OK becuase the resulting final rotation is the same, but in some cases it would generate incorrect results.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static bool GetControllerTransformForTime2(UObject* WorldContext, const int32 ControllerIndex, const FName MotionSource, FTimespan Time, bool& bTimeWasUsed, FRotator& Orientation, FVector& Position, bool& bProvidedLinearVelocity, FVector& LinearVelocity, bool& bProvidedAngularVelocity, FRotator& AngularVelocity, bool& bProvidedLinearAcceleration, FVector& LinearAcceleration);
+	static UE_API bool GetControllerTransformForTime2(UObject* WorldContext, const int32 ControllerIndex, const FName MotionSource, FTimespan Time, bool& bTimeWasUsed, FRotator& Orientation, FVector& Position, bool& bProvidedLinearVelocity, FVector& LinearVelocity, bool& bProvidedAngularVelocity, FRotator& AngularVelocity, bool& bProvidedLinearAcceleration, FVector& LinearAcceleration);
 
 	/**
 	 * Get the bounds of the area where the user can freely move while remaining tracked centered around the specified origin
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static FVector2D GetPlayAreaBounds(TEnumAsByte<EHMDTrackingOrigin::Type> Origin = EHMDTrackingOrigin::Stage);
+	static UE_API FVector2D GetPlayAreaBounds(TEnumAsByte<EHMDTrackingOrigin::Type> Origin = EHMDTrackingOrigin::Stage);
 
 	/**
 	 * Get the transform of the specified tracking origin, if available.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static bool GetTrackingOriginTransform(TEnumAsByte<EHMDTrackingOrigin::Type> Origin, FTransform& OutTransform);
+	static UE_API bool GetTrackingOriginTransform(TEnumAsByte<EHMDTrackingOrigin::Type> Origin, FTransform& OutTransform);
 
 	/**
 	 * Get the transform and dimensions of the playable area rectangle.  Returns false if none currently specified/available.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking")
-	static bool GetPlayAreaRect(FTransform& OutTransform, FVector2D& OutRect);
+	static UE_API bool GetPlayAreaRect(FTransform& OutTransform, FVector2D& OutRect);
 
 	/** Breaks an XR key apart into the interaction profile, handedness, motion source, indentifier and component. */
 	UFUNCTION(BlueprintPure, Category = "Input|XRTracking", meta = (NativeBreakFunc))
-	static void BreakKey(FKey InKey, FString& InteractionProfile, EControllerHand& Hand, FName& MotionSource, FString& Indentifier, FString& Component);
+	static UE_API void BreakKey(FKey InKey, FString& InteractionProfile, EControllerHand& Hand, FName& MotionSource, FString& Indentifier, FString& Component);
 };
+
+#undef UE_API

@@ -8,8 +8,8 @@
 
 #include "USDAssetImportData.generated.h"
 
-UCLASS()
-class USDCLASSES_API UUsdAssetImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UUsdAssetImportData : public UAssetImportData
 {
 	GENERATED_BODY()
 

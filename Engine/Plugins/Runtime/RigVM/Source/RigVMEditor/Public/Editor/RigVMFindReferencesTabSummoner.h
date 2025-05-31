@@ -7,21 +7,23 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
+#define UE_API RIGVMEDITOR_API
+
 #define LOCTEXT_NAMESPACE "RigVMEditor"
 
 //////////////////////////////////////////////////////////////////////////
 // FCompilerResultsSummoner
 
-struct RIGVMEDITOR_API FRigVMFindReferencesTabSummoner : public FWorkflowTabFactory
+struct FRigVMFindReferencesTabSummoner : public FWorkflowTabFactory
 {
 
 public:
 
 	static const FName TabID() { static FName ID = TEXT("RigVM Find References"); return ID; }
 	
-	FRigVMFindReferencesTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp);
+	UE_API FRigVMFindReferencesTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp);
 
-	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	UE_API virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
 	{
@@ -30,3 +32,5 @@ public:
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

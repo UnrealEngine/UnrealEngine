@@ -6,16 +6,20 @@
 
 #include "Async/CaptureTimerManager.h"
 
-class CAPTUREUTILS_API FCaptureUtilsModule : public IModuleInterface
+#define UE_API CAPTUREUTILS_API
+
+class FCaptureUtilsModule : public IModuleInterface
 {
 public:
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	TSharedRef<UE::CaptureManager::FCaptureTimerManager> GetTimerManager();
+	UE_API TSharedRef<UE::CaptureManager::FCaptureTimerManager> GetTimerManager();
 
 private:
 
 	TSharedPtr<UE::CaptureManager::FCaptureTimerManager> TimerManager;
 };
+
+#undef UE_API

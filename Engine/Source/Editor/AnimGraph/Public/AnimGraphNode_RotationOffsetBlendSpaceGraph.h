@@ -7,11 +7,13 @@
 #include "AnimNodes/AnimNode_RotationOffsetBlendSpaceGraph.h"
 #include "AnimGraphNode_RotationOffsetBlendSpaceGraph.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class FBlueprintActionDatabaseRegistrar;
 class FCompilerResultsLog;
 
-UCLASS()
-class ANIMGRAPH_API UAnimGraphNode_RotationOffsetBlendSpaceGraph : public UAnimGraphNode_BlendSpaceGraphBase
+UCLASS(MinimalAPI)
+class UAnimGraphNode_RotationOffsetBlendSpaceGraph : public UAnimGraphNode_BlendSpaceGraphBase
 {
 	GENERATED_BODY()
 
@@ -20,16 +22,18 @@ private:
 	FAnimNode_RotationOffsetBlendSpaceGraph Node;
 
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	
 	// UK2Node interface
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
 
 	// UAnimGraphNode_Base interface
-	virtual void BakeDataDuringCompilation(FCompilerResultsLog& MessageLog) override;
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	UE_API virtual void BakeDataDuringCompilation(FCompilerResultsLog& MessageLog) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 };
+
+#undef UE_API

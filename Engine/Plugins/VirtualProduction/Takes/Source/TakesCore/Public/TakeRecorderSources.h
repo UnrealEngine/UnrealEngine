@@ -11,6 +11,8 @@
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "TakeRecorderSources.generated.h"
 
+#define UE_API TAKESCORE_API
+
 class UTakeRecorderSource;
 class UMovieSceneSubSection;
 
@@ -31,13 +33,13 @@ struct FTakeRecorderSourcesSettings
 /**
  * A list of sources to record for any given take. Stored as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>
  */
-UCLASS(BlueprintType, Blueprintable)
-class TAKESCORE_API UTakeRecorderSources : public UObject
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UTakeRecorderSources : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderSources(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderSources(const FObjectInitializer& ObjInit);
 
 	/**
 	 * Add a new source to this source list of the templated type
@@ -58,7 +60,7 @@ public:
 	 * @return An instance of the specified source type
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder", meta = (DeterminesOutputType = "InSourceType"))
-	UTakeRecorderSource* AddSource(TSubclassOf<UTakeRecorderSource> InSourceType);
+	UE_API UTakeRecorderSource* AddSource(TSubclassOf<UTakeRecorderSource> InSourceType);
 
 	/**
 	 * Remove the specified source from this list
@@ -66,7 +68,7 @@ public:
 	 * @param InSource        The source to remove
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	void RemoveSource(UTakeRecorderSource* InSource);
+	UE_API void RemoveSource(UTakeRecorderSource* InSource);
 
 
 	/**
@@ -102,7 +104,7 @@ public:
 
 	/** Calls the recording initialization flows on each of the specified sources. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	void StartRecordingSource(TArray<UTakeRecorderSource*> InSources, const FQualifiedFrameTime& CurrentFrameTime);
+	UE_API void StartRecordingSource(TArray<UTakeRecorderSource*> InSources, const FQualifiedFrameTime& CurrentFrameTime);
 	
 public:
 
@@ -112,61 +114,61 @@ public:
 	 * @param Handler         The delegate to call when the list changes
 	 * @return A handle to this specific binding that should be passed to UnbindSourcesChanged
 	 */
-	FDelegateHandle BindSourcesChanged(const FSimpleDelegate& Handler);
+	UE_API FDelegateHandle BindSourcesChanged(const FSimpleDelegate& Handler);
 
 	/**
 	 * Unbind a previously bound handler for when this source list changes
 	 *
 	 * @param Handle          The handle returned from BindSourcesChanged for the handler to remove
 	 */
-	void UnbindSourcesChanged(FDelegateHandle Handle);
+	UE_API void UnbindSourcesChanged(FDelegateHandle Handle);
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
 	
 	/** Multicast delegate for when any source is added. */
-	static FOnSourceAdded& OnSourceAdded();
+	static UE_API FOnSourceAdded& OnSourceAdded();
 
 	/** Multicast delegate for when any source is removed. */
-	static FOnSourceRemoved& OnSourceRemoved();
+	static UE_API FOnSourceRemoved& OnSourceRemoved();
 	
 public:
 
 	/*
 	 * Cache assets needed for sequencer.
 	 */
-	void SetCachedAssets(class ULevelSequence* InSequence, FManifestSerializer* InManifestSerializer);
+	UE_API void SetCachedAssets(class ULevelSequence* InSequence, FManifestSerializer* InManifestSerializer);
 
 	/*
 	 * Pre recording pass
 	*
 	*/
-	void PreRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer);
+	UE_API void PreRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer);
 
 	/*
 	 * Start recording pass
 	 *
 	 */
-	void StartRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer);
+	UE_API void StartRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer);
 
 	/*
 	 * Moves time forward by given DeltaTime
 	 *
 	 * @return Current Frame Number
 	 */
-	FFrameTime AdvanceTime(const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime);
+	UE_API FFrameTime AdvanceTime(const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime);
 
 	/*
 	* Tick recording pass
 	* @return Current Frame Number we are recording at.
 	*/
-	FFrameTime TickRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime);
+	UE_API FFrameTime TickRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& CurrentFrameTime, float DeltaTime);
 
 	/*
 	* Stop recording pass
 	*
 	*/
-	void StopRecording(class ULevelSequence* InSequence, const bool bCancelled);
+	UE_API void StopRecording(class ULevelSequence* InSequence, const bool bCancelled);
 
 public:
 	/*
@@ -174,13 +176,13 @@ public:
 	*/
 
 	/** Creates a sub-sequence asset for the specified sub sequence name based on the given root sequence. */
-	static ULevelSequence* CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
+	static UE_API ULevelSequence* CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
 		const FString& SubSequenceAssetName, const FTakeRecorderSourcesSettings& InSettings = FTakeRecorderSourcesSettings());
 
 	/**
 	 * Array of pairs - key time and the corresponding timecode
 	 */
-	static TArray<TPair<FQualifiedFrameTime, FQualifiedFrameTime> > RecordedTimes;
+	static UE_API TArray<TPair<FQualifiedFrameTime, FQualifiedFrameTime> > RecordedTimes;
 
 	FQualifiedFrameTime GetCachedFrameTime() const { return CachedFrameTime; }
 
@@ -189,28 +191,28 @@ private:
 	virtual void Tick(float DeltaTime) {}
 
 	/** Called whenever a property is changed on this class */
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** A list of handlers to invoke when the sources list changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSourcesChanged);
 	FOnSourcesChanged OnSourcesChangedEvent;
 
 	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
-	void PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer);
+	UE_API void PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer);
 
 	/** Finds the folder that the given Source should be created in, creating it if necessary. */
-	class UMovieSceneFolder* AddFolderForSource(const UTakeRecorderSource* InSource, class UMovieScene* InMovieScene);
+	UE_API class UMovieSceneFolder* AddFolderForSource(const UTakeRecorderSource* InSource, class UMovieScene* InMovieScene);
 
 	/** Remove object bindings that don't have any tracks and are not bindings for attach/path tracks */
-	void RemoveRedundantTracks();
+	UE_API void RemoveRedundantTracks();
 
-	void StartRecordingPreRecordedSources(const FQualifiedFrameTime& CurrentFrameTime);
+	UE_API void StartRecordingPreRecordedSources(const FQualifiedFrameTime& CurrentFrameTime);
 
-	void PreRecordSources(TArray<UTakeRecorderSource *> InSources);
+	UE_API void PreRecordSources(TArray<UTakeRecorderSource *> InSources);
 
-	void StartRecordingTheseSources(const TArray<UTakeRecorderSource *>& InSources, const FQualifiedFrameTime& CurrentFrameTime);
+	UE_API void StartRecordingTheseSources(const TArray<UTakeRecorderSource *>& InSources, const FQualifiedFrameTime& CurrentFrameTime);
 
-	void SetSectionStartTimecode(UMovieSceneSubSection* SubSection, const FTimecode& Timecode, const FQualifiedFrameTime& CurrentFrameTime);
+	UE_API void SetSectionStartTimecode(UMovieSceneSubSection* SubSection, const FTimecode& Timecode, const FQualifiedFrameTime& CurrentFrameTime);
 
 private:
 
@@ -256,3 +258,5 @@ private:
 	/** The last frame time during tick recording */
 	FQualifiedFrameTime CachedFrameTime;
 };
+
+#undef UE_API

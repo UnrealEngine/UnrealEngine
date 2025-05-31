@@ -4,6 +4,8 @@
 
 #include "ImportTestFunctionsBase.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 
 /**
  * This is the base class for any static class which provides test functions for an asset type.
@@ -12,16 +14,18 @@
  * However these functions are in reality not designed to be called from the console.
  * @todo: create an alternative UFUNCTION tag for exporting default parameters as metadata.
  */
-UCLASS()
-class INTERCHANGETESTS_API UImportTestFunctionsBase : public UObject
+UCLASS(MinimalAPI)
+class UImportTestFunctionsBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Determine which of the import test functions classes to use for a given asset class type */
-	static UClass* GetImportTestFunctionsClassForAssetType(UClass* AssetClass);
+	static UE_API UClass* GetImportTestFunctionsClassForAssetType(UClass* AssetClass);
 
 	// UImportTestFunctionsBase interface
 	virtual UClass* GetAssociatedAssetType() const { return UObject::StaticClass(); }
 };
+
+#undef UE_API

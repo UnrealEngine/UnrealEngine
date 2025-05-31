@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "UObject/GCObject.h"
 
+#define UE_API ASSETTOOLS_API
+
 class UPackage;
 class UAssetToolsImpl;
 
@@ -17,33 +19,33 @@ namespace Private
 	struct FPackageMigrationImpl;
 }
 
-struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
+struct FPackageMigrationContext : public FGCObject
 {
 	enum class EPackageMigrationStep;
 
-	EPackageMigrationStep GetCurrentStep() const;
+	UE_API EPackageMigrationStep GetCurrentStep() const;
 
 	// Notify the user that files where migrated. It should tell the user what was migrated and where it is in the destination.
-	void AddSucessfullMigrationMessage(const FText& InMessage);
+	UE_API void AddSucessfullMigrationMessage(const FText& InMessage);
 
 	// Notify the user that some asset may require some extra work to fully migrate
-	void AddWarningMigrationMessage(const FText& InMessage);
+	UE_API void AddWarningMigrationMessage(const FText& InMessage);
 
 	// Notify the user that some asset couldn't be migrated
-	void AddErrorMigrationMessage(const FText& InMessage);
+	UE_API void AddErrorMigrationMessage(const FText& InMessage);
 
 	struct FScopedMountPoint;
-	const FScopedMountPoint& GetDestinationMountPoint() const;
+	UE_API const FScopedMountPoint& GetDestinationMountPoint() const;
 
 	struct FMigrationPackageData;
 	// Return the data associated to a package that is migrated
-	const TArray<FMigrationPackageData>& GetMigrationPackagesData() const;
+	UE_API const TArray<FMigrationPackageData>& GetMigrationPackagesData() const;
 
 	// Return the array of non instanced package where moved because they were in the way of the migration
-	const TArray<UPackage*>& GetMovedOutOfTheWayPackages() const;
+	UE_API const TArray<UPackage*>& GetMovedOutOfTheWayPackages() const;
 
 	// Return the array of package dependencies that where not migrated because there where excluded by some automated filters
-	const TArray<FString>& GetExcludedDependencies() const;
+	UE_API const TArray<FString>& GetExcludedDependencies() const;
 
 	enum class EPackageMigrationStep
 	{
@@ -72,7 +74,7 @@ struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
 	};
 
 	// Utility to manage the temp mount point if needed and to help convert the paths during the migration
-	struct ASSETTOOLS_API FScopedMountPoint
+	struct FScopedMountPoint
 	{
 	public:
 		FScopedMountPoint() = delete;
@@ -82,21 +84,21 @@ struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
 		FScopedMountPoint(FScopedMountPoint&&) = default;
 		FScopedMountPoint& operator=(FScopedMountPoint&&) = default;
 
-		const FString& GetRootPath() const;
-		const FString& GetContentPath() const;
+		UE_API const FString& GetRootPath() const;
+		UE_API const FString& GetContentPath() const;
 
-		FString GetMigratedPackageFilename(const FString& LongPackageName, const FStringView& InExtension) const;
+		UE_API FString GetMigratedPackageFilename(const FString& LongPackageName, const FStringView& InExtension) const;
 
 		// Get name of package when moved under the destination mount point
-		FString GetNewPackageNameForMigration(const FString& LongPackageName) const;
+		UE_API FString GetNewPackageNameForMigration(const FString& LongPackageName) const;
 
 	private:
 		friend UAssetToolsImpl;
 		friend FPackageMigrationContext;
 		friend UE::AssetTools::Private::FPackageMigrationImpl;
 
-		FScopedMountPoint(FString&& InRootPath, FString&& InContentPath);
-		~FScopedMountPoint();
+		UE_API FScopedMountPoint(FString&& InRootPath, FString&& InContentPath);
+		UE_API ~FScopedMountPoint();
 
 		FString RootPath;
 		FString ContentPath;
@@ -104,13 +106,13 @@ struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
 	};
 
 	// The data associated to an package that take part of the migration process.
-	struct ASSETTOOLS_API FMigrationPackageData
+	struct FMigrationPackageData
 	{
-		const FString& GetInstancedPackageName() const;
-		const FString& GetOriginalPackageName() const;
-		const FString& GetDestinationFilename() const;
+		UE_API const FString& GetInstancedPackageName() const;
+		UE_API const FString& GetOriginalPackageName() const;
+		UE_API const FString& GetDestinationFilename() const;
 
-		UPackage* GetInstancedPackage() const;
+		UE_API UPackage* GetInstancedPackage() const;
 
 		// Tell the migration that package must be loaded
 		bool bNeedInstancedLoad = false;
@@ -118,7 +120,7 @@ struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
 		// Tell the migration that the package must be migrated by save
 		bool bNeedToBeSaveMigrated = false;
 
-		FMigrationPackageData(const FString& InInstancedPackageName, const FString& InOriginalPackageName, const FString& InDestinationFilename);
+		UE_API FMigrationPackageData(const FString& InInstancedPackageName, const FString& InOriginalPackageName, const FString& InDestinationFilename);
 
 	private:
 		friend UAssetToolsImpl;
@@ -138,9 +140,9 @@ struct ASSETTOOLS_API FPackageMigrationContext : public FGCObject
 	FPackageMigrationContext operator=(FPackageMigrationContext&&) = delete;
 
 
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 
-	virtual FString GetReferencerName() const override;
+	UE_API virtual FString GetReferencerName() const override;
 
 private:
 
@@ -148,19 +150,19 @@ private:
 	friend UE::AssetTools::Private::FPackageMigrationImpl;
 
 	// Move a package out of the way for the duration of the migration
-	void MoveInTheWayPackage(UPackage* Package);
+	UE_API void MoveInTheWayPackage(UPackage* Package);
 
-	FPackageMigrationContext(FScopedMountPoint&& InMountPoint);
+	UE_API FPackageMigrationContext(FScopedMountPoint&& InMountPoint);
 
 	~FPackageMigrationContext() = default;
 
 	// Helper to move existing package out of the way during the migration
-	struct ASSETTOOLS_API FScopedTemporalyMovedPackage
+	struct FScopedTemporalyMovedPackage
 	{
 	public:
-		FScopedTemporalyMovedPackage(UPackage* InPackageToMove);
+		UE_API FScopedTemporalyMovedPackage(UPackage* InPackageToMove);
 
-		~FScopedTemporalyMovedPackage();
+		UE_API ~FScopedTemporalyMovedPackage();
 
 		TObjectPtr<UPackage> PackageToMove = nullptr;
 		FString OriginalName;
@@ -193,3 +195,5 @@ private:
 };
 
 }
+
+#undef UE_API

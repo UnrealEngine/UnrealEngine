@@ -5,30 +5,34 @@
 #include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
 
+#define UE_API WIDGETREGISTRATION_API
+
 /** A const FSlateBrush* Factory */
-struct WIDGETREGISTRATION_API FSlateBrushTemplates
+struct FSlateBrushTemplates
 {
 	// Images
-	static const FSlateBrush* DragHandle();
-	static const FSlateBrush* ThinLineHorizontal();
+	static UE_API const FSlateBrush* DragHandle();
+	static UE_API const FSlateBrush* ThinLineHorizontal();
 
 	// Colors
-	static const FSlateBrush* Transparent();
-	static const FSlateBrush* Panel();
-	static const FSlateBrush* Recessed();
+	static UE_API const FSlateBrush* Transparent();
+	static UE_API const FSlateBrush* Panel();
+	static UE_API const FSlateBrush* Recessed();
 
 	/**
 	 * gets a const FSlateBrush* with the color Color
 	 *
 	 *  @param the EStyleColor we need the slate brush for
 	 */
-	const FSlateBrush* GetBrushWithColor(EStyleColor Color);
+	UE_API const FSlateBrush* GetBrushWithColor(EStyleColor Color);
 
 	/**
 	 * gets the FSlateBrushTemplates singleton
 	 */
-	static FSlateBrushTemplates& Get();
+	static UE_API FSlateBrushTemplates& Get();
 
 	/** the map of EStyleColor to const FSlateBrush */
 	TMap<EStyleColor, const FSlateBrush> EStyleColorToSlateBrushMap;
 };
+
+#undef UE_API

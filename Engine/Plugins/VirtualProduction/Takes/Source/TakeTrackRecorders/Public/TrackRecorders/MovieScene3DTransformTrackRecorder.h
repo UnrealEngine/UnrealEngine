@@ -12,6 +12,8 @@
 #include "TakesCoreLog.h"
 #include "MovieScene3DTransformTrackRecorder.generated.h"
 
+#define UE_API TAKETRACKRECORDERS_API
+
 class FMovieScene3DTransformTrackRecorder;
 class UMovieScene3DTransformTrack;
 class UMovieScene3DTransformTrack;
@@ -21,13 +23,13 @@ struct FActorRecordingSettings;
 DECLARE_LOG_CATEGORY_EXTERN(TransformSerialization, Verbose, All);
 
 
-class TAKETRACKRECORDERS_API FMovieScene3DTransformTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
+class FMovieScene3DTransformTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
 	virtual ~FMovieScene3DTransformTrackRecorderFactory() {}
 
-	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
-	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
+	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
+	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
 
 	// takerecorder-todo: This should also record "Transform" variable properties, because they can be marked as interp
 	virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override { return false; }
@@ -277,8 +279,8 @@ struct FBufferedTransformKeys
 };
 }; // namespace UE::TrackRecorders
 
-UCLASS(BlueprintType)
-class TAKETRACKRECORDERS_API UMovieScene3DTransformTrackRecorder : public UMovieSceneTrackRecorder
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieScene3DTransformTrackRecorder : public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 protected:
@@ -289,10 +291,10 @@ protected:
 	}
 
 	// UMovieSceneTrackRecorder Interface
-	virtual void CreateTrackImpl() override;
-	virtual void FinalizeTrackImpl() override;
-	virtual void StopRecordingImpl() override;
-	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual void CreateTrackImpl() override;
+	UE_API virtual void FinalizeTrackImpl() override;
+	UE_API virtual void StopRecordingImpl() override;
+	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override { return Cast<UMovieSceneSection>(MovieSceneSection.Get()); }
 	// ~UMovieSceneTrackRecorder Interface
 
@@ -301,12 +303,12 @@ public:
 	{
 		TransformSerializer.SetLocalCaptureDir(InDirectory);
 	}
-	virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback) override;
-	void PostProcessAnimationData(class UMovieSceneAnimationTrackRecorder* AnimTrackRecorder);
+	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback) override;
+	UE_API void PostProcessAnimationData(class UMovieSceneAnimationTrackRecorder* AnimTrackRecorder);
 private:
-	bool ResolveTransformToRecord(FTransform& TransformToRecord);
-	bool ShouldAddNewKey(const FTransform& TransformToRecord);
-	void SetUpDefaultTransform();
+	UE_API bool ResolveTransformToRecord(FTransform& TransformToRecord);
+	UE_API bool ShouldAddNewKey(const FTransform& TransformToRecord);
+	UE_API void SetUpDefaultTransform();
 private:
 	/** Track to record to */
 	TWeakObjectPtr<class UMovieScene3DTransformTrack> MovieSceneTrack;
@@ -334,3 +336,5 @@ private:
 	/**Serializer */
 	FTransformSerializer TransformSerializer;
 };
+
+#undef UE_API

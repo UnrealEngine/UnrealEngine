@@ -9,7 +9,7 @@
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSCORE_API IAsyncOperationProgress
+class IAsyncOperationProgress
 {
 public:
 	virtual void CancelCurrentAsyncOp() = 0;
@@ -17,7 +17,7 @@ public:
 	virtual bool ShouldCancelAsyncOp() const = 0;
 };
 
-class TRACEINSIGHTSCORE_API FAsyncOperationProgress : public IAsyncOperationProgress
+class FAsyncOperationProgress : public IAsyncOperationProgress
 {
 public:
 	virtual void CancelCurrentAsyncOp() override { bCancelCurrentAsyncOp.store(true); }

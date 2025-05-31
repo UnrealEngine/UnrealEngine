@@ -12,25 +12,27 @@
 
 #include "TakeRecorderMicrophoneAudioSource.generated.h"
 
+#define UE_API TAKERECORDERSOURCES_API
+
 class UMovieSceneAudioTrack;
 class USoundWave;
 class UTakeRecorderMicrophoneAudioManager;
 struct FTakeRecorderAudioSourceSettings;
 
 /** A recording source that records microphone audio */
-UCLASS(Abstract, config=EditorSettings, DisplayName="Microphone Audio Recorder")
-class TAKERECORDERSOURCES_API UTakeRecorderMicrophoneAudioSourceSettings : public UTakeRecorderSource
+UCLASS(MinimalAPI, Abstract, config=EditorSettings, DisplayName="Microphone Audio Recorder")
+class UTakeRecorderMicrophoneAudioSourceSettings : public UTakeRecorderSource
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderMicrophoneAudioSourceSettings(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderMicrophoneAudioSourceSettings(const FObjectInitializer& ObjInit);
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
 	// UTakeRecorderSource Interface
-	virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
-	virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
+	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
+	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
 	// ~UTakeRecorderSource Interface
 
 	/** Name of the audio source */
@@ -71,16 +73,16 @@ public:
 };
 
 /** A recording source that records microphone audio */
-UCLASS(Category="Audio", config=EditorSettings)
-class TAKERECORDERSOURCES_API UTakeRecorderMicrophoneAudioSource : public UTakeRecorderMicrophoneAudioSourceSettings
+UCLASS(MinimalAPI, Category="Audio", config=EditorSettings)
+class UTakeRecorderMicrophoneAudioSource : public UTakeRecorderMicrophoneAudioSourceSettings
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderMicrophoneAudioSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderMicrophoneAudioSource(const FObjectInitializer& ObjInit);
 
 	// Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End UObject Interface
 
 	/** Gain in decibels to apply to recorded audio */
@@ -102,58 +104,58 @@ public:
 	FAudioInputDeviceChannelProperty AudioChannel;
 
 	// UTakeRecorderSource
-	virtual void Initialize() override;
-	virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
-	virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
-	virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
-	virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
-	virtual void StopRecording(class ULevelSequence* InSequence) override;
-	virtual TArray<UTakeRecorderSource*> PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	virtual void FinalizeRecording() override;
-	virtual FText GetDisplayTextImpl() const override;
-	virtual FText GetAddSourceDisplayTextImpl() const override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
+	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
+	UE_API virtual void TickRecording(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
+	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
+	UE_API virtual void FinalizeRecording() override;
+	UE_API virtual FText GetDisplayTextImpl() const override;
+	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;
 
-	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
-	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
+	UE_API virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
+	UE_API virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 	// ~UTakeRecorderSource
 
 	/** Returns track display name, replacing any tokens if needed */
-	FString GetAudioTrackName(ULevelSequence* InSequence) const;
+	UE_API FString GetAudioTrackName(ULevelSequence* InSequence) const;
 	/** Returns the fully expanded asset name */
-	FString GetAudioAssetName(ULevelSequence* InSequence) const;
+	UE_API FString GetAudioAssetName(ULevelSequence* InSequence) const;
 
 	/** Sets the channel count supported by the currently selected audio device. */
-	void SetAudioDeviceChannelCount(int32 InChannelCount);
+	UE_API void SetAudioDeviceChannelCount(int32 InChannelCount);
 	/** Delegate which receives notifications when the audio input device changes. */
-	void OnNotifySourcesOfDeviceChange(int32 InChannelCount);
+	UE_API void OnNotifySourcesOfDeviceChange(int32 InChannelCount);
 
 private:
 
 	/** Helper function for getting a pointer to the AudioInputManger object. */
-	static UTakeRecorderMicrophoneAudioManager* GetAudioInputManager();
+	static UE_API UTakeRecorderMicrophoneAudioManager* GetAudioInputManager();
 	
 	/** Parses recorded timecode values */
-	void ProcessRecordedTimes(ULevelSequence* InSequence);
+	UE_API void ProcessRecordedTimes(ULevelSequence* InSequence);
 
 	/** Returns an array of booleans indicating which channel indexes are currently in use */
-	TUniquePtr<TArray<bool>> GetChannelsInUse(const int32 InDeviceChannelCount);
+	UE_API TUniquePtr<TArray<bool>> GetChannelsInUse(const int32 InDeviceChannelCount);
 	/** Fetches the USoundWave for this source after a Take has been recorded */
-	void GetRecordedSoundWave(ULevelSequence* InSequence);
+	UE_API void GetRecordedSoundWave(ULevelSequence* InSequence);
 	/** Called when the user selects a new channel in the combobox for this source */
-	void SetCurrentInputChannel(int32 InChannelNumber);
+	UE_API void SetCurrentInputChannel(int32 InChannelNumber);
 
 	/** Returns whether given track is being used by any other source */
-	bool IsTrackAssociatedWithAnySource(UMovieSceneAudioTrack* InAudioTrack);
+	UE_API bool IsTrackAssociatedWithAnySource(UMovieSceneAudioTrack* InAudioTrack);
 
 	/** Build asset name, appending channel name if needed for uniqueness */
-	FString GetUniqueAudioAssetName(ULevelSequence* InSequence) const;
+	UE_API FString GetUniqueAudioAssetName(ULevelSequence* InSequence) const;
 
 	/** Static, parameterized helper function for buidling unique asset names */	
-	static FString CreateUniqueAudioAssetName(ULevelSequence* InSequence, UTakeRecorderSources* InSources, const FString& InAssetName, const int32 InChannelNumber);
+	static UE_API FString CreateUniqueAudioAssetName(ULevelSequence* InSequence, UTakeRecorderSources* InSources, const FString& InAssetName, const int32 InChannelNumber);
 
 	/** Evaluate our tokens and automatically create an appropriate context. */
-	bool TryEvaluateTokenString(const FString& InString, const ULevelSequence* InSequence, FString& OutString) const;
+	UE_API bool TryEvaluateTokenString(const FString& InString, const ULevelSequence* InSequence, FString& OutString) const;
 	
 private:
 
@@ -169,3 +171,5 @@ private:
 	// The name of the UsoundWave asset 
 	FString AssetFileName;
 };
+
+#undef UE_API

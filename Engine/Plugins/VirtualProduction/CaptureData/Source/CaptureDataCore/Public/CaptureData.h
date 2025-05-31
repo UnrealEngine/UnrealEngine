@@ -13,6 +13,8 @@
 
 #include "CaptureData.generated.h"
 
+#define UE_API CAPTUREDATACORE_API
+
 /////////////////////////////////////////////////////
 // UCaptureData
 
@@ -69,18 +71,18 @@ private:
 *   of that person in MetaHuman Performance asset
 *
 **/
-UCLASS()
-class CAPTUREDATACORE_API UMeshCaptureData : public UCaptureData
+UCLASS(MinimalAPI)
+class UMeshCaptureData : public UCaptureData
 {
 	GENERATED_BODY()
 
 public:
 	// UCaptureData interface
-	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
+	UE_API virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
 
 public:
 	/** Gets the data in the format expected by the face fitting API */
-	void GetDataForConforming(const FTransform& InTransform, TArray<float>& OutVertices, TArray<int32>& OutTriangles) const;
+	UE_API void GetDataForConforming(const FTransform& InTransform, TArray<float>& OutVertices, TArray<int32>& OutTriangles) const;
 
 	// The target mesh for conforming. This can be either a Static or SkeletalMesh
 	UPROPERTY(EditAnywhere, Category = "Capture", Meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
@@ -103,7 +105,7 @@ enum class EFootageDeviceClass : uint8
 };
 
 USTRUCT(BlueprintType)
-struct CAPTUREDATACORE_API FFootageCaptureMetadata
+struct FFootageCaptureMetadata
 {
 	GENERATED_BODY()
 
@@ -126,7 +128,7 @@ struct CAPTUREDATACORE_API FFootageCaptureMetadata
 	FString DeviceModelName;
 
 	/** Sets the DeviceClass property parsing the model string accordingly */
-	void SetDeviceClass(const FString& InDeviceModel);
+	UE_API void SetDeviceClass(const FString& InDeviceModel);
 
 private:
 	struct FIosDeviceVersion
@@ -138,8 +140,8 @@ private:
 			: Major(Major), Minor(Minor)
 		{}
 	};
-	TOptional<FIosDeviceVersion> ParseIosDeviceVersion(const FString& Prefix, const FString& ModelName);
-	EFootageDeviceClass IPhoneDeviceClass(TOptional<FIosDeviceVersion> IosDeviceVersion);
+	UE_API TOptional<FIosDeviceVersion> ParseIosDeviceVersion(const FString& Prefix, const FString& ModelName);
+	UE_API EFootageDeviceClass IPhoneDeviceClass(TOptional<FIosDeviceVersion> IosDeviceVersion);
 };
 
 USTRUCT(BlueprintType)
@@ -193,8 +195,8 @@ enum class ETimecodeAlignment : int32
  *  of that person in MetaHuman Performance asset
  *
 **/
-UCLASS()
-class CAPTUREDATACORE_API UFootageCaptureData : public UCaptureData
+UCLASS(MinimalAPI)
+class UFootageCaptureData : public UCaptureData
 {
 	GENERATED_BODY()
 
@@ -203,11 +205,11 @@ public:
 	using FVerifyResult = TValueOrError<void, FString>;
 
 	//~Begin UCaptureData interface
-	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
+	UE_API virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
 	//~End UCaptureData interface
 
 	//~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~End UObject interface
 
 public:
@@ -254,25 +256,25 @@ public:
 public:
 
 	/** Gets the resolution of the color channel */
-	FIntPoint GetFootageColorResolution() const;
+	UE_API FIntPoint GetFootageColorResolution() const;
 
-	void GetFrameRanges(const FFrameRate& InTargetRate, ETimecodeAlignment InTimecodeAlignment, bool bInIncludeAudio, TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& OutMediaFrameRanges, TRange<FFrameNumber>& OutProcessingFrameRange, TRange<FFrameNumber>& OutMaximumFrameRange) const;
+	UE_API void GetFrameRanges(const FFrameRate& InTargetRate, ETimecodeAlignment InTimecodeAlignment, bool bInIncludeAudio, TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& OutMediaFrameRanges, TRange<FFrameNumber>& OutProcessingFrameRange, TRange<FFrameNumber>& OutMaximumFrameRange) const;
 
-	static TRange<FFrameNumber> GetAudioFrameRange(const FFrameRate& InTargetRate, ETimecodeAlignment InTimecodeAlignment, USoundWave* InMedia, const FTimecode& InMediaTimecode, const FFrameRate& InMediaTimecodeRate);
+	static UE_API TRange<FFrameNumber> GetAudioFrameRange(const FFrameRate& InTargetRate, ETimecodeAlignment InTimecodeAlignment, USoundWave* InMedia, const FTimecode& InMediaTimecode, const FFrameRate& InMediaTimecodeRate);
 
 	/** Functions for getting the effective timecode info on a track - note some tracks may not have a timecode set
 	*   in which case their effective timecode is defined by others tracks that do have a timecode set.
 	*/
-	FTimecode GetEffectiveImageTimecode(int32 InView) const;
-	FFrameRate GetEffectiveImageTimecodeRate(int32 InView) const;
+	UE_API FTimecode GetEffectiveImageTimecode(int32 InView) const;
+	UE_API FFrameRate GetEffectiveImageTimecodeRate(int32 InView) const;
 
-	FTimecode GetEffectiveDepthTimecode(int32 InView) const;
-	FFrameRate GetEffectiveDepthTimecodeRate(int32 InView) const;
+	UE_API FTimecode GetEffectiveDepthTimecode(int32 InView) const;
+	UE_API FFrameRate GetEffectiveDepthTimecodeRate(int32 InView) const;
 
-	FTimecode GetEffectiveAudioTimecode() const;
-	FFrameRate GetEffectiveAudioTimecodeRate() const;
+	UE_API FTimecode GetEffectiveAudioTimecode() const;
+	UE_API FFrameRate GetEffectiveAudioTimecodeRate() const;
 
-	FVerifyResult VerifyData(EInitializedCheck InInitializedCheck) const;
+	UE_API FVerifyResult VerifyData(EInitializedCheck InInitializedCheck) const;
 
 	struct FPathAssociation
 	{
@@ -283,18 +285,20 @@ public:
 	};
 
 	/** Check the existence of the parent directory for all image sequences and return a list of those which fail the test. */
-	[[nodiscard]] TArray<FPathAssociation> CheckImageSequencePaths() const;
+	[[nodiscard]] UE_API TArray<FPathAssociation> CheckImageSequencePaths() const;
 
 	/** List of all RGB cameras (views) in the footage capture data. Ensures InOutCamera is a valid camera name. */
-	static void PopulateCameraNames(UFootageCaptureData* InFootageCaptureData, FString& InOutCamera, TArray<TSharedPtr<FString>>& OutCameraNames);
+	static UE_API void PopulateCameraNames(UFootageCaptureData* InFootageCaptureData, FString& InOutCamera, TArray<TSharedPtr<FString>>& OutCameraNames);
 
-	int32 GetViewIndexByCameraName(const FString& InName) const;
+	UE_API int32 GetViewIndexByCameraName(const FString& InName) const;
 
 private:
 	/** Checks if camera calibration and views are valid. */
-	FVerifyResult ViewsContainsValidData(EInitializedCheck InInitializedCheck) const;
-	FVerifyResult MetadataContainsValidData() const;
-	FVerifyResult CalibrationContainsValidData() const;
+	UE_API FVerifyResult ViewsContainsValidData(EInitializedCheck InInitializedCheck) const;
+	UE_API FVerifyResult MetadataContainsValidData() const;
+	UE_API FVerifyResult CalibrationContainsValidData() const;
 
-	void GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const;
+	UE_API void GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const;
 };
+
+#undef UE_API

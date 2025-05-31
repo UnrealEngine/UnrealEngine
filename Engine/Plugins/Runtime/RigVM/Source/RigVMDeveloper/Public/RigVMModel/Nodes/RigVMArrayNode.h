@@ -5,31 +5,33 @@
 #include "RigVMTemplateNode.h"
 #include "RigVMArrayNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * The Array Node represents one of a series available
  * array operations such as SetNum, GetAtIndex etc.
  */
-UCLASS(BlueprintType, Deprecated)
-class RIGVMDEVELOPER_API UDEPRECATED_RigVMArrayNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType, Deprecated)
+class UDEPRECATED_RigVMArrayNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	UDEPRECATED_RigVMArrayNode();
+	UE_API UDEPRECATED_RigVMArrayNode();
 
 	// Returns the op code of this node
 	UFUNCTION(BlueprintCallable, Category = RigVMArrayNode)
-	ERigVMOpCode GetOpCode() const;
+	UE_API ERigVMOpCode GetOpCode() const;
 
 	// Returns the C++ data type of the element
 	UFUNCTION(BlueprintCallable, Category = RigVMArrayNode)
-	FString GetCPPType() const;
+	UE_API FString GetCPPType() const;
 
 	// Returns the C++ data type struct of the array (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMArrayNode)
-	UObject* GetCPPTypeObject() const;
+	UE_API UObject* GetCPPTypeObject() const;
 
 private:
 
@@ -42,3 +44,4 @@ private:
 	friend class FRigVMParserAST;
 };
 
+#undef UE_API

@@ -9,34 +9,36 @@
 
 #include "FusionPatchAssetFactory.generated.h"
 
+#define UE_API HARMONIXDSPEDITOR_API
+
 class UFusionPatchImportOptions;
 class UFusionPatchCreateOptions;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogFusionPatchAssetFactory, Log, All);
 
-UCLASS()
-class HARMONIXDSPEDITOR_API UFusionPatchAssetFactory : public UFactory, public FReimportHandler
+UCLASS(MinimalAPI)
+class UFusionPatchAssetFactory : public UFactory, public FReimportHandler
 {
 	GENERATED_BODY()
 
 public:
 
-	UFusionPatchAssetFactory();
+	UE_API UFusionPatchAssetFactory();
 
-	virtual bool FactoryCanImport(const FString& Filename) override;
-	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
-	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;;
-	virtual EReimportResult::Type Reimport(UObject* Obj) override;
-	virtual void CleanUp() override;
+	UE_API virtual bool FactoryCanImport(const FString& Filename) override;
+	UE_API virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
+	UE_API virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;;
+	UE_API virtual EReimportResult::Type Reimport(UObject* Obj) override;
+	UE_API virtual void CleanUp() override;
 
-	virtual UObject* FactoryCreateText(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn) override;
-	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateText(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 
 	const UFusionPatchCreateOptions* CreateOptions = nullptr;
 private:
 
-	static bool GetReplaceExistingSamplesResponse(const FString& InName);
-	static bool GetApplyOptionsToAllImportResponse();
+	static UE_API bool GetReplaceExistingSamplesResponse(const FString& InName);
+	static UE_API bool GetApplyOptionsToAllImportResponse();
 
 	enum class EApplyAllOption : uint8
 	{
@@ -50,5 +52,7 @@ private:
 	bool ReplaceExistingSamples = false;
 	TArray<UObject*> ImportedObjects;
 
-	void UpdateFusionPatchImportNotificationItem(TSharedPtr<SNotificationItem> InItem, bool bImportSuccessful, FName InName);
+	UE_API void UpdateFusionPatchImportNotificationItem(TSharedPtr<SNotificationItem> InItem, bool bImportSuccessful, FName InName);
 };
+
+#undef UE_API

@@ -20,6 +20,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FBlueprintActionDatabaseRegistrar;
 class FReferenceCollector;
 class UBlueprint;
@@ -41,7 +43,7 @@ struct FEdGraphPinType;
  * 
  * @TODO:  Hook up to handle class recompile events, along with enum/struct asset creation events.
  */
-class BLUEPRINTGRAPH_API FBlueprintActionDatabase : public FGCObject, public FTickableEditorObject
+class FBlueprintActionDatabase : public FGCObject, public FTickableEditorObject
 {
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDatabaseEntryUpdated, UObject*);
@@ -53,7 +55,7 @@ public:
 
 public:
 	/** Destructor */
-	virtual ~FBlueprintActionDatabase();
+	UE_API virtual ~FBlueprintActionDatabase();
 
 	/**
 	 * Getter to access the database singleton. Will populate the database first 
@@ -61,20 +63,20 @@ public:
 	 *
 	 * @return The singleton instance of FBlueprintActionDatabase.
 	 */
-	static FBlueprintActionDatabase& Get();
+	static UE_API FBlueprintActionDatabase& Get();
 
 	/** Getter to access the datbase singleton, will return null if the database has not been initialized */
-	static FBlueprintActionDatabase* TryGet();
+	static UE_API FBlueprintActionDatabase* TryGet();
 
 	// FTickableEditorObject interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	// End FTickableEditorObject interface
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	// End FGCObject interface
 
 	/**
@@ -89,23 +91,23 @@ public:
 	 *
 	 * @return The entire action database, which maps specific objects to arrays of associated node-spawners.
 	 */
-	FActionRegistry const& GetAllActions();
+	UE_API FActionRegistry const& GetAllActions();
 
 	/**
 	 * Populates the action database from scratch. Loops over every known class
 	 * and records a set of node-spawners associated with each.
 	 */
-	void RefreshAll();
+	UE_API void RefreshAll();
 
 	/**
 	 * Populates the action database with all level script actions from all active editor worlds.
 	 */
-	void RefreshWorlds();
+	UE_API void RefreshWorlds();
 
 	/**
 	 * Removes the entry with the given key on the next tick.
 	 */
-	void DeferredRemoveEntry(FObjectKey const& InKey);
+	UE_API void DeferredRemoveEntry(FObjectKey const& InKey);
 
 	/**
 	 * Finds the database entry for the specified class and wipes it, 
@@ -113,7 +115,7 @@ public:
 	 *
 	 * @param  Class	The class entry you want rebuilt.
 	 */
-	void RefreshClassActions(UClass* const Class);
+	UE_API void RefreshClassActions(UClass* const Class);
 
 	/**
 	 * Finds the database entry for the specified asset and wipes it,
@@ -121,12 +123,12 @@ public:
 	 * 
 	 * @param  AssetObject	The asset entry you want rebuilt.
 	 */
-	void RefreshAssetActions(UObject* const AssetObject);
+	UE_API void RefreshAssetActions(UObject* const AssetObject);
 
 	/**
 	 * Updates all component related actions
 	 */
-	void RefreshComponentActions();
+	UE_API void RefreshComponentActions();
 
 	/**
 	 * Finds the database entry for the specified object and wipes it. The entry 
@@ -135,7 +137,7 @@ public:
 	 * @param  AssetObject	
 	 * @return True if an entry was found and removed.
 	 */
-	bool ClearAssetActions(UObject* const AssetObject);
+	UE_API bool ClearAssetActions(UObject* const AssetObject);
 
 	/**
 	 * Finds the database entry for the specified object and wipes it. The entry
@@ -144,7 +146,7 @@ public:
 	 * @param  AssetObjectKey
 	 * @return True if an entry was found and removed.
 	 */
-	bool ClearAssetActions(const FObjectKey& AssetObjectKey);
+	UE_API bool ClearAssetActions(const FObjectKey& AssetObjectKey);
 	
 	/**
 	 * Finds the database entry for the specified unloaded asset and wipes it.
@@ -152,7 +154,7 @@ public:
 	 *
 	 * @param ObjectPath	Object's path to lookup into the database
 	 */
-	void ClearUnloadedAssetActions(const FSoftObjectPath& ObjectPath);
+	UE_API void ClearUnloadedAssetActions(const FSoftObjectPath& ObjectPath);
 
 	/**
 	 * Moves the unloaded asset actions from one location to another
@@ -160,7 +162,7 @@ public:
 	 * @param SourceObjectPath	The object path that the data can currently be found under
 	 * @param TargetObjectPath	The object path that the data should be moved to
 	 */
-	void MoveUnloadedAssetActions(const FSoftObjectPath& SourceObjectPath, const FSoftObjectPath& TargetObjectPath);
+	UE_API void MoveUnloadedAssetActions(const FSoftObjectPath& SourceObjectPath, const FSoftObjectPath& TargetObjectPath);
 
 	/** */
 	FOnDatabaseEntryUpdated& OnEntryUpdated() { return EntryRefreshDelegate; }
@@ -187,48 +189,48 @@ public:
 	};
 	
 	/** Check whether the global filter applies to this class */
-	static bool IsClassAllowed(UClass const* InClass, EPermissionsContext InContext);
-	static bool IsClassAllowed(const FTopLevelAssetPath& InClassPath, EPermissionsContext InContext);
+	static UE_API bool IsClassAllowed(UClass const* InClass, EPermissionsContext InContext);
+	static UE_API bool IsClassAllowed(const FTopLevelAssetPath& InClassPath, EPermissionsContext InContext);
 
 	/** Check whether we have any class filtering applied */
-	static bool HasClassFiltering();
+	static UE_API bool HasClassFiltering();
 
 	/** Check whether permissions allow this field */
-	static bool IsFieldAllowed(UField const* InField, EPermissionsContext InContext);
+	static UE_API bool IsFieldAllowed(UField const* InField, EPermissionsContext InContext);
 
 	/** Check whether permissions allow this function */
-	static bool IsFunctionAllowed(UFunction const* InFunction, EPermissionsContext InContext);
+	static UE_API bool IsFunctionAllowed(UFunction const* InFunction, EPermissionsContext InContext);
 
 	/** Check whether permissions allow this enum */
-	static bool IsEnumAllowed(UEnum const* InEnum, EPermissionsContext InContext);
-	static bool IsEnumAllowed(const FTopLevelAssetPath& InEnumPath, EPermissionsContext InContext);
+	static UE_API bool IsEnumAllowed(UEnum const* InEnum, EPermissionsContext InContext);
+	static UE_API bool IsEnumAllowed(const FTopLevelAssetPath& InEnumPath, EPermissionsContext InContext);
 
 	/** Check whether permissions allow this struct */
-	static bool IsStructAllowed(UScriptStruct const* InStruct, EPermissionsContext InContext);
-	static bool IsStructAllowed(const FTopLevelAssetPath& InStructPath, EPermissionsContext InContext);
+	static UE_API bool IsStructAllowed(UScriptStruct const* InStruct, EPermissionsContext InContext);
+	static UE_API bool IsStructAllowed(const FTopLevelAssetPath& InStructPath, EPermissionsContext InContext);
 	
 	/** Check whether permissions allow this pin type. InUnloadedAssetPath will be used in the case where a InPinType.PinSubCategoryObject is unable to be resolved. */
-	static bool IsPinTypeAllowed(const FEdGraphPinType& InPinType, const FTopLevelAssetPath& InUnloadedAssetPath = FTopLevelAssetPath());
+	static UE_API bool IsPinTypeAllowed(const FEdGraphPinType& InPinType, const FTopLevelAssetPath& InUnloadedAssetPath = FTopLevelAssetPath());
 	
 private:
 	/** Private constructor for singleton purposes. */
-	FBlueprintActionDatabase();
-	void Init();
+	UE_API FBlueprintActionDatabase();
+	UE_API void Init();
 
 	/**
 	 * 
 	 * 
 	 * @param  Registrar	
 	 */
-	void RegisterAllNodeActions(FBlueprintActionDatabaseRegistrar& Registrar);
+	UE_API void RegisterAllNodeActions(FBlueprintActionDatabaseRegistrar& Registrar);
 
 	/**
 	 * This exists only because we need a pointer to associate our delegates with
 	 */
-	void OnBlueprintChanged( UBlueprint* );
+	UE_API void OnBlueprintChanged( UBlueprint* );
 
 	/** Refresh other systems before a full or partial refresh */
-	void PreRefresh(bool bRefreshAll);
+	UE_API void PreRefresh(bool bRefreshAll);
 private:
 	/** 
 	 * A map of associated node-spawners for each class/asset. A spawner that 
@@ -276,3 +278,5 @@ private:
 	/** Pointer to the shared list of currently existing component types */
 	const TArray<struct FComponentTypeEntry>* ComponentTypes;
 };
+
+#undef UE_API

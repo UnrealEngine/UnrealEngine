@@ -18,6 +18,8 @@
 
 #include "SoundClassGraphSchema.generated.h"
 
+#define UE_API AUDIOEDITOR_API
+
 class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
@@ -26,7 +28,7 @@ struct FEdGraphPinType;
 
 /** Action to add a node to the graph */
 USTRUCT()
-struct AUDIOEDITOR_API FSoundClassGraphSchemaAction_NewNode : public FEdGraphSchemaAction
+struct FSoundClassGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 
@@ -45,7 +47,7 @@ struct AUDIOEDITOR_API FSoundClassGraphSchemaAction_NewNode : public FEdGraphSch
 
 	//~ Begin FEdGraphSchemaAction Interface
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); } 
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
 	/** Name for the new SoundClass */
@@ -75,3 +77,4 @@ class USoundClassGraphSchema : public UEdGraphSchema
 	//~ End EdGraphSchema Interface
 };
 
+#undef UE_API

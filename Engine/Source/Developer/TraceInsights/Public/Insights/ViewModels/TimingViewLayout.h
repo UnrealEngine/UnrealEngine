@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTS_API FTimingViewLayout
+struct FTimingViewLayout
 {
 	static constexpr float RealMinTimelineH = 7.0f;
 
@@ -90,9 +92,11 @@ struct TRACEINSIGHTS_API FTimingViewLayout
 		}
 	}
 
-	void ForceNormalMode();
-	void ForceCompactMode();
-	bool Update();
+	UE_API void ForceNormalMode();
+	UE_API void ForceCompactMode();
+	UE_API bool Update();
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

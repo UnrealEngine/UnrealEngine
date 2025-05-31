@@ -10,9 +10,11 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SSearchBox.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class SRigVMChangesTreeView;
 
-class RIGVMEDITOR_API SRigVMChangesTreeRow
+class SRigVMChangesTreeRow
 	: public STableRow<TSharedRef<FRigVMTreeNode>>
 {
 public:
@@ -23,25 +25,25 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<SRigVMChangesTreeView>, OwningWidget)
 	SLATE_END_ARGS()
 
-	virtual ~SRigVMChangesTreeRow() override;
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
+	UE_API virtual ~SRigVMChangesTreeRow() override;
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
 
 private:
 
-	EVisibility GetCheckBoxVisibility() const;
-	ECheckBoxState GetCheckBoxState() const;
-	void OnCheckBoxStateChanged(ECheckBoxState InNewState);
-	const FSlateBrush* GetBackgroundImage() const;
-	FSlateColor GetBackgroundColor() const;
-	FOptionalSize GetIndentWidth() const;
-	FSlateColor GetTextColor() const;
-	const FSlateBrush* GetIcon() const;
-	FSlateColor GetIconColor() const;
-	const FSlateBrush* GetExpanderImage() const;
-	FReply OnExpanderMouseButtonDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
-	EVisibility GetExpanderVisibility() const;
-	TArray<FRigVMTag> GetVariantTags() const;
-	void RequestRefresh(bool bForce);
+	UE_API EVisibility GetCheckBoxVisibility() const;
+	UE_API ECheckBoxState GetCheckBoxState() const;
+	UE_API void OnCheckBoxStateChanged(ECheckBoxState InNewState);
+	UE_API const FSlateBrush* GetBackgroundImage() const;
+	UE_API FSlateColor GetBackgroundColor() const;
+	UE_API FOptionalSize GetIndentWidth() const;
+	UE_API FSlateColor GetTextColor() const;
+	UE_API const FSlateBrush* GetIcon() const;
+	UE_API FSlateColor GetIconColor() const;
+	UE_API const FSlateBrush* GetExpanderImage() const;
+	UE_API FReply OnExpanderMouseButtonDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
+	UE_API EVisibility GetExpanderVisibility() const;
+	UE_API TArray<FRigVMTag> GetVariantTags() const;
+	UE_API void RequestRefresh(bool bForce);
 
 	TSharedPtr<FRigVMTreeNode> Node;
 	SRigVMChangesTreeView* OwningWidget = nullptr;
@@ -51,7 +53,7 @@ private:
 DECLARE_DELEGATE_RetVal_OneParam(FReply,FOnRigVMTreeNodeSelected,TSharedRef<FRigVMTreeNode>);
 DECLARE_DELEGATE_RetVal_OneParam(FReply,FOnRigVMTreeNodeDoubleClicked,TSharedRef<FRigVMTreeNode>);
 
-class RIGVMEDITOR_API SRigVMChangesTreeView : public SCompoundWidget
+class SRigVMChangesTreeView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMChangesTreeView)
@@ -61,42 +63,42 @@ public:
 	SLATE_EVENT(FOnRigVMTreeNodeDoubleClicked, OnNodeDoubleClicked)
 	SLATE_END_ARGS()
 
-	virtual ~SRigVMChangesTreeView() override;
+	UE_API virtual ~SRigVMChangesTreeView() override;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	EVisibility GetPathFilterVisibility() const;
-	void OnPathFilterTextChanged(const FText& SearchText);
-	void OnPathFilterTextCommitted(const FText& SearchText, ETextCommit::Type CommitInfo);
+	UE_API EVisibility GetPathFilterVisibility() const;
+	UE_API void OnPathFilterTextChanged(const FText& SearchText);
+	UE_API void OnPathFilterTextCommitted(const FText& SearchText, ETextCommit::Type CommitInfo);
 
-	void RequestRefresh_AnyThread(bool bForce = false);
-	void RefreshFilteredNodes(bool bForce = false);
-	void RefreshFilteredNodesIfRequired();
+	UE_API void RequestRefresh_AnyThread(bool bForce = false);
+	UE_API void RefreshFilteredNodes(bool bForce = false);
+	UE_API void RefreshFilteredNodesIfRequired();
 
-	void OnPhaseChanged();
-	void SetSelection(const TSharedPtr<FRigVMTreeNode>& InNode, bool bRequestScrollIntoView = false);
+	UE_API void OnPhaseChanged();
+	UE_API void SetSelection(const TSharedPtr<FRigVMTreeNode>& InNode, bool bRequestScrollIntoView = false);
 
 	TSharedPtr<STreeView<TSharedRef<FRigVMTreeNode>>> GetTreeView()
 	{
 		return TreeView;
 	}
 
-	TSharedRef<FRigVMTreePhase> GetPhase() const;
-	TSharedRef<FRigVMTreeContext> GetContext() const;
-	TSharedPtr<FRigVMTreePathFilter> GetPathFilter() const;
+	UE_API TSharedRef<FRigVMTreePhase> GetPhase() const;
+	UE_API TSharedRef<FRigVMTreeContext> GetContext() const;
+	UE_API TSharedPtr<FRigVMTreePathFilter> GetPathFilter() const;
 
-	TArray<TSharedRef<FRigVMTreeNode>> GetSelectedNodes() const;
-	bool HasAnyVisibleCheckedNode() const;
-	TArray<TSharedRef<FRigVMTreeNode>> GetCheckedNodes() const;
+	UE_API TArray<TSharedRef<FRigVMTreeNode>> GetSelectedNodes() const;
+	UE_API bool HasAnyVisibleCheckedNode() const;
+	UE_API TArray<TSharedRef<FRigVMTreeNode>> GetCheckedNodes() const;
 	
 private:
 
 	TAttribute<TSharedPtr<FRigVMTreePhase>> PhaseAttribute;
 	TArray<TSharedRef<FRigVMTreeNode>> FilteredNodes;
 	
-	FText GetPathFilterText();
+	UE_API FText GetPathFilterText();
 	TSharedPtr<SSearchBox> PathFilterBox;
 
 	TSharedPtr<STreeView<TSharedRef<FRigVMTreeNode>>> TreeView;
@@ -108,18 +110,20 @@ private:
 	TAttribute<FText> BulkEditConfirmMessage;
 	TAttribute<FString> BulkEditConfirmIniField;
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(TSharedRef<FRigVMTreeNode> InNode, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(TSharedRef<FRigVMTreeNode> InNode, const TSharedRef<STableViewBase>& OwnerTable);
 
-	void GetChildrenForNode(TSharedRef<FRigVMTreeNode> InNode, TArray<TSharedRef<FRigVMTreeNode>>& OutChildren);
-	void OnSelectionChanged(TSharedPtr<FRigVMTreeNode> Selection, ESelectInfo::Type SelectInfo);
-	void OnTreeElementDoubleClicked(TSharedRef<FRigVMTreeNode> InNode);
-	ESelectionMode::Type GetSelectionMode() const;
+	UE_API void GetChildrenForNode(TSharedRef<FRigVMTreeNode> InNode, TArray<TSharedRef<FRigVMTreeNode>>& OutChildren);
+	UE_API void OnSelectionChanged(TSharedPtr<FRigVMTreeNode> Selection, ESelectInfo::Type SelectInfo);
+	UE_API void OnTreeElementDoubleClicked(TSharedRef<FRigVMTreeNode> InNode);
+	UE_API ESelectionMode::Type GetSelectionMode() const;
 
-	TSharedPtr<SWidget> OnGetNodeContextMenuContent();
+	UE_API TSharedPtr<SWidget> OnGetNodeContextMenuContent();
 
-	EVisibility GetSettingsButtonVisibility() const;
-	FReply OnSettingsButtonClicked();
+	UE_API EVisibility GetSettingsButtonVisibility() const;
+	UE_API FReply OnSettingsButtonClicked();
 
 	std::atomic<int32> RequestRefreshCount;
 	std::atomic<int32> RequestRefreshForceCount;
 };
+
+#undef UE_API

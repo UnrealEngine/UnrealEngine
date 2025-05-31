@@ -9,6 +9,8 @@
 #include "UObject/ObjectPtr.h"
 #include "InterchangeImportTestStepBase.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class UInterchangeImportTestPlan;
 class FAutomationTestExecutionInfo;
 struct FInterchangeImportTestData;
@@ -53,8 +55,8 @@ public:
 };
 
 
-UCLASS(BlueprintType, EditInlineNew, Abstract, autoExpandCategories = (General, Test))
-class INTERCHANGETESTS_API UInterchangeImportTestStepBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, Abstract, autoExpandCategories = (General, Test))
+class UInterchangeImportTestStepBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,9 @@ public:
 	virtual void ClearPipelineSettings() PURE_VIRTUAL(UInterchangeImportTestStepBase::ClearPipelineSettings);
 	virtual bool IsUsingOverridePipelines(bool bCheckForValidPipelines) const PURE_VIRTUAL(UInterchangeImportTestStepBase::IsUsingOverridePipelines, return false; );
 
-	bool PerformTests(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest);
+	UE_API bool PerformTests(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest);
 protected:
-	void SaveReloadAssets(FInterchangeImportTestData& Data);
+	UE_API void SaveReloadAssets(FInterchangeImportTestData& Data);
 };
+
+#undef UE_API

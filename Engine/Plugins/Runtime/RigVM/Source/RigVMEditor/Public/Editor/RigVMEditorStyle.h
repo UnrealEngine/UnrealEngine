@@ -10,7 +10,7 @@
 #include "Styling/StyleColors.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
-class RIGVMEDITOR_API FRigVMEditorStyle final
+class FRigVMEditorStyle final
 	: public FSlateStyleSet
 {
 	class FContentRootBracket

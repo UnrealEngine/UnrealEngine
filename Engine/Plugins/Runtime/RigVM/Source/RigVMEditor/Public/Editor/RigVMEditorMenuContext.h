@@ -7,6 +7,8 @@
 
 #include "RigVMEditorMenuContext.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMHost;
 class URigVMBlueprint;
 class IRigVMEditor;
@@ -15,7 +17,7 @@ class URigVMNode;
 class URigVMPin;
 
 USTRUCT(BlueprintType)
-struct RIGVMEDITOR_API FRigVMEditorGraphMenuContext
+struct FRigVMEditorGraphMenuContext
 {
 	GENERATED_BODY()
 
@@ -46,8 +48,8 @@ struct RIGVMEDITOR_API FRigVMEditorGraphMenuContext
 	TObjectPtr<const URigVMPin> Pin;
 };
 
-UCLASS(BlueprintType)
-class RIGVMEDITOR_API URigVMEditorMenuContext : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMEditorMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -57,28 +59,30 @@ public:
 	 * @param InRigVMEditor 	    The RigVM Editor hosting the menus
 	 * @param InGraphMenuContext 	Additional context for specific menus
 	*/
-	void Init(TWeakPtr<IRigVMEditor> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext = FRigVMEditorGraphMenuContext());
+	UE_API void Init(TWeakPtr<IRigVMEditor> InRigVMEditor, const FRigVMEditorGraphMenuContext& InGraphMenuContext = FRigVMEditorGraphMenuContext());
 
 	/** Get the rigvm blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-    URigVMBlueprint* GetRigVMBlueprint() const;
+    UE_API URigVMBlueprint* GetRigVMBlueprint() const;
 	
 	/** Get the active rigvm host instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-    URigVMHost* GetRigVMHost() const;
+    UE_API URigVMHost* GetRigVMHost() const;
 
 	/** Returns true if either alt key is down */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-	bool IsAltDown() const;
+	UE_API bool IsAltDown() const;
 	
 	/** Returns context for graph node context menu */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-	FRigVMEditorGraphMenuContext GetGraphMenuContext();
+	UE_API FRigVMEditorGraphMenuContext GetGraphMenuContext();
 	
-	IRigVMEditor* GetRigVMEditor() const;
+	UE_API IRigVMEditor* GetRigVMEditor() const;
 
 private:
 	TWeakPtr<IRigVMEditor> WeakRigVMEditor;
 
 	FRigVMEditorGraphMenuContext GraphMenuContext;
 };
+
+#undef UE_API

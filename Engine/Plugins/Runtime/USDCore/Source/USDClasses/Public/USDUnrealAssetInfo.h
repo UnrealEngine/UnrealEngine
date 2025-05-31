@@ -8,7 +8,7 @@
  * Metadata added to a prim to indicate it was exported from a particular Unreal asset
  */
 USTRUCT(BlueprintType)
-struct USDCLASSES_API FUsdUnrealAssetInfo
+struct FUsdUnrealAssetInfo
 {
 	GENERATED_BODY()
 

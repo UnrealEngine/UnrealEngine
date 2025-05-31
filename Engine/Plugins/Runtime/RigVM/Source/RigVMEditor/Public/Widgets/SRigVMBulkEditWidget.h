@@ -10,9 +10,11 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "ScopedTransaction.h"
 
+#define UE_API RIGVMEDITOR_API
+
 DECLARE_DELEGATE_OneParam(FOnPhaseActivated, TSharedRef<FRigVMTreePhase>);
 
-class RIGVMEDITOR_API SRigVMBulkEditWidget : public SCompoundWidget
+class SRigVMBulkEditWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMBulkEditWidget)
@@ -37,16 +39,16 @@ public:
 	SLATE_ATTRIBUTE(FString, BulkEditConfirmIniField)
 	SLATE_END_ARGS()
 
-	virtual ~SRigVMBulkEditWidget() override;
+	UE_API virtual ~SRigVMBulkEditWidget() override;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	FText GetDialogTitle() const;
+	UE_API FText GetDialogTitle() const;
 
-	void QueueTasks(const TArray<TSharedRef<FRigVMTreeTask>>& InTasks);
-	void CancelTasks();
+	UE_API void QueueTasks(const TArray<TSharedRef<FRigVMTreeTask>>& InTasks);
+	UE_API void CancelTasks();
 
 	TSharedRef<SRigVMBulkEditWidget> GetBulkEditWidget()
 	{
@@ -63,21 +65,21 @@ public:
 		return BulkEditLogWidget;
 	}
 
-	TSharedPtr<FRigVMTreePhase> GetActivePhasePtr() const;
-	TSharedRef<FRigVMTreePhase> GetActivePhase() const;
-	TSharedPtr<FRigVMTreePhase> FindPhase(int32 InID) const;
-	bool ActivatePhase(int32 InID);
-	TSharedRef<FRigVMTreeContext> GetContext() const;
+	UE_API TSharedPtr<FRigVMTreePhase> GetActivePhasePtr() const;
+	UE_API TSharedRef<FRigVMTreePhase> GetActivePhase() const;
+	UE_API TSharedPtr<FRigVMTreePhase> FindPhase(int32 InID) const;
+	UE_API bool ActivatePhase(int32 InID);
+	UE_API TSharedRef<FRigVMTreeContext> GetContext() const;
 
-	TArray<TSharedRef<FRigVMTreeNode>> GetSelectedNodes() const;
-	bool HasAnyVisibleCheckedNode() const;
-	TArray<TSharedRef<FRigVMTreeNode>> GetCheckedNodes() const;
+	UE_API TArray<TSharedRef<FRigVMTreeNode>> GetSelectedNodes() const;
+	UE_API bool HasAnyVisibleCheckedNode() const;
+	UE_API TArray<TSharedRef<FRigVMTreeNode>> GetCheckedNodes() const;
 	
-	FReply OnBackButtonClicked();
-	FReply OnCancelButtonClicked();
-	FReply OnPrimaryButtonClicked();
+	UE_API FReply OnBackButtonClicked();
+	UE_API FReply OnCancelButtonClicked();
+	UE_API FReply OnPrimaryButtonClicked();
 
-	void CloseDialog();
+	UE_API void CloseDialog();
 
 private:
 
@@ -93,12 +95,12 @@ private:
 	TAttribute<FText> BulkEditConfirmMessage;
 	TAttribute<FString> BulkEditConfirmIniField;
 
-	bool AreTasksInProgress() const;
-	EVisibility GetTasksProgressVisibility() const;
-	TOptional<float> GetTasksProgressPercentage() const;
+	UE_API bool AreTasksInProgress() const;
+	UE_API EVisibility GetTasksProgressVisibility() const;
+	UE_API TOptional<float> GetTasksProgressPercentage() const;
 
-	void OnLogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const;
-	void OnScriptException(ELogVerbosity::Type InVerbosity, const TCHAR* InMessage, const TCHAR* InStackMessage);
+	UE_API void OnLogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const;
+	UE_API void OnScriptException(ELogVerbosity::Type InVerbosity, const TCHAR* InMessage, const TCHAR* InStackMessage);
 
 	mutable FCriticalSection TasksCriticalSection;
 	TArray<TSharedRef<FRigVMTreeTask>> RemainingTasks;
@@ -109,12 +111,14 @@ private:
 	bool bCloseOnSuccess = false;
 	TSharedPtr<FScopedTransaction> Transaction;
 
-	EVisibility GetBackButtonVisibility() const;
-	bool IsBackButtonEnabled() const;
-	EVisibility GetCancelButtonVisibility() const;
-	bool IsCancelButtonEnabled() const;
-	EVisibility GetPrimaryButtonVisibility() const;
-	bool IsPrimaryButtonEnabled() const;
-	FText GetPrimaryButtonText() const;
-	bool IsReadyToClose() const;
+	UE_API EVisibility GetBackButtonVisibility() const;
+	UE_API bool IsBackButtonEnabled() const;
+	UE_API EVisibility GetCancelButtonVisibility() const;
+	UE_API bool IsCancelButtonEnabled() const;
+	UE_API EVisibility GetPrimaryButtonVisibility() const;
+	UE_API bool IsPrimaryButtonEnabled() const;
+	UE_API FText GetPrimaryButtonText() const;
+	UE_API bool IsReadyToClose() const;
 };
+
+#undef UE_API

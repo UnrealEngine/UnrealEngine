@@ -73,15 +73,15 @@ private:
 /**
  * Container for named credentials.
  */
-class UE_API FS3CredentialsProfileStore
+class FS3CredentialsProfileStore
 {
 public:
 	/** Returns the first credentials loaded into the profile store. */
-	FS3ClientCredentials GetDefault() const;
+	UE_API FS3ClientCredentials GetDefault() const;
 	/** Get credentials for the specified profile name. */
-	bool TryGetCredentials(const FString& ProfileName, FS3ClientCredentials& OutCredentials) const;
+	UE_API bool TryGetCredentials(const FString& ProfileName, FS3ClientCredentials& OutCredentials) const;
 	/** Reads named credentials from an .ini file. */
-	static FS3CredentialsProfileStore FromFile(const FString& FileName, FString* OutError = nullptr);
+	static UE_API FS3CredentialsProfileStore FromFile(const FString& FileName, FString* OutError = nullptr);
 
 private:
 	TMap<FString, FS3ClientCredentials> Credentials;
@@ -124,7 +124,7 @@ public:
 
 public:
 
-	UE_API ~FS3Response() = default;
+	~FS3Response() = default;
 
 	UE_API FS3Response& operator=(const FS3Response& Other);
 	UE_API FS3Response& operator=(FS3Response&& Other);
@@ -260,17 +260,17 @@ struct FS3ClientConfig
 /**
  * A simple HTTP(s) client for down, uploading and listing data objects from Amazon S3.
  */
-class UE_API FS3Client
+class FS3Client
 {
 	class FConnectionPool;
 	class FS3Request;
 
 public:
 	/** Creates a new instance from the specified configuration and credentials. */
-	explicit FS3Client(const FS3ClientConfig& ClientConfig, const FS3ClientCredentials& BasicCredentials);
+	UE_API explicit FS3Client(const FS3ClientConfig& ClientConfig, const FS3ClientCredentials& BasicCredentials);
 	FS3Client(const FS3Client&) = delete;
 	FS3Client(FS3Client&&) = delete;
-	~FS3Client();
+	UE_API ~FS3Client();
 
 	FS3Client& operator=(const FS3Client&) = delete;
 	FS3Client& operator=(FS3Client&&) = delete;
@@ -281,21 +281,21 @@ public:
 	const FS3ClientConfig& GetConfig() const { return Config; }
 
 	/** Download an object associated with the specified request parameters. */
-	FS3GetObjectResponse GetObject(const FS3GetObjectRequest& Request);
+	UE_API FS3GetObjectResponse GetObject(const FS3GetObjectRequest& Request);
 	/** Download object meta data. */
-	FS3HeadObjectResponse HeadObject(const FS3HeadObjectRequest& Request);
+	UE_API FS3HeadObjectResponse HeadObject(const FS3HeadObjectRequest& Request);
 	/** List all objects described by the specified request parameters. */
-	FS3ListObjectResponse ListObjects(const FS3ListObjectsRequest& Request);
+	UE_API FS3ListObjectResponse ListObjects(const FS3ListObjectsRequest& Request);
 	/** Upload an object described by the specified request parameters. */
-	FS3PutObjectResponse PutObject(const FS3PutObjectRequest& Request);
+	UE_API FS3PutObjectResponse PutObject(const FS3PutObjectRequest& Request);
 	/** Retries uploading an object until succeeded or max attempts has been reached. */
-	FS3PutObjectResponse TryPutObject(const FS3PutObjectRequest& Request, int32 MaxAttempts = 3, float Delay = 0.5f);
+	UE_API FS3PutObjectResponse TryPutObject(const FS3PutObjectRequest& Request, int32 MaxAttempts = 3, float Delay = 0.5f);
 	/** Delete an object associated with the specified request parameters. */
-	FS3DeleteObjectResponse DeleteObject(const FS3DeleteObjectRequest& Request);
+	UE_API FS3DeleteObjectResponse DeleteObject(const FS3DeleteObjectRequest& Request);
 
 private:
-	void Setup(FS3Request& Request);
-	void Teardown(FS3Request& Request);
+	UE_API void Setup(FS3Request& Request);
+	UE_API void Teardown(FS3Request& Request);
 
 	FS3ClientConfig Config;
 	FS3ClientCredentials Credentials;

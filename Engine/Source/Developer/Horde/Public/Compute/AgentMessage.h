@@ -134,10 +134,10 @@ public:
 	HORDE_API EAgentMessageType ReadResponse(int32 TimeoutMS = -1, bool* bOutTimedOut = nullptr);
 
 	// Gets the raw data from a response
-	HORDE_API const void* GetResponseData() const { return ResponseData; }
+	const void* GetResponseData() const { return ResponseData; }
 
 	// Gets the size of the response
-	HORDE_API size_t GetResponseSize() const { return ResponseLength; }
+	size_t GetResponseSize() const { return ResponseLength; }
 
 	// Reads an exception response
 	HORDE_API void ReadException(AgentMessage::FException& Ex);

@@ -9,6 +9,8 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "RHIFwd.h"
 
+#define UE_API HAIRSTRANDSEDITOR_API
+
 #define HAIRSTRANDSEDITOR_MODULE_NAME TEXT("HairStrandsEditor")
 
 class IGroomTranslator;
@@ -16,20 +18,20 @@ class IGroomTranslator;
 LLM_DECLARE_TAG_API(GroomEditor, HAIRSTRANDSEDITOR_API);
 
 /** Implements the HairStrands module  */
-class HAIRSTRANDSEDITOR_API FGroomEditor : public IModuleInterface
+class FGroomEditor : public IModuleInterface
 {
 public:
 
 	//~ IModuleInterface interface
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	virtual bool SupportsDynamicReloading() override { return false; }
 
-	void OnPostEngineInit();
-	void OnPreviewPlatformChanged();
-	void OnPreExit();
-	void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type InPreviewFeatureLevel);
+	UE_API void OnPostEngineInit();
+	UE_API void OnPreviewPlatformChanged();
+	UE_API void OnPreExit();
+	UE_API void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type InPreviewFeatureLevel);
 
 	static inline FGroomEditor& Get()
 	{
@@ -48,10 +50,10 @@ public:
 	}
 
 	/** Get new instances of HairStrandsTranslators */
-	TArray<TSharedPtr<IGroomTranslator>> GetHairTranslators();
+	UE_API TArray<TSharedPtr<IGroomTranslator>> GetHairTranslators();
 
 private:
-	void RegisterMenus();
+	UE_API void RegisterMenus();
 
 	TArray<TFunction<TSharedPtr<IGroomTranslator>()>> TranslatorSpawners;
 
@@ -63,5 +65,7 @@ private:
 
 public:
 
-	static FName GroomEditorAppIdentifier;
+	static UE_API FName GroomEditorAppIdentifier;
 };
+
+#undef UE_API

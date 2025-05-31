@@ -3,6 +3,8 @@
 
 #include "IPropertyTypeCustomization.h"
 
+#define UE_API WAVETABLEEDITOR_API
+
 
 // Forward Declarations
 enum class EWaveTableCurve : uint8;
@@ -12,7 +14,7 @@ struct FWaveTableTransform;
 
 namespace WaveTable::Editor
 {
-	class WAVETABLEEDITOR_API FWaveTableDataLayoutCustomization : public IPropertyTypeCustomization
+	class FWaveTableDataLayoutCustomization : public IPropertyTypeCustomization
 	{
 	public:
 		static TSharedRef<IPropertyTypeCustomization> MakeInstance()
@@ -20,28 +22,28 @@ namespace WaveTable::Editor
 			return MakeShared<FWaveTableDataLayoutCustomization>();
 		}
 
-		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+		UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	};
 
-	class WAVETABLEEDITOR_API FTransformLayoutCustomizationBase : public IPropertyTypeCustomization
+	class FTransformLayoutCustomizationBase : public IPropertyTypeCustomization
 	{
 	public:
 		//~ Begin IPropertyTypeCustomization
-		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+		UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 		//~ End IPropertyTypeCustomization
 
 	protected:
-		virtual TSet<EWaveTableCurve> GetSupportedCurves() const;
+		UE_API virtual TSet<EWaveTableCurve> GetSupportedCurves() const;
 		virtual FWaveTableTransform* GetTransform() const = 0;
 		virtual bool IsBipolar() const = 0;
-		virtual EWaveTableSamplingMode GetSamplingMode() const;
+		UE_API virtual EWaveTableSamplingMode GetSamplingMode() const;
 
-		void CachePCMFromFile();
-		EWaveTableCurve GetCurve() const;
-		int32 GetOwningArrayIndex() const;
-		bool IsScaleableCurve() const;
+		UE_API void CachePCMFromFile();
+		UE_API EWaveTableCurve GetCurve() const;
+		UE_API int32 GetOwningArrayIndex() const;
+		UE_API bool IsScaleableCurve() const;
 
 		TSharedPtr<IPropertyHandle> CurveHandle;
 		TSharedPtr<IPropertyHandle> ChannelIndexHandle;
@@ -50,12 +52,12 @@ namespace WaveTable::Editor
 		TSharedPtr<IPropertyHandle> WaveTableOptionsHandle;
 
 	private:
-		void CustomizeCurveSelector(IDetailChildrenBuilder& ChildBuilder);
+		UE_API void CustomizeCurveSelector(IDetailChildrenBuilder& ChildBuilder);
 
 		TMap<FString, FName> CurveDisplayStringToNameMap;
 	};
 
-	class WAVETABLEEDITOR_API FTransformLayoutCustomization : public FTransformLayoutCustomizationBase
+	class FTransformLayoutCustomization : public FTransformLayoutCustomizationBase
 	{
 	public:
 		static TSharedRef<IPropertyTypeCustomization> MakeInstance()
@@ -63,7 +65,9 @@ namespace WaveTable::Editor
 			return MakeShared<FTransformLayoutCustomization>();
 		}
 
-		virtual bool IsBipolar() const override;
-		virtual FWaveTableTransform* GetTransform() const override;
+		UE_API virtual bool IsBipolar() const override;
+		UE_API virtual FWaveTableTransform* GetTransform() const override;
 	};
 } // namespace WaveTable::Editor
+
+#undef UE_API

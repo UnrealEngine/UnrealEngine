@@ -12,7 +12,7 @@ enum class EK2NewNodeFlags;
  * Essentially this is used to help generate asset nodes/responses for Blueprint graphs and keeping Blueprint code from being dependent on something it shouldn't
  * For example, this can be used to help with dragging/dropping assets on a Blueprint graph
  */
-struct BLUEPRINTGRAPH_API FAssetBlueprintGraphActions
+struct FAssetBlueprintGraphActions
 {
 	virtual ~FAssetBlueprintGraphActions() {}
 

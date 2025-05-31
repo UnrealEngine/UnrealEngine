@@ -6,9 +6,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "TakesCoreBlueprintLibrary.generated.h"
 
+#define UE_API TAKESCORE_API
 
-UCLASS()
-class TAKESCORE_API UTakesCoreBlueprintLibrary : public UBlueprintFunctionLibrary
+
+UCLASS(MinimalAPI)
+class UTakesCoreBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 public:
 
@@ -18,7 +20,7 @@ public:
 	 * Compute the next unused sequential take number for the specified slate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
-	static int32 ComputeNextTakeNumber(const FString& Slate);
+	static UE_API int32 ComputeNextTakeNumber(const FString& Slate);
 
 
 	/**
@@ -28,7 +30,7 @@ public:
 	 * @param TakeNumber   The take number to filter by. <=0 denotes all takes
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
-	static TArray<FAssetData> FindTakes(const FString& Slate, int32 TakeNumber = 0);
+	static UE_API TArray<FAssetData> FindTakes(const FString& Slate, int32 TakeNumber = 0);
 
 public:
 
@@ -37,13 +39,15 @@ public:
 
 	/** Called when the slate is changed. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	static void SetOnTakeRecorderSlateChanged(FOnTakeRecorderSlateChanged OnTakeRecorderSlateChanged);
+	static UE_API void SetOnTakeRecorderSlateChanged(FOnTakeRecorderSlateChanged OnTakeRecorderSlateChanged);
 
 	/** Called when the take number is changed. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
-	static void SetOnTakeRecorderTakeNumberChanged(FOnTakeRecorderTakeNumberChanged OnTakeRecorderTakeNumberChanged);
+	static UE_API void SetOnTakeRecorderTakeNumberChanged(FOnTakeRecorderTakeNumberChanged OnTakeRecorderTakeNumberChanged);
 
-	static void OnTakeRecorderSlateChanged(const FString& InSlate);
-	static void OnTakeRecorderTakeNumberChanged(int32 InTakeNumber);
+	static UE_API void OnTakeRecorderSlateChanged(const FString& InSlate);
+	static UE_API void OnTakeRecorderTakeNumberChanged(int32 InTakeNumber);
 
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 
 #include "RigVMBlueprintCompilerExtension.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class UEdGraph;
 
 USTRUCT()
@@ -22,16 +24,16 @@ struct FRigVMBlueprintCompiledData
 	TArray<TObjectPtr<UEdGraph>> IntermediateGraphs;
 };
 
-UCLASS(Abstract)
-class RIGVMEDITOR_API URigVMBlueprintCompilerExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class URigVMBlueprintCompilerExtension : public UObject
 {
 	GENERATED_BODY()
 	
 public:
-	URigVMBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer);
+	UE_API URigVMBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer);
 #if !WITH_RIGVMLEGACYEDITOR
 
-	void BlueprintCompiled(const FKismetCompilerContext& CompilationContext, const FRigVMBlueprintCompiledData& Data);
+	UE_API void BlueprintCompiled(const FKismetCompilerContext& CompilationContext, const FRigVMBlueprintCompiledData& Data);
 
 protected:
 	/** 
@@ -42,3 +44,4 @@ protected:
 #endif
 };
 
+#undef UE_API

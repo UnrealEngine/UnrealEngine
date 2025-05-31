@@ -5,6 +5,8 @@
 #include "Templates/SubclassOf.h"
 #include "InterchangeTestFunction.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class FStructOnScope;
 
 
@@ -49,7 +51,7 @@ private:
 
 
 USTRUCT()
-struct INTERCHANGETESTS_API FInterchangeTestFunction
+struct FInterchangeTestFunction
 {
 	GENERATED_BODY()
 
@@ -72,34 +74,34 @@ public:
 
 public:
 	/** Import all parameter data from text to a new binary buffer */
-	TSharedPtr<FStructOnScope> ImportParameters();
+	UE_API TSharedPtr<FStructOnScope> ImportParameters();
 
 	/** Import a single parameter from text to an existing binary buffer */
-	void ImportParameter(FStructOnScope& ParamData, FProperty* Property);
+	UE_API void ImportParameter(FStructOnScope& ParamData, FProperty* Property);
 
 	/** Export parameter data from binary to text */
-	void ExportParameters();
+	UE_API void ExportParameters();
 
 	/** Return a list of the supported asset classes */
-	static TArray<UClass*> GetAvailableAssetClasses();
+	static UE_API TArray<UClass*> GetAvailableAssetClasses();
 
 	/** Return a list of available functions which can act upon an asset of the given class */
-	static TArray<UFunction*> GetAvailableFunctions(const UClass* Class);
+	static UE_API TArray<UFunction*> GetAvailableFunctions(const UClass* Class);
 
 	/** Return whether the given function is valid or not */
-	bool IsValid(UFunction* Function) const;
+	UE_API bool IsValid(UFunction* Function) const;
 
 	/** Return whether the function takes an array of assets */
-	bool RequiresArrayOfAssets() const;
+	UE_API bool RequiresArrayOfAssets() const;
 
 	/** Return the class type expected as the first parameter to the function */
-	UClass* GetExpectedClass() const;
+	UE_API UClass* GetExpectedClass() const;
 
 	/** Returns the number of parameters which must be bound to this function call */
 	int32 GetNumParameters() const { return CheckFunction->NumParms - 2; }
 
 	/** Call the test function bound with the held parameter values */
-	FInterchangeTestFunctionResult Invoke(const TArray<UObject*>& AssetsToTest);
+	UE_API FInterchangeTestFunctionResult Invoke(const TArray<UObject*>& AssetsToTest);
 
 	/**
 	 * Provide a readable user-facing way of iterating the function parameters of interest.
@@ -168,3 +170,5 @@ public:
 	/** Return a proxy object which is used to iterate through function parameters of interest */
 	FParameters GetParameters() const { return FParameters(CheckFunction); } 
 };
+
+#undef UE_API

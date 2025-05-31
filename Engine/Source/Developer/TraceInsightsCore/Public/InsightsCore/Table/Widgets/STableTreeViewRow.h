@@ -12,6 +12,8 @@
 
 #include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class IToolTip;
 
 namespace UE::Insights
@@ -27,7 +29,7 @@ DECLARE_DELEGATE_RetVal_OneParam(EHorizontalAlignment, FGetColumnOutlineHAlignme
 DECLARE_DELEGATE_ThreeParams(FSetHoveredTableTreeViewCell, TSharedPtr<FTable> /*TablePtr*/, TSharedPtr<FTableColumn> /*ColumnPtr*/, FTableTreeNodePtr /*TableTreeNodePtr*/);
 
 /** Widget that represents a table row in the tree control. Generates widgets for each column on demand. */
-class TRACEINSIGHTSCORE_API STableTreeViewRow : public SMultiColumnTableRow<FTableTreeNodePtr>
+class STableTreeViewRow : public SMultiColumnTableRow<FTableTreeNodePtr>
 {
 public:
 	SLATE_BEGIN_ARGS(STableTreeViewRow) {}
@@ -42,9 +44,9 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnId) override;
+	UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnId) override;
 
 	/**
 	 * Called when Slate detects that a widget started to be dragged.
@@ -60,20 +62,20 @@ public:
 	 * @param  InMouseEvent  MouseMove that triggered the drag
 	 *
 	 */
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	TSharedRef<IToolTip> GetRowToolTip() const;
-	void InvalidateContent();
+	UE_API TSharedRef<IToolTip> GetRowToolTip() const;
+	UE_API void InvalidateContent();
 
 protected:
-	TSharedRef<SWidget> CreateCellWidget(FName ColumnId);
-	FSlateColor GetBackgroundColorAndOpacity() const;
-	FSlateColor GetBackgroundColorAndOpacity(double Time) const;
-	FSlateColor GetOutlineColorAndOpacity() const;
-	const FSlateBrush* GetOutlineBrush(const FName ColumnId) const;
-	bool HandleShouldBeEnabled() const;
-	EVisibility IsColumnVisible(const FName ColumnId) const;
-	void OnSetHoveredCell(TSharedPtr<FTable> InTablePtr, TSharedPtr<FTableColumn> InColumnPtr, FTableTreeNodePtr InTreeNodePtr);
+	UE_API TSharedRef<SWidget> CreateCellWidget(FName ColumnId);
+	UE_API FSlateColor GetBackgroundColorAndOpacity() const;
+	UE_API FSlateColor GetBackgroundColorAndOpacity(double Time) const;
+	UE_API FSlateColor GetOutlineColorAndOpacity() const;
+	UE_API const FSlateBrush* GetOutlineBrush(const FName ColumnId) const;
+	UE_API bool HandleShouldBeEnabled() const;
+	UE_API EVisibility IsColumnVisible(const FName ColumnId) const;
+	UE_API void OnSetHoveredCell(TSharedPtr<FTable> InTablePtr, TSharedPtr<FTableColumn> InColumnPtr, FTableTreeNodePtr InTreeNodePtr);
 
 protected:
 	/** A shared pointer to the table view model. */
@@ -97,3 +99,5 @@ protected:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

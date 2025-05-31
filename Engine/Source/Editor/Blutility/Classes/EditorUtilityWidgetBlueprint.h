@@ -21,6 +21,8 @@
 
 #include "EditorUtilityWidgetBlueprint.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class FSpawnTabArgs;
 class SDockTab;
 class SWidget;
@@ -33,26 +35,26 @@ class UWorld;
 enum class EAssetEditorCloseReason : uint8;
 enum class EMapChangeType : uint8;
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityWidgetBlueprint : public UWidgetBlueprint
+UCLASS(MinimalAPI)
+class UEditorUtilityWidgetBlueprint : public UWidgetBlueprint
 {
 	GENERATED_BODY()
 
 public:
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
-	TSharedRef<SDockTab> SpawnEditorUITab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnEditorUITab(const FSpawnTabArgs& SpawnTabArgs);
 
 	/** Creates the slate widget from the UMG widget */
-	TSharedRef<SWidget> CreateUtilityWidget();
+	UE_API TSharedRef<SWidget> CreateUtilityWidget();
 
 	/** Recreate the tab's content on recompile */
-	void RegenerateCreatedTab(UBlueprint* RecompiledBlueprint);
+	UE_API void RegenerateCreatedTab(UBlueprint* RecompiledBlueprint);
 	
-	void UpdateRespawnListIfNeeded(TSharedRef<SDockTab> TabBeingClosed);
+	UE_API void UpdateRespawnListIfNeeded(TSharedRef<SDockTab> TabBeingClosed);
 
 	// UBlueprint interface
-	virtual void GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfClasses, TSet< const UClass* >& DisallowedChildrenOfClasses) const override;
+	UE_API virtual void GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfClasses, TSet< const UClass* >& DisallowedChildrenOfClasses) const override;
 
 	virtual bool AllowEditorWidget() const override { return true; }
 
@@ -72,23 +74,23 @@ public:
 	}
 
 	/** Returns the default desired tab display name that was specified for this widget */
-	FText GetTabDisplayName() const;
+	UE_API FText GetTabDisplayName() const;
 
 	bool ShouldSpawnAsNomadTab() const
 	{
 		return bSpawnAsNomadTab;
 	}
 
-	virtual UWidgetEditingProjectSettings* GetRelevantSettings() override;
-	virtual const UWidgetEditingProjectSettings* GetRelevantSettings() const override;
+	UE_API virtual UWidgetEditingProjectSettings* GetRelevantSettings() override;
+	UE_API virtual const UWidgetEditingProjectSettings* GetRelevantSettings() const override;
 
 public:
-	static void MarkTransientRecursive(UEditorUtilityWidget* UtilityWidget);
+	static UE_API void MarkTransientRecursive(UEditorUtilityWidget* UtilityWidget);
 
 private:
-	bool IsWidgetEnabled() const;
+	UE_API bool IsWidgetEnabled() const;
 
-	void ChangeTabWorld(UWorld* World, EMapChangeType MapChangeType);
+	UE_API void ChangeTabWorld(UWorld* World, EMapChangeType MapChangeType);
 
 private:
 	// Should the widget be enabled when running PIE
@@ -111,3 +113,5 @@ private:
 	TObjectPtr<UEditorUtilityWidget> CreatedUMGWidget;
 
 };
+
+#undef UE_API

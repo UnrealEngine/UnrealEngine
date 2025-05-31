@@ -13,14 +13,14 @@
 class ALODActor;
 class UHLODProxy;
 
-class HIERARCHICALLODUTILITIES_API FHierarchicalLODProxyProcessor : public FTSTickerObjectBase
+class FHierarchicalLODProxyProcessor : public FTSTickerObjectBase
 {
 public:		
-	FHierarchicalLODProxyProcessor();
-	~FHierarchicalLODProxyProcessor();
+	HIERARCHICALLODUTILITIES_API FHierarchicalLODProxyProcessor();
+	HIERARCHICALLODUTILITIES_API ~FHierarchicalLODProxyProcessor();
 	
 	/** Begin FTSTickerObjectBase */
-	virtual bool Tick(float DeltaTime) override;
+	HIERARCHICALLODUTILITIES_API virtual bool Tick(float DeltaTime) override;
 	/** End FTSTickerObjectBase */
 
 	/**
@@ -30,27 +30,27 @@ public:
 	* @param LODSetup - Simplification settings structure
 	* @return FGuid - Guid for the job
 	*/
-	FGuid AddProxyJob(ALODActor* InLODActor, UHLODProxy* InProxy, const FHierarchicalSimplification& LODSetup);
+	HIERARCHICALLODUTILITIES_API FGuid AddProxyJob(ALODActor* InLODActor, UHLODProxy* InProxy, const FHierarchicalSimplification& LODSetup);
 	
 	/** Callback function used for processing finished mesh generation jobs	
 	* @param InGuid - Guid of the finished job
 	* @param InAssetsToSync - Assets data created by the job
 	*/
-	void ProcessProxy(const FGuid InGuid, TArray<UObject*>& InAssetsToSync);
+	HIERARCHICALLODUTILITIES_API void ProcessProxy(const FGuid InGuid, TArray<UObject*>& InAssetsToSync);
 	
 	/** Returns the callback delegate which will be passed onto ProxyLOD function */
-	FCreateProxyDelegate& GetCallbackDelegate();
+	HIERARCHICALLODUTILITIES_API FCreateProxyDelegate& GetCallbackDelegate();
 		
-	bool IsProxyGenerationRunning() const;
+	HIERARCHICALLODUTILITIES_API bool IsProxyGenerationRunning() const;
 protected:
 	/** Called when the map has changed*/
-	void OnMapChange(uint32 MapFlags);
+	HIERARCHICALLODUTILITIES_API void OnMapChange(uint32 MapFlags);
 
 	/** Called when the current level has changed */
-	void OnNewCurrentLevel();
+	HIERARCHICALLODUTILITIES_API void OnNewCurrentLevel();
 
 	/** Clears the processing data array/map */
-	void ClearProcessingData();
+	HIERARCHICALLODUTILITIES_API void ClearProcessingData();
 protected:
 	/** Structure storing the data required during processing */
 	struct FProcessData

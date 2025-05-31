@@ -20,6 +20,8 @@
 
 #include "SoundSubmixGraphSchema.generated.h"
 
+#define UE_API AUDIOEDITOR_API
+
 class FMenuBuilder;
 class FSlateRect;
 class FSlateWindowElementList;
@@ -91,7 +93,7 @@ public:
 
 /** Action to add a node to the graph */
 USTRUCT()
-struct AUDIOEDITOR_API FSoundSubmixGraphSchemaAction_NewNode : public FEdGraphSchemaAction
+struct FSoundSubmixGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 
@@ -110,7 +112,7 @@ struct AUDIOEDITOR_API FSoundSubmixGraphSchemaAction_NewNode : public FEdGraphSc
 
 	//~ Begin FEdGraphSchemaAction Interface
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); } 
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
 	/** Name for the new SoundSubmix */
@@ -141,3 +143,4 @@ class USoundSubmixGraphSchema : public UEdGraphSchema
 	//~ End EdGraphSchema Interface
 };
 
+#undef UE_API

@@ -11,29 +11,31 @@
 
 #include "Utility/Error.h"
 
+#define UE_API CAPTUREPROTOCOLSTACK_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREPROTOCOLSTACK_API FDiscoveryMessenger final
+class FDiscoveryMessenger final
 {
 public:
 	using FOnResponseArrived = TDelegate<void(FString, FDiscoveryResponse), FDefaultTSDelegateUserPolicy>;
 	using FOnNotifyArrived = TDelegate<void(FString, FDiscoveryNotify), FDefaultTSDelegateUserPolicy>;
 
-	FDiscoveryMessenger();
-	~FDiscoveryMessenger();
+	UE_API FDiscoveryMessenger();
+	UE_API ~FDiscoveryMessenger();
 
-	TProtocolResult<void> Start();
-	TProtocolResult<void> Stop();
+	UE_API TProtocolResult<void> Start();
+	UE_API TProtocolResult<void> Stop();
 
-	TProtocolResult<void> SendRequest();
+	UE_API TProtocolResult<void> SendRequest();
 
-	void SetResponseHandler(FOnResponseArrived InOnResponse);
-	void SetNotifyHandler(FOnNotifyArrived InOnNotify);
+	UE_API void SetResponseHandler(FOnResponseArrived InOnResponse);
+	UE_API void SetNotifyHandler(FOnNotifyArrived InOnNotify);
 
 private:
 
-	void OnPacketArrived(FString InServerIp, FDiscoveryPacket InPacket);
+	UE_API void OnPacketArrived(FString InServerIp, FDiscoveryPacket InPacket);
 
 	FDiscoveryCommunication Communication;
 
@@ -42,3 +44,5 @@ private:
 };
 
 }
+
+#undef UE_API

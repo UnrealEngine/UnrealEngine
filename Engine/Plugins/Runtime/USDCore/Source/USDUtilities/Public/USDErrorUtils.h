@@ -6,6 +6,8 @@
 #include "Logging/TokenizedMessage.h"
 #include "Misc/SourceLocation.h"
 
+#define UE_API USDUTILITIES_API
+
 namespace UsdUtils
 {
 	/**
@@ -31,7 +33,7 @@ namespace UsdUtils
 	USDUTILITIES_API bool ShowErrorsAndStopMonitoring(const FText& ToastMessage = FText());
 }
 
-class USDUTILITIES_API FUsdLogManager
+class FUsdLogManager
 {
 public:
 	// Copied from AssertionMacros.h as it's private there
@@ -51,31 +53,31 @@ public:
 
 	// Log a message that shows only on the output log.
 	// Prefer using the USD_LOG_INFO, USD_LOG_WARNING, USD_LOG_ERROR, USD_LOG_USERINFO, USD_LOG_USERWARNING, USD_LOG_USERERROR macros.
-	static void Log(EMessageSeverity::Type Severity, const FString& Message, uint32 MessageID);
+	static UE_API void Log(EMessageSeverity::Type Severity, const FString& Message, uint32 MessageID);
 
 	// Log a message that shows on the output log and the message log, if we're inside of a FScopedUsdMessageLog scope.
 	// Prefer using the USD_LOG_INFO, USD_LOG_WARNING, USD_LOG_ERROR, USD_LOG_USERINFO, USD_LOG_USERWARNING, USD_LOG_USERERROR macros.
-	static void Log(EMessageSeverity::Type Severity, const FText& Message, uint32 MessageID);
+	static UE_API void Log(EMessageSeverity::Type Severity, const FText& Message, uint32 MessageID);
 
 	// Returns whether we have currently accumulated any message with severity warning or higher.
 	// If we're not in the scope of any FScopedUsdMessageLog, returns false.
-	static bool HasAccumulatedErrors();
+	static UE_API bool HasAccumulatedErrors();
 
-	static void RegisterDiagnosticDelegate();
+	static UE_API void RegisterDiagnosticDelegate();
 
-	static void UnregisterDiagnosticDelegate();
-
-	UE_DEPRECATED(5.6, "Use Log, or ideally the USD_LOG_INFO, USD_LOG_WARNING, etc. macros")
-	static void LogMessage(EMessageSeverity::Type Severity, const FText& Message);
+	static UE_API void UnregisterDiagnosticDelegate();
 
 	UE_DEPRECATED(5.6, "Use Log, or ideally the USD_LOG_INFO, USD_LOG_WARNING, etc. macros")
-	static void LogMessage(const TSharedRef<FTokenizedMessage>& Message);
+	static UE_API void LogMessage(EMessageSeverity::Type Severity, const FText& Message);
+
+	UE_DEPRECATED(5.6, "Use Log, or ideally the USD_LOG_INFO, USD_LOG_WARNING, etc. macros")
+	static UE_API void LogMessage(const TSharedRef<FTokenizedMessage>& Message);
 
 	UE_DEPRECATED(5.6, "Used FScopedUsdMessageLog instead.")
-	static void EnableMessageLog();
+	static UE_API void EnableMessageLog();
 
 	UE_DEPRECATED(5.6, "Used FScopedUsdMessageLog instead.")
-	static void DisableMessageLog();
+	static UE_API void DisableMessageLog();
 };
 
 /**
@@ -106,14 +108,16 @@ public:
  * If the USD.UseMessageLog cvar is enabled (default), it will add the user-facing messages (and the USD SDK and error mark messages) to the Message Log,
  * (whether deduplication is enabled or disabled), also displaying a toast letting the user know that those messages can be viewed there.
  */
-class USDUTILITIES_API FScopedUsdMessageLog
+class FScopedUsdMessageLog
 {
 public:
-	FScopedUsdMessageLog();
-	~FScopedUsdMessageLog();
+	UE_API FScopedUsdMessageLog();
+	UE_API ~FScopedUsdMessageLog();
 
 	FScopedUsdMessageLog(const FScopedUsdMessageLog&) = delete;
 	FScopedUsdMessageLog& operator=(const FScopedUsdMessageLog&) = delete;
 	FScopedUsdMessageLog(FScopedUsdMessageLog&&) = delete;
 	FScopedUsdMessageLog& operator=(FScopedUsdMessageLog&&) = delete;
 };
+
+#undef UE_API

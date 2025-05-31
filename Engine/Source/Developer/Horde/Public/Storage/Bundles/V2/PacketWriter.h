@@ -8,45 +8,47 @@
 #include "PacketHandle.h"
 #include "Storage/ChunkedBufferWriter.h"
 
+#define UE_API HORDE_API
+
 /**
  * Writes exports into a new bundle packet
  */
-class HORDE_API FPacketWriter
+class FPacketWriter
 {
 public:
-	FPacketWriter(FBlobHandle InBundleHandle, FBlobHandle InPacketHandle);
+	UE_API FPacketWriter(FBlobHandle InBundleHandle, FBlobHandle InPacketHandle);
 	FPacketWriter(const FPacketWriter&) = delete;
-	~FPacketWriter();
+	UE_API ~FPacketWriter();
 
 	/** Current length of the packet */
-	size_t GetLength() const;
+	UE_API size_t GetLength() const;
 
 	/** Adds an import to the current blob */
-	void AddImport(FBlobHandle Import);
+	UE_API void AddImport(FBlobHandle Import);
 
 	/** Gets the number of unique imports current added to this packet */
-	int GetImportCount() const;
+	UE_API int GetImportCount() const;
 
 	/** Gets a packet import by index */
-	FBlobHandle GetImport(int ImportIdx) const;
+	UE_API FBlobHandle GetImport(int ImportIdx) const;
 
 	/** Gets data to write new export */
-	FMutableMemoryView GetOutputBuffer(size_t UsedSize, size_t DesiredSize);
+	UE_API FMutableMemoryView GetOutputBuffer(size_t UsedSize, size_t DesiredSize);
 
 	/** Increase the length of the current blob */
-	void Advance(size_t Size);
+	UE_API void Advance(size_t Size);
 
 	/** Writes a new blob to this packet */
-	int CompleteBlob(const FBlobType& Type);
+	UE_API int CompleteBlob(const FBlobType& Type);
 
 	/** Gets the number of exports currently in this packet */
-	int GetExportCount() const;
+	UE_API int GetExportCount() const;
 
 	/** Reads data for a blob written to storage */
-	FBlob GetExport(int ExportIdx) const;
+	UE_API FBlob GetExport(int ExportIdx) const;
 
 	/** Mark the current packet as complete */
-	FPacket CompletePacket();
+	UE_API FPacket CompletePacket();
 
 	FPacketWriter& operator=(const FPacketWriter&) = delete;
 
@@ -68,15 +70,17 @@ private:
 	TMap<FBlobHandle, int> ImportMap;
 	TArray<uint32> ExportOffsets;
 
-	FMutableMemoryView GetOutputBufferInternal(size_t UsedSize, size_t DesiredSize);
-	uint8* GetOutputSpanAndAdvance(size_t Length);
+	UE_API FMutableMemoryView GetOutputBufferInternal(size_t UsedSize, size_t DesiredSize);
+	UE_API uint8* GetOutputSpanAndAdvance(size_t Length);
 
-	int32 FindOrAddType(FBlobType Type);
-	int32 FindOrAddImport(const FBlobHandle& Handle);
+	UE_API int32 FindOrAddType(FBlobType Type);
+	UE_API int32 FindOrAddImport(const FBlobHandle& Handle);
 
-	void WriteTypeTable();
-	void WriteImportTable();
-	void WriteExportTable();
+	UE_API void WriteTypeTable();
+	UE_API void WriteImportTable();
+	UE_API void WriteExportTable();
 
-	static size_t Align(size_t Offset);
+	static UE_API size_t Align(size_t Offset);
 };
+
+#undef UE_API

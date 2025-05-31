@@ -6,11 +6,13 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 namespace Metasound
 {
 	namespace Editor
 	{
-		class METASOUNDEDITOR_API SMetasoundPinAudioInspector : public SPinValueInspector
+		class SMetasoundPinAudioInspector : public SPinValueInspector
 		{
 
 		public:
@@ -21,7 +23,9 @@ namespace Metasound
 			SLATE_ARGUMENT(TSharedRef<SWidget>, VisualizationWidget)
 			SLATE_END_ARGS()
 
-			void Construct(const FArguments& InArgs);
+			UE_API void Construct(const FArguments& InArgs);
 		};
 	} // namespace Editor
 } // namespace Metasound
+
+#undef UE_API

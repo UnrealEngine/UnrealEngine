@@ -24,8 +24,8 @@ public:
 	FSoftClassPath AdvancedCopyCustomization;
 };
 
-UCLASS(config = Game, defaultconfig, meta = (DisplayName = "Asset Tools"))
-class ASSETTOOLS_API UAssetToolsSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Game, defaultconfig, meta = (DisplayName = "Asset Tools"))
+class UAssetToolsSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

@@ -6,7 +6,9 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
 
-class EDITORTRACEUTILITIES_API FUnrealInsightsLauncher : public TSharedFromThis<FUnrealInsightsLauncher>
+#define UE_API EDITORTRACEUTILITIES_API
+
+class FUnrealInsightsLauncher : public TSharedFromThis<FUnrealInsightsLauncher>
 {
 	friend class FLogMessageOnGameThreadTask;
 
@@ -20,10 +22,10 @@ public:
 
 	typedef TFunction<void(const EStartInsightsResult /*Result*/)> StartUnrealInsightsCallback;
 
-	FUnrealInsightsLauncher();
-	~FUnrealInsightsLauncher();
+	UE_API FUnrealInsightsLauncher();
+	UE_API ~FUnrealInsightsLauncher();
 
-	static TSharedPtr<FUnrealInsightsLauncher> Instance;
+	static UE_API TSharedPtr<FUnrealInsightsLauncher> Instance;
 	
 	static const TSharedPtr<FUnrealInsightsLauncher>& Get()
 	{
@@ -37,7 +39,7 @@ public:
 	/**
 	 * Returns the full path to UnrealInsights.exe for the current engine installation 
 	 */
-	FString GetInsightsApplicationPath();
+	UE_API FString GetInsightsApplicationPath();
 
 	/**
 	 * Launches the UnrealInsights executable from the given Path, displays an editor message if it fails.
@@ -45,7 +47,7 @@ public:
 	 * @param Path The full filename of UnrealInsights.exe to launch
 	 * @param Parameters The command line parameters to use when launching the exe
 	 */	
-	void StartUnrealInsights(const FString& Path, const FString& Parameters = TEXT(""));
+	UE_API void StartUnrealInsights(const FString& Path, const FString& Parameters = TEXT(""));
 
 	/**
 	* Launches the UnrealInsights executable from the given Path, displays an editor message if it fails.
@@ -54,12 +56,12 @@ public:
 	* @param Parameters The command line parameters to use when launching the exe
 	* @param Callback A Callback that will be called when the launch process is completed.
 	*/
-	void StartUnrealInsights(const FString& Path, const FString& Parameters, StartUnrealInsightsCallback Callback);
+	UE_API void StartUnrealInsights(const FString& Path, const FString& Parameters, StartUnrealInsightsCallback Callback);
 
 	/**
 	* Closes UnrealInsights.exe.
 	*/
-	void CloseUnrealInsights();
+	UE_API void CloseUnrealInsights();
 
 	/**
 	 * Try to open a trace file from the trace target returned by UE::Trace::GetTraceDestination().
@@ -67,14 +69,14 @@ public:
 	 * file name of the active/live trace through the storebrowser API and open the remote trace in Insights.
 	 * @param Destination The trace destination of the currently running trace session.
 	 */
-	bool TryOpenTraceFromDestination(const FString& Destination );
+	UE_API bool TryOpenTraceFromDestination(const FString& Destination );
 
 	/**
 	 * Launches UnrealInsights.exe with FilePath as the only parameter
 	 * @param  FilePath Full file name and path to a .utrace file on the local machine
 	 * @return 
 	 */
-	bool OpenTraceFile(const FString& FilePath);
+	UE_API bool OpenTraceFile(const FString& FilePath);
 
 	/**
 	 * Launches UnrealInsights.exe with the -Store and -OpenTraceID parameters
@@ -83,26 +85,26 @@ public:
 	 * @param  TraceID ID of the Trace to open, can be obtained through the UE::Trace::FStoreBrowser interface
 	 * @return 
 	 */
-	bool OpenRemoteTrace(const FString& TraceHostAddress, const uint16 TraceHostPort, uint32 TraceID);
+	UE_API bool OpenRemoteTrace(const FString& TraceHostAddress, const uint16 TraceHostPort, uint32 TraceID);
 
 	/**
 	* This function tries to query the file name of the active/live trace through the storebrowser API
 	 * @param Hostname hostname or ip of the target UnrealTraceServerX
 	 */
-	bool OpenActiveTraceFromStore(const FString& TraceHostAddress);
+	UE_API bool OpenActiveTraceFromStore(const FString& TraceHostAddress);
 
 private:
 	/*
 	 * Attempts building UnrealInsights via UAT, will launch with forwarded parameters if successful.
 	 * Assumes that the Insights Executable in path belongs to this engine.
 	 */
-	void BuildUnrealInsights(const FString& Path, const FString& LaunchParameters, StartUnrealInsightsCallback Callback);
+	UE_API void BuildUnrealInsights(const FString& Path, const FString& LaunchParameters, StartUnrealInsightsCallback Callback);
 
 	/// Logs an error message to the MessageLog window
-	void LogMessage(const FText& Message);
+	UE_API void LogMessage(const FText& Message);
 
 	/// Logs an error message to the MessageLog window using a task that is ran on the Game Thread.
-	void LogMessageOnGameThread(const FText& Message);
+	UE_API void LogMessageOnGameThread(const FText& Message);
 
 private:
 	/** The name of the Unreal Insights log listing. */
@@ -144,3 +146,4 @@ private:
 	FGraphEventRef Event;
 };
 
+#undef UE_API

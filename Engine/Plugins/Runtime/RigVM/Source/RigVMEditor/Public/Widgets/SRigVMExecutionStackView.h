@@ -10,6 +10,8 @@
 #include "RigVMCore/RigVM.h"
 #include "RigVMBlueprint.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class IRigVMEditor;
 class SRigVMExecutionStackView;
 class FUICommandList;
@@ -27,12 +29,12 @@ namespace ERigStackEntry
 }
 
 /** An item in the stack */
-class RIGVMEDITOR_API FRigStackEntry : public TSharedFromThis<FRigStackEntry>
+class FRigStackEntry : public TSharedFromThis<FRigStackEntry>
 {
 public:
-	FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InInstructionIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
+	UE_API FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InInstructionIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<URigVMBlueprint> InBlueprint);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<URigVMBlueprint> InBlueprint);
 
 	int32 EntryIndex;
 	ERigStackEntry::Type EntryType;
@@ -67,70 +69,70 @@ private:
 	FText GetDurationText() const;
 };
 
-class RIGVMEDITOR_API SRigVMExecutionStackView : public SCompoundWidget
+class SRigVMExecutionStackView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMExecutionStackView) {}
 	SLATE_END_ARGS()
 
-	~SRigVMExecutionStackView();
+	UE_API ~SRigVMExecutionStackView();
 
-	void Construct(const FArguments& InArgs, TSharedRef<IRigVMEditor> InRigVMEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<IRigVMEditor> InRigVMEditor);
 
 	/** Set Selection Changed */
-	void OnSelectionChanged(TSharedPtr<FRigStackEntry> Selection, ESelectInfo::Type SelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<FRigStackEntry> Selection, ESelectInfo::Type SelectInfo);
 
-	TSharedPtr< SWidget > CreateContextMenu();
+	UE_API TSharedPtr< SWidget > CreateContextMenu();
 
 protected:
 
 	/** Rebuild the tree view */
-	void RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
+	UE_API void RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
 
 private:
 
 	/** Bind commands that this widget handles */
-	void BindCommands();
+	UE_API void BindCommands();
 
 	/** Make a row widget for the table */
-	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakObjectPtr<URigVMBlueprint> InBlueprint);
+	UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakObjectPtr<URigVMBlueprint> InBlueprint);
 
 	/** Get children for the tree */
-	void HandleGetChildrenForTree(TSharedPtr<FRigStackEntry> InItem, TArray<TSharedPtr<FRigStackEntry>>& OutChildren);
+	UE_API void HandleGetChildrenForTree(TSharedPtr<FRigStackEntry> InItem, TArray<TSharedPtr<FRigStackEntry>>& OutChildren);
 
 	/** Focus on the selected operator in the graph*/
-	void HandleFocusOnSelectedGraphNode();
+	UE_API void HandleFocusOnSelectedGraphNode();
 
 	/** Offers a dialog to move to a specific instruction */
-	void HandleGoToInstruction();
+	UE_API void HandleGoToInstruction();
 
 	/** Selects the target instructions for the current selection */
-	void HandleSelectTargetInstructions();
+	UE_API void HandleSelectTargetInstructions();
 
-	TArray<TSharedPtr<FRigStackEntry>> GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const;
+	UE_API TArray<TSharedPtr<FRigStackEntry>> GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const;
 
-	void UpdateTargetItemHighlighting();
+	UE_API void UpdateTargetItemHighlighting();
 
-	void OnVMCompiled(UObject* InCompiledObject, URigVM* InCompiledVM, FRigVMExtendedExecuteContext& InVMContext);
+	UE_API void OnVMCompiled(UObject* InCompiledObject, URigVM* InCompiledVM, FRigVMExtendedExecuteContext& InVMContext);
 
 	//* Focus on the instruction when the execution is halted */
-	void HandleExecutionHalted(const int32 HaltedAtInstruction, UObject* InNode, const FName& InEntryName);
+	UE_API void HandleExecutionHalted(const int32 HaltedAtInstruction, UObject* InNode, const FName& InEntryName);
 
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;
 	FText FilterText;
-	void OnFilterTextChanged(const FText& SearchText);
+	UE_API void OnFilterTextChanged(const FText& SearchText);
 
 
 	bool bSuspendModelNotifications;
 	bool bSuspendControllerSelection;
-	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
-	void HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName);
-	void HandlePreviewHostUpdated(IRigVMEditor* InEditor);
-	void HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName);
+	UE_API void HandlePreviewHostUpdated(IRigVMEditor* InEditor);
+	UE_API void HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem);
 
 	/** Populate the execution stack with descriptive names for each instruction */
-	void PopulateStackView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
+	UE_API void PopulateStackView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
 
 	TSharedPtr<STreeView<TSharedPtr<FRigStackEntry>>> TreeView;
 
@@ -149,3 +151,5 @@ private:
 	FDelegateHandle OnVMCompiledHandle;
 	FDelegateHandle OnPreviewHostUpdatedHandle;
 };
+
+#undef UE_API

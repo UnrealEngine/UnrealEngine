@@ -5,13 +5,17 @@
 #include "PCGSpatialDataVisualization.h"
 #include "PCGEditorModule.h"
 
+#define UE_API PCGEDITOR_API
+
 class UPCGData;
 
-class PCGEDITOR_API FPCGBaseTextureDataVisualization : public IPCGSpatialDataVisualization
+class FPCGBaseTextureDataVisualization : public IPCGSpatialDataVisualization
 {
 public:
 	// ~Begin IPCGDataVisualization interface
-	virtual TArray<TSharedPtr<FStreamableHandle>> LoadRequiredResources(const UPCGData* Data) const override;
-	virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
+	UE_API virtual TArray<TSharedPtr<FStreamableHandle>> LoadRequiredResources(const UPCGData* Data) const override;
+	UE_API virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
 	// ~End IPCGDataVisualization interface
 };
+
+#undef UE_API

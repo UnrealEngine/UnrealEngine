@@ -72,15 +72,15 @@ struct FRigVMActionKey
 /**
  * The action wrapper is used to extract an action from a serialized key.
  */
-struct RIGVMDEVELOPER_API FRigVMActionWrapper
+struct FRigVMActionWrapper
 {
 public:
-	FRigVMActionWrapper(const FRigVMActionKey& Key);
-	~FRigVMActionWrapper();
+	RIGVMDEVELOPER_API FRigVMActionWrapper(const FRigVMActionKey& Key);
+	RIGVMDEVELOPER_API ~FRigVMActionWrapper();
 
-	const UScriptStruct* GetScriptStruct() const;
-	FRigVMBaseAction* GetAction(URigVMController* InLastController = nullptr) const;
-	FString ExportText() const;
+	RIGVMDEVELOPER_API const UScriptStruct* GetScriptStruct() const;
+	RIGVMDEVELOPER_API FRigVMBaseAction* GetAction(URigVMController* InLastController = nullptr) const;
+	RIGVMDEVELOPER_API FString ExportText() const;
 
 private:
 	FRigVMActionWrapper(const FRigVMActionWrapper& Other) = delete;
@@ -112,7 +112,7 @@ struct FRigVMActionNodeContent
  * base implementations.
  */
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMBaseAction
+struct FRigVMBaseAction
 {
 	GENERATED_BODY()
 
@@ -140,7 +140,7 @@ public:
 	virtual ~FRigVMBaseAction() {};
 
 	// Returns the controller of this action
-	URigVMController* GetController() const;
+	RIGVMDEVELOPER_API URigVMController* GetController() const;
 
 	// Access to the actions script struct. this needs to be overloaded
 	virtual UScriptStruct* GetScriptStruct() const { return FRigVMBaseAction::StaticStruct(); }
@@ -156,19 +156,19 @@ public:
 
 	// Trys to merge the action with another action and 
 	// returns true if successfull.
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	RIGVMDEVELOPER_API virtual bool Merge(const FRigVMBaseAction* Other);
 
 	// Returns true if this action makes the other action obsolete.
-	virtual bool MakesObsolete(const FRigVMBaseAction* Other) const;
+	RIGVMDEVELOPER_API virtual bool MakesObsolete(const FRigVMBaseAction* Other) const;
 
 	// Returns true if this action can undo / redo
 	bool CanUndoRedo() const { return GetController() != nullptr; }
 
 	// Un-does the action and returns true if successfull.
-	virtual bool Undo();
+	RIGVMDEVELOPER_API virtual bool Undo();
 
 	// Re-does the action and returns true if successfull.
-	virtual bool Redo();
+	RIGVMDEVELOPER_API virtual bool Redo();
 
 	// Adds a child / sub action to this one
 	template<class ActionType>
@@ -180,13 +180,13 @@ public:
 		SubActions.Add(Key);
 	}
 
-	bool StoreNode(const URigVMNode* InNode, bool bIsPriorChange = true);
-	bool RestoreNode(const FName& InNodeName, bool bIsUndoing);
+	RIGVMDEVELOPER_API bool StoreNode(const URigVMNode* InNode, bool bIsPriorChange = true);
+	RIGVMDEVELOPER_API bool RestoreNode(const FName& InNodeName, bool bIsUndoing);
 
 #if RIGVM_ACTIONSTACK_VERBOSE_LOG
 	
 	// Logs the action to the console / output log
-	void LogAction(const FString& InPrefix) const;
+	RIGVMDEVELOPER_API void LogAction(const FString& InPrefix) const;
 
 #endif
 
@@ -199,7 +199,7 @@ protected:
 	{
 	}
 
-	void EnsureControllerValidity() const;
+	RIGVMDEVELOPER_API void EnsureControllerValidity() const;
 
 	mutable TWeakObjectPtr<URigVMController> WeakController;
 
@@ -228,8 +228,8 @@ protected:
  * to open / close a bracket. Open brackets automatically record additional
  * actions occuring during the bracket's lifetime.
  */
-UCLASS()
-class RIGVMDEVELOPER_API URigVMActionStack : public UObject
+UCLASS(MinimalAPI)
+class URigVMActionStack : public UObject
 {
 	GENERATED_BODY()
 
@@ -240,7 +240,7 @@ class RIGVMDEVELOPER_API URigVMActionStack : public UObject
 
 public:
 
-	static URigVMActionStack* GetDisabledActionStack();
+	static RIGVMDEVELOPER_API URigVMActionStack* GetDisabledActionStack();
 
 	// Begins an action and opens a bracket / scope.
 	template<class ActionType>
@@ -393,32 +393,32 @@ public:
 	// Opens an undo bracket / scope to record actions into.
 	// This is primary useful for Python.
 	UFUNCTION()
-	bool OpenUndoBracket(URigVMController* InController, const FString& InTitle);
+	RIGVMDEVELOPER_API bool OpenUndoBracket(URigVMController* InController, const FString& InTitle);
 
 	// Closes an undo bracket / scope.
 	// This is primary useful for Python.
 	UFUNCTION()
-	bool CloseUndoBracket(URigVMController* InController);
+	RIGVMDEVELOPER_API bool CloseUndoBracket(URigVMController* InController);
 
 	// Cancels an undo bracket / scope.
 	// This is primary useful for Python.
 	UFUNCTION()
-	bool CancelUndoBracket(URigVMController* InController);
+	RIGVMDEVELOPER_API bool CancelUndoBracket(URigVMController* InController);
 
 	// Pops the last action from the undo stack and perform undo on it.
 	// Note: This should really only be used for unit tests,
 	// use the GEditor's main Undo method instead.
 	UFUNCTION()
-	bool Undo(URigVMController* InController);
+	RIGVMDEVELOPER_API bool Undo(URigVMController* InController);
 
 	// Pops the last action from the redo stack and perform redo on it.
 	// Note: This should really only be used for unit tests,
 	// use the GEditor's main Redo method instead.
 	UFUNCTION()
-	bool Redo(URigVMController* InController);
+	RIGVMDEVELOPER_API bool Redo(URigVMController* InController);
 
 #if WITH_EDITOR
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	RIGVMDEVELOPER_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 
 	FRigVMGraphModifiedEvent& OnModified() { return ModifiedEvent; }
@@ -432,10 +432,10 @@ private:
 		LogAction(ActionType::StaticStruct(), InAction, InPrefix);
 	}
 	
-	void LogAction(const UScriptStruct* InActionStruct, const FRigVMBaseAction& InAction, const FString& InPrefix);
+	RIGVMDEVELOPER_API void LogAction(const UScriptStruct* InActionStruct, const FRigVMBaseAction& InAction, const FString& InPrefix);
 #endif
 
-	bool IsDisabled() const;
+	RIGVMDEVELOPER_API bool IsDisabled() const;
 	
 	UPROPERTY()
 	int32 ActionIndex;

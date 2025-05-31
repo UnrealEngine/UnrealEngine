@@ -14,7 +14,7 @@ enum class EUsdUpAxis : uint8
 };
 
 USTRUCT(BlueprintType)
-struct USDCLASSES_API FUsdStageOptions
+struct FUsdStageOptions
 {
 	GENERATED_BODY()
 

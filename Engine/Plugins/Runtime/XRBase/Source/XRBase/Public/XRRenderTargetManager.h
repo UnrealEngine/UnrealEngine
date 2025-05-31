@@ -3,12 +3,14 @@
 
 #include "StereoRenderTargetManager.h"
 
+#define UE_API XRBASE_API
+
 class FRHIViewport;
 
 /** 
  * Common IStereoRenderTargetManager implementation that can be used by HMD implementations in order to get default implementations for most methods.
  */
-class XRBASE_API FXRRenderTargetManager : public IStereoRenderTargetManager
+class FXRRenderTargetManager : public IStereoRenderTargetManager
 {
 public:
 	/**
@@ -18,18 +20,18 @@ public:
 	 * @param Viewport					The Viewport instance calling this method.
 	 * @param ViewportWidget			(optional) The Viewport widget containing the view. Can be used to access SWindow object.
 	 */
-	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override;
+	UE_API virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override;
 
 	/**
 	 * Calculates dimensions of the render target texture for direct rendering of distortion.
 	 * This implementation calculates the size based on the current value of xr.SecondaryScreenPercentage.HMDRenderTarget.
 	 */
-	virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) override;
+	UE_API virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) override;
 
 	/**
 	* Returns true, if render target texture must be re-calculated.
 	*/
-	virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) override;
+	UE_API virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) override;
 
 protected:
 	/** 
@@ -43,7 +45,7 @@ protected:
 	 *
 	 * Most implementations don't need to override this method and override GetActiveRenderBridge_GameThread instead.
 	 */
-	virtual void UpdateViewportRHIBridge(bool bUseSeparateRenderTarget, const class FViewport& Viewport, FRHIViewport* const ViewportRHI);
+	UE_API virtual void UpdateViewportRHIBridge(bool bUseSeparateRenderTarget, const class FViewport& Viewport, FRHIViewport* const ViewportRHI);
 
 	/** 
 	 * Return the current render bridge for use by the current viewport. Override this method if your device implements a custom FXRRenderBridge.
@@ -52,3 +54,4 @@ protected:
 	virtual class FXRRenderBridge* GetActiveRenderBridge_GameThread(bool bUseSeparateRenderTarget) { return nullptr; }
 };
 
+#undef UE_API

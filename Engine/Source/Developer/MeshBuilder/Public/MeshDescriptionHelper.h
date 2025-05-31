@@ -6,6 +6,8 @@
 #include "Logging/LogMacros.h"
 #include "OverlappingCorners.h"
 
+#define UE_API MESHBUILDER_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogMeshBuilder, Log, All);
 
 class UObject;
@@ -14,18 +16,18 @@ struct FMeshBuildSettings;
 struct FVertexInstanceID;
 struct FMeshReductionSettings;
 
-class MESHBUILDER_API FMeshDescriptionHelper
+class FMeshDescriptionHelper
 {
 public:
 
-	FMeshDescriptionHelper(FMeshBuildSettings* InBuildSettings);
+	UE_API FMeshDescriptionHelper(FMeshBuildSettings* InBuildSettings);
 
 	//Build a render mesh description with the BuildSettings. This will update the RenderMeshDescription in place
-	void SetupRenderMeshDescription(UObject* Owner, FMeshDescription& RenderMeshDescription, bool bForNanite, bool bNeedTangents);
+	UE_API void SetupRenderMeshDescription(UObject* Owner, FMeshDescription& RenderMeshDescription, bool bForNanite, bool bNeedTangents);
 
-	void ReduceLOD(const FMeshDescription& BaseMesh, FMeshDescription& DestMesh, const struct FMeshReductionSettings& ReductionSettings, const FOverlappingCorners& InOverlappingCorners, float &OutMaxDeviation);
+	UE_API void ReduceLOD(const FMeshDescription& BaseMesh, FMeshDescription& DestMesh, const struct FMeshReductionSettings& ReductionSettings, const FOverlappingCorners& InOverlappingCorners, float &OutMaxDeviation);
 
-	void FindOverlappingCorners(const FMeshDescription& MeshDescription, float ComparisonThreshold);
+	UE_API void FindOverlappingCorners(const FMeshDescription& MeshDescription, float ComparisonThreshold);
 
 	const FOverlappingCorners& GetOverlappingCorners() const { return OverlappingCorners; }
 
@@ -57,3 +59,5 @@ private:
 	};
 
 };
+
+#undef UE_API

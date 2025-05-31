@@ -16,6 +16,8 @@
 
 #include "BlueprintEditorLibrary.generated.h"
 
+#define UE_API BLUEPRINTEDITORLIBRARY_API
+
 class FProperty;
 class UBlueprint;
 class UClass;
@@ -41,8 +43,8 @@ enum class EAssetSaveVersionComparisonResults : uint8
 	Older
 };
 
-UCLASS()
-class BLUEPRINTEDITORLIBRARY_API UBlueprintEditorLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UBlueprintEditorLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -55,7 +57,7 @@ public:
 	* @param NewVarName		The new variable that will be used in the old one's place
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void ReplaceVariableReferences(UBlueprint* Blueprint, const FName OldVarName, const FName NewVarName);
+	static UE_API void ReplaceVariableReferences(UBlueprint* Blueprint, const FName OldVarName, const FName NewVarName);
 
 	/**
 	* Finds the event graph of the given blueprint. Null if it doesn't have one. This will only return
@@ -66,7 +68,7 @@ public:
 	* @return UEdGraph*		Event graph of the blueprint if it has one, null if it doesn't have one
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static UEdGraph* FindEventGraph(UBlueprint* Blueprint);
+	static UE_API UEdGraph* FindEventGraph(UBlueprint* Blueprint);
 
 	/**
 	 * Compares the given assets save version to the VersionToCheck. 
@@ -79,7 +81,7 @@ public:
 	 * @param Result			The outcome of the version comparison
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools",  Meta = (ExpandEnumAsExecs = "Result"))
-	static void CompareAssetSaveVersionTo(const UObject* Asset, const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
+	static UE_API void CompareAssetSaveVersionTo(const UObject* Asset, const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
 
 	/**
 	 * Compares the given soft object's save version to the VersionToCheck. This will read the packages file header
@@ -92,7 +94,7 @@ public:
 	 * @param Result			The outcome of the version comparison
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools",  Meta = (ExpandEnumAsExecs = "Result"))
-	static void CompareSoftObjectSaveVersionTo(const TSoftObjectPtr<UObject> ObjectToCheck,  const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
+	static UE_API void CompareSoftObjectSaveVersionTo(const TSoftObjectPtr<UObject> ObjectToCheck,  const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
 
 	/**
 	 * Returns a string representation of the engine version which the given asset was saved with.
@@ -106,7 +108,7 @@ public:
 	 *			For example: "5.6.0-37518009+++UE5+Main"
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools")
-	static FString GetSavedByEngineVersion(const UObject* Asset);
+	static UE_API FString GetSavedByEngineVersion(const UObject* Asset);
 
 	/**
 	 * Returns a string which represents the current engine version (FEngineVersion::Current())
@@ -114,7 +116,7 @@ public:
 	 * For example: "5.6.0-37518009+++UE5+Main"
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools")
-	static FString GetCurrentEngineVersion();
+	static UE_API FString GetCurrentEngineVersion();
 
 	/**
 	* Finds the graph with the given name on the blueprint. Null if it doesn't have one. 
@@ -125,7 +127,7 @@ public:
 	* @return UEdGraph*		Pointer to the graph with the given name, null if not found
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static UEdGraph* FindGraph(UBlueprint* Blueprint, FName GraphName);
+	static UE_API UEdGraph* FindGraph(UBlueprint* Blueprint, FName GraphName);
 
 	/**
 	* Replace any old operator nodes (float + float, vector + float, int + vector, etc)
@@ -135,7 +137,7 @@ public:
 	* @param Blueprint	Blueprint to upgrade
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void UpgradeOperatorNodes(UBlueprint* Blueprint);
+	static UE_API void UpgradeOperatorNodes(UBlueprint* Blueprint);
 
 	/**
 	* Compiles the given blueprint. 
@@ -143,7 +145,7 @@ public:
 	* @param Blueprint	Blueprint to compile
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void CompileBlueprint(UBlueprint* Blueprint);
+	static UE_API void CompileBlueprint(UBlueprint* Blueprint);
 
 	/**
 	* Adds a function to the given blueprint
@@ -154,7 +156,7 @@ public:
 	* @return UEdGraph*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static UEdGraph* AddFunctionGraph(UBlueprint* Blueprint, const FString& FuncName = FString(TEXT("NewFunction")));
+	static UE_API UEdGraph* AddFunctionGraph(UBlueprint* Blueprint, const FString& FuncName = FString(TEXT("NewFunction")));
 
 	/** 
 	* Deletes the function of the given name on this blueprint. Does NOT replace function call sites. 
@@ -163,7 +165,7 @@ public:
 	* @param FuncName		The name of the function to remove
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void RemoveFunctionGraph(UBlueprint* Blueprint, FName FuncName);
+	static UE_API void RemoveFunctionGraph(UBlueprint* Blueprint, FName FuncName);
 
 	/**
 	* Remove any nodes in this blueprint that have no connections made to them.
@@ -171,7 +173,7 @@ public:
 	* @param Blueprint		The blueprint to remove the nodes from
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void RemoveUnusedNodes(UBlueprint* Blueprint);
+	static UE_API void RemoveUnusedNodes(UBlueprint* Blueprint);
 
 	/** 
 	* Removes the given graph from the blueprint if possible 
@@ -180,7 +182,7 @@ public:
 	* @param Graph		The graph to remove
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void RemoveGraph(UBlueprint* Blueprint, UEdGraph* Graph);
+	static UE_API void RemoveGraph(UBlueprint* Blueprint, UEdGraph* Graph);
 
 	/**
 	* Attempts to rename the given graph with a new name
@@ -189,7 +191,7 @@ public:
 	* @param NewNameStr		The new name of the graph
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void RenameGraph(UEdGraph* Graph, const FString& NewNameStr = FString(TEXT("NewGraph")));
+	static UE_API void RenameGraph(UEdGraph* Graph, const FString& NewNameStr = FString(TEXT("NewGraph")));
 
 	/**
 	* Casts the provided Object to a Blueprint - the root asset type of a blueprint asset. Note
@@ -200,7 +202,7 @@ public:
 	* @return UBlueprint*	The blueprint type of the given object, nullptr if the object is not a blueprint.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools", meta = (Keywords = "cast"))
-	static UBlueprint* GetBlueprintAsset(UObject* Object);
+	static UE_API UBlueprint* GetBlueprintAsset(UObject* Object);
 	
 	/**
 	 * Looks up the UBlueprint that generated the provided class, if any. Provides a 'true' exec pin
@@ -213,15 +215,15 @@ public:
 										is native or otherwise cooked
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools", meta = (ExpandBoolAsExecs = "bDoesClassHaveBlueprint"))
-	static UBlueprint* GetBlueprintForClass(UClass* Class, bool& bDoesClassHaveBlueprint);
+	static UE_API UBlueprint* GetBlueprintForClass(UClass* Class, bool& bDoesClassHaveBlueprint);
 
 	/** Attempt to refresh any open blueprint editors for the given asset */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static void RefreshOpenEditorsForBlueprint(const UBlueprint* BP);
+	static UE_API void RefreshOpenEditorsForBlueprint(const UBlueprint* BP);
 
 	/** Refresh any open blueprint editors */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static void RefreshAllOpenBlueprintEditors();
+	static UE_API void RefreshAllOpenBlueprintEditors();
 
 	/**
 	* Attempts to reparent the given blueprint to the new chosen parent class. 
@@ -230,7 +232,7 @@ public:
 	* @param NewParentClass		The new parent class to use
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static void ReparentBlueprint(UBlueprint* Blueprint, UClass* NewParentClass);
+	static UE_API void ReparentBlueprint(UBlueprint* Blueprint, UClass* NewParentClass);
 
 	/**
 	* Gathers any unused blueprint variables and populates the given array of FPropertys
@@ -240,7 +242,7 @@ public:
 	*
 	* @return					True if variables were checked on this blueprint, false otherwise.
 	*/
-	static bool GatherUnusedVariables(const UBlueprint* Blueprint, TArray<FProperty*>& OutProperties);
+	static UE_API bool GatherUnusedVariables(const UBlueprint* Blueprint, TArray<FProperty*>& OutProperties);
 
 	/**
 	* Deletes any unused blueprint created variables the given blueprint.
@@ -252,7 +254,7 @@ public:
 	* @return					Number of variables removed
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static int32 RemoveUnusedVariables(UBlueprint* Blueprint);
+	static UE_API int32 RemoveUnusedVariables(UBlueprint* Blueprint);
 
 	/**
 	 * Gets the class generated when this blueprint is compiled
@@ -261,7 +263,7 @@ public:
 	 * @return UClass*			The generated class
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static UClass* GeneratedClass(UBlueprint* BlueprintObj);
+	static UE_API UClass* GeneratedClass(UBlueprint* BlueprintObj);
 
 	/**
 	 * Sets "Expose On Spawn" to true/false on a Blueprint variable
@@ -271,7 +273,7 @@ public:
 	 * @param bExposeOnSpawn	Set to true to expose on spawn
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static void SetBlueprintVariableExposeOnSpawn(UBlueprint* Blueprint, const FName& VariableName, bool bExposeOnSpawn);
+	static UE_API void SetBlueprintVariableExposeOnSpawn(UBlueprint* Blueprint, const FName& VariableName, bool bExposeOnSpawn);
 
 	/**
 	 * Sets "Expose To Cinematics" to true/false on a Blueprint variable
@@ -281,7 +283,7 @@ public:
 	 * @param bExposeToCinematics	Set to true to expose to cinematics
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static void SetBlueprintVariableExposeToCinematics(UBlueprint* Blueprint, const FName& VariableName, bool bExposeToCinematics);
+	static UE_API void SetBlueprintVariableExposeToCinematics(UBlueprint* Blueprint, const FName& VariableName, bool bExposeToCinematics);
 
 	/**
 	 * Sets "Instance Editable" to true/false on a Blueprint variable
@@ -291,7 +293,7 @@ public:
 	 * @param bInstanceEditable		Toggle InstanceEditable
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static void SetBlueprintVariableInstanceEditable(UBlueprint* Blueprint, const FName& VariableName, bool bInstanceEditable);
+	static UE_API void SetBlueprintVariableInstanceEditable(UBlueprint* Blueprint, const FName& VariableName, bool bInstanceEditable);
 
 	/**
 	 * Creates a blueprint based on a specific parent, honoring registered custom blueprint types
@@ -300,7 +302,7 @@ public:
 	 * @param ParentClass			The parent class that the blueprint should be based on
 	 */
 	 UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	 static UBlueprint* CreateBlueprintAssetWithParent(const FString& AssetPath, UClass* ParentClass);
+	 static UE_API UBlueprint* CreateBlueprintAssetWithParent(const FString& AssetPath, UClass* ParentClass);
 
 	/**
 	  * Adds a member variable to the specified blueprint inferring the type from a provided value.
@@ -308,8 +310,8 @@ public:
 	  * @return	true if it succeeds, false if it fails.
 	  */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Blueprint Editor", meta=(CustomStructureParam="DefaultValue"))
-	static bool AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const int32& DefaultValue);
-	static bool Generic_AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const uint8* DefaultValuePtr, const FProperty* DefaultValueProp);
+	static UE_API bool AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const int32& DefaultValue);
+	static UE_API bool Generic_AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const uint8* DefaultValuePtr, const FProperty* DefaultValueProp);
 	DECLARE_FUNCTION(execAddMemberVariableWithValue);
 	
 	/**
@@ -318,33 +320,35 @@ public:
 	  * @return	true if it succeeds, false if it fails.
 	  */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static bool AddMemberVariable(UBlueprint* Blueprint, FName MemberName, const FEdGraphPinType& VariableType);
+	static UE_API bool AddMemberVariable(UBlueprint* Blueprint, FName MemberName, const FEdGraphPinType& VariableType);
 	
 	/** @return a pintype for 'int', 'byte', 'bool', 'real', 'name', 'string' or 'text' - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetBasicTypeByName(FName TypeName);
+	static UE_API FEdGraphPinType GetBasicTypeByName(FName TypeName);
 	
 	/** @return a pintype for the provided struct - returns 'int' type if invalid struct is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetStructType(const UScriptStruct* StructType);
+	static UE_API FEdGraphPinType GetStructType(const UScriptStruct* StructType);
 	
 	/** @return a class reference pintype for the provided class - returns 'int' type if invalid class is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetClassReferenceType(const UClass* ClassType);
+	static UE_API FEdGraphPinType GetClassReferenceType(const UClass* ClassType);
 	
 	/** @return a object reference pintype for the provided class - returns 'int' type if invalid object type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetObjectReferenceType(const UClass* ObjectType);
+	static UE_API FEdGraphPinType GetObjectReferenceType(const UClass* ObjectType);
 	
 	/** @return a array of ContainedType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetArrayType(const FEdGraphPinType& ContainedType);
+	static UE_API FEdGraphPinType GetArrayType(const FEdGraphPinType& ContainedType);
 	
 	/** @return a set of ContainedType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetSetType(const FEdGraphPinType& ContainedType);
+	static UE_API FEdGraphPinType GetSetType(const FEdGraphPinType& ContainedType);
 	
 	/** @return a map of KeyType to ValueType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FEdGraphPinType GetMapType(const FEdGraphPinType& KeyType,const FEdGraphPinType& ValueType);
+	static UE_API FEdGraphPinType GetMapType(const FEdGraphPinType& KeyType,const FEdGraphPinType& ValueType);
 };
+
+#undef UE_API

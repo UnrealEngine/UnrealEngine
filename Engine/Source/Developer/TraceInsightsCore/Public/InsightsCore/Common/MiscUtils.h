@@ -4,10 +4,12 @@
 
 #include "CoreTypes.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSCORE_API FMiscUtils
+class FMiscUtils
 {
 public:
 	/**
@@ -15,7 +17,9 @@ public:
 	 * @param InCmdLine - The command line passed to the new UnrealInsights.exe process
 	 * @returns true if UnrealInsights process is created successfully.
 	 */
-	static bool OpenUnrealInsights(const TCHAR* InCmdLine = nullptr);
+	static UE_API bool OpenUnrealInsights(const TCHAR* InCmdLine = nullptr);
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

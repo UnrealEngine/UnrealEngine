@@ -8,50 +8,52 @@
 
 #include "StateTreeEditorMode.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class FStateTreeBindingExtension;
 class FStateTreeBindingsChildrenCustomization;
 class IDetailsView;
 class IMessageLogListing;
 
-UCLASS(Transient)
-class STATETREEEDITORMODULE_API UStateTreeEditorMode : public UEdMode
+UCLASS(MinimalAPI, Transient)
+class UStateTreeEditorMode : public UEdMode
 {
 	GENERATED_BODY()
 public:
-	const static FEditorModeID EM_StateTree;
+	UE_API const static FEditorModeID EM_StateTree;
 	
-	UStateTreeEditorMode();
+	UE_API UStateTreeEditorMode();
 
-	virtual void Enter() override;
-	virtual void Exit() override;
-	virtual void CreateToolkit() override;
-	virtual void BindCommands() override;
+	UE_API virtual void Enter() override;
+	UE_API virtual void Exit() override;
+	UE_API virtual void CreateToolkit() override;
+	UE_API virtual void BindCommands() override;
 
 protected:
-	void OnStateTreeChanged();
-	void BindToolkitCommands(const TSharedRef<FUICommandList>& ToolkitCommands);
+	UE_API void OnStateTreeChanged();
+	UE_API void BindToolkitCommands(const TSharedRef<FUICommandList>& ToolkitCommands);
 
-	void OnPropertyBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
-	void OnIdentifierChanged(const UStateTree& InStateTree);
-	void OnSchemaChanged(const UStateTree& InStateTree);
-	void ForceRefreshDetailsView() const;
-	void OnRefreshDetailsView(const UStateTree& InStateTree) const;
-	void OnStateParametersChanged(const UStateTree& InStateTree, const FGuid ChangedStateID) const;
+	UE_API void OnPropertyBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
+	UE_API void OnIdentifierChanged(const UStateTree& InStateTree);
+	UE_API void OnSchemaChanged(const UStateTree& InStateTree);
+	UE_API void ForceRefreshDetailsView() const;
+	UE_API void OnRefreshDetailsView(const UStateTree& InStateTree) const;
+	UE_API void OnStateParametersChanged(const UStateTree& InStateTree, const FGuid ChangedStateID) const;
 
-	void HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InMessageToken) const;
+	UE_API void HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InMessageToken) const;
 
-	void OnAssetFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) const;
-	void OnSelectionFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnAssetFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) const;
+	UE_API void OnSelectionFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
 
-	void Compile();
-	bool CanCompile() const;
-	bool IsCompileVisible() const;
+	UE_API void Compile();
+	UE_API bool CanCompile() const;
+	UE_API bool IsCompileVisible() const;
 
-	bool HasValidStateTree() const;
+	UE_API bool HasValidStateTree() const;
 	
-	void HandleModelAssetChanged();
-	void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates) const;
-	void HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const;
+	UE_API void HandleModelAssetChanged();
+	UE_API void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates) const;
+	UE_API void HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const;
 
 	void HandleStateAdded(UStateTreeState* , UStateTreeState*)
 	{
@@ -74,15 +76,15 @@ protected:
 	}
 
 	/** Resolve the internal editor data and fixup the StateTree nodes. */
-	void UpdateAsset();
+	UE_API void UpdateAsset();
 
-	TSharedPtr<IDetailsView> GetDetailsView() const;
-	TSharedPtr<IDetailsView> GetAssetDetailsView() const;
+	UE_API TSharedPtr<IDetailsView> GetDetailsView() const;
+	UE_API TSharedPtr<IDetailsView> GetAssetDetailsView() const;
 	
-	TSharedPtr<IMessageLogListing> GetMessageLogListing() const;	
-	void ShowCompilerTab() const;
+	UE_API TSharedPtr<IMessageLogListing> GetMessageLogListing() const;	
+	UE_API void ShowCompilerTab() const;
 
-	UStateTree* GetStateTree() const;
+	UE_API UStateTree* GetStateTree() const;
 	
 	friend class FStateTreeEditorModeToolkit;
 
@@ -100,3 +102,4 @@ protected:
 	TSharedPtr<FStateTreeBindingsChildrenCustomization> DetailsViewChildrenCustomizationHandler;
 };
 
+#undef UE_API

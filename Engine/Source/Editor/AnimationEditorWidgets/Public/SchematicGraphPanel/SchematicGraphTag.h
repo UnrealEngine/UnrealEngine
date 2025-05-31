@@ -8,15 +8,15 @@
 #define SCHEMATICGRAPHTAG_BODY(ClassName, SuperClass) \
 SCHEMATICGRAPHELEMENT_BODY(ClassName, SuperClass, FSchematicGraphTag)
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphTag : public TSharedFromThis<FSchematicGraphTag>
+class FSchematicGraphTag : public TSharedFromThis<FSchematicGraphTag>
 {
 public:
 	
 	SCHEMATICGRAPHELEMENT_BODY_BASE(FSchematicGraphTag)
 
-	FSchematicGraphTag();
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphTag();
 
-	const FSchematicGraphNode* GetNode() const;
+	ANIMATIONEDITORWIDGETS_API const FSchematicGraphNode* GetNode() const;
 	const FGuid& GetGuid() const { return Guid; }
 	virtual FLinearColor GetBackgroundColor() const { return BackgroundColor; }
 	virtual void SetBackgroundColor(const FLinearColor& InBackgroundColor) { BackgroundColor = InBackgroundColor; }
@@ -55,7 +55,7 @@ protected:
 	friend class FSchematicGraphNode;
 };
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphGroupTag : public FSchematicGraphTag
+class FSchematicGraphGroupTag : public FSchematicGraphTag
 {
 public:
 
@@ -63,8 +63,8 @@ public:
 
 	virtual ~FSchematicGraphGroupTag() override {}
 
-	virtual ESchematicGraphVisibility::Type GetVisibility() const override;
-	virtual FText GetLabel() const override;
+	ANIMATIONEDITORWIDGETS_API virtual ESchematicGraphVisibility::Type GetVisibility() const override;
+	ANIMATIONEDITORWIDGETS_API virtual FText GetLabel() const override;
 };
 
 #endif

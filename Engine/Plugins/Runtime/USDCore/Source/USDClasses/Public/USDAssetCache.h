@@ -6,25 +6,27 @@
 
 #include "USDAssetCache.generated.h"
 
+#define UE_API USDCLASSES_API
+
 class UE_DEPRECATED(5.2, "Use the UUsdAssetCache2 class instead, which is an actual asset you can create on the Content Browser") UUsdAssetCache;
 
 /** Owns the assets generated and reused by the USD stage, allowing thread-safe retrieval/storage */
 UCLASS(meta = (ScriptName = "UsdAssetCache_Deprecated"))
 
-class USDCLASSES_API UUsdAssetCache : public UObject
+class UUsdAssetCache : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UUsdAssetCache();
+	UE_API UUsdAssetCache();
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	void CacheAsset(const FString& Hash, UObject* Asset, const FString& PrimPath = FString());
-	void DiscardAsset(const FString& Hash);
-	UObject* GetCachedAsset(const FString& Hash) const;
+	UE_API void CacheAsset(const FString& Hash, UObject* Asset, const FString& PrimPath = FString());
+	UE_API void DiscardAsset(const FString& Hash);
+	UE_API UObject* GetCachedAsset(const FString& Hash) const;
 
 	TMap<FString, TObjectPtr<UObject>> GetCachedAssets() const
 	{
@@ -34,18 +36,18 @@ public:
 		return CachedAssets;
 	}
 
-	void LinkAssetToPrim(const FString& PrimPath, UObject* Asset);
-	void RemoveAssetPrimLink(const FString& PrimPath);
-	UObject* GetAssetForPrim(const FString& PrimPath) const;
+	UE_API void LinkAssetToPrim(const FString& PrimPath, UObject* Asset);
+	UE_API void RemoveAssetPrimLink(const FString& PrimPath);
+	UE_API UObject* GetAssetForPrim(const FString& PrimPath) const;
 
 	/** Returns the first prim path associated with an asset (see TMap::FindKey) */
-	FString GetPrimForAsset(UObject* Asset) const;
+	UE_API FString GetPrimForAsset(UObject* Asset) const;
 
 	/**
 	 * Returns the hash used as a key for an asset, in case we own it.
 	 * Returns the empty string otherwise.
 	 */
-	FString GetHashForAsset(UObject* Asset) const;
+	UE_API FString GetHashForAsset(UObject* Asset) const;
 
 	TMap<FString, TWeakObjectPtr<UObject>> GetAssetPrimLinks() const
 	{
@@ -62,7 +64,7 @@ public:
 		return TransientStorage.Num() + PersistentStorage.Num();
 	}
 
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Every time an asset is retrieved/inserted we add it to ActiveAssets. With these functions that container can be reset/returned.
@@ -72,13 +74,13 @@ public:
 	 * The USDStageImporter will then use these functions before/after translating the scene to know which items from the
 	 * cache that are actually used for the current scene.
 	 */
-	void MarkAssetsAsStale();
+	UE_API void MarkAssetsAsStale();
 
 	/** Returns assets that aren't marked as stale */
-	TSet<UObject*> GetActiveAssets() const;
+	UE_API TSet<UObject*> GetActiveAssets() const;
 
 	// We need to be serializable so that AUsdStageActor can duplicate us for PIE
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 private:
 	// For now everything is NonPIEDuplicateTransient as this is mostly a subobject of AUsdStageActor. When the actor is duplicated
@@ -107,3 +109,5 @@ private:
 	// Used to ensure thread safety
 	mutable FCriticalSection CriticalSection;
 };
+
+#undef UE_API

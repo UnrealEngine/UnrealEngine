@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ScriptableToolSet.generated.h"
 
+#define UE_API EDITORSCRIPTABLETOOLSFRAMEWORK_API
+
 class UScriptableInteractiveTool;
 class UBaseScriptableToolBuilder;
 struct FScriptableToolGroupSet;
@@ -17,39 +19,39 @@ DECLARE_DELEGATE_OneParam(FToolsLoadingUpdateDelegate, TSharedRef<struct FStream
 /**
  * UScriptableToolSet represents a set of UScriptableInteractiveTool types.
  */
-UCLASS()
-class EDITORSCRIPTABLETOOLSFRAMEWORK_API UScriptableToolSet : public UObject
+UCLASS(MinimalAPI)
+class UScriptableToolSet : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UScriptableToolSet();
+	UE_API UScriptableToolSet();
 
-	virtual ~UScriptableToolSet();
+	UE_API virtual ~UScriptableToolSet();
 
 	/**
 	* Forces the unloading of all tools loaded
 	*/
-	void UnloadAllTools();
+	UE_API void UnloadAllTools();
 
 	/**
 	 * Find all UScriptableInteractiveTool classes in the current project.
 	 * (Currently no support for filtering/etc)
 	 */
-	void ReinitializeScriptableTools(FPreToolsLoadedDelegate PreDelegate, FToolsLoadedDelegate PostDelegate, FToolsLoadingUpdateDelegate UpdateDelegate, FScriptableToolGroupSet* TagsToFilter = nullptr);
+	UE_API void ReinitializeScriptableTools(FPreToolsLoadedDelegate PreDelegate, FToolsLoadedDelegate PostDelegate, FToolsLoadingUpdateDelegate UpdateDelegate, FScriptableToolGroupSet* TagsToFilter = nullptr);
 
 	/**
 	 * Allow external code to process each UScriptableInteractiveTool in the current ToolSet
 	 */
-	void ForEachScriptableTool(
+	UE_API void ForEachScriptableTool(
 		TFunctionRef<void(UClass* ToolClass, UBaseScriptableToolBuilder* ToolBuilder)> ProcessToolFunc);
 
 private:
 
-	void HandleAssetCanDelete(const TArray<UObject*>& InObjectsToDelete, FCanDeleteAssetResult& OutCanDelete);
+	UE_API void HandleAssetCanDelete(const TArray<UObject*>& InObjectsToDelete, FCanDeleteAssetResult& OutCanDelete);
 
-	void PostToolLoad(FToolsLoadedDelegate Delegate, TArray< FSoftObjectPath > ObjectsLoaded, TSharedPtr<FScriptableToolGroupSet> TagsToFilter);
+	UE_API void PostToolLoad(FToolsLoadedDelegate Delegate, TArray< FSoftObjectPath > ObjectsLoaded, TSharedPtr<FScriptableToolGroupSet> TagsToFilter);
 
 	bool bActiveLoading = false;
 	TSharedPtr<FStreamableHandle> AsyncLoadHandle;
@@ -69,3 +71,5 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UBaseScriptableToolBuilder>> ToolBuilders;
 };
+
+#undef UE_API

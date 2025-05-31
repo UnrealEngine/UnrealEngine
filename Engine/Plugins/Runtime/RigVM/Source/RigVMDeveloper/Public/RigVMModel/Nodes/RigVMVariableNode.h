@@ -7,70 +7,72 @@
 #include "RigVMModel/RigVMVariableDescription.h"
 #include "RigVMVariableNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * The Variable Node represents a mutable value / local state within the
  * the Function / Graph. Variable Node's can be a getter or a setter.
  * Getters are pure nodes with just an output value pin, while setters
  * are mutable nodes with an execute and input value pin.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMVariableNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMVariableNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	URigVMVariableNode();
+	UE_API URigVMVariableNode();
 
 	// Override of node title
-	virtual FString GetNodeTitle() const;
+	UE_API virtual FString GetNodeTitle() const;
 
 	// Returns the name of the variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	FName GetVariableName() const;
+	UE_API FName GetVariableName() const;
 
 	// Returns true if this node is a variable getter
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	bool IsGetter() const;
+	UE_API bool IsGetter() const;
 
 	// Returns true if this variable is an external variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	bool IsExternalVariable() const;
+	UE_API bool IsExternalVariable() const;
 
 	// Returns true if this variable is a local variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	bool IsLocalVariable() const;
+	UE_API bool IsLocalVariable() const;
 
 	// Returns true if this variable is an input argument
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	bool IsInputArgument() const;
+	UE_API bool IsInputArgument() const;
 
 	// Returns the C++ data type of the variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	FString GetCPPType() const;
+	UE_API FString GetCPPType() const;
 
 	// Returns the C++ data type struct of the variable (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	UObject* GetCPPTypeObject() const;
+	UE_API UObject* GetCPPTypeObject() const;
 
 	// Returns the default value of the variable as a string
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	FString GetDefaultValue() const;
+	UE_API FString GetDefaultValue() const;
 
 	// Returns this variable node's variable description
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
-	FRigVMGraphVariableDescription GetVariableDescription() const;
+	UE_API FRigVMGraphVariableDescription GetVariableDescription() const;
 
 	// Override of node title
 	virtual FLinearColor GetNodeColor() const override { return FLinearColor::Blue; }
 	virtual bool IsDefinedAsVarying() const override { return true; }
 
 	// Get the variable name pin
-	URigVMPin* GetVariableNamePin() const;
+	UE_API URigVMPin* GetVariableNamePin() const;
 
 	// Get the value pin
-	URigVMPin* GetValuePin() const;
+	UE_API URigVMPin* GetValuePin() const;
 
 	// Get the subtitle of the node
 	virtual FString GetNodeSubTitle() const;
@@ -92,3 +94,4 @@ private:
 	friend class URigVMEdGraphVariableNodeSpawner;
 };
 
+#undef UE_API

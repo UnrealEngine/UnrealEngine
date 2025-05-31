@@ -67,13 +67,13 @@ enum class EArucoDictionary : uint8
 	DICT_ARUCO_ORIGINAL	 UMETA(DisplayName = "DICT_ARUCO_ORIGINAL")
 };
 
-struct OPENCVHELPER_API FArucoMarker
+struct FArucoMarker
 {
 	int32 MarkerID = 0;
 	FVector2f Corners[4];
 };
 
-class OPENCVHELPER_API FOpenCVHelper
+class FOpenCVHelper
 {
 public:
 	/** Enumeration to specify any cartesian axis in positive or negative directions */
@@ -100,19 +100,19 @@ public:
 	};
 
 	/** Converts in-place the coordinate system of the given FTransform by specifying the source axes in terms of the destination axes */
-	static void ConvertCoordinateSystem(FTransform& Transform, const EAxis DstXInSrcAxis, const EAxis DstYInSrcAxis, const EAxis DstZInSrcAxis);
+	static OPENCVHELPER_API void ConvertCoordinateSystem(FTransform& Transform, const EAxis DstXInSrcAxis, const EAxis DstYInSrcAxis, const EAxis DstZInSrcAxis);
 
 	/** Converts in-place an FTransform in Unreal coordinates to OpenCV coordinates */
-	static void ConvertUnrealToOpenCV(FTransform& Transform);
+	static OPENCVHELPER_API void ConvertUnrealToOpenCV(FTransform& Transform);
 
 	/** Converts in-place an FTransform in OpenCV coordinates to Unreal coordinates */
-	static void ConvertOpenCVToUnreal(FTransform& Transform);
+	static OPENCVHELPER_API void ConvertOpenCVToUnreal(FTransform& Transform);
 
 	/** Converts an FVector in Unreal coordinates to OpenCV coordinates */
-	static FVector ConvertUnrealToOpenCV(const FVector& Transform);
+	static OPENCVHELPER_API FVector ConvertUnrealToOpenCV(const FVector& Transform);
 
 	/** Converts an FTransform in OpenCV coordinates to Unreal coordinates */
-	static FVector ConvertOpenCVToUnreal(const FVector& Transform);
+	static OPENCVHELPER_API FVector ConvertOpenCVToUnreal(const FVector& Transform);
 
 public:
 #if WITH_OPENCV
@@ -125,61 +125,61 @@ public:
 	 * 
 	 * @return Texture created out of the given OpenCV Mat.
 	 */
-	static UTexture2D* TextureFromCvMat(cv::Mat& Mat, const FString* PackagePath = nullptr, const FName* TextureName = nullptr);
-	static UTexture2D* TextureFromCvMat(cv::Mat& Mat, UTexture2D* InTexture);
+	static OPENCVHELPER_API UTexture2D* TextureFromCvMat(cv::Mat& Mat, const FString* PackagePath = nullptr, const FName* TextureName = nullptr);
+	static OPENCVHELPER_API UTexture2D* TextureFromCvMat(cv::Mat& Mat, UTexture2D* InTexture);
 
 	/** 
 	 * Takes a rotation vector (in rodrigues form) and translation vector that represent a change of basis from object space to camera space (in OpenCV's coordinate system),
 	 * inverts them to generate a camera pose, and converts it to an FTransform in UE's coordinate system. 
 	 * The input rotation and translation vectors are expected to match the form of an "rvec" and "tvec" that are generated functions like cv::calibrateCamera() and cv::solvePnP()
 	 */
-	static void MakeCameraPoseFromObjectVectors(const cv::Mat& InRotation, const cv::Mat& InTranslation, FTransform& OutTransform);
+	static OPENCVHELPER_API void MakeCameraPoseFromObjectVectors(const cv::Mat& InRotation, const cv::Mat& InTranslation, FTransform& OutTransform);
 
 	/**
 	 * Takes a camera pose transform in UE's coordinate system, converts it to a rotation vector (in rodrigues form) and translation vector (in OpenCV's coordinate system),
 	 * and inverts them to generate vectors that represent a change of basis from object space to camera space.
 	 * The output rotation and translation vectors are expected to match the form of an "rvec" and "tvec" that are consumed by functions like cv::calibrateCamera() and cv::solvePnP()
 	 */
-	static void MakeObjectVectorsFromCameraPose(const FTransform& InTransform, cv::Mat& OutRotation, cv::Mat& OutTranslation);
+	static OPENCVHELPER_API void MakeObjectVectorsFromCameraPose(const FTransform& InTransform, cv::Mat& OutRotation, cv::Mat& OutTranslation);
 #endif	// WITH_OPENCV
 
 	/** Identify a set of aruco markers in the input image that belong to the input aruco dictionary, and output the marker IDs and the 2D coordinates of the 4 corners of each marker */
-	static bool IdentifyArucoMarkers(TArray<FColor>& Image, FIntPoint ImageSize, EArucoDictionary DictionaryName, TArray<FArucoMarker>& OutMarkers);
+	static OPENCVHELPER_API bool IdentifyArucoMarkers(TArray<FColor>& Image, FIntPoint ImageSize, EArucoDictionary DictionaryName, TArray<FArucoMarker>& OutMarkers);
 
 	/** Draw a debug view of the input aruco markers on top of the input texture */
-	static bool DrawArucoMarkers(const TArray<FArucoMarker>& Markers, UTexture2D* DebugTexture);
+	static OPENCVHELPER_API bool DrawArucoMarkers(const TArray<FArucoMarker>& Markers, UTexture2D* DebugTexture);
 
 	/** Identify a checkerboard pattern in the input image with the given checkerboard dimensions (columns x rows), and output the 2D coordinates of the intersections between each checkerboard square */
-	static bool IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageSize, FIntPoint CheckerboardDimensions, TArray<FVector2f>& OutCorners);
+	static OPENCVHELPER_API bool IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageSize, FIntPoint CheckerboardDimensions, TArray<FVector2f>& OutCorners);
 
 	/** Identify a checkerboard pattern in a region of interest of the input image with the given checkerboard dimensions (columns x rows), and output the 2D coordinates of the intersections between each checkerboard square */
-	static bool IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageSize, FIntRect RegionOfInterest, FIntPoint CheckerboardDimensions, TArray<FVector2f>& OutCorners);
+	static OPENCVHELPER_API bool IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageSize, FIntRect RegionOfInterest, FIntPoint CheckerboardDimensions, TArray<FVector2f>& OutCorners);
 
 	/** Draw a debug view of the input checkerboard corners on top of the input texture */
-	static bool DrawCheckerboardCorners(const TArray<FVector2f>& Corners, FIntPoint CheckerboardDimensions, UTexture2D* DebugTexture);
+	static OPENCVHELPER_API bool DrawCheckerboardCorners(const TArray<FVector2f>& Corners, FIntPoint CheckerboardDimensions, UTexture2D* DebugTexture);
 
 	/** Draw a debug view of the input checkerboard corners on top of the input texture */
-	static bool DrawCheckerboardCorners(const TArray<FVector2D>& Corners, FIntPoint CheckerboardDimensions, UTexture2D* DebugTexture);
+	static OPENCVHELPER_API bool DrawCheckerboardCorners(const TArray<FVector2D>& Corners, FIntPoint CheckerboardDimensions, UTexture2D* DebugTexture);
 
 	/** Compute the camera pose that minimizes the reprojection error of the input object points and image points */
-	static bool SolvePnP(const TArray<FVector>& ObjectPoints, const TArray<FVector2f>& ImagePoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, FTransform& OutCameraPose);
+	static OPENCVHELPER_API bool SolvePnP(const TArray<FVector>& ObjectPoints, const TArray<FVector2f>& ImagePoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, FTransform& OutCameraPose);
 
 	/** Project the input object points to the 2D image plane defined by the input camera intrinsics and camera pose */
-	static bool ProjectPoints(const TArray<FVector>& ObjectPoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, const FTransform& CameraPose, TArray<FVector2f>& OutImagePoints);
+	static OPENCVHELPER_API bool ProjectPoints(const TArray<FVector>& ObjectPoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, const FTransform& CameraPose, TArray<FVector2f>& OutImagePoints);
 
 	/** Project the input object points to the 2D image plane defined by the input camera intrinsics and camera pose */
-	static bool ProjectPoints(const TArray<FVector>& ObjectPoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, const FTransform& CameraPose, TArray<FVector2D>& OutImagePoints);
+	static OPENCVHELPER_API bool ProjectPoints(const TArray<FVector>& ObjectPoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const TArray<float>& DistortionParameters, const FTransform& CameraPose, TArray<FVector2D>& OutImagePoints);
 
 	/** Find a 3D fit line that passes through the input points, as well as a point on that line */
-	static bool FitLine3D(const TArray<FVector>& InPoints, FVector& OutLine, FVector& OutPointOnLine);
+	static OPENCVHELPER_API bool FitLine3D(const TArray<FVector>& InPoints, FVector& OutLine, FVector& OutPointOnLine);
 
 #if WITH_OPENCV
 	UE_DEPRECATED(5.4, "The version of ComputeReprojectionError takes OpenCV types as input parameters is deprecated. Please use the version that takes all UE types.")
-	static double ComputeReprojectionError(const FTransform& CameraPose, const cv::Mat& CameraIntrinsicMatrix, const std::vector<cv::Point3f>& Points3d, const std::vector<cv::Point2f>& Points2d);
+	static OPENCVHELPER_API double ComputeReprojectionError(const FTransform& CameraPose, const cv::Mat& CameraIntrinsicMatrix, const std::vector<cv::Point3f>& Points3d, const std::vector<cv::Point2f>& Points2d);
 #endif
 
 	/** Project the 3D objects points to the 2D image plane represented by the input camera intrinsics and pose, and compute the reprojection error (euclidean distance) between the input image points and the reprojected points */
-	static double ComputeReprojectionError(const TArray<FVector>& ObjectPoints, const TArray<FVector2f>& ImagePoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const FTransform& CameraPose);
+	static OPENCVHELPER_API double ComputeReprojectionError(const TArray<FVector>& ObjectPoints, const TArray<FVector2f>& ImagePoints, const FVector2D& FocalLength, const FVector2D& ImageCenter, const FTransform& CameraPose);
 };
 
 /**
@@ -191,7 +191,7 @@ public:
  * where F and C are normalized.
  */
 USTRUCT(BlueprintType)
-struct OPENCVHELPER_API FOpenCVLensDistortionParametersBase
+struct FOpenCVLensDistortionParametersBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -214,10 +214,10 @@ public:
 public:
 #if WITH_OPENCV
 	/** Convert internal coefficients to OpenCV matrix representation */
-	cv::Mat ConvertToOpenCVDistortionCoefficients() const;
+	OPENCVHELPER_API cv::Mat ConvertToOpenCVDistortionCoefficients() const;
 
 	/** Convert internal normalized camera matrix to OpenCV pixel scaled matrix representation. */
-	cv::Mat CreateOpenCVCameraMatrix(const FVector2D& InImageSize) const;
+	OPENCVHELPER_API cv::Mat CreateOpenCVCameraMatrix(const FVector2D& InImageSize) const;
 #endif //WITH_OPENCV
 
 public:

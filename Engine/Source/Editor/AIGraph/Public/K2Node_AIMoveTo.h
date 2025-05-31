@@ -11,19 +11,23 @@
 
 #include "K2Node_AIMoveTo.generated.h"
 
+#define UE_API AIGRAPH_API
+
 class UObject;
 
-UCLASS()
-class AIGRAPH_API UK2Node_AIMoveTo : public UK2Node_BaseAsyncTask
+UCLASS(MinimalAPI)
+class UK2Node_AIMoveTo : public UK2Node_BaseAsyncTask
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UEdGraphNode Interface
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin UK2Node Interface
-	virtual FText GetMenuCategory() const override;
+	UE_API virtual FText GetMenuCategory() const override;
 	//~ End UK2Node Interface
 };
+
+#undef UE_API

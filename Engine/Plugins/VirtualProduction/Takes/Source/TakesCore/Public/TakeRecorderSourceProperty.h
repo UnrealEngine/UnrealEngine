@@ -6,8 +6,10 @@
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSourceProperty.generated.h"
 
+#define UE_API TAKESCORE_API
+
 USTRUCT(BlueprintType)
-struct TAKESCORE_API FActorRecordedProperty
+struct FActorRecordedProperty
 {
 	GENERATED_BODY()
 
@@ -41,14 +43,14 @@ struct TAKESCORE_API FActorRecordedProperty
 * to record them. If you wish to expose a property to be recorded it needs to be marked
 * as "Interp" (C++) or "Expose to Cinematics" in Blueprints.
 */
-UCLASS(BlueprintType)
-class TAKESCORE_API UActorRecorderPropertyMap : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UActorRecorderPropertyMap : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Property")
 	TSoftObjectPtr<UObject> RecordedObject;
@@ -82,13 +84,13 @@ public:
 	}
 
 	/** Visit all properties recursively and cache the record state. */
-	void UpdateCachedValues();
+	UE_API void UpdateCachedValues();
 private:
-	int32 NumberOfPropertiesRecordedOnThis() const;
-	int32 NumberOfComponentsRecordedOnThis() const;
+	UE_API int32 NumberOfPropertiesRecordedOnThis() const;
+	UE_API int32 NumberOfComponentsRecordedOnThis() const;
 
 	/** This is called by the children to let the parent know that the number of recorded properties has changed*/
-	void ChildChanged();
+	UE_API void ChildChanged();
 
 	TWeakObjectPtr<UActorRecorderPropertyMap> Parent;
 
@@ -99,7 +101,7 @@ private:
  * Encapsulates audio device properties which are utilized by UI facing classes such as FAudioInputDeviceProperty.
  */
 USTRUCT(BlueprintType)
-struct TAKESCORE_API FAudioInputDeviceInfoProperty
+struct FAudioInputDeviceInfoProperty
 {
 	GENERATED_BODY()
 
@@ -140,7 +142,7 @@ struct TAKESCORE_API FAudioInputDeviceInfoProperty
  * utilized by the audio input device list in FAudioInputDevicePropertyCustomization.
  */
 USTRUCT(BlueprintType)
-struct TAKESCORE_API FAudioInputDeviceProperty
+struct FAudioInputDeviceProperty
 {
 	GENERATED_BODY()
 
@@ -169,7 +171,7 @@ struct TAKESCORE_API FAudioInputDeviceProperty
  * contains a local cache of the max channel count for the currently selected audio device.
  */
 USTRUCT(BlueprintType)
-struct TAKESCORE_API FAudioInputDeviceChannelProperty
+struct FAudioInputDeviceChannelProperty
 {
 	GENERATED_BODY()
 
@@ -185,8 +187,8 @@ DECLARE_MULTICAST_DELEGATE(FOnAudioInputDeviceChanged);
 /**
  * Provides access to the UI code for registering OnAudioInputDeviceChanged delegates.
  */
-UCLASS(Abstract, Blueprintable, BlueprintType)
-class TAKESCORE_API UTakeRecorderAudioInputSettings : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType)
+class UTakeRecorderAudioInputSettings : public UObject
 {
 	GENERATED_BODY()
 	
@@ -206,3 +208,5 @@ private:
 	/** Multicast notification when the user selects a new audio device */
 	FOnAudioInputDeviceChanged OnAudioInputDeviceChanged;
 };
+
+#undef UE_API

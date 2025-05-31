@@ -11,6 +11,8 @@
 
 #include "AnimGraphNode_LinkedInputPose.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class SEditableTextBox;
 
 /** Required info for reconstructing a manually specified pin */
@@ -40,8 +42,8 @@ struct FAnimBlueprintFunctionPinInfo
 	FEdGraphPinType Type;
 };
 
-UCLASS()
-class ANIMGRAPH_API UAnimGraphNode_LinkedInputPose : public UAnimGraphNode_Base, public IClassVariableCreator
+UCLASS(MinimalAPI)
+class UAnimGraphNode_LinkedInputPose : public UAnimGraphNode_Base, public IClassVariableCreator
 {
 	GENERATED_BODY()
 
@@ -60,83 +62,85 @@ public:
 	UPROPERTY()
 	int32 InputPoseIndex;
 
-	UAnimGraphNode_LinkedInputPose();
+	UE_API UAnimGraphNode_LinkedInputPose();
 
 	/** UObject interface */
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** IClassVariableCreator interface */
-	virtual void CreateClassVariablesFromBlueprint(IAnimBlueprintVariableCreationContext& InCreationContext) override;
+	UE_API virtual void CreateClassVariablesFromBlueprint(IAnimBlueprintVariableCreationContext& InCreationContext) override;
 
 	/** UEdGraphNode interface */
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual bool CanUserDeleteNode() const override;
-	virtual bool CanDuplicateNode() const override;
-	virtual void AllocateDefaultPins() override;
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual void PostPlacedNewNode() override;
-	virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
-	virtual bool HasExternalDependencies(TArray<UStruct*>* OptionalOutput) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual bool CanUserDeleteNode() const override;
+	UE_API virtual bool CanDuplicateNode() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual void PostPlacedNewNode() override;
+	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
+	UE_API virtual bool HasExternalDependencies(TArray<UStruct*>* OptionalOutput) const override;
 
 	/** UK2Node interface */
-	virtual void ExpandNode(class FKismetCompilerContext& InCompilerContext, UEdGraph* InSourceGraph) override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& InCompilerContext, UEdGraph* InSourceGraph) override;
 
 	/** UAnimGraphNode_Base interface */
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-	virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	UE_API virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
 	virtual bool ShouldShowAttributesOnPins() const override { return false; }
-	virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
-	virtual void GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
+	UE_API virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
+	UE_API virtual void GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
 
 	/** Make a name widget for this linked input pose node */
-	TSharedRef<SWidget> MakeNameWidget(IDetailLayoutBuilder& DetailBuilder);
+	UE_API TSharedRef<SWidget> MakeNameWidget(IDetailLayoutBuilder& DetailBuilder);
 
 	/** @return whether this node is editable. Non-editable nodes are implemented from function interfaces */
 	bool IsEditable() const { return CanUserDeleteNode(); }
 
 	/** @return the number of parameter inputs this node provides. This is either determined via the Inputs array or via the FunctionReference. */
-	int32 GetNumInputs() const;
+	UE_API int32 GetNumInputs() const;
 
 	/** Promotes the node from being a part of an interface override to a full function that allows for parameter and result pin additions */
-	void PromoteFromInterfaceOverride();
+	UE_API void PromoteFromInterfaceOverride();
 
 	/** Conform input pose name according to function */
-	void ConformInputPoseName();
+	UE_API void ConformInputPoseName();
 
 	/** Validate pose index against the function reference (used to determine whether we should exist or not) */
-	bool ValidateAgainstFunctionReference() const;
+	UE_API bool ValidateAgainstFunctionReference() const;
 
 	/** Helper function for iterating stub function parameters */
-	void IterateFunctionParameters(TFunctionRef<void(const FName&, const FEdGraphPinType&)> InFunc) const;
+	UE_API void IterateFunctionParameters(TFunctionRef<void(const FName&, const FEdGraphPinType&)> InFunc) const;
 
 private:
 	friend class FAnimGraphDetails;
 	friend class UAnimationGraph;
 	
 	// Helper function for common code in AllocateDefaultPins and ReallocatePinsDuringReconstruction
-	void AllocatePinsInternal();
+	UE_API void AllocatePinsInternal();
 
 	/** Create pins from the user-defined Inputs array */
-	void CreateUserDefinedPins();
+	UE_API void CreateUserDefinedPins();
 
 	/** Create pins from the stub function FunctionReference */
-	void CreatePinsFromStubFunction(const UFunction* Function);
+	UE_API void CreatePinsFromStubFunction(const UFunction* Function);
 
 	friend class UAnimBlueprintExtension_LinkedInputPose;
 	// Called pre-compilation to evaluate is this input pose is used
-	void AnalyzeLinks(TArrayView<UAnimGraphNode_Base*> InAnimNodes);
+	UE_API void AnalyzeLinks(TArrayView<UAnimGraphNode_Base*> InAnimNodes);
 
 	/** Reconstruct any layer nodes in this BP post-edit */
-	static void ReconstructLayerNodes(UBlueprint* InBlueprint);
+	static UE_API void ReconstructLayerNodes(UBlueprint* InBlueprint);
 	
 private:
 	/** UI helper functions */
-	void HandleInputPoseArrayChanged();
-	void HandleInputPinArrayChanged();
+	UE_API void HandleInputPoseArrayChanged();
+	UE_API void HandleInputPinArrayChanged();
 };
 
 UE_DEPRECATED(4.24, "UAnimGraphNode_SubInput has been renamed to UAnimGraphNode_LinkedInputPose")
 typedef UAnimGraphNode_LinkedInputPose UAnimGraphNode_SubInput;
+
+#undef UE_API

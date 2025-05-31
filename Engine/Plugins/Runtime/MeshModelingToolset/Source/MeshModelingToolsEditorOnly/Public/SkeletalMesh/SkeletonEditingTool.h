@@ -17,6 +17,8 @@
 
 #include "SkeletonEditingTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 class USingleClickInputBehavior;
 class UGizmoViewContext;
 class UTransformGizmo;
@@ -32,20 +34,20 @@ namespace SkeletonEditingTool
 /**
  * A wrapper change class that stores a reference skeleton and the bones' indexes trackers to be used for undo/redo.
  */
-class MESHMODELINGTOOLSEDITORONLY_API FRefSkeletonChange : public FToolCommandChange
+class FRefSkeletonChange : public FToolCommandChange
 {
 public:
-	FRefSkeletonChange(const USkeletonEditingTool* InTool);
+	UE_API FRefSkeletonChange(const USkeletonEditingTool* InTool);
 
 	virtual FString ToString() const override
 	{
 		return FString(TEXT("Edit Skeleton"));
 	}
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 
-	void StoreSkeleton(const USkeletonEditingTool* InTool);
+	UE_API void StoreSkeleton(const USkeletonEditingTool* InTool);
 
 private:
 	FReferenceSkeleton PreChangeSkeleton;
@@ -60,19 +62,19 @@ private:
  * USkeletonEditingToolBuilder
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkeletonEditingToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+UCLASS(MinimalAPI)
+class USkeletonEditingToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 	// UInteractiveToolBuilder overrides
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 	
 protected:
 	// UInteractiveToolWithToolTargetsBuilder overrides
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 /**
@@ -96,8 +98,8 @@ enum class EEditingOperation : uint8
  * Changed are actually commit to the SkeletalMesh and it's mesh description on Accept.
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkeletonEditingTool :
+UCLASS(MinimalAPI)
+class USkeletonEditingTool :
 	public USingleSelectionTool,
 	public IClickDragBehaviorTarget,
 	public ISkeletalMeshEditingInterface
@@ -106,73 +108,73 @@ class MESHMODELINGTOOLSEDITORONLY_API USkeletonEditingTool :
 
 public:
 
-	void Init(const FToolBuilderState& InSceneState);
+	UE_API void Init(const FToolBuilderState& InSceneState);
 	
 	// UInteractiveTool overrides
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// ICLickDragBehaviorTarget overrides
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	
-	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 	
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	// IInteractiveToolCameraFocusAPI overrides
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 	// Modifier functions
-	void MirrorBones();
-	void RenameBones();
-	void MoveBones();
-	void OrientBones();
-	void RemoveBones();
-	void UnParentBones();
-	void SnapBoneToComponentSelection(const bool bCreate);
+	UE_API void MirrorBones();
+	UE_API void RenameBones();
+	UE_API void MoveBones();
+	UE_API void OrientBones();
+	UE_API void RemoveBones();
+	UE_API void UnParentBones();
+	UE_API void SnapBoneToComponentSelection(const bool bCreate);
 	
 	// ISkeletalMeshEditionInterface overrides
-	virtual TArray<FName> GetSelectedBones() const override;
+	UE_API virtual TArray<FName> GetSelectedBones() const override;
 
-	const TArray<FName>& GetSelection() const;
+	UE_API const TArray<FName>& GetSelection() const;
 
-	const FTransform& GetTransform(const FName InBoneName, const bool bWorld) const;
-	void SetTransforms(const TArray<FName>& InBones, const TArray<FTransform>& InTransforms, const bool bWorld) const;
+	UE_API const FTransform& GetTransform(const FName InBoneName, const bool bWorld) const;
+	UE_API void SetTransforms(const TArray<FName>& InBones, const TArray<FTransform>& InTransforms, const bool bWorld) const;
 
 	// IModifierToggleBehaviorTarget overrides
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// ISkeletalMeshEditionInterface overrides
-	virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const override;
+	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const override;
 
-	EEditingOperation GetOperation() const;
-	void SetOperation(const EEditingOperation InOperation, const bool bUpdateGizmo = true);
+	UE_API EEditingOperation GetOperation() const;
+	UE_API void SetOperation(const EEditingOperation InOperation, const bool bUpdateGizmo = true);
 
-	bool HasSelectedComponent() const;
+	UE_API bool HasSelectedComponent() const;
 	
 protected:
 
 	// UInteractiveTool overrides
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	// ISkeletalMeshEditionInterface overrides
-	virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
+	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
 	// Modifier functions
-	void CreateNewBone();
-	void ParentBones(const FName& InParentName);
+	UE_API void CreateNewBone();
+	UE_API void ParentBones(const FName& InParentName);
 
 public:
 	
@@ -221,18 +223,18 @@ protected:
 	UPROPERTY()
 	TWeakObjectPtr<USkeletalMeshEditorContextObjectBase> EditorContext = nullptr;
 
-	void UpdateGizmo() const;
+	UE_API void UpdateGizmo() const;
 	
 	// ref skeleton transactions
-	void BeginChange();
-	void EndChange();
-	void CancelChange();
+	UE_API void BeginChange();
+	UE_API void EndChange();
+	UE_API void CancelChange();
 	TUniquePtr<SkeletonEditingTool::FRefSkeletonChange> ActiveChange;
 
 	friend class SkeletonEditingTool::FRefSkeletonChange;
 	
 private:
-	TArray<int32> GetSelectedBoneIndexes() const;
+	UE_API TArray<int32> GetSelectedBoneIndexes() const;
 	
 	enum class EBoneSelectionMode : uint8
 	{
@@ -250,36 +252,36 @@ private:
 
 	TArray<FName> Selection;
 	
-	void SelectBone(const FName& InBoneName);
-	FName GetCurrentBone() const;
+	UE_API void SelectBone(const FName& InBoneName);
+	UE_API FName GetCurrentBone() const;
 
-	void NormalizeSelection();
+	UE_API void NormalizeSelection();
 
 	// setup
-	void SetupModifier(USkeletalMesh* InSkeletalMesh);
-	void SetupPreviewMesh();
-	void SetupProperties();
-	void SetupBehaviors();
-	void SetupGizmo(USkeletalMeshComponent* InComponent);
-	void SetupWatchers();
-	void SetupComponentsSelection();
+	UE_API void SetupModifier(USkeletalMesh* InSkeletalMesh);
+	UE_API void SetupPreviewMesh();
+	UE_API void SetupProperties();
+	UE_API void SetupBehaviors();
+	UE_API void SetupGizmo(USkeletalMeshComponent* InComponent);
+	UE_API void SetupWatchers();
+	UE_API void SetupComponentsSelection();
 	
 	// actions
-	void RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterDeleteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterSelectAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterDeleteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSelectAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 
-	TArray<int32> GetSelectedComponents() const;
+	UE_API TArray<int32> GetSelectedComponents() const;
 
-	FTransform ComputeTransformFromComponents(const TArray<int32>& InIDs) const;
+	UE_API FTransform ComputeTransformFromComponents(const TArray<int32>& InIDs) const;
 	
 	TValueWatcher<TArray<FName>> SelectionWatcher;
 	TValueWatcher<EToolContextCoordinateSystem> CoordinateSystemWatcher; 
@@ -302,12 +304,12 @@ ENUM_CLASS_FLAGS(USkeletonEditingTool::EBoneSelectionMode);
  * USkeletonEditingProperties
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkeletonEditingProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USkeletonEditingProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
-	void Initialize(USkeletonEditingTool* ParentToolIn);
+	UE_API void Initialize(USkeletonEditingTool* ParentToolIn);
 
 	UPROPERTY(EditAnywhere, Category = "Details")
 	FName Name;
@@ -328,7 +330,7 @@ public:
 	bool bEnableComponentSelection = false;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
 #endif
 	
 	TWeakObjectPtr<USkeletonEditingTool> ParentTool = nullptr;
@@ -350,16 +352,16 @@ enum class EProjectionType : uint8
  * UProjectionProperties
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UProjectionProperties: public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UProjectionProperties: public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(USkeletonEditingTool* ParentToolIn, TObjectPtr<UPreviewMesh> PreviewMesh);
+	UE_API void Initialize(USkeletonEditingTool* ParentToolIn, TObjectPtr<UPreviewMesh> PreviewMesh);
 
-	void UpdatePlane(const UGizmoViewContext& InViewContext, const FVector& InOrigin);
-	bool GetProjectionPoint(const FInputDeviceRay& InRay, FVector& OutHitPoint) const;
+	UE_API void UpdatePlane(const UGizmoViewContext& InViewContext, const FVector& InOrigin);
+	UE_API bool GetProjectionPoint(const FInputDeviceRay& InRay, FVector& OutHitPoint) const;
 	
 	UPROPERTY(EditAnywhere, Category = "Project")
 	EProjectionType ProjectionType = EProjectionType::WithinMesh;
@@ -382,15 +384,15 @@ private:
  * UMirroringProperties
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UMirroringProperties: public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMirroringProperties: public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(USkeletonEditingTool* ParentToolIn);
+	UE_API void Initialize(USkeletonEditingTool* ParentToolIn);
 
-	void MirrorBones();
+	UE_API void MirrorBones();
 
 	UPROPERTY(EditAnywhere, Category = "Mirror")
 	FMirrorOptions Options;
@@ -402,15 +404,15 @@ public:
  * UOrientingProperties
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UOrientingProperties: public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UOrientingProperties: public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(USkeletonEditingTool* ParentToolIn);
+	UE_API void Initialize(USkeletonEditingTool* ParentToolIn);
 
-	void OrientBones();
+	UE_API void OrientBones();
 
 	UPROPERTY(EditAnywhere, Category = "Orient")
 	bool bAutoOrient = false;
@@ -419,8 +421,10 @@ public:
 	FOrientOptions Options;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
 #endif
 	
 	TWeakObjectPtr<USkeletonEditingTool> ParentTool = nullptr;
 };
+
+#undef UE_API

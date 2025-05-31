@@ -13,43 +13,43 @@ SCHEMATICGRAPHELEMENT_BODY(ClassName, SuperClass, FSchematicGraphNode)
 
 class FSchematicGraphGroupNode;
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphNode : public TSharedFromThis<FSchematicGraphNode>
+class FSchematicGraphNode : public TSharedFromThis<FSchematicGraphNode>
 {
 public:
 
 	SCHEMATICGRAPHELEMENT_BODY_BASE(FSchematicGraphNode)
 
-	FSchematicGraphNode();
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphNode();
 	
 	const FGuid& GetGuid() const { return Guid; }
 	const FSchematicGraphModel* GetGraph() const { return Model; }
 	bool HasParentNode() const { return ParentNodeGuid.IsValid(); }
 	const FGuid& GetParentNodeGuid() const { return ParentNodeGuid; }
-	const FSchematicGraphNode* GetParentNode() const;
-	FSchematicGraphNode* GetParentNode();
-	const FGuid& GetRootNodeGuid() const;
-	const FSchematicGraphNode* GetRootNode() const;
-	FSchematicGraphNode* GetRootNode();
+	ANIMATIONEDITORWIDGETS_API const FSchematicGraphNode* GetParentNode() const;
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphNode* GetParentNode();
+	ANIMATIONEDITORWIDGETS_API const FGuid& GetRootNodeGuid() const;
+	ANIMATIONEDITORWIDGETS_API const FSchematicGraphNode* GetRootNode() const;
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphNode* GetRootNode();
 	bool IsRootNode() const { return !HasParentNode(); }
-	FSchematicGraphGroupNode* GetGroupNode();
-	const FSchematicGraphGroupNode* GetGroupNode() const;
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphGroupNode* GetGroupNode();
+	ANIMATIONEDITORWIDGETS_API const FSchematicGraphGroupNode* GetGroupNode() const;
 	int32 GetNumChildNodes() const { return ChildNodeGuids.Num(); }
 	const TArray<FGuid>& GetChildNodeGuids() const { return ChildNodeGuids; }
-	const FSchematicGraphNode* GetChildNode(int32 InChildNodeIndex) const;
-	FSchematicGraphNode* GetChildNode(int32 InChildNodeIndex);
-	TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FGuid& InChildGuid) const;
+	ANIMATIONEDITORWIDGETS_API const FSchematicGraphNode* GetChildNode(int32 InChildNodeIndex) const;
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphNode* GetChildNode(int32 InChildNodeIndex);
+	ANIMATIONEDITORWIDGETS_API TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FGuid& InChildGuid) const;
 	virtual TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FSchematicGraphNode* InChildNode) const { return  TOptional<ESchematicGraphVisibility::Type>(); }
-	TOptional<FVector2d> GetPositionForChildNode(const FGuid& InChildGuid) const;
+	ANIMATIONEDITORWIDGETS_API TOptional<FVector2d> GetPositionForChildNode(const FGuid& InChildGuid) const;
 	virtual TOptional<FVector2d> GetPositionForChildNode(const FSchematicGraphNode* InChildNode) const { return TOptional<FVector2d>(); }
-	TOptional<float> GetScaleForChildNode(const FGuid& InChildGuid) const;
+	ANIMATIONEDITORWIDGETS_API TOptional<float> GetScaleForChildNode(const FGuid& InChildGuid) const;
 	virtual TOptional<float> GetScaleForChildNode(const FSchematicGraphNode* InChildNode) const { return TOptional<float>(); }
-	TOptional<bool> GetInteractivityForChildNode(const FGuid& InChildGuid) const;
+	ANIMATIONEDITORWIDGETS_API TOptional<bool> GetInteractivityForChildNode(const FGuid& InChildGuid) const;
 	virtual TOptional<bool> GetInteractivityForChildNode(const FSchematicGraphNode* InChildNode) const { return TOptional<bool>(); }
 	bool IsSelected() const { return bIsSelected; }
 	void SetSelected(bool bSelected = true) { bIsSelected = bSelected; }
 	virtual const FText& GetLabel() const { return Label; }
 	void SetLabel(const FText& InLabel) { Label = InLabel; }
-	virtual FVector2d GetPosition() const;
+	ANIMATIONEDITORWIDGETS_API virtual FVector2d GetPosition() const;
 	virtual void SetPosition(const FVector2d& InPosition) { Position = InPosition; }
 	virtual FVector2d GetPositionOffset() const { return PositionOffset; }
 	virtual void SetPositionOffset(const FVector2d& InPositionOffset) { PositionOffset = InPositionOffset; }
@@ -59,20 +59,20 @@ public:
 	virtual FLinearColor GetColor(int32 InLayerIndex) const { return Colors[InLayerIndex]; }
 	virtual const FSlateBrush* GetBrush(int32 InLayerIndex) const { return Brushes[InLayerIndex]; }
 	virtual bool IsAutoScaleEnabled() const { return false; }
-	virtual const FText& GetToolTip() const;
-	virtual ESchematicGraphVisibility::Type GetVisibility() const;
+	ANIMATIONEDITORWIDGETS_API virtual const FText& GetToolTip() const;
+	ANIMATIONEDITORWIDGETS_API virtual ESchematicGraphVisibility::Type GetVisibility() const;
 	virtual void SetVisibility(ESchematicGraphVisibility::Type InVisibility) { Visibility = InVisibility; }
-	virtual bool IsInteractive() const;
+	ANIMATIONEDITORWIDGETS_API virtual bool IsInteractive() const;
 	virtual bool IsDragSupported() const { return bDragSupported; }
 	virtual void SetDragSupported(bool InDragSupported) { bDragSupported = InDragSupported;}
 
-	virtual FReply OnClicked(const FPointerEvent& InMouseEvent);
-	virtual void OnMouseEnter();
-	virtual void OnMouseLeave();
-	virtual void OnDragOver();
-	virtual void OnDragLeave();;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnClicked(const FPointerEvent& InMouseEvent);
+	ANIMATIONEDITORWIDGETS_API virtual void OnMouseEnter();
+	ANIMATIONEDITORWIDGETS_API virtual void OnMouseLeave();
+	ANIMATIONEDITORWIDGETS_API virtual void OnDragOver();
+	ANIMATIONEDITORWIDGETS_API virtual void OnDragLeave();;
 
-	virtual FString GetDragDropDecoratorLabel() const;
+	ANIMATIONEDITORWIDGETS_API virtual FString GetDragDropDecoratorLabel() const;
 
 	template<typename TagType = FSchematicGraphTag>
 	TagType* AddTag(bool bNotify = true)
@@ -134,13 +134,13 @@ public:
 		return const_cast<TagType*>(ConstThis->FindTagChecked<TagType>(InTagGuid));
 	}
 
-	virtual bool RemoveTag(const FGuid& InTagGuid);
+	ANIMATIONEDITORWIDGETS_API virtual bool RemoveTag(const FGuid& InTagGuid);
 
 	const TArray<TSharedPtr<FSchematicGraphTag>>& GetTags() const { return Tags; }
 
 protected:
 
-	void NotifyTagAdded(const TSharedPtr<FSchematicGraphTag>& Tag);
+	ANIMATIONEDITORWIDGETS_API void NotifyTagAdded(const TSharedPtr<FSchematicGraphTag>& Tag);
 
 	FSchematicGraphModel* Model = nullptr;
 	FGuid Guid = FGuid::NewGuid();
@@ -166,40 +166,40 @@ protected:
 	friend class FSchematicGraphModel;
 };
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphGroupNode : public FSchematicGraphNode
+class FSchematicGraphGroupNode : public FSchematicGraphNode
 {
 public:
 
 	SCHEMATICGRAPHNODE_BODY(FSchematicGraphGroupNode, FSchematicGraphNode)
 
-	FSchematicGraphGroupNode();
+	ANIMATIONEDITORWIDGETS_API FSchematicGraphGroupNode();
 	virtual ~FSchematicGraphGroupNode() override {}
 
 	// FSchematicGraphNode interface
-	virtual TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FSchematicGraphNode* InChildNode) const override;
-	virtual TOptional<FVector2d> GetPositionForChildNode(const FSchematicGraphNode* InChildNode) const override;
-	virtual TOptional<float> GetScaleForChildNode(const FSchematicGraphNode* InChildNode) const override;
-	virtual TOptional<bool> GetInteractivityForChildNode(const FSchematicGraphNode* InChildNode) const override;
-	virtual FReply OnClicked(const FPointerEvent& InMouseEvent) override;
-	virtual void OnDragOver() override;
-	virtual void OnDragLeave() override;
+	ANIMATIONEDITORWIDGETS_API virtual TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FSchematicGraphNode* InChildNode) const override;
+	ANIMATIONEDITORWIDGETS_API virtual TOptional<FVector2d> GetPositionForChildNode(const FSchematicGraphNode* InChildNode) const override;
+	ANIMATIONEDITORWIDGETS_API virtual TOptional<float> GetScaleForChildNode(const FSchematicGraphNode* InChildNode) const override;
+	ANIMATIONEDITORWIDGETS_API virtual TOptional<bool> GetInteractivityForChildNode(const FSchematicGraphNode* InChildNode) const override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnClicked(const FPointerEvent& InMouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnDragOver() override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnDragLeave() override;
 
-	bool IsExpanded() const;
-	bool IsExpanding() const;
-	bool IsCollapsing() const;
-	float GetExpansionState() const;
-	void SetExpanded(bool InExpanded, bool bAutoCloseParentGroups = false);
+	ANIMATIONEDITORWIDGETS_API bool IsExpanded() const;
+	ANIMATIONEDITORWIDGETS_API bool IsExpanding() const;
+	ANIMATIONEDITORWIDGETS_API bool IsCollapsing() const;
+	ANIMATIONEDITORWIDGETS_API float GetExpansionState() const;
+	ANIMATIONEDITORWIDGETS_API void SetExpanded(bool InExpanded, bool bAutoCloseParentGroups = false);
 	FLinearColor GetExpansionColor() const { return ExpansionColor; }
 	void SetExpansionColor(FLinearColor InExpansionColor) { ExpansionColor = InExpansionColor; }
 	float GetExpansionRadius() const { return ExpansionRadius; }
 	void SetExpansionRadius(float InExpansionRadius) { ExpansionRadius = InExpansionRadius; }
-	float GetDelayDuration(bool bEnter) const;
+	ANIMATIONEDITORWIDGETS_API float GetDelayDuration(bool bEnter) const;
 	void SetDelayDuration(bool bEnter, float InDelayDuration) { (bEnter ? EnterDelayDuration : LeaveDelayDuration) = InDelayDuration; }
 
 protected:
 
 	const TEasingAttributeInterpolator<float>::FSettings& GetAnimationSettings() const { return AnimationSettings; }
-	void SetAnimationSettings(const TEasingAttributeInterpolator<float>::FSettings& InSettings);
+	ANIMATIONEDITORWIDGETS_API void SetAnimationSettings(const TEasingAttributeInterpolator<float>::FSettings& InSettings);
 
 	float ExpansionRadius = 60.f;
 	FLinearColor ExpansionColor = FLinearColor::White * FLinearColor(1.f, 1.f, 1.f, 0.5f);
@@ -212,13 +212,13 @@ protected:
 	friend class SSchematicGraphNode;
 };
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphAutoGroupNode : public FSchematicGraphGroupNode
+class FSchematicGraphAutoGroupNode : public FSchematicGraphGroupNode
 {
 public:
 
 	SCHEMATICGRAPHNODE_BODY(FSchematicGraphAutoGroupNode, FSchematicGraphGroupNode)
 
-	virtual const FText& GetLabel() const override;
+	ANIMATIONEDITORWIDGETS_API virtual const FText& GetLabel() const override;
 
 protected:
 

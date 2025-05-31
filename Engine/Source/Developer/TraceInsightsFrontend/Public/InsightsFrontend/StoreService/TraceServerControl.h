@@ -11,6 +11,8 @@
 
 #include <atomic>
 
+#define UE_API TRACEINSIGHTSFRONTEND_API
+
 class FMenuBuilder;
 
 namespace UE::Trace { class FStoreClient; }
@@ -18,13 +20,13 @@ namespace UE::Trace { class FStoreClient; }
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSFRONTEND_API FTraceServerControl
+class FTraceServerControl
 {
 public:
-	FTraceServerControl(const TCHAR* Host, uint32 Port = 0, FName StyleSet = NAME_None);
-	~FTraceServerControl();
+	UE_API FTraceServerControl(const TCHAR* Host, uint32 Port = 0, FName StyleSet = NAME_None);
+	UE_API ~FTraceServerControl();
 
-	void MakeMenu(FMenuBuilder& Builder);
+	UE_API void MakeMenu(FMenuBuilder& Builder);
 
 private:
 	enum class EState : uint8
@@ -36,20 +38,20 @@ private:
 		Command
 	};
 
-	bool ChangeState(EState Expected, EState ChangeTo, uint32 Attempts = 1);
+	UE_API bool ChangeState(EState Expected, EState ChangeTo, uint32 Attempts = 1);
 
-	void TriggerStatusUpdate();
-	void UpdateStatus();
-	void ResetStatus();
+	UE_API void TriggerStatusUpdate();
+	UE_API void UpdateStatus();
+	UE_API void ResetStatus();
 
 	bool CanServerBeStarted() const { return !bIsCancelRequested && bIsLocalHost && State.load(std::memory_order_relaxed) == EState::NotConnected; }
 	bool CanServerBeStopped() const { return !bIsCancelRequested && bIsLocalHost && State.load(std::memory_order_relaxed) == EState::Connected; }
 	bool AreControlsEnabled() const { return !bIsCancelRequested && bIsLocalHost && State.load(std::memory_order_relaxed) == EState::Connected; }
 	bool IsSponsored() const { return bSponsored.load(std::memory_order_relaxed); }
 
-	void OnStart_Clicked();
-	void OnStop_Clicked();
-	void OnSponsored_Changed();
+	UE_API void OnStart_Clicked();
+	UE_API void OnStop_Clicked();
+	UE_API void OnSponsored_Changed();
 
 	std::atomic<EState> State = EState::NotConnected;
 
@@ -72,3 +74,5 @@ private:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

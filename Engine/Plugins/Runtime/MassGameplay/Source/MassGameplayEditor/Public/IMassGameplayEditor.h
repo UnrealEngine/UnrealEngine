@@ -7,7 +7,7 @@
 
 
 /** Mass Editor public interface */
-class MASSGAMEPLAYEDITOR_API IMassGameplayEditor : public FAssetEditorToolkit
+class IMassGameplayEditor : public FAssetEditorToolkit
 {
 public:
 };

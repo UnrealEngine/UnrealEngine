@@ -10,6 +10,8 @@
 #include "Input/Reply.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API SHAREDSETTINGSWIDGETS_API
+
 namespace SettingsHelpers
 {
 	SHAREDSETTINGSWIDGETS_API bool IsSourceControlled(const FString& InFileToCheckOut, bool bForceSourceControlUpdate = false);
@@ -21,7 +23,7 @@ namespace SettingsHelpers
 /**
  * Implements a widget that provides a notice for files that need to be checked out.
  */
-class SHAREDSETTINGSWIDGETS_API SSettingsEditorCheckoutNotice : public SCompoundWidget
+class SSettingsEditorCheckoutNotice : public SCompoundWidget
 {
 public:
 
@@ -40,14 +42,14 @@ public:
 	 *
 	 * @param InArgs The construction arguments.
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	// Return true if the watched file can be modified (as of the last update)
-	bool IsUnlocked() const;
+	UE_API bool IsUnlocked() const;
 
 	// Force an update on the next tick
 	void Invalidate()
@@ -58,16 +60,16 @@ public:
 private:
 
 	// Callback for clicking the 'Check Out' button.
-	FReply HandleCheckOutButtonClicked( );
+	UE_API FReply HandleCheckOutButtonClicked( );
 
 	// Callback for getting the text of the 'Check Out' button.
-	FText HandleCheckOutButtonText( ) const;
+	UE_API FText HandleCheckOutButtonText( ) const;
 
 	// Callback for getting the tool tip text of the 'Check Out' button.
-	FText HandleCheckOutButtonToolTip( ) const;
+	UE_API FText HandleCheckOutButtonToolTip( ) const;
 
 	// Callback for determining the visibility of the check-out button.
-	EVisibility HandleCheckOutButtonVisibility( ) const;
+	UE_API EVisibility HandleCheckOutButtonVisibility( ) const;
 
 	// Callback for getting the widget index for the notice switcher.
 	int32 HandleNoticeSwitcherWidgetIndex( ) const
@@ -76,16 +78,16 @@ private:
 	}
 
 	// Callback for getting the status text when the config is locked
-	FText HandleLockedStatusText() const;
+	UE_API FText HandleLockedStatusText() const;
 
 	// Callback for getting the status text when the config is unlocked
-	FText HandleUnlockedStatusText() const;
+	UE_API FText HandleUnlockedStatusText() const;
 
 	// Callback for getting the visibility of the source control throbber
-	EVisibility HandleThrobberVisibility() const;
+	UE_API EVisibility HandleThrobberVisibility() const;
 
 	// Callback to get the background color of the checkout wanring
-	FSlateColor GetLockedStatusTextColor() const;
+	UE_API FSlateColor GetLockedStatusTextColor() const;
 private:
 
 	// Called when the file was modified externally
@@ -103,3 +105,5 @@ private:
 	// Holds a timer for checking whether the section's configuration file needs to be checked out.
 	double LastDefaultConfigCheckOutTime;
 };
+
+#undef UE_API

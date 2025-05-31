@@ -8,6 +8,8 @@
 #include "Templates/PimplPtr.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class UStateTree;
 class UStateTreeEditorData;
 class UStateTreeSchema;
@@ -27,40 +29,40 @@ STATETREEEDITORMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogStateTreeEditor, Log, A
 /**
 * The public interface to this module
 */
-class STATETREEEDITORMODULE_API FStateTreeEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility
+class FStateTreeEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility
 {
 public:
 	//~Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	//~End IModuleInterface
 
 	/** Gets this module, will attempt to load and should always exist. */
-	static FStateTreeEditorModule& GetModule();
+	static UE_API FStateTreeEditorModule& GetModule();
 
 	/** Gets this module, will not attempt to load and may not exist. */
-	static FStateTreeEditorModule* GetModulePtr();
+	static UE_API FStateTreeEditorModule* GetModulePtr();
 
 	/** Creates an instance of StateTree editor. Only virtual so that it can be called across the DLL boundary. */
-	virtual TSharedRef<IStateTreeEditor> CreateStateTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UStateTree* StateTree);
+	UE_API virtual TSharedRef<IStateTreeEditor> CreateStateTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UStateTree* StateTree);
 
 	/** Sets the Details View with required State Tree Detail Property Handlers */
-	static void SetDetailPropertyHandlers(IDetailsView& DetailsView);
+	static UE_API void SetDetailPropertyHandlers(IDetailsView& DetailsView);
 
 	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() override { return MenuExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
-	TSharedPtr<FStateTreeNodeClassCache> GetNodeClassCache();
+	UE_API TSharedPtr<FStateTreeNodeClassCache> GetNodeClassCache();
 	
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FOnRegisterLayoutExtensions, FLayoutExtender&);
 	FOnRegisterLayoutExtensions& OnRegisterLayoutExtensions() { return RegisterLayoutExtensions; }
 
 	/** Register the editor data type for a specific schema. */
-	void RegisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorData> EditorData);
+	UE_API void RegisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorData> EditorData);
 	/** Unregister the editor data type for a specific schema. */
-	void UnregisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
+	UE_API void UnregisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
 	/** Get the editor data type for a specific schema. */
-	TNonNullSubclassOf<UStateTreeEditorData> GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
+	UE_API TNonNullSubclassOf<UStateTreeEditorData> GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
 
 protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -83,3 +85,5 @@ protected:
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
 };
+
+#undef UE_API

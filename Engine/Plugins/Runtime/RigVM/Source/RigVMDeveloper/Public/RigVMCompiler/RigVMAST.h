@@ -11,6 +11,8 @@
 #include "Logging/TokenizedMessage.h"
 #include "RigVMAST.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class FRigVMParserAST;
 class FRigVMBlockExprAST;
 class FRigVMNodeExprAST;
@@ -37,7 +39,7 @@ class URigVMLibraryNode;
 /*
  * A structure to describe a link between two proxies
  */
-struct RIGVMDEVELOPER_API FRigVMASTLinkDescription
+struct FRigVMASTLinkDescription
 {
 	FRigVMASTLinkDescription() {}
 	
@@ -73,7 +75,7 @@ struct RIGVMDEVELOPER_API FRigVMASTLinkDescription
  * Expressions can only be constructed by an AST parser, and
  * are also memory-owned by the parser.
  */
-class RIGVMDEVELOPER_API FRigVMExprAST
+class FRigVMExprAST
 {
 public:
 
@@ -116,7 +118,7 @@ public:
 
 	/// returns the name of the expression's type
 	/// @return the name of the expression's type
-	FName GetTypeName() const;
+	UE_API FName GetTypeName() const;
 
 	/// provides type checking for inherited types
 	/// @param InType the type to check against
@@ -151,48 +153,48 @@ public:
 
 	/// returns the parent of this expression
 	/// @return the parent of this expression
-	const FRigVMExprAST* GetParent() const;
+	UE_API const FRigVMExprAST* GetParent() const;
 
 	/// returns the first parent in the tree of a given type
 	/// @param InExprType The type of expression to look for in the parent tree
 	/// @return the first parent in the tree of a given type
-	virtual const FRigVMExprAST* GetFirstParentOfType(EType InExprType) const;
+	UE_API virtual const FRigVMExprAST* GetFirstParentOfType(EType InExprType) const;
 
 	/// returns true if a given expression is parented to another expression
 	/// @param InParentExpr The potential parent to check
 	/// @return True if this expression is parented to the InParentExpr
-	bool IsParentedTo(const FRigVMExprAST* InParentExpr) const;
+	UE_API bool IsParentedTo(const FRigVMExprAST* InParentExpr) const;
 
 	/// returns true if a given expression is a parent of another expression
 	/// @param InChildExpr The potential child to check
 	/// @return True if this expression is a parent of the InChildExpr
-	bool IsParentOf(const FRigVMExprAST* InChildExpr) const;
+	UE_API bool IsParentOf(const FRigVMExprAST* InChildExpr) const;
 
 	/// returns the block of this expression
 	/// @return the block of this expression
-	const FRigVMBlockExprAST* GetBlock() const;
+	UE_API const FRigVMBlockExprAST* GetBlock() const;
 
 	/// returns the root / top level block of this expression
 	/// @return the root / top level block of this expression
-	const FRigVMBlockExprAST* GetRootBlock() const;
+	UE_API const FRigVMBlockExprAST* GetRootBlock() const;
 
 	/// returns all of the block this expression is in
 	/// @param bSortByDepth If true the blocks will be returned sorted (head to tail)
 	/// @return all of the block this expression is in
 	typedef TArray<const FRigVMBlockExprAST*, TInlineAllocator<5>> FRigVMBlockArray;
-	FRigVMBlockArray GetBlocks(bool bSortByDepth) const;
+	UE_API FRigVMBlockArray GetBlocks(bool bSortByDepth) const;
 
 	/// returns the unique block combination hash for this expression (or INDEX_NONE)
 	/// @return the unique block combination name for this expression (or INDEX_NONE)
-	TOptional<uint32> GetBlockCombinationHash() const;
+	UE_API TOptional<uint32> GetBlockCombinationHash() const;
 
 	/// returns the unique block combination name for this expression (or an empty string)
 	/// @return the unique block combination name for this expression (or an empty string)
-	const FString& GetBlockCombinationName() const;
+	UE_API const FString& GetBlockCombinationName() const;
 
 	/// returns the lowest child index found for this expression within a parent (or INDEX_NONE)
 	/// @return the lowest child index found for this expression within a parent (or INDEX_NONE)
-	int32 GetMinChildIndexWithinParent(const FRigVMExprAST* InParentExpr) const;
+	UE_API int32 GetMinChildIndexWithinParent(const FRigVMExprAST* InParentExpr) const;
 
 	/// returns the number of children of this expression
 	/// @return the number of children of this expression
@@ -200,7 +202,7 @@ public:
 
 	/// returns true if this expressions is constant (non varying)
 	/// @return true if this expressions is constant (non varying)
-	virtual bool IsConstant() const;
+	UE_API virtual bool IsConstant() const;
 
 	/// returns true if this expressions is varying (non constant)
 	/// @return true if this expressions is varying (non constant)
@@ -208,7 +210,7 @@ public:
 
 	/// returns the maximum depth of the expression in tree (number of recursive parents)
 	/// @return the maximum depth of the expression in tree (number of recursive parents)
-	int32 GetMaximumDepth() const;
+	UE_API int32 GetMaximumDepth() const;
 
 	/// accessor operator for a given child
 	/// @param InIndex the index of the child to retrieve (bound = NumChildren() - 1)
@@ -241,7 +243,7 @@ public:
 	/// returns the first parent in the tree of a given type
 	/// @param InExprType The type of expression to look for in the parent tree
 	/// @return the first parent in the tree of a given type
-	virtual const FRigVMExprAST* GetFirstChildOfType(EType InExprType) const;
+	UE_API virtual const FRigVMExprAST* GetFirstChildOfType(EType InExprType) const;
 
 	/// returns the number of parents of this expression
 	/// @return the number of parents of this expression
@@ -289,49 +291,49 @@ public:
 protected:
 
 	// default constructor (protected so that only parser can access it)
-	FRigVMExprAST(EType InType = EType::Invalid, const FRigVMASTProxy& InProxy = FRigVMASTProxy());
+	UE_API FRigVMExprAST(EType InType = EType::Invalid, const FRigVMASTProxy& InProxy = FRigVMASTProxy());
 
 	// adds a parent to this expression
 	// this in consequence also adds this as a child to the parent
 	// @param InParent the parent to add
-	void AddParent(FRigVMExprAST* InParent);
+	UE_API void AddParent(FRigVMExprAST* InParent);
 
 	// removes a parent from this expression
 	// this in consequence also removes this as a child from the parent
 	// @param InParent the parent to remove
-	void RemoveParent(FRigVMExprAST* InParent);
+	UE_API void RemoveParent(FRigVMExprAST* InParent);
 
 	// removes a child from this expression
 	// this in consequence also removes this as a parent from the child
 	// @param InChild the child to remove
-	void RemoveChild(FRigVMExprAST* InChild);
+	UE_API void RemoveChild(FRigVMExprAST* InChild);
 
 	// replaces a parent of this expression with a new one
 	// @param InCurrentParent the current parent to replace
 	// @param InNewParent the new parent to replace it with
-	void ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent);
+	UE_API void ReplaceParent(FRigVMExprAST* InCurrentParent, FRigVMExprAST* InNewParent);
 
 	// replaces a child of this expression with a new one
 	// @param InCurrentChild the current child to replace
 	// @param InNewChild the new child to replace it with
-	void ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild);
+	UE_API void ReplaceChild(FRigVMExprAST* InCurrentChild, FRigVMExprAST* InNewChild);
 
 	// replaces this expression with another one
 	// @param InReplacement the expression to replace this one
-	void ReplaceBy(FRigVMExprAST* InReplacement);
+	UE_API void ReplaceBy(FRigVMExprAST* InReplacement);
 
 	// computes all of the block this expression is in
-	void GetBlocksImpl(FRigVMBlockArray& InOutBlocks) const;
+	UE_API void GetBlocksImpl(FRigVMBlockArray& InOutBlocks) const;
 
 	// returns a string containing an indented tree structure
 	// for debugging purposes. this is only used by the parser
 	// @param InPrefix the prefix to use for indentation
 	// @return the text representation of this part of the tree
-	virtual FString DumpText(const FString& InPrefix = FString()) const;
+	UE_API virtual FString DumpText(const FString& InPrefix = FString()) const;
 
 	// Resets the internal caches of the expression
-	void InvalidateCaches();
-	void InvalidateCachesImpl(TArray<bool>& OutProcessed);
+	UE_API void InvalidateCaches();
+	UE_API void InvalidateCachesImpl(TArray<bool>& OutProcessed);
 
 	FName Name;
 	EType Type;
@@ -518,7 +520,7 @@ inline const FRigVMExitExprAST* FRigVMExprAST::To() const
  * of child expressions to be executed in order.
  * In C++ a block is represented by the curly braces { expr1, expr2, ...}.
  */ 
-class RIGVMDEVELOPER_API FRigVMBlockExprAST : public FRigVMExprAST
+class FRigVMBlockExprAST : public FRigVMExprAST
 {
 public:
 
@@ -531,16 +533,16 @@ public:
 	// returns true if this block needs to execute
 	// this is determined by the block containing an entry expression
 	// @return true if this block needs to execute
-	bool ShouldExecute() const;
+	UE_API bool ShouldExecute() const;
 
 	// returns true if this block contains an entry expression
 	// @return true if this block contains an entry expression
-	bool ContainsEntry() const;
+	UE_API bool ContainsEntry() const;
 
 	// returns true if this block contains a given expression
 	// @param InExpression the expression to check
 	// @return true if this block contains a given expression
-	bool Contains(const FRigVMExprAST* InExpression, TMap<const FRigVMExprAST*, bool>* ContainedExpressionsCache = nullptr) const;
+	UE_API bool Contains(const FRigVMExprAST* InExpression, TMap<const FRigVMExprAST*, bool>* ContainedExpressionsCache = nullptr) const;
 
 	// overload of the type checking mechanism
 	virtual bool IsA(EType InType) const override
@@ -549,7 +551,7 @@ public:
 	};
 
 	// returns true in case this block should not be executed
-	bool IsObsolete() const;
+	UE_API bool IsObsolete() const;
 
 protected:
 
@@ -570,7 +572,7 @@ private:
  * An abstract syntax tree node expression represents any expression
  * which references a node from the RigVM model.
  */
-class RIGVMDEVELOPER_API FRigVMNodeExprAST : public FRigVMBlockExprAST
+class FRigVMNodeExprAST : public FRigVMBlockExprAST
 {
 public:
 
@@ -592,14 +594,14 @@ public:
 	// @return the node from the model this expression is referencing
 	URigVMNode* GetNode() const { return GetProxy().GetSubjectChecked<URigVMNode>(); }
 
-	virtual bool IsConstant() const override;
-	const FRigVMExprAST* FindExprWithPinName(const FName& InPinName) const;
-	const FRigVMVarExprAST* FindVarWithPinName(const FName& InPinName) const;
+	UE_API virtual bool IsConstant() const override;
+	UE_API const FRigVMExprAST* FindExprWithPinName(const FName& InPinName) const;
+	UE_API const FRigVMVarExprAST* FindVarWithPinName(const FName& InPinName) const;
 
 protected:
 
 	// default constructor (protected so that only parser can access it)
-	FRigVMNodeExprAST(EType InType, const FRigVMASTProxy& InNodeProxy);
+	UE_API FRigVMNodeExprAST(EType InType, const FRigVMASTProxy& InNodeProxy);
 
 	// overload of the type checking mechanism
 	virtual bool IsA(EType InType) const override
@@ -618,7 +620,7 @@ private:
  * for a function or an event in an event graph.
  * In C++ the entry point is the declaration: void main(...);
  */
-class RIGVMDEVELOPER_API FRigVMEntryExprAST : public FRigVMNodeExprAST
+class FRigVMEntryExprAST : public FRigVMNodeExprAST
 {
 public:
 
@@ -640,7 +642,7 @@ public:
 
 	// returns the name of the entry / event
 	// @return the name of the entry / event
-	FName GetEventName() const;
+	UE_API FName GetEventName() const;
 
 protected:
 
@@ -658,7 +660,7 @@ private:
  * An abstract syntax tree entry expression represents an invocation
  * of an entry point.
  */
-class RIGVMDEVELOPER_API FRigVMInvokeEntryExprAST : public FRigVMNodeExprAST
+class FRigVMInvokeEntryExprAST : public FRigVMNodeExprAST
 {
 public:
 
@@ -680,7 +682,7 @@ public:
 
 	// returns the name of the entry / event
 	// @return the name of the entry / event
-	FName GetEventName() const;
+	UE_API FName GetEventName() const;
 
 protected:
 
@@ -701,7 +703,7 @@ private:
  * The call extern expression references a node (through parent class)
  * from the model providing all of the relevant information for the invocation.
  */
-class RIGVMDEVELOPER_API FRigVMCallExternExprAST: public FRigVMNodeExprAST
+class FRigVMCallExternExprAST: public FRigVMNodeExprAST
 {
 public:
 
@@ -732,7 +734,7 @@ private:
 /*
  *
  */
-class RIGVMDEVELOPER_API FRigVMInlineFunctionExprAST: public FRigVMNodeExprAST
+class FRigVMInlineFunctionExprAST: public FRigVMNodeExprAST
 {
 public:
 
@@ -770,7 +772,7 @@ private:
  * For the RigVM AST we use the no-op expression for representing reroute nodes
  * in the model as well as parameter and variable getter nodes.
  */
-class RIGVMDEVELOPER_API FRigVMNoOpExprAST : public FRigVMNodeExprAST
+class FRigVMNoOpExprAST : public FRigVMNodeExprAST
 {
 public:
 
@@ -804,7 +806,7 @@ private:
  * In C++ the var expression is a variable declaration: int A;
  * The var expression references a pin from the model.
  */
-class RIGVMDEVELOPER_API FRigVMVarExprAST: public FRigVMExprAST
+class FRigVMVarExprAST: public FRigVMExprAST
 {
 public:
 
@@ -825,7 +827,7 @@ public:
 		return true;
 	}
 
-	virtual bool IsConstant() const override;
+	UE_API virtual bool IsConstant() const override;
 
 	// returns the proxy this expression is using
 	virtual const FRigVMASTProxy& GetProxy() const override { return Proxy; }
@@ -836,33 +838,33 @@ public:
 
 	// returns the C++ data type of this variable
 	// @return the C++ data type of this variable
-	FString GetCPPType() const;
+	UE_API FString GetCPPType() const;
 
 	// returns the C++ data type object (ustruct / uenum)
 	// @return the C++ data type object (ustruct / uenum)
-	UObject* GetCPPTypeObject() const;
+	UE_API UObject* GetCPPTypeObject() const;
 
 	// returns the pin direction of this variable (input, output, hidden etc)
 	// @return the pin direction of this variable (input, output, hidden etc)
-	ERigVMPinDirection GetPinDirection() const;
+	UE_API ERigVMPinDirection GetPinDirection() const;
 
 	// returns the default value on the pin for this variable
 	// @return the default value on the pin for this variable
-	FString GetDefaultValue() const;
+	UE_API FString GetDefaultValue() const;
 
 	// returns true if this variable is an execute context
 	// @return true if this variable is an execute context
-	bool IsExecuteContext() const;
+	UE_API bool IsExecuteContext() const;
 
 	// returns true if this variable is a graph variable
 	// @return true if this variable is a graph variable
-	bool IsGraphVariable() const;
+	UE_API bool IsGraphVariable() const;
 
 	// returns true if this is a constant enum index
-	bool IsEnumValue() const;
+	UE_API bool IsEnumValue() const;
 
 	// returns true if this variable allows links to be "soft", so without a cache / computed value.
-	bool SupportsSoftLinks() const;
+	UE_API bool SupportsSoftLinks() const;
 
 protected:
 
@@ -887,7 +889,7 @@ private:
  * In C++ the literal expression is a literal declaration, for ex: const float PI = 3.14f;
  * The literal expression references a pin from the model.
  */
-class RIGVMDEVELOPER_API FRigVMLiteralExprAST : public FRigVMVarExprAST
+class FRigVMLiteralExprAST : public FRigVMVarExprAST
 {
 public:
 
@@ -928,7 +930,7 @@ private:
  * An abstract syntax tree external variable expression represents the reference 
  * of unowned / external memory.
  */
-class RIGVMDEVELOPER_API FRigVMExternalVarExprAST : public FRigVMVarExprAST
+class FRigVMExternalVarExprAST : public FRigVMVarExprAST
 {
 public:
 
@@ -967,7 +969,7 @@ private:
  * In C++ the assign expression used for construction and copy, for ex: int32 A = B + 1;
  * The assign expression references two pins / a link from the model.
  */
-class RIGVMDEVELOPER_API FRigVMAssignExprAST : public FRigVMExprAST
+class FRigVMAssignExprAST : public FRigVMExprAST
 {
 public:
 
@@ -1024,7 +1026,7 @@ private:
  * In C++ the copy expression is used for structures, for ex: FVector A = B;
  * The copy expression references two pins / a link from the model.
  */
-class RIGVMDEVELOPER_API FRigVMCopyExprAST : public FRigVMAssignExprAST
+class FRigVMCopyExprAST : public FRigVMAssignExprAST
 {
 public:
 
@@ -1063,7 +1065,7 @@ private:
  * The first child of the cached value expression is the var expression to be
  * computed / cached, the second child is the call extern expression to use.
  */
-class RIGVMDEVELOPER_API FRigVMCachedValueExprAST : public FRigVMExprAST
+class FRigVMCachedValueExprAST : public FRigVMExprAST
 {
 public:
 
@@ -1104,7 +1106,7 @@ private:
  * An abstract syntax tree exit expression represents the exit out of an entry expression.
  * In C++ the exit expression is a return from a main function.
  */
-class RIGVMDEVELOPER_API FRigVMExitExprAST : public FRigVMExprAST
+class FRigVMExitExprAST : public FRigVMExprAST
 {
 public:
 
@@ -1142,7 +1144,7 @@ private:
  * The folding settings can affect the performance of the parse dramatically.
  */
 USTRUCT(BlueprintType)
-struct RIGVMDEVELOPER_API FRigVMParserASTSettings
+struct FRigVMParserASTSettings
 {
 	GENERATED_BODY()
 
@@ -1187,7 +1189,7 @@ struct RIGVMDEVELOPER_API FRigVMParserASTSettings
 		return Settings;
 	}
 
-	void Report(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
+	UE_API void Report(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
 
 	template <typename... Types>
 		void Reportf(EMessageSeverity::Type InSeverity,
@@ -1206,17 +1208,17 @@ struct RIGVMDEVELOPER_API FRigVMParserASTSettings
  * The abstract syntax tree is then fed into the RigVMCompiler to 
  * generate the byte code for the virtual machine.
  */
-class RIGVMDEVELOPER_API FRigVMParserAST : public TSharedFromThis<FRigVMParserAST>
+class FRigVMParserAST : public TSharedFromThis<FRigVMParserAST>
 {
 public:
 
 	// default constructor
 	// @param InGraph The graph / model to parse
 	// @param InSettings The parse settings to use
-	FRigVMParserAST(TArray<URigVMGraph*> InGraphs, URigVMController* InController = nullptr, const FRigVMParserASTSettings& InSettings = FRigVMParserASTSettings::Fast(), const TArray<FRigVMExternalVariable>& InExternalVariables = TArray<FRigVMExternalVariable>());
+	UE_API FRigVMParserAST(TArray<URigVMGraph*> InGraphs, URigVMController* InController = nullptr, const FRigVMParserASTSettings& InSettings = FRigVMParserASTSettings::Fast(), const TArray<FRigVMExternalVariable>& InExternalVariables = TArray<FRigVMExternalVariable>());
 
 	// default destructor
-	~FRigVMParserAST();
+	UE_API ~FRigVMParserAST();
 
 	// returns the number of root expressions
 	int32 Num() const { return RootExpressions.Num(); }
@@ -1240,39 +1242,39 @@ public:
 	// returns the expression for a given subject. subjects include nodes and pins.
 	// @param InSubject the subject to retrieve the expression for (node or pin)
 	// @return the expressoin for the given subject (or nullptr)
-	const FRigVMExprAST* GetExprForSubject(const FRigVMASTProxy& InProxy) const;
+	UE_API const FRigVMExprAST* GetExprForSubject(const FRigVMASTProxy& InProxy) const;
 
 	// returns all expressions for a given subject. subjects include nodes and pins.
 	// @param InSubject the subject to retrieve the expression for (node or pin)
 	// @return all expressions for the given subject
-	TArray<const FRigVMExprAST*> GetExpressionsForSubject(UObject* InSubject) const;
+	UE_API TArray<const FRigVMExprAST*> GetExpressionsForSubject(UObject* InSubject) const;
 
 	// Prepares the parser for cycle checking on a given pin.
 	// This marks up the parents and childen of the corresponding expression in the graph,
 	// to allow the client to determine if a new parent / child relationship could cause a cycle.
 	// @param InPin the pin to initialize the cycle checking for
-	void PrepareCycleChecking(URigVMPin* InPin);
+	UE_API void PrepareCycleChecking(URigVMPin* InPin);
 
 	// Performs a cycle check for a new potential link (assign or copy) between two pins.
 	// @param InSourcePin the source (left) pin of the potential assign / copy
 	// @param InTargetPin the target (right) pin of the potential assign / copy
 	// @param OutFailureReason an optional storage for the possible failure reason description
 	// @return true if the potential link (assign / copy) can be established
-	bool CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FString* OutFailureReason);
+	UE_API bool CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FString* OutFailureReason);
 
 	// returns a string containing an indented tree structure
 	// for debugging purposes.
 	// @return the simple text representing this abstract syntax tree
-	FString DumpText() const;
+	UE_API FString DumpText() const;
 
 	// returns a string containing a dot file notation
 	// for debugging purposes.
 	// @return the dot file text representing this abstract syntax tree
-	FString DumpDot() const;
+	UE_API FString DumpDot() const;
 
 	// returns an obsolete block for unmanaged expression
-	FRigVMBlockExprAST* GetObsoleteBlock(bool bCreateIfMissing = true);
-	const FRigVMBlockExprAST* GetObsoleteBlock(bool bCreateIfMissing = true) const;
+	UE_API FRigVMBlockExprAST* GetObsoleteBlock(bool bCreateIfMissing = true);
+	UE_API const FRigVMBlockExprAST* GetObsoleteBlock(bool bCreateIfMissing = true) const;
 
 	// returns the AST's override table for pin defaults
 	const URigVMPin::FPinOverrideMap& GetPinOverrides() const { return PinOverrides; }
@@ -1354,75 +1356,75 @@ private:
 
 	// removes an array of expressions from the parser
 	// @param InExprs the expressions to remove
-	void RemoveExpressions(TArray<FRigVMExprAST*> InExprs);
+	UE_API void RemoveExpressions(TArray<FRigVMExprAST*> InExprs);
 
 	// a static helper function to traverse along all parents of an expression,
 	// provided a predicate to return true if the traverse should continue,
 	// and false if the traverse should stop.
 	// @param InExpr the expression to start the traverse at
 	// @param InContinuePredicate the predicate to use to break out of the traverse (return false)
-	static void TraverseParents(const FRigVMExprAST* InExpr, TFunctionRef<bool(const FRigVMExprAST*)> InContinuePredicate);
+	static UE_API void TraverseParents(const FRigVMExprAST* InExpr, TFunctionRef<bool(const FRigVMExprAST*)> InContinuePredicate);
 
 	// a static helper function to traverse along all children of an expression,
 	// provided a predicate to return true if the traverse should continue,
 	// and false if the traverse should stop.
 	// @param InExpr the expression to start the traverse at
 	// @param InContinuePredicate the predicate to use to break out of the traverse (return false)
-	static void TraverseChildren(const FRigVMExprAST* InExpr, TFunctionRef<bool(const FRigVMExprAST*)> InContinuePredicate);
+	static UE_API void TraverseChildren(const FRigVMExprAST* InExpr, TFunctionRef<bool(const FRigVMExprAST*)> InContinuePredicate);
 
 	// helper function to fold all entries with the same event name into one block
-	void FoldEntries();
+	UE_API void FoldEntries();
 
 	// helper function to inject an exit expression at the end of every entry expressoin
-	void InjectExitsToEntries();
+	UE_API void InjectExitsToEntries();
 
 	// helper function to refresh the expression indices (used after deleting an expression)
-	void RefreshExprIndices();
+	UE_API void RefreshExprIndices();
 
 	// helper function to fold / remove the no op expressions (parameters mostly)
-	void FoldNoOps();
+	UE_API void FoldNoOps();
 
 	// helper function to fold / merge redundant literals with the same value
-	void FoldLiterals();
+	UE_API void FoldLiterals();
 
 	// helper function to fold / remove obsolete assignments and reduce assignment chains
-	void FoldAssignments();
+	UE_API void FoldAssignments();
 
 	// helper function to inline all contributing nodes of the graph
-	void Inline(const TArray<URigVMGraph*>& InGraphs);
-	void Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<FRigVMASTProxy>& InNodeProxies);
+	UE_API void Inline(const TArray<URigVMGraph*>& InGraphs);
+	UE_API void Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<FRigVMASTProxy>& InNodeProxies);
 
 	// helper functions to retrieve links for a given pin
-	TArray<int32> GetSourceLinkIndices(const FRigVMASTProxy& InPinProxy, bool bRecursive = false) const;
-	TArray<int32> GetTargetLinkIndices(const FRigVMASTProxy& InPinProxy, bool bRecursive = false) const;
-	TArray<int32> GetLinkIndices(const FRigVMASTProxy& InPinProxy, bool bGetSource, bool bRecursive) const;
+	UE_API TArray<int32> GetSourceLinkIndices(const FRigVMASTProxy& InPinProxy, bool bRecursive = false) const;
+	UE_API TArray<int32> GetTargetLinkIndices(const FRigVMASTProxy& InPinProxy, bool bRecursive = false) const;
+	UE_API TArray<int32> GetLinkIndices(const FRigVMASTProxy& InPinProxy, bool bGetSource, bool bRecursive) const;
 
 	// function to retrieve a link given its index
-	const FRigVMASTLinkDescription& GetLink(int32 InLinkIndex) const;
+	UE_API const FRigVMASTLinkDescription& GetLink(int32 InLinkIndex) const;
 
 	// traverse a single mutable node (constructs entry, call extern and other expressions)
-	FRigVMExprAST* TraverseMutableNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
+	UE_API FRigVMExprAST* TraverseMutableNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
 
 	// traverse a single pure node (constructs call extern expressions)
-	FRigVMExprAST* TraverseNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
+	UE_API FRigVMExprAST* TraverseNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
 
 	// returns the expression for a given node
-	FRigVMExprAST* CreateExpressionForNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
+	UE_API FRigVMExprAST* CreateExpressionForNode(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
 
 	// traverse an array of pins for a given node
-	TArray<FRigVMExprAST*> TraversePins(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
+	UE_API TArray<FRigVMExprAST*> TraversePins(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr);
 
 	// traverse a single pin (constructs var + literal expressions)
-	FRigVMExprAST* TraversePin(const FRigVMASTProxy& InPinProxy, FRigVMExprAST* InParentExpr);
+	UE_API FRigVMExprAST* TraversePin(const FRigVMASTProxy& InPinProxy, FRigVMExprAST* InParentExpr);
 
 	// traverse a single link (constructs assign + copy expressions)
-	FRigVMExprAST* TraverseLink(int32 InLinkIndex, FRigVMExprAST* InParentExpr);
+	UE_API FRigVMExprAST* TraverseLink(int32 InLinkIndex, FRigVMExprAST* InParentExpr);
 
-	bool ShouldLinkBeSkipped(const FRigVMASTLinkDescription& InLink) const;
+	UE_API bool ShouldLinkBeSkipped(const FRigVMASTLinkDescription& InLink) const;
 
-	static FString GetLinkAsString(const FRigVMASTLinkDescription& InLink);
+	static UE_API FString GetLinkAsString(const FRigVMASTLinkDescription& InLink);
 
-	void IncrementCacheVersion() const;
+	UE_API void IncrementCacheVersion() const;
 
 	TMap<FRigVMASTProxy, FRigVMExprAST*> SubjectToExpression;
 	TMap<FRigVMASTProxy, int32> NodeExpressionIndex;
@@ -1438,7 +1440,7 @@ private:
 	TMap<FRigVMASTProxy, TArray<int32>> TargetLinkIndices;
 	TMap<FRigVMASTProxy, TArray<int32>> SourceLinkIndices;
 	TArray<FRigVMASTLinkDescription> Links;
-	static const TArray<FRigVMASTProxy> EmptyProxyArray;
+	static UE_API const TArray<FRigVMASTProxy> EmptyProxyArray;
 	URigVMPin::FPinOverrideMap PinOverrides;
 
 	enum ETraverseRelationShip
@@ -1463,3 +1465,4 @@ private:
 	friend class URigVMCompiler;
 };
 
+#undef UE_API

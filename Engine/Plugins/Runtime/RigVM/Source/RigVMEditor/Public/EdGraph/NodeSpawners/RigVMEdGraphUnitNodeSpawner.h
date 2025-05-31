@@ -16,10 +16,12 @@
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMEdGraphUnitNodeSpawner.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMEdGraphNode;
 
-UCLASS(Transient)
-class RIGVMEDITOR_API URigVMEdGraphUnitNodeSpawner : public URigVMEdGraphNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class URigVMEdGraphUnitNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 	GENERATED_BODY()
 
@@ -30,14 +32,14 @@ public:
 	 * 
 	 * @return A newly allocated instance of this class.
 	 */
-	static URigVMEdGraphUnitNodeSpawner* CreateFromStruct(UScriptStruct* InStruct, const FName& InMethodName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
+	static UE_API URigVMEdGraphUnitNodeSpawner* CreateFromStruct(UScriptStruct* InStruct, const FName& InMethodName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
 
 	// UBlueprintNodeSpawner interface
-	virtual void Prime() override;
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
-	static void HookupMutableNode(URigVMNode* InModelNode, URigVMBlueprint* InRigBlueprint);
+	UE_API virtual void Prime() override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	static UE_API void HookupMutableNode(URigVMNode* InModelNode, URigVMBlueprint* InRigBlueprint);
 	// End UBlueprintNodeSpawner interface
 
 private:
@@ -48,8 +50,10 @@ private:
 	UPROPERTY(Transient)
 	FName MethodName;
 
-	static URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;
 };
+
+#undef UE_API

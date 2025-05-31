@@ -4,6 +4,8 @@
 
 #include "StateTreeNodeClassCache.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 enum class EReloadCompleteReason;
 
 struct FAssetData;
@@ -14,17 +16,17 @@ struct FStateTreeNodeBase;
  * If the class or struct is from a package that is not yet loaded, the data will update on GetStruct/Class/Scripstruct()
  */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeNodeClassData
+struct FStateTreeNodeClassData
 {
 	GENERATED_BODY()
 
 	FStateTreeNodeClassData() {}
-	FStateTreeNodeClassData(UStruct* InStruct);
-	FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackage, const FName InStructName, UStruct* InStruct);
+	UE_API FStateTreeNodeClassData(UStruct* InStruct);
+	UE_API FStateTreeNodeClassData(const FString& InClassAssetName, const FString& InClassPackage, const FName InStructName, UStruct* InStruct);
 
 	FName GetStructName() const { return StructName; }
 
-	UStruct* GetStruct(bool bSilent = false);
+	UE_API UStruct* GetStruct(bool bSilent = false);
 
 	UClass* GetClass(bool bSilent = false)
 	{
@@ -35,7 +37,7 @@ struct STATETREEEDITORMODULE_API FStateTreeNodeClassData
 		return Cast<UScriptStruct>(GetStruct(bSilent));
 	}
 
-	const UStruct* GetInstanceDataStruct(bool bSilent = false);
+	UE_API const UStruct* GetInstanceDataStruct(bool bSilent = false);
 
 private:
 
@@ -59,13 +61,13 @@ private:
  * Caches specified classes or structs and reacts to engine events to keep the lists always up to date.
  * All the derived classes or structs are kept in the cache.
  */
-struct STATETREEEDITORMODULE_API FStateTreeNodeClassCache
+struct FStateTreeNodeClassCache
 {
-	FStateTreeNodeClassCache();
-	~FStateTreeNodeClassCache();
+	UE_API FStateTreeNodeClassCache();
+	UE_API ~FStateTreeNodeClassCache();
 
 	/** Adds a Struct to keep track of */
-	void AddRootStruct(UStruct* RootStruct);
+	UE_API void AddRootStruct(UStruct* RootStruct);
 	
 	/** Adds a Class to keep track of */
 	void AddRootClass(UClass* RootClass)
@@ -80,7 +82,7 @@ struct STATETREEEDITORMODULE_API FStateTreeNodeClassCache
 	}
 
 	/** Returns know derived Structs based on provided base. If the base Struct is not added as root Struct, nothing is returned. */
-	void GetStructs(const UStruct* BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses);
+	UE_API void GetStructs(const UStruct* BaseStruct, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses);
 	
 	/** Returns know derived Classes based on provided base. If the base Class is not added as root Class, nothing is returned. */
 	void GetClasses(const UStruct* BaseClass, TArray<TSharedPtr<FStateTreeNodeClassData>>& AvailableClasses)
@@ -95,16 +97,16 @@ struct STATETREEEDITORMODULE_API FStateTreeNodeClassCache
 	}
 
 	/** Invalidates the cache, it will be rebuild on next access. */
-	void InvalidateCache();
+	UE_API void InvalidateCache();
 
 protected:
-	void OnAssetAdded(const FAssetData& AssetData);
-	void OnAssetRemoved(const FAssetData& AssetData);
-	void OnReloadComplete(EReloadCompleteReason Reason);
+	UE_API void OnAssetAdded(const FAssetData& AssetData);
+	UE_API void OnAssetRemoved(const FAssetData& AssetData);
+	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 	
 private:
-	void UpdateBlueprintClass(const FAssetData& AssetData);
-	void CacheClasses();
+	UE_API void UpdateBlueprintClass(const FAssetData& AssetData);
+	UE_API void CacheClasses();
 
 	struct FRootClassContainer
 	{
@@ -121,3 +123,5 @@ private:
 	TArray<FRootClassContainer> RootClasses;
 	TMap<FString, int32> ClassNameToRootIndex;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Containers/ArrayView.h"
 #include "AnimGraphNode_BlendSpaceGraphBase.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class FBlueprintActionDatabaseRegistrar;
 class IAnimBlueprintCopyTermDefaultsContext;
 class IAnimBlueprintNodeCopyTermDefaultsContext;
@@ -15,13 +17,13 @@ class IAnimBlueprintGeneratedClassCompiledData;
 class UBlendSpaceGraph;
 class UAnimationBlendSpaceSampleGraph;
 
-UCLASS(Abstract)
-class ANIMGRAPH_API UAnimGraphNode_BlendSpaceGraphBase : public UAnimGraphNode_Base
+UCLASS(MinimalAPI, Abstract)
+class UAnimGraphNode_BlendSpaceGraphBase : public UAnimGraphNode_Base
 {
 	GENERATED_BODY()
 
 public:
-	UAnimGraphNode_BlendSpaceGraphBase();
+	UE_API UAnimGraphNode_BlendSpaceGraphBase();
 
 	// Access the graphs for each sample
 	TArrayView<UEdGraph* const> GetGraphs() const { return Graphs; }
@@ -30,38 +32,38 @@ public:
 	UBlendSpaceGraph* GetBlendSpaceGraph() const { return BlendSpaceGraph; }
 
 	// Adds a new graph to the internal array
-	UAnimationBlendSpaceSampleGraph* AddGraph(FName InSampleName, UAnimSequence* InSequence);
+	UE_API UAnimationBlendSpaceSampleGraph* AddGraph(FName InSampleName, UAnimSequence* InSequence);
 
 	/** Returns the sample index associated with the graph, or -1 if not found */
-	int32 GetSampleIndex(const UEdGraph* Graph) const;
+	UE_API int32 GetSampleIndex(const UEdGraph* Graph) const;
 
 	// Removes the graph at the specified index
-	void RemoveGraph(int32 InSampleIndex);
+	UE_API void RemoveGraph(int32 InSampleIndex);
 
 	// Replaces the graph at the specified index
-	void ReplaceGraph(int32 InSampleIndex, UAnimSequence* InSequence);
+	UE_API void ReplaceGraph(int32 InSampleIndex, UAnimSequence* InSequence);
 
 	// Setup this node from the specified asset
-	void SetupFromAsset(const FAssetData& InAssetData, bool bInIsTemplateNode);
+	UE_API void SetupFromAsset(const FAssetData& InAssetData, bool bInIsTemplateNode);
 
 	// UEdGraphNode interface
-	virtual void PostPlacedNewNode() override;
+	UE_API virtual void PostPlacedNewNode() override;
 
 	// @return the sync group name assigned to this node
-	FName GetSyncGroupName() const;
+	UE_API FName GetSyncGroupName() const;
 
 	// Set the sync group name assigned to this node
-	void SetSyncGroupName(FName InName);
+	UE_API void SetSyncGroupName(FName InName);
 
 protected:
 	// Get the name of the blendspace graph
-	FString GetBlendSpaceGraphName() const;
+	UE_API FString GetBlendSpaceGraphName() const;
 
 	// Get the name of the blendspace
-	FString GetBlendSpaceName() const;
+	UE_API FString GetBlendSpaceName() const;
 
 	// Setup this node from the specified class
-	void SetupFromClass(TSubclassOf<UBlendSpace> InBlendSpaceClass, bool bInIsTemplateNode);
+	UE_API void SetupFromClass(TSubclassOf<UBlendSpace> InBlendSpaceClass, bool bInIsTemplateNode);
 
 	// Internal blendspace
 	UPROPERTY()
@@ -84,34 +86,36 @@ protected:
 
 protected:
 	// UEdGraphNode interface
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual FText GetTooltipText() const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual void JumpToDefinition() const override;
-	virtual TArray<UEdGraph*> GetSubGraphs() const override;
-	virtual void DestroyNode() override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual TSharedPtr<INameValidatorInterface> MakeNameValidator() const override;
-	virtual void PostPasteNode() override;
-	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
-	virtual void PostProcessPinName(const UEdGraphPin* Pin, FString& DisplayName) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual TArray<UEdGraph*> GetSubGraphs() const override;
+	UE_API virtual void DestroyNode() override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
+	UE_API virtual TSharedPtr<INameValidatorInterface> MakeNameValidator() const override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
+	UE_API virtual void PostProcessPinName(const UEdGraphPin* Pin, FString& DisplayName) const override;
 
 	// UAnimGraphNode_Base interface
-	virtual void OnProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
-	virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
-	virtual void GetInputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
-	virtual void GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
+	UE_API virtual void OnProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
+	UE_API virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
+	UE_API virtual void GetInputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	UE_API virtual void GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
 
 	// UK2Node interface
-	virtual void PreloadRequiredAssets() override;
-	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
+	UE_API virtual void PreloadRequiredAssets() override;
+	UE_API virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
 
 	// Helper function for compilation
-	UAnimGraphNode_Base* ExpandGraphAndProcessNodes(UEdGraph* SourceGraph, UAnimGraphNode_Base* SourceRootNode, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API UAnimGraphNode_Base* ExpandGraphAndProcessNodes(UEdGraph* SourceGraph, UAnimGraphNode_Base* SourceRootNode, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	// Helper function for AddGraph/ReplaceGraph - builds the new graph but doesn't add it to Graphs array.
-	UAnimationBlendSpaceSampleGraph* AddGraphInternal(FName InSampleName, UAnimSequence* InSequence);
+	UE_API UAnimationBlendSpaceSampleGraph* AddGraphInternal(FName InSampleName, UAnimSequence* InSequence);
 };
+
+#undef UE_API

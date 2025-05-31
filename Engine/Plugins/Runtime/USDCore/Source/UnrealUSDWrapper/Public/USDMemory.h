@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API UNREALUSDWRAPPER_API
+
 LLM_DECLARE_TAG_API(Usd, UNREALUSDWRAPPER_API);
 
 /**
@@ -59,31 +61,31 @@ enum class EUsdActiveAllocator
 	System
 };
 
-class UNREALUSDWRAPPER_API FUsdMemoryManager
+class FUsdMemoryManager
 {
 public:
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 
 	/** Pushes Allocator on the stack of active allocators */
-	static void ActivateAllocator(EUsdActiveAllocator Allocator);
+	static UE_API void ActivateAllocator(EUsdActiveAllocator Allocator);
 
 	/** Pops Allocator from the stack of active allocators */
-	static bool DeactivateAllocator(EUsdActiveAllocator Allocator);
+	static UE_API bool DeactivateAllocator(EUsdActiveAllocator Allocator);
 
 	/** Redirects the call to malloc to the currently active allocator. */
-	static void* Malloc(SIZE_T Count);
+	static UE_API void* Malloc(SIZE_T Count);
 
 	/** Redirects the call to free to the currently active allocator. */
-	static void Free(void* Original);
+	static UE_API void Free(void* Original);
 
 private:
-	static FActiveAllocatorsStack& GetActiveAllocatorsStackForThread();
+	static UE_API FActiveAllocatorsStack& GetActiveAllocatorsStackForThread();
 
 	/** Returns if the current active allocator is EActiveAllocator::System */
-	static bool IsUsingSystemMalloc();
+	static UE_API bool IsUsingSystemMalloc();
 
-	static TOptional<FTlsSlot> ActiveAllocatorsStackTLS;
+	static UE_API TOptional<FTlsSlot> ActiveAllocatorsStackTLS;
 
 	struct FThreadSafeSet
 	{
@@ -113,9 +115,9 @@ private:
 		FSubSet SubSets[BucketCount];
 	};
 
-	static FThreadSafeSet SystemAllocedPtrs;
+	static UE_API FThreadSafeSet SystemAllocedPtrs;
 
-	static FCriticalSection CriticalSection;
+	static UE_API FCriticalSection CriticalSection;
 };
 
 /**
@@ -328,3 +330,5 @@ TSharedRef<ObjectType> MakeSharedUnreal(ArgTypes&&... Args)
 	#define IMPLEMENT_MODULE_USD( ModuleImplClass, ModuleName ) IMPLEMENT_MODULE( ModuleImplClass, ModuleName )
 #endif
 // clang-format on
+
+#undef UE_API

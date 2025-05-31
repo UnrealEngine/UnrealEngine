@@ -8,6 +8,8 @@
 
 #include "USDAssetCache3.generated.h"
 
+#define UE_API USDCLASSES_API
+
 /**
  * This class is an asset that can be created via the Content Browser and assigned to AUsdStageActors.
  *
@@ -20,8 +22,8 @@
  * A "Default Asset Cache" can be set on the project settings, and will be automatically used for any AUsdStageActor that hasn't
  * had an asset cache manually set beforehand.
  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "USD Asset Cache", ScriptName = "UsdAssetCache"))
-class USDCLASSES_API UUsdAssetCache3 : public UObject
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (DisplayName = "USD Asset Cache", ScriptName = "UsdAssetCache"))
+class UUsdAssetCache3 : public UObject
 {
 	GENERATED_BODY()
 
@@ -43,7 +45,7 @@ public:
 	 * @return The asset that was returned or created
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	UObject* GetOrCreateCachedAsset(
+	UE_API UObject* GetOrCreateCachedAsset(
 		const FString& Hash,
 		UClass* Class,
 		const FString& DesiredName,
@@ -100,7 +102,7 @@ public:
 	 * @param Referencer - The asset will not be deleted or untracked until this referencer is removed (via any of the RemoveAssetReferencer member functions)
 	 * @return The asset that was returned or created
 	 */
-	UObject* GetOrCreateCustomCachedAsset(
+	UE_API UObject* GetOrCreateCustomCachedAsset(
 		const FString& Hash,
 		UClass* Class,
 		const FString& DesiredName,
@@ -140,7 +142,7 @@ public:
 
 	/** Adds an existing asset to the cache attached to a particular hash, and optionally registering a referencer */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	void CacheAsset(const FString& Hash, const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
+	UE_API void CacheAsset(const FString& Hash, const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
 
 	/**
 	 * Removes all info about the asset associated with Hash from this cache, if there is any.
@@ -148,7 +150,7 @@ public:
 	 * and only when manually created by it or if flagged with SetAssetDeletable
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	FSoftObjectPath StopTrackingAsset(const FString& Hash);
+	UE_API FSoftObjectPath StopTrackingAsset(const FString& Hash);
 
 	/**
 	 * Returns the asset associated with a particular Hash, if any. Returns nullptr if there isn't any
@@ -157,7 +159,7 @@ public:
 	 * WARNING: As this may try loading a package from disk, this can only be called from the game thread!
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	UObject* GetCachedAsset(const FString& Hash) const;
+	UE_API UObject* GetCachedAsset(const FString& Hash) const;
 
 	/**
 	 * Templated version of GetCachedAsset for convenience
@@ -175,32 +177,32 @@ public:
 	 * If there is no asset associated with Hash, will return an invalid (empty) FSoftObjectPath.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	FSoftObjectPath GetCachedAssetPath(const FString& Hash) const;
+	UE_API FSoftObjectPath GetCachedAssetPath(const FString& Hash) const;
 
 	/**
 	 * Returns the hash associated with a particular asset, or the empty string if there isn't any.
 	 * Note: The asset cache keeps internal reverse maps, so this should be O(1)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	FString GetHashForAsset(const FSoftObjectPath& AssetPath) const;
+	UE_API FString GetHashForAsset(const FSoftObjectPath& AssetPath) const;
 
 	/**
 	 * Returns true if this asset is currently tracked by the asset cache's main hash to asset maps
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool IsAssetTrackedByCache(const FSoftObjectPath& AssetPath) const;
+	UE_API bool IsAssetTrackedByCache(const FSoftObjectPath& AssetPath) const;
 
 	/**
 	 * Returns the total number of cached asset paths, whether these resolve to assets or not
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	int32 GetNumAssets() const;
+	UE_API int32 GetNumAssets() const;
 
 	/**
 	 * Returns a copy of the internal mapping between hashes and asset paths
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	TMap<FString, FSoftObjectPath> GetAllTrackedAssets() const;
+	UE_API TMap<FString, FSoftObjectPath> GetAllTrackedAssets() const;
 
 	/**
 	 * The same as GetAllTrackedAssets, except that it will automatically try loading all the asset paths before
@@ -209,41 +211,41 @@ public:
 	 * WARNING: As this may try loading a package from disk, this can only be called from the game thread!
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	TMap<FString, UObject*> LoadAndGetAllTrackedAssets() const;
+	UE_API TMap<FString, UObject*> LoadAndGetAllTrackedAssets() const;
 
 	/**
 	 * Adds a new UObject referencer to a particular asset, returning true if the operation succeeded.
 	 * Assets will not be deleted or untracked by the asset cache while the referencer is registered.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Caching", meta = (CallInEditor = "true"))
-	bool AddAssetReferencer(const UObject* Asset, const UObject* Referencer);
+	UE_API bool AddAssetReferencer(const UObject* Asset, const UObject* Referencer);
 
 	/**
 	 * Removes an UObject referencer from a particular asset, returning true if anything was removed.
 	 * Will do nothing in case Asset or Referencer are invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool RemoveAssetReferencer(const UObject* Asset, const UObject* Referencer);
+	UE_API bool RemoveAssetReferencer(const UObject* Asset, const UObject* Referencer);
 
 	/**
 	 * Removes all UObject referencers from a particular asset, returning true if anything was removed.
 	 * Will do nothing in case Asset is invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool RemoveAllReferencersForAsset(const UObject* Asset);
+	UE_API bool RemoveAllReferencersForAsset(const UObject* Asset);
 
 	/**
 	 * Removes a particular UObject referencer from all tracked assets, returning true if anything was removed.
 	 * Will do nothing in case Referencer is invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool RemoveAllReferencerAssets(const UObject* Referencer);
+	UE_API bool RemoveAllReferencerAssets(const UObject* Referencer);
 
 	/**
 	 * Removes all UObject referencer from all tracked assets, returning true if anything was removed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool RemoveAllAssetReferencers();
+	UE_API bool RemoveAllAssetReferencers();
 
 	/**
 	 * Sets a particular asset as deletable or not.
@@ -252,11 +254,11 @@ public:
 	 * set as deletable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	void SetAssetDeletable(const UObject* Asset, bool bIsDeletable);
+	UE_API void SetAssetDeletable(const UObject* Asset, bool bIsDeletable);
 
 	/** Returns whether a particular asset is currently marked as deletable or not */
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	bool IsAssetDeletable(const UObject* Asset) const;
+	UE_API bool IsAssetDeletable(const UObject* Asset) const;
 
 	/**
 	 * Deletes all assets that:
@@ -272,7 +274,7 @@ public:
 	 * WARNING: This will clear the undo buffer (i.e. transaction history) and run garbage collection after deleting.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cleanup", meta = (CallInEditor = "true"))
-	void DeleteUnreferencedAssets(const bool bShowConfirmation = false);
+	UE_API void DeleteUnreferencedAssets(const bool bShowConfirmation = false);
 
 	/**
 	 * This is the same as calling DeleteUnreferencedAssets and providing true for bShowConfirmation.
@@ -282,7 +284,7 @@ public:
 	 * WARNING: This will clear the undo buffer (i.e. transaction history) and run garbage collection after deleting.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cleanup", meta = (CallInEditor = "true", DisplayName = "Delete Unreferenced Assets"))
-	void DeleteUnreferencedAssetsWithConfirmation();
+	UE_API void DeleteUnreferencedAssetsWithConfirmation();
 
 	/**
 	 * Checks the current AssetDirectory for any new assets that were generated from USD, and automatically caches
@@ -292,7 +294,7 @@ public:
 	 * is associated with a hash that is already in use, it will be ignored)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Storage", meta = (CallInEditor = "true"))
-	void RescanAssetDirectory();
+	UE_API void RescanAssetDirectory();
 
 public:
 	/**
@@ -306,11 +308,11 @@ public:
 	 *     FUsdScopedReferencer ScopedReferencer{ StageActor->UsdAssetCache, StageActor };
 	 *     StageActor->SetRootLayer(MyRootLayer);  // Adds assets to the cache
 	 */
-	struct USDCLASSES_API FUsdScopedReferencer
+	struct FUsdScopedReferencer
 	{
 	public:
-		explicit FUsdScopedReferencer(UUsdAssetCache3* InAssetCache, const UObject* Referencer);
-		~FUsdScopedReferencer();
+		UE_API explicit FUsdScopedReferencer(UUsdAssetCache3* InAssetCache, const UObject* Referencer);
+		UE_API ~FUsdScopedReferencer();
 
 		FUsdScopedReferencer() = delete;
 		FUsdScopedReferencer(const FUsdScopedReferencer&) = delete;
@@ -324,23 +326,23 @@ public:
 	};
 
 public:
-	UUsdAssetCache3();
+	UE_API UUsdAssetCache3();
 
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif	  // WITH_EDITOR
 
-	void OnRegistryAssetRenamed(const FAssetData& NewAssetData, const FString& OldName);
+	UE_API void OnRegistryAssetRenamed(const FAssetData& NewAssetData, const FString& OldName);
 
-	void RequestDelayedAssetAutoCleanup();
-	void TouchAsset(const FString& Hash, const UObject* Referencer = nullptr);
-	void TouchAssetPath(const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
-	void MarkAssetsAsStale();
-	TSet<FSoftObjectPath> GetActiveAssets() const;
-	const UObject* SetCurrentScopedReferencer(const UObject* NewReferencer);
+	UE_API void RequestDelayedAssetAutoCleanup();
+	UE_API void TouchAsset(const FString& Hash, const UObject* Referencer = nullptr);
+	UE_API void TouchAssetPath(const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
+	UE_API void MarkAssetsAsStale();
+	UE_API TSet<FSoftObjectPath> GetActiveAssets() const;
+	UE_API const UObject* SetCurrentScopedReferencer(const UObject* NewReferencer);
 
 public:
 	/**
@@ -390,13 +392,13 @@ public:
 	bool bCleanUpUnreferencedAssets = false;
 
 protected:
-	void AddReferenceInternal(const FString& Hash, const UObject* Referencer);
-	FSoftObjectPath StopTrackingAssetInternal(const FString& Hash);
-	bool RemoveAllAssetReferencersInternal(const FString& Hash);
-	void TouchAssetInternal(const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
-	void TryCachingAssetFromAssetUserData(const FAssetData& NewAssetData);
-	bool IsTransientCache();
-	void ForceValidAssetDirectoryInternal(bool bEmitWarning = true);
+	UE_API void AddReferenceInternal(const FString& Hash, const UObject* Referencer);
+	UE_API FSoftObjectPath StopTrackingAssetInternal(const FString& Hash);
+	UE_API bool RemoveAllAssetReferencersInternal(const FString& Hash);
+	UE_API void TouchAssetInternal(const FSoftObjectPath& AssetPath, const UObject* Referencer = nullptr);
+	UE_API void TryCachingAssetFromAssetUserData(const FAssetData& NewAssetData);
+	UE_API bool IsTransientCache();
+	UE_API void ForceValidAssetDirectoryInternal(bool bEmitWarning = true);
 
 private:
 	// Reverse map, to speed up queries like GetHashForAsset and IsAssetTrackedByCache. Should always match HashToAssetPaths
@@ -425,3 +427,5 @@ private:
 	// by the asset cache are actually used by the stage it is about to import, and then publish exactly those.
 	mutable TSet<FSoftObjectPath> ActiveAssets;
 };
+
+#undef UE_API

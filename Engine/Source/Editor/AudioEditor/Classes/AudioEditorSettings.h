@@ -15,6 +15,8 @@
 
 #include "AudioEditorSettings.generated.h"
 
+#define UE_API AUDIOEDITOR_API
+
 namespace Audio
 {
 	struct FAudioPlatformDeviceInfo;
@@ -47,8 +49,8 @@ struct FAudioPlatform
 	}
 };
 
-UCLASS(config = EditorSettings, meta = (DisplayName = "Audio"))
-class AUDIOEDITOR_API UAudioEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = EditorSettings, meta = (DisplayName = "Audio"))
+class UAudioEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -92,7 +94,7 @@ public:
 	TArray<FAudioPlatform> AudioMixerPlatforms;
 	
 	/** Set and apply, whether audio attenuation is used for non-game worlds*/
-	void SetUseAudioAttenuation(bool bInUseAudioAttenuation);
+	UE_API void SetUseAudioAttenuation(bool bInUseAudioAttenuation);
 
 	/** Is audio attenuation used for non-game worlds*/
 	bool IsUsingAudioAttenuation() const { return bUseAudioAttenuation; };
@@ -102,17 +104,17 @@ public:
 	//~ End UDeveloperSettings
 
 	//~ Begin UObject
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject
 
 private:
 
 	/** Apply non-game world attenuation setting for all AudioDevices.*/
-	void ApplyAttenuationForAllAudioDevices();
+	UE_API void ApplyAttenuationForAllAudioDevices();
 
 	/** Apply non-game world attenuation setting for AudioDevice with given ID.*/
-	void ApplyAttenuationForAudioDevice(Audio::FDeviceId InDeviceID);
+	UE_API void ApplyAttenuationForAudioDevice(Audio::FDeviceId InDeviceID);
 };
 
 class FAudioOutputDeviceCustomization : public IDetailCustomization
@@ -158,3 +160,5 @@ private:
 	TSharedPtr<FString> GetCurrentBackendName() const;
 	void SetCurrentBackendName(const FString& InBackendName);
 };
+
+#undef UE_API

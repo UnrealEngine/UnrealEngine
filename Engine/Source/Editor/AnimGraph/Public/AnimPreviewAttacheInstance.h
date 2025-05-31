@@ -9,6 +9,8 @@
 #include "AnimNodes/AnimNode_CopyPoseFromMesh.h"
 #include "AnimPreviewAttacheInstance.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 /** Proxy override for this UAnimInstance-derived class */
 USTRUCT()
 struct FAnimPreviewAttacheInstanceProxy : public FAnimInstanceProxy
@@ -40,15 +42,16 @@ private:
  * Used by Preview in AnimGraph, Playing single animation in Kismet2 and etc
  */
 
-UCLASS(transient, NotBlueprintable, noteditinlinenew)
-class ANIMGRAPH_API UAnimPreviewAttacheInstance : public UAnimInstance
+UCLASS(MinimalAPI, transient, NotBlueprintable, noteditinlinenew)
+class UAnimPreviewAttacheInstance : public UAnimInstance
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UAnimInstance Interface
-	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	UE_API virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 	//~ End UAnimInstance Interface
 };
 
 
 
+#undef UE_API

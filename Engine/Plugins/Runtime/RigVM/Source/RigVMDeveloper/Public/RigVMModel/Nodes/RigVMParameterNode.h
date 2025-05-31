@@ -15,6 +15,8 @@
 
 #include "RigVMParameterNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UObject;
 struct FFrame;
 
@@ -86,42 +88,42 @@ public:
  * The Parameter Node represents an input or output argument / parameter
  * of the Function / Graph. Parameter Node have only a single value pin.
  */
-UCLASS(BlueprintType, meta = (Deprecated = "5.1"))
-class RIGVMDEVELOPER_API URigVMParameterNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType, meta = (Deprecated = "5.1"))
+class URigVMParameterNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	URigVMParameterNode();
+	UE_API URigVMParameterNode();
 
 	// Override of node title
-	virtual FString GetNodeTitle() const;
+	UE_API virtual FString GetNodeTitle() const;
 
 	// Returns the name of the parameter
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	FName GetParameterName() const;
+	UE_API FName GetParameterName() const;
 
 	// Returns true if this node is an input
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	bool IsInput() const;
+	UE_API bool IsInput() const;
 
 	// Returns the C++ data type of the parameter
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	FString GetCPPType() const;
+	UE_API FString GetCPPType() const;
 
 	// Returns the C++ data type struct of the parameter (or nullptr)
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	UObject* GetCPPTypeObject() const;
+	UE_API UObject* GetCPPTypeObject() const;
 
 	// Returns the default value of the parameter as a string
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	FString GetDefaultValue() const;
+	UE_API FString GetDefaultValue() const;
 
 	// Returns this parameter node's parameter description
 	UFUNCTION(BlueprintCallable, Category = RigVMParameterNode)
-	FRigVMGraphParameterDescription GetParameterDescription() const;
+	UE_API FRigVMGraphParameterDescription GetParameterDescription() const;
 
 	// Override of node title
 	virtual FLinearColor GetNodeColor() const override { return FLinearColor::Green; }
@@ -140,3 +142,4 @@ private:
 	friend class URigVMCompiler;
 };
 
+#undef UE_API

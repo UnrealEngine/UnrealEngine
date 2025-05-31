@@ -9,6 +9,8 @@
 #include "IXRLoadingScreen.h"
 #include "XRLoadingScreenBase.h"
 
+#define UE_API XRBASE_API
+
 class IStereoLayers;
 
 /**
@@ -23,29 +25,31 @@ struct FSplashData {
 	FSplashData(const IXRLoadingScreen::FSplashDesc& InDesc);
 };
 
-class XRBASE_API FDefaultXRLoadingScreen : public TXRLoadingScreenBase<FSplashData>, public FGCObject
+class FDefaultXRLoadingScreen : public TXRLoadingScreenBase<FSplashData>, public FGCObject
 {
 public:
-	FDefaultXRLoadingScreen(class IXRTrackingSystem* InTrackingSystem);
+	UE_API FDefaultXRLoadingScreen(class IXRTrackingSystem* InTrackingSystem);
 
 	/* IXRLoadingScreen interface */
-	virtual void ShowLoadingScreen() override;
-	virtual void HideLoadingScreen() override;
-	virtual bool IsPlayingLoadingMovie() const override;
+	UE_API virtual void ShowLoadingScreen() override;
+	UE_API virtual void HideLoadingScreen() override;
+	UE_API virtual bool IsPlayingLoadingMovie() const override;
 
 	/* FGCObject interface */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FDefaultXRLoadingScreen"); }
 
 private:
 
-	IStereoLayers* GetStereoLayers() const;
+	UE_API IStereoLayers* GetStereoLayers() const;
 
 protected:
-	virtual void DoShowSplash(FSplashData& Splash) override;
-	virtual void DoHideSplash(FSplashData& Splash) override;
+	UE_API virtual void DoShowSplash(FSplashData& Splash) override;
+	UE_API virtual void DoHideSplash(FSplashData& Splash) override;
 	virtual void DoAddSplash(FSplashData& Splash) override {}
-	virtual void DoDeleteSplash(FSplashData& Splash) override;
-	virtual void ApplyDeltaRotation(const FSplashData& Splash) override;
+	UE_API virtual void DoDeleteSplash(FSplashData& Splash) override;
+	UE_API virtual void ApplyDeltaRotation(const FSplashData& Splash) override;
 
 };
+
+#undef UE_API

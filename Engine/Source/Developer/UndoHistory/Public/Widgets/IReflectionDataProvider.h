@@ -33,7 +33,7 @@ namespace UE::UndoHistory
 	 * On editor builds reflection data is fully available however on non-editor builds there is no straightforward way of obtaining it.
 	 * For example, Concert implements this interface to return data where available.
 	 */
-	class UNDOHISTORY_API IReflectionDataProvider
+	class IReflectionDataProvider
 	{
 	public:
 

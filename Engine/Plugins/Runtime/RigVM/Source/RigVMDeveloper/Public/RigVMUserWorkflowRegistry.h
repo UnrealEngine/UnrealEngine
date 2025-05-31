@@ -16,32 +16,36 @@
 
 #include "RigVMUserWorkflowRegistry.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UScriptStruct;
 struct FFrame;
 
 DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(TArray<FRigVMUserWorkflow>, FRigVMUserWorkflowProvider, const UObject*, InSubject);
 
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMUserWorkflowRegistry : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMUserWorkflowRegistry : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintPure, Category = FRigVMUserWorkflowRegistry)
-   	static URigVMUserWorkflowRegistry* Get();
+   	static UE_API URigVMUserWorkflowRegistry* Get();
 
 	UFUNCTION(BlueprintCallable, Category = FRigVMUserWorkflowRegistry)
-	int32 RegisterProvider(const UScriptStruct* InStruct, FRigVMUserWorkflowProvider InProvider);
+	UE_API int32 RegisterProvider(const UScriptStruct* InStruct, FRigVMUserWorkflowProvider InProvider);
 
 	UFUNCTION(BlueprintCallable, Category = FRigVMUserWorkflowRegistry)
-	void UnregisterProvider(int32 InHandle);
+	UE_API void UnregisterProvider(int32 InHandle);
 
 	UFUNCTION(BlueprintPure, Category = FRigVMUserWorkflowRegistry)
-	TArray<FRigVMUserWorkflow> GetWorkflows(ERigVMUserWorkflowType InType, const UScriptStruct* InStruct, const UObject* InSubject) const;
+	UE_API TArray<FRigVMUserWorkflow> GetWorkflows(ERigVMUserWorkflowType InType, const UScriptStruct* InStruct, const UObject* InSubject) const;
 
 private:
 
 	int32 MaxHandle = 0;
 	mutable TArray<TTuple<int32, const UScriptStruct*, FRigVMUserWorkflowProvider>> Providers;
 };
+
+#undef UE_API

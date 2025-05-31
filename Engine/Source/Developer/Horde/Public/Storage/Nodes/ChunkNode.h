@@ -11,13 +11,15 @@
 #include "Hash/Blake3.h"
 #include "Hash/BuzHash.h"
 
+#define UE_API HORDE_API
+
 /**
  * Options for chunking data
  */
 
-struct HORDE_API FChunkingOptions
+struct FChunkingOptions
 {
-	static const FChunkingOptions Default;
+	static UE_API const FChunkingOptions Default;
 
 	int32 MinChunkSize = 4 * 1024;
 	int32 TargetChunkSize = 64 * 1024;
@@ -27,40 +29,40 @@ struct HORDE_API FChunkingOptions
 /**
  * Node containing a chunk of data
  */
-class HORDE_API FChunkNode
+class FChunkNode
 {
 public:
-	static const FBlobType LeafBlobType;
-	static const FBlobType InteriorBlobType;
+	static UE_API const FBlobType LeafBlobType;
+	static UE_API const FBlobType InteriorBlobType;
 
 	TArray<FBlobHandleWithHash> Children;
 	FSharedBufferView Data;
 
-	FChunkNode();
-	FChunkNode(TArray<FBlobHandleWithHash> InChildren, FSharedBufferView InData);
-	~FChunkNode();
+	UE_API FChunkNode();
+	UE_API FChunkNode(TArray<FBlobHandleWithHash> InChildren, FSharedBufferView InData);
+	UE_API ~FChunkNode();
 
-	static FChunkNode Read(FBlob Blob);
-	FBlobHandleWithHash Write(FBlobWriter& Writer) const;
+	static UE_API FChunkNode Read(FBlob Blob);
+	UE_API FBlobHandleWithHash Write(FBlobWriter& Writer) const;
 
-	static FBlobHandleWithHash Write(FBlobWriter& Writer, const TArrayView<const FBlobHandleWithHash>& Children, FMemoryView Data);
+	static UE_API FBlobHandleWithHash Write(FBlobWriter& Writer, const TArrayView<const FBlobHandleWithHash>& Children, FMemoryView Data);
 };
 
 /**
  * Utility class for reading data a data stream from a tree of chunk nodes
  */
-class HORDE_API FChunkNodeReader
+class FChunkNodeReader
 {
 public:
-	FChunkNodeReader(FBlob Blob);
-	FChunkNodeReader(const FBlobHandle& Handle);
-	~FChunkNodeReader();
+	UE_API FChunkNodeReader(FBlob Blob);
+	UE_API FChunkNodeReader(const FBlobHandle& Handle);
+	UE_API ~FChunkNodeReader();
 
-	bool IsComplete() const;
-	FMemoryView GetBuffer() const;
-	void Advance(int32 Length);
+	UE_API bool IsComplete() const;
+	UE_API FMemoryView GetBuffer() const;
+	UE_API void Advance(int32 Length);
 
-	operator bool() const;
+	UE_API operator bool() const;
 
 private:
 	struct FStackEntry
@@ -79,15 +81,15 @@ private:
 /**
  * Utility class for writing new data to a tree of chunk nodes
  */
-class HORDE_API FChunkNodeWriter
+class FChunkNodeWriter
 {
 public:
-	FChunkNodeWriter(FBlobWriter& InWriter, const FChunkingOptions& InOptions = FChunkingOptions::Default);
-	~FChunkNodeWriter();
+	UE_API FChunkNodeWriter(FBlobWriter& InWriter, const FChunkingOptions& InOptions = FChunkingOptions::Default);
+	UE_API ~FChunkNodeWriter();
 
-	void Write(FMemoryView Data);
+	UE_API void Write(FMemoryView Data);
 
-	FBlobHandleWithHash Flush(FIoHash& OutStreamHash);
+	UE_API FBlobHandleWithHash Flush(FIoHash& OutStreamHash);
 
 private:
 	FBlobWriter& Writer;
@@ -101,5 +103,7 @@ private:
 
 	TArray<FBlobHandleWithHash> Nodes;
 
-	void WriteNode();
+	UE_API void WriteNode();
 };
+
+#undef UE_API

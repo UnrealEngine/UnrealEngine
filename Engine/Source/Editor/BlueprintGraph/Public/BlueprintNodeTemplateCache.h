@@ -10,6 +10,8 @@
 #include "CoreTypes.h"
 #include "UObject/GCObject.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FReferenceCollector;
 class UBlueprint;
 class UBlueprintNodeSpawner;
@@ -23,11 +25,11 @@ class UEdGraphNode;
  * instantiating a bunch of graphs/blueprints per UBlueprintNodeSpawner, we'd 
  * rather have a small centralized set here.
  */
-class BLUEPRINTGRAPH_API FBlueprintNodeTemplateCache : public FGCObject
+class FBlueprintNodeTemplateCache : public FGCObject
 {
 public:
 	/** */
-	FBlueprintNodeTemplateCache();
+	UE_API FBlueprintNodeTemplateCache();
 
 	/**
 	 * Retrieves a cached template associated with the supplied spawner. Will
@@ -39,7 +41,7 @@ public:
 	 * @param  TargetGraph	Optional param that defines a compatible graph outer (used as an achetype if we don't have a compatible outer on hand).
 	 * @return Should return a new/cached template-node (but could be null, or some pre-existing node... depends on the sub-class's Invoke() method).
 	 */
-	UEdGraphNode* GetNodeTemplate(UBlueprintNodeSpawner const* NodeSpawner, UEdGraph* TargetGraph = nullptr);
+	UE_API UEdGraphNode* GetNodeTemplate(UBlueprintNodeSpawner const* NodeSpawner, UEdGraph* TargetGraph = nullptr);
 
 	/**
 	 * Retrieves a cached template associated with the supplied spawner. Does 
@@ -49,7 +51,7 @@ public:
 	 * @param  ENoInit Signifies to use this function over the other (mutating) GetNodeTemplate().
 	 * @return Should return the cached template-node (if one exists, otherwise false).
 	 */
-	UEdGraphNode* GetNodeTemplate(UBlueprintNodeSpawner const* NodeSpawner, ENoInit) const;
+	UE_API UEdGraphNode* GetNodeTemplate(UBlueprintNodeSpawner const* NodeSpawner, ENoInit) const;
 
 	/**
 	 * Wipes any nodes that were cached on behalf of the specified spawner 
@@ -58,7 +60,7 @@ public:
 	 * 
 	 * @param  NodeSpawner	The spawner we want cached node-templates cleared for.
 	 */
-	void ClearCachedTemplate(UBlueprintNodeSpawner const* NodeSpawner);
+	UE_API void ClearCachedTemplate(UBlueprintNodeSpawner const* NodeSpawner);
 
 	/**
 	 * Utility method to help external systems identify if a graph they have 
@@ -67,7 +69,7 @@ public:
 	 * @param  ParentGraph	The graph you want to check.
 	 * @return True if the graph was allocated by a FBlueprintNodeTemplateCache (to house template nodes).
 	 */
-	static bool IsTemplateOuter(UEdGraph* ParentGraph);
+	static UE_API bool IsTemplateOuter(UEdGraph* ParentGraph);
 
 	/**
 	 * Approximates the current memory footprint of the entire cache 
@@ -75,7 +77,7 @@ public:
 	 * 
 	 * @return The approximated total (in bytes) that this cache has allocated.
 	 */
-	int64 GetEstimateCacheSize() const;
+	UE_API int64 GetEstimateCacheSize() const;
 
 	/**
 	 * External systems can make changes that alter the memory footprint of the
@@ -85,11 +87,11 @@ public:
 	 * 
 	 * @return The new approximated total (in bytes) that this cache has allocated.
 	 */
-	int64 RecalculateCacheSize();
+	UE_API int64 RecalculateCacheSize();
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	// End FGCObject interface
 
 private:
@@ -102,7 +104,7 @@ private:
 	 * @param  Blueprint	The blueprint you wish to store for reuse.
 	 * @return True if the blueprint was successfully cached (the cache could be full, and therefore this could fail).
 	 */
-	bool CacheBlueprintOuter(UBlueprint* Blueprint);
+	UE_API bool CacheBlueprintOuter(UBlueprint* Blueprint);
 
 	/**
 	 * Attempts to cache the supplied node, and associates it with the specified 
@@ -112,7 +114,7 @@ private:
 	 * @param  NewNode		The template node you want stored.
 	 * @return True if the node was successfully cached (the cache could be full, and therefore this could fail).
 	 */
-	bool CacheTemplateNode(UBlueprintNodeSpawner const* NodeSpawner, UEdGraphNode* NewNode);
+	UE_API bool CacheTemplateNode(UBlueprintNodeSpawner const* NodeSpawner, UEdGraphNode* NewNode);
 
 private:
 	/** 
@@ -138,3 +140,5 @@ private:
 	 */
 	int64 ApproximateObjectMem;
 };
+
+#undef UE_API

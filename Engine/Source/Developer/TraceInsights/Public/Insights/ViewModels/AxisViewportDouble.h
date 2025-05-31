@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class SScrollBar;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FAxisViewportDouble
+class FAxisViewportDouble
 {
 private:
 	static constexpr float SLATE_UNITS_TOLERANCE = 0.1f;
@@ -45,7 +47,7 @@ public:
 	 * The viewport's width if this is a horizontal axis or the viewport's height if this is a vertical axis.
 	 */
 	float GetSize() const { return Size; }
-	bool SetSize(const float InSize);
+	UE_API bool SetSize(const float InSize);
 
 	double GetMinValue() const { return MinValue; }
 	double GetMaxValue() const { return MaxValue; }
@@ -132,16 +134,16 @@ public:
 		MaxScale = InMaxScale;
 	}
 
-	bool SetScale(const double NewScale);
-	bool ZoomWithFixedOffset(const double NewScale, const float Offset);
-	bool RelativeZoomWithFixedOffset(const float Delta, const float Offset);
+	UE_API bool SetScale(const double NewScale);
+	UE_API bool ZoomWithFixedOffset(const double NewScale, const float Offset);
+	UE_API bool RelativeZoomWithFixedOffset(const float Delta, const float Offset);
 
-	void GetScrollLimits(float& OutMinPos, float& OutMaxPos);
-	bool EnforceScrollLimits(const float InMinPos, const float InMaxPos, const float InterpolationFactor);
-	bool UpdatePosWithinLimits();
+	UE_API void GetScrollLimits(float& OutMinPos, float& OutMaxPos);
+	UE_API bool EnforceScrollLimits(const float InMinPos, const float InMaxPos, const float InterpolationFactor);
+	UE_API bool UpdatePosWithinLimits();
 
-	void OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
-	void UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const;
+	UE_API void OnUserScrolled(TSharedPtr<SScrollBar> ScrollBar, float ScrollOffset);
+	UE_API void UpdateScrollBar(TSharedPtr<SScrollBar> ScrollBar) const;
 
 private:
 	void OnSizeChanged()
@@ -189,3 +191,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

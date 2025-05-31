@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "MeshBuilder.h"
 
+#define UE_API MESHBUILDER_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogStaticMeshBuilder, Log, All);
 
 class ITargetPlatform;
@@ -15,13 +17,13 @@ struct FOverlappingCorners;
 struct FMeshDescription;
 struct FMeshBuildSettings;
 
-class MESHBUILDER_API FStaticMeshBuilder : public FMeshBuilder
+class FStaticMeshBuilder : public FMeshBuilder
 {
 public:
-	FStaticMeshBuilder();
+	UE_API FStaticMeshBuilder();
 	virtual ~FStaticMeshBuilder() {}
 
-	virtual bool Build(FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;
+	UE_API virtual bool Build(FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;
 
 	//No support for skeletal mesh build in this class
 	virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override
@@ -31,7 +33,7 @@ public:
 		return false;
 	}
 
-	virtual bool BuildMeshVertexPositions(
+	UE_API virtual bool BuildMeshVertexPositions(
 		UStaticMesh* StaticMesh,
 		TArray<uint32>& Indices,
 		TArray<FVector3f>& Vertices,
@@ -39,8 +41,8 @@ public:
 
 private:
 
-	void OnBuildRenderMeshStart(class UStaticMesh* StaticMesh, const bool bInvalidateLighting);
-	void OnBuildRenderMeshFinish(class UStaticMesh* StaticMesh, const bool bRebuildBoundsAndCollision);
+	UE_API void OnBuildRenderMeshStart(class UStaticMesh* StaticMesh, const bool bInvalidateLighting);
+	UE_API void OnBuildRenderMeshFinish(class UStaticMesh* StaticMesh, const bool bRebuildBoundsAndCollision);
 
 	/** Used to refresh all components in the scene that may be using a mesh we're editing */
 	TSharedPtr<class FStaticMeshComponentRecreateRenderStateContext> RecreateRenderStateContext;
@@ -70,3 +72,5 @@ namespace UE::Private::StaticMeshBuilder
 		TArray<uint32>& CombinedIndicesOut,
 		bool& bNeeds32BitIndicesOut);
 }
+
+#undef UE_API

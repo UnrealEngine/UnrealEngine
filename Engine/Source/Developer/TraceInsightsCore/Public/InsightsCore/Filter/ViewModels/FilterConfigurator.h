@@ -8,32 +8,34 @@
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 #include "InsightsCore/Filter/ViewModels/IFilterExecutor.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilterConfigurator : public IFilterExecutor
+class FFilterConfigurator : public IFilterExecutor
 {
 public:
-	FFilterConfigurator();
+	UE_API FFilterConfigurator();
 
-	FFilterConfigurator(const FFilterConfigurator& Other);
-	FFilterConfigurator& operator=(const FFilterConfigurator& Other);
+	UE_API FFilterConfigurator(const FFilterConfigurator& Other);
+	UE_API FFilterConfigurator& operator=(const FFilterConfigurator& Other);
 
-	bool operator==(const FFilterConfigurator& Other) const;
+	UE_API bool operator==(const FFilterConfigurator& Other) const;
 	bool operator!=(const FFilterConfigurator& Other) const { return !(*this == Other); }
 
-	virtual ~FFilterConfigurator();
+	UE_API virtual ~FFilterConfigurator();
 
 	bool IsEmpty() const { return RootNode->GetChildrenCount() == 0; }
 
 	/** Called to update the internal state of some filters */
 	void Update() { RootNode->Update(); }
 
-	virtual bool ApplyFilters(const FFilterContext& Context) const override;
+	UE_API virtual bool ApplyFilters(const FFilterContext& Context) const override;
 
-	bool IsKeyUsed(int32 Key) const;
+	UE_API bool IsKeyUsed(int32 Key) const;
 
 	FFilterConfiguratorNodePtr GetRootNode() { return RootNode; }
 	TSharedPtr<TArray<TSharedPtr<FFilter>>>& GetAvailableFilters() { return AvailableFilters; }
@@ -65,7 +67,7 @@ private:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 private:
-	void ComputeUsedKeys();
+	UE_API void ComputeUsedKeys();
 
 private:
 	FFilterConfiguratorNodePtr RootNode;
@@ -78,3 +80,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

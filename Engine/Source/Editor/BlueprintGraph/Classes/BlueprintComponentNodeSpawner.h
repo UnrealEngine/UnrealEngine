@@ -17,6 +17,8 @@
 
 #include "BlueprintComponentNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UActorComponent;
 class UEdGraph;
 class UEdGraphNode;
@@ -27,8 +29,8 @@ class UObject;
  * portion of certain FBlueprintActionMenuItems. Evolved from 
  * FEdGraphSchemaAction_K2AddComponent.
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintComponentNodeSpawner : public UBlueprintNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintComponentNodeSpawner : public UBlueprintNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -41,18 +43,18 @@ public:
 	 * @param  ComponentClass	The component type you want spawned nodes to spawn.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintComponentNodeSpawner* Create(const struct FComponentTypeEntry& Entry);
+	static UE_API UBlueprintComponentNodeSpawner* Create(const struct FComponentTypeEntry& Entry);
 
 	// UBlueprintNodeSpawner interface
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
-	virtual bool IsTemplateNodeFilteredOut(const FBlueprintActionFilter& Filter) const override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual bool IsTemplateNodeFilteredOut(const FBlueprintActionFilter& Filter) const override;
 	// End UBlueprintNodeSpawner interface
 	
 	// IBlueprintNodeBinder interface
-	virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
-	virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
+	UE_API virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
+	UE_API virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
 	// End IBlueprintNodeBinder interface
 
 	/**
@@ -60,7 +62,7 @@ public:
 	 *
 	 * @return The component type that this class was initialized with.
 	 */
-	TSubclassOf<UActorComponent> GetComponentClass() const;
+	UE_API TSubclassOf<UActorComponent> GetComponentClass() const;
 
 private:
 	/** The component class to configure new nodes with. */
@@ -75,3 +77,5 @@ private:
 	UPROPERTY()
 	FString ComponentAssetName;
 };
+
+#undef UE_API

@@ -57,13 +57,13 @@ class UK2Node_GetClassDefaults : public UK2Node
 
 public:
 	/** Finds and returns the class input pin from the current set of pins. */
-	BLUEPRINTGRAPH_API UEdGraphPin* FindClassPin() const
+	UEdGraphPin* FindClassPin() const
 	{
 		return FindClassPin(Pins);
 	}
 
 	/** Retrieves the current input class type. */
-	BLUEPRINTGRAPH_API UClass* GetInputClass() const
+	UClass* GetInputClass() const
 	{
 		return GetInputClass(FindClassPin());
 	}

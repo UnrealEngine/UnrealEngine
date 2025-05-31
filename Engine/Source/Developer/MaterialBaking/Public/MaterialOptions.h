@@ -60,8 +60,8 @@ struct FPropertyEntry
 };
 
 /** Options object to define what and how a material should be baked out */
-UCLASS(config = Editor, Blueprintable)
-class MATERIALBAKING_API UMaterialOptions : public UObject 
+UCLASS(MinimalAPI, config = Editor, Blueprintable)
+class UMaterialOptions : public UObject 
 {
 	GENERATED_BODY()
 
@@ -100,8 +100,8 @@ public:
 };
 
 /** Asset bake options object */
-UCLASS(Config = Editor, Blueprintable)
-class MATERIALBAKING_API UAssetBakeOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UAssetBakeOptions : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -112,8 +112,8 @@ public:
 };
 
 /** Material merge options object */
-UCLASS(Config = Editor, Blueprintable)
-class MATERIALBAKING_API UMaterialMergeOptions: public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UMaterialMergeOptions: public UObject
 {
 	GENERATED_BODY()
 public:

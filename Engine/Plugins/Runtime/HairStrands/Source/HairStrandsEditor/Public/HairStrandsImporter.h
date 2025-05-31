@@ -5,14 +5,16 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API HAIRSTRANDSEDITOR_API
+
 class FHairDescription;
 class UGroomAsset;
 class UGroomImportOptions;
 class UGroomHairGroupsMapping;
 
-struct HAIRSTRANDSEDITOR_API FHairImportContext
+struct FHairImportContext
 {
-	FHairImportContext(UGroomImportOptions* InImportOptions, UObject* InParent = nullptr, UClass* InClass = nullptr, FName InName = FName(), EObjectFlags InFlags = EObjectFlags::RF_NoFlags);
+	UE_API FHairImportContext(UGroomImportOptions* InImportOptions, UObject* InParent = nullptr, UClass* InClass = nullptr, FName InName = FName(), EObjectFlags InFlags = EObjectFlags::RF_NoFlags);
 
 	UGroomImportOptions* ImportOptions;
 	UObject* Parent;
@@ -21,7 +23,9 @@ struct HAIRSTRANDSEDITOR_API FHairImportContext
 	EObjectFlags Flags;
 };
 
-struct HAIRSTRANDSEDITOR_API FHairStrandsImporter
+struct FHairStrandsImporter
 {
-	static UGroomAsset* ImportHair(const FHairImportContext& ImportContext, FHairDescription& HairDescription, UGroomAsset* ExistingHair = nullptr, const UGroomHairGroupsMapping* GroupsMapping=nullptr);
+	static UE_API UGroomAsset* ImportHair(const FHairImportContext& ImportContext, FHairDescription& HairDescription, UGroomAsset* ExistingHair = nullptr, const UGroomHairGroupsMapping* GroupsMapping=nullptr);
 };
+
+#undef UE_API

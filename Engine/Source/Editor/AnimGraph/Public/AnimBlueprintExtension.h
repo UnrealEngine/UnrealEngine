@@ -7,6 +7,8 @@
 
 #include "AnimBlueprintExtension.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class UAnimBlueprint;
 class IAnimBlueprintCompilationContext;
 class IAnimBlueprintCopyTermDefaultsContext;
@@ -19,8 +21,8 @@ class UAnimGraphNode_Base;
 class UEdGraph;
 
 /** Extension that allows per-system data to be held on the anim blueprint, and per-system logic to be executed during compilation */
-UCLASS()
-class ANIMGRAPH_API UAnimBlueprintExtension : public UBlueprintExtension
+UCLASS(MinimalAPI)
+class UAnimBlueprintExtension : public UBlueprintExtension
 {
 	GENERATED_BODY()
 
@@ -33,7 +35,7 @@ public:
 	}
 	
 	/** Request an anim blueprint extension for an anim blueprint. It is illegal to perform this operation once compilation has commenced, use GetExtension instead. */
-	static UAnimBlueprintExtension* RequestExtension(UAnimBlueprint* InAnimBlueprint, TSubclassOf<UAnimBlueprintExtension> InExtensionType);
+	static UE_API UAnimBlueprintExtension* RequestExtension(UAnimBlueprint* InAnimBlueprint, TSubclassOf<UAnimBlueprintExtension> InExtensionType);
 
 	/** Get an already-requested extension for an anim blueprint. Will assert if the extension is not found. */
 	template<typename ExtensionType>
@@ -50,31 +52,31 @@ public:
 	}
 	
 	/** Get an already-requested an anim blueprint extension for an anim blueprint. */
-	static UAnimBlueprintExtension* GetExtension(UAnimBlueprint* InAnimBlueprint, TSubclassOf<UAnimBlueprintExtension> InExtensionType);
+	static UE_API UAnimBlueprintExtension* GetExtension(UAnimBlueprint* InAnimBlueprint, TSubclassOf<UAnimBlueprintExtension> InExtensionType);
 	
 	/** Iterate over all registered UAnimBlueprintExtensions in an anim BP */
-	static void ForEachExtension(UAnimBlueprint* InAnimBlueprint, TFunctionRef<void(UAnimBlueprintExtension*)> InFunction);
+	static UE_API void ForEachExtension(UAnimBlueprint* InAnimBlueprint, TFunctionRef<void(UAnimBlueprintExtension*)> InFunction);
 
 	/** Get all subsystems currently present on an anim blueprint */
-	static TArray<UAnimBlueprintExtension*> GetExtensions(UAnimBlueprint* InAnimBlueprint);
+	static UE_API TArray<UAnimBlueprintExtension*> GetExtensions(UAnimBlueprint* InAnimBlueprint);
 
 	/** Request all extensions that a node needs */
-	static void RequestExtensionsForNode(UAnimGraphNode_Base* InAnimGraphNode);
+	static UE_API void RequestExtensionsForNode(UAnimGraphNode_Base* InAnimGraphNode);
 	
 	/** Refresh all extensions according to nodes present in an anim BP */
-	static void RefreshExtensions(UAnimBlueprint* InAnimBlueprint);
+	static UE_API void RefreshExtensions(UAnimBlueprint* InAnimBlueprint);
 	
 	/** Get the structure that will be added to any BP-derived UAnimInstance */
-	const UScriptStruct* GetInstanceDataType() const;
+	UE_API const UScriptStruct* GetInstanceDataType() const;
 
 	/** Get the structure that will be added to any anim BP class */
-	const UScriptStruct* GetClassDataType() const;
+	UE_API const UScriptStruct* GetClassDataType() const;
 
 	/** Get the property of the instance data */
-	const FStructProperty* GetInstanceDataProperty() const;
+	UE_API const FStructProperty* GetInstanceDataProperty() const;
 
 	/** Get the property of the class data */
-	const FStructProperty* GetClassDataProperty() const;
+	UE_API const FStructProperty* GetClassDataProperty() const;
 
 	/** Get the defaults that will be held on the class */
 	template<typename ClassDataType>
@@ -92,7 +94,7 @@ public:
 
 protected:
 	/** Get the anim blueprint that hosts this extension */
-	UAnimBlueprint* GetAnimBlueprint() const;
+	UE_API UAnimBlueprint* GetAnimBlueprint() const;
 	
 private:
 	friend class FAnimBlueprintCompilerContext;
@@ -167,7 +169,7 @@ private:
 	 * Called when a compiler context is created for the anim blueprint
 	 * @param	InCreationContext	The compiler context for the current compilation
 	 */	
-	void BeginCompilation(IAnimBlueprintCompilerCreationContext& InCreationContext);
+	UE_API void BeginCompilation(IAnimBlueprintCompilerCreationContext& InCreationContext);
 
 	/** 
 	 * Called when the class starts compiling. The class may be new or recycled.
@@ -175,7 +177,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	OutCompiledData	The compiled data that this handler can write to
 	 */
-	void StartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void StartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	/** 
 	 * Called before all animation nodes are processed
@@ -183,7 +185,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	OutCompiledData	The compiled data that this handler can write to
 	 */
-	void PreProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void PreProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	/** 
 	 * Called after all animation nodes are processed
@@ -191,7 +193,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	OutCompiledData	The compiled data that this handler can write to
 	 */	
-	void PostProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void PostProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	/** 
 	 * Called post graph expansion
@@ -199,7 +201,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	OutCompiledData	The compiled data that this handler can write to
 	 */		
-	void PostExpansionStep(const UEdGraph* InGraph, IAnimBlueprintPostExpansionStepContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void PostExpansionStep(const UEdGraph* InGraph, IAnimBlueprintPostExpansionStepContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	/** 
 	 * Called when the class has finished compiling
@@ -207,7 +209,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	OutCompiledData	The compiled data that this handler can write to
 	 */
-	void FinishCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void FinishCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 	
 	/** 
 	 * Called when data is being copied to the CDO
@@ -215,7 +217,7 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	InPerExtensionContext	The extension context for the current compilation
 	 */
-	void CopyTermDefaultsToDefaultObject(UObject* InDefaultObject, IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintExtensionCopyTermDefaultsContext& InPerExtensionContext);
+	UE_API void CopyTermDefaultsToDefaultObject(UObject* InDefaultObject, IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintExtensionCopyTermDefaultsContext& InPerExtensionContext);
 
 	/** 
 	 * Called when data is being copied to the sparse class data
@@ -223,14 +225,16 @@ private:
 	 * @param	InCompilerContext	The compiler context for the current compilation
 	 * @param	InPerExtensionContext	The extension context for the current compilation
 	 */
-	void CopyTermDefaultsToSparseClassData(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintExtensionCopyTermDefaultsContext& InPerExtensionContext);
+	UE_API void CopyTermDefaultsToSparseClassData(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintExtensionCopyTermDefaultsContext& InPerExtensionContext);
 
 	/** Called when a compiler context is destroyed for the anim blueprint. Can be used to clean up resources. */
-	void EndCompilation();
+	UE_API void EndCompilation();
 	
 	/** Get the defaults that will be held on the class */
-	void* GetClassDataInternal();
+	UE_API void* GetClassDataInternal();
 
 	/** Get the defaults that will be held on the instance */
-	void* GetInstanceDataInternal();
+	UE_API void* GetInstanceDataInternal();
 };
+
+#undef UE_API

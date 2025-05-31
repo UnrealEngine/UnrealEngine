@@ -6,23 +6,27 @@
 #include "UObject/Package.h"
 #include "InterchangeResultImportTestFunctions.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class UInterchangeResult;
 class UInterchangeResultsContainer;
 
 struct FInterchangeTestFunctionResult;
 
 
-UCLASS()
-class INTERCHANGETESTS_API UInterchangeResultImportTestFunctions : public UImportTestFunctionsBase
+UCLASS(MinimalAPI)
+class UInterchangeResultImportTestFunctions : public UImportTestFunctionsBase
 {
 	GENERATED_BODY()
 
 public:
 
 	// UImportTestFunctionsBase interface
-	virtual UClass* GetAssociatedAssetType() const override;
+	UE_API virtual UClass* GetAssociatedAssetType() const override;
 
 	/** Check whether the specified InterchangeResult was emitted during import */
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass);
+	static UE_API FInterchangeTestFunctionResult CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass);
 };
+
+#undef UE_API

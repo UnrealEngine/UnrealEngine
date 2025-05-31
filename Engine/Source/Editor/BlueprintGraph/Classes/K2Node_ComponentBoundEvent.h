@@ -79,7 +79,7 @@ class UK2Node_ComponentBoundEvent : public UK2Node_Event
 
 public:
 
-	BLUEPRINTGRAPH_API FName GetComponentPropertyName() const { return ComponentPropertyName; }
+	FName GetComponentPropertyName() const { return ComponentPropertyName; }
 
 private:
 

@@ -12,6 +12,8 @@
 
 #include "SkeletalMeshEditionInterface.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 class FSkeletalMeshToolNotifier;
 class UTransformProxy;
 class UInteractiveToolManager;
@@ -23,8 +25,8 @@ struct FInputDeviceRay;
  * USkeletalMeshEditionInterface
  */
 
-UINTERFACE()
-class MESHMODELINGTOOLSEDITORONLY_API USkeletalMeshEditingInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class USkeletalMeshEditingInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -33,25 +35,25 @@ class MESHMODELINGTOOLSEDITORONLY_API USkeletalMeshEditingInterface : public UIn
  * ISkeletalMeshEditionInterface
  */
 
-class MESHMODELINGTOOLSEDITORONLY_API ISkeletalMeshEditingInterface
+class ISkeletalMeshEditingInterface
 {
 	GENERATED_BODY()
 
 public:
-	ISkeletalMeshNotifier& GetNotifier();
-	bool NeedsNotification() const;
+	UE_API ISkeletalMeshNotifier& GetNotifier();
+	UE_API bool NeedsNotification() const;
 
-	virtual TArray<FName> GetSelectedBones() const;
-	virtual TArray<FName> GetSelectedMorphTargets() const;
+	UE_API virtual TArray<FName> GetSelectedBones() const;
+	UE_API virtual TArray<FName> GetSelectedMorphTargets() const;
 	
-	void BindTo(TSharedPtr<ISkeletalMeshEditorBinding> InBinding);
-	void Unbind();
+	UE_API void BindTo(TSharedPtr<ISkeletalMeshEditorBinding> InBinding);
+	UE_API void Unbind();
 
-	virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const;
+	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const;
 	
 protected:
 	virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) = 0;
-	TOptional<FName> GetBoneName(HHitProxy* InHitProxy) const;
+	UE_API TOptional<FName> GetBoneName(HHitProxy* InHitProxy) const;
 	
 	TWeakPtr<ISkeletalMeshEditorBinding> Binding;
 
@@ -81,7 +83,7 @@ protected:
 
 struct HBoneHitProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY()
+	DECLARE_HIT_PROXY( UE_API )
 
 	int32 BoneIndex;
 	FName BoneName;
@@ -99,8 +101,8 @@ struct HBoneHitProxy : public HHitProxy
  * USkeletalMeshGizmoContextObjectBase
  */
 
-UCLASS(Abstract)
-class MESHMODELINGTOOLSEDITORONLY_API USkeletalMeshGizmoContextObjectBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USkeletalMeshGizmoContextObjectBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -113,8 +115,8 @@ public:
  * USkeletalMeshGizmoWrapperBase
  */
 
-UCLASS(Abstract)
-class MESHMODELINGTOOLSEDITORONLY_API USkeletalMeshGizmoWrapperBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USkeletalMeshGizmoWrapperBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -144,8 +146,8 @@ public:
  * USkeletalMeshEditorContextObjectBase
  */
 
-UCLASS(Abstract)
-class MESHMODELINGTOOLSEDITORONLY_API USkeletalMeshEditorContextObjectBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USkeletalMeshEditorContextObjectBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -156,3 +158,5 @@ public:
 	virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::BindTo, return;)
 	virtual void UnbindFrom(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::UnbindFrom, return;)
 };
+
+#undef UE_API

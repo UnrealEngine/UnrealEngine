@@ -9,6 +9,8 @@
 #include "EdGraph/EdGraphNodeUtils.h"
 #include "AnimGraphNode_AssetPlayerBase.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 /** Get the default anim node class for playing a particular asset */
 ANIMGRAPH_API UClass* GetNodeClassForAsset(const UClass* AssetClass);
 
@@ -16,8 +18,8 @@ ANIMGRAPH_API UClass* GetNodeClassForAsset(const UClass* AssetClass);
 ANIMGRAPH_API bool SupportNodeClassForAsset(const UClass* AssetClass, UClass* NodeClass);
 
 /** Helper / intermediate for asset player graphical nodes */
-UCLASS(Abstract)
-class ANIMGRAPH_API UAnimGraphNode_AssetPlayerBase : public UAnimGraphNode_Base
+UCLASS(MinimalAPI, Abstract)
+class UAnimGraphNode_AssetPlayerBase : public UAnimGraphNode_Base
 {
 	GENERATED_BODY()
 public:
@@ -26,28 +28,28 @@ public:
 	FAnimationGroupReference SyncGroup_DEPRECATED;
 
 	/** UObject interface */
-	void Serialize(FArchive& Ar) override;
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void Serialize(FArchive& Ar) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** UEdGraphNode interface */
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	/** UK2Node interface */
-	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
+	UE_API virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
 
 	/** UAnimGraphNode_Base interface */
-	virtual void OnProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
-	virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
-	virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
+	UE_API virtual void OnProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
+	UE_API virtual void GetOutputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
 	virtual void SetAnimationAsset(UAnimationAsset* Asset) { check(false); /*Base function called*/ }
 
 	// Override this to copy any relevant settings from the animation asset used when creating a node with a drag/drop operation
 	virtual void CopySettingsFromAnimationAsset(UAnimationAsset* Asset) {}
 
 	// Helper function to gather menu actions from specific asset types supported by this node
-	static void GetMenuActionsHelper(
+	static UE_API void GetMenuActionsHelper(
 		FBlueprintActionDatabaseRegistrar& InActionRegistrar,
 		TSubclassOf<UAnimGraphNode_Base> InNodeClass,
 		const TArray<TSubclassOf<UObject>>& InAssetTypes,
@@ -59,20 +61,22 @@ public:
 		const TFunction<FText(const FAssetData&)>& InMenuCategoryFunction = nullptr);
 
 	// Helper function to validate player nodes
-	void ValidateAnimNodeDuringCompilationHelper(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog, UAnimationAsset* InAsset, TSubclassOf<UAnimationAsset> InAssetType, UEdGraphPin* InExposedPin, FName InPropertyName);
+	UE_API void ValidateAnimNodeDuringCompilationHelper(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog, UAnimationAsset* InAsset, TSubclassOf<UAnimationAsset> InAssetType, UEdGraphPin* InExposedPin, FName InPropertyName);
 
 	// Helper function to preload required assets (including those referenced on pins)
-	void PreloadRequiredAssetsHelper(UAnimationAsset* InAsset, UEdGraphPin* InExposedPin);
+	UE_API void PreloadRequiredAssetsHelper(UAnimationAsset* InAsset, UEdGraphPin* InExposedPin);
 	
 protected:
 	// Helper functions to build a title for an asset player node
-	FText GetNodeTitleHelper(ENodeTitleType::Type InTitleType, UEdGraphPin* InAssetPin, const FText& InAssetDesc, const TFunction<FText(UAnimationAsset*)> InPostFixFunctionRef = nullptr) const;
-	FText GetNodeTitleForAsset(ENodeTitleType::Type InTitleType, UAnimationAsset* InAsset, const FText& InAssetDesc, const TFunction<FText(UAnimationAsset*)> InPostFixFunctionRef = nullptr) const;
-	void AddSyncGroupToNodeTitle(ENodeTitleType::Type InTitleType, FText & InOutTitle) const;
+	UE_API FText GetNodeTitleHelper(ENodeTitleType::Type InTitleType, UEdGraphPin* InAssetPin, const FText& InAssetDesc, const TFunction<FText(UAnimationAsset*)> InPostFixFunctionRef = nullptr) const;
+	UE_API FText GetNodeTitleForAsset(ENodeTitleType::Type InTitleType, UAnimationAsset* InAsset, const FText& InAssetDesc, const TFunction<FText(UAnimationAsset*)> InPostFixFunctionRef = nullptr) const;
+	UE_API void AddSyncGroupToNodeTitle(ENodeTitleType::Type InTitleType, FText & InOutTitle) const;
 	
 	// Default setup function that can be used with GetMenuActionsHalper
-	static void SetupNewNode(UEdGraphNode* InNewNode, bool bInIsTemplateNode, const FAssetData InAssetData);
+	static UE_API void SetupNewNode(UEdGraphNode* InNewNode, bool bInIsTemplateNode, const FAssetData InAssetData);
 
 	/** Used for filtering in the Blueprint context menu when the sequence asset this node uses is unloaded */
 	FString UnloadedSkeletonName;
 };
+
+#undef UE_API

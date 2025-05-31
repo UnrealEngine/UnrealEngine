@@ -9,19 +9,23 @@
 
 #include "SoundWaveTimecodeUtils.generated.h"
 
-UCLASS(BlueprintType, Blueprintable)
-class CAPTUREDATAUTILS_API USoundWaveTimecodeUtils : public UObject
+#define UE_API CAPTUREDATAUTILS_API
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class USoundWaveTimecodeUtils : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	static void SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, USoundWave* OutSoundWave);
+	static UE_API void SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, USoundWave* OutSoundWave);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	static FTimecode GetTimecode(const USoundWave* InSoundWave);
+	static UE_API FTimecode GetTimecode(const USoundWave* InSoundWave);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
-	static FFrameRate GetFrameRate(const USoundWave* InSoundWave);
+	static UE_API FFrameRate GetFrameRate(const USoundWave* InSoundWave);
 };
+
+#undef UE_API

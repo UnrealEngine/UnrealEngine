@@ -8,15 +8,17 @@
 #include "IAssetTools.h"
 #include "AdvancedCopyCustomization.generated.h"
 
+#define UE_API ASSETTOOLS_API
 
 
-UCLASS()
-class ASSETTOOLS_API UAdvancedCopyCustomization : public UObject
+
+UCLASS(MinimalAPI)
+class UAdvancedCopyCustomization : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UAdvancedCopyCustomization(const class FObjectInitializer& ObjectInitializer);
+	UE_API UAdvancedCopyCustomization(const class FObjectInitializer& ObjectInitializer);
 
 	/* Getter for whether or not we should generate relative paths for this advanced copy */
 	bool GetShouldGenerateRelativePaths() const
@@ -43,7 +45,7 @@ public:
 	virtual bool CustomCopyValidate(const TMap<FString, FString>& OutPackagesAndDestinations) const { return true; };
 
 	/* Store the path of the package that caused this customization to be used */
-	void SetPackageThatInitiatedCopy(const FString& InBasePackage);
+	UE_API void SetPackageThatInitiatedCopy(const FString& InBasePackage);
 
 	const FString GetPackageThatInitiatedCopy() const { return PackageThatInitiatedCopy; }
 
@@ -58,3 +60,4 @@ protected:
 	FString PackageThatInitiatedCopy;
 };
 
+#undef UE_API

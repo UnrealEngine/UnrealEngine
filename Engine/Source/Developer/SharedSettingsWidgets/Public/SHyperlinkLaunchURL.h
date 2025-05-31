@@ -6,12 +6,14 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API SHAREDSETTINGSWIDGETS_API
+
 /////////////////////////////////////////////////////
 // SHyperlinkLaunchURL
 
 // This widget is a hyperlink that launches an external URL when clicked
 
-class SHAREDSETTINGSWIDGETS_API SHyperlinkLaunchURL : public SCompoundWidget
+class SHyperlinkLaunchURL : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SHyperlinkLaunchURL)
 		{}
@@ -22,11 +24,13 @@ class SHAREDSETTINGSWIDGETS_API SHyperlinkLaunchURL : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, const FString& InDestinationURL);
+	UE_API void Construct(const FArguments& InArgs, const FString& InDestinationURL);
 
 protected:
-	void OnNavigate();
+	UE_API void OnNavigate();
 
 protected:
 	FString DestinationURL;
 };
+
+#undef UE_API

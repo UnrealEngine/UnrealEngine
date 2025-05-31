@@ -4,15 +4,19 @@
 
 #include "Modules/ModuleInterface.h"
 
+#define UE_API MASSGAMEPLAYEDITOR_API
+
 /**
 * The public interface to this module
 */
-class MASSGAMEPLAYEDITOR_API FMassGameplayEditorModule : public IModuleInterface
+class FMassGameplayEditorModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 protected:
-	void RegisterSectionMappings();
+	UE_API void RegisterSectionMappings();
 };
+
+#undef UE_API

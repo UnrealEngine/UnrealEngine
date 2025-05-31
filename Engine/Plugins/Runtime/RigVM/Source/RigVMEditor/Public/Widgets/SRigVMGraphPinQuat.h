@@ -9,7 +9,9 @@
 #include "RigVMModel/RigVMPin.h"
 #include "SGraphPin.h"
 
-class RIGVMEDITOR_API SRigVMGraphPinQuat : public SGraphPin
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMGraphPinQuat : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphPinQuat)
@@ -19,19 +21,21 @@ public:
 	SLATE_END_ARGS()
 
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
-	TOptional<FRotator> GetRotator() const;
-	void OnRotatorCommitted(FRotator InRotator, ETextCommit::Type InCommitType, bool bUndoRedo);
-	TOptional<float> GetRotatorComponent(int32 InComponent) const;
-	void OnRotatorComponentChanged(float InValue, int32 InComponent);
-	void OnRotatorComponentCommitted(float InValue, ETextCommit::Type InCommitType, int32 InComponent, bool bUndoRedo);
+	UE_API TOptional<FRotator> GetRotator() const;
+	UE_API void OnRotatorCommitted(FRotator InRotator, ETextCommit::Type InCommitType, bool bUndoRedo);
+	UE_API TOptional<float> GetRotatorComponent(int32 InComponent) const;
+	UE_API void OnRotatorComponentChanged(float InValue, int32 InComponent);
+	UE_API void OnRotatorComponentCommitted(float InValue, ETextCommit::Type InCommitType, int32 InComponent, bool bUndoRedo);
 
 	URigVMPin* ModelPin;
 };
+
+#undef UE_API

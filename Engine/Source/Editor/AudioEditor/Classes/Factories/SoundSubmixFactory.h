@@ -12,50 +12,54 @@
 
 #include "SoundSubmixFactory.generated.h"
 
+#define UE_API AUDIOEDITOR_API
+
 class FFeedbackContext;
 class UClass;
 class UObject;
 
-UCLASS(hidecategories=Object)
-class AUDIOEDITOR_API USoundSubmixFactory : public UFactory
+UCLASS(MinimalAPI, hidecategories=Object)
+class USoundSubmixFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	//~ Begin UFactory Interface	
 };
 
-UCLASS(hidecategories = Object)
-class AUDIOEDITOR_API USoundfieldSubmixFactory: public UFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class USoundfieldSubmixFactory: public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	//~ Begin UFactory Interface	
 };
 
-UCLASS(hidecategories = Object)
-class AUDIOEDITOR_API UEndpointSubmixFactory : public UFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class UEndpointSubmixFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	//~ Begin UFactory Interface	
 };
 
-UCLASS(hidecategories = Object)
-class AUDIOEDITOR_API USoundfieldEndpointSubmixFactory : public UFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class USoundfieldEndpointSubmixFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	//~ Begin UFactory Interface	
 };
+
+#undef UE_API

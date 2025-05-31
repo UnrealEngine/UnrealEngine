@@ -18,15 +18,17 @@
 #include "UObject/NameTypes.h"
 #include "UncontrolledChangelist.h"
 
+#define UE_API UNCONTROLLEDCHANGELISTS_API
+
 class FJsonObject;
 
-class UNCONTROLLEDCHANGELISTS_API FUncontrolledChangelistState : public TSharedFromThis<FUncontrolledChangelistState, ESPMode::ThreadSafe>
+class FUncontrolledChangelistState : public TSharedFromThis<FUncontrolledChangelistState, ESPMode::ThreadSafe>
 {
 public:
 	static constexpr const TCHAR* FILES_NAME = TEXT("files");
 	static constexpr const TCHAR* NAME_NAME = TEXT("name");
 	static constexpr const TCHAR* DESCRIPTION_NAME = TEXT("description");
-	static const FText DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION;
+	static UE_API const FText DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION;
 
 	enum class ECheckFlags
 	{
@@ -47,9 +49,9 @@ public:
 	// An FUncontrolledChangelistState should always reference a given Changelist (with a valid GUID).
 	FUncontrolledChangelistState() = delete;
 
-	FUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist);
+	UE_API FUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist);
 	
-	FUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist, const FText& InDescription);
+	UE_API FUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist, const FText& InDescription);
 
 	// Uncontrolled Changelist states are unique and non-copyable, should always be used by reference to preserve cache coherence.
 	FUncontrolledChangelistState(const FUncontrolledChangelistState& InUncontrolledChangelistState) = delete;
@@ -59,72 +61,72 @@ public:
 	 * Get the name of the icon graphic we should use to display the state in a UI.
 	 * @returns the name of the icon to display
 	 */
-	 FName GetIconName() const;
+	 UE_API FName GetIconName() const;
 
 	/**
 	 * Get the name of the small icon graphic we should use to display the state in a UI.
 	 * @returns the name of the icon to display
 	 */
-	FName GetSmallIconName() const;
+	UE_API FName GetSmallIconName() const;
 
 	/**
 	 * Get a text representation of the state
 	 * @returns	the text to display for this state
 	 */
-	const FText& GetDisplayText() const;
+	UE_API const FText& GetDisplayText() const;
 
 	/**
 	 * Get a text representation of the state
 	 * @returns	the text to display for this state
 	 */
-	const FText& GetDescriptionText() const;
+	UE_API const FText& GetDescriptionText() const;
 
 	/**
 	 * Get a tooltip to describe this state
 	 * @returns	the text to display for this states tooltip
 	 */
-	FText GetDisplayTooltip() const;
+	UE_API FText GetDisplayTooltip() const;
 
 	/**
 	 * Get the timestamp of the last update that was made to this state.
 	 * @returns	the timestamp of the last update
 	 */
-	const FDateTime& GetTimeStamp() const;
+	UE_API const FDateTime& GetTimeStamp() const;
 
-	const TSet<FSourceControlStateRef>& GetFilesStates() const;
+	UE_API const TSet<FSourceControlStateRef>& GetFilesStates() const;
 	
-	const TSet<FString>& GetOfflineFiles() const;
+	UE_API const TSet<FString>& GetOfflineFiles() const;
 
-	const TSet<FString>& GetDeletedOfflineFiles() const;
+	UE_API const TSet<FString>& GetDeletedOfflineFiles() const;
 
 	/**
 	 * Get the number of files in the CL. (Includes file states and offline files) 
 	 */
-	int32 GetFileCount() const;
+	UE_API int32 GetFileCount() const;
 
 	/**
 	 * Get the filenames in the CL. (Includes file states and offline files)
 	 */
-	TArray<FString> GetFilenames() const;
+	UE_API TArray<FString> GetFilenames() const;
 
 	/**
 	 * Check whether a file exists in the file states or offline files
 	 */
-	bool ContainsFilename(const FString& PackageFilename) const;
+	UE_API bool ContainsFilename(const FString& PackageFilename) const;
 
 	/**
 	 * Serialize the state of the Uncontrolled Changelist to a Json Object, optionally filtering the files.
 	 * @param 	OutJsonObject 	The Json object used to serialize.
 	 * @param	FilenameFilter	An optional filter to control while filenames are included in the serialized JSON.
 	 */
-	void Serialize(TSharedRef<class FJsonObject> OutJsonObject, const TFunction<bool(const FString&)>& FilenameFilter = nullptr) const;
+	UE_API void Serialize(TSharedRef<class FJsonObject> OutJsonObject, const TFunction<bool(const FString&)>& FilenameFilter = nullptr) const;
 
 	/**
 	 * Deserialize the state of the Uncontrolled Changelist from a Json Object.
 	 * @param 	InJsonValue 	The Json Object to read from.
 	 * @return 	True if Deserialization succeeded.
 	 */
-	bool Deserialize(const TSharedRef<FJsonObject> InJsonValue);
+	UE_API bool Deserialize(const TSharedRef<FJsonObject> InJsonValue);
 
 	/**
 	 * Adds files to this Uncontrolled Changelist State.
@@ -132,42 +134,42 @@ public:
 	 * @param 	InCheckFlags 	Tells which checks have to pass to add a file.
 	 * @return 	True if a change has been performed in the Uncontrolled Changelist State.
 	 */
-	bool AddFiles(const TArray<FString>& InFilenames, const ECheckFlags InCheckFlags);
+	UE_API bool AddFiles(const TArray<FString>& InFilenames, const ECheckFlags InCheckFlags);
 
 	/**
 	 * Removes files from this Uncontrolled Changelist State if present.
 	 * @param 	InFileStates 	The files to be removed.
 	 * @return 	True if a change has been performed in the Uncontrolled Changelist State.
 	 */
-	bool RemoveFiles(const TArray<FSourceControlStateRef>& InFileStates);
+	UE_API bool RemoveFiles(const TArray<FSourceControlStateRef>& InFileStates);
 
 	/**
 	 * Removes the given filenames from the file states or offline files.
 	 * @param 	InFilenames 	The filenames to be removed.
 	 * @return 	True if a change has been performed in the Uncontrolled Changelist State.
 	 */
-	bool RemoveFiles(const TArray<FString>& InFilenames);
+	UE_API bool RemoveFiles(const TArray<FString>& InFilenames);
 
 	/**
 	 * Updates the status of all files contained in this changelist.
 	 * @return 	True if the state has been modified.
 	 */
-	bool UpdateStatus();
+	UE_API bool UpdateStatus();
 
 	/**
 	 * Removes files present both in the Uncontrolled Changelist and the provided set.
 	 * @param 	InOutAddedAssets 	A Set representing Added Assets to check against.
 	 */
-	void RemoveDuplicates(TSet<FString>& InOutAddedAssets);
+	UE_API void RemoveDuplicates(TSet<FString>& InOutAddedAssets);
 
 	/**
 	 * Sets a new description for this Uncontrolled Changelist
 	 * @param	InDescription	The new description to set.
 	 */
-	void SetDescription(const FText& InDescription);
+	UE_API void SetDescription(const FText& InDescription);
 
 	/** Returns true if the Uncontrolled Changelists contains either Files or OfflineFiles.	*/
-	bool ContainsFiles() const;
+	UE_API bool ContainsFiles() const;
 
 public:
 	FUncontrolledChangelist Changelist;
@@ -183,3 +185,5 @@ public:
 ENUM_CLASS_FLAGS(FUncontrolledChangelistState::ECheckFlags);
 typedef TSharedPtr<FUncontrolledChangelistState, ESPMode::ThreadSafe> FUncontrolledChangelistStatePtr;
 typedef TSharedRef<FUncontrolledChangelistState, ESPMode::ThreadSafe> FUncontrolledChangelistStateRef;
+
+#undef UE_API

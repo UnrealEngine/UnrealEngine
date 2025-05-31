@@ -6,6 +6,8 @@
 #include "ModelingOperators.h"
 #include "SubdividePoly.generated.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FGroupTopology);
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 class FProgressCancel;
@@ -83,15 +85,15 @@ enum class ESubdivisionOutputUVs : uint8
  * precompute the refined topology, then compute the interpolated positions (and other vertex values) as the original 
  * polymesh is deformed.
  */
-class MODELINGCOMPONENTSEDITORONLY_API FSubdividePoly
+class FSubdividePoly
 {
 public:
 
-	FSubdividePoly(const FGroupTopology& InTopology,
+	UE_API FSubdividePoly(const FGroupTopology& InTopology,
 				   const FDynamicMesh3& InOriginalMesh,
 				   int InLevel);
 
-	~FSubdividePoly();
+	UE_API ~FSubdividePoly();
 
 	enum class ETopologyCheckResult
 	{
@@ -102,11 +104,11 @@ public:
 		MultiBoundaryPolygroup = 4,
 		DegeneratePolygroup = 5
 	};
-	ETopologyCheckResult ValidateTopology();
+	UE_API ETopologyCheckResult ValidateTopology();
 
-	bool ComputeTopologySubdivision();
+	UE_API bool ComputeTopologySubdivision();
 
-	bool ComputeSubdividedMesh(FDynamicMesh3& OutMesh);
+	UE_API bool ComputeSubdividedMesh(FDynamicMesh3& OutMesh);
 
 	ESubdivisionScheme SubdivisionScheme = ESubdivisionScheme::CatmullClark;
 
@@ -130,3 +132,4 @@ private:
 	TUniquePtr<RefinerImpl> Refiner;
 };
 
+#undef UE_API

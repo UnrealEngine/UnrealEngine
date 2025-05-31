@@ -12,7 +12,7 @@ class IClassTypeActions;
 /** Base class for "class type" assets (C++ classes and Blueprints */
 class
 // UE_DEPRECATED(5.2, "The AssetDefinition system is replacing AssetTypeActions and this was replaced by AssetDefinition_ClassTypeBase.  Please see the Conversion Guide in AssetDefinition.h")
-ASSETTOOLS_API FAssetTypeActions_ClassTypeBase : public FAssetTypeActions_Base
+FAssetTypeActions_ClassTypeBase : public FAssetTypeActions_Base
 {
 public:
 	virtual bool CanLocalize() const override { return false; }

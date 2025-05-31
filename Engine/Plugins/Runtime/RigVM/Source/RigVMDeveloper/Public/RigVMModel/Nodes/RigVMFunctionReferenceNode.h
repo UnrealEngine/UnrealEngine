@@ -7,74 +7,76 @@
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMFunctionReferenceNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class URigVMFunctionLibrary;
 
 /**
  * The Function Reference Node is a library node which references
  * a library node from a separate function library graph.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMFunctionReferenceNode : public URigVMLibraryNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMFunctionReferenceNode : public URigVMLibraryNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// URigVMNode interface
-	virtual FString GetNodeTitle() const override;
-	virtual FLinearColor GetNodeColor() const override;
-	virtual FText GetToolTipText() const override;
-	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
-	virtual FString GetCategoryForPin(const FString& InPinPath) const override;
-	virtual int32 GetIndexInCategoryForPin(const FString& InPinPath) const override;
-	virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
-	virtual TArray<FString> GetPinCategories() const override;
-	virtual FRigVMNodeLayout GetNodeLayout(bool bIncludeEmptyCategories) const override;
+	UE_API virtual FString GetNodeTitle() const override;
+	UE_API virtual FLinearColor GetNodeColor() const override;
+	UE_API virtual FText GetToolTipText() const override;
+	UE_API virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
+	UE_API virtual FString GetCategoryForPin(const FString& InPinPath) const override;
+	UE_API virtual int32 GetIndexInCategoryForPin(const FString& InPinPath) const override;
+	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
+	UE_API virtual TArray<FString> GetPinCategories() const override;
+	UE_API virtual FRigVMNodeLayout GetNodeLayout(bool bIncludeEmptyCategories) const override;
 	// end URigVMNode interface
 
 	// URigVMLibraryNode interface
-	virtual FString GetNodeCategory() const override;
-	virtual FString GetNodeKeywords() const override;
-	virtual TArray<FRigVMExternalVariable> GetExternalVariables() const override;
+	UE_API virtual FString GetNodeCategory() const override;
+	UE_API virtual FString GetNodeKeywords() const override;
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() const override;
 	virtual const FRigVMTemplate* GetTemplate() const override { return nullptr; }
-	virtual FRigVMGraphFunctionIdentifier GetFunctionIdentifier() const override;
+	UE_API virtual FRigVMGraphFunctionIdentifier GetFunctionIdentifier() const override;
 	// end URigVMLibraryNode interface
 
-	bool IsReferencedFunctionHostLoaded() const;
-	bool IsReferencedNodeLoaded() const;
-	URigVMLibraryNode* LoadReferencedNode() const;
+	UE_API bool IsReferencedFunctionHostLoaded() const;
+	UE_API bool IsReferencedNodeLoaded() const;
+	UE_API URigVMLibraryNode* LoadReferencedNode() const;
 
 	// Variable remapping
-	bool RequiresVariableRemapping() const;
-	bool IsFullyRemapped() const;
-	TArray<FRigVMExternalVariable> GetExternalVariables(bool bRemapped) const;
+	UE_API bool RequiresVariableRemapping() const;
+	UE_API bool IsFullyRemapped() const;
+	UE_API TArray<FRigVMExternalVariable> GetExternalVariables(bool bRemapped) const;
 	const TMap<FName, FName>& GetVariableMap() const { return VariableMap; }
-	FName GetOuterVariableName(const FName& InInnerVariableName) const;
+	UE_API FName GetOuterVariableName(const FName& InInnerVariableName) const;
 	// end Variable remapping
 
-	virtual uint32 GetStructureHash() const override;
+	UE_API virtual uint32 GetStructureHash() const override;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMLibraryNode, meta = (DisplayName = "GetReferencedFunctionHeader", ScriptName = "GetReferencedFunctionHeader"))
 	FRigVMGraphFunctionHeader GetReferencedFunctionHeader_ForBlueprint() const { return GetReferencedFunctionHeader(); }
 
 	const FRigVMGraphFunctionHeader& GetReferencedFunctionHeader() const { return ReferencedFunctionHeader; }
 
-	void UpdateFunctionHeaderFromHost();
+	UE_API void UpdateFunctionHeaderFromHost();
 
-	const FRigVMGraphFunctionData* GetReferencedFunctionData(bool bLoadIfNecessary = true) const;
+	UE_API const FRigVMGraphFunctionData* GetReferencedFunctionData(bool bLoadIfNecessary = true) const;
 
-	TArray<FRigVMTag> GetVariantTags() const;
+	UE_API TArray<FRigVMTag> GetVariantTags() const;
 
 protected:
 
-	virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
+	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
 	
 private:
 
-	bool RequiresVariableRemappingInternal(TArray<FRigVMExternalVariable>& InnerVariables) const;
-	virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override;
-	const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
-	const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
+	UE_API bool RequiresVariableRemappingInternal(TArray<FRigVMExternalVariable>& InnerVariables) const;
+	UE_API virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override;
+	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
+	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
 
 	//void SetReferencedFunctionData(FRigVMGraphFunctionData* Data);
 
@@ -94,3 +96,4 @@ private:
 	friend struct EngineTestRigVMFramework;
 };
 
+#undef UE_API

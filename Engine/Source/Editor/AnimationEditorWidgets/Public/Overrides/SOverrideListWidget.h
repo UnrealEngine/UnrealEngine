@@ -5,7 +5,9 @@
 #include "Overrides/OverrideStatusSubject.h"
 #include "Widgets/Text/STextBlock.h"
 
-class ANIMATIONEDITORWIDGETS_API SOverrideListWidget : public SCompoundWidget
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
+class SOverrideListWidget : public SCompoundWidget
 {
 	SLATE_DECLARE_WIDGET(SOverrideListWidget, SCompoundWidget)
 public:
@@ -18,12 +20,12 @@ public:
         SLATE_EVENT(FOverrideStatus_ClearOverride, OnClearOverride)
 	SLATE_END_ARGS()
 public:
-	SOverrideListWidget();
-	virtual ~SOverrideListWidget() override;
+	UE_API SOverrideListWidget();
+	UE_API virtual ~SOverrideListWidget() override;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 private:
 
@@ -35,3 +37,5 @@ private:
 	TSharedPtr<STextBlock> TextBlock;
 	TOptional<uint32> LastHash;
 };
+
+#undef UE_API

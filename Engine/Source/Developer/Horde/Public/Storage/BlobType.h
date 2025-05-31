@@ -4,12 +4,14 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API HORDE_API
+
 /**
  * Identifies the type of a blob
  */
-struct HORDE_API FBlobType
+struct FBlobType
 {
-	static const FBlobType Leaf;
+	static UE_API const FBlobType Leaf;
 
 	/** Nominal identifier for the type. */
 	FGuid Guid;
@@ -17,8 +19,10 @@ struct HORDE_API FBlobType
 	/** Version number for the serializer. */
 	int Version;
 
-	FBlobType(const FGuid& InGuid, int InVersion);
+	UE_API FBlobType(const FGuid& InGuid, int InVersion);
 
-	bool operator==(const FBlobType& Other) const;
-	bool operator!=(const FBlobType& Other) const;
+	UE_API bool operator==(const FBlobType& Other) const;
+	UE_API bool operator!=(const FBlobType& Other) const;
 };
+
+#undef UE_API

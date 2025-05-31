@@ -121,7 +121,7 @@ class UK2Node_Event : public UK2Node_EditablePinBase, public IK2Node_EventNodeIn
 	BLUEPRINTGRAPH_API UFunction* FindEventSignatureFunction() const;
 	BLUEPRINTGRAPH_API void UpdateDelegatePin(bool bSilent = false);
 	BLUEPRINTGRAPH_API FName GetFunctionName() const;
-	BLUEPRINTGRAPH_API virtual bool IsUsedByAuthorityOnlyDelegate() const { return false; }
+	virtual bool IsUsedByAuthorityOnlyDelegate() const { return false; }
 	BLUEPRINTGRAPH_API virtual bool IsCosmeticTickEvent() const;
 
 	/** Returns localized string describing replication settings. 

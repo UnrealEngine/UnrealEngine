@@ -8,31 +8,33 @@
 #include "BlobLocator.h"
 #include "RefName.h"
 
+#define UE_API HORDE_API
+
 struct FIoHash;
 
 /**
  * Reads data from a blob object
  */
-class HORDE_API FBlobReader
+class FBlobReader
 {
 public:
-	FBlobReader(const FBlob& InBlob);
-	FBlobReader(int32 InVersion, const FMemoryView& InBuffer, const TArray<FBlobHandle>& InImports);
+	UE_API FBlobReader(const FBlob& InBlob);
+	UE_API FBlobReader(int32 InVersion, const FMemoryView& InBuffer, const TArray<FBlobHandle>& InImports);
 
 	/** Gets a version number for the current blob */
-	int GetVersion() const;
+	UE_API int GetVersion() const;
 
 	/** Gets a pointer to the remaining memory. */
-	const unsigned char* GetBuffer() const;
+	UE_API const unsigned char* GetBuffer() const;
 
 	/** Gets the remaining memory to read from. */
-	FMemoryView GetView() const;
+	UE_API FMemoryView GetView() const;
 
 	/** Advance the current read position. */
-	void Advance(size_t Size);
+	UE_API void Advance(size_t Size);
 
 	/** Reads the next import. */
-	FBlobHandle ReadImport();
+	UE_API FBlobHandle ReadImport();
 
 private:
 	int32 Version;
@@ -51,3 +53,5 @@ HORDE_API FMemoryView ReadFixedLengthBytes(FBlobReader& Reader, size_t Length);
 HORDE_API size_t ReadUnsignedVarInt(FBlobReader& Reader);
 HORDE_API FUtf8String ReadString(FBlobReader& Reader);
 HORDE_API FMemoryView ReadStringSpan(FBlobReader& Reader);
+
+#undef UE_API

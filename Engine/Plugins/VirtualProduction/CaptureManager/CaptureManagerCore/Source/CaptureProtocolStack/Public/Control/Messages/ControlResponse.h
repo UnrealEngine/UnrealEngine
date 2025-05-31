@@ -4,70 +4,72 @@
 
 #include "ControlJsonUtilities.h"
 
+#define UE_API CAPTUREPROTOCOLSTACK_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREPROTOCOLSTACK_API FControlResponse
+class FControlResponse
 {
 public:
 
-	FControlResponse(FString InAddressPath);
+	UE_API FControlResponse(FString InAddressPath);
 	virtual ~FControlResponse() = default;
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody);
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody);
 
-	const FString& GetAddressPath() const;
+	UE_API const FString& GetAddressPath() const;
 
 private:
 
 	FString AddressPath;
 };
 
-class CAPTUREPROTOCOLSTACK_API FKeepAliveResponse final : public FControlResponse
+class FKeepAliveResponse final : public FControlResponse
 {
 public:
 
-	FKeepAliveResponse();
+	UE_API FKeepAliveResponse();
 };
 
-class CAPTUREPROTOCOLSTACK_API FStartSessionResponse final : public FControlResponse
+class FStartSessionResponse final : public FControlResponse
 {
 public:
 
-	FStartSessionResponse();
+	UE_API FStartSessionResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const FString& GetSessionId() const;
+	UE_API const FString& GetSessionId() const;
 
 private:
 
 	FString SessionId;
 };
 
-class CAPTUREPROTOCOLSTACK_API FStopSessionResponse final : public FControlResponse
+class FStopSessionResponse final : public FControlResponse
 {
 public:
 
-	FStopSessionResponse();
+	UE_API FStopSessionResponse();
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetServerInformationResponse final : public FControlResponse
+class FGetServerInformationResponse final : public FControlResponse
 {
 public:
 
-	FGetServerInformationResponse();
+	UE_API FGetServerInformationResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const FString& GetId() const;
-	const FString& GetName() const;
-	const FString& GetModel() const;
-	const FString& GetPlatformName() const;
-	const FString& GetPlatformVersion() const;
-	const FString& GetSoftwareName() const;
-	const FString& GetSoftwareVersion() const;
-	uint16 GetExportPort() const;
+	UE_API const FString& GetId() const;
+	UE_API const FString& GetName() const;
+	UE_API const FString& GetModel() const;
+	UE_API const FString& GetPlatformName() const;
+	UE_API const FString& GetPlatformVersion() const;
+	UE_API const FString& GetSoftwareName() const;
+	UE_API const FString& GetSoftwareVersion() const;
+	UE_API uint16 GetExportPort() const;
 
 private:
 
@@ -81,31 +83,31 @@ private:
 	uint16 ExportPort = 0;
 };
 
-class CAPTUREPROTOCOLSTACK_API FSubscribeResponse final : public FControlResponse
+class FSubscribeResponse final : public FControlResponse
 {
 public:
 
-	FSubscribeResponse();
+	UE_API FSubscribeResponse();
 };
 
-class CAPTUREPROTOCOLSTACK_API FUnsubscribeResponse final : public FControlResponse
+class FUnsubscribeResponse final : public FControlResponse
 {
 public:
 
-	FUnsubscribeResponse();
+	UE_API FUnsubscribeResponse();
 };
 
 
-class CAPTUREPROTOCOLSTACK_API FGetStateResponse final : public FControlResponse
+class FGetStateResponse final : public FControlResponse
 {
 public:
 
-	FGetStateResponse();
+	UE_API FGetStateResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	bool IsRecording() const;
-	const TSharedPtr<FJsonObject>& GetPlatformState() const;
+	UE_API bool IsRecording() const;
+	UE_API const TSharedPtr<FJsonObject>& GetPlatformState() const;
 
 private:
 
@@ -113,50 +115,50 @@ private:
 	TSharedPtr<FJsonObject> PlatformState;
 };
 
-class CAPTUREPROTOCOLSTACK_API FStartRecordingTakeResponse final : public FControlResponse
+class FStartRecordingTakeResponse final : public FControlResponse
 {
 public:
 
-	FStartRecordingTakeResponse();
+	UE_API FStartRecordingTakeResponse();
 };
 
-class CAPTUREPROTOCOLSTACK_API FStopRecordingTakeResponse final : public FControlResponse
+class FStopRecordingTakeResponse final : public FControlResponse
 {
 public:
 
-	FStopRecordingTakeResponse();
+	UE_API FStopRecordingTakeResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const FString& GetTakeName() const;
+	UE_API const FString& GetTakeName() const;
 private:
 
 	FString TakeName;
 };
 
-class CAPTUREPROTOCOLSTACK_API FAbortRecordingTakeResponse final : public FControlResponse
+class FAbortRecordingTakeResponse final : public FControlResponse
 {
 public:
 
-	FAbortRecordingTakeResponse();
+	UE_API FAbortRecordingTakeResponse();
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetTakeListResponse final : public FControlResponse
+class FGetTakeListResponse final : public FControlResponse
 {
 public:
 
-	FGetTakeListResponse();
+	UE_API FGetTakeListResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const TArray<FString>& GetNames() const;
+	UE_API const TArray<FString>& GetNames() const;
 
 private:
 
 	TArray<FString> Names;
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetTakeMetadataResponse final : public FControlResponse
+class FGetTakeMetadataResponse final : public FControlResponse
 {
 public:
 
@@ -199,21 +201,21 @@ public:
 		FAudioObject Audio;
 	};
 
-	FGetTakeMetadataResponse();
+	UE_API FGetTakeMetadataResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const TArray<FTakeObject>& GetTakes() const;
+	UE_API const TArray<FTakeObject>& GetTakes() const;
 
 private:
 
-	TProtocolResult<void> CreateTakeObject(const TSharedPtr<FJsonObject>& InTakeObject, FTakeObject& OutTake) const;
-	TProtocolResult<void> CreateFileObject(const TSharedPtr<FJsonObject>& InFileObject, FFileObject& OutFile) const;
+	UE_API TProtocolResult<void> CreateTakeObject(const TSharedPtr<FJsonObject>& InTakeObject, FTakeObject& OutTake) const;
+	UE_API TProtocolResult<void> CreateFileObject(const TSharedPtr<FJsonObject>& InFileObject, FFileObject& OutFile) const;
 
 	TArray<FTakeObject> Takes;
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetStreamingSubjectsResponse final : public FControlResponse
+class FGetStreamingSubjectsResponse final : public FControlResponse
 {
 public:
 	
@@ -231,33 +233,35 @@ public:
 		FAnimationMetadata AnimationMetadata;
 	};
 	
-	FGetStreamingSubjectsResponse();
+	UE_API FGetStreamingSubjectsResponse();
 
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
 
-	const TArray<FSubject>& GetSubjects() const;
+	UE_API const TArray<FSubject>& GetSubjects() const;
 
 private:
 	
 	TArray<FSubject> Subjects;
 	
-	TProtocolResult<void> CreateSubject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubject& OutSubject) const;
-	TProtocolResult<void> CreateAnimationMetadata(const TSharedPtr<FJsonObject>& InAnimationObject, FAnimationMetadata& OutAnimationMetadata) const;
+	UE_API TProtocolResult<void> CreateSubject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubject& OutSubject) const;
+	UE_API TProtocolResult<void> CreateAnimationMetadata(const TSharedPtr<FJsonObject>& InAnimationObject, FAnimationMetadata& OutAnimationMetadata) const;
 };
 
-class CAPTUREPROTOCOLSTACK_API FStartStreamingResponse final : public FControlResponse
+class FStartStreamingResponse final : public FControlResponse
 {
 public:
 
-	FStartStreamingResponse();
+	UE_API FStartStreamingResponse();
 	
 };
 
-class CAPTUREPROTOCOLSTACK_API FStopStreamingResponse final : public FControlResponse
+class FStopStreamingResponse final : public FControlResponse
 {
 public:
 
-	FStopStreamingResponse();
+	UE_API FStopStreamingResponse();
 };
 
 }
+
+#undef UE_API

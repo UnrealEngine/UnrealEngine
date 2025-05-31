@@ -11,6 +11,8 @@
 #include "GameplayEffect.h"
 #include "GameplayCue_Types.generated.h"
 
+#define UE_API GAMEPLAYABILITIES_API
+
 class AGameplayCueNotify_Actor;
 class UAbilitySystemComponent;
 class UGameplayCueSet;
@@ -137,11 +139,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  *	FScopedGameplayCueSendContext
  *	Add this around code that sends multiple gameplay cues to allow grouping them into a smalkler number of cues for more efficient networking
  */
-struct GAMEPLAYABILITIES_API FScopedGameplayCueSendContext
+struct FScopedGameplayCueSendContext
 {
-	FScopedGameplayCueSendContext();
-	~FScopedGameplayCueSendContext();
+	UE_API FScopedGameplayCueSendContext();
+	UE_API ~FScopedGameplayCueSendContext();
 };
 
 /** Delegate for when GC notifies are added or removed from manager */
 DECLARE_MULTICAST_DELEGATE(FOnGameplayCueNotifyChange);
+
+#undef UE_API

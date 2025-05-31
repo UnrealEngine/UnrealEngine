@@ -11,6 +11,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API ANIMATIONMODIFIERS_API
+
 class IAssetEditorInstance;
 class IDetailsView;
 class SMenuAnchor;
@@ -23,7 +25,7 @@ class UObject;
 class USkeleton;
 struct FGeometry;
 
-class ANIMATIONMODIFIERS_API SAnimationModifiersTab : public SCompoundWidget, public FEditorUndoClient
+class SAnimationModifiersTab : public SCompoundWidget, public FEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SAnimationModifiersTab)
@@ -31,56 +33,56 @@ public:
 	SLATE_ARGUMENT(TWeakPtr<class FAssetEditorToolkit>, InHostingApp)
 	SLATE_END_ARGS()
 
-	SAnimationModifiersTab();
-	~SAnimationModifiersTab();
+	UE_API SAnimationModifiersTab();
+	UE_API ~SAnimationModifiersTab();
 
 	/** SWidget functions */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Begin SCompoundWidget */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	/** End SCompoundWidget */
 
 	/** Begin FEditorUndoClient */
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 	/** End FEditorUndoClient */
 protected:
 	/** Callback for when user has picked a modifier to add */
-	void OnModifierPicked(UClass* PickedClass);
+	UE_API void OnModifierPicked(UClass* PickedClass);
 
-	void CreateInstanceDetailsView();	
+	UE_API void CreateInstanceDetailsView();	
 
 	/** UI apply all modifiers button callback */
-	FReply OnApplyAllModifiersClicked();
+	UE_API FReply OnApplyAllModifiersClicked();
 
 	/** Callbacks for available modifier actions */
-	void OnApplyModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);	
-	void OnRevertModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);
-	bool OnCanRevertModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);	
-	void OnRemoveModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);
-	void OnOpenModifier(const TWeakObjectPtr<UAnimationModifier>& Instance);
+	UE_API void OnApplyModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);	
+	UE_API void OnRevertModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);
+	UE_API bool OnCanRevertModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);	
+	UE_API void OnRemoveModifier(const TArray<TWeakObjectPtr<UAnimationModifier>>& Instances);
+	UE_API void OnOpenModifier(const TWeakObjectPtr<UAnimationModifier>& Instance);
 
-	void OnMoveModifierUp(const TWeakObjectPtr<UAnimationModifier>& Instance);
-	void OnMoveModifierDown(const TWeakObjectPtr<UAnimationModifier>& Instance);
+	UE_API void OnMoveModifierUp(const TWeakObjectPtr<UAnimationModifier>& Instance);
+	UE_API void OnMoveModifierDown(const TWeakObjectPtr<UAnimationModifier>& Instance);
 
 	/** Flags UI dirty and will refresh during the next Tick*/
-	void Refresh();
+	UE_API void Refresh();
 
 	/** Callback for compiled blueprints, this ensures to refresh the UI */
-	void OnBlueprintCompiled(UBlueprint* Blueprint);
+	UE_API void OnBlueprintCompiled(UBlueprint* Blueprint);
 	/** Callback to keep track of when an asset is opened, this is necessary for when an editor document tab is reused and this tab isn't recreated */
-	void OnAssetOpened(UObject* Object, IAssetEditorInstance* Instance);
+	UE_API void OnAssetOpened(UObject* Object, IAssetEditorInstance* Instance);
 
 	/** Applying and reverting of modifiers */
-	void ApplyModifiers(const TArray<UAnimationModifier*>& Modifiers);
-	void RevertModifiers(const TArray<UAnimationModifier*>& Modifiers);
+	UE_API void ApplyModifiers(const TArray<UAnimationModifier*>& Modifiers);
+	UE_API void RevertModifiers(const TArray<UAnimationModifier*>& Modifiers);
 
 	/** Retrieves the currently opened animation asset type and modifier user data */
-	void RetrieveAnimationAsset();
+	UE_API void RetrieveAnimationAsset();
 
 	/** Retrieves all animation sequences which are dependent on the current opened skeleton */
-	void FindAnimSequencesForSkeleton(TArray<UAnimSequence *> &ReferencedAnimSequences);
+	UE_API void FindAnimSequencesForSkeleton(TArray<UAnimSequence *> &ReferencedAnimSequences);
 protected:
 	TWeakPtr<class FAssetEditorToolkit> HostingApp;
 
@@ -100,6 +102,8 @@ protected:
 	TSharedPtr<SModifierListView> ModifierListView;
 	TSharedPtr<SMenuAnchor> AddModifierCombobox;	
 private:
-	void RetrieveModifierData();
-	void ResetModifierData();
+	UE_API void RetrieveModifierData();
+	UE_API void ResetModifierData();
 };
+
+#undef UE_API

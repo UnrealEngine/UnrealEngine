@@ -6,26 +6,28 @@
 #include "GameFeatureData.h"
 #include "PluginDescriptor.h"
 
+#define UE_API GAMEFEATURESEDITOR_API
+
 /**
  * Used to create custom templates for GameFeaturePlugins.
  */
-struct GAMEFEATURESEDITOR_API FGameFeaturePluginTemplateDescription : public FPluginTemplateDescription
+struct FGameFeaturePluginTemplateDescription : public FPluginTemplateDescription
 {
-	FGameFeaturePluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, FString InDefaultSubfolder, FString InDefaultPluginName
+	UE_API FGameFeaturePluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, FString InDefaultSubfolder, FString InDefaultPluginName
 		, TSubclassOf<UGameFeatureData> GameFeatureDataClassOverride, FString GameFeatureDataNameOverride, EPluginEnabledByDefault InEnabledByDefault);
 
-	virtual bool ValidatePathForPlugin(const FString& ProposedAbsolutePluginPath, FText& OutErrorMessage) override;
-	virtual void UpdatePathWhenTemplateSelected(FString& InOutPath) override;
-	virtual void UpdatePathWhenTemplateUnselected(FString& InOutPath) override;
+	UE_API virtual bool ValidatePathForPlugin(const FString& ProposedAbsolutePluginPath, FText& OutErrorMessage) override;
+	UE_API virtual void UpdatePathWhenTemplateSelected(FString& InOutPath) override;
+	UE_API virtual void UpdatePathWhenTemplateUnselected(FString& InOutPath) override;
 
-	virtual void UpdatePluginNameTextWhenTemplateSelected(FText& OutPluginNameText) override;
-	virtual void UpdatePluginNameTextWhenTemplateUnselected(FText& OutPluginNameText) override;
+	UE_API virtual void UpdatePluginNameTextWhenTemplateSelected(FText& OutPluginNameText) override;
+	UE_API virtual void UpdatePluginNameTextWhenTemplateUnselected(FText& OutPluginNameText) override;
 
-	virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override;
-	virtual void OnPluginCreated(TSharedPtr<IPlugin> NewPlugin) override;
+	UE_API virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override;
+	UE_API virtual void OnPluginCreated(TSharedPtr<IPlugin> NewPlugin) override;
 
-	FString GetGameFeatureRoot() const;
-	bool IsRootedInGameFeaturesRoot(const FString& InStr) const;
+	UE_API FString GetGameFeatureRoot() const;
+	UE_API bool IsRootedInGameFeaturesRoot(const FString& InStr) const;
 
 	FString DefaultSubfolder;
 	FString DefaultPluginName;
@@ -33,3 +35,5 @@ struct GAMEFEATURESEDITOR_API FGameFeaturePluginTemplateDescription : public FPl
 	FString GameFeatureDataName;
 	EPluginEnabledByDefault PluginEnabledByDefault = EPluginEnabledByDefault::Disabled;
 };
+
+#undef UE_API

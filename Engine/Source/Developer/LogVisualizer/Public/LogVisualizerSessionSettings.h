@@ -11,8 +11,10 @@ GameplayDebuggerSettings.h: Declares the UGameplayDebuggerSettings class.
 #include "UObject/Object.h"
 #include "LogVisualizerSessionSettings.generated.h"
 
-UCLASS()
-class LOGVISUALIZER_API ULogVisualizerSessionSettings : public UObject
+#define UE_API LOGVISUALIZER_API
+
+UCLASS(MinimalAPI)
+class ULogVisualizerSessionSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -25,7 +27,7 @@ public:
 
 	// UObject overrides
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 private:
@@ -33,3 +35,5 @@ private:
 	// Holds an event delegate that is executed when a setting has changed.
 	FSettingChangedEvent SettingChangedEvent;
 };
+
+#undef UE_API

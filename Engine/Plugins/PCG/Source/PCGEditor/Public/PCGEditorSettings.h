@@ -7,6 +7,8 @@
 
 #include "PCGEditorSettings.generated.h"
 
+#define UE_API PCGEDITOR_API
+
 class UPCGSettings;
 class UPCGBuilderSettings;
 
@@ -21,13 +23,13 @@ enum class EPCGEditorDoubleClickAction : uint8
 	JumpToSourceFile UMETA(DisplayName = "View Source File (C++)")
 };
 
-UCLASS(config=Editor, meta=(DisplayName="PCG"))
-class PCGEDITOR_API UPCGEditorProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Editor, meta=(DisplayName="PCG"))
+class UPCGEditorProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGEditorProjectSettings(const FObjectInitializer& ObjectInitializer);
+	UE_API UPCGEditorProjectSettings(const FObjectInitializer& ObjectInitializer);
 		
 	/** Default Builder Settings to use when running the PCGWorldPartitionBuilder */
 	UPROPERTY(EditAnywhere, config, Category = Builder)
@@ -41,16 +43,16 @@ public:
 	bool bAutoRefreshGPUStaticMeshSpawners = true;
 };
 
-UCLASS(config=EditorPerProjectUserSettings)
-class PCGEDITOR_API UPCGEditorSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UPCGEditorSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UPCGEditorSettings(const FObjectInitializer& ObjectInitializer);
+	UE_API UPCGEditorSettings(const FObjectInitializer& ObjectInitializer);
 
-	FLinearColor GetColor(UPCGSettings* InSettings) const;
-	FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const;
+	UE_API FLinearColor GetColor(UPCGSettings* InSettings) const;
+	UE_API FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const;
 
 	/** Default node color */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
@@ -285,3 +287,5 @@ public:
 	UPROPERTY()
 	bool bEnableNavigateToNativeNodes = true;
 };
+
+#undef UE_API

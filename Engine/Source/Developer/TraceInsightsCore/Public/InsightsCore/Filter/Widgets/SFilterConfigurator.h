@@ -11,6 +11,8 @@
 #include "InsightsCore/Filter/ViewModels/FilterConfiguratorNode.h"
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class SDockTab;
 
 namespace UE::Insights
@@ -23,14 +25,14 @@ class FFilterConfigurator;
 /**
  * A custom widget used to configure custom filters.
  */
-class TRACEINSIGHTSCORE_API SFilterConfigurator: public SCompoundWidget
+class SFilterConfigurator: public SCompoundWidget
 {
 public:
 	/** Default constructor. */
-	SFilterConfigurator();
+	UE_API SFilterConfigurator();
 
 	/** Virtual destructor. */
-	virtual ~SFilterConfigurator();
+	UE_API virtual ~SFilterConfigurator();
 
 	SLATE_BEGIN_ARGS(SFilterConfigurator) {}
 	SLATE_END_ARGS()
@@ -39,29 +41,29 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedPtr<FFilterConfigurator> InFilterConfiguratorViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FFilterConfigurator> InFilterConfiguratorViewModel);
 
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Called by STreeView to retrieves the children for the specified parent item.
 	 * @param InParent    - The parent node to retrieve the children from.
 	 * @param OutChildren - List of children for the parent node.
 	 */
-	void TreeView_OnGetChildren(FFilterConfiguratorNodePtr InParent, TArray<FFilterConfiguratorNodePtr>& OutChildren);
+	UE_API void TreeView_OnGetChildren(FFilterConfiguratorNodePtr InParent, TArray<FFilterConfiguratorNodePtr>& OutChildren);
 
 	/** Called by STreeView to generate a table row for the specified item. */
-	TSharedRef<class ITableRow> TreeView_OnGenerateRow(FFilterConfiguratorNodePtr TreeNode, const TSharedRef<class STableViewBase>& OwnerTable);
+	UE_API TSharedRef<class ITableRow> TreeView_OnGenerateRow(FFilterConfiguratorNodePtr TreeNode, const TSharedRef<class STableViewBase>& OwnerTable);
 
 	void SetParentTab(const TSharedPtr<SDockTab> InTab) { ParentTab = InTab; }
 	const TWeakPtr<SDockTab> GetParentTab() { return ParentTab; };
 
-	void RequestClose();
+	UE_API void RequestClose();
 
 private:
-	void InitCommandList();
+	UE_API void InitCommandList();
 
-	void SetInitialExpansionRec(const FFilterConfiguratorNodePtr& Node, bool Value);
+	UE_API void SetInitialExpansionRec(const FFilterConfiguratorNodePtr& Node, bool Value);
 
 private:
 	TSharedPtr<FFilterConfigurator> FilterConfiguratorViewModel;
@@ -84,3 +86,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

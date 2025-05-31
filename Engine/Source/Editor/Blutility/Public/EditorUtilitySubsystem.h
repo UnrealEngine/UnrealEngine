@@ -21,6 +21,8 @@
 
 #include "EditorUtilitySubsystem.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class FOutputDevice;
 class FSpawnTabArgs;
 class FSubsystemCollectionBase;
@@ -40,21 +42,21 @@ struct FSoftObjectPath;
 /** Delegate for a PIE event exposed via Editor Utility (begin, end, pause/resume, etc) */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditorUtilityPIEEvent, const bool, bIsSimulating);
 
-UCLASS(config = EditorPerProjectUserSettings)
-class BLUTILITY_API UEditorUtilitySubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UEditorUtilitySubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UEditorUtilitySubsystem();
+	UE_API UEditorUtilitySubsystem();
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection);
-	virtual void Deinitialize();
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
+	UE_API virtual void Deinitialize();
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	void MainFrameCreationFinished(TSharedPtr<SWindow> InRootWindow, bool bIsRunningStartupDialog);
-	void HandleStartup();
+	UE_API void MainFrameCreationFinished(TSharedPtr<SWindow> InRootWindow, bool bIsRunningStartupDialog);
+	UE_API void HandleStartup();
 
 	UPROPERTY(config)
 	TArray<FSoftObjectPath> LoadedUIs;
@@ -67,75 +69,75 @@ public:
 
 	// Allow startup object to be garbage collected
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void ReleaseInstanceOfAsset(UObject* Asset);
+	UE_API void ReleaseInstanceOfAsset(UObject* Asset);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool TryRun(UObject* Asset);
+	UE_API bool TryRun(UObject* Asset);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool TryRunClass(UClass* ObjectClass);
+	UE_API bool TryRunClass(UClass* ObjectClass);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool CanRun(UObject* Asset) const;
+	UE_API bool CanRun(UObject* Asset) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTabAndGetID(class UEditorUtilityWidgetBlueprint* InBlueprint, FName& NewTabID);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTabAndGetID(class UEditorUtilityWidgetBlueprint* InBlueprint, FName& NewTabID);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTab(class UEditorUtilityWidgetBlueprint* InBlueprint);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTab(class UEditorUtilityWidgetBlueprint* InBlueprint);
 	
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void RegisterTabAndGetID(class UEditorUtilityWidgetBlueprint* InBlueprint, FName& NewTabID);
+	UE_API void RegisterTabAndGetID(class UEditorUtilityWidgetBlueprint* InBlueprint, FName& NewTabID);
 
 	/**
 	 * Unlike SpawnAndRegisterTabAndGetID allows spawn tab while providing TabID from Python scripts or BP
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTabWithId(class UEditorUtilityWidgetBlueprint* InBlueprint, FName InTabID);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTabWithId(class UEditorUtilityWidgetBlueprint* InBlueprint, FName InTabID);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTabGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTabGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void RegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID);
+	UE_API void RegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID);
 
 	/**
 	 * Unlike SpawnAndRegisterTabAndGetID allows spawn tab while providing TabID from Python scripts or BP
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* SpawnAndRegisterTabWithIdGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName InTabID);
+	UE_API UEditorUtilityWidget* SpawnAndRegisterTabWithIdGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName InTabID);
 
 	/** Given an ID for a tab, try to find a tab spawner that matches, and then spawn a tab. Returns true if it was able to find a matching tab spawner */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool SpawnRegisteredTabByID(FName NewTabID);
+	UE_API bool SpawnRegisteredTabByID(FName NewTabID);
 
 	/** Given an ID for a tab, try to find an existing tab. Returns true if it found a tab. */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool DoesTabExist(FName NewTabID);
+	UE_API bool DoesTabExist(FName NewTabID);
 
 	/** Given an ID for a tab, try to find and close an existing tab. Returns true if it found a tab to close. */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool CloseTabByID(FName NewTabID);
+	UE_API bool CloseTabByID(FName NewTabID);
 
 	/** Given an ID for a tab, try to close and unregister a tab that was registered through this subsystem */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	bool UnregisterTabByID(FName TabID);
+	UE_API bool UnregisterTabByID(FName TabID);
 
 	/** Given an editor utility widget blueprint, get the widget it creates. This will return a null pointer if the widget is not currently in a tab.*/
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	UEditorUtilityWidget* FindUtilityWidgetFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint);
+	UE_API UEditorUtilityWidget* FindUtilityWidgetFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint);
 
 	/**  */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void RegisterAndExecuteTask(UEditorUtilityTask* NewTask, UEditorUtilityTask* OptionalParentTask = nullptr);
+	UE_API void RegisterAndExecuteTask(UEditorUtilityTask* NewTask, UEditorUtilityTask* OptionalParentTask = nullptr);
 
-	void RemoveTaskFromActiveList(UEditorUtilityTask* Task);
+	UE_API void RemoveTaskFromActiveList(UEditorUtilityTask* Task);
 
-	void RegisterReferencedObject(UObject* ObjectToReference);
-	void UnregisterReferencedObject(UObject* ObjectToReference);
+	UE_API void RegisterReferencedObject(UObject* ObjectToReference);
+	UE_API void UnregisterReferencedObject(UObject* ObjectToReference);
 
 	/** Expose Begin PIE to blueprints.*/
 	UPROPERTY(BlueprintAssignable)
@@ -146,36 +148,36 @@ public:
 	FOnEditorUtilityPIEEvent OnEndPIE;
 
 protected:
-	void HandleStartupAssets();
-	void HandleDynamicStartupAssets(TConstArrayView<FAssetData> InAssets);
+	UE_API void HandleStartupAssets();
+	UE_API void HandleDynamicStartupAssets(TConstArrayView<FAssetData> InAssets);
 
-	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC);
+	UE_API void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC);
 
 	UEditorUtilityTask* GetActiveTask() { return ActiveTaskStack.Num() > 0 ? ActiveTaskStack[ActiveTaskStack.Num() - 1] : nullptr; };
 
-	void StartTask(UEditorUtilityTask* Task);
+	UE_API void StartTask(UEditorUtilityTask* Task);
 
-	bool Tick(float DeltaTime);
+	UE_API bool Tick(float DeltaTime);
 
-	void ProcessRunTaskCommands();
+	UE_API void ProcessRunTaskCommands();
 
-	void RunTaskCommand(const TArray<FString>& Params, UWorld* InWorld, FOutputDevice& Ar);
-	void CancelAllTasksCommand(const TArray<FString>& Params, UWorld* InWorld, FOutputDevice& Ar);
+	UE_API void RunTaskCommand(const TArray<FString>& Params, UWorld* InWorld, FOutputDevice& Ar);
+	UE_API void CancelAllTasksCommand(const TArray<FString>& Params, UWorld* InWorld, FOutputDevice& Ar);
 
-	UClass* FindClassByName(const FString& RawTargetName);
-	UClass* FindBlueprintClass(const FString& TargetNameRaw);
+	UE_API UClass* FindClassByName(const FString& RawTargetName);
+	UE_API UClass* FindBlueprintClass(const FString& TargetNameRaw);
 
 	/** Called when Play in Editor begins. */
-	void HandleOnBeginPIE(const bool bIsSimulating);
+	UE_API void HandleOnBeginPIE(const bool bIsSimulating);
 
 	/** Called when Play in Editor stops. */
-	void HandleOnEndPIE(const bool bIsSimulating);
+	UE_API void HandleOnEndPIE(const bool bIsSimulating);
 
-	TSharedRef<SDockTab> SpawnEditorUITabFromGeneratedClass(const FSpawnTabArgs& SpawnTabArgs, UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint);
+	UE_API TSharedRef<SDockTab> SpawnEditorUITabFromGeneratedClass(const FSpawnTabArgs& SpawnTabArgs, UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint);
 
-	void OnSpawnedFromGeneratedClassTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+	UE_API void OnSpawnedFromGeneratedClassTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
-	void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
+	UE_API void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
 
 	TMap<TSharedRef<SDockTab>, UEditorUtilityWidget*> SpawnedFromGeneratedClassTabs;
 
@@ -201,3 +203,5 @@ private:
 	UPROPERTY()
 	TSet<TObjectPtr<UObject>> ReferencedObjects;
 };
+
+#undef UE_API

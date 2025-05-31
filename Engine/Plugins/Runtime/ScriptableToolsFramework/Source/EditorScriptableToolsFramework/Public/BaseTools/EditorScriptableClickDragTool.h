@@ -8,8 +8,8 @@
 /**
  * Editor-Only variant of UScriptableClickDragTool, which gives access to Editor-Only BP functions
  */
-UCLASS(Transient, Blueprintable)
-class EDITORSCRIPTABLETOOLSFRAMEWORK_API UEditorScriptableClickDragTool : public UScriptableClickDragTool
+UCLASS(MinimalAPI, Transient, Blueprintable)
+class UEditorScriptableClickDragTool : public UScriptableClickDragTool
 {
 	GENERATED_BODY()
 public:

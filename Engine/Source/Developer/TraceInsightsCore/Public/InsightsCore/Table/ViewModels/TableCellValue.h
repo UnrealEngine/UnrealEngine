@@ -36,7 +36,7 @@ enum class TRACEINSIGHTSCORE_API ETableCellDataType : uint32
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API ICustomTableCellValue
+class ICustomTableCellValue
 {
 public:
 	virtual bool AsBool() const = 0;
@@ -47,7 +47,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTextCustomTableCellValue : public ICustomTableCellValue
+class FTextCustomTableCellValue : public ICustomTableCellValue
 {
 public:
 	FTextCustomTableCellValue(const FText& InText) : Text(InText) {}
@@ -66,7 +66,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct TRACEINSIGHTSCORE_API FTableCellValue
+struct FTableCellValue
 {
 public:
 	FTableCellValue() : DataType(ETableCellDataType::Unknown) {}

@@ -7,6 +7,8 @@
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMLibraryNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class URigVMGraph;
 class URigVMFunctionEntryNode;
 class URigVMFunctionReturnNode;
@@ -18,26 +20,26 @@ class URigVMFunctionLibrary;
  * expressed as a sub-graph (RigVMGroupNode) or as a 
  * referenced function (RigVMFunctionNode).
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMLibraryNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMLibraryNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Override node functions
-	virtual bool IsDefinedAsConstant() const override;
-	virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual bool IsDefinedAsConstant() const override;
+	UE_API virtual bool IsDefinedAsVarying() const override;
 	//virtual int32 GetInstructionVisitedCount(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy(), bool bConsolidatePerNode = false) const override;
 	
 	// Override template node functions
 	virtual UScriptStruct* GetScriptStruct() const override { return nullptr; }
 	virtual const FRigVMTemplate* GetTemplate() const override { return nullptr; }
 	virtual FName GetNotation() const override { return NAME_None; }
-	virtual uint32 GetStructureHash() const override;
+	UE_API virtual uint32 GetStructureHash() const override;
 
 	// URigVMNode interface
-	virtual  FText GetToolTipText() const override;
+	UE_API virtual  FText GetToolTipText() const override;
 	
 	// Library node interface
 	virtual FString GetNodeCategory() const { return FString(); }
@@ -50,31 +52,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMLibraryNode)
 	virtual URigVMGraph* GetContainedGraph() const { return nullptr; }
 	
-	virtual const TArray<URigVMNode*>& GetContainedNodes() const;
-	virtual const TArray<URigVMLink*>& GetContainedLinks() const;
-	virtual URigVMFunctionEntryNode* GetEntryNode() const;
-	virtual URigVMFunctionReturnNode* GetReturnNode() const;
-	virtual bool Contains(URigVMLibraryNode* InContainedNode, bool bRecursive = true) const;
-	virtual TArray<FRigVMExternalVariable> GetExternalVariables() const;
-	virtual TMap<FRigVMGraphFunctionIdentifier, uint32> GetDependencies() const;
+	UE_API virtual const TArray<URigVMNode*>& GetContainedNodes() const;
+	UE_API virtual const TArray<URigVMLink*>& GetContainedLinks() const;
+	UE_API virtual URigVMFunctionEntryNode* GetEntryNode() const;
+	UE_API virtual URigVMFunctionReturnNode* GetReturnNode() const;
+	UE_API virtual bool Contains(URigVMLibraryNode* InContainedNode, bool bRecursive = true) const;
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() const;
+	UE_API virtual TMap<FRigVMGraphFunctionIdentifier, uint32> GetDependencies() const;
 
-	virtual FRigVMGraphFunctionIdentifier GetFunctionIdentifier() const;
-	FRigVMGraphFunctionHeader GetFunctionHeader(IRigVMGraphFunctionHost* InHostObject = nullptr) const;
+	UE_API virtual FRigVMGraphFunctionIdentifier GetFunctionIdentifier() const;
+	UE_API FRigVMGraphFunctionHeader GetFunctionHeader(IRigVMGraphFunctionHost* InHostObject = nullptr) const;
 	
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
-	FRigVMVariant GetFunctionVariant() const;
+	UE_API FRigVMVariant GetFunctionVariant() const;
 
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
-	FRigVMVariantRef GetFunctionVariantRef() const;
+	UE_API FRigVMVariantRef GetFunctionVariantRef() const;
 
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
-	TArray<FRigVMVariantRef> GetMatchingVariants() const;
+	UE_API TArray<FRigVMVariantRef> GetMatchingVariants() const;
 
 protected:
 
-	virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override; 
-	const static TArray<URigVMNode*> EmptyNodes;
-	const static TArray<URigVMLink*> EmptyLinks;
+	UE_API virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override; 
+	UE_API const static TArray<URigVMNode*> EmptyNodes;
+	UE_API const static TArray<URigVMLink*> EmptyLinks;
 
 private:
 
@@ -82,3 +84,4 @@ private:
 	friend struct FRigVMSetLibraryTemplateAction;
 };
 
+#undef UE_API

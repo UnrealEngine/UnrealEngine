@@ -22,6 +22,8 @@
 
 #include "BlueprintVariableNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FProperty;
 class UClass;
 class UEdGraph;
@@ -36,8 +38,8 @@ struct FBlueprintActionContext;
  * FEdGraphSchemaAction_K2Var, and can spawn nodes for both member-variables and 
  * local function variables.
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintVariableNodeSpawner : public UBlueprintFieldNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintVariableNodeSpawner : public UBlueprintFieldNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -52,7 +54,7 @@ public:
 	 * @param  OwnerClass	The class that the variable is a member of or the class it is associated with if it is in a sidecar data structure.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintVariableNodeSpawner* CreateFromMemberOrParam(TSubclassOf<UK2Node_Variable> NodeClass, FProperty const* VarProperty, UEdGraph* VarContext = nullptr, UClass* OwnerClass = nullptr);
+	static UE_API UBlueprintVariableNodeSpawner* CreateFromMemberOrParam(TSubclassOf<UK2Node_Variable> NodeClass, FProperty const* VarProperty, UEdGraph* VarContext = nullptr, UClass* OwnerClass = nullptr);
 
 	/**
 	 * Creates a new UBlueprintVariableNodeSpawner, charged with spawning
@@ -65,19 +67,19 @@ public:
 	 * @param  Outer		Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintVariableNodeSpawner* CreateFromLocal(TSubclassOf<UK2Node_Variable> NodeClass, UEdGraph* VarContext, FBPVariableDescription const& VarDesc, FProperty* VarProperty, UObject* Outer = nullptr);
+	static UE_API UBlueprintVariableNodeSpawner* CreateFromLocal(TSubclassOf<UK2Node_Variable> NodeClass, UEdGraph* VarContext, FBPVariableDescription const& VarDesc, FProperty* VarProperty, UObject* Outer = nullptr);
 
 	// UBlueprintNodeSpawner interface
-	virtual void Prime() override;
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual void Prime() override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
 	// End UBlueprintNodeSpawner interface
 	
 	/**
 	 * @return True if this is a user-created local variable
 	 */
-	bool IsUserLocalVariable() const;
+	UE_API bool IsUserLocalVariable() const;
 
 	/**
 	 * Since this spawner can wrap both local and member variables, we use this
@@ -85,7 +87,7 @@ public:
 	 * 
 	 * @return True if this spawner wraps a local variable, false if not.
 	 */
-	bool IsLocalVariable() const;
+	UE_API bool IsLocalVariable() const;
 
 	/**
 	 * If this is a local variable, then this will return the UEdGraph that it
@@ -94,7 +96,7 @@ public:
 	 * 
 	 * @return Null if the variable is no longer valid, otherwise an object pointer to the variable's owner.
 	 */
-	FFieldVariant GetVarOuter() const;
+	UE_API FFieldVariant GetVarOuter() const;
 
 	/**
 	 * Accessor to the variable's property. Will be null if this is for a local 
@@ -102,7 +104,7 @@ public:
 	 * 
 	 * @return Null if this wraps a local variable (or if the variable property is stale), otherwise the property this was initialized with. 
 	 */
-	FProperty const* GetVarProperty() const;
+	UE_API FProperty const* GetVarProperty() const;
 
 	/**
 	 * Utility function for easily accessing the variable's type (needs to pull
@@ -111,7 +113,7 @@ public:
 	 * 
 	 * @return A struct detailing the wrapped variable's type.
 	 */
-	FEdGraphPinType GetVarType() const;
+	UE_API FEdGraphPinType GetVarType() const;
 
 private:
 	/**
@@ -121,7 +123,7 @@ private:
 	 * 
 	 * @return A friendly, user presentable, name for the variable that this wraps. 
 	 */
-	FText GetVariableName() const;
+	UE_API FText GetVariableName() const;
 
 	/** The graph that the local variable belongs to (if this is a local variable spawner). */
 	UPROPERTY()
@@ -131,3 +133,5 @@ private:
 	UPROPERTY()
 	FBPVariableDescription LocalVarDesc;
 };
+
+#undef UE_API

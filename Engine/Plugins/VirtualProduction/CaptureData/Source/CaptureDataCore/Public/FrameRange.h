@@ -6,15 +6,17 @@
 
 #include "FrameRange.generated.h"
 
+#define UE_API CAPTUREDATACORE_API
+
 USTRUCT(BlueprintType)
-struct CAPTUREDATACORE_API FFrameRange
+struct FFrameRange
 {
 
 public:
 
 	GENERATED_BODY()
 
-	bool operator==(const FFrameRange& InOther) const;
+	UE_API bool operator==(const FFrameRange& InOther) const;
 
 	UPROPERTY(EditAnywhere, Category = "Frame Range")
 	FString Name = TEXT("Unnamed");
@@ -25,7 +27,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Frame Range")
 	int32 EndFrame = -1;
 
-	static bool ContainsFrame(int32 InFrame, const TArray<FFrameRange>& InFrameRangeArray);
+	static UE_API bool ContainsFrame(int32 InFrame, const TArray<FFrameRange>& InFrameRangeArray);
 };
 
 UENUM()
@@ -43,3 +45,4 @@ typedef TMap<EFrameRangeType, TArray<FFrameRange>> FFrameRangeMap;
 /** Packs a list of frame numbers into a sorted array of frame ranges. Essentially collapsing consecutive frame numbers into blocks */
 CAPTUREDATACORE_API TArray<FFrameRange> PackIntoFrameRanges(TArray<FFrameNumber> InFrameNumbers);
 
+#undef UE_API

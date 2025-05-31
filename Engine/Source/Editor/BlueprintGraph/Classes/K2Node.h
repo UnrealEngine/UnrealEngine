@@ -24,6 +24,8 @@
 
 #include "K2Node.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class AActor;
 class FArchive;
 class FBlueprintActionDatabaseRegistrar;
@@ -141,16 +143,16 @@ struct FOptionalPinFromProperty
 };
 
 // Manager to build or refresh a list of optional pins
-struct BLUEPRINTGRAPH_API FOptionalPinManager
+struct FOptionalPinManager
 {
 public:
 	virtual ~FOptionalPinManager() { }
 
 	/** Should the specified property be displayed by default */
-	virtual void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const;
+	UE_API virtual void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const;
 
 	/** Can this property be managed as an optional pin (with the ability to be shown or hidden) */
-	virtual bool CanTreatPropertyAsOptional(FProperty* TestProperty) const;
+	UE_API virtual bool CanTreatPropertyAsOptional(FProperty* TestProperty) const;
 
 	/** 
 	 * Reconstructs the specified property array using the SourceStruct
@@ -158,7 +160,7 @@ public:
 	 * @param SourceStruct			The source structure to update the properties array from
 	 * @param bDefaultVisibility
 	 */
-	void RebuildPropertyList(TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct);
+	UE_API void RebuildPropertyList(TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct);
 
 	/**
 	 * Creates a pin for each visible property on the specified node
@@ -169,22 +171,22 @@ public:
 	 * @param StructBasePtr	Struct that is iterated over, to represent the current version of the data
 	 * @param DefaultsPtr	Struct that is iterated over, to represent the default version of the data, used for delta serialization
 	 */
-	void CreateVisiblePins(TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct, EEdGraphPinDirection Direction, class UK2Node* TargetNode, uint8* StructBasePtr = nullptr, uint8* DefaultsPtr = nullptr);
+	UE_API void CreateVisiblePins(TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct, EEdGraphPinDirection Direction, class UK2Node* TargetNode, uint8* StructBasePtr = nullptr, uint8* DefaultsPtr = nullptr);
 
 	// Customize automatically created pins if desired
 	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex, FProperty* Property = NULL) const {}
 
 	/** Helper function to make consistent behavior between nodes that use optional pins */
-	static void CacheShownPins(const TArray<FOptionalPinFromProperty>& OptionalPins, TArray<FName>& OldShownPins);
+	static UE_API void CacheShownPins(const TArray<FOptionalPinFromProperty>& OptionalPins, TArray<FName>& OldShownPins);
 
 	/** Helper function to make consistent behavior between nodes that use optional pins */
-	static void EvaluateOldShownPins(const TArray<FOptionalPinFromProperty>& OptionalPins, TArray<FName>& OldShownPins, UK2Node* Node);
+	static UE_API void EvaluateOldShownPins(const TArray<FOptionalPinFromProperty>& OptionalPins, TArray<FName>& OldShownPins, UK2Node* Node);
 
 
 protected:
 	virtual void PostInitNewPin(UEdGraphPin* Pin, FOptionalPinFromProperty& Record, int32 ArrayIndex, FProperty* Property, uint8* PropertyAddress, uint8* DefaultPropertyAddress) const {}
 	virtual void PostRemovedOldPin(FOptionalPinFromProperty& Record, int32 ArrayIndex, FProperty* Property, uint8* PropertyAddress, uint8* DefaultPropertyAddress) const {}
-	void RebuildProperty(FProperty* TestProperty, FName CategoryName, TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct, TMap<FName, FOldOptionalPinSettings>& OldSettings);
+	UE_API void RebuildProperty(FProperty* TestProperty, FName CategoryName, TArray<FOptionalPinFromProperty>& Properties, UStruct* SourceStruct, TMap<FName, FOldOptionalPinSettings>& OldSettings);
 };
 
 enum ERenamePinResult
@@ -220,7 +222,7 @@ public:
 	BLUEPRINTGRAPH_API virtual void JumpToDefinition() const override;
 	BLUEPRINTGRAPH_API virtual FString GetDocumentationLink() const override;
 	BLUEPRINTGRAPH_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
-	BLUEPRINTGRAPH_API virtual bool ShowPaletteIconOnNode() const override { return true; }
+	virtual bool ShowPaletteIconOnNode() const override { return true; }
 	BLUEPRINTGRAPH_API virtual bool CanSplitPin(const UEdGraphPin* Pin) const override;
 	BLUEPRINTGRAPH_API virtual UEdGraphPin* GetPassThroughPin(const UEdGraphPin* FromPin) const override;
 	BLUEPRINTGRAPH_API virtual bool IsInDevelopmentMode() const override;
@@ -295,12 +297,12 @@ public:
 	BLUEPRINTGRAPH_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph);
 
 	/** Clears out any cached data that needs to be regenerated after a structural blueprint change */
-	BLUEPRINTGRAPH_API virtual void ClearCachedBlueprintData(UBlueprint* Blueprint) {}
+	virtual void ClearCachedBlueprintData(UBlueprint* Blueprint) {}
 
 	/** Performs a node-specific deprecation fixup, which may delete this node and replace it with another one */
-	BLUEPRINTGRAPH_API virtual void ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeChanges) {}
+	virtual void ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeChanges) {}
 
-	BLUEPRINTGRAPH_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const { return nullptr; }
+	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const { return nullptr; }
 
 	BLUEPRINTGRAPH_API UK2Node* ExpandSplitPin(class FKismetCompilerContext* CompilerContext, UEdGraph* SourceGraph, UEdGraphPin* Pin);
 
@@ -343,10 +345,10 @@ public:
 	BLUEPRINTGRAPH_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
 
 	// Returns which dynamic binding class (if any) to use for this node
-	BLUEPRINTGRAPH_API virtual UClass* GetDynamicBindingClass() const { return NULL; }
+	virtual UClass* GetDynamicBindingClass() const { return NULL; }
 
 	// Puts information about this node into the dynamic binding object
-	BLUEPRINTGRAPH_API virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const { };
+	virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const { };
 
 	// Renames a user defined pin and broadcasts the result to any OnUserDefinedPinRenamed listeners on success (if bTest is false)
 	BLUEPRINTGRAPH_API ERenamePinResult RenameUserDefinedPin(const FName OldName, const FName NewName, bool bTest = false);
@@ -367,10 +369,10 @@ public:
 	virtual bool AllowMultipleSelfs(bool bInputAsArray) const { return false; }
 
 	/** @return name of brush for special icon in upper-right corner */
-	BLUEPRINTGRAPH_API virtual FName GetCornerIcon() const { return FName(); }
+	virtual FName GetCornerIcon() const { return FName(); }
 
 	/** @return true, is pins cannot be connected due to node's inner logic, put message for user in OutReason */
-	BLUEPRINTGRAPH_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const { return false; }
+	virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const { return false; }
 
 	/** This function if used for nodes that needs CDO for validation (Called before expansion)*/
 	BLUEPRINTGRAPH_API virtual void EarlyValidation(FCompilerResultsLog& MessageLog) const;
@@ -379,7 +381,7 @@ public:
 	BLUEPRINTGRAPH_API virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const;
 
 	/** Called before compilation begins, giving a blueprint time to force the linker to load data */
-	BLUEPRINTGRAPH_API virtual void PreloadRequiredAssets() { }
+	virtual void PreloadRequiredAssets() { }
 
 	/** 
 	 * Replacement for GetMenuEntries(). Override to add specific 
@@ -419,11 +421,11 @@ public:
 		Normal = 200,
 	};
 
-	BLUEPRINTGRAPH_API virtual int32 GetNodeRefreshPriority() const { return EBaseNodeRefreshPriority::Normal; }
+	virtual int32 GetNodeRefreshPriority() const { return EBaseNodeRefreshPriority::Normal; }
 
 	BLUEPRINTGRAPH_API bool DoesWildcardPinAcceptContainer(const UEdGraphPin* Pin);
-	BLUEPRINTGRAPH_API virtual bool DoesInputWildcardPinAcceptArray(const UEdGraphPin* Pin) const { return true; }
-	BLUEPRINTGRAPH_API virtual bool DoesOutputWildcardPinAcceptContainer(const UEdGraphPin* Pin) const { return true; }
+	virtual bool DoesInputWildcardPinAcceptArray(const UEdGraphPin* Pin) const { return true; }
+	virtual bool DoesOutputWildcardPinAcceptContainer(const UEdGraphPin* Pin) const { return true; }
 
 	/** Handle when a variable is renamed in the Blueprint Palette */
 	virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) {}
@@ -593,3 +595,5 @@ public:
 	/** Util to get the generated class from a node. */
 	BLUEPRINTGRAPH_API UClass* GetBlueprintClassFromNode() const;
 };
+
+#undef UE_API

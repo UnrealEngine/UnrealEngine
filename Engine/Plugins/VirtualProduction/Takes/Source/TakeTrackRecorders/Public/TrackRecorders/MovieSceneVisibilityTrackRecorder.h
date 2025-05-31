@@ -10,37 +10,39 @@
 #include "Sections/MovieSceneBoolSection.h"
 #include "MovieSceneVisibilityTrackRecorder.generated.h"
 
+#define UE_API TAKETRACKRECORDERS_API
+
 class UMovieSceneBoolTrack;
 
-class TAKETRACKRECORDERS_API FMovieSceneVisibilityTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
+class FMovieSceneVisibilityTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
 	virtual ~FMovieSceneVisibilityTrackRecorderFactory() {}
 
-	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
-	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
+	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
+	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
 
 	// Visibility is based on a different property for components and actors, and they're not marked as interp
-	virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override;
+	UE_API virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override;
 	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override { return nullptr; }
 
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("MovieSceneVisibilityTrackRecorderFactory", "DisplayName", "Visibility Track"); }
 };
 
-UCLASS(BlueprintType)
-class TAKETRACKRECORDERS_API UMovieSceneVisibilityTrackRecorder : public UMovieSceneTrackRecorder
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieSceneVisibilityTrackRecorder : public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 protected:
 	// UMovieSceneTrackRecorder Interface
-	virtual void CreateTrackImpl() override;
-	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
-	virtual void FinalizeTrackImpl() override;
+	UE_API virtual void CreateTrackImpl() override;
+	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
+	UE_API virtual void FinalizeTrackImpl() override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override { return Cast<UMovieSceneSection>(MovieSceneSection.Get()); }
 	// UMovieSceneTrackRecorder Interface
 
-	void RemoveRedundantTracks();
-	bool IsObjectVisible() const;
+	UE_API void RemoveRedundantTracks();
+	UE_API bool IsObjectVisible() const;
 
 private:
 	/** Section to record to */
@@ -52,3 +54,5 @@ private:
 	/** Flag used to determine whether the first key needs to be set */
 	bool bSetFirstKey;
 };
+
+#undef UE_API

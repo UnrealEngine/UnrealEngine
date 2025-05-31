@@ -9,6 +9,8 @@
 #include "InteractiveToolChange.h"
 #include "AttributeEditorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 
 class IPrimitiveComponentBackedTarget;
 class UAttributeEditorTool;
@@ -17,17 +19,17 @@ class UAttributeEditorTool;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UAttributeEditorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -61,8 +63,8 @@ enum class EAttributeEditorAttribType : uint8
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorAttribProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorAttribProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -114,8 +116,8 @@ enum class EAttributeEditorToolActions
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -123,13 +125,13 @@ public:
 	TWeakObjectPtr<UAttributeEditorTool> ParentTool;
 
 	void Initialize(UAttributeEditorTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EAttributeEditorToolActions Action);
+	UE_API void PostAction(EAttributeEditorToolActions Action);
 
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorNormalsActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorNormalsActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -150,8 +152,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorUVActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorUVActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -160,7 +162,7 @@ public:
 	FString UVLayer;
 
 	UFUNCTION()
-	TArray<FString> GetUVLayerNamesFunc();
+	UE_API TArray<FString> GetUVLayerNamesFunc();
 
 	UPROPERTY()
 	TArray<FString> UVLayerNamesList;
@@ -197,8 +199,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorLightmapUVActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorLightmapUVActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -235,8 +237,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorNewAttributeActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorNewAttributeActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -274,8 +276,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorModifyAttributeActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorModifyAttributeActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -283,7 +285,7 @@ public:
 	FString Attribute;
 
 	UFUNCTION()
-	TArray<FString> GetAttributeNamesFunc();
+	UE_API TArray<FString> GetAttributeNamesFunc();
 
 	UPROPERTY()
 	TArray<FString> AttributeNamesList;
@@ -304,8 +306,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorCopyAttributeActions : public UAttributeEditorActionPropertySet
+UCLASS(MinimalAPI)
+class UAttributeEditorCopyAttributeActions : public UAttributeEditorActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -330,24 +332,24 @@ public:
 /**
  * Mesh Attribute Editor Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UAttributeEditorTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UAttributeEditorTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
 
-	UAttributeEditorTool();
+	UE_API UAttributeEditorTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 
-	virtual void RequestAction(EAttributeEditorToolActions ActionType);
+	UE_API virtual void RequestAction(EAttributeEditorToolActions ActionType);
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -384,36 +386,38 @@ protected:
 
 	bool bAttributeListsValid = false;
 	bool bHaveAutoGeneratedLightmapUVSet = false;
-	void InitializeAttributeLists();
+	UE_API void InitializeAttributeLists();
 
-	void UpdateAutoGeneratedLightmapUVChannel(UPrimitiveComponent* TargetComponent, int32 NewMaxUVChannels);
+	UE_API void UpdateAutoGeneratedLightmapUVChannel(UPrimitiveComponent* TargetComponent, int32 NewMaxUVChannels);
 
 	EAttributeEditorToolActions PendingAction = EAttributeEditorToolActions::NoAction;
-	void ClearNormals();
-	void DiscardTangents();
-	void ClearUVs();
-	void DeleteSelectedUVSet();
-	void DuplicateSelectedUVSet();
-	void AddUVSet();
-	void AddNewAttribute();
-	void AddNewWeightMap();
-	void AddNewGroupsLayer();
-	void DeleteAttribute();
-	void ClearAttribute();
-	void SetLightmapUVsEnabled(bool bEnabled);
-	void ResetLightmapUVsChannels();
+	UE_API void ClearNormals();
+	UE_API void DiscardTangents();
+	UE_API void ClearUVs();
+	UE_API void DeleteSelectedUVSet();
+	UE_API void DuplicateSelectedUVSet();
+	UE_API void AddUVSet();
+	UE_API void AddNewAttribute();
+	UE_API void AddNewWeightMap();
+	UE_API void AddNewGroupsLayer();
+	UE_API void DeleteAttribute();
+	UE_API void ClearAttribute();
+	UE_API void SetLightmapUVsEnabled(bool bEnabled);
+	UE_API void ResetLightmapUVsChannels();
 
-	void AddNewAttribute(EAttributeEditorElementType ElemType, EAttributeEditorAttribType AttribType, FName AttributeName);
+	UE_API void AddNewAttribute(EAttributeEditorElementType ElemType, EAttributeEditorAttribType AttribType, FName AttributeName);
 
 	friend class FAttributeEditor_AttributeListsChange;
-	void EmitAttributesChange();
+	UE_API void EmitAttributesChange();
 };
 
 
-class MESHMODELINGTOOLSEDITORONLY_API FAttributeEditor_AttributeListsChange : public FToolCommandChange
+class FAttributeEditor_AttributeListsChange : public FToolCommandChange
 {
 public:
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 };
+
+#undef UE_API

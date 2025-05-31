@@ -4,23 +4,25 @@
 
 #include "CoreTypes.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
 /**
  * Utility class used by profiler managers to limit how often they check for availability conditions.
  */
-class TRACEINSIGHTSCORE_API FAvailabilityCheck
+class FAvailabilityCheck
 {
 public:
 	/** Returns true if managers are allowed to do (slow) availability check during this tick. */
-	bool Tick();
+	UE_API bool Tick();
 
 	/** Disables the "availability check" (i.e. Tick() calls will return false when disabled). */
-	void Disable();
+	UE_API void Disable();
 
 	/** Enables the "availability check" with a specified initial delay. */
-	void Enable(double InWaitTime);
+	UE_API void Enable(double InWaitTime);
 
 private:
 	double WaitTime = 0.0;
@@ -28,3 +30,5 @@ private:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

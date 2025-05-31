@@ -8,38 +8,40 @@
 #include "Widgets/Views/SListView.h"
 #include "Dialogs/Dialogs.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class SRigVMGraphFunctionLocalizationWidget;
 
-class RIGVMEDITOR_API SRigVMGraphFunctionLocalizationItem : public TSharedFromThis<SRigVMGraphFunctionLocalizationItem>
+class SRigVMGraphFunctionLocalizationItem : public TSharedFromThis<SRigVMGraphFunctionLocalizationItem>
 {
 public:
-	SRigVMGraphFunctionLocalizationItem(const FRigVMGraphFunctionIdentifier& InFunction);
+	UE_API SRigVMGraphFunctionLocalizationItem(const FRigVMGraphFunctionIdentifier& InFunction);
 
 	FText DisplayText;
 	FText ToolTipText;
 	const FRigVMGraphFunctionIdentifier Function;
 };
 
-class RIGVMEDITOR_API SRigVMGraphFunctionLocalizationTableRow : public STableRow<TSharedPtr<SRigVMGraphFunctionLocalizationItem>>
+class SRigVMGraphFunctionLocalizationTableRow : public STableRow<TSharedPtr<SRigVMGraphFunctionLocalizationItem>>
 {
 	SLATE_BEGIN_ARGS(SRigVMGraphFunctionLocalizationTableRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, SRigVMGraphFunctionLocalizationWidget* InLocalizationWidget, TSharedRef<SRigVMGraphFunctionLocalizationItem> InFunctionItem);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, SRigVMGraphFunctionLocalizationWidget* InLocalizationWidget, TSharedRef<SRigVMGraphFunctionLocalizationItem> InFunctionItem);
 };
 
-class RIGVMEDITOR_API SRigVMGraphFunctionLocalizationWidget : public SCompoundWidget
+class SRigVMGraphFunctionLocalizationWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphFunctionLocalizationWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FRigVMGraphFunctionIdentifier& InFunctionToLocalize, IRigVMGraphFunctionHost* InTargetFunctionHost);
+	UE_API void Construct(const FArguments& InArgs, const FRigVMGraphFunctionIdentifier& InFunctionToLocalize, IRigVMGraphFunctionHost* InTargetFunctionHost);
 
-	TSharedRef<ITableRow> GenerateFunctionListRow(TSharedPtr<SRigVMGraphFunctionLocalizationItem> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	ECheckBoxState IsFunctionEnabled(const FRigVMGraphFunctionIdentifier InFunction) const;
-	void SetFunctionEnabled(ECheckBoxState NewState, const FRigVMGraphFunctionIdentifier InFunction);
-	bool IsFunctionPublic(const FRigVMGraphFunctionIdentifier InFunction) const;
+	UE_API TSharedRef<ITableRow> GenerateFunctionListRow(TSharedPtr<SRigVMGraphFunctionLocalizationItem> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	UE_API ECheckBoxState IsFunctionEnabled(const FRigVMGraphFunctionIdentifier InFunction) const;
+	UE_API void SetFunctionEnabled(ECheckBoxState NewState, const FRigVMGraphFunctionIdentifier InFunction);
+	UE_API bool IsFunctionPublic(const FRigVMGraphFunctionIdentifier InFunction) const;
 
 private:
 
@@ -51,7 +53,7 @@ private:
 	friend class SRigVMGraphFunctionLocalizationDialog;
 };
 
-class RIGVMEDITOR_API SRigVMGraphFunctionLocalizationDialog : public SWindow
+class SRigVMGraphFunctionLocalizationDialog : public SWindow
 {
 public:
 	
@@ -63,16 +65,18 @@ public:
 	SLATE_ARGUMENT(IRigVMGraphFunctionHost*, GraphFunctionHost)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	EAppReturnType::Type ShowModal();
-	TArray<FRigVMGraphFunctionIdentifier>& GetFunctionsToLocalize();
+	UE_API EAppReturnType::Type ShowModal();
+	UE_API TArray<FRigVMGraphFunctionIdentifier>& GetFunctionsToLocalize();
 
 protected:
 
 	TSharedPtr<SRigVMGraphFunctionLocalizationWidget> FunctionsWidget;
 	
-	FReply OnButtonClick(EAppReturnType::Type ButtonID);
-	bool IsOkButtonEnabled() const;
+	UE_API FReply OnButtonClick(EAppReturnType::Type ButtonID);
+	UE_API bool IsOkButtonEnabled() const;
 	EAppReturnType::Type UserResponse;
 };
+
+#undef UE_API

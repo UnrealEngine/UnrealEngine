@@ -5,16 +5,20 @@
 #include "CoreMinimal.h"
 #include "Editor.h"
 
-struct ANIMGRAPH_API AnimNodeEditModes
+#define UE_API ANIMGRAPH_API
+
+struct AnimNodeEditModes
 {
-	const static FEditorModeID AnimDynamics;
-	const static FEditorModeID AnimNode;
-	const static FEditorModeID TwoBoneIK;
-	const static FEditorModeID ObserveBone;
-	const static FEditorModeID ModifyBone;
-	const static FEditorModeID Fabrik;
-	const static FEditorModeID CCDIK;
-	const static FEditorModeID PoseDriver;
-	const static FEditorModeID SplineIK;
-	const static FEditorModeID LookAt;
+	UE_API const static FEditorModeID AnimDynamics;
+	UE_API const static FEditorModeID AnimNode;
+	UE_API const static FEditorModeID TwoBoneIK;
+	UE_API const static FEditorModeID ObserveBone;
+	UE_API const static FEditorModeID ModifyBone;
+	UE_API const static FEditorModeID Fabrik;
+	UE_API const static FEditorModeID CCDIK;
+	UE_API const static FEditorModeID PoseDriver;
+	UE_API const static FEditorModeID SplineIK;
+	UE_API const static FEditorModeID LookAt;
 };
+
+#undef UE_API

@@ -6,17 +6,19 @@
 
 #include "Internationalization/Internationalization.h"
 
+#define UE_API CAPTUREDATACORE_API
+
 namespace UE::CaptureData
 {
 
-class CAPTUREDATACORE_API FImageSequencePathChecker
+class FImageSequencePathChecker
 {
 public:
-	explicit FImageSequencePathChecker(FText InAssetDisplayName);
+	UE_API explicit FImageSequencePathChecker(FText InAssetDisplayName);
 
-	void Check(const UFootageCaptureData& InCaptureData);
-	void DisplayDialog() const;
-	bool HasError() const;
+	UE_API void Check(const UFootageCaptureData& InCaptureData);
+	UE_API void DisplayDialog() const;
+	UE_API bool HasError() const;
 
 private:
 	int32 NumCaptureDataFootageAssets;
@@ -25,3 +27,5 @@ private:
 };
 
 }
+
+#undef UE_API

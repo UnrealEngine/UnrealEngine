@@ -25,6 +25,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API DIRECTORYWATCHER_API
+
 struct FFileChangeData;
 struct FGuid;
 
@@ -32,9 +34,9 @@ namespace DirectoryWatcher
 {
 
 /** Custom serialization version for FFileCache */
-struct DIRECTORYWATCHER_API FFileCacheCustomVersion
+struct FFileCacheCustomVersion
 {
-	static const FGuid Key;
+	static UE_API const FGuid Key;
 	enum Type {	Initial, IncludeFileHash, Latest = IncludeFileHash };
 };
 
@@ -411,54 +413,54 @@ private:
  * Changes in the cache can be retrieved through GetOutstandingChanges(). Changes will be reported for any
  * change in the cached state even between runs of the process.
  */
-class DIRECTORYWATCHER_API FFileCache
+class FFileCache
 {
 public:
 
 	/** Construction from a config */
-	FFileCache(const FFileCacheConfig& InConfig);
+	UE_API FFileCache(const FFileCacheConfig& InConfig);
 
 	FFileCache(const FFileCache&) = delete;
 	FFileCache& operator=(const FFileCache&) = delete;
 
 	/** Destructor */
-	~FFileCache();
+	UE_API ~FFileCache();
 
 	/** Destroy this cache. Cleans out the in-memory state and deletes the cache file, if present. */
-	void Destroy();
+	UE_API void Destroy();
 
 	/** Get the absolute path of the directory this cache reflects */
 	const FString& GetDirectory() const { return Config.Directory; }
 
 	/** Check whether this file cache has finished starting up yet. Does not imply rename/move detection is fully initialized. (see MoveDetectionInitialized()) */
-	bool HasStartedUp() const;
+	UE_API bool HasStartedUp() const;
 
 	/** Check whether this move/rename detection has been initiated or not. This can take much longer than startup, so can be checked separately */
-	bool MoveDetectionInitialized() const;
+	UE_API bool MoveDetectionInitialized() const;
 
 	/** Attempt to locate file data pertaining to the specified filename.
 	 *	@param		InFilename		The filename to find data for - either relative to the directory, or absolute, depending on Config.PathType.
 	 *	@return		The current cached file data pertaining to the specified filename, or nullptr. May not be completely up to date if there are outstanding transactions.
 	 */
-	const FFileData* FindFileData(FImmutableString InFilename) const;
+	UE_API const FFileData* FindFileData(FImmutableString InFilename) const;
 
 	/** Tick this FileCache */
-	void Tick();
+	UE_API void Tick();
 
 	/** Write out the cached file, if we have any changes to write */
-	void WriteCache();
+	UE_API void WriteCache();
 
 	/**
 	 * Return a transaction to the cache for completion. Will update the cached state with the change
 	 * described in the transaction, and mark the cache as needing to be saved.
 	 */
-	void CompleteTransaction(FUpdateCacheTransaction&& Transaction);
+	UE_API void CompleteTransaction(FUpdateCacheTransaction&& Transaction);
 
 	/** Report an external change to the manager, such that a subsequent equal change reported by the os be ignored */
-	void IgnoreNewFile(const FString& Filename);
-	void IgnoreFileModification(const FString& Filename);
-	void IgnoreMovedFile(const FString& SrcFilename, const FString& DstFilename);
-	void IgnoreDeletedFile(const FString& Filename);
+	UE_API void IgnoreNewFile(const FString& Filename);
+	UE_API void IgnoreFileModification(const FString& Filename);
+	UE_API void IgnoreMovedFile(const FString& SrcFilename, const FString& DstFilename);
+	UE_API void IgnoreDeletedFile(const FString& Filename);
 
 	/** Get the number of pending changes to the cache. */
 	int32 GetNumDirtyFiles() const { return DirtyFiles.Num(); }
@@ -469,51 +471,51 @@ public:
 								1) the pending transaction
 								2) the time the change was detected
 	*/
-	void IterateOutstandingChanges(TFunctionRef<bool(const FUpdateCacheTransaction&, const FDateTime&)> InPredicate) const;
+	UE_API void IterateOutstandingChanges(TFunctionRef<bool(const FUpdateCacheTransaction&, const FDateTime&)> InPredicate) const;
 
 	/** Get pending changes to the cache. Transactions must be returned to CompleteTransaction to update the cache.
 	 *  Filter predicate receives a transaction and the time the change was reported. */
-	TArray<FUpdateCacheTransaction> FilterOutstandingChanges(TFunctionRef<bool(const FUpdateCacheTransaction&, const FDateTime&)> InPredicate);
-	TArray<FUpdateCacheTransaction> GetOutstandingChanges();
+	UE_API TArray<FUpdateCacheTransaction> FilterOutstandingChanges(TFunctionRef<bool(const FUpdateCacheTransaction&, const FDateTime&)> InPredicate);
+	UE_API TArray<FUpdateCacheTransaction> GetOutstandingChanges();
 
 private:
 
 	/** Called when the directory we are monitoring has been changed in some way */
-	void OnDirectoryChanged(const TArray<FFileChangeData>& FileChanges);
+	UE_API void OnDirectoryChanged(const TArray<FFileChangeData>& FileChanges);
 
 	/** Diff the specified set of dirty files (absolute paths, or relative to the monitor directory), adding transactions to the specified array if necessary.
 	 *	Optionally takes a directory state from which we can retrieve current file system state, without having to ask the FS directly.
 	 *  Optionally exclude files that have changed since the specified threshold, to ensure that related events get grouped together correctly.
 	 */
-	void DiffDirtyFiles(TMap<FImmutableString, FFileData>& InDirtyFiles, TArray<FUpdateCacheTransaction>& OutTransactions, const FDirectoryState* InFileSystemState = nullptr) const;
+	UE_API void DiffDirtyFiles(TMap<FImmutableString, FFileData>& InDirtyFiles, TArray<FUpdateCacheTransaction>& OutTransactions, const FDirectoryState* InFileSystemState = nullptr) const;
 
 	/** Detect a rename for the specified file */
-	void DetectRename();
+	UE_API void DetectRename();
 
 	/** Get the absolute path from a transaction filename */
-	FString GetAbsolutePath(const FString& InTransactionPath) const;
+	UE_API FString GetAbsolutePath(const FString& InTransactionPath) const;
 
 	/** Get the transaction path from an absolute filename. Returns nothing if the absolute path is invalid (not under the correct folder, or not applicable) */
-	TOptional<FString> GetTransactionPath(const FString& InAbsolutePath) const;
+	UE_API TOptional<FString> GetTransactionPath(const FString& InAbsolutePath) const;
 
 	/** Unbind the watcher from the directory. Called on destruction. */
-	void UnbindWatcher();
+	UE_API void UnbindWatcher();
 
 	/** Read the cache file data and return the contents */
-	TOptional<FDirectoryState> ReadCache() const;
+	UE_API TOptional<FDirectoryState> ReadCache() const;
 
 	/** Called when the initial async reader has finished harvesting file system timestamps */
-	void ReadStateFromAsyncReader();
+	UE_API void ReadStateFromAsyncReader();
 
 	/** Called to harvest any file hashes that have been generated by the DirtyFileHasher thread task */
-	void HarvestDirtyFileHashes();
-	void RescanForDirtyFileHashes();
+	UE_API void HarvestDirtyFileHashes();
+	UE_API void RescanForDirtyFileHashes();
 
 	/** Update our cache of pending transactions (to prevent diffing against the directory unnecessarily) */
-	void UpdatePendingTransactions();
+	UE_API void UpdatePendingTransactions();
 
 	/** Returns version of path to store */
-	FString GetPathToStore(const FFilenameAndHash& InData) const;
+	UE_API FString GetPathToStore(const FFilenameAndHash& InData) const;
 
 private:
 
@@ -550,3 +552,5 @@ private:
 };
 
 } // namespace DirectoryWatcher
+
+#undef UE_API

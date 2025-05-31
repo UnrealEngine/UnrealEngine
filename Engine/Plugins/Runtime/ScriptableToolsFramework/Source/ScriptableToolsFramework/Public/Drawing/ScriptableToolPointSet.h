@@ -7,27 +7,29 @@
 
 #include "ScriptableToolPointSet.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
+
 
 class UScriptableToolPoint;
 class UPreviewGeometry;
 
-UCLASS(BlueprintType)
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolPointSet : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UScriptableToolPointSet : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	void Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry);
+	UE_API void Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry);
 
-	void OnTick();
+	UE_API void OnTick();
 
 	/**
 	 * Create and return a new point object. Users should save a reference to this object for future updates or removal from the set.
 	 * @return The new point object added to the set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|PointSet")
-	UPARAM(DisplayName = "PointComponent") UScriptableToolPoint* AddPoint();
+	UE_API UPARAM(DisplayName = "PointComponent") UScriptableToolPoint* AddPoint();
 
 
 	/**
@@ -35,25 +37,25 @@ public:
 	 * @param Point A reference to a point to be removed from the set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|PointSet")
-	void RemovePoint(UScriptableToolPoint* Point);
+	UE_API void RemovePoint(UScriptableToolPoint* Point);
 
 	/**
 	 * Remove all current points in the set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|PointSet")
-	void RemoveAllPoints();
+	UE_API void RemoveAllPoints();
 
 	/**
 	 * Set the color of all points in the set simultaneously.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|PointSet")
-	void SetAllPointsColor(FColor Color);
+	UE_API void SetAllPointsColor(FColor Color);
 
 	/**
 	 * Set the size of all points in the set simultaneously.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|PointSet")
-	void SetAllPointsSize(float Size);
+	UE_API void SetAllPointsSize(float Size);
 
 protected:
 
@@ -68,3 +70,4 @@ protected:
 
 };
 
+#undef UE_API

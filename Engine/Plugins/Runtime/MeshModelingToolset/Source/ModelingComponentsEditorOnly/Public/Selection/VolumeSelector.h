@@ -9,37 +9,39 @@
 #include "UObject/StrongObjectPtr.h"
 #include "EditorUndoClient.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 class UDynamicMesh;
 class AVolume;
 class UBrushComponent;
 
 
-class MODELINGCOMPONENTSEDITORONLY_API FVolumeSelector : public FBaseDynamicMeshSelector, public FEditorUndoClient
+class FVolumeSelector : public FBaseDynamicMeshSelector, public FEditorUndoClient
 {
 public:
 	using FBaseDynamicMeshSelector::Initialize;
 
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		FGeometryIdentifier SourceGeometryIdentifier);
 
 	//
 	// IGeometrySelector API implementation
 	//
 
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 	// disable sleep on VolumeSelector until we can properly track changes...
 	virtual bool SupportsSleep() const override { return false; }
 	//virtual bool Sleep();
 	//virtual bool Restore();
 
-	virtual bool IsLockable() const override;
-	virtual bool IsLocked() const override;
-	virtual void SetLockedState(bool bLocked) override;
+	UE_API virtual bool IsLockable() const override;
+	UE_API virtual bool IsLocked() const override;
+	UE_API virtual void SetLockedState(bool bLocked) override;
 
-	virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
-	virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
+	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
+	UE_API virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
 
-	virtual void UpdateAfterGeometryEdit(
+	UE_API virtual void UpdateAfterGeometryEdit(
 		IToolsContextTransactionsAPI* TransactionsAPI,
 		bool bInTransaction,
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> DynamicMeshChange,
@@ -47,12 +49,12 @@ public:
 
 
 	// FEditorUndoClient implementation
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 
 public:
-	static void SetComponentUnlockedOnCreation(UBrushComponent* Component);
-	static void ResetUnlockedBrushComponents();
+	static UE_API void SetComponentUnlockedOnCreation(UBrushComponent* Component);
+	static UE_API void ResetUnlockedBrushComponents();
 
 protected:
 	AVolume* ParentVolume = nullptr;
@@ -61,10 +63,10 @@ protected:
 	// TODO: this is not a great design, it would be better if something external could own this mesh...
 	TStrongObjectPtr<UDynamicMesh> LocalTargetMesh;
 
-	void UpdateDynamicMeshFromVolume();
+	UE_API void UpdateDynamicMeshFromVolume();
 
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
-	void CommitMeshTransform();
+	UE_API void CommitMeshTransform();
 };
 
 
@@ -74,13 +76,14 @@ protected:
  * FVolumeComponentSelectorFactory constructs FVolumeSelector instances 
  * for UBrushComponents
  */
-class MODELINGCOMPONENTSEDITORONLY_API FBrushComponentSelectorFactory : public IGeometrySelectorFactory
+class FBrushComponentSelectorFactory : public IGeometrySelectorFactory
 {
 public:
-	virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
-	virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
 };
 
 
 
 
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "USDDrawModeComponent.generated.h"
 
+#define UE_API USDCLASSES_API
+
 class UMaterialInstance;
 enum class EUsdUpAxis : uint8;
 
@@ -55,8 +57,8 @@ namespace UsdUtils
  * Component type that is used to draw bounds, cards and origin axes when translating a prim that has the UsdGeomModelAPI schema
  * applied.
  */
-UCLASS(ClassGroup = (USD), meta = (BlueprintSpawnableComponent))
-class USDCLASSES_API UUsdDrawModeComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, ClassGroup = (USD), meta = (BlueprintSpawnableComponent))
+class UUsdDrawModeComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
@@ -112,62 +114,64 @@ private:
 
 public:
 	UFUNCTION(BlueprintSetter, Category = "USD")
-	void SetBoundsMin(const FVector& NewMin);
+	UE_API void SetBoundsMin(const FVector& NewMin);
 
 	UFUNCTION(BlueprintSetter, Category = "USD")
-	void SetBoundsMax(const FVector& NewMax);
+	UE_API void SetBoundsMax(const FVector& NewMax);
 
 	UFUNCTION(BlueprintSetter, Category = "USD")
-	void SetDrawMode(EUsdDrawMode NewDrawMode);
+	UE_API void SetDrawMode(EUsdDrawMode NewDrawMode);
 
 	UFUNCTION(BlueprintSetter, Category = "USD")
-	void SetBoundsColor(FLinearColor NewColor);
+	UE_API void SetBoundsColor(FLinearColor NewColor);
 
 	UFUNCTION(BlueprintSetter, Category = "USD")
-	void SetCardGeometry(EUsdModelCardGeometry NewGeometry);
+	UE_API void SetCardGeometry(EUsdModelCardGeometry NewGeometry);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureXPos(UTexture2D* NewTexture);
+	UE_API void SetCardTextureXPos(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureYPos(UTexture2D* NewTexture);
+	UE_API void SetCardTextureYPos(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureZPos(UTexture2D* NewTexture);
+	UE_API void SetCardTextureZPos(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureXNeg(UTexture2D* NewTexture);
+	UE_API void SetCardTextureXNeg(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureYNeg(UTexture2D* NewTexture);
+	UE_API void SetCardTextureYNeg(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintSetter, Category = "USD|Cards")
-	void SetCardTextureZNeg(UTexture2D* NewTexture);
+	UE_API void SetCardTextureZNeg(UTexture2D* NewTexture);
 
 	UFUNCTION(BlueprintPure, Category = "USD|Cards")
-	UTexture2D* GetTextureForFace(EUsdModelCardFace Face) const;
+	UE_API UTexture2D* GetTextureForFace(EUsdModelCardFace Face) const;
 
 	UFUNCTION(BlueprintCallable, Category = "USD|Cards")
-	void SetTextureForFace(EUsdModelCardFace Face, UTexture2D* Texture);
+	UE_API void SetTextureForFace(EUsdModelCardFace Face, UTexture2D* Texture);
 
 public:
-	UUsdDrawModeComponent();
+	UE_API UUsdDrawModeComponent();
 	virtual ~UUsdDrawModeComponent() override{};
 
 	// Begin UPrimitiveComponent interface
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) const override;
 #endif
 	// End UPrimitiveComponent interface
 
-	EUsdModelCardFace GetAuthoredFaces() const;
-	void SetAuthoredFaces(EUsdModelCardFace NewAuthoredFaces);
+	UE_API EUsdModelCardFace GetAuthoredFaces() const;
+	UE_API void SetAuthoredFaces(EUsdModelCardFace NewAuthoredFaces);
 
 private:
-	UMaterialInstance* GetOrCreateTextureMaterial(EUsdModelCardFace Face);
-	void RefreshMaterialInstances();
+	UE_API UMaterialInstance* GetOrCreateTextureMaterial(EUsdModelCardFace Face);
+	UE_API void RefreshMaterialInstances();
 };
+
+#undef UE_API

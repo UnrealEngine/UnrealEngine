@@ -26,10 +26,10 @@ class UAnimGraphNode_Root : public UAnimGraphNode_Base
 	ANIMGRAPH_API virtual FLinearColor GetNodeTitleColor() const override;
 	ANIMGRAPH_API virtual FText GetTooltipText() const override;
 	ANIMGRAPH_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	ANIMGRAPH_API virtual bool CanUserDeleteNode() const override { return false; }
-	ANIMGRAPH_API virtual bool CanDuplicateNode() const override { return false; }
+	virtual bool CanUserDeleteNode() const override { return false; }
+	virtual bool CanDuplicateNode() const override { return false; }
 	ANIMGRAPH_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	ANIMGRAPH_API virtual bool IsNodeRootSet() const override { return true; }
+	virtual bool IsNodeRootSet() const override { return true; }
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UAnimGraphNode_Base Interface

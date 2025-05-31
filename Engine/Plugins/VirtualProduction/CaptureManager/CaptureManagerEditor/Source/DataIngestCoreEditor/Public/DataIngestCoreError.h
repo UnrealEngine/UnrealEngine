@@ -6,6 +6,8 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API DATAINGESTCOREEDITOR_API
+
 /** Asset creation error types. */
 enum class EAssetCreationError
 {
@@ -16,17 +18,17 @@ enum class EAssetCreationError
 };
 
 /** Information related to an error during ingest asset creation. */
-class DATAINGESTCOREEDITOR_API FAssetCreationError
+class FAssetCreationError
 {
 public:
 
-	FAssetCreationError(FText InMessage, EAssetCreationError InError = EAssetCreationError::InternalError);
+	UE_API FAssetCreationError(FText InMessage, EAssetCreationError InError = EAssetCreationError::InternalError);
 
 	/** Get the error message. */
-	const FText& GetMessage() const;
+	UE_API const FText& GetMessage() const;
 
 	/** Get the error type. */
-	EAssetCreationError GetError() const;
+	UE_API EAssetCreationError GetError() const;
 
 private:
 
@@ -36,3 +38,5 @@ private:
 	/** Error type. */
 	EAssetCreationError Error;
 };
+
+#undef UE_API

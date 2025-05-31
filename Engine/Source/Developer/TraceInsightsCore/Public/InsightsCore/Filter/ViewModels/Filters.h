@@ -13,6 +13,8 @@
 
 #include "InsightsCore/Common/SimpleRtti.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class FSpawnTabArgs;
 class SDockTab;
 class SHorizontalBox;
@@ -197,9 +199,9 @@ typedef TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> SupportedOperatorsArrayP
 
 class FFilter;
 
-class TRACEINSIGHTSCORE_API FFilterState
+class FFilterState
 {
-	INSIGHTS_DECLARE_RTTI_BASE(FFilterState)
+	INSIGHTS_DECLARE_RTTI_BASE(FFilterState, UE_API)
 
 public:
 	FFilterState(TSharedRef<FFilter> InFilter)
@@ -213,15 +215,15 @@ public:
 	TSharedPtr<const IFilterOperator> GetSelectedOperator() const { return SelectedOperator; }
 
 	virtual void Update() {};
-	virtual bool ApplyFilter(const FFilterContext& Context) const;
+	UE_API virtual bool ApplyFilter(const FFilterContext& Context) const;
 
-	virtual void SetFilterValue(FString InTextValue);
+	UE_API virtual void SetFilterValue(FString InTextValue);
 
 	virtual bool HasCustomUI() const { return false; }
 	virtual void AddCustomUI(TSharedRef<SHorizontalBox> LeftBox) {}
 
-	virtual bool Equals(const FFilterState& Other) const;
-	virtual TSharedRef<FFilterState> DeepCopy() const;
+	UE_API virtual bool Equals(const FFilterState& Other) const;
+	UE_API virtual TSharedRef<FFilterState> DeepCopy() const;
 
 protected:
 	TSharedRef<FFilter> Filter;
@@ -231,9 +233,9 @@ protected:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilter : public TSharedFromThis<FFilter>
+class FFilter : public TSharedFromThis<FFilter>
 {
-	INSIGHTS_DECLARE_RTTI_BASE(FFilter)
+	INSIGHTS_DECLARE_RTTI_BASE(FFilter, UE_API)
 
 public:
 	FFilter(int32 InKey, FText InName, FText InDesc, EFilterDataType InDataType, TSharedPtr<IFilterValueConverter> InConverter, SupportedOperatorsArrayPtr InSupportedOperators)
@@ -271,19 +273,19 @@ protected:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilterWithSuggestionsValueConverter : public IFilterValueConverter
+class FFilterWithSuggestionsValueConverter : public IFilterValueConverter
 {
 public:
 	virtual bool Convert(const FString& Input, double& Output, FText& OutError) const override { return true; }
-	virtual FText GetTooltipText() const override;
-	virtual FText GetHintText() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetHintText() const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilterWithSuggestions : public FFilter
+class FFilterWithSuggestions : public FFilter
 {
-	INSIGHTS_DECLARE_RTTI(FFilterWithSuggestions, FFilter)
+	INSIGHTS_DECLARE_RTTI(FFilterWithSuggestions, FFilter, UE_API)
 
 public:
 	typedef TFunction<void(const FString& /*Text*/, TArray<FString>& OutSuggestions)> FGetSuggestionsCallback;
@@ -313,11 +315,11 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilterStorage
+class FFilterStorage
 {
 public:
-	FFilterStorage();
-	~FFilterStorage();
+	UE_API FFilterStorage();
+	UE_API ~FFilterStorage();
 
 	const TArray<TSharedPtr<FFilterGroupOperator>>& GetFilterGroupOperators() const { return FilterGroupOperators; }
 
@@ -335,19 +337,19 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFilterService
+class FFilterService
 {
 public:
-	FFilterService();
-	~FFilterService();
+	UE_API FFilterService();
+	UE_API ~FFilterService();
 
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 	static TSharedPtr<FFilterService> Get() { return Instance; }
 
-	void RegisterTabSpawner();
-	void UnregisterTabSpawner();
-	TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
+	UE_API void RegisterTabSpawner();
+	UE_API void UnregisterTabSpawner();
+	UE_API TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
 
 	const TArray<TSharedPtr<FFilterGroupOperator>>& GetFilterGroupOperators() const { return FilterStorage.GetFilterGroupOperators(); }
 
@@ -355,11 +357,11 @@ public:
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> GetIntegerOperators() const { return FilterStorage.GetIntegerOperators(); }
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> GetStringOperators() const { return FilterStorage.GetStringOperators(); }
 
-	TSharedPtr<SWidget> CreateFilterConfiguratorWidget(TSharedPtr<class FFilterConfigurator> FilterConfiguratorViewModel, TWeakPtr<SWidget> ParentWidget = nullptr);
+	UE_API TSharedPtr<SWidget> CreateFilterConfiguratorWidget(TSharedPtr<class FFilterConfigurator> FilterConfiguratorViewModel, TWeakPtr<SWidget> ParentWidget = nullptr);
 
 private:
-	static const FName FilterConfiguratorTabId;
-	static TSharedPtr<FFilterService> Instance;
+	static UE_API const FName FilterConfiguratorTabId;
+	static UE_API TSharedPtr<FFilterService> Instance;
 	FFilterStorage FilterStorage;
 	TSharedPtr<class SAdvancedFilter> PendingWidget;
 	TWeakPtr<SWidget> PendingParentWidget;
@@ -368,3 +370,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

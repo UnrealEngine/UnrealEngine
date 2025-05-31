@@ -11,7 +11,7 @@
 DECLARE_DELEGATE_OneParam(FOnSchematicViewportCreated, const TSharedRef<class SSchematicGraphPanel>&);
 
 /** Arguments used to create a persona viewport tab */
-struct ANIMATIONEDITORWIDGETS_API FSchematicViewportArgs
+struct FSchematicViewportArgs
 {
 	FSchematicViewportArgs()
 	{}
@@ -24,16 +24,16 @@ struct ANIMATIONEDITORWIDGETS_API FSchematicViewportArgs
 };
 
 
-struct ANIMATIONEDITORWIDGETS_API FSchematicViewportTabSummoner : public FWorkflowTabFactory
+struct FSchematicViewportTabSummoner : public FWorkflowTabFactory
 {
 public:
-	static const FName TabID;
+	static ANIMATIONEDITORWIDGETS_API const FName TabID;
 	
 public:
-	FSchematicViewportTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FSchematicViewportArgs& InArgs);
+	ANIMATIONEDITORWIDGETS_API FSchematicViewportTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FSchematicViewportArgs& InArgs);
 	
-	virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> TabManager, const FApplicationMode* CurrentApplicationMode) const;
-	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	ANIMATIONEDITORWIDGETS_API virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> TabManager, const FApplicationMode* CurrentApplicationMode) const;
+	ANIMATIONEDITORWIDGETS_API virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
 	TWeakPtr<FSchematicGraphModel> SchematicGraphWeak;
 	FOnSchematicViewportCreated OnViewportCreated;

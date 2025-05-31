@@ -9,7 +9,7 @@ namespace UE::Insights
 
 class FFilterContext;
 
-class TRACEINSIGHTSCORE_API IFilterExecutor
+class IFilterExecutor
 {
 public:
 	virtual bool ApplyFilters(const class FFilterContext& Context) const = 0;

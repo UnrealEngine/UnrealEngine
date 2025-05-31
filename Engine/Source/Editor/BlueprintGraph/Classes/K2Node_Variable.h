@@ -23,6 +23,8 @@
 
 #include "K2Node_Variable.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FProperty;
 class UActorComponent;
@@ -46,8 +48,8 @@ namespace ESelfContextInfo
 	};
 }
 
-UCLASS(abstract)
-class BLUEPRINTGRAPH_API UK2Node_Variable : public UK2Node
+UCLASS(MinimalAPI, abstract)
+class UK2Node_Variable : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
@@ -75,47 +77,47 @@ protected:
 	 * Remap a reference from one variable to another, if this variable is of class type 'MatchInVariableClass', and if linked to anything that is a child of 'RemapIfLinkedToClass'.
 	 * Only intended for versioned fixup where redirects can't be applied.
 	 */
-	bool RemapRestrictedLinkReference(FName OldVariableName, FName NewVariableName, const UClass* MatchInVariableClass, const UClass* RemapIfLinkedToClass, bool bLogWarning);
+	UE_API bool RemapRestrictedLinkReference(FName OldVariableName, FName NewVariableName, const UClass* MatchInVariableClass, const UClass* RemapIfLinkedToClass, bool bLogWarning);
 
 public:
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin UEdGraphNode Interface
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FString GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const override;
-	virtual void ReconstructNode() override;
-	virtual FString GetDocumentationLink() const override;
-	virtual FString GetDocumentationExcerptName() const override;
-	virtual FName GetCornerIcon() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual void AutowireNewNode(UEdGraphPin* FromPin) override;
-	virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
-	virtual void PostPasteNode() override;
-	virtual bool HasDeprecatedReference() const override;
-	virtual FEdGraphNodeDeprecationResponse GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
-	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
-	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
-	virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FString GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const override;
+	UE_API virtual void ReconstructNode() override;
+	UE_API virtual FString GetDocumentationLink() const override;
+	UE_API virtual FString GetDocumentationExcerptName() const override;
+	UE_API virtual FName GetCornerIcon() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual void AutowireNewNode(UEdGraphPin* FromPin) override;
+	UE_API virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual bool HasDeprecatedReference() const override;
+	UE_API virtual FEdGraphNodeDeprecationResponse GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
+	UE_API virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin K2Node Interface
 	virtual bool DrawNodeAsVariable() const override { return true; }
-	virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex)  const override;
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
-	virtual FText GetToolTipHeading() const override;
-	virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
-	virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) override;
-	virtual void ReplaceReferences(UBlueprint* InBlueprint, UBlueprint* InReplacementBlueprint, const FMemberReference& InSource, const FMemberReference& InReplacement) override;
-	virtual bool ReferencesVariable(const FName& InVarName, const UStruct* InScope) const override;
+	UE_API virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex)  const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual FText GetToolTipHeading() const override;
+	UE_API virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
+	UE_API virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) override;
+	UE_API virtual void ReplaceReferences(UBlueprint* InBlueprint, UBlueprint* InReplacementBlueprint, const FMemberReference& InSource, const FMemberReference& InReplacement) override;
+	UE_API virtual bool ReferencesVariable(const FName& InVarName, const UStruct* InScope) const override;
 	//~ End K2Node Interface
 
 	/** Set up this variable node from the supplied FProperty */
-	void SetFromProperty(const FProperty* Property, bool bSelfContext, UClass* OwnerClass);
+	UE_API void SetFromProperty(const FProperty* Property, bool bSelfContext, UClass* OwnerClass);
 
 	/** Util to get variable name as a string */
 	FString GetVarNameString() const
@@ -143,10 +145,10 @@ public:
 	 *
 	 * @return	true if it succeeds, false if it fails.
 	 */
-	bool CreatePinForVariable(EEdGraphPinDirection Direction, FName InPinName = NAME_None);
+	UE_API bool CreatePinForVariable(EEdGraphPinDirection Direction, FName InPinName = NAME_None);
 
 	/** Creates 'self' pin */
-	void CreatePinForSelf();
+	UE_API void CreatePinForSelf();
 
 	/**
 	 * Creates a reader or writer pin for a variable from an old pin.
@@ -157,31 +159,31 @@ public:
 	 *
 	 * @return	true if it succeeds, false if it fails.
 	 */
-	bool RecreatePinForVariable(EEdGraphPinDirection Direction, TArray<UEdGraphPin*>& OldPins, FName InPinName = NAME_None);
+	UE_API bool RecreatePinForVariable(EEdGraphPinDirection Direction, TArray<UEdGraphPin*>& OldPins, FName InPinName = NAME_None);
 
 	/** Get the class to look for this variable in */
-	UClass* GetVariableSourceClass() const;
+	UE_API UClass* GetVariableSourceClass() const;
 
 	/** Get the FProperty for this variable node */
-	FProperty* GetPropertyForVariable() const;
-	FProperty* GetPropertyForVariableFromSkeleton() const;
+	UE_API FProperty* GetPropertyForVariable() const;
+	UE_API FProperty* GetPropertyForVariableFromSkeleton() const;
 
 	/** Returns true if the variable names match, this looks for redirectors */
-	static bool DoesRenamedVariableMatch(FName OldVariableName, FName NewVariableName, UStruct* StructType);
+	static UE_API bool DoesRenamedVariableMatch(FName OldVariableName, FName NewVariableName, UStruct* StructType);
 
 private:
 	/** 
 	 * Gets the property for the variable on the owning class or on the owning class's sparse class data structure.
 	 */
-	FProperty* GetPropertyForVariable_Internal(UClass* OwningClass) const;
+	UE_API FProperty* GetPropertyForVariable_Internal(UClass* OwningClass) const;
 
 public:
 
 	/** Accessor for the value output pin of the node */
-	UEdGraphPin* GetValuePin() const;
+	UE_API UEdGraphPin* GetValuePin() const;
 
 	/** Validates there are no errors in the node */
-	void CheckForErrors(const class UEdGraphSchema_K2* Schema, class FCompilerResultsLog& MessageLog);
+	UE_API void CheckForErrors(const class UEdGraphSchema_K2* Schema, class FCompilerResultsLog& MessageLog);
 
 	/**
 	 * Utility method intended to serve as a choke point for various slate 
@@ -192,7 +194,7 @@ public:
 	 * @param  IconColorOut	A color out, further discerning the variable's type.
 	 * @return A icon representing the specified variable's type.
 	 */
-	static FSlateIcon GetVariableIconAndColor(const UStruct* VarScope, FName VarName, FLinearColor& IconColorOut);
+	static UE_API FSlateIcon GetVariableIconAndColor(const UStruct* VarScope, FName VarName, FLinearColor& IconColorOut);
 
 	/**
 	 * Utility method intended to serve as a choke point for various slate 
@@ -202,7 +204,7 @@ public:
 	 * @param  IconColorOut	A color out, further discerning the variable's type.
 	 * @return A icon representing the specified variable's type.
 	 */
-	static FSlateIcon GetVarIconFromPinType(const FEdGraphPinType& InPinType, FLinearColor& IconColorOut);
+	static UE_API FSlateIcon GetVarIconFromPinType(const FEdGraphPinType& InPinType, FLinearColor& IconColorOut);
 
 protected:
 	/**
@@ -210,19 +212,20 @@ protected:
 	 * 
 	 * @return 
 	 */
-	FBPVariableDescription const* GetBlueprintVarDescription() const;
+	UE_API FBPVariableDescription const* GetBlueprintVarDescription() const;
 
 	/**
 	 * Utility function to retrieve actor component for variable property.
 	 *
 	 * @return Found UActorComponent for the FProperty, else nullptr
 	 */
-	const UActorComponent* GetActorComponent(const FProperty* VariableProperty) const;
+	UE_API const UActorComponent* GetActorComponent(const FProperty* VariableProperty) const;
 
 	/** Adds the variable reference to the suppressed deprecation warnings list */
-	void SuppressDeprecationWarning() const;
+	UE_API void SuppressDeprecationWarning() const;
 
 	/** Returns whether a Function Graph contains a parameter with the given name */
-	static bool FunctionParameterExists(const UEdGraph* InFunctionGraph, const FName InParameterName);
+	static UE_API bool FunctionParameterExists(const UEdGraph* InFunctionGraph, const FName InParameterName);
 };
 
+#undef UE_API

@@ -12,33 +12,33 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(InsightsTestRunner, Log, All);
 
-class TRACEINSIGHTS_API FInsightsTestRunner : public TSharedFromThis<FInsightsTestRunner>, public IInsightsComponent
+class FInsightsTestRunner : public TSharedFromThis<FInsightsTestRunner>, public IInsightsComponent
 {
 public:
-	virtual ~FInsightsTestRunner();
+	TRACEINSIGHTS_API virtual ~FInsightsTestRunner();
 
-	void ScheduleCommand(const FString& InCmd);
+	TRACEINSIGHTS_API void ScheduleCommand(const FString& InCmd);
 
-	virtual void Initialize(IUnrealInsightsModule& InsightsModule) override;
-	virtual void Shutdown() override;
-	virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
-	virtual void UnregisterMajorTabs() override;
+	TRACEINSIGHTS_API virtual void Initialize(IUnrealInsightsModule& InsightsModule) override;
+	TRACEINSIGHTS_API virtual void Shutdown() override;
+	TRACEINSIGHTS_API virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
+	TRACEINSIGHTS_API virtual void UnregisterMajorTabs() override;
 
-	static TSharedPtr<FInsightsTestRunner> CreateInstance();
-	static TSharedPtr<FInsightsTestRunner> Get();
+	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> CreateInstance();
+	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> Get();
 
-	bool Tick(float DeltaTime);
+	TRACEINSIGHTS_API bool Tick(float DeltaTime);
 
 	void SetAutoQuit(bool InAutoQuit) { bAutoQuit = InAutoQuit; }
 	bool GetAutoQuit() const { return bAutoQuit; }
 
 	void SetInitAutomationModules(bool InInitAutomationModules) { bInitAutomationModules = InInitAutomationModules; }
 	bool GetInitAutomationModules() const { return bInitAutomationModules; }
-	void RunTests();
+	TRACEINSIGHTS_API void RunTests();
 
 private:
-	TSharedRef<SDockTab> SpawnAutomationWindowTab(const FSpawnTabArgs& Args);
-	void OnSessionAnalysisCompleted();
+	TRACEINSIGHTS_API TSharedRef<SDockTab> SpawnAutomationWindowTab(const FSpawnTabArgs& Args);
+	TRACEINSIGHTS_API void OnSessionAnalysisCompleted();
 
 private:
 	/** The delegate to be invoked when this manager ticks. */
@@ -56,9 +56,9 @@ private:
 	bool bIsRunningTests = false;
 	bool bIsAnalysisComplete = false;
 
-	static const TCHAR* AutoQuitMsgOnComplete;
+	static TRACEINSIGHTS_API const TCHAR* AutoQuitMsgOnComplete;
 
-	static TSharedPtr<FInsightsTestRunner> Instance;
+	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> Instance;
 };
 
 #endif //UE_BUILD_SHIPPING && !WITH_EDITOR

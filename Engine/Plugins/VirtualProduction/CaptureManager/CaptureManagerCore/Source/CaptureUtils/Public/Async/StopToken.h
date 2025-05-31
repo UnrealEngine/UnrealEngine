@@ -4,12 +4,14 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
 struct FSharedState;
 
-class CAPTUREUTILS_API FStopToken
+class FStopToken
 {
 public:
 
@@ -19,31 +21,31 @@ public:
 	FStopToken& operator=(const FStopToken& InOther) = default;
 	FStopToken& operator=(FStopToken&& InOther) = default;
 
-	bool IsStopRequested() const;
+	UE_API bool IsStopRequested() const;
 
 private:
 
 	friend class FStopRequester;
 
-	FStopToken(TWeakPtr<const FSharedState> InSharedState);
+	UE_API FStopToken(TWeakPtr<const FSharedState> InSharedState);
 
 	TWeakPtr<const FSharedState> SharedStateWeak;
 };
 
-class CAPTUREUTILS_API FStopRequester
+class FStopRequester
 {
 public:
-	FStopRequester();
+	UE_API FStopRequester();
 
 	FStopRequester(const FStopRequester& InOther) = default;
 	FStopRequester(FStopRequester&& InOther) = default;
 	FStopRequester& operator=(const FStopRequester& InOther) = default;
 	FStopRequester& operator=(FStopRequester&& InOther) = default;
 
-	void RequestStop();
-	bool IsStopRequested() const;
+	UE_API void RequestStop();
+	UE_API bool IsStopRequested() const;
 
-	FStopToken CreateToken() const;
+	UE_API FStopToken CreateToken() const;
 
 private:
 
@@ -51,3 +53,5 @@ private:
 };
 
 }
+
+#undef UE_API

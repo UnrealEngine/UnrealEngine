@@ -4,15 +4,17 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API GEOMETRYCACHESTREAMER_API
+
 struct FGeometryCacheMeshData;
 class IGeometryCacheStream;
 class UGeometryCacheTrack;
 
 /** Interface to the GeometryCache Streamer that streams data for registered GeometryCacheTracks */
-class GEOMETRYCACHESTREAMER_API IGeometryCacheStreamer
+class IGeometryCacheStreamer
 {
 public:
-	static IGeometryCacheStreamer& Get();
+	static UE_API IGeometryCacheStreamer& Get();
 
 	/** Register the given Track and its associated Stream with the Streamer. The Streamer takes ownership of the Stream */
 	virtual void RegisterTrack(UGeometryCacheTrack* Track, IGeometryCacheStream* Stream) = 0;
@@ -28,3 +30,5 @@ public:
 	 */
 	virtual bool TryGetFrameData(UGeometryCacheTrack* Track, int32 FrameIndex, FGeometryCacheMeshData& OutMeshData) = 0;
 };
+
+#undef UE_API

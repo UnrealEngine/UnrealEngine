@@ -4,25 +4,29 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 enum class EStateTreeStateSelectionBehavior : uint8;
 enum class EStateTreeStateType : uint8;
 
 class ISlateStyle;
 
-class STATETREEEDITORMODULE_API FStateTreeEditorStyle
+class FStateTreeEditorStyle
 	: public FSlateStyleSet
 {
 public:
-	static FStateTreeEditorStyle& Get();
+	static UE_API FStateTreeEditorStyle& Get();
 	
-	static const FSlateBrush* GetBrushForSelectionBehaviorType(EStateTreeStateSelectionBehavior InBehaviour, bool bHasChildren, EStateTreeStateType StateType);	
+	static UE_API const FSlateBrush* GetBrushForSelectionBehaviorType(EStateTreeStateSelectionBehavior InBehaviour, bool bHasChildren, EStateTreeStateType StateType);	
 
 protected:
 	friend class FStateTreeEditorModule;
 
-	static void Register();
-	static void Unregister();
+	static UE_API void Register();
+	static UE_API void Unregister();
 
 private:
-	FStateTreeEditorStyle();
+	UE_API FStateTreeEditorStyle();
 };
+
+#undef UE_API

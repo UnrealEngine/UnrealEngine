@@ -6,13 +6,17 @@
 #include "UObject/Object.h"
 #include "IDetailCustomization.h"
 
-class CAPTUREDATAEDITOR_API FFootageCaptureDataCustomization
+#define UE_API CAPTUREDATAEDITOR_API
+
+class FFootageCaptureDataCustomization
 	: public IDetailCustomization
 {
 public:
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	//~Begin IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 	//~End IDetailCustomization interface
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "TransformTypes.h"
 
+#define UE_API MODELINGOPERATORSEDITORONLY_API
+
 struct FMeshDescription;
 
 namespace UE
@@ -16,7 +18,7 @@ namespace Geometry
 {
 
 
-class MODELINGOPERATORSEDITORONLY_API FVoxelMergeMeshesOp : public FDynamicMeshOperator
+class FVoxelMergeMeshesOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FVoxelMergeMeshesOp() {}
@@ -38,14 +40,16 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 private:
 
 	// compute the voxel size based on the voxel count and the input geometry
-	float ComputeVoxelSize() const;
+	UE_API float ComputeVoxelSize() const;
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

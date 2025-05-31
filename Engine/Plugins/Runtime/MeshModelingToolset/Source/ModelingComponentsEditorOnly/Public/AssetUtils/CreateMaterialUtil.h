@@ -29,7 +29,7 @@ namespace AssetUtils
 	/**
 	 * Options for new UMaterial asset created by Create() functions below.
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FMaterialAssetOptions
+	struct FMaterialAssetOptions
 	{
 		// this package will be used if it is not null, otherwise a new package will be created at NewAssetPath
 		UPackage* UsePackage = nullptr;
@@ -42,7 +42,7 @@ namespace AssetUtils
 	 * Output information about a newly-created UMaterial, returned by Create functions below.
 	 * Some fields may be null, if the relevant function did not create that type of object
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FMaterialAssetResults
+	struct FMaterialAssetResults
 	{
 		UMaterial* NewMaterial = nullptr;
 		UMaterialInstanceConstant* NewMaterialInstance = nullptr;

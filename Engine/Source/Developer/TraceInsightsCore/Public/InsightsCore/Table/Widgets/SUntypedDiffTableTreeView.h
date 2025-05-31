@@ -12,24 +12,26 @@
 #include "InsightsCore/Table/ViewModels/UntypedTable.h"
 #include "InsightsCore/Table/Widgets/SUntypedTableTreeView.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API SUntypedDiffTableTreeView : public SUntypedTableTreeView
+class SUntypedDiffTableTreeView : public SUntypedTableTreeView
 {
 public:
-	void UpdateSourceTableA(const FString& Name, TSharedPtr<TraceServices::IUntypedTable> SourceTable);
-	void UpdateSourceTableB(const FString& Name, TSharedPtr<TraceServices::IUntypedTable> SourceTable);
+	UE_API void UpdateSourceTableA(const FString& Name, TSharedPtr<TraceServices::IUntypedTable> SourceTable);
+	UE_API void UpdateSourceTableB(const FString& Name, TSharedPtr<TraceServices::IUntypedTable> SourceTable);
 
 protected:
-	FReply SwapTables_OnClicked();
-	FText GetSwapButtonText() const;
+	UE_API FReply SwapTables_OnClicked();
+	UE_API FText GetSwapButtonText() const;
 
-	virtual TSharedPtr<SWidget> ConstructToolbar() override;
+	UE_API virtual TSharedPtr<SWidget> ConstructToolbar() override;
 
-	void RequestMergeTables();
+	UE_API void RequestMergeTables();
 
 private:
 	TSharedPtr<TraceServices::IUntypedTable> SourceTableA;
@@ -41,3 +43,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

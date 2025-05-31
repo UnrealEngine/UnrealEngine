@@ -9,6 +9,8 @@
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FSlateBrush;
@@ -17,7 +19,7 @@ namespace UE::Insights { class FDrawContext; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTooltipDrawState
+class FTooltipDrawState
 {
 public:
 	static constexpr float BorderX = 6.0f;
@@ -29,9 +31,9 @@ public:
 	static constexpr float DefaultLineHeight = 14.0f;
 	static constexpr float NameValueDX = 2.0f;
 
-	static FLinearColor DefaultTitleColor;
-	static FLinearColor DefaultNameColor;
-	static FLinearColor DefaultValueColor;
+	static UE_API FLinearColor DefaultTitleColor;
+	static UE_API FLinearColor DefaultNameColor;
+	static UE_API FLinearColor DefaultValueColor;
 
 private:
 	enum class FDrawTextType
@@ -53,18 +55,18 @@ private:
 	};
 
 public:
-	FTooltipDrawState();
-	~FTooltipDrawState();
+	UE_API FTooltipDrawState();
+	UE_API ~FTooltipDrawState();
 
-	void Reset();
+	UE_API void Reset();
 
-	void ResetContent();
-	void AddTitle(FStringView Title);
-	void AddTitle(FStringView Title, const FLinearColor& Color);
-	void AddNameValueTextLine(FStringView Name, FStringView Value);
-	void AddTextLine(FStringView Text, const FLinearColor& Color);
-	void AddTextLine(const float X, const float Y, FStringView Text, const FLinearColor& Color);
-	void UpdateLayout(); // updates ValueOffsetX and DesiredSize
+	UE_API void ResetContent();
+	UE_API void AddTitle(FStringView Title);
+	UE_API void AddTitle(FStringView Title, const FLinearColor& Color);
+	UE_API void AddNameValueTextLine(FStringView Name, FStringView Value);
+	UE_API void AddTextLine(FStringView Text, const FLinearColor& Color);
+	UE_API void AddTextLine(const float X, const float Y, FStringView Text, const FLinearColor& Color);
+	UE_API void UpdateLayout(); // updates ValueOffsetX and DesiredSize
 
 	const FLinearColor& GetBackgroundColor() const { return BackgroundColor; }
 	void SetBackgroundColor(const FLinearColor& InBackgroundColor) { BackgroundColor = InBackgroundColor; }
@@ -78,13 +80,13 @@ public:
 	const FVector2D& GetSize() const { return Size; }
 	const FVector2D& GetDesiredSize() const { return DesiredSize; }
 
-	void Update(); // updates current Opacity and Size
+	UE_API void Update(); // updates current Opacity and Size
 
 	const FVector2D& GetPosition() const { return Position; }
-	void SetPosition(const FVector2D& MousePosition, const float MinX, const float MaxX, const float MinY, const float MaxY);
+	UE_API void SetPosition(const FVector2D& MousePosition, const float MinX, const float MaxX, const float MinY, const float MaxY);
 	void SetPosition(const float PosX, const float PosY) { Position.X = PosX; Position.Y = PosY; }
 
-	void Draw(const UE::Insights::FDrawContext& DrawContext) const;
+	UE_API void Draw(const UE::Insights::FDrawContext& DrawContext) const;
 
 	void SetFontScale(float InFontScale) { FontScale = InFontScale; }
 	float GetFontScale() const { return FontScale; }
@@ -115,3 +117,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

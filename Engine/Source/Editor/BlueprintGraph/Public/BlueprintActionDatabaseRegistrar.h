@@ -12,6 +12,8 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class IAssetTools;
 class UBlueprintNodeSpawner;
 class UClass;
@@ -28,7 +30,7 @@ struct FAssetData;
  * a chance to register its own actions (specifically for UK2Nodes in other
  * modules that the database doesn't have access to).
  */
-class BLUEPRINTGRAPH_API FBlueprintActionDatabaseRegistrar
+class FBlueprintActionDatabaseRegistrar
 {
 public:
 	/**
@@ -38,7 +40,7 @@ public:
 	 *
 	 * @param  NodeSpawner	The new node spawner that you wish to register.
 	 */
-	bool AddBlueprintAction(UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UBlueprintNodeSpawner* NodeSpawner);
 
 	/**
 	 * Each action should be recorded under a specific UField key; primarily to
@@ -48,11 +50,11 @@ public:
 	 * @param  FieldOwner	A field object that the node is associated with (flags when this action should be updated).
 	 * @param  NodeSpawner	The new node spawner that you wish to register.
 	 */
-	bool AddBlueprintAction(UClass const* ClassOwner, UBlueprintNodeSpawner* NodeSpawner);
-	bool AddBlueprintAction(UEnum const* EnumOwner, UBlueprintNodeSpawner* NodeSpawner);
-	bool AddBlueprintAction(UScriptStruct const* StructOwner, UBlueprintNodeSpawner* NodeSpawner);
-	bool AddBlueprintAction(UField const* FieldOwner, UBlueprintNodeSpawner* NodeSpawner);
-	bool AddBlueprintAction(FAssetData const& AssetDataOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UClass const* ClassOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UEnum const* EnumOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UScriptStruct const* StructOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UField const* FieldOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(FAssetData const& AssetDataOwner, UBlueprintNodeSpawner* NodeSpawner);
 
 	/**
 	 * Special case for asset bound actions (we want to clean-up/refresh these
@@ -61,7 +63,7 @@ public:
 	 * @param  AssetOwner	An asset object that the node is associated with (flags when this action should be updated).
 	 * @param  NodeSpawner	The new node spawner that you wish to register.
 	 */
-	bool AddBlueprintAction(UObject const* AssetOwner, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddBlueprintAction(UObject const* AssetOwner, UBlueprintNodeSpawner* NodeSpawner);
 
 	/**
 	 * Occasionally (when an asset is added/refreshed), this registrar will be
@@ -73,8 +75,8 @@ public:
 	 * @param  OwnerKey		The key you wish to register your action(s) under.
 	 * @return True if the OwnerKey would is allowed to register actions, false if it would be blocked.
 	 */
-	bool IsOpenForRegistration(UObject const* OwnerKey);
-	bool IsOpenForRegistration(FAssetData const& AssetDataOwner);
+	UE_API bool IsOpenForRegistration(UObject const* OwnerKey);
+	UE_API bool IsOpenForRegistration(FAssetData const& AssetDataOwner);
 
 	/** Returns the current key the registrar is being filtered using */
 	UObject const* GetActionKeyFilter() const
@@ -90,7 +92,7 @@ public:
 	* @param  MakeActionCallback
 	* @return
 	*/
-	int32 RegisterStructActions(const FMakeStructSpawnerDelegate& MakeActionCallback);
+	UE_API int32 RegisterStructActions(const FMakeStructSpawnerDelegate& MakeActionCallback);
 
 	/// 
 	DECLARE_DELEGATE_RetVal_OneParam(UBlueprintNodeSpawner*, FMakeEnumSpawnerDelegate, const UEnum*);
@@ -100,7 +102,7 @@ public:
 	 * @param  MakeActionCallback
 	 * @return
 	 */
-	int32 RegisterEnumActions(const FMakeEnumSpawnerDelegate& MakeActionCallback);
+	UE_API int32 RegisterEnumActions(const FMakeEnumSpawnerDelegate& MakeActionCallback);
 
 	/// 
 	DECLARE_DELEGATE_RetVal_OneParam(UBlueprintNodeSpawner*, FMakeFuncSpawnerDelegate, const UFunction*);
@@ -123,7 +125,7 @@ private:
 
 	/** Only FBlueprintActionDatabase can spawn and distribute this. */
 	friend class FBlueprintActionDatabase;
-	FBlueprintActionDatabaseRegistrar(FActionRegistry& Database, FUnloadedActionRegistry& UnloadedDatabase, FPrimingQueue& PrimingQueue, TSubclassOf<UEdGraphNode> DefaultKey = nullptr);
+	UE_API FBlueprintActionDatabaseRegistrar(FActionRegistry& Database, FUnloadedActionRegistry& UnloadedDatabase, FPrimingQueue& PrimingQueue, TSubclassOf<UEdGraphNode> DefaultKey = nullptr);
 
 	/**
 	 * 
@@ -132,7 +134,7 @@ private:
 	 * @param  MakeActionCallback    
 	 * @return 
 	 */
-	int32 RegisterClassFactoryActions(const UClass* TargetType, const FMakeFuncSpawnerDelegate& MakeActionCallback);
+	UE_API int32 RegisterClassFactoryActions(const UClass* TargetType, const FMakeFuncSpawnerDelegate& MakeActionCallback);
 
 	/**
 	 * Internal method that actually adds the action to the database.
@@ -140,7 +142,7 @@ private:
 	 * @param  ActionKey	The key you want the action listed under.
 	 * @param  NodeSpawner	The new node spawner that you wish to register.
 	 */
-	bool AddActionToDatabase(UObject const* ActionKey, UBlueprintNodeSpawner* NodeSpawner);
+	UE_API bool AddActionToDatabase(UObject const* ActionKey, UBlueprintNodeSpawner* NodeSpawner);
 
 private:
 	/** The node type that this is currently passed to (acts as a fallback database key). */
@@ -166,3 +168,5 @@ private:
 	/** Cached ptr to asset tools to avoid LoadModule calls per-AddBlueprintAction call */
 	IAssetTools* AssetTools;
 };
+
+#undef UE_API

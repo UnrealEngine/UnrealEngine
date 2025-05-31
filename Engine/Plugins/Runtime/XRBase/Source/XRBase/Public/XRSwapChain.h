@@ -11,16 +11,18 @@
 
 #include <atomic>
 
+#define UE_API XRBASE_API
+
 class FRHICommandListImmediate;
 
 //-------------------------------------------------------------------------------------------------
 // FXRSwapChain
 //-------------------------------------------------------------------------------------------------
 
-class XRBASE_API FXRSwapChain : public TSharedFromThis<FXRSwapChain, ESPMode::ThreadSafe>
+class FXRSwapChain : public TSharedFromThis<FXRSwapChain, ESPMode::ThreadSafe>
 {
 public:
-	FXRSwapChain(TArray<FTextureRHIRef>&& InRHITextureSwapChain, const FTextureRHIRef& AliasedTexture);
+	UE_API FXRSwapChain(TArray<FTextureRHIRef>&& InRHITextureSwapChain, const FTextureRHIRef& AliasedTexture);
 	virtual ~FXRSwapChain() {}
 
 	const FTextureRHIRef& GetTextureRef() const { return RHITexture; }
@@ -33,7 +35,7 @@ public:
 
 	uint32 GetSwapChainIndex_RHIThread() { return SwapChainIndex_RHIThread; }
 
-	virtual void IncrementSwapChainIndex_RHIThread();
+	UE_API virtual void IncrementSwapChainIndex_RHIThread();
 
 	virtual void WaitCurrentImage_RHIThread(int64 TimeoutNanoseconds = 0) {} // Default to no timeout (immediate).
 	virtual void ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdContext) {}
@@ -41,7 +43,7 @@ public:
 	void SetDebugLabel(FStringView NewLabel) { DebugLabel = NewLabel; }
 
 protected:
-	virtual void ReleaseResources_RHIThread();
+	UE_API virtual void ReleaseResources_RHIThread();
 
 	FTextureRHIRef RHITexture;
 	TArray<FTextureRHIRef> RHITextureSwapChain;
@@ -61,3 +63,4 @@ FXRSwapChainPtr CreateXRSwapChain(TArray<FTextureRHIRef>&& InRHITextureSwapChain
 
 
 
+#undef UE_API

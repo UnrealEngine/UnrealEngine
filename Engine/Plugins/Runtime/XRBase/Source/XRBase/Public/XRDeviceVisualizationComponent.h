@@ -8,12 +8,14 @@
 #include "UObject/ObjectMacros.h"
 #include "XRDeviceVisualizationComponent.generated.h"
 
+#define UE_API XRBASE_API
+
 class UMaterialInterface;
 class UMotionControllerComponent;
 class UStaticMesh;
 
-UCLASS(Blueprintable, meta = (BlueprintSpawnableComponent), ClassGroup = MotionController)
-class XRBASE_API UXRDeviceVisualizationComponent : public UStaticMeshComponent
+UCLASS(MinimalAPI, Blueprintable, meta = (BlueprintSpawnableComponent), ClassGroup = MotionController)
+class UXRDeviceVisualizationComponent : public UStaticMeshComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -22,35 +24,35 @@ class XRBASE_API UXRDeviceVisualizationComponent : public UStaticMeshComponent
 	bool bIsVisualizationActive;
 
 	UFUNCTION(BlueprintSetter)
-	void SetIsVisualizationActive(bool bNewVisualizationState);
+	UE_API void SetIsVisualizationActive(bool bNewVisualizationState);
 
 	/** Determines the source of the desired model. By default, the active XR system(s) will be queried and (if available) will provide a model for the associated device. NOTE: this may fail if there's no default model; use 'Custom' to specify your own. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetDisplayModelSource, Category = "Visualization")
 	FName DisplayModelSource; 
 
-	static FName CustomModelSourceId;
+	static UE_API FName CustomModelSourceId;
 	UFUNCTION(BlueprintSetter)
-	void SetDisplayModelSource(const FName NewDisplayModelSource); 
+	UE_API void SetDisplayModelSource(const FName NewDisplayModelSource); 
 
 	/** A mesh override that'll be displayed attached to this MotionController. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetCustomDisplayMesh, Category = "Visualization")
 	TObjectPtr<UStaticMesh> CustomDisplayMesh; 
 
 	UFUNCTION(BlueprintSetter)
-	void SetCustomDisplayMesh(UStaticMesh* NewDisplayMesh); 
+	UE_API void SetCustomDisplayMesh(UStaticMesh* NewDisplayMesh); 
 
 	/** Material overrides for the specified display mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visualization")
 	TArray<TObjectPtr<UMaterialInterface>> DisplayMeshMaterialOverrides; 
 
 	/** Callback for asynchronous display model loads (to set materials, etc.) */
-	void OnDisplayModelLoaded(UPrimitiveComponent* DisplayComponent); 
+	UE_API void OnDisplayModelLoaded(UPrimitiveComponent* DisplayComponent); 
 
 	/** Set by the parent MotionController once tracking kicks in. */
 	bool bIsRenderingActive;
 
 	/** Whether this component can be displayed, depending on whether the parent MotionController has activated its rendering. */
-	bool CanDeviceBeDisplayed();
+	UE_API bool CanDeviceBeDisplayed();
 
 	FName MotionSource;
 
@@ -65,22 +67,24 @@ class XRBASE_API UXRDeviceVisualizationComponent : public UStaticMeshComponent
 
 	FXRDeviceId DisplayDeviceId;
 
-	void RefreshMesh();
-	UMotionControllerComponent* FindParentMotionController();
-	void SetMaterials(int32 MatCount);
-	void OnRegister() override;
-	void OnUnregister() override;
+	UE_API void RefreshMesh();
+	UE_API UMotionControllerComponent* FindParentMotionController();
+	UE_API void SetMaterials(int32 MatCount);
+	UE_API void OnRegister() override;
+	UE_API void OnUnregister() override;
 #if WITH_EDITOR
-	void OnCloseVREditor();
+	UE_API void OnCloseVREditor();
 #endif
 
 public:
 
 	UFUNCTION(BlueprintSetter, Category="MotionController")
-	void SetIsRenderingActive(bool bRenderingIsActive);
+	UE_API void SetIsRenderingActive(bool bRenderingIsActive);
 
 private:
-	void OnInteractionProfileChanged();
+	UE_API void OnInteractionProfileChanged();
 
 	bool bInteractionProfilePresent = false;
 };
+
+#undef UE_API

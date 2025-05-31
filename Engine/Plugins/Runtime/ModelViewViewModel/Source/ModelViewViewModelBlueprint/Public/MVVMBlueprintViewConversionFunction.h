@@ -10,6 +10,8 @@
 
 #include "MVVMBlueprintViewConversionFunction.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UK2Node;
 class UEdGraphPin;
 class UEdGraph;
@@ -21,65 +23,65 @@ struct FEdGraphEditAction;
  * 
  * Internally that function may be using native C++, K2Nodes, UFunctions, Events, etc.
  */
-UCLASS()
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintViewConversionFunction : public UObject
+UCLASS(MinimalAPI)
+class UMVVMBlueprintViewConversionFunction : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	static bool IsValidConversionFunction(const UBlueprint* WidgetBlueprint, const UFunction* Function);
-	static bool IsValidConversionNode(const UBlueprint* WidgetBlueprint, const TSubclassOf<UK2Node> Function);
+	static UE_API bool IsValidConversionFunction(const UBlueprint* WidgetBlueprint, const UFunction* Function);
+	static UE_API bool IsValidConversionNode(const UBlueprint* WidgetBlueprint, const TSubclassOf<UK2Node> Function);
 
 public:
 	/** @return the conversion function uses at runtime. The wrapper function if complex or GetFunction is simple. */
-	const UFunction* GetCompiledFunction(const UClass* SelfContext) const;
+	UE_API const UFunction* GetCompiledFunction(const UClass* SelfContext) const;
 
 	/** @return the conversion function uses at runtime. The wrapper function if complex or GetFunction is simple. */
-	FName GetCompiledFunctionName(const UClass* SelfContext) const;
+	UE_API FName GetCompiledFunctionName(const UClass* SelfContext) const;
 
 	/** @return the conversion function. */
 	UE_DEPRECATED(5.4, "GetConversionFunction that returns a variant is deprecated.")
-	TVariant<const UFunction*, TSubclassOf<UK2Node>> GetConversionFunction(const UBlueprint* SelfContext) const;
+	UE_API TVariant<const UFunction*, TSubclassOf<UK2Node>> GetConversionFunction(const UBlueprint* SelfContext) const;
 
 	/** @return the conversion function. */
-	FMVVMBlueprintFunctionReference GetConversionFunction() const;
+	UE_API FMVVMBlueprintFunctionReference GetConversionFunction() const;
 
 	/** Set the function. Generate a Graph. */
-	void Initialize(UBlueprint* SelfContext, FName GraphName, FMVVMBlueprintFunctionReference Function);
+	UE_API void Initialize(UBlueprint* SelfContext, FName GraphName, FMVVMBlueprintFunctionReference Function);
 
 	/** Set the function. Generate a Graph. */
-	void InitializeFromFunction(UBlueprint* SelfContext, FName GraphName, const UFunction* Function);
+	UE_API void InitializeFromFunction(UBlueprint* SelfContext, FName GraphName, const UFunction* Function);
 
 	// For deprecation
-	void Deprecation_InitializeFromWrapperGraph(UBlueprint* SelfContext, UEdGraph* Graph);
+	UE_API void Deprecation_InitializeFromWrapperGraph(UBlueprint* SelfContext, UEdGraph* Graph);
 
 	// For deprecation
-	void Deprecation_InitializeFromMemberReference(UBlueprint* SelfContext, FName GraphName, FMemberReference MemberReference, const FMVVMBlueprintPropertyPath& Source);
+	UE_API void Deprecation_InitializeFromMemberReference(UBlueprint* SelfContext, FName GraphName, FMemberReference MemberReference, const FMVVMBlueprintPropertyPath& Source);
 
 	// For deprecation
-	void Deprecation_SetWrapperGraphName(UBlueprint* Context, FName GraphName, const FMVVMBlueprintPropertyPath& Source);
+	UE_API void Deprecation_SetWrapperGraphName(UBlueprint* Context, FName GraphName, const FMVVMBlueprintPropertyPath& Source);
 
 	/**
 	 * The conversion is valid.
 	 * The function was valid when created but may not be anymore.
 	 * It doesn't check if the source and destination are valid.
 	 */
-	bool IsValid(const UBlueprint* SelfContext) const;
+	UE_API bool IsValid(const UBlueprint* SelfContext) const;
 
 	/** The function has more than one argument and requires a wrapper or it uses a FunctionNode. */
-	bool NeedsWrapperGraph(const UBlueprint* SelfContext) const;
+	UE_API bool NeedsWrapperGraph(const UBlueprint* SelfContext) const;
 
 	/** The wrapper Graph is generated on load/compile and is not saved. */
-	bool IsWrapperGraphTransient() const;
+	UE_API bool IsWrapperGraphTransient() const;
 
 	/** True if the graph is going to be used for an ubergraph page. */
-	bool IsUbergraphPage() const;
+	UE_API bool IsUbergraphPage() const;
 
 	const FMVVMBlueprintPropertyPath& GetDestinationPath() const
 	{
 		return DestinationPath;
 	}
-	void SetDestinationPath(FMVVMBlueprintPropertyPath DestinationPath);
+	UE_API void SetDestinationPath(FMVVMBlueprintPropertyPath DestinationPath);
 
 	/** Return the wrapper graph, if it exists. */
 	UEdGraph* GetWrapperGraph() const
@@ -108,24 +110,24 @@ public:
 	 * If needed, create the graph and all the nodes for that graph when compiling.
 	 * Returns the existing one, if one was created from GetOrCreateWrapperGraph.
 	 */
-	UEdGraph* GetOrCreateIntermediateWrapperGraph(FKismetCompilerContext& Context);
+	UE_API UEdGraph* GetOrCreateIntermediateWrapperGraph(FKismetCompilerContext& Context);
 
 	/** If needed, create the graph and all the nodes for that graph. */
-	UEdGraph* GetOrCreateWrapperGraph(UBlueprint* Blueprint);
+	UE_API UEdGraph* GetOrCreateWrapperGraph(UBlueprint* Blueprint);
 
-	void RecreateWrapperGraph(UBlueprint* Blueprint);
+	UE_API void RecreateWrapperGraph(UBlueprint* Blueprint);
 
 	/**
 	 * The conversion function is going to be removed from the Blueprint.
 	 * Do any cleanup that is needed.
 	 */
-	void RemoveWrapperGraph(UBlueprint* Blueprint);
+	UE_API void RemoveWrapperGraph(UBlueprint* Blueprint);
 
 	/**
 	 * Returns the pin from the graph.
 	 * Create the graph and all the nodes for that graph if the graph doesn't exist and it's needed.
 	 */
-	UEdGraphPin* GetOrCreateGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId);
+	UE_API UEdGraphPin* GetOrCreateGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId);
 
 	const TArrayView<const FMVVMBlueprintPin> GetPins() const
 	{
@@ -133,32 +135,32 @@ public:
 	}
 
 	/** */
-	void SetGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& Value);
+	UE_API void SetGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& Value);
 
 	/** Generates SavedPins from the wrapper graph, if it exists. */
-	void SavePinValues(UBlueprint* Blueprint);
+	UE_API void SavePinValues(UBlueprint* Blueprint);
 	/** Keep the orphaned pins. Add the missing pins. */
-	void UpdatePinValues(UBlueprint* Blueprint);
+	UE_API void UpdatePinValues(UBlueprint* Blueprint);
 	/** Keep the orphaned pins. Add the missing pins. */
-	bool HasOrphanedPin() const;
+	UE_API bool HasOrphanedPin() const;
 
 	FSimpleMulticastDelegate OnWrapperGraphModified;
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 private:
-	void HandleGraphChanged(const FEdGraphEditAction& Action, TWeakObjectPtr<UBlueprint> Context);
-	void HandleUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName, TWeakObjectPtr<UBlueprint> WeakBlueprint);
-	void SetCachedWrapperGraph(UBlueprint* Blueprint, UEdGraph* CachedGraph, UK2Node* CachedNode);
-	UEdGraph* CreateWrapperGraphInternal(FKismetCompilerContext& Context);
-	UEdGraph* CreateWrapperGraphInternal(UBlueprint* Blueprint);
-	bool NeedsWrapperGraphInternal(const UClass* SkeletalSelfContext) const;
-	void LoadPinValuesInternal(UBlueprint* Blueprint);
-	FName GenerateUniqueGraphName() const;
-	void CreateWrapperGraphName();
-	void Reset();
+	UE_API void HandleGraphChanged(const FEdGraphEditAction& Action, TWeakObjectPtr<UBlueprint> Context);
+	UE_API void HandleUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName, TWeakObjectPtr<UBlueprint> WeakBlueprint);
+	UE_API void SetCachedWrapperGraph(UBlueprint* Blueprint, UEdGraph* CachedGraph, UK2Node* CachedNode);
+	UE_API UEdGraph* CreateWrapperGraphInternal(FKismetCompilerContext& Context);
+	UE_API UEdGraph* CreateWrapperGraphInternal(UBlueprint* Blueprint);
+	UE_API bool NeedsWrapperGraphInternal(const UClass* SkeletalSelfContext) const;
+	UE_API void LoadPinValuesInternal(UBlueprint* Blueprint);
+	UE_API FName GenerateUniqueGraphName() const;
+	UE_API void CreateWrapperGraphName();
+	UE_API void Reset();
 
-	bool IsConversionFunctionAsyncNode();
+	UE_API bool IsConversionFunctionAsyncNode();
 
 private:
 
@@ -214,3 +216,5 @@ private:
 	UPROPERTY()
 	TSubclassOf<UK2Node> FunctionNode_DEPRECATED;
 };
+
+#undef UE_API

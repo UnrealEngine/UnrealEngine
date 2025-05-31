@@ -24,6 +24,8 @@
 
 #include "K2Node_CallFunction.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FKismetCompilerContext;
 class FProperty;
@@ -42,8 +44,8 @@ enum class ENodePurityOverride : int8
 	Impure
 };
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_CallFunction : public UK2Node
+UCLASS(MinimalAPI)
+class UK2Node_CallFunction : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
@@ -96,73 +98,73 @@ private:
 public:
 
 	// UObject interface
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 
 	// UEdGraphNode interface
-	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
-	virtual void AllocateDefaultPins() override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FString GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FString GetDescriptiveCompiledName() const override;
-	virtual bool HasDeprecatedReference() const override;
-	virtual FEdGraphNodeDeprecationResponse GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const override;
-	virtual void PostPlacedNewNode() override;
-	virtual FString GetDocumentationLink() const override;
-	virtual FString GetDocumentationExcerptName() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
-	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
-	virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
-	virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
-	virtual TSharedPtr<SWidget> CreateNodeImage() const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
-	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
-	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
-	virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
-	virtual bool IsLatentForMacros() const override;
+	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FString GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FString GetDescriptiveCompiledName() const override;
+	UE_API virtual bool HasDeprecatedReference() const override;
+	UE_API virtual FEdGraphNodeDeprecationResponse GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const override;
+	UE_API virtual void PostPlacedNewNode() override;
+	UE_API virtual FString GetDocumentationLink() const override;
+	UE_API virtual FString GetDocumentationExcerptName() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
+	UE_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
+	UE_API virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
+	UE_API virtual TSharedPtr<SWidget> CreateNodeImage() const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
+	UE_API virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
+	UE_API virtual bool IsLatentForMacros() const override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual bool IsNodePure() const override;
-	virtual void PostReconstructNode() override;
-	virtual bool ShouldDrawCompact() const override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual bool IsNodePure() const override;
+	UE_API virtual void PostReconstructNode() override;
+	UE_API virtual bool ShouldDrawCompact() const override;
 	UE_DEPRECATED(5.4, "ShouldDrawAsBead is deprecated")
 	virtual bool ShouldDrawAsBead() const override { return false; }
-	virtual FText GetCompactNodeTitle() const override;
-	virtual void PostPasteNode() override;
-	virtual bool CanSplitPin(const UEdGraphPin* Pin) const override;
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
-	virtual bool ShouldShowNodeProperties() const override;
-	virtual void GetRedirectPinNames(const UEdGraphPin& Pin, TArray<FString>& RedirectPinNames) const override;
-	virtual void NotifyPinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
-	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual FName GetCornerIcon() const override;
-	virtual FText GetToolTipHeading() const override;
-	virtual void GetNodeAttributes( TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes ) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
-	virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
+	UE_API virtual FText GetCompactNodeTitle() const override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual bool CanSplitPin(const UEdGraphPin* Pin) const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual bool ShouldShowNodeProperties() const override;
+	UE_API virtual void GetRedirectPinNames(const UEdGraphPin& Pin, TArray<FString>& RedirectPinNames) const override;
+	UE_API virtual void NotifyPinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual FName GetCornerIcon() const override;
+	UE_API virtual FText GetToolTipHeading() const override;
+	UE_API virtual void GetNodeAttributes( TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes ) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
+	UE_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	// End of UK2Node interface
 
 	/** Returns the UFunction that this class is pointing to */
-	UFunction* GetTargetFunction() const;
+	UE_API UFunction* GetTargetFunction() const;
 
 	/** Get the return value pin */
-	UEdGraphPin* GetReturnValuePin() const;
+	UE_API UEdGraphPin* GetReturnValuePin() const;
 
 	/** @return	true if the function is a latent operation */
-	bool IsLatentFunction() const;
+	UE_API bool IsLatentFunction() const;
 
 	/** @return true if this function can be called on multiple contexts at once */
-	virtual bool AllowMultipleSelfs(bool bInputAsArray) const override;
+	UE_API virtual bool AllowMultipleSelfs(bool bInputAsArray) const override;
 
 	/**
 	 * Creates a self pin for the graph, taking into account the scope of the function call
@@ -171,7 +173,7 @@ public:
 	 *
 	 * @return	Pointer to the pin that was created
 	 */
-	virtual UEdGraphPin* CreateSelfPin(const UFunction* Function);
+	UE_API virtual UEdGraphPin* CreateSelfPin(const UFunction* Function);
 
 	/**
 	 * Creates all of the pins required to call a particular UFunction.
@@ -180,115 +182,116 @@ public:
 	 *
 	 * @return	true on success.
 	 */
-	bool CreatePinsForFunctionCall(const UFunction* Function);
+	UE_API bool CreatePinsForFunctionCall(const UFunction* Function);
 
 	/** Create exec pins for this function. May be multiple is using 'expand enum as execs' */
-	void CreateExecPinsForFunctionCall(const UFunction* Function);
+	UE_API void CreateExecPinsForFunctionCall(const UFunction* Function);
 
 	/** Gets the name of the referenced function */
-	FName GetFunctionName() const;
+	UE_API FName GetFunctionName() const;
 
 	virtual void PostParameterPinCreated(UEdGraphPin *Pin) {}
 
 	UE_DEPRECATED(5.5, "Moved to ObjectTools::GetUserFacingFunctionName.")
-	static FText GetUserFacingFunctionName(const UFunction* Function, ENodeTitleType::Type NodeTitleType = ENodeTitleType::EditableTitle);
+	static UE_API FText GetUserFacingFunctionName(const UFunction* Function, ENodeTitleType::Type NodeTitleType = ENodeTitleType::EditableTitle);
 
 	/** Set up a pins tooltip from a function's tooltip */
-	static void GeneratePinTooltipFromFunction(UEdGraphPin& Pin, const UFunction* Function);
+	static UE_API void GeneratePinTooltipFromFunction(UEdGraphPin& Pin, const UFunction* Function);
 
 	UE_DEPRECATED(5.5, "Moved to ObjectTools::GetDefaultTooltipForFunction.")
-	static FString GetDefaultTooltipForFunction(const UFunction* Function);
+	static UE_API FString GetDefaultTooltipForFunction(const UFunction* Function);
 
 	/** Get default category for this function in action menu */
-	static FText GetDefaultCategoryForFunction(const UFunction* Function, const FText& BaseCategory);
+	static UE_API FText GetDefaultCategoryForFunction(const UFunction* Function, const FText& BaseCategory);
 	/** Get keywords for this function in the action menu */
-	static FText GetKeywordsForFunction(const UFunction* Function);
+	static UE_API FText GetKeywordsForFunction(const UFunction* Function);
 	/** Should be drawn compact for this function */
-	static bool ShouldDrawCompact(const UFunction* Function);
+	static UE_API bool ShouldDrawCompact(const UFunction* Function);
 	/** Get the compact name for this function */
-	static FString GetCompactNodeTitle(const UFunction* Function);
+	static UE_API FString GetCompactNodeTitle(const UFunction* Function);
 
 	/** Get the text to use to explain the context for this function (used on node title) */
-	virtual FText GetFunctionContextString() const;
+	UE_API virtual FText GetFunctionContextString() const;
 
 	/** Set properties of this node from a supplied function (does not save ref to function) */
-	virtual void SetFromFunction(const UFunction* Function);
+	UE_API virtual void SetFromFunction(const UFunction* Function);
 
-	static void CallForEachElementInArrayExpansion(UK2Node* Node, UEdGraphPin* MultiSelf, FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph);
+	static UE_API void CallForEachElementInArrayExpansion(UK2Node* Node, UEdGraphPin* MultiSelf, FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph);
 
-	static UEdGraphPin* InnerHandleAutoCreateRef(UK2Node* Node, UEdGraphPin* Pin, FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, bool bForceAssignment);
+	static UE_API UEdGraphPin* InnerHandleAutoCreateRef(UK2Node* Node, UEdGraphPin* Pin, FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, bool bForceAssignment);
 
 	/**
 	 * Returns the graph for this function, if available. In cases of calling an event, it will be the ubergraph for the event
 	 *
 	 * @param OutGraphNode		If this function calls an event, this param is the event node, otherwise it is NULL
 	 */
-	UEdGraph* GetFunctionGraph(const UEdGraphNode*& OutGraphNode) const;
+	UE_API UEdGraph* GetFunctionGraph(const UEdGraphNode*& OutGraphNode) const;
 
 	/** Checks if the property is marked as "CustomStructureParam" */
-	static bool IsStructureWildcardProperty(const UFunction* InFunction, const FName PropertyName);
+	static UE_API bool IsStructureWildcardProperty(const UFunction* InFunction, const FName PropertyName);
 
 	/** returns true if InProperty should be treated as a wildcard (e.g. due to SetParam markup) */
-	static bool IsWildcardProperty(const UFunction* InFunction, const FProperty* InProperty);
+	static UE_API bool IsWildcardProperty(const UFunction* InFunction, const FProperty* InProperty);
 
 	/** Used to determine the result of AllowMultipleSelfs() (without having a node instance) */
-	static bool CanFunctionSupportMultipleTargets(UFunction const* InFunction);
+	static UE_API bool CanFunctionSupportMultipleTargets(UFunction const* InFunction);
 
 	/** Checks if the input function can be called in the input object with respect to editor-only/runtime mismatch*/
-	static bool CanEditorOnlyFunctionBeCalled(const UFunction* InFunction, const UObject* InObject);
+	static UE_API bool CanEditorOnlyFunctionBeCalled(const UFunction* InFunction, const UObject* InObject);
 
 	/** */
-	static FSlateIcon GetPaletteIconForFunction(UFunction const* Function, FLinearColor& OutColor);
+	static UE_API FSlateIcon GetPaletteIconForFunction(UFunction const* Function, FLinearColor& OutColor);
 
-	static void GetExpandEnumPinNames(const UFunction* Function, TArray<FName>& EnumNamesToCheck);
+	static UE_API void GetExpandEnumPinNames(const UFunction* Function, TArray<FName>& EnumNamesToCheck);
 
 private: 
 	/* Looks at function metadata and properties to determine if this node should be using enum to exec expansion */
-	void DetermineWantsEnumToExecExpansion(const UFunction* Function);
+	UE_API void DetermineWantsEnumToExecExpansion(const UFunction* Function);
 
 	/**
 	 * Creates hover text for the specified pin.
 	 * 
 	 * @param   Pin				The pin you want hover text for (should belong to this node)
 	 */
-	void GeneratePinTooltip(UEdGraphPin& Pin) const;
+	UE_API void GeneratePinTooltip(UEdGraphPin& Pin) const;
 
 	/**
 	 * Connect Execute and Then pins for functions, which became pure.
 	 */
-	bool ReconnectPureExecPins(TArray<UEdGraphPin*>& OldPins);
+	UE_API bool ReconnectPureExecPins(TArray<UEdGraphPin*>& OldPins);
 
 	/** Conforms container pins */
-	void ConformContainerPins();
+	UE_API void ConformContainerPins();
 
 	UPROPERTY()
 	ENodePurityOverride NodePurityOverride;
 
-	bool AreExecPinsVisible() const;
-	bool FunctionHasOutputs() const;
-	void ToggleNodePurityOverride();
+	UE_API bool AreExecPinsVisible() const;
+	UE_API bool FunctionHasOutputs() const;
+	UE_API void ToggleNodePurityOverride();
 
 protected:
 
 	/** Invalidates current pin tool tips, so that they will be refreshed before being displayed: */
-	void InvalidatePinTooltips();
+	UE_API void InvalidatePinTooltips();
 
 	/** Helper function to ensure function is called in our context */
-	virtual void FixupSelfMemberContext();
+	UE_API virtual void FixupSelfMemberContext();
 
 	/** By default, pure nodes can be toggled. Return false if you don't want your node to support toggling. */
-	virtual bool CanToggleNodePurity() const;
+	UE_API virtual bool CanToggleNodePurity() const;
 
 	/** Adds this function to the suppressed deprecation warnings list for this project */
-	void SuppressDeprecationWarning() const;
+	UE_API void SuppressDeprecationWarning() const;
 
 	/** Helper function for searching a UFunction for the names of requires pins/params: */
-	static TSet<FName> GetRequiredParamNames(const UFunction* ForFunction);
+	static UE_API TSet<FName> GetRequiredParamNames(const UFunction* ForFunction);
 
 	/** Routine for validating that all UPARAM(Required) parmas have a connection: */
-	void ValidateRequiredPins(const UFunction* Function, class FCompilerResultsLog& MessageLog) const;
+	UE_API void ValidateRequiredPins(const UFunction* Function, class FCompilerResultsLog& MessageLog) const;
 
 	/** Helper function to find UFunction entries from the skeleton class, use with caution.. */
-	UFunction* GetTargetFunctionFromSkeletonClass() const;
+	UE_API UFunction* GetTargetFunctionFromSkeletonClass() const;
 };
 
+#undef UE_API

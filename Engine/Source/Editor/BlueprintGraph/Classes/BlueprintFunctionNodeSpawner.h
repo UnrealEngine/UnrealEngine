@@ -16,6 +16,8 @@
 
 #include "BlueprintFunctionNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UEdGraph;
 class UEdGraphNode;
 class UFunction;
@@ -27,8 +29,8 @@ struct FBlueprintActionContext;
  * Takes care of spawning various UK2Node_CallFunction nodes. Acts as the 
  * "action" portion of certain FBlueprintActionMenuItems. 
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintFunctionNodeSpawner : public UBlueprintFieldNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintFunctionNodeSpawner : public UBlueprintFieldNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -42,7 +44,7 @@ public:
 	 * @param  Outer		Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintFunctionNodeSpawner* Create(UFunction const* const Function, UObject* Outer = nullptr);
+	static UE_API UBlueprintFunctionNodeSpawner* Create(UFunction const* const Function, UObject* Outer = nullptr);
 
 	/**
 	 * Creates a new UBlueprintFunctionNodeSpawner for the specified function.
@@ -54,18 +56,18 @@ public:
 	 * @param  Outer		Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintFunctionNodeSpawner* Create(TSubclassOf<UK2Node_CallFunction> NodeClass, UFunction const* const Function, UObject* Outer = nullptr);
+	static UE_API UBlueprintFunctionNodeSpawner* Create(TSubclassOf<UK2Node_CallFunction> NodeClass, UFunction const* const Function, UObject* Outer = nullptr);
 
 	// UBlueprintNodeSpawner interface
-	virtual void Prime() override;
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual void Prime() override;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
 	// End UBlueprintNodeSpawner interface
 
 	// IBlueprintNodeBinder interface
-	virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
-	virtual bool CanBindMultipleObjects() const override;
-	virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
+	UE_API virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
+	UE_API virtual bool CanBindMultipleObjects() const override;
+	UE_API virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
 	// End IBlueprintNodeBinder interface
 
 	/**
@@ -74,5 +76,7 @@ public:
 	 *
 	 * @return The function that this class was initialized with.
 	 */
-	UFunction const* GetFunction() const;
+	UE_API UFunction const* GetFunction() const;
 };
+
+#undef UE_API

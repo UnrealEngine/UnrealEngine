@@ -10,6 +10,8 @@
 
 #include "ParameterizeMeshOp.generated.h"
 
+#define UE_API MODELINGOPERATORSEDITORONLY_API
+
 class UParameterizeMeshToolProperties;
 class UParameterizeMeshToolUVAtlasProperties;
 class UParameterizeMeshToolXAtlasProperties;
@@ -27,7 +29,7 @@ enum class EParamOpBackend
 	XAtlas = 2
 };
 
-class MODELINGOPERATORSEDITORONLY_API FParameterizeMeshOp : public FDynamicMeshOperator
+class FParameterizeMeshOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FParameterizeMeshOp() {}
@@ -82,7 +84,7 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 protected:
@@ -107,11 +109,11 @@ protected:
 
 	FGeometryResult NewResultInfo;
 
-	bool ComputeUVs_UVAtlas(FDynamicMesh3& InOutMesh, TFunction<bool(float)>& Interrupter);
-	bool ComputeUVs_XAtlas(FDynamicMesh3& InOutMesh, TFunction<bool(float)>& Interrupter);
-	bool ComputeUVs_PatchBuilder(FDynamicMesh3& InOutMesh, FProgressCancel* Progress);
+	UE_API bool ComputeUVs_UVAtlas(FDynamicMesh3& InOutMesh, TFunction<bool(float)>& Interrupter);
+	UE_API bool ComputeUVs_XAtlas(FDynamicMesh3& InOutMesh, TFunction<bool(float)>& Interrupter);
+	UE_API bool ComputeUVs_PatchBuilder(FDynamicMesh3& InOutMesh, FProgressCancel* Progress);
 
-	void CopyNewUVsToMesh(
+	UE_API void CopyNewUVsToMesh(
 		FDynamicMesh3& Mesh,
 		const FLinearMesh& LinearMesh,
 		const FDynamicMesh3& FlippedMesh,
@@ -120,7 +122,7 @@ protected:
 		const TArray<int32>& VertexRemapArray,
 		bool bReverseOrientation);
 
-	void LayoutToUDIMByPolygroup(FDynamicMesh3& InOutMesh, UE::Geometry::FPolygroupSet& InputGroups);
+	UE_API void LayoutToUDIMByPolygroup(FDynamicMesh3& InOutMesh, UE::Geometry::FPolygroupSet& InputGroups);
 };
 
 } // end namespace UE::Geometry
@@ -132,14 +134,14 @@ protected:
  * Inherits from UObject so that it can hold a strong pointer to the settings UObject, which
  * needs to be a UObject to be displayed in the details panel.
  */
-UCLASS()
-class MODELINGOPERATORSEDITORONLY_API UParameterizeMeshOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UParameterizeMeshOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UParameterizeMeshToolProperties> Settings = nullptr;
@@ -159,3 +161,5 @@ public:
 	TUniqueFunction<TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe>()> GetPolygroups = []() { return nullptr; };
 	FTransform TargetTransform;
 };
+
+#undef UE_API

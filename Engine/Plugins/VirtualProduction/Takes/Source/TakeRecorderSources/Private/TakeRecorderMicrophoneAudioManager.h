@@ -6,6 +6,8 @@
 
 #include "TakeRecorderMicrophoneAudioManager.generated.h"
 
+#define UE_API TAKERECORDERSOURCES_API
+
 class IAudioCaptureEditor;
 class USoundWave;
 struct FTakeRecorderAudioSourceSettings;
@@ -17,23 +19,23 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnNotifySourcesOfDeviceChange, int);
 *   conjunction with FAudioInputDevicePropertyCustomization. It also manages the IAudioCaptureEditor 
 *   object which handles the low level audio device recording.
 */
-UCLASS(config=EditorPerProjectUserSettings, PerObjectConfig, DisplayName = "Audio Input Device")
-class TAKERECORDERSOURCES_API UTakeRecorderMicrophoneAudioManager : public UTakeRecorderAudioInputSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, PerObjectConfig, DisplayName = "Audio Input Device")
+class UTakeRecorderMicrophoneAudioManager : public UTakeRecorderAudioInputSettings
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderMicrophoneAudioManager(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderMicrophoneAudioManager(const FObjectInitializer& ObjInit);
 
 	// Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End UObject Interface
 
 	/** Enumerates the audio devices present on the current machine */
-	virtual void EnumerateAudioDevices(bool InForceRefresh = false) override;
+	UE_API virtual void EnumerateAudioDevices(bool InForceRefresh = false) override;
 
 	/** Returns input channel count for currently selected audio device */
-	virtual int32 GetDeviceChannelCount() override;
+	UE_API virtual int32 GetDeviceChannelCount() override;
 
 	/** The audio device to use for this microphone source */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source", meta = (ShowOnlyInnerProperties))
@@ -43,21 +45,21 @@ public:
 	*  Calls StartRecording on the AudioRecorder object. This is called multiple times (once for each
 	*  microphone source, however, only the first call triggers the call to AudioRecorder.
 	*/
-	void StartRecording(int32 InChannelCount);
+	UE_API void StartRecording(int32 InChannelCount);
 	/**
 	 * Calls StopRecording on the AudioRecorder object. This is called multiple times (once for each
 	 * microphone source, however, only the first call triggers the call to AudioRecorder.
 	 */
-	void StopRecording();
+	UE_API void StopRecording();
 	/**
 	 *  Calls FinalizeRecording on the AudioRecorder object. This is called multiple times (once for each
 	 *  microphone source, however, only the first call triggers the call to AudioRecorder.
 	 */
-	void FinalizeRecording();
+	UE_API void FinalizeRecording();
 
 
 	/** Fetches the USoundWave for this source after a Take has been recorded */
-	TObjectPtr<class USoundWave> GetRecordedSoundWave(const FTakeRecorderAudioSourceSettings& InSourceSettings);
+	UE_API TObjectPtr<class USoundWave> GetRecordedSoundWave(const FTakeRecorderAudioSourceSettings& InSourceSettings);
 	/** Accessor for the OnNotifySourcesOfDeviceChange delegate list */
 	FOnNotifySourcesOfDeviceChange& GetOnNotifySourcesOfDeviceChange() { return OnNotifySourcesOfDeviceChange; }
 
@@ -66,13 +68,15 @@ private:
 	/** Multicast delegate which notifies clients when the currently selected audio device changes. */
 	FOnNotifySourcesOfDeviceChange OnNotifySourcesOfDeviceChange;
 	/** Calls factory to create the AudioRecorder object */
-	TUniquePtr<IAudioCaptureEditor> CreateAudioRecorderObject();
+	UE_API TUniquePtr<IAudioCaptureEditor> CreateAudioRecorderObject();
 	/** Builds the list of audio devices which will be used in the device menu */
-	void BuildDeviceInfoArray();
+	UE_API void BuildDeviceInfoArray();
 
 	/** Returns whether audio device with given Id was found during enumeration */
-	bool IsAudioDeviceAvailable(const FString& InDeviceId);
+	UE_API bool IsAudioDeviceAvailable(const FString& InDeviceId);
 
 	/** The audio recorder object which manages low level recording of audio data */
 	TUniquePtr<IAudioCaptureEditor> AudioRecorder;
 };
+
+#undef UE_API

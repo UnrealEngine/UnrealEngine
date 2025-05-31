@@ -5,9 +5,11 @@
 #include "Containers/Array.h"
 #include "Math/Color.h"
 
+#define UE_API MATERIALBAKING_API
+
 struct FColor;
 
-class MATERIALBAKING_API FMaterialBakingHelpers
+class FMaterialBakingHelpers
 {
 public:
 	/**
@@ -18,7 +20,7 @@ public:
 	 * @param  MaxIterations   The max distance in pixels to smear the edges of the texture. When set to -1 this value is the max of the width and height of the buffer
 	 * @param  BackgroundColor The pixel color considered background in the image, and that can be smeared into
 	 */
-	static void PerformUVBorderSmear(TArray<FColor>& InOutPixels, int32 ImageWidth, int32 ImageHeight, int32 MaxIterations = -1, FColor BackgroundColor = FColor::Magenta);
+	static UE_API void PerformUVBorderSmear(TArray<FColor>& InOutPixels, int32 ImageWidth, int32 ImageHeight, int32 MaxIterations = -1, FColor BackgroundColor = FColor::Magenta);
 
 	/**
 	 * Shrinks the array to a single pixel if the entire output is monochrome. Params will be adjusted accordingly when this occurs.
@@ -28,7 +30,7 @@ public:
 	 * @param  ImageWidth      The width of the image in pixels
 	 * @param  ImageHeight     The height of the image in pixels
 	 */
-	static void PerformShrinking(TArray<FColor>& InOutPixels, int32& OnOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor = FColor::Magenta);
+	static UE_API void PerformShrinking(TArray<FColor>& InOutPixels, int32& OnOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor = FColor::Magenta);
 
 	/**
 	 * Applies a box blur to magenta pixels found in given texture represented by InOutPixels using non-background pixels, this creates a smear across the magenta/filled pixels.
@@ -39,5 +41,7 @@ public:
 	 *
 	 * @note   This version is allowed to shrink the array to a single pixel if the entire output is monochrome. Params will be adjusted accordingly when this occurs.
 	 */
-	static void PerformUVBorderSmearAndShrink(TArray<FColor>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor = FColor::Magenta);
+	static UE_API void PerformUVBorderSmearAndShrink(TArray<FColor>& InOutPixels, int32& InOutImageWidth, int32& InOutImageHeight, FColor BackgroundColor = FColor::Magenta);
 };
+
+#undef UE_API

@@ -35,6 +35,8 @@
 
 #include "EdGraphSchema_K2_Actions.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UBlueprint;
 class UEdGraph;
 class UEdGraphNode;
@@ -55,7 +57,7 @@ ENUM_CLASS_FLAGS(EK2NewNodeFlags)
 
 /** Action to add a node to the graph */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2NewNode : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_K2NewNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -84,9 +86,9 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2NewNode : public FEdGraphSchema
 
 	// FEdGraphSchemaAction interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	// End of FEdGraphSchemaAction interface
 
 	template <typename NodeType>
@@ -125,8 +127,8 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2NewNode : public FEdGraphSchema
 		return SpawnNode<NodeType>(ParentGraph, Location, Options, [](NodeType*){});
 	}
 
-	static UEdGraphNode* CreateNode(UEdGraph* ParentGraph, TArrayView<UEdGraphPin*> FromPins, const FVector2D Location, UK2Node* NodeTemplate, EK2NewNodeFlags Options);
-	static UEdGraphNode* CreateNode(UEdGraph* ParentGraph, TArrayView<UEdGraphPin*> FromPins, const FVector2D Location, TFunctionRef<UK2Node*(UEdGraph*)> ConstructionFn, TFunctionRef<void(UK2Node*)> InitializerFn, EK2NewNodeFlags Options);
+	static UE_API UEdGraphNode* CreateNode(UEdGraph* ParentGraph, TArrayView<UEdGraphPin*> FromPins, const FVector2D Location, UK2Node* NodeTemplate, EK2NewNodeFlags Options);
+	static UE_API UEdGraphNode* CreateNode(UEdGraph* ParentGraph, TArrayView<UEdGraphPin*> FromPins, const FVector2D Location, TFunctionRef<UK2Node*(UEdGraph*)> ConstructionFn, TFunctionRef<void(UK2Node*)> InitializerFn, EK2NewNodeFlags Options);
 };
 
 /*******************************************************************************
@@ -135,7 +137,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2NewNode : public FEdGraphSchema
 
 /** Action to view a node to the graph */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2ViewNode : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_K2ViewNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -158,8 +160,8 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2ViewNode : public FEdGraphSchem
 	{}
 
 	// FEdGraphSchemaAction interface
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 
 };
@@ -170,7 +172,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2ViewNode : public FEdGraphSchem
 
 /** Action to add a node to the graph */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2AssignDelegate : public FEdGraphSchemaAction_K2NewNode
+struct FEdGraphSchemaAction_K2AssignDelegate : public FEdGraphSchemaAction_K2NewNode
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -186,10 +188,10 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2AssignDelegate : public FEdGrap
 	{}
 
 	// FEdGraphSchemaAction interface
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 
-	static UEdGraphNode* AssignDelegate(class UK2Node* NodeTemplate, class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode);
+	static UE_API UEdGraphNode* AssignDelegate(class UK2Node* NodeTemplate, class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode);
 };
 
 /*******************************************************************************
@@ -198,7 +200,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2AssignDelegate : public FEdGrap
 
 /** Action to add a node to the graph */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_EventFromFunction : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_EventFromFunction : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -219,9 +221,9 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_EventFromFunction : public FEdGra
 	{}
 
 	// FEdGraphSchemaAction interface
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	// End of FEdGraphSchemaAction interface
 };
 
@@ -390,7 +392,7 @@ struct FEdGraphSchemaAction_K2AddComment : public FEdGraphSchemaAction
 
 /** Action to target a specific node on graph */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2TargetNode : public FEdGraphSchemaAction_K2NewNode
+struct FEdGraphSchemaAction_K2TargetNode : public FEdGraphSchemaAction_K2NewNode
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -409,7 +411,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2TargetNode : public FEdGraphSch
 
 	// FEdGraphSchemaAction interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 };
 
@@ -419,7 +421,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2TargetNode : public FEdGraphSch
 
 /** Action to paste at this location on graph*/
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2PasteHere : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_K2PasteHere : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -437,7 +439,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2PasteHere : public FEdGraphSche
 
 	// FEdGraphSchemaAction interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 };
 
@@ -447,7 +449,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2PasteHere : public FEdGraphSche
 
 /** Reference to an enumeration (only used in 'docked' palette) */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Enum : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_K2Enum : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -487,7 +489,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Enum : public FEdGraphSchemaAct
 
 /** Reference to a variable (only used in 'My Blueprints' but used for member variables, local variables, delegates, etc...) */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_BlueprintVariableBase : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_BlueprintVariableBase : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -565,14 +567,14 @@ public:
 	virtual bool IsVariableUsed() { return false; }
 	
 	// FEdGraphSchemaAction interface
-	virtual void MovePersistentItemToCategory(const FText& NewCategoryName) override;
-	virtual int32 GetReorderIndexInContainer() const override;
-	virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
-	virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
+	UE_API virtual void MovePersistentItemToCategory(const FText& NewCategoryName) override;
+	UE_API virtual int32 GetReorderIndexInContainer() const override;
+	UE_API virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
+	UE_API virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
 	virtual bool IsAVariable() const { return true; }
 	// End of FEdGraphSchemaAction interface
 
-	UBlueprint* GetSourceBlueprint() const;
+	UE_API UBlueprint* GetSourceBlueprint() const;
 };
 
 
@@ -582,7 +584,7 @@ public:
 
 /** Reference to a variable (only used in 'docked' palette) */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Var : public FEdGraphSchemaAction_BlueprintVariableBase
+struct FEdGraphSchemaAction_K2Var : public FEdGraphSchemaAction_BlueprintVariableBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -611,7 +613,7 @@ public:
 
 /** Reference to a local variable (only used in 'docked' palette) */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2LocalVar : public FEdGraphSchemaAction_BlueprintVariableBase
+struct FEdGraphSchemaAction_K2LocalVar : public FEdGraphSchemaAction_BlueprintVariableBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -619,7 +621,7 @@ public:
 	// Simple type info
 	static FName StaticGetTypeId() {static FName Type("FEdGraphSchemaAction_K2LocalVar"); return Type;}
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); } 
-	virtual int32 GetReorderIndexInContainer() const override;
+	UE_API virtual int32 GetReorderIndexInContainer() const override;
 
 	FEdGraphSchemaAction_K2LocalVar() 
 		: FEdGraphSchemaAction_BlueprintVariableBase()
@@ -656,7 +658,7 @@ namespace EEdGraphSchemaAction_K2Graph
 
 /** Reference to a function, macro, event graph, or timeline (only used in 'docked' palette) */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Graph : public FEdGraphSchemaAction
+struct FEdGraphSchemaAction_K2Graph : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -685,14 +687,14 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Graph : public FEdGraphSchemaAc
 
 	// FEdGraphSchemaAction interface
 	virtual bool IsParentable() const override { return true; }
-	virtual void MovePersistentItemToCategory(const FText& NewCategoryName) override;
-	virtual int32 GetReorderIndexInContainer() const override;
-	virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
-	virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
+	UE_API virtual void MovePersistentItemToCategory(const FText& NewCategoryName) override;
+	UE_API virtual int32 GetReorderIndexInContainer() const override;
+	UE_API virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
+	UE_API virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
 	// End of FEdGraphSchemaAction interface
 
-	UFunction* GetFunction() const;
-	UBlueprint* GetSourceBlueprint() const;
+	UE_API UFunction* GetFunction() const;
+	UE_API UBlueprint* GetSourceBlueprint() const;
 };
 
 /*******************************************************************************
@@ -704,7 +706,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Graph : public FEdGraphSchemaAc
 * to be used the 'docked' palette only.
 */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Event : public FEdGraphSchemaAction_K2TargetNode
+struct FEdGraphSchemaAction_K2Event : public FEdGraphSchemaAction_K2TargetNode
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -754,7 +756,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Event : public FEdGraphSchemaAc
 * to be used the 'docked' palette only.
 */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2InputAction : public FEdGraphSchemaAction_K2TargetNode
+struct FEdGraphSchemaAction_K2InputAction : public FEdGraphSchemaAction_K2TargetNode
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -801,7 +803,7 @@ struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2InputAction : public FEdGraphSc
 
 /** Reference to a delegate */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FEdGraphSchemaAction_K2Delegate : public FEdGraphSchemaAction_BlueprintVariableBase
+struct FEdGraphSchemaAction_K2Delegate : public FEdGraphSchemaAction_BlueprintVariableBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -845,3 +847,4 @@ public:
 };
 
 
+#undef UE_API

@@ -1,23 +1,27 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "IAssetStatusInfoProvider.h"
 #include "AssetRegistry/AssetData.h"
 
-class ASSETDEFINITION_API FAssetStatusAssetDataInfoProvider : public IAssetStatusInfoProvider
+#define UE_API ASSETDEFINITION_API
+
+class FAssetStatusAssetDataInfoProvider : public IAssetStatusInfoProvider
 {
 public:
 	FAssetStatusAssetDataInfoProvider(FAssetData InAssetData)
 		: AssetData(InAssetData)
 	{}
 
-	virtual UPackage* FindPackage() const override;
+	UE_API virtual UPackage* FindPackage() const override;
 
-	virtual FString TryGetFilename() const override;
+	UE_API virtual FString TryGetFilename() const override;
 
-	virtual FAssetData TryGetAssetData() const override;
+	UE_API virtual FAssetData TryGetAssetData() const override;
 
 private:
 	FAssetData AssetData;
 };
+
+#undef UE_API

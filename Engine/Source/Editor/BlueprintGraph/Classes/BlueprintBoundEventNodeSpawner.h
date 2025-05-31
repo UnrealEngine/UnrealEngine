@@ -17,6 +17,8 @@
 
 #include "BlueprintBoundEventNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FMulticastDelegateProperty;
 class UBlueprint;
 class UEdGraph;
@@ -31,8 +33,8 @@ class UObject;
  * return the existing one). Evolved from FEdGraphSchemaAction_K2AddEvent and 
  * FEdGraphSchemaAction_K2ViewNode.
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintBoundEventNodeSpawner : public UBlueprintEventNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintBoundEventNodeSpawner : public UBlueprintEventNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -46,27 +48,29 @@ public:
 	 * @param  Outer			Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintBoundEventNodeSpawner* Create(TSubclassOf<UK2Node_Event> NodeClass, FMulticastDelegateProperty* EventDelegate, UObject* Outer = nullptr);
+	static UE_API UBlueprintBoundEventNodeSpawner* Create(TSubclassOf<UK2Node_Event> NodeClass, FMulticastDelegateProperty* EventDelegate, UObject* Outer = nullptr);
 
 	// UBlueprintNodeSpawner interface
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
 	// End UBlueprintNodeSpawner interface
 
 	// UBlueprintEventNodeSpawner interface
-	virtual UK2Node_Event const* FindPreExistingEvent(UBlueprint* Blueprint, FBindingSet const& Bindings) const override;
+	UE_API virtual UK2Node_Event const* FindPreExistingEvent(UBlueprint* Blueprint, FBindingSet const& Bindings) const override;
 	// End UBlueprintEventNodeSpawner interface
 
 	// IBlueprintNodeBinder interface
-	virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
-	virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
+	UE_API virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override;
+	UE_API virtual bool BindToNode(UEdGraphNode* Node, FBindingObject Binding) const override;
 	// End IBlueprintNodeBinder interface
 
 	/** @return  */
-	FMulticastDelegateProperty const* GetEventDelegate() const;
+	UE_API FMulticastDelegateProperty const* GetEventDelegate() const;
 
 private:
 	/** */
 	UPROPERTY()
 	TFieldPath<FMulticastDelegateProperty> EventDelegate;
 };
+
+#undef UE_API

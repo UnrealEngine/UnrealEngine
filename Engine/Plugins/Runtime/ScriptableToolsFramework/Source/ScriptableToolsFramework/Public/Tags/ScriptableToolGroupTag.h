@@ -6,8 +6,8 @@
 
 #include "ScriptableToolGroupTag.generated.h"
 
-UCLASS(Abstract, Blueprintable, Const)
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolGroupTag
+UCLASS(MinimalAPI, Abstract, Blueprintable, Const)
+class UScriptableToolGroupTag
 	: public UObject
 {
 public:

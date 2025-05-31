@@ -12,8 +12,8 @@
 /**
  * Base class for context objects used in the Scriptable Tools Framework.
  */
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolContextObject : public UObject
+UCLASS(MinimalAPI)
+class UScriptableToolContextObject : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -31,8 +31,8 @@ public:
 };
 
 
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolViewportWidgetAPI : public UScriptableToolContextObject
+UCLASS(MinimalAPI)
+class UScriptableToolViewportWidgetAPI : public UScriptableToolContextObject
 {
 	GENERATED_BODY()
 

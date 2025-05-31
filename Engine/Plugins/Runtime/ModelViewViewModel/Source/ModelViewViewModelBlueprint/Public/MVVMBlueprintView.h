@@ -7,6 +7,8 @@
 
 #include "MVVMBlueprintView.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UMVVMWidgetBlueprintExtension_View;
 class UMVVMBlueprintViewEvent;
 class UMVVMBlueprintViewCondition;
@@ -76,13 +78,13 @@ public:
 /**
  * 
  */
-UCLASS(Within=MVVMWidgetBlueprintExtension_View)
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintView : public UObject
+UCLASS(MinimalAPI, Within=MVVMWidgetBlueprintExtension_View)
+class UMVVMBlueprintView : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMVVMBlueprintView();
+	UE_API UMVVMBlueprintView();
 
 public:
 	UMVVMBlueprintViewSettings* GetSettings()
@@ -90,40 +92,40 @@ public:
 		return Settings;
 	}
 
-	FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId);
-	const FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId) const;
-	const FMVVMBlueprintViewModelContext* FindViewModel(FName ViewModelName) const;
+	UE_API FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId);
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId) const;
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FName ViewModelName) const;
 
-	void AddViewModel(const FMVVMBlueprintViewModelContext& NewContext);
-	bool RemoveViewModel(FGuid ViewModelId);
-	int32 RemoveViewModels(const TArrayView<FGuid> ViewModelIds);
-	bool RenameViewModel(FName OldViewModelName, FName NewViewModelName);
-	bool ReparentViewModel(FGuid ViewModelId, const UClass* ViewModelClass);
+	UE_API void AddViewModel(const FMVVMBlueprintViewModelContext& NewContext);
+	UE_API bool RemoveViewModel(FGuid ViewModelId);
+	UE_API int32 RemoveViewModels(const TArrayView<FGuid> ViewModelIds);
+	UE_API bool RenameViewModel(FName OldViewModelName, FName NewViewModelName);
+	UE_API bool ReparentViewModel(FGuid ViewModelId, const UClass* ViewModelClass);
 
 	const TArrayView<const FMVVMBlueprintViewModelContext> GetViewModels() const
 	{
 		return AvailableViewModels; 
 	}
 
-	const FMVVMBlueprintViewBinding* FindBinding(const UWidget* Widget, const FProperty* Property) const;
-	FMVVMBlueprintViewBinding* FindBinding(const UWidget* Widget, const FProperty* Property);
+	UE_API const FMVVMBlueprintViewBinding* FindBinding(const UWidget* Widget, const FProperty* Property) const;
+	UE_API FMVVMBlueprintViewBinding* FindBinding(const UWidget* Widget, const FProperty* Property);
 
-	void RemoveBinding(const FMVVMBlueprintViewBinding* Binding);
-	const FMVVMBlueprintViewBinding* DuplicateBinding(const FMVVMBlueprintViewBinding* Binding);
+	UE_API void RemoveBinding(const FMVVMBlueprintViewBinding* Binding);
+	UE_API const FMVVMBlueprintViewBinding* DuplicateBinding(const FMVVMBlueprintViewBinding* Binding);
 
-	void RemoveBindingAt(int32 Index);
+	UE_API void RemoveBindingAt(int32 Index);
 
-	FMVVMBlueprintViewBinding& AddDefaultBinding();
+	UE_API FMVVMBlueprintViewBinding& AddDefaultBinding();
 
 	int32 GetNumBindings() const
 	{
 		return Bindings.Num();
 	}
 
-	FMVVMBlueprintViewBinding* GetBindingAt(int32 Index);
-	const FMVVMBlueprintViewBinding* GetBindingAt(int32 Index) const;
-	FMVVMBlueprintViewBinding* GetBinding(FGuid Id);
-	const FMVVMBlueprintViewBinding* GetBinding(FGuid Id) const;
+	UE_API FMVVMBlueprintViewBinding* GetBindingAt(int32 Index);
+	UE_API const FMVVMBlueprintViewBinding* GetBindingAt(int32 Index) const;
+	UE_API FMVVMBlueprintViewBinding* GetBinding(FGuid Id);
+	UE_API const FMVVMBlueprintViewBinding* GetBinding(FGuid Id) const;
 
 	TArrayView<FMVVMBlueprintViewBinding> GetBindings()
 	{
@@ -135,11 +137,11 @@ public:
 		return Bindings;
 	}
 
-	UMVVMBlueprintViewEvent* AddDefaultEvent();
-	void AddEvent(UMVVMBlueprintViewEvent* Event);
-	void RemoveEvent(UMVVMBlueprintViewEvent* Event);
-	void ReplaceEvent(UMVVMBlueprintViewEvent* OldEvent, UMVVMBlueprintViewEvent* NewEvent);
-	UMVVMBlueprintViewEvent* DuplicateEvent(UMVVMBlueprintViewEvent* Event);
+	UE_API UMVVMBlueprintViewEvent* AddDefaultEvent();
+	UE_API void AddEvent(UMVVMBlueprintViewEvent* Event);
+	UE_API void RemoveEvent(UMVVMBlueprintViewEvent* Event);
+	UE_API void ReplaceEvent(UMVVMBlueprintViewEvent* OldEvent, UMVVMBlueprintViewEvent* NewEvent);
+	UE_API UMVVMBlueprintViewEvent* DuplicateEvent(UMVVMBlueprintViewEvent* Event);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewEvent>> GetEvents()
 	{
@@ -151,11 +153,11 @@ public:
 		return Events;
 	}
 
-	UMVVMBlueprintViewCondition* AddDefaultCondition();
-	void AddCondition(UMVVMBlueprintViewCondition* Condition);
-	void RemoveCondition(UMVVMBlueprintViewCondition* Condition);
-	void ReplaceCondition(UMVVMBlueprintViewCondition* OldCondition, UMVVMBlueprintViewCondition* NewCondition);
-	UMVVMBlueprintViewCondition* DuplicateCondition(UMVVMBlueprintViewCondition* Condition);
+	UE_API UMVVMBlueprintViewCondition* AddDefaultCondition();
+	UE_API void AddCondition(UMVVMBlueprintViewCondition* Condition);
+	UE_API void RemoveCondition(UMVVMBlueprintViewCondition* Condition);
+	UE_API void ReplaceCondition(UMVVMBlueprintViewCondition* OldCondition, UMVVMBlueprintViewCondition* NewCondition);
+	UE_API UMVVMBlueprintViewCondition* DuplicateCondition(UMVVMBlueprintViewCondition* Condition);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewCondition>> GetConditions()
 	{
@@ -172,10 +174,10 @@ public:
 		return !Bindings.IsEmpty() || !Events.IsEmpty() || !Conditions.IsEmpty();
 	}
 
-	TArray<FText> GetBindingMessages(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
-	bool HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
-	void AddMessageToBinding(FGuid Id, UE::MVVM::FBindingMessage MessageToAdd);
-	void ResetBindingMessages();
+	UE_API TArray<FText> GetBindingMessages(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
+	UE_API bool HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
+	UE_API void AddMessageToBinding(FGuid Id, UE::MVVM::FBindingMessage MessageToAdd);
+	UE_API void ResetBindingMessages();
 
 	FGuid GetCompiledBindingLibraryId() const
 	{
@@ -183,19 +185,19 @@ public:
 	}
 
 #if WITH_EDITOR
-	virtual void PostLoad() override;
-	virtual void PreSave(FObjectPreSaveContext Context) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
+	UE_API virtual void PostEditUndo() override;
 
-	void AddAssetTags(FAssetRegistryTagsContext Context) const;
+	UE_API void AddAssetTags(FAssetRegistryTagsContext Context) const;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	void AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const;
-	void OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName);
+	UE_API void AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const;
+	UE_API void OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName);
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	DECLARE_EVENT(UMVVMBlueprintView, FOnBindingsUpdated);
 	FOnBindingsUpdated OnBindingsUpdated;
@@ -249,3 +251,5 @@ private:
 
 	bool bIsContextSensitive;
 };
+
+#undef UE_API

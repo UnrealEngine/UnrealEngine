@@ -17,6 +17,8 @@
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
 #include "PolygonOnMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 
 // predeclarations
 struct FMeshDescription;
@@ -30,13 +32,13 @@ class ULineSetComponent;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UPolygonOnMeshToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UPolygonOnMeshToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -57,8 +59,8 @@ enum class EPolygonType
 /**
  * Standard properties of the polygon-on-mesh operations
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UPolygonOnMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolygonOnMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -132,8 +134,8 @@ enum class EPolygonOnMeshToolActions
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UPolygonOnMeshToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolygonOnMeshToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -142,7 +144,7 @@ public:
 
 	void Initialize(UPolygonOnMeshTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EPolygonOnMeshToolActions Action);
+	UE_API void PostAction(EPolygonOnMeshToolActions Action);
 
 	/** Extrude the current set of selected faces. Click in viewport to confirm extrude height. */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Draw Polygon", DisplayPriority = 1))
@@ -158,34 +160,34 @@ public:
 /**
  * Simple Mesh Plane Cutting Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API UPolygonOnMeshTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory, public IClickBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UPolygonOnMeshTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 
-	UPolygonOnMeshTool();
+	UE_API UPolygonOnMeshTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 
-	virtual void RequestAction(EPolygonOnMeshToolActions ActionType);
+	UE_API virtual void RequestAction(EPolygonOnMeshToolActions ActionType);
 
 
 
@@ -193,16 +195,16 @@ public:
 	// support for hover and click, for drawing polygon. This should be in the UCollectSurfacePathMechanic,
 	// but we don't support dynamically changing input behavior set yet
 
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit);
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit);
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget API
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 
@@ -244,15 +246,17 @@ protected:
 
 	UE::Geometry::FPolygon2d LastDrawnPolygon;
 	UE::Geometry::FPolygon2d ActivePolygon;
-	void UpdatePolygonType();
+	UE_API void UpdatePolygonType();
 
-	void SetupPreview();
-	void UpdateDrawPlane();
+	UE_API void SetupPreview();
+	UE_API void UpdateDrawPlane();
 
-	void BeginDrawPolygon();
-	void CompleteDrawPolygon();
+	UE_API void BeginDrawPolygon();
+	UE_API void CompleteDrawPolygon();
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 };
+
+#undef UE_API

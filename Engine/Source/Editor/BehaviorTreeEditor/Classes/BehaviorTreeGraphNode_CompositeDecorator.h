@@ -16,12 +16,14 @@
 
 #include "BehaviorTreeGraphNode_CompositeDecorator.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class UBehaviorTreeDecoratorGraph;
 class UEdGraph;
 class UObject;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode_CompositeDecorator : public UBehaviorTreeGraphNode
+UCLASS(MinimalAPI)
+class UBehaviorTreeGraphNode_CompositeDecorator : public UBehaviorTreeGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
@@ -44,45 +46,45 @@ class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode_CompositeDecorator : public 
 
 	TSubclassOf<UBehaviorTreeDecoratorGraph> GraphClass;
 
-	FString GetNodeTypeDescription() const;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetDescription() const override;
-	virtual FText GetTooltipText() const override;
-	virtual void PostPlacedNewNode() override;
-	virtual void PostLoad() override;
+	UE_API FString GetNodeTypeDescription() const;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetDescription() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void PostPlacedNewNode() override;
+	UE_API virtual void PostLoad() override;
 	virtual UEdGraph* GetBoundGraph() const override { return BoundGraph; }
-	virtual bool IsSubNode() const override;
-	virtual bool HasErrors() const override;
-	virtual bool RefreshNodeClass() override;
-	virtual void UpdateNodeClassData() override;
+	UE_API virtual bool IsSubNode() const override;
+	UE_API virtual bool HasErrors() const override;
+	UE_API virtual bool RefreshNodeClass() override;
+	UE_API virtual void UpdateNodeClassData() override;
 
-	virtual void PrepareForCopying() override;
-	virtual void PostCopyNode() override;
-	virtual void PostPasteNode() override;
+	UE_API virtual void PrepareForCopying() override;
+	UE_API virtual void PostCopyNode() override;
+	UE_API virtual void PostPasteNode() override;
 
-	int32 SpawnMissingNodes(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32 StartIndex);
-	void CollectDecoratorData(TArray<class UBTDecorator*>& NodeInstances, TArray<struct FBTDecoratorLogic>& Operations) const;
-	void SetDecoratorData(class UBTCompositeNode* InParentNode, uint8 InChildIndex);
-	void InitializeDecorator(class UBTDecorator* InnerDecorator);
-	void OnBlackboardUpdate();
-	void OnInnerGraphChanged();
-	void BuildDescription();
-	void UpdateBrokenInstances();
+	UE_API int32 SpawnMissingNodes(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32 StartIndex);
+	UE_API void CollectDecoratorData(TArray<class UBTDecorator*>& NodeInstances, TArray<struct FBTDecoratorLogic>& Operations) const;
+	UE_API void SetDecoratorData(class UBTCompositeNode* InParentNode, uint8 InChildIndex);
+	UE_API void InitializeDecorator(class UBTDecorator* InnerDecorator);
+	UE_API void OnBlackboardUpdate();
+	UE_API void OnInnerGraphChanged();
+	UE_API void BuildDescription();
+	UE_API void UpdateBrokenInstances();
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const override;
+	UE_API virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const override;
 
-	void ResetExecutionRange();
+	UE_API void ResetExecutionRange();
 
 	/** Execution index range of internal nodes, used by debugger */
 	uint16 FirstExecutionIndex;
 	uint16 LastExecutionIndex;
 
 protected:
-	void CreateBoundGraph();
-	virtual void ResetNodeOwner() override;
+	UE_API void CreateBoundGraph();
+	UE_API virtual void ResetNodeOwner() override;
 
 	UPROPERTY()
 	TObjectPtr<class UBTCompositeNode> ParentNodeInstance;
@@ -92,3 +94,5 @@ protected:
 	UPROPERTY()
 	FString CachedDescription;
 };
+
+#undef UE_API

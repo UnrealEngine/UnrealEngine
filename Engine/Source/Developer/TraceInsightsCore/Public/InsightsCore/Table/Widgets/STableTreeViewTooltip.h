@@ -7,6 +7,8 @@
 #include "Widgets/IToolTip.h"
 #include "Widgets/SToolTip.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class SGridPanel;
 
 namespace UE::Insights
@@ -19,22 +21,22 @@ class FTableTreeNode;
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Tooltip for STableTreeView widget. */
-class TRACEINSIGHTSCORE_API STableTreeViewTooltip
+class STableTreeViewTooltip
 {
 public:
 	STableTreeViewTooltip() = delete;
 
-	static TSharedPtr<SToolTip> GetTableTooltip(const FTable& Table);
-	static TSharedPtr<SToolTip> GetColumnTooltip(const FTableColumn& Column);
-	static TSharedPtr<SToolTip> GetRowTooltip(const TSharedPtr<FTableTreeNode> TreeNodePtr);
+	static UE_API TSharedPtr<SToolTip> GetTableTooltip(const FTable& Table);
+	static UE_API TSharedPtr<SToolTip> GetColumnTooltip(const FTableColumn& Column);
+	static UE_API TSharedPtr<SToolTip> GetRowTooltip(const TSharedPtr<FTableTreeNode> TreeNodePtr);
 
 private:
-	static void AddGridRow(TSharedPtr<SGridPanel> Grid, int32& Row, const FText& Name, const FText& Value);
+	static UE_API void AddGridRow(TSharedPtr<SGridPanel> Grid, int32& Row, const FText& Name, const FText& Value);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API STableTreeRowToolTip : public IToolTip
+class STableTreeRowToolTip : public IToolTip
 {
 public:
 	STableTreeRowToolTip(const TSharedPtr<FTableTreeNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
@@ -85,3 +87,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

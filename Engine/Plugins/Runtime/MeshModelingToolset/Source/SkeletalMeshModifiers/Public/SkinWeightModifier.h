@@ -8,6 +8,8 @@
 
 #include "SkinWeightModifier.generated.h"
 
+#define UE_API SKELETALMESHMODIFIERS_API
+
 class USkeletalMesh;
 
 /**
@@ -58,8 +60,8 @@ weight_modifier.commit_weights_to_skeletal_mesh()
  *
  * Though it may be useful to normalize while editing.
  */
-UCLASS(BlueprintType)
-class SKELETALMESHMODIFIERS_API USkinWeightModifier : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class USkinWeightModifier : public UObject
 {
 	GENERATED_BODY()
 
@@ -71,7 +73,7 @@ public:
 	 * @return bool - true if the mesh weights were successfully loaded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh")
-	bool SetSkeletalMesh(USkeletalMesh* InMesh);
+	UE_API bool SetSkeletalMesh(USkeletalMesh* InMesh);
 
 	/**
 	 * Actually applies the weight modifications to the skeletal mesh. This action creates an undo transaction.
@@ -79,7 +81,7 @@ public:
 	 * @return true if weights were applied to a skeletal mesh, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh")
-	bool CommitWeightsToSkeletalMesh();
+	UE_API bool CommitWeightsToSkeletalMesh();
 
 	/**
 	 * Get a reference to the skeletal mesh that was loaded
@@ -93,14 +95,14 @@ public:
 	 * @return int, number of vertices
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh Query")
-	int32 GetNumVertices();
+	UE_API int32 GetNumVertices();
 
 	/**
 	 * Get an array of all bone names in the skeletal mesh.
 	 * @return array of bone names
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mesh Query")
-	TArray<FName> GetAllBoneNames();
+	UE_API TArray<FName> GetAllBoneNames();
 
 	/**
 	 * Get all bone weights for a single vertex.
@@ -108,7 +110,7 @@ public:
 	 * @return a map of Bone Name to weight values for all bones that influence the specified vertex.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	TMap<FName, float> GetVertexWeights(const int32 VertexID);
+	UE_API TMap<FName, float> GetVertexWeights(const int32 VertexID);
 
 	/**
 	 * Set bone weights for a single vertex. The weights are stored as supplied and not normalized until
@@ -118,7 +120,7 @@ public:
 	 * @param bReplaceAll if true, all weights on this vertex will be replaced with the input weights. Default is false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool SetVertexWeights(
+	UE_API bool SetVertexWeights(
 		const int32 VertexID,
 		const TMap<FName, float>& InWeights,
 		const bool bReplaceAll=false);
@@ -129,14 +131,14 @@ public:
 	 * @return true if normalization was performed, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool NormalizeVertexWeights(const int32 VertexID);
+	UE_API bool NormalizeVertexWeights(const int32 VertexID);
 
 	/**
 	 * Normalize weights on all vertices in the mesh.
 	 * @return true if normalization was performed, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool NormalizeAllWeights();
+	UE_API bool NormalizeAllWeights();
 
 	/**
 	 * Strips out smallest influences to ensure each vertex does not have weight on more influences than MaxInfluences.
@@ -145,7 +147,7 @@ public:
 	 * @return true if influences were removed, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool EnforceMaxInfluences(const int32 MaxInfluences=-1);
+	UE_API bool EnforceMaxInfluences(const int32 MaxInfluences=-1);
 
 	/**
 	 * Remove all weights below the given threshold value, on the given vertex.
@@ -155,7 +157,7 @@ public:
 	 * @return true if influences were removed, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool PruneVertexWeights(const int32 VertexID, const float WeightThreshold);
+	UE_API bool PruneVertexWeights(const int32 VertexID, const float WeightThreshold);
 
 	/**
 	 * Remove all weights below the given threshold value, on all vertices.
@@ -163,7 +165,7 @@ public:
 	 * @return true if influences were removed, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weights")
-	bool PruneAllWeights(const float WeightThreshold);
+	UE_API bool PruneAllWeights(const float WeightThreshold);
 
 private:
 
@@ -176,12 +178,14 @@ private:
 	TArray<TMap<FName, float>> Weights;
 
 	// fast internal procedures (do not validate inputs)
-	bool NormalizeVertexInternal(const int32 VertexID);
-	void EnforceMaxInfluenceInternal(const int32 VertexID, const int32 Max);
-	bool PruneVertexWeightInternal(const int32 VertexID, const float WeightThreshold);
+	UE_API bool NormalizeVertexInternal(const int32 VertexID);
+	UE_API void EnforceMaxInfluenceInternal(const int32 VertexID, const int32 Max);
+	UE_API bool PruneVertexWeightInternal(const int32 VertexID, const float WeightThreshold);
 
 	// reset all internal data when loading a new mesh
-	void Reset();
+	UE_API void Reset();
 
 	static constexpr int32 LODIndex = 0;
 };
+
+#undef UE_API

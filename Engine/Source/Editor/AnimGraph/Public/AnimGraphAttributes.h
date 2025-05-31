@@ -15,6 +15,8 @@
 
 #include "AnimGraphAttributes.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 struct FPropertyChangedEvent;
 template <typename FuncType> class TFunctionRef;
 
@@ -89,27 +91,27 @@ struct FAnimGraphAttributeDesc
 	int32 SortOrder = INDEX_NONE;
 };
 
-UCLASS(Config = EditorPerProjectUserSettings)
-class ANIMGRAPH_API UAnimGraphAttributes : public UObject
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
+class UAnimGraphAttributes : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Register an anim graph attribute
-	void Register(const FAnimGraphAttributeDesc& InDesc);
+	UE_API void Register(const FAnimGraphAttributeDesc& InDesc);
 
 	// Get a previously registered attribute desc
 	// @param	InName	The name of a previously registered attribute
 	// @return nullptr if no desc is registered with the specified name
-	const FAnimGraphAttributeDesc* FindAttributeDesc(FName InName) const;
+	UE_API const FAnimGraphAttributeDesc* FindAttributeDesc(FName InName) const;
 
 	// Iterate over all attributes that are registered
 	// @param	InFunction	FUnction receiving the various attribute descriptors
-	void ForEachAttribute(TFunctionRef<void(const FAnimGraphAttributeDesc&)> InFunction) const;
+	UE_API void ForEachAttribute(TFunctionRef<void(const FAnimGraphAttributeDesc&)> InFunction) const;
 
 private:
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 private:
 	// All attributes
@@ -119,3 +121,5 @@ private:
 	// Cached attribute index map for faster lookup
 	TMap<FName, int32> AttributesMap;
 };
+
+#undef UE_API

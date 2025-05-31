@@ -10,27 +10,29 @@
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "UObject/StrongObjectPtr.h"
 
-class RIGVMEDITOR_API FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment>
+#define UE_API RIGVMEDITOR_API
+
+class FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment>
 {
 public:
-	FRigVMMinimalEnvironment(const UClass* InRigVMBlueprintClass = nullptr);
+	UE_API FRigVMMinimalEnvironment(const UClass* InRigVMBlueprintClass = nullptr);
 
-	URigVMGraph* GetModel() const;
-	URigVMController* GetController() const;
-	URigVMNode* GetNode() const;
-	URigVMEdGraph* GetEdGraph() const;
-	URigVMEdGraphNode* GetEdGraphNode() const;
+	UE_API URigVMGraph* GetModel() const;
+	UE_API URigVMController* GetController() const;
+	UE_API URigVMNode* GetNode() const;
+	UE_API URigVMEdGraph* GetEdGraph() const;
+	UE_API URigVMEdGraphNode* GetEdGraphNode() const;
 
-	void SetSchemata(const UClass* InRigVMBlueprintClass);
-	void SetNode(URigVMNode* InModelNode);
-	void SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier);
+	UE_API void SetSchemata(const UClass* InRigVMBlueprintClass);
+	UE_API void SetNode(URigVMNode* InModelNode);
+	UE_API void SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier);
 	
-	FSimpleDelegate& OnChanged();
-	void Tick_GameThead(float InDeltaTime);
+	UE_API FSimpleDelegate& OnChanged();
+	UE_API void Tick_GameThead(float InDeltaTime);
 
 private:
 
-	void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
 	
 	TStrongObjectPtr<URigVMGraph> ModelGraph;
 	TStrongObjectPtr<URigVMController> ModelController;
@@ -43,3 +45,5 @@ private:
 	FSimpleDelegate ChangedDelegate;
 	FDelegateHandle ModelHandle;
 };
+
+#undef UE_API

@@ -4,11 +4,15 @@
 
 #include "CameraCalibration.h"
 
-class DATAINGESTCORE_API FUnrealCalibrationParser
+#define UE_API DATAINGESTCORE_API
+
+class FUnrealCalibrationParser
 {
 public:
 	using FParseResult = TValueOrError<TArray<FCameraCalibration>, FText>;
 
 	/** Parse input file into unreal calibration format. */
-	static FParseResult Parse(const FString& InFile);
+	static UE_API FParseResult Parse(const FString& InFile);
 };
+
+#undef UE_API

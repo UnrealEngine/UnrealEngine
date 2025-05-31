@@ -6,6 +6,8 @@
 
 #include "GeneratedDynamicMeshActor.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGEDITOR_API
+
 class AStaticMeshActor;
 struct FScopedSlowTask;
 
@@ -20,14 +22,14 @@ struct FScopedSlowTask;
  * and doing the procedural mesh regeneration when that function fires will generally provide
  * better in-Editor interactive performance.
  */
-UCLASS()
-class GEOMETRYSCRIPTINGEDITOR_API AGeneratedDynamicMeshActor : public ADynamicMeshActor
+UCLASS(MinimalAPI)
+class AGeneratedDynamicMeshActor : public ADynamicMeshActor
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	virtual ~AGeneratedDynamicMeshActor();
+	UE_API virtual ~AGeneratedDynamicMeshActor();
 
 
 public:
@@ -45,22 +47,22 @@ public:
 	 * meshes on this event, instead of doing so directly from the Construction Script.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, Category = "Events")
-	void OnRebuildGeneratedMesh(UDynamicMesh* TargetMesh);
+	UE_API void OnRebuildGeneratedMesh(UDynamicMesh* TargetMesh);
 
 	/**
 	 * Mark this Actor as modified so that OnRebuildGeneratedMesh runs 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMeshActor")
-	void MarkForMeshRebuild(bool bImmediate = false, bool bImmediateEvenIfFrozen = false);
+	UE_API void MarkForMeshRebuild(bool bImmediate = false, bool bImmediateEvenIfFrozen = false);
 
 
 	/**
 	 * This function will fire the RebuildGeneratedMesh function if the actor has been
 	 * marked for a pending rebuild (eg via OnConstruction)
 	 */
-	virtual void ExecuteRebuildGeneratedMeshIfPending();
+	UE_API virtual void ExecuteRebuildGeneratedMeshIfPending();
 
-	virtual bool WantsRebuild();
+	UE_API virtual bool WantsRebuild();
 
 
 protected:
@@ -68,7 +70,7 @@ protected:
 	 * Overridable native event for when the generated Mesh should be rebuilt.
 	 * This function will fire the OnRebuildGeneratedMesh event to the BP.
 	 */
-	virtual void RebuildGeneratedMesh(UDynamicMesh* TargetMesh);
+	UE_API virtual void RebuildGeneratedMesh(UDynamicMesh* TargetMesh);
 
 
 public:
@@ -79,7 +81,7 @@ public:
 	 * many configured Actor settings to be preserved (like assigned DataLayers, etc)
 	 */
 	UFUNCTION(BlueprintCallable, Category = DynamicMeshActor)
-	void CopyPropertiesToStaticMesh(AStaticMeshActor* StaticMeshActor, bool bCopyComponentMaterials = false);
+	UE_API void CopyPropertiesToStaticMesh(AStaticMeshActor* StaticMeshActor, bool bCopyComponentMaterials = false);
 
 	/**
 	 * Attempt to copy Actor Properties from a StaticMeshActor. Optionally copy DynamicMeshComponent material list to the StaticMeshComponent.
@@ -87,25 +89,25 @@ public:
 	 * many configured Actor settings to be preserved (like assigned DataLayers, etc) 
 	 */
 	UFUNCTION(BlueprintCallable, Category = DynamicMeshActor)
-	void CopyPropertiesFromStaticMesh(AStaticMeshActor* StaticMeshActor, bool bCopyComponentMaterials = false);
+	UE_API void CopyPropertiesFromStaticMesh(AStaticMeshActor* StaticMeshActor, bool bCopyComponentMaterials = false);
 
 
 
 public:
 
 	//~ Begin UObject/AActor Interface
-	virtual void PostLoad() override;
-	virtual void PostActorCreated() override;
-	virtual void OnConstruction(const FTransform& Transform) override;
-	virtual void Destroyed() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostActorCreated() override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void Destroyed() override;
 
 	// these are called when Actor exists in a sublevel that is hidden/shown
-	virtual void PreRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void PreRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 
 #if WITH_EDITOR
-	virtual void PostEditUndo() override;
-	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 #endif
 
 
@@ -123,8 +125,8 @@ private:
 	bool bIsCurrentlyRebuilding = false;
 protected:
 
-	virtual void RegisterWithGenerationManager();
-	virtual void UnregisterWithGenerationManager();
+	UE_API virtual void RegisterWithGenerationManager();
+	UE_API virtual void UnregisterWithGenerationManager();
 
 
 
@@ -154,10 +156,12 @@ public:
 
 	/** Call this function from within OnRebuildGeneratedMesh to update progress tracking. */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMeshActor|Progress")
-	void IncrementProgress(int NumSteps, FString Message);
+	UE_API void IncrementProgress(int NumSteps, FString Message);
 
 protected:
 	FScopedSlowTask* ActiveSlowTask = nullptr;
 	int32 CurProgressAccumSteps = 0;
 
 };
+
+#undef UE_API

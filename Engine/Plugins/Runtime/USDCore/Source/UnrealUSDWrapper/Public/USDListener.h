@@ -9,6 +9,8 @@
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/VtValue.h"
 
+#define UE_API UNREALUSDWRAPPER_API
+
 class FUsdListenerImpl;
 
 namespace UE
@@ -96,59 +98,59 @@ namespace UsdUtils
 /**
  * Registers to Usd Notices and emits events when the Usd Stage has changed
  */
-class UNREALUSDWRAPPER_API FUsdListener
+class FUsdListener
 {
 public:
-	FUsdListener();
-	FUsdListener(const UE::FUsdStage& Stage);
+	UE_API FUsdListener();
+	UE_API FUsdListener(const UE::FUsdStage& Stage);
 
 	FUsdListener(const FUsdListener& Other) = delete;
 	FUsdListener(FUsdListener&& Other) = delete;
 
-	virtual ~FUsdListener();
+	UE_API virtual ~FUsdListener();
 
 	FUsdListener& operator=(const FUsdListener& Other) = delete;
 	FUsdListener& operator=(FUsdListener&& Other) = delete;
 
-	void Register(const UE::FUsdStage& Stage);
+	UE_API void Register(const UE::FUsdStage& Stage);
 
 	// Increment/decrement the block counter
-	void Block();
-	void Unblock();
-	bool IsBlocked() const;
+	UE_API void Block();
+	UE_API void Unblock();
+	UE_API bool IsBlocked() const;
 
 	// Stage-specific events
 	DECLARE_TS_MULTICAST_DELEGATE(FOnStageEditTargetChanged);
-	FOnStageEditTargetChanged& GetOnStageEditTargetChanged();
+	UE_API FOnStageEditTargetChanged& GetOnStageEditTargetChanged();
 
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnLayersChanged, const TArray<FString>&);
 	UE_DEPRECATED(5.3, "Use GetOnSdfLayersChanged")
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FOnLayersChanged& GetOnLayersChanged();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSdfLayersChanged, const UsdUtils::FLayerToSdfChangeList&);
-	FOnSdfLayersChanged& GetOnSdfLayersChanged();
+	UE_API FOnSdfLayersChanged& GetOnSdfLayersChanged();
 
 	DECLARE_TS_MULTICAST_DELEGATE(FOnSdfLayerDirtinessChanged);
-	FOnSdfLayerDirtinessChanged& GetOnSdfLayerDirtinessChanged();
+	UE_API FOnSdfLayerDirtinessChanged& GetOnSdfLayerDirtinessChanged();
 
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(
 		FOnObjectsChanged,
 		const UsdUtils::FObjectChangesByPath& /* InfoChanges */,
 		const UsdUtils::FObjectChangesByPath& /* ResyncChanges */
 	);
-	FOnObjectsChanged& GetOnObjectsChanged();
+	UE_API FOnObjectsChanged& GetOnObjectsChanged();
 
 private:
 	TUniquePtr<FUsdListenerImpl> Impl;
 };
 
-class UNREALUSDWRAPPER_API FScopedBlockNotices final
+class FScopedBlockNotices final
 {
 public:
-	explicit FScopedBlockNotices(FUsdListener& InListener);
-	~FScopedBlockNotices();
+	UE_API explicit FScopedBlockNotices(FUsdListener& InListener);
+	UE_API ~FScopedBlockNotices();
 
 	FScopedBlockNotices() = delete;
 	FScopedBlockNotices(const FScopedBlockNotices&) = delete;
@@ -159,3 +161,5 @@ public:
 private:
 	FUsdListener& Listener;
 };
+
+#undef UE_API

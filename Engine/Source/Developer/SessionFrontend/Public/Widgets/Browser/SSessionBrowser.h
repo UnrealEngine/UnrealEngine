@@ -14,6 +14,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API SESSIONFRONTEND_API
+
 class FSessionBrowserGroupTreeItem;
 class FSessionBrowserTreeItem;
 class SSessionBrowserCommandBar;
@@ -21,7 +23,7 @@ class SSessionBrowserCommandBar;
 /**
  * Implements a Slate widget for browsing active game sessions.
  */
-class SESSIONFRONTEND_API SSessionBrowser
+class SSessionBrowser
 	: public SCompoundWidget
 {
 public:
@@ -32,7 +34,7 @@ public:
 public:
 
 	/** Destructor. */
-	~SSessionBrowser();
+	UE_API ~SSessionBrowser();
 
 public:
 
@@ -42,7 +44,7 @@ public:
 	 * @param InArgs The declaration data for this widget.
 	 * @param InSessionManager The session manager to use.
 	 */
-	void Construct( const FArguments& InArgs, TSharedRef<ISessionManager> InSessionManager );
+	UE_API void Construct( const FArguments& InArgs, TSharedRef<ISessionManager> InSessionManager );
 
 protected:
 
@@ -51,51 +53,51 @@ protected:
 	 *
 	 * @param Item The tree view item to expand.
 	 */
-	void ExpandItem(const TSharedPtr<FSessionBrowserTreeItem>& Item);
+	UE_API void ExpandItem(const TSharedPtr<FSessionBrowserTreeItem>& Item);
 
 	/** Filters the session tree. */
-	void FilterSessions();
+	UE_API void FilterSessions();
 
 	/** Adds items for this session in the tree. */
-	void AddInstanceItemToTree(TSharedPtr<FSessionBrowserTreeItem>& SessionItem, const TSharedPtr<FSessionBrowserTreeItem>& InstanceItem, const TSharedPtr<ISessionInstanceInfo>& InstanceInfo);
+	UE_API void AddInstanceItemToTree(TSharedPtr<FSessionBrowserTreeItem>& SessionItem, const TSharedPtr<FSessionBrowserTreeItem>& InstanceItem, const TSharedPtr<ISessionInstanceInfo>& InstanceInfo);
 
 	/** Reloads the sessions list. */
-	void ReloadSessions();
+	UE_API void ReloadSessions();
 
 private:
 
 	/** Callback for changing the selection state of an instance. */
-	void HandleSessionManagerInstanceSelectionChanged(const TSharedPtr<ISessionInstanceInfo>& Instance, bool Selected);
+	UE_API void HandleSessionManagerInstanceSelectionChanged(const TSharedPtr<ISessionInstanceInfo>& Instance, bool Selected);
 
 	/** Callback for changing the selected session in the session manager. */
-	void HandleSessionManagerSelectedSessionChanged(const TSharedPtr<ISessionInfo>& SelectedSession);
+	UE_API void HandleSessionManagerSelectedSessionChanged(const TSharedPtr<ISessionInfo>& SelectedSession);
 
 	/** Callback for updating the session list in the session manager. */
-	void HandleSessionManagerSessionsUpdated();
+	UE_API void HandleSessionManagerSessionsUpdated();
 
 	/** Callback from the session manager to notify there's a new session instance. */
-	void HandleSessionManagerInstanceDiscovered(const TSharedRef<ISessionInfo>& OwnerSession, const TSharedRef<ISessionInstanceInfo>& DiscoveredInstance);
+	UE_API void HandleSessionManagerInstanceDiscovered(const TSharedRef<ISessionInfo>& OwnerSession, const TSharedRef<ISessionInstanceInfo>& DiscoveredInstance);
 
 	/** Callback for getting the tool tip text of a session tree row. */
-	FText HandleSessionTreeRowGetToolTipText(TSharedPtr<FSessionBrowserTreeItem> Item) const;
+	UE_API FText HandleSessionTreeRowGetToolTipText(TSharedPtr<FSessionBrowserTreeItem> Item) const;
 
 	/** Callback for session tree view selection changes. */
-	void HandleSessionTreeViewExpansionChanged(TSharedPtr<FSessionBrowserTreeItem> TreeItem, bool bIsExpanded);
+	UE_API void HandleSessionTreeViewExpansionChanged(TSharedPtr<FSessionBrowserTreeItem> TreeItem, bool bIsExpanded);
 
 	/** Callback for generating a row widget in the session tree view. */
-	TSharedRef<ITableRow> HandleSessionTreeViewGenerateRow(TSharedPtr<FSessionBrowserTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> HandleSessionTreeViewGenerateRow(TSharedPtr<FSessionBrowserTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Callback for getting the children of a node in the session tree view. */
-	void HandleSessionTreeViewGetChildren(TSharedPtr<FSessionBrowserTreeItem> Item, TArray<TSharedPtr<FSessionBrowserTreeItem>>& OutChildren);
+	UE_API void HandleSessionTreeViewGetChildren(TSharedPtr<FSessionBrowserTreeItem> Item, TArray<TSharedPtr<FSessionBrowserTreeItem>>& OutChildren);
 
 	/** Callback for session tree view selection changes. */
-	void HandleSessionTreeViewSelectionChanged(const TSharedPtr<FSessionBrowserTreeItem> Item, ESelectInfo::Type SelectInfo);
+	UE_API void HandleSessionTreeViewSelectionChanged(const TSharedPtr<FSessionBrowserTreeItem> Item, ESelectInfo::Type SelectInfo);
 
 	/** Callback for clicking the 'Terminate Session' button. */
-	FReply HandleTerminateSessionButtonClicked();
+	UE_API FReply HandleTerminateSessionButtonClicked();
 
 	/** Callback for getting the enabled state of the 'Terminate Session' button. */
-	bool HandleTerminateSessionButtonIsEnabled() const;
+	UE_API bool HandleTerminateSessionButtonIsEnabled() const;
 
 private:
 
@@ -143,3 +145,5 @@ private:
 	/** True if we should set the default selection the next time the tree view if refreshed. */
 	bool bCanSetDefaultSelection;
 };
+
+#undef UE_API

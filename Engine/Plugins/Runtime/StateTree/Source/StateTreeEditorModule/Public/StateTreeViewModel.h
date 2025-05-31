@@ -6,6 +6,8 @@
 #include "EditorUndoClient.h"
 #include "StateTreeViewModel.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class FMenuBuilder;
 class UStateTree;
 class UStateTreeEditorData;
@@ -37,7 +39,7 @@ enum class UE_DEPRECATED(5.6, "Use the enum with the E prefix") FStateTreeViewMo
 /**
  * ModelView for editing StateTreeEditorData.
  */
-class STATETREEEDITORMODULE_API FStateTreeViewModel : public FEditorUndoClient, public TSharedFromThis<FStateTreeViewModel>
+class FStateTreeViewModel : public FEditorUndoClient, public TSharedFromThis<FStateTreeViewModel>
 {
 public:
 
@@ -50,90 +52,90 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, const TArray<TWeakObjectPtr<UStateTreeState>>& /*SelectedStates*/);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*NodeID*/);
 
-	FStateTreeViewModel();
-	virtual ~FStateTreeViewModel() override;
+	UE_API FStateTreeViewModel();
+	UE_API virtual ~FStateTreeViewModel() override;
 
-	void Init(UStateTreeEditorData* InTreeData);
+	UE_API void Init(UStateTreeEditorData* InTreeData);
 
 	//~ FEditorUndoClient
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 
 	// Selection handling.
-	void ClearSelection();
-	void SetSelection(UStateTreeState* Selected);
-	void SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelection);
-	bool IsSelected(const UStateTreeState* State) const;
-	bool IsChildOfSelection(const UStateTreeState* State) const;
-	void GetSelectedStates(TArray<UStateTreeState*>& OutSelectedStates) const;
-	void GetSelectedStates(TArray<TWeakObjectPtr<UStateTreeState>>& OutSelectedStates) const;
-	bool HasSelection() const;
+	UE_API void ClearSelection();
+	UE_API void SetSelection(UStateTreeState* Selected);
+	UE_API void SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelection);
+	UE_API bool IsSelected(const UStateTreeState* State) const;
+	UE_API bool IsChildOfSelection(const UStateTreeState* State) const;
+	UE_API void GetSelectedStates(TArray<UStateTreeState*>& OutSelectedStates) const;
+	UE_API void GetSelectedStates(TArray<TWeakObjectPtr<UStateTreeState>>& OutSelectedStates) const;
+	UE_API bool HasSelection() const;
 
-	void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
+	UE_API void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
 	
 	// Returns associated state tree asset.
-	const UStateTree* GetStateTree() const;
+	UE_API const UStateTree* GetStateTree() const;
 
-	const UStateTreeEditorData* GetStateTreeEditorData() const;
+	UE_API const UStateTreeEditorData* GetStateTreeEditorData() const;
 
-	const UStateTreeState* GetStateByID(const FGuid StateID) const;
-	UStateTreeState* GetMutableStateByID(const FGuid StateID) const;
+	UE_API const UStateTreeState* GetStateByID(const FGuid StateID) const;
+	UE_API UStateTreeState* GetMutableStateByID(const FGuid StateID) const;
 	
 	// Returns array of subtrees to edit.
-	TArray<TObjectPtr<UStateTreeState>>* GetSubTrees() const;
-	int32 GetSubTreeCount() const;
-	void GetSubTrees(TArray<TWeakObjectPtr<UStateTreeState>>& OutSubtrees) const;
+	UE_API TArray<TObjectPtr<UStateTreeState>>* GetSubTrees() const;
+	UE_API int32 GetSubTreeCount() const;
+	UE_API void GetSubTrees(TArray<TWeakObjectPtr<UStateTreeState>>& OutSubtrees) const;
 
 	/** Find the states that are linked to the provided StateID. */
-	void GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const;
+	UE_API void GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const;
 
 	// Gets and sets StateTree view expansion state store in the asset.
-	void SetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& InExpandedStates);
-	void GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates);
+	UE_API void SetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& InExpandedStates);
+	UE_API void GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates);
 
 	// State manipulation
-	void AddState(UStateTreeState* AfterState);
-	void AddChildState(UStateTreeState* ParentState);
-	void RenameState(UStateTreeState* State, FName NewName);
-	void RemoveSelectedStates();
-	void CopySelectedStates();
-	bool CanPasteStatesFromClipboard() const;
-	void PasteStatesFromClipboard(UStateTreeState* AfterState);
-	void PasteStatesAsChildrenFromClipboard(UStateTreeState* ParentState);
-	void DuplicateSelectedStates();
-	void MoveSelectedStatesBefore(UStateTreeState* TargetState);
-	void MoveSelectedStatesAfter(UStateTreeState* TargetState);
-	void MoveSelectedStatesInto(UStateTreeState* TargetState);
-	bool CanEnableStates() const;
-	bool CanDisableStates() const;
-	void SetSelectedStatesEnabled(bool bEnable);
+	UE_API void AddState(UStateTreeState* AfterState);
+	UE_API void AddChildState(UStateTreeState* ParentState);
+	UE_API void RenameState(UStateTreeState* State, FName NewName);
+	UE_API void RemoveSelectedStates();
+	UE_API void CopySelectedStates();
+	UE_API bool CanPasteStatesFromClipboard() const;
+	UE_API void PasteStatesFromClipboard(UStateTreeState* AfterState);
+	UE_API void PasteStatesAsChildrenFromClipboard(UStateTreeState* ParentState);
+	UE_API void DuplicateSelectedStates();
+	UE_API void MoveSelectedStatesBefore(UStateTreeState* TargetState);
+	UE_API void MoveSelectedStatesAfter(UStateTreeState* TargetState);
+	UE_API void MoveSelectedStatesInto(UStateTreeState* TargetState);
+	UE_API bool CanEnableStates() const;
+	UE_API bool CanDisableStates() const;
+	UE_API void SetSelectedStatesEnabled(bool bEnable);
 
 	// EditorNode and Transition manipulation
 	// @todo: support Add, ReplaceWith and Rename
-	void DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
-	void DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
-	void CopyNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
-	void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
-	void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void CopyNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	UE_API void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 
 	// Force to update the view externally.
-	void NotifyAssetChangedExternally() const;
-	void NotifyStatesChangedExternally(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent) const;
+	UE_API void NotifyAssetChangedExternally() const;
+	UE_API void NotifyStatesChangedExternally(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent) const;
 
 	// Debugging
 #if WITH_STATETREE_TRACE_DEBUGGER
-	bool CanAddStateBreakpoint(EStateTreeBreakpointType Type) const;
-	bool CanRemoveStateBreakpoint(EStateTreeBreakpointType Type) const;
-	ECheckBoxState GetStateBreakpointCheckState(EStateTreeBreakpointType Type) const;
-	void HandleEnableStateBreakpoint(EStateTreeBreakpointType Type);
+	UE_API bool CanAddStateBreakpoint(EStateTreeBreakpointType Type) const;
+	UE_API bool CanRemoveStateBreakpoint(EStateTreeBreakpointType Type) const;
+	UE_API ECheckBoxState GetStateBreakpointCheckState(EStateTreeBreakpointType Type) const;
+	UE_API void HandleEnableStateBreakpoint(EStateTreeBreakpointType Type);
 
-	UStateTreeState* FindStateAssociatedToBreakpoint(FStateTreeDebuggerBreakpoint Breakpoint) const;
+	UE_API UStateTreeState* FindStateAssociatedToBreakpoint(FStateTreeDebuggerBreakpoint Breakpoint) const;
 
 	TSharedRef<FStateTreeDebugger> GetDebugger() const { return Debugger; }
-	void RefreshDebuggerBreakpoints();
+	UE_API void RefreshDebuggerBreakpoints();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
-	bool IsStateActiveInDebugger(const UStateTreeState& State) const;
+	UE_API bool IsStateActiveInDebugger(const UStateTreeState& State) const;
 
 	// Called when the whole asset is updated (i.e. undo/redo).
 	FOnAssetChanged& GetOnAssetChanged()
@@ -183,22 +185,22 @@ public:
 	}
 	 
 protected:
-	void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
+	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 
-	void MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation);
+	UE_API void MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation);
 
-	void PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt);
+	UE_API void PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt);
 
-	void HandleIdentifierChanged(const UStateTree& StateTree) const;
+	UE_API void HandleIdentifierChanged(const UStateTree& StateTree) const;
 	
-	void BindToDebuggerDelegates();
+	UE_API void BindToDebuggerDelegates();
 	
 	TWeakObjectPtr<UStateTreeEditorData> TreeDataWeak;
 	TSet<TWeakObjectPtr<UStateTreeState>> SelectedStates;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
-	void HandleBreakpointsChanged(const UStateTree& StateTree);
-	void HandlePostCompile(const UStateTree& StateTree);
+	UE_API void HandleBreakpointsChanged(const UStateTree& StateTree);
+	UE_API void HandlePostCompile(const UStateTree& StateTree);
 
 	TSharedRef<FStateTreeDebugger> Debugger;
 	TArray<FGuid> ActiveStates;
@@ -215,11 +217,13 @@ protected:
 };
 
 /** Helper class to allow to copy bindings into clipboard. */
-UCLASS(Hidden)
-class STATETREEEDITORMODULE_API UStateTreeClipboardBindings : public UObject
+UCLASS(MinimalAPI, Hidden)
+class UStateTreeClipboardBindings : public UObject
 {
 	GENERATED_BODY()
 public:
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> Bindings;
 };
+
+#undef UE_API

@@ -4,28 +4,32 @@
 
 #include "Memory/SharedBuffer.h"
 
+#define UE_API HORDE_API
+
 //
 // View into a buffer with shared ownership
 //
-class HORDE_API FSharedBufferView final
+class FSharedBufferView final
 {
 public:
-	FSharedBufferView();
-	FSharedBufferView(FSharedBuffer InBuffer);
-	FSharedBufferView(FSharedBuffer InBuffer, const FMemoryView& InView);
-	FSharedBufferView(FSharedBuffer InBuffer, size_t InOffset, size_t InLength);
-	~FSharedBufferView();
+	UE_API FSharedBufferView();
+	UE_API FSharedBufferView(FSharedBuffer InBuffer);
+	UE_API FSharedBufferView(FSharedBuffer InBuffer, const FMemoryView& InView);
+	UE_API FSharedBufferView(FSharedBuffer InBuffer, size_t InOffset, size_t InLength);
+	UE_API ~FSharedBufferView();
 
-	static FSharedBufferView Copy(const FMemoryView& View);
+	static UE_API FSharedBufferView Copy(const FMemoryView& View);
 
-	FSharedBufferView Slice(uint64 Offset) const;
-	FSharedBufferView Slice(uint64 Offset, uint64 Length) const;
+	UE_API FSharedBufferView Slice(uint64 Offset) const;
+	UE_API FSharedBufferView Slice(uint64 Offset, uint64 Length) const;
 
-	const unsigned char* GetPointer() const;
-	size_t GetLength() const;
-	FMemoryView GetView() const;
+	UE_API const unsigned char* GetPointer() const;
+	UE_API size_t GetLength() const;
+	UE_API FMemoryView GetView() const;
 
 private:
 	FSharedBuffer Buffer;
 	FMemoryView View;
 };
+
+#undef UE_API

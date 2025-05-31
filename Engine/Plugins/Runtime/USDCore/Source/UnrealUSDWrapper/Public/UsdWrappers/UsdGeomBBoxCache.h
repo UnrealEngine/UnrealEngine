@@ -35,40 +35,40 @@ namespace UE
 	 * and the conversion operators that return the underlying type will check that the mutex is
 	 * locked before returning (the caller is expected to lock the mutex before using the operators).
 	 */
-	class UNREALUSDWRAPPER_API FUsdGeomBBoxCache
+	class FUsdGeomBBoxCache
 	{
 	public:
-		FUsdGeomBBoxCache(double Time, EUsdPurpose IncludedPurposeFlags, bool bUseExtentsHint = false, bool bIgnoreVisibility = false);
-		FUsdGeomBBoxCache(const FUsdGeomBBoxCache& Other);
-		FUsdGeomBBoxCache(FUsdGeomBBoxCache&& Other);
+		UNREALUSDWRAPPER_API FUsdGeomBBoxCache(double Time, EUsdPurpose IncludedPurposeFlags, bool bUseExtentsHint = false, bool bIgnoreVisibility = false);
+		UNREALUSDWRAPPER_API FUsdGeomBBoxCache(const FUsdGeomBBoxCache& Other);
+		UNREALUSDWRAPPER_API FUsdGeomBBoxCache(FUsdGeomBBoxCache&& Other);
 
-		FUsdGeomBBoxCache& operator=(const FUsdGeomBBoxCache& Other);
-		FUsdGeomBBoxCache& operator=(FUsdGeomBBoxCache&& Other);
+		UNREALUSDWRAPPER_API FUsdGeomBBoxCache& operator=(const FUsdGeomBBoxCache& Other);
+		UNREALUSDWRAPPER_API FUsdGeomBBoxCache& operator=(FUsdGeomBBoxCache&& Other);
 
-		~FUsdGeomBBoxCache();
+		UNREALUSDWRAPPER_API ~FUsdGeomBBoxCache();
 
 		// Auto conversion from/to pxr::UsdGeomBBoxCache
 	public:
 #if USE_USD_SDK
-		explicit FUsdGeomBBoxCache(const pxr::UsdGeomBBoxCache& InUsdGeomBBoxCache);
-		explicit FUsdGeomBBoxCache(pxr::UsdGeomBBoxCache&& InUsdGeomBBoxCache);
+		UNREALUSDWRAPPER_API explicit FUsdGeomBBoxCache(const pxr::UsdGeomBBoxCache& InUsdGeomBBoxCache);
+		UNREALUSDWRAPPER_API explicit FUsdGeomBBoxCache(pxr::UsdGeomBBoxCache&& InUsdGeomBBoxCache);
 
-		operator pxr::UsdGeomBBoxCache&();
-		operator const pxr::UsdGeomBBoxCache&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdGeomBBoxCache&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdGeomBBoxCache&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdGeomBBoxCache functions, refer to the USD SDK documentation
 	public:
-		void Clear();
+		UNREALUSDWRAPPER_API void Clear();
 
-		void SetIncludedPurposes(EUsdPurpose IncludedPurposeFlags);
-		EUsdPurpose GetIncludedPurposes() const;
+		UNREALUSDWRAPPER_API void SetIncludedPurposes(EUsdPurpose IncludedPurposeFlags);
+		UNREALUSDWRAPPER_API EUsdPurpose GetIncludedPurposes() const;
 
-		bool GetUseExtentsHint() const;
-		bool GetIgnoreVisibility() const;
+		UNREALUSDWRAPPER_API bool GetUseExtentsHint() const;
+		UNREALUSDWRAPPER_API bool GetIgnoreVisibility() const;
 
-		void SetTime(double UsdTimeCode);
-		double GetTime() const;
+		UNREALUSDWRAPPER_API void SetTime(double UsdTimeCode);
+		UNREALUSDWRAPPER_API double GetTime() const;
 
 	public:
 		// The underlying pxr::UsdGeomBBoxCache object is not thread-safe, so we have this.

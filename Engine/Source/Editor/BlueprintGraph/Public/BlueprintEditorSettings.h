@@ -29,6 +29,8 @@
 
 #include "BlueprintEditorSettings.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UObject;
 struct FAssetData;
 struct FBPEditorBookmarkNode;
@@ -48,7 +50,7 @@ enum ESaveOnCompile : int
 *	See FKismetDebugUtilities for helper functions
 */
 USTRUCT()
-struct BLUEPRINTGRAPH_API FPerBlueprintSettings 
+struct FPerBlueprintSettings 
 {
 	GENERATED_BODY()
 	
@@ -73,7 +75,7 @@ template<> struct TStructOpsTypeTraits<FPerBlueprintSettings> : public TStructOp
 };
 
 USTRUCT()
-struct BLUEPRINTGRAPH_API FAdditionalBlueprintCategory
+struct FAdditionalBlueprintCategory
 {
 	GENERATED_BODY()
 
@@ -84,8 +86,8 @@ struct BLUEPRINTGRAPH_API FAdditionalBlueprintCategory
 	FSoftClassPath ClassFilter;
 };
 
-UCLASS(config=EditorPerProjectUserSettings)
-class BLUEPRINTGRAPH_API UBlueprintEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UBlueprintEditorSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -373,35 +375,35 @@ public:
 	using FOnIsFunctionAllowedForAsset = TDelegate<bool(const UBlueprint* InBlueprint, const FName InFunctionName)>;
 	
 	/** Delegates called to determine whether a class type is allowed */
-	void RegisterIsClassAllowedDelegate(const FName OwnerName, FOnIsClassAllowed Delegate);
-	void UnregisterIsClassAllowedDelegate(const FName OwnerName);
-	bool IsClassAllowed(const UClass* InClass) const;
+	UE_API void RegisterIsClassAllowedDelegate(const FName OwnerName, FOnIsClassAllowed Delegate);
+	UE_API void UnregisterIsClassAllowedDelegate(const FName OwnerName);
+	UE_API bool IsClassAllowed(const UClass* InClass) const;
 	bool HasClassFiltering() const { return IsClassAllowedDelegates.Num() > 0; }
 
-	void RegisterIsClassPathAllowedDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
-	void UnregisterIsClassPathAllowedDelegate(const FName OwnerName);
-	bool IsClassPathAllowed(const FTopLevelAssetPath& InClassPath) const;
+	UE_API void RegisterIsClassPathAllowedDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
+	UE_API void UnregisterIsClassPathAllowedDelegate(const FName OwnerName);
+	UE_API bool IsClassPathAllowed(const FTopLevelAssetPath& InClassPath) const;
 	bool HasClassPathFiltering() const { return IsClassPathAllowedDelegates.Num() > 0; }
 
-	void RegisterIsClassAllowedOnPinDelegate(const FName OwnerName, FOnIsClassAllowed Delegate);
-	void UnregisterIsClassAllowedOnPinDelegate(const FName OwnerName);
-	bool IsClassAllowedOnPin(const UClass* InClass) const;
+	UE_API void RegisterIsClassAllowedOnPinDelegate(const FName OwnerName, FOnIsClassAllowed Delegate);
+	UE_API void UnregisterIsClassAllowedOnPinDelegate(const FName OwnerName);
+	UE_API bool IsClassAllowedOnPin(const UClass* InClass) const;
 	bool HasClassOnPinFiltering() const { return IsClassAllowedOnPinDelegates.Num() > 0; }
 
-	void RegisterIsClassPathAllowedOnPinDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
-	void UnregisterIsClassPathAllowedOnPinDelegate(const FName OwnerName);
-	bool IsClassPathAllowedOnPin(const FTopLevelAssetPath& InClassPath) const;
+	UE_API void RegisterIsClassPathAllowedOnPinDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
+	UE_API void UnregisterIsClassPathAllowedOnPinDelegate(const FName OwnerName);
+	UE_API bool IsClassPathAllowedOnPin(const FTopLevelAssetPath& InClassPath) const;
 	bool HasClassPathOnPinFiltering() const { return IsClassPathAllowedOnPinDelegates.Num() > 0; }
 
 	/** Delegates called to determine whether a function is allowed for a given Blueprint asset */
-	void RegisterIsFunctionAllowedForAssetDelegate(const FName OwnerName, FOnIsFunctionAllowedForAsset Delegate);
-	void UnregisterIsFunctionAllowedForAssetDelegate(const FName OwnerName);
+	UE_API void RegisterIsFunctionAllowedForAssetDelegate(const FName OwnerName, FOnIsFunctionAllowedForAsset Delegate);
+	UE_API void UnregisterIsFunctionAllowedForAssetDelegate(const FName OwnerName);
 
-	bool IsFunctionAllowed(const UBlueprint* InBlueprint, const FName InFunctionName) const;
+	UE_API bool IsFunctionAllowed(const UBlueprint* InBlueprint, const FName InFunctionName) const;
 
-	bool IsFunctionAllowedForAsset(const UBlueprint* InBlueprint, const FName InFunctionName) const;
+	UE_API bool IsFunctionAllowedForAsset(const UBlueprint* InBlueprint, const FName InFunctionName) const;
 
-	static bool IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions);
+	static UE_API bool IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions);
 	
 private:
 	/** All function permissions */
@@ -429,11 +431,13 @@ private:
 
 protected:
 	//~ Begin UObject Interface
-	virtual void PostInitProperties();
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties();
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 	
-	void OnAssetRenamed(FAssetData const& AssetInfo, const FString& InOldName);
+	UE_API void OnAssetRenamed(FAssetData const& AssetInfo, const FString& InOldName);
 	
-	void OnAssetRemoved(UObject* Object);
+	UE_API void OnAssetRemoved(UObject* Object);
 };
+
+#undef UE_API

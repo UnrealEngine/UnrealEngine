@@ -9,6 +9,8 @@
 
 #include "InsightsCore/Filter/ViewModels/FilterConfiguratorNode.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -17,7 +19,7 @@ class FFilterGroupOperator;
 class IFilterOperator;
 
 /** Widget that represents a table row in the Filter's tree control. Generates widgets for each column on demand. */
-class TRACEINSIGHTSCORE_API SFilterConfiguratorRow : public SMultiColumnTableRow<FFilterConfiguratorNodePtr>
+class SFilterConfiguratorRow : public SMultiColumnTableRow<FFilterConfiguratorNodePtr>
 {
 public:
 	SFilterConfiguratorRow() {}
@@ -28,54 +30,54 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
+	UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
 
 private:
-	const TArray<TSharedPtr<FFilter>>* GetAvailableFilters();
+	UE_API const TArray<TSharedPtr<FFilter>>* GetAvailableFilters();
 
-	TSharedRef<SWidget> AvailableFilters_OnGenerateWidget(TSharedPtr<FFilter> InFilter);
+	UE_API TSharedRef<SWidget> AvailableFilters_OnGenerateWidget(TSharedPtr<FFilter> InFilter);
 
-	void AvailableFilters_OnSelectionChanged(TSharedPtr<FFilter> InFilter, ESelectInfo::Type SelectInfo);
+	UE_API void AvailableFilters_OnSelectionChanged(TSharedPtr<FFilter> InFilter, ESelectInfo::Type SelectInfo);
 
-	FText AvailableFilters_GetSelectionText() const;
+	UE_API FText AvailableFilters_GetSelectionText() const;
 
-	const TArray<TSharedPtr<IFilterOperator>>* GetAvailableFilterOperators();
+	UE_API const TArray<TSharedPtr<IFilterOperator>>* GetAvailableFilterOperators();
 
-	TSharedRef<SWidget> AvailableFilterOperators_OnGenerateWidget(TSharedPtr<IFilterOperator> InFilter);
+	UE_API TSharedRef<SWidget> AvailableFilterOperators_OnGenerateWidget(TSharedPtr<IFilterOperator> InFilter);
 
-	void AvailableFilterOperators_OnSelectionChanged(TSharedPtr<IFilterOperator> InFilter, ESelectInfo::Type SelectInfo);
+	UE_API void AvailableFilterOperators_OnSelectionChanged(TSharedPtr<IFilterOperator> InFilter, ESelectInfo::Type SelectInfo);
 
-	FText AvailableFilterOperators_GetSelectionText() const;
+	UE_API FText AvailableFilterOperators_GetSelectionText() const;
 
-	const TArray<TSharedPtr<FFilterGroupOperator>>* GetFilterGroupOperators();
+	UE_API const TArray<TSharedPtr<FFilterGroupOperator>>* GetFilterGroupOperators();
 
-	TSharedRef<SWidget> FilterGroupOperators_OnGenerateWidget(TSharedPtr<FFilterGroupOperator> InFilter);
+	UE_API TSharedRef<SWidget> FilterGroupOperators_OnGenerateWidget(TSharedPtr<FFilterGroupOperator> InFilter);
 
-	void FilterGroupOperators_OnSelectionChanged(TSharedPtr<FFilterGroupOperator> InFilter, ESelectInfo::Type SelectInfo);
+	UE_API void FilterGroupOperators_OnSelectionChanged(TSharedPtr<FFilterGroupOperator> InFilter, ESelectInfo::Type SelectInfo);
 
-	FText FilterGroupOperators_GetSelectionText() const;
+	UE_API FText FilterGroupOperators_GetSelectionText() const;
 
-	FReply AddFilter_OnClicked();
-	FReply DeleteFilter_OnClicked();
+	UE_API FReply AddFilter_OnClicked();
+	UE_API FReply DeleteFilter_OnClicked();
 
-	FReply AddGroup_OnClicked();
-	FReply DeleteGroup_OnClicked();
+	UE_API FReply AddGroup_OnClicked();
+	UE_API FReply DeleteGroup_OnClicked();
 
-	FText GetTextBoxValue() const;
-	void OnTextBoxValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
+	UE_API FText GetTextBoxValue() const;
+	UE_API void OnTextBoxValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
 
-	FText GetTextBoxTooltipText() const;
-	FText GetTextBoxHintText() const;
-	bool TextBox_OnVerifyTextChanged(const FText& InText, FText& OutErrorMessage);
+	UE_API FText GetTextBoxTooltipText() const;
+	UE_API FText GetTextBoxHintText() const;
+	UE_API bool TextBox_OnVerifyTextChanged(const FText& InText, FText& OutErrorMessage);
 
-	void SuggestionTextBox_GetSuggestions(const FString& Text, TArray<FString>& Suggestions);
-	void SuggestionTextBox_GetHistory(TArray<FString>& Suggestions);
+	UE_API void SuggestionTextBox_GetSuggestions(const FString& Text, TArray<FString>& Suggestions);
+	UE_API void SuggestionTextBox_GetHistory(TArray<FString>& Suggestions);
 
-	void SuggestionTextBox_OnValueChanged(const FText& InNewText);
-	FText SuggestionTextBox_GetValue() const;
-	void SuggestionTextBox_OnValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
+	UE_API void SuggestionTextBox_OnValueChanged(const FText& InNewText);
+	UE_API FText SuggestionTextBox_GetValue() const;
+	UE_API void SuggestionTextBox_OnValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
 
 private:
 	FFilterConfiguratorNodePtr FilterConfiguratorNodePtr;
@@ -90,3 +92,5 @@ private:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

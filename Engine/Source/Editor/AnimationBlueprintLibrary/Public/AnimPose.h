@@ -16,6 +16,8 @@
 
 #include "AnimPose.generated.h"
 
+#define UE_API ANIMATIONBLUEPRINTLIBRARY_API
+
 class UAnimBlueprint;
 class UAnimSequenceBase;
 class UObject;
@@ -47,7 +49,7 @@ enum class EAnimDataEvalType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct ANIMATIONBLUEPRINTLIBRARY_API FAnimPoseEvaluationOptions
+struct FAnimPoseEvaluationOptions
 {
 	GENERATED_BODY()
 
@@ -82,29 +84,29 @@ struct ANIMATIONBLUEPRINTLIBRARY_API FAnimPoseEvaluationOptions
 
 /** Script friendly representation of an evaluated animation bone pose */
 USTRUCT(BlueprintType)
-struct ANIMATIONBLUEPRINTLIBRARY_API FAnimPose
+struct FAnimPose
 {
 	GENERATED_BODY()
 
 	/** Returns whether or not the pose data was correctly initialized and populated */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 	
 protected:
 	/** Initializes the various arrays, using and copying the provided bone container */
-	void Init(const FBoneContainer& InBoneContainer);
+	UE_API void Init(const FBoneContainer& InBoneContainer);
 	/** Populates an FCompactPose using the contained bone data */
-	void GetPose(FCompactPose& InOutCompactPose) const;
+	UE_API void GetPose(FCompactPose& InOutCompactPose) const;
 	/** Generates the contained bone data using the provided Component and its AnimInstance */
-	void SetPose(USkeletalMeshComponent* Component);
+	UE_API void SetPose(USkeletalMeshComponent* Component);
 	/** Generates the contained bone data using the provided CompactPose */
-	void SetPose(const FAnimationPoseData& PoseData);
+	UE_API void SetPose(const FAnimationPoseData& PoseData);
 	/** Copies the reference pose to animated pose data */
-	void SetToRefPose();
+	UE_API void SetToRefPose();
 
 	/** (Re-)Generates the world space transforms using populated local space data */
-	void GenerateWorldSpaceTransforms();
+	UE_API void GenerateWorldSpaceTransforms();
 	/** Resets all contained data, rendering the instance invalid */
-	void Reset();
+	UE_API void Reset();
 
 	/** Whether or not the contained data was initialized and can be used to store a pose */
 	bool IsInitialized() const { return BoneNames.Num() != 0; }
@@ -152,8 +154,8 @@ protected:
 };
 
 /** Script exposed functionality for populating, retrieving data from and setting data on FAnimPose */
-UCLASS()
-class ANIMATIONBLUEPRINTLIBRARY_API UAnimPoseExtensions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAnimPoseExtensions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	
@@ -166,7 +168,7 @@ public:
 	* @return	Result of the validation
 	*/	
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static bool IsValid(UPARAM(ref) const FAnimPose& Pose);
+	static UE_API bool IsValid(UPARAM(ref) const FAnimPose& Pose);
 
 	/**
 	* Returns an array of bone names contained by the pose
@@ -176,7 +178,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetBoneNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Bones);
+	static UE_API void GetBoneNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Bones);
 
 	/**
 	* Retrieves the transform for the provided bone name from a pose
@@ -188,7 +190,7 @@ public:
 	* @return	Transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static const FTransform& GetBonePose(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+    static UE_API const FTransform& GetBonePose(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 	
 	/**
 	* Sets the transform for the provided bone name for a pose
@@ -199,7 +201,7 @@ public:
 	* @param	Space		Space in which the transform should be set
 	*/
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void SetBonePose(UPARAM(ref) FAnimPose& Pose, FTransform Transform, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);	
+	static UE_API void SetBonePose(UPARAM(ref) FAnimPose& Pose, FTransform Transform, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);	
 
 	/**
 	* Retrieves the reference pose transform for the provided bone name
@@ -211,7 +213,7 @@ public:
 	* @return	Transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static const FTransform& GetRefBonePose(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+    static UE_API const FTransform& GetRefBonePose(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 
 	/**
 	* Retrieves the relative transform between the two provided bone names
@@ -224,7 +226,7 @@ public:
 	* @return	Relative transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static FTransform GetRelativeTransform(UPARAM(ref) const FAnimPose& Pose, FName FromBoneName, FName ToBoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+    static UE_API FTransform GetRelativeTransform(UPARAM(ref) const FAnimPose& Pose, FName FromBoneName, FName ToBoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 
 	/**
 	* Retrieves the relative transform between reference and animated bone transform
@@ -236,7 +238,7 @@ public:
 	* @return	Relative transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static FTransform GetRelativeToRefPoseTransform(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+    static UE_API FTransform GetRelativeToRefPoseTransform(UPARAM(ref) const FAnimPose& Pose, FName BoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 
 	/**
 	* Retrieves the relative transform for the reference pose between the two provided bone names 
@@ -249,7 +251,7 @@ public:
 	* @return	Relative transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static FTransform GetRefPoseRelativeTransform(UPARAM(ref) const FAnimPose& Pose, FName FromBoneName, FName ToBoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+    static UE_API FTransform GetRefPoseRelativeTransform(UPARAM(ref) const FAnimPose& Pose, FName FromBoneName, FName ToBoneName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 
 	/**
 	* Returns an array of socket names contained by the pose
@@ -259,7 +261,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetSocketNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Sockets);
+	static UE_API void GetSocketNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Sockets);
 
 	/**
 	* Retrieves the transform for the provided socket name from a pose
@@ -271,7 +273,7 @@ public:
 	* @return	Transform in requested space for bone if found, otherwise return identity transform
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static FTransform GetSocketPose(UPARAM(ref) const FAnimPose& Pose, FName SocketName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
+	static UE_API FTransform GetSocketPose(UPARAM(ref) const FAnimPose& Pose, FName SocketName, EAnimPoseSpaces Space = EAnimPoseSpaces::Local);
 	
 
 	/**
@@ -283,7 +285,7 @@ public:
 	* @param	Pose					Anim Pose to hold the evaluated data
 	*/
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetAnimPoseAtTime(const UAnimSequenceBase* AnimationSequenceBase, double Time, FAnimPoseEvaluationOptions EvaluationOptions, FAnimPose& Pose);
+	static UE_API void GetAnimPoseAtTime(const UAnimSequenceBase* AnimationSequenceBase, double Time, FAnimPoseEvaluationOptions EvaluationOptions, FAnimPose& Pose);
 
 	/**
 	* Evaluates an Animation Sequence Base at different time intervals to generate a valid Anim Pose instances
@@ -293,7 +295,7 @@ public:
 	* @param	EvaluationOptions		Options determining the way the pose should be evaluated
 	* @param	InOutPoses				Anim Poses holding the evaluated data (number matches TimeIntervals)
 	*/
-	static void GetAnimPoseAtTimeIntervals(const UAnimSequenceBase* AnimationSequenceBase, TArray<double> TimeIntervals, FAnimPoseEvaluationOptions EvaluationOptions, TArray<FAnimPose>& InOutPoses);
+	static UE_API void GetAnimPoseAtTimeIntervals(const UAnimSequenceBase* AnimationSequenceBase, TArray<double> TimeIntervals, FAnimPoseEvaluationOptions EvaluationOptions, TArray<FAnimPose>& InOutPoses);
 
 	/**
 	* Evaluates an Animation Sequence Base to generate a valid Anim Pose instance
@@ -304,7 +306,7 @@ public:
 	* @param	Pose					Anim Pose to hold the evaluated data
 	*/
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetAnimPoseAtFrame(const UAnimSequenceBase* AnimationSequenceBase, int32 FrameIndex, FAnimPoseEvaluationOptions EvaluationOptions, FAnimPose& Pose);
+	static UE_API void GetAnimPoseAtFrame(const UAnimSequenceBase* AnimationSequenceBase, int32 FrameIndex, FAnimPoseEvaluationOptions EvaluationOptions, FAnimPose& Pose);
 
 	/**
 	* Evaluates an Animation Blueprint instance, using the provided Anim Pose and its Input Pose value, generating a valid Anim Pose using the result. Warning this function may cause performance issues.
@@ -315,7 +317,7 @@ public:
 	* @param	OutPose					Anim pose to hold the data from evaluating the Animation Blueprint instance		
 	*/
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void EvaluateAnimationBlueprintWithInputPose(const FAnimPose& InputPose, USkeletalMesh* TargetSkeletalMesh, UAnimBlueprint* AnimationBlueprint, FAnimPose& OutPose);
+	static UE_API void EvaluateAnimationBlueprintWithInputPose(const FAnimPose& InputPose, USkeletalMesh* TargetSkeletalMesh, UAnimBlueprint* AnimationBlueprint, FAnimPose& OutPose);
 
 	/**
 	* Populates an Anim Pose with the reference poses stored for the provided USkeleton
@@ -324,7 +326,7 @@ public:
 	* @param	OutPose					Anim pose to hold the reference pose
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetReferencePose(USkeleton* Skeleton, FAnimPose& OutPose);
+	static UE_API void GetReferencePose(USkeleton* Skeleton, FAnimPose& OutPose);
 
 	/**
 	* Returns an array of curve names contained by the pose
@@ -334,7 +336,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-	static void GetCurveNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Curves);
+	static UE_API void GetCurveNames(UPARAM(ref) const FAnimPose& Pose, TArray<FName>& Curves);
 	
 	/**
     * Returns the weight of an evaluated curve - if found
@@ -345,7 +347,7 @@ public:
     * @return	Curve weight value, if found - 0.f otherwise
     */
     UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
-    static float GetCurveWeight(UPARAM(ref) const FAnimPose& Pose, const FName& CurveName);
+    static UE_API float GetCurveWeight(UPARAM(ref) const FAnimPose& Pose, const FName& CurveName);
 
 
 	/**
@@ -354,5 +356,7 @@ public:
     * @param	Pose		Anim Pose to retrieve the value from
     * @param	InOutCompactPose	CompactPose from the Pose
     */
-	static void GetCompactPose(const FAnimPose& Pose, FCompactPose& InOutCompactPose);
+	static UE_API void GetCompactPose(const FAnimPose& Pose, FCompactPose& InOutCompactPose);
 };
+
+#undef UE_API

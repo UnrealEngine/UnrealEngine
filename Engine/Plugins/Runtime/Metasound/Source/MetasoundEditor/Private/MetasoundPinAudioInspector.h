@@ -7,6 +7,8 @@
 #include "SMetasoundPinAudioInspector.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 namespace AudioWidgets
 {
 	class FAudioOscilloscope;
@@ -18,17 +20,17 @@ namespace Metasound
 {
 	namespace Editor
 	{
-		class METASOUNDEDITOR_API FMetasoundPinAudioInspector
+		class FMetasoundPinAudioInspector
 		{
 		public:
-			explicit FMetasoundPinAudioInspector(FEdGraphPinReference InPinRef);
-			virtual ~FMetasoundPinAudioInspector();
+			UE_API explicit FMetasoundPinAudioInspector(FEdGraphPinReference InPinRef);
+			UE_API virtual ~FMetasoundPinAudioInspector();
 
-			TSharedPtr<SMetasoundPinAudioInspector> GetWidget();
+			UE_API TSharedPtr<SMetasoundPinAudioInspector> GetWidget();
 			
 		private:
-			const UMetasoundEditorGraphNode& GetReroutedNode() const;
-			FGraphConnectionManager* GetConnectionManager();
+			UE_API const UMetasoundEditorGraphNode& GetReroutedNode() const;
+			UE_API FGraphConnectionManager* GetConnectionManager();
 
 			UEdGraphPin* GraphPinObj = nullptr;
 
@@ -38,3 +40,5 @@ namespace Metasound
 		};
 	} // namespace Editor
 } // namespace Metasound
+
+#undef UE_API

@@ -16,8 +16,8 @@ class UMVVMViewModelBlueprintGeneratedClass;
 /**
  * Will be deprecated in the next version.
  */
-UCLASS()
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMViewModelBlueprint : public UBlueprint
+UCLASS(MinimalAPI)
+class UMVVMViewModelBlueprint : public UBlueprint
 {
 	GENERATED_BODY()
 };

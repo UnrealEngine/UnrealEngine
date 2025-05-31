@@ -6,20 +6,22 @@
 #include "RigVMEditor.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class SRigVMFindReferences;
 class SRigVMDetailsInspector;
 
-struct RIGVMEDITOR_API FRigVMNewEditorTabs
+struct FRigVMNewEditorTabs
 {
 	// Tab identifiers
-	static const FName CompilerResultsID();
+	static UE_API const FName CompilerResultsID();
 };
 
-class RIGVMEDITOR_API FRigVMNewEditor : public FWorkflowCentricApplication, public FRigVMEditorBase, public FGCObject, public FNotifyHook, public FTickableEditorObject, public FEditorUndoClient, public FNoncopyable
+class FRigVMNewEditor : public FWorkflowCentricApplication, public FRigVMEditorBase, public FGCObject, public FNotifyHook, public FTickableEditorObject, public FEditorUndoClient, public FNoncopyable
 {
 public:
-	FRigVMNewEditor();
-	virtual void OnClose() override;
+	UE_API FRigVMNewEditor();
+	UE_API virtual void OnClose() override;
 
 	virtual TSharedRef<IRigVMEditor> SharedRef() override { return StaticCastSharedRef<IRigVMEditor>(SharedThis(this)); }
 	virtual TSharedRef<const IRigVMEditor> SharedRef() const override { return StaticCastSharedRef<const IRigVMEditor>(SharedThis(this)); }
@@ -28,21 +30,21 @@ public:
 	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const override { return ConstCastSharedRef<FAssetEditorToolkit>(AsShared()); }
 protected:
 	
-	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
+	UE_API virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	virtual void CreateEditorToolbar() override {}
-	virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
-	void OnBlueprintChanged(UBlueprint* InBlueprint);
-	void SaveEditedObjectState();
+	UE_API virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
+	UE_API void OnBlueprintChanged(UBlueprint* InBlueprint);
+	UE_API void SaveEditedObjectState();
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
 	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) override { FWorkflowCentricApplication::AddApplicationMode(ModeName, Mode); }
 	virtual void RegenerateMenusAndToolbars() override { FWorkflowCentricApplication::RegenerateMenusAndToolbars(); }
-	virtual void SetCurrentMode(FName NewMode) override;
+	UE_API virtual void SetCurrentMode(FName NewMode) override;
 	virtual FEditorModeTools& GetToolkitEditorModeManager() const override { return FWorkflowCentricApplication::GetEditorModeManager(); }
-	virtual void PostLayoutBlueprintEditorInitialization() override;
-	virtual TSharedPtr<SGraphEditor> OpenGraphAndBringToFront(UEdGraph* Graph, bool bSetFocus = true) override;
-	virtual bool FindOpenTabsContainingDocument(const UObject* DocumentID, /*inout*/ TArray< TSharedPtr<SDockTab> >& Results) override;
-	virtual TSharedPtr<SDockTab> OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause) override;
-	virtual void CloseDocumentTab(const UObject* DocumentID) override;
+	UE_API virtual void PostLayoutBlueprintEditorInitialization() override;
+	UE_API virtual TSharedPtr<SGraphEditor> OpenGraphAndBringToFront(UEdGraph* Graph, bool bSetFocus = true) override;
+	UE_API virtual bool FindOpenTabsContainingDocument(const UObject* DocumentID, /*inout*/ TArray< TSharedPtr<SDockTab> >& Results) override;
+	UE_API virtual TSharedPtr<SDockTab> OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause) override;
+	UE_API virtual void CloseDocumentTab(const UObject* DocumentID) override;
 	virtual TSharedPtr<FTabManager> GetTabManager() override { return FWorkflowCentricApplication::GetTabManager(); }
 public:
 	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
@@ -50,80 +52,80 @@ public:
 	
 	TSharedRef<SWidget> GetCompilerResults() const { return CompilerResults.ToSharedRef(); }
 	TSharedRef<SRigVMFindReferences> GetFindResults() const { return FindResults.ToSharedRef(); }
-	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
+	UE_API virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
 protected:
 	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
-	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
-	virtual const FName GetEditorAppName() const override;
+	UE_API virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
+	UE_API virtual const FName GetEditorAppName() const override;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FWorkflowCentricApplication::GetEditingObjects(); }
 	virtual const TSharedRef<IToolkitHost> GetToolkitHost() const override { return FWorkflowCentricApplication::GetToolkitHost(); }
 	virtual bool IsHosted() const override { return FWorkflowCentricApplication::IsHosted(); }
 	virtual void BringToolkitToFrontImpl() override { FWorkflowCentricApplication::BringToolkitToFront(); }
-	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 	virtual TSharedRef<FUICommandList> GetToolkitCommands() override { return ToolkitCommands; }
 	virtual TWeakPtr<SGraphEditor> GetFocusedGraphEditor() override { return FocusedGraphEdPtr; }
 	virtual TWeakPtr<FDocumentTabFactory> GetGraphEditorTabFactory() const override { return GraphEditorTabFactoryPtr; }
-	virtual bool TransactionObjectAffectsBlueprint(UObject* InTransactedObject) override;
-	virtual FEdGraphPinType GetLastPinTypeUsed() override;
-	virtual void LogSimpleMessage(const FText& MessageText) override;
-	virtual void RenameNewlyAddedAction(FName InActionName) override;
-	virtual FGraphPanelSelectionSet GetSelectedNodes() const override;
-	virtual void SetUISelectionState(FName SelectionOwner) override;
-	virtual void AnalyticsTrackNodeEvent(UBlueprint* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override;
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
-	virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
-	virtual void CreateDefaultCommands() override;
-	virtual TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph) override;
-	virtual void CompileImpl() override;
+	UE_API virtual bool TransactionObjectAffectsBlueprint(UObject* InTransactedObject) override;
+	UE_API virtual FEdGraphPinType GetLastPinTypeUsed() override;
+	UE_API virtual void LogSimpleMessage(const FText& MessageText) override;
+	UE_API virtual void RenameNewlyAddedAction(FName InActionName) override;
+	UE_API virtual FGraphPanelSelectionSet GetSelectedNodes() const override;
+	UE_API virtual void SetUISelectionState(FName SelectionOwner) override;
+	UE_API virtual void AnalyticsTrackNodeEvent(UBlueprint* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
+	UE_API virtual void CreateDefaultCommands() override;
+	UE_API virtual TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph) override;
+	UE_API virtual void CompileImpl() override;
 	virtual void SaveAsset_Execute_Impl() override { FWorkflowCentricApplication::SaveAsset_Execute(); }
 	virtual void SaveAssetAs_Execute_Impl() override { FWorkflowCentricApplication::SaveAssetAs_Execute(); }
-	virtual bool IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const override;
-	virtual bool IsEditableImpl(UEdGraph* InGraph) const override;
-	virtual UEdGraph* GetFocusedGraph() const override;
-	virtual void JumpToNode(const UEdGraphNode* Node, bool bRequestRename) override;
-	virtual void JumpToPin(const UEdGraphPin* Pin) override;
+	UE_API virtual bool IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const override;
+	UE_API virtual bool IsEditableImpl(UEdGraph* InGraph) const override;
+	UE_API virtual UEdGraph* GetFocusedGraph() const override;
+	UE_API virtual void JumpToNode(const UEdGraphNode* Node, bool bRequestRename) override;
+	UE_API virtual void JumpToPin(const UEdGraphPin* Pin) override;
 	virtual void AddToolbarExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::AddToolbarExtender(Extender); }
 	virtual void RemoveToolbarExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveToolbarExtender(Extender); };
 	virtual void AddMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::AddMenuExtender(Extender); }
 	virtual void RemoveMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveMenuExtender(Extender); }
-	virtual void OnBlueprintChangedInnerImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled) override;
-	virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
-	virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override;
-	virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
-	virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;
-	virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const; 
-	virtual bool NewDocument_IsVisibleForType(ECreatedDocumentType GraphType) const;
-	virtual FGraphAppearanceInfo GetGraphAppearanceImpl(UEdGraph* InGraph) const override;
-	virtual void NotifyPreChangeImpl(FProperty* PropertyAboutToChange) override;
-	virtual void NotifyPostChangeImpl(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
-	virtual FName GetSelectedVariableName() override;
-	virtual bool IsNodeTitleVisible(const UEdGraphNode* Node, bool bRequestRename) override;
-	virtual void EditClassDefaults_Clicked() override;
-	virtual void EditGlobalOptions_Clicked() override;
-	bool IsDetailsPanelEditingGlobalOptions() const;
-	bool IsDetailsPanelEditingClassDefaults() const;
-	virtual void TryInvokingDetailsTab(bool bFlash = true) override;
+	UE_API virtual void OnBlueprintChangedInnerImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled) override;
+	UE_API virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
+	UE_API virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override;
+	UE_API virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
+	UE_API virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;
+	UE_API virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const; 
+	UE_API virtual bool NewDocument_IsVisibleForType(ECreatedDocumentType GraphType) const;
+	UE_API virtual FGraphAppearanceInfo GetGraphAppearanceImpl(UEdGraph* InGraph) const override;
+	UE_API virtual void NotifyPreChangeImpl(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void NotifyPostChangeImpl(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	UE_API virtual FName GetSelectedVariableName() override;
+	UE_API virtual bool IsNodeTitleVisible(const UEdGraphNode* Node, bool bRequestRename) override;
+	UE_API virtual void EditClassDefaults_Clicked() override;
+	UE_API virtual void EditGlobalOptions_Clicked() override;
+	UE_API bool IsDetailsPanelEditingGlobalOptions() const;
+	UE_API bool IsDetailsPanelEditingClassDefaults() const;
+	UE_API virtual void TryInvokingDetailsTab(bool bFlash = true) override;
 	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
-	virtual void RefreshInspector() override;
-	virtual void RefreshStandAloneDefaultsEditor() override;
-	virtual void Tick(float DeltaTime) override;
-	virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<IPinTypeSelectorFilter>>& OutFilters) const override;
-	virtual void OnAddNewVariable() override;
-	virtual void ZoomToSelection_Clicked() override;
+	UE_API virtual void RefreshInspector() override;
+	UE_API virtual void RefreshStandAloneDefaultsEditor() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<IPinTypeSelectorFilter>>& OutFilters) const override;
+	UE_API virtual void OnAddNewVariable() override;
+	UE_API virtual void ZoomToSelection_Clicked() override;
 public:
-	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override;
-	virtual void RestoreEditedObjectState() override;
-	virtual void SetupViewForBlueprintEditingMode() override;
-	virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
-	virtual void OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor);
+	UE_API virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override;
+	UE_API virtual void RestoreEditedObjectState() override;
+	UE_API virtual void SetupViewForBlueprintEditingMode() override;
+	UE_API virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
+	UE_API virtual void OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor);
 	virtual bool GetIsContextSensitive() override { return bIsActionMenuContextSensitive; }
 	virtual void SetIsContextSensitive(const bool bIsContextSensitive) override { bIsActionMenuContextSensitive = bIsContextSensitive; }
 	virtual void RegisterToolbarTab(const TSharedRef<FTabManager>& InTabManager) override { FAssetEditorToolkit::RegisterTabSpawners(InTabManager); }
 	virtual const TArray<UObject*>* GetObjectsCurrentlyBeingEdited() const override { return FAssetEditorToolkit::GetObjectsCurrentlyBeingEdited(); }
-	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
-	virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) override;
-	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override;
+	UE_API virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
+	UE_API virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) override;
+	UE_API virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder) override {}
 	virtual void Compile() { FRigVMEditorBase::Compile(); }
 	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) { FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }
@@ -134,7 +136,7 @@ public:
 	virtual FPreviewScene* GetPreviewScene() override { return nullptr; }
 
 	//~ Begin IToolkit Interface
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 	//~ End IToolkit Interface
 
 
@@ -142,53 +144,53 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { return FRigVMEditorBase::AddReferencedObjects(Collector); }
 	virtual FString GetReferencerName() const override { return TEXT("FRigVMNewEditor"); }
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FRigVMNewEditor, STATGROUP_Tickables); }
-	virtual void StartEditingDefaults(bool bAutoFocus = true, bool bForceRefresh = false);
+	UE_API virtual void StartEditingDefaults(bool bAutoFocus = true, bool bForceRefresh = false);
 
-	float GetInstructionTextOpacity(UEdGraph* InGraph) const;
-	virtual void ClearSelectionStateFor(FName SelectionOwner);
+	UE_API float GetInstructionTextOpacity(UEdGraph* InGraph) const;
+	UE_API virtual void ClearSelectionStateFor(FName SelectionOwner);
 protected:
-	void OnLogTokenClicked(const TSharedRef<IMessageToken>& MessageToken);
+	UE_API void OnLogTokenClicked(const TSharedRef<IMessageToken>& MessageToken);
 
 	/** Dumps messages to the compiler log, with an option to force it to display/come to front */
-	void DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay);
+	UE_API void DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay);
 public:
-	void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints);
+	UE_API void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints);
 
-	TSharedRef<SWidget> GenerateCompileOptionsMenu();
-	void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);
-	void SetSaveOnCompileSetting(ESaveOnCompile NewSetting);
-	bool IsSaveOnCompileEnabled() const;
-	bool IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option);
-	void ToggleJumpToErrorNodeSetting();
-	bool IsJumpToErrorNodeOptionSet();
-	UEdGraphNode* FindNodeWithError(UBlueprint* Blueprint, EMessageSeverity::Type Severity);
-	UEdGraphNode* FindNodeWithError(FCompilerResultsLog const& ErrorLog, EMessageSeverity::Type Severity);
-	FText GetCompileStatusTooltip() const;
-	FSlateIcon GetCompileStatusImage() const;
+	UE_API TSharedRef<SWidget> GenerateCompileOptionsMenu();
+	UE_API void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);
+	UE_API void SetSaveOnCompileSetting(ESaveOnCompile NewSetting);
+	UE_API bool IsSaveOnCompileEnabled() const;
+	UE_API bool IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option);
+	UE_API void ToggleJumpToErrorNodeSetting();
+	UE_API bool IsJumpToErrorNodeOptionSet();
+	UE_API UEdGraphNode* FindNodeWithError(UBlueprint* Blueprint, EMessageSeverity::Type Severity);
+	UE_API UEdGraphNode* FindNodeWithError(FCompilerResultsLog const& ErrorLog, EMessageSeverity::Type Severity);
+	UE_API FText GetCompileStatusTooltip() const;
+	UE_API FSlateIcon GetCompileStatusImage() const;
 
 public:
-	static const FSlateBrush* GetGlyphForGraph(const UEdGraph* Graph, bool bInLargeIcon);
+	static UE_API const FSlateBrush* GetGlyphForGraph(const UEdGraph* Graph, bool bInLargeIcon);
 
-	static const FName SelectionState_GraphExplorer();
-	static const FName SelectionState_Graph();
-	static const FName SelectionState_ClassSettings();
-	static const FName SelectionState_ClassDefaults();
+	static UE_API const FName SelectionState_GraphExplorer();
+	static UE_API const FName SelectionState_Graph();
+	static UE_API const FName SelectionState_ClassSettings();
+	static UE_API const FName SelectionState_ClassDefaults();
 
 	virtual FNotifyHook* GetNotifyHook() override { return this; }
 
-	void OnSelectedNodesChanged(const FGraphPanelSelectionSet& NewSelection);
+	UE_API void OnSelectedNodesChanged(const FGraphPanelSelectionSet& NewSelection);
 
-	void OnAlignTop();
-	void OnAlignMiddle();
-	void OnAlignBottom();
-	void OnAlignLeft();
-	void OnAlignCenter();
-	void OnAlignRight();
-	void OnStraightenConnections();
-	void OnDistributeNodesH();
-	void OnDistributeNodesV();
-	void SelectAllNodes();
-	bool CanSelectAllNodes() const;
+	UE_API void OnAlignTop();
+	UE_API void OnAlignMiddle();
+	UE_API void OnAlignBottom();
+	UE_API void OnAlignLeft();
+	UE_API void OnAlignCenter();
+	UE_API void OnAlignRight();
+	UE_API void OnStraightenConnections();
+	UE_API void OnDistributeNodesH();
+	UE_API void OnDistributeNodesV();
+	UE_API void SelectAllNodes();
+	UE_API bool CanSelectAllNodes() const;
 
 protected:
 	
@@ -236,3 +238,4 @@ protected:
 };
 
 
+#undef UE_API

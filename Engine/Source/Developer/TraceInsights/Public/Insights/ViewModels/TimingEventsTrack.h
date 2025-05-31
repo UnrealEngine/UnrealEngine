@@ -10,11 +10,13 @@
 // TraceInsights
 #include "Insights/ViewModels/BaseTimingTrack.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FSlateBrush;
 
-class TRACEINSIGHTS_API ITimingEventsTrackDrawStateBuilder
+class ITimingEventsTrackDrawStateBuilder
 {
 public:
 	typedef TFunctionRef<const FString(float /*AvailableWidth*/)> GetEventNameCallback;
@@ -28,30 +30,30 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTimingEventsTrack : public FBaseTimingTrack
+class FTimingEventsTrack : public FBaseTimingTrack
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventsTrack, FBaseTimingTrack)
+	INSIGHTS_DECLARE_RTTI(FTimingEventsTrack, FBaseTimingTrack, UE_API)
 
 public:
-	explicit FTimingEventsTrack();
-	explicit FTimingEventsTrack(const FString& InTrackName);
-	virtual ~FTimingEventsTrack();
+	UE_API explicit FTimingEventsTrack();
+	UE_API explicit FTimingEventsTrack(const FString& InTrackName);
+	UE_API virtual ~FTimingEventsTrack();
 
 	//////////////////////////////////////////////////
 	// FBaseTimingTrack
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
-	virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
-	virtual void PostUpdate(const ITimingTrackUpdateContext& Context) override;
+	UE_API virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
+	UE_API virtual void PostUpdate(const ITimingTrackUpdateContext& Context) override;
 
-	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
-	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
-	virtual void DrawEvent(const ITimingTrackDrawContext& Context, const ITimingEvent& InTimingEvent, EDrawEventMode InDrawMode) const override;
+	UE_API virtual void Draw(const ITimingTrackDrawContext& Context) const override;
+	UE_API virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
+	UE_API virtual void DrawEvent(const ITimingTrackDrawContext& Context, const ITimingEvent& InTimingEvent, EDrawEventMode InDrawMode) const override;
 
-	virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override;
+	UE_API virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override;
 
-	virtual TSharedPtr<ITimingEventFilter> GetFilterByEvent(const TSharedPtr<const ITimingEvent> InTimingEvent) const override;
+	UE_API virtual TSharedPtr<ITimingEventFilter> GetFilterByEvent(const TSharedPtr<const ITimingEvent> InTimingEvent) const override;
 
 	//////////////////////////////////////////////////
 
@@ -79,20 +81,20 @@ protected:
 		}
 	}
 
-	void UpdateTrackHeight(const ITimingTrackUpdateContext& Context);
+	UE_API void UpdateTrackHeight(const ITimingTrackUpdateContext& Context);
 
-	void DrawEvents(const ITimingTrackDrawContext& Context, const float OffsetY = 1.0f) const;
-	void DrawHeader(const ITimingTrackDrawContext& Context) const;
+	UE_API void DrawEvents(const ITimingTrackDrawContext& Context, const float OffsetY = 1.0f) const;
+	UE_API void DrawHeader(const ITimingTrackDrawContext& Context) const;
 
-	void DrawMarkers(const ITimingTrackDrawContext& Context, float LineY, float LineH) const;
+	UE_API void DrawMarkers(const ITimingTrackDrawContext& Context, float LineY, float LineH) const;
 
-	void DrawSelectedEventInfo(const FString& InText, const FTimingTrackViewport& Viewport, const UE::Insights::FDrawContext& DrawContext, const FSlateBrush* WhiteBrush, const FSlateFontInfo& Font) const;
-	void DrawSelectedEventInfoEx(const FString& InText, const FString& InLeftText, const FString& InTopText, const FTimingTrackViewport& Viewport, const UE::Insights::FDrawContext& DrawContext, const FSlateBrush* WhiteBrush, const FSlateFontInfo& Font) const;
+	UE_API void DrawSelectedEventInfo(const FString& InText, const FTimingTrackViewport& Viewport, const UE::Insights::FDrawContext& DrawContext, const FSlateBrush* WhiteBrush, const FSlateFontInfo& Font) const;
+	UE_API void DrawSelectedEventInfoEx(const FString& InText, const FString& InLeftText, const FString& InTopText, const FTimingTrackViewport& Viewport, const UE::Insights::FDrawContext& DrawContext, const FSlateBrush* WhiteBrush, const FSlateFontInfo& Font) const;
 
-	int32 GetHeaderBackgroundLayerId(const ITimingTrackDrawContext& Context) const;
-	int32 GetHeaderTextLayerId(const ITimingTrackDrawContext& Context) const;
+	UE_API int32 GetHeaderBackgroundLayerId(const ITimingTrackDrawContext& Context) const;
+	UE_API int32 GetHeaderTextLayerId(const ITimingTrackDrawContext& Context) const;
 
-	virtual const TSharedPtr<const ITimingEvent> GetEvent(double InTime, double SecondsPerPixel, int32 Depth) const;
+	UE_API virtual const TSharedPtr<const ITimingEvent> GetEvent(double InTime, double SecondsPerPixel, int32 Depth) const;
 
 	virtual bool HasCustomFilter() const { return false; }
 
@@ -117,7 +119,9 @@ private:
 	FFilteredDrawStateInfo FilteredDrawStateInfo;
 
 public:
-	static bool bUseDownSampling; // toggle to enable/disable downsampling, for debugging purposes only
+	static UE_API bool bUseDownSampling; // toggle to enable/disable downsampling, for debugging purposes only
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

@@ -8,28 +8,32 @@
 #include "SGraphPin.h"
 #include "Widgets/SRigVMGraphPinEditableNameValueWidget.h"
 
-class RIGVMEDITOR_API SRigVMGraphPinVariableName : public SGraphPin
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMGraphPinVariableName : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphPinVariableName) {}
 	SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+		UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
-	FText GetVariableNameText() const;
-	virtual void SetVariableNameText(const FText& NewTypeInValue, ETextCommit::Type CommitInfo);
+	UE_API FText GetVariableNameText() const;
+	UE_API virtual void SetVariableNameText(const FText& NewTypeInValue, ETextCommit::Type CommitInfo);
 
-	TSharedRef<SWidget> MakeVariableNameItemWidget(TSharedPtr<FString> InItem);
-	void OnVariableNameChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
-	void OnVariableNameComboBox();
-	TArray<TSharedPtr<FString>>& GetVariableNames();
+	UE_API TSharedRef<SWidget> MakeVariableNameItemWidget(TSharedPtr<FString> InItem);
+	UE_API void OnVariableNameChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void OnVariableNameComboBox();
+	UE_API TArray<TSharedPtr<FString>>& GetVariableNames();
 
 	TArray<TSharedPtr<FString>> VariableNames;
 	TSharedPtr<SRigVMGraphPinEditableNameValueWidget> NameComboBox;
 
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "IMaterialBakingModule.h"
 #include "MaterialPropertyEx.h"
 
+#define UE_API MATERIALBAKING_API
+
 class UTextureRenderTarget2D;
 class UMaterialOptions;
 class UMaterialInterface;
@@ -21,61 +23,61 @@ struct FMaterialData;
 struct FMeshData;
 struct FBakeOutput;
 
-class MATERIALBAKING_API FMaterialBakingModule : public IMaterialBakingModule
+class FMaterialBakingModule : public IMaterialBakingModule
 {
 public:
 	/** IModuleInterface overrides begin */
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	UE_API virtual void StartupModule();
+	UE_API virtual void ShutdownModule();
 	/** IModuleInterface overrides end */
 
 	/** Bakes out material properties according to MaterialSettings using MeshSettings and stores the output in Output */
-	virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutput>& Output) override;
+	UE_API virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutput>& Output) override;
 
 	/** Bakes out material properties according to extended MaterialSettings using MeshSettings and stores the output in Output */
-	virtual void BakeMaterials(const TArray<FMaterialDataEx*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutputEx>& Output) override;
+	UE_API virtual void BakeMaterials(const TArray<FMaterialDataEx*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutputEx>& Output) override;
 
 	/** Bakes out material properties according to MaterialSettings using MeshSettings and stores the output in Output */
-	virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, FBakeOutput& Output) override;
+	UE_API virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, FBakeOutput& Output) override;
 
 	/** Bakes out material properties according to extended MaterialSettings using MeshSettings and stores the output in Output */
-	virtual void BakeMaterials(const TArray<FMaterialDataEx*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, FBakeOutputEx& Output) override;
+	UE_API virtual void BakeMaterials(const TArray<FMaterialDataEx*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, FBakeOutputEx& Output) override;
 
 	/** Promps a slate window to allow the user to populate specific material baking settings used while baking out materials */
-	virtual bool SetupMaterialBakeSettings(TArray<TWeakObjectPtr<UObject>>& OptionObjects, int32 NumLODs) override;
+	UE_API virtual bool SetupMaterialBakeSettings(TArray<TWeakObjectPtr<UObject>>& OptionObjects, int32 NumLODs) override;
 
 	/** Outputs true HDR version of emissive color */
-	virtual void SetEmissiveHDR(bool bHDR) override;
+	UE_API virtual void SetEmissiveHDR(bool bHDR) override;
 
 	/** Bakes all material properties to linear textures, except for non-emissive colors */
-	virtual void SetLinearBake(bool bCorrectLinear) override;
+	UE_API virtual void SetLinearBake(bool bCorrectLinear) override;
 
 	/** Returns whether a specific material property is baked to a linear texture or not */
-	virtual bool IsLinearBake(FMaterialPropertyEx Property) override;
+	UE_API virtual bool IsLinearBake(FMaterialPropertyEx Property) override;
 
 	/** Obtain a CRC than can help trigger a rebake if code/global settings impacting the bake result change */
-	virtual uint32 GetCRC() const override;
+	UE_API virtual uint32 GetCRC() const override;
 
 protected:
 	friend class FMaterialBakingProcessor;
 
 	/* Creates and adds or reuses a RenderTarget from the pool */
-	UTextureRenderTarget2D* CreateRenderTarget(FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets, const FColor& BackgroundColor);
+	UE_API UTextureRenderTarget2D* CreateRenderTarget(FMaterialPropertyEx InProperty, const FIntPoint& InTargetSize, bool bInUsePooledRenderTargets, const FColor& BackgroundColor);
 
 	/* Creates and adds (or reuses a ExportMaterialProxy from the pool if MaterialBaking.UseMaterialProxyCaching is set to 1) */
-	FExportMaterialProxy* CreateMaterialProxy(const FMaterialDataEx* MaterialSettings, const FMaterialPropertyEx& Property);
+	UE_API FExportMaterialProxy* CreateMaterialProxy(const FMaterialDataEx* MaterialSettings, const FMaterialPropertyEx& Property);
 
 	/** Cleans up all cached material proxies in MaterialProxyPool */
-	void CleanupMaterialProxies();
+	UE_API void CleanupMaterialProxies();
 
 	/** Free up all pooled render targets */
-	void CleanupRenderTargets();
+	UE_API void CleanupRenderTargets();
 
 	/** Callback for modified objects which should be removed from MaterialProxyPool in that case */
-	void OnObjectModified(UObject* Object);
+	UE_API void OnObjectModified(UObject* Object);
 
 	/** Callback used to clear material proxy cache on garbage collection */
-	void OnPreGarbageCollect();
+	UE_API void OnPreGarbageCollect();
 
 private:
 	enum EPropertyColorSpace
@@ -105,3 +107,5 @@ private:
 
 	bool bIsBakingMaterials;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "DynamicMesh/MeshTangents.h"
 #include "CalculateTangentsOp.generated.h"
 
+#define UE_API MODELINGOPERATORSEDITORONLY_API
+
 
 UENUM()
 enum class EMeshTangentsType : uint8
@@ -27,7 +29,7 @@ namespace UE
 namespace Geometry
 {
 
-class MODELINGOPERATORSEDITORONLY_API FCalculateTangentsOp : public TGenericDataOperator<FMeshTangentsd>
+class FCalculateTangentsOp : public TGenericDataOperator<FMeshTangentsd>
 {
 public:
 	virtual ~FCalculateTangentsOp() {}
@@ -46,12 +48,14 @@ public:
 	// TGenericDataOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
-	virtual void CalculateStandard(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
-	virtual void CalculateMikkT(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
-	virtual void CopyFromSource(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
+	UE_API virtual void CalculateStandard(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
+	UE_API virtual void CalculateMikkT(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
+	UE_API virtual void CopyFromSource(FProgressCancel* Progress, TUniquePtr<FMeshTangentsd>& Tangents);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

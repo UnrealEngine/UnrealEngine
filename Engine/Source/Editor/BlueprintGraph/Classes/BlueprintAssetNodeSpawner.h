@@ -13,6 +13,8 @@
 
 #include "BlueprintAssetNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UEdGraph;
 class UEdGraphNode;
 class UObject;
@@ -21,8 +23,8 @@ class UObject;
  * Takes care of spawning various asset related nodes (nodes associated with 
  * an asset).
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintAssetNodeSpawner : public UBlueprintNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintAssetNodeSpawner : public UBlueprintNodeSpawner
 {
 	GENERATED_BODY()
 
@@ -38,17 +40,19 @@ public:
 	 * @param  InPostSpawnDelegate	A delegate to perform specialized node setup post-spawn.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintAssetNodeSpawner* Create(TSubclassOf<UEdGraphNode> const InNodeClass, const FAssetData& InAssetData, UObject* InOuter = nullptr, FCustomizeNodeDelegate InPostSpawnDelegate = FCustomizeNodeDelegate());
+	static UE_API UBlueprintAssetNodeSpawner* Create(TSubclassOf<UEdGraphNode> const InNodeClass, const FAssetData& InAssetData, UObject* InOuter = nullptr, FCustomizeNodeDelegate InPostSpawnDelegate = FCustomizeNodeDelegate());
 
 	/**
 	 * Retrieves the asset that this assigns to spawned nodes.
 	 *
 	 * @return The asset that this class was initialized with.
 	 */
-	const FAssetData& GetAssetData() const;
+	UE_API const FAssetData& GetAssetData() const;
 
 private:
 	/** The asset to configure new nodes with. */
 	UPROPERTY()
 	FAssetData AssetData;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "StateTreeEditorData.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 struct FStateTreeBindableStructDesc;
 
 class UStateTreeSchema;
@@ -53,21 +55,21 @@ enum class EStateTreeVisitor : uint8
 /**
  * Edit time data for StateTree asset. This data gets baked into runtime format before being used by the StateTreeInstance.
  */
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories, Within = "StateTree")
-class STATETREEEDITORMODULE_API UStateTreeEditorData : public UObject, public IStateTreeEditorPropertyBindingsOwner
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, Within = "StateTree")
+class UStateTreeEditorData : public UObject, public IStateTreeEditorPropertyBindingsOwner
 {
 	GENERATED_BODY()
 	
 public:
-	UStateTreeEditorData();
+	UE_API UStateTreeEditorData();
 
-	virtual void PostInitProperties() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	//~ Begin IStateTreeEditorPropertyBindingsOwner interface
-	virtual void GetBindableStructs(const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
-	virtual bool GetBindableStructByID(const FGuid StructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const override;
-	virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override;
+	UE_API virtual void GetBindableStructs(const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
+	UE_API virtual bool GetBindableStructByID(const FGuid StructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutStructDesc) const override;
+	UE_API virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override;
 	virtual const FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() const override
 	{
 		return &EditorBindings;
@@ -88,12 +90,12 @@ public:
 		return &EditorBindings;
 	}
 
-	virtual FStateTreeBindableStructDesc FindContextData(const UStruct* ObjectType, const FString ObjectNameHint) const override;
+	UE_API virtual FStateTreeBindableStructDesc FindContextData(const UStruct* ObjectType, const FString ObjectNameHint) const override;
 
-	virtual bool CanCreateParameter(const FGuid InStructID) const override;
-	virtual void CreateParametersForStruct(const FGuid InStructID, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
-	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const override;
+	UE_API virtual bool CanCreateParameter(const FGuid InStructID) const override;
+	UE_API virtual void CreateParametersForStruct(const FGuid InStructID, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) override;
+	UE_API virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	UE_API virtual void AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const override;
 	//~ End IStateTreeEditorPropertyBindingsOwner interface
 
 	/**
@@ -101,18 +103,18 @@ public:
 	 * Handles the name override logic, figures out required data for the GetDescription() call, and handles the fallbacks.
 	 * @return description for the node.
 	 */
-	FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const;
+	UE_API FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const;
 
 #if WITH_EDITOR
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
-	void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
-	void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
-	void OnParametersChanged(const UStateTree& StateTree);
-	void OnStateParametersChanged(const UStateTree& StateTree, const FGuid StateID);
-	virtual void BeginDestroy() override;
-	virtual void PostLoad() override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
+	UE_API void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
+	UE_API void OnParametersChanged(const UStateTree& StateTree);
+	UE_API void OnStateParametersChanged(const UStateTree& StateTree, const FGuid StateID);
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #endif
 
 	/** @return the public parameters ID that could be used for bindings within the Tree. */
@@ -128,55 +130,55 @@ public:
 	}
 
 	/** @returns parent state of a struct, or nullptr if not found. */
-	const UStateTreeState* GetStateByStructID(const FGuid TargetStructID) const;
+	UE_API const UStateTreeState* GetStateByStructID(const FGuid TargetStructID) const;
 
 	/** @returns state based on its ID, or nullptr if not found. */
-	const UStateTreeState* GetStateByID(const FGuid StateID) const;
+	UE_API const UStateTreeState* GetStateByID(const FGuid StateID) const;
 
 	/** @returns mutable state based on its ID, or nullptr if not found. */
-	UStateTreeState* GetMutableStateByID(const FGuid StateID);
+	UE_API UStateTreeState* GetMutableStateByID(const FGuid StateID);
 
 	/** @returns the IDs and instance values of all bindable structs in the StateTree. */
-	void GetAllStructValues(TMap<FGuid, const FStateTreeDataView>& OutAllValues) const;
+	UE_API void GetAllStructValues(TMap<FGuid, const FStateTreeDataView>& OutAllValues) const;
 
 	/** @returns the IDs and instance values of all bindable structs in the StateTree. */
-	void GetAllStructValues(TMap<FGuid, const FPropertyBindingDataView>& OutAllValues) const;
+	UE_API void GetAllStructValues(TMap<FGuid, const FPropertyBindingDataView>& OutAllValues) const;
 
 	/**
 	* Iterates over all structs that are related to binding
 	* @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	*/
-	EStateTreeVisitor VisitHierarchy(TFunctionRef<EStateTreeVisitor(UStateTreeState& State, UStateTreeState* ParentState)> InFunc) const;
+	UE_API EStateTreeVisitor VisitHierarchy(TFunctionRef<EStateTreeVisitor(UStateTreeState& State, UStateTreeState* ParentState)> InFunc) const;
 
 	/**
 	 * Iterates over all structs at the global level (context, tree parameters, evaluators, global tasks) that are related to binding.
 	 * @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	 */
-	EStateTreeVisitor VisitGlobalNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
+	UE_API EStateTreeVisitor VisitGlobalNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
 	 * Iterates over all structs in the state hierarchy that are related to binding.
 	 * @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	 */
-	EStateTreeVisitor VisitHierarchyNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
+	UE_API EStateTreeVisitor VisitHierarchyNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
 	 * Iterates over all structs that are related to binding.
 	 * @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	 */
-	EStateTreeVisitor VisitAllNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
+	UE_API EStateTreeVisitor VisitAllNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
 	 * Iterates over all nodes in a given state.
 	 * @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	 */
-	EStateTreeVisitor VisitStateNodes(const UStateTreeState& State, TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
+	UE_API EStateTreeVisitor VisitStateNodes(const UStateTreeState& State, TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
 	 * Iterates recursively over all property functions of the provided node. Also nested ones.
 	 * @param InFunc function called at each node, should return Continue if visiting is continued or Break to stop.
 	 */
-	EStateTreeVisitor VisitStructBoundPropertyFunctions(FGuid StructID, const FString& StatePath, TFunctionRef<EStateTreeVisitor(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
+	UE_API EStateTreeVisitor VisitStructBoundPropertyFunctions(FGuid StructID, const FString& StatePath, TFunctionRef<EStateTreeVisitor(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
@@ -184,7 +186,7 @@ public:
 	 * @param TargetStructID The ID of the node where to stop.
 	 * @param OutStructDescs Array of nodes accessible on the given path.
 	 */
-	void GetAccessibleStructsInExecutionPath(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const;
+	UE_API void GetAccessibleStructsInExecutionPath(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const;
 
 	UE_DEPRECATED(5.6, "Use GetAccessibleStructsInExecutionPath instead")
 	void GetAccessibleStruct(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const
@@ -192,7 +194,7 @@ public:
 		GetAccessibleStructsInExecutionPath(Path, TargetStructID, OutStructDescs);
 	}
 
-	void ReparentStates();
+	UE_API void ReparentStates();
 	
 	// StateTree Builder API
 
@@ -302,11 +304,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if WITH_STATETREE_TRACE_DEBUGGER
-	bool HasAnyBreakpoint(FGuid ID) const;
-	bool HasBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
-	const FStateTreeEditorBreakpoint* GetBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
-	void AddBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
-	bool RemoveBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
+	UE_API bool HasAnyBreakpoint(FGuid ID) const;
+	UE_API bool HasBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
+	UE_API const FStateTreeEditorBreakpoint* GetBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
+	UE_API void AddBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
+	UE_API bool RemoveBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 	// ~StateTree Builder API
@@ -322,14 +324,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) { UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameterPropertyBag); }
 
 private:
-	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const override;
+	UE_API virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const override;
 
-	void FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
-	void FixObjectNodes();
-	void FixDuplicateIDs();
-	void DuplicateIDs();
-	void UpdateBindingsInstanceStructs();
-	void CallPostLoadOnNodes();
+	UE_API void FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
+	UE_API void FixObjectNodes();
+	UE_API void FixDuplicateIDs();
+	UE_API void DuplicateIDs();
+	UE_API void UpdateBindingsInstanceStructs();
+	UE_API void CallPostLoadOnNodes();
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle OnObjectsReinstancedHandle;
@@ -403,3 +405,5 @@ class UQAStateTreeEditorData : public UStateTreeEditorData
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

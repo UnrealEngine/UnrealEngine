@@ -6,8 +6,10 @@
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMExternalDependency.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMExternalDependency
+struct FRigVMExternalDependency
 {
 	GENERATED_BODY()
 
@@ -51,22 +53,22 @@ private:
 	FName Category;
 };
 
-UINTERFACE()
-class RIGVMDEVELOPER_API URigVMExternalDependencyManager : public UInterface
+UINTERFACE(MinimalAPI)
+class URigVMExternalDependencyManager : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface to deal with mapping external dependencies
-class RIGVMDEVELOPER_API IRigVMExternalDependencyManager
+class IRigVMExternalDependencyManager
 {
 	GENERATED_BODY()
 
 public:
 	
-	virtual const TArray<FName>& GetExternalDependencyCategories() const;
+	UE_API virtual const TArray<FName>& GetExternalDependencyCategories() const;
 	virtual TArray<FRigVMExternalDependency> GetExternalDependenciesForCategory(const FName& InCategory) const = 0;
-	TArray<FRigVMExternalDependency> GetAllExternalDependencies() const;
+	UE_API TArray<FRigVMExternalDependency> GetAllExternalDependencies() const;
 
 	static inline const FLazyName UserDefinedEnumCategory = FLazyName(TEXT("UserDefinedEnum"));
 	static inline const FLazyName UserDefinedStructCategory = FLazyName(TEXT("UserDefinedStruct"));
@@ -74,18 +76,19 @@ public:
 
 protected:
 
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionStore* InFunctionStore) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionData* InFunction) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionHeader* InHeader) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMFunctionCompilationData* InCompilationData) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMGraph* InGraph) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMNode* InNode) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMPin* InPin) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UStruct* InStruct) const;
-	virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UEnum* InEnum) const;
-	virtual void CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionStore* InFunctionStore) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionData* InFunction) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionHeader* InHeader) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMFunctionCompilationData* InCompilationData) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMGraph* InGraph) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMNode* InNode) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMPin* InPin) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UStruct* InStruct) const;
+	UE_API virtual void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UEnum* InEnum) const;
+	UE_API virtual void CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const;
 
-	static TArray<FName> DependencyCategories;
+	static UE_API TArray<FName> DependencyCategories;
 };
 
+#undef UE_API

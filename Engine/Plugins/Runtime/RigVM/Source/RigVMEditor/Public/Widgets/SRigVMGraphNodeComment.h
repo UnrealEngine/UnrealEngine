@@ -5,25 +5,27 @@
 #include "CoreMinimal.h"
 #include "SGraphNodeComment.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class UEdGraphNode_Comment;
 
-class RIGVMEDITOR_API SRigVMGraphNodeComment : public SGraphNodeComment
+class SRigVMGraphNodeComment : public SGraphNodeComment
 {
 public:
 
-	SRigVMGraphNodeComment();
+	UE_API SRigVMGraphNodeComment();
 
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void EndUserInteraction() const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void EndUserInteraction() const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 
 protected:
 
-	virtual bool IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const override;
-	bool IsNodeUnderComment(UEdGraphNode* InNode) const;
-	bool IsNodeUnderComment(const FVector2f& InNodePosition) const;
-	bool IsNodeUnderComment(const FVector2f& InCommentPosition, const FVector2f& InNodePosition) const;
+	UE_API virtual bool IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const override;
+	UE_API bool IsNodeUnderComment(UEdGraphNode* InNode) const;
+	UE_API bool IsNodeUnderComment(const FVector2f& InNodePosition) const;
+	UE_API bool IsNodeUnderComment(const FVector2f& InCommentPosition, const FVector2f& InNodePosition) const;
 
 private:
 
@@ -31,3 +33,5 @@ private:
 
 	int8 CachedColorBubble;
 };
+
+#undef UE_API

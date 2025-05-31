@@ -11,10 +11,12 @@
 #include "Widgets/Input/SComboBox.h"
 #include "EdGraph/RigVMEdGraph.h"
 
+#define UE_API RIGVMEDITOR_API
+
 /**
  * A searchable text combo box
  */
-class RIGVMEDITOR_API SRigVMGraphPinNameListValueWidget : public SComboButton
+class SRigVMGraphPinNameListValueWidget : public SComboButton
 {
 public:
 	/** Type of list used for showing menu options. */
@@ -83,48 +85,48 @@ public:
 	 *
 	 * @param InArgs   Declaration from which to construct the combo box
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void ClearSelection();
+	UE_API void ClearSelection();
 
-	void SetSelectedItem(TSharedPtr<FRigVMStringWithTag> InSelectedItem);
-	void SetOptionsSource(const TArray< TSharedPtr<FRigVMStringWithTag> >* InOptionsSource);
+	UE_API void SetSelectedItem(TSharedPtr<FRigVMStringWithTag> InSelectedItem);
+	UE_API void SetOptionsSource(const TArray< TSharedPtr<FRigVMStringWithTag> >* InOptionsSource);
 
 	/** @return the item currently selected by the combo box. */
-	TSharedPtr<FRigVMStringWithTag> GetSelectedItem();
+	UE_API TSharedPtr<FRigVMStringWithTag> GetSelectedItem();
 
 	/**
 	 * Requests a list refresh after updating options
 	 * Call SetSelectedItem to update the selected item if required
 	 * @see SetSelectedItem
 	 */
-	void RefreshOptions();
+	UE_API void RefreshOptions();
 
 private:
 
 	/** Generate a row for the InItem in the combo box's list (passed in as OwnerTable). Do this by calling the user-specified OnGenerateWidget */
-	TSharedRef<ITableRow> GenerateMenuItemRow(TSharedPtr<FRigVMStringWithTag> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> GenerateMenuItemRow(TSharedPtr<FRigVMStringWithTag> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	//** Called if the menu is closed
-	void OnMenuOpenChanged(bool bOpen);
+	UE_API void OnMenuOpenChanged(bool bOpen);
 
 	/** Invoked when the selection in the list changes */
-	void OnSelectionChanged_Internal(TSharedPtr<FRigVMStringWithTag> ProposedSelection, ESelectInfo::Type SelectInfo, bool bForce = false);
+	UE_API void OnSelectionChanged_Internal(TSharedPtr<FRigVMStringWithTag> ProposedSelection, ESelectInfo::Type SelectInfo, bool bForce = false);
 
 	/** Invoked when the search text changes */
-	void OnSearchTextChanged(const FText& ChangedText);
+	UE_API void OnSearchTextChanged(const FText& ChangedText);
 
 	/** Invoked when the search is committed*/
-	void OnSearchTextCommitted(const FText& ChangedText, ETextCommit::Type CommitType);
+	UE_API void OnSearchTextCommitted(const FText& ChangedText, ETextCommit::Type CommitType);
 
 	/** Special case handling for search box key commands */
-	FReply OnSearchTextKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API FReply OnSearchTextKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Special case handling for combo list key commands */
-	FReply OnComboListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API FReply OnComboListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Handle clicking on the content menu */
-	virtual FReply OnButtonClicked() override;
+	UE_API virtual FReply OnButtonClicked() override;
 
 	/** The item style to use. */
 	const FTableRowStyle* ItemStyle;
@@ -149,7 +151,8 @@ private:
 	bool AllowUserProvidedText;
 
 	/** Used to focus the name box immediately following construction */
-	EActiveTimerReturnType SetFocusPostConstruct(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType SetFocusPostConstruct(double InCurrentTime, float InDeltaTime);
 };
 
 
+#undef UE_API

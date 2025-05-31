@@ -12,26 +12,20 @@ class FUICommandList;
 /**
 * The public interface to this module
 */
-class ZONEGRAPHEDITOR_API FZoneGraphEditorModule : public IModuleInterface
+class FZoneGraphEditorModule : public IModuleInterface
 {
 public:
 	// Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	ZONEGRAPHEDITOR_API virtual void StartupModule() override;
+	ZONEGRAPHEDITOR_API virtual void ShutdownModule() override;
 
 private:
-	void RegisterComponentVisualizer(FName ComponentClassName, TSharedPtr<FComponentVisualizer> Visualizer);
-	void RegisterMenus();
+	ZONEGRAPHEDITOR_API void RegisterComponentVisualizer(FName ComponentClassName, TSharedPtr<FComponentVisualizer> Visualizer);
+	ZONEGRAPHEDITOR_API void RegisterMenus();
 
-	void OnBuildZoneGraph();
+	ZONEGRAPHEDITOR_API void OnBuildZoneGraph();
 
 	TArray<FName> RegisteredComponentClassNames;
 	TSharedPtr<FUICommandList> PluginCommands;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
-#include "Toolkits/IToolkitHost.h"
-#include "Toolkits/AssetEditorToolkit.h"
-#endif

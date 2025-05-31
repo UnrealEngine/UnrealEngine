@@ -6,8 +6,10 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "RigVMTemplateNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMTemplatePreferredType
+struct FRigVMTemplatePreferredType
 {
 	GENERATED_BODY()
 
@@ -43,8 +45,8 @@ public:
 		return Argument == Other.Argument && TypeIndex == Other.TypeIndex;
 	}
 	
-	void UpdateStringFromIndex();
-	void UpdateIndexFromString();
+	UE_API void UpdateStringFromIndex();
+	UE_API void UpdateIndexFromString();
 
 protected:
 	
@@ -66,86 +68,86 @@ protected:
  * Template nodes can morph into all functions implementing
  * the template's template.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMTemplateNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMTemplateNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// default constructor
-	URigVMTemplateNode();
+	UE_API URigVMTemplateNode();
 
 	// UObject interface
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void PostLoad() override;
 
 	// URigVMNode interface
-	virtual FString GetNodeTitle() const override;
-	virtual FName GetMethodName() const;
-	virtual  FText GetToolTipText() const override;
-	virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
-	virtual TArray<URigVMPin*> GetAggregateInputs() const override;
-	virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
-	TArray<URigVMPin*> GetAggregatePins(const ERigVMPinDirection& InDirection) const;
-	virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
+	UE_API virtual FString GetNodeTitle() const override;
+	UE_API virtual FName GetMethodName() const;
+	UE_API virtual  FText GetToolTipText() const override;
+	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
+	UE_API virtual TArray<URigVMPin*> GetAggregateInputs() const override;
+	UE_API virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
+	UE_API TArray<URigVMPin*> GetAggregatePins(const ERigVMPinDirection& InDirection) const;
+	UE_API virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
 
 	// Returns the UStruct for this unit node
 	// (the struct declaring the RIGVM_METHOD)
 	UFUNCTION(BlueprintCallable, Category = RigVMUnitNode)
-	virtual UScriptStruct* GetScriptStruct() const;
+	UE_API virtual UScriptStruct* GetScriptStruct() const;
 
 	// Returns the notation of the node
 	UFUNCTION(BlueprintPure, Category = Template)
-	virtual FName GetNotation() const;
+	UE_API virtual FName GetNotation() const;
 
 	UFUNCTION(BlueprintCallable, Category = Template)
-	virtual bool IsSingleton() const;
+	UE_API virtual bool IsSingleton() const;
 
 	// returns true if a pin supports a given type
-	bool SupportsType(const URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr);
+	UE_API bool SupportsType(const URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr);
 
 	// returns the resolved functions for the template
-	TArray<const FRigVMFunction*> GetResolvedPermutations() const;
+	UE_API TArray<const FRigVMFunction*> GetResolvedPermutations() const;
 
 	// returns the resolved permutation indices for the template
-	TArray<int32> GetResolvedPermutationIndices(bool bAllowFloatingPointCasts) const;
+	UE_API TArray<int32> GetResolvedPermutationIndices(bool bAllowFloatingPointCasts) const;
 
 	// Returns a map of the resolved pin types
-	FRigVMTemplateTypeMap GetTemplatePinTypeMap(bool bIncludeHiddenPins = false, bool bIncludeExecutePins = false) const;
+	UE_API FRigVMTemplateTypeMap GetTemplatePinTypeMap(bool bIncludeHiddenPins = false, bool bIncludeExecutePins = false) const;
 
 	// returns the template used for this node
-	virtual const FRigVMTemplate* GetTemplate() const;
+	UE_API virtual const FRigVMTemplate* GetTemplate() const;
 
 	// returns the resolved function or nullptr if there are still unresolved pins left
-	const FRigVMFunction* GetResolvedFunction() const;
+	UE_API const FRigVMFunction* GetResolvedFunction() const;
 
 	// returns true if the template node is resolved
 	UFUNCTION(BlueprintPure, Category = Template)
-	bool IsResolved() const;
+	UE_API bool IsResolved() const;
 
 	// returns true if the template is fully unresolved
 	UFUNCTION(BlueprintPure, Category = Template)
-	bool IsFullyUnresolved() const;
+	UE_API bool IsFullyUnresolved() const;
 
 	// returns a default value for pin if it is known
-	FString GetInitialDefaultValueForPin(const FName& InRootPinName, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	UE_API FString GetInitialDefaultValueForPin(const FName& InRootPinName, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// returns the display name for a pin
-	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
+	UE_API virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
 
 	// Tries to reduce the input types to a single type, if all are compatible
 	// Will prioritize the InPreferredType if available
-	TRigVMTypeIndex TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType = TRigVMTypeIndex()) const;
+	UE_API TRigVMTypeIndex TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType = TRigVMTypeIndex()) const;
 
-	virtual uint32 GetStructureHash() const override;
+	UE_API virtual uint32 GetStructureHash() const override;
 
 protected:
 
-	virtual void InvalidateCache() override;
+	UE_API virtual void InvalidateCache() override;
 	
-	TArray<int32> FindPermutationsForTypes(const TArray<FRigVMTemplatePreferredType>& ArgumentTypes, bool bAllowCasting = false) const;
-	FRigVMTemplateTypeMap GetTypesForPermutation(const int32 InPermutationIndex) const;
+	UE_API TArray<int32> FindPermutationsForTypes(const TArray<FRigVMTemplatePreferredType>& ArgumentTypes, bool bAllowCasting = false) const;
+	UE_API FRigVMTemplateTypeMap GetTypesForPermutation(const int32 InPermutationIndex) const;
 
 	UPROPERTY()
 	FName TemplateNotation;
@@ -177,3 +179,4 @@ protected:
 	friend class URigVMCompiler;
 };
 
+#undef UE_API

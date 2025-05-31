@@ -18,6 +18,8 @@
 
 #include "Templates/UniquePtr.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
@@ -29,18 +31,18 @@ struct FUdpClientConfigure
 
 #define CHECK_BOOL(Function) if (bool Result = Function; !Result) { return FCaptureProtocolError("Failed to execute function"); }
 
-class CAPTUREUTILS_API FUdpClient final
+class FUdpClient final
 {
 public:
 
-	FUdpClient();
-	~FUdpClient();
+	UE_API FUdpClient();
+	UE_API ~FUdpClient();
 
-	TProtocolResult<void> Init(FUdpClientConfigure InConfig, FOnSocketDataReceived InReceiveHandler);
-	TProtocolResult<void> Start();
-	TProtocolResult<void> Stop();
+	UE_API TProtocolResult<void> Init(FUdpClientConfigure InConfig, FOnSocketDataReceived InReceiveHandler);
+	UE_API TProtocolResult<void> Start();
+	UE_API TProtocolResult<void> Stop();
 
-	TProtocolResult<int32> SendMessage(const TArray<uint8>& InPayload, const FString& InEndpoint);
+	UE_API TProtocolResult<int32> SendMessage(const TArray<uint8>& InPayload, const FString& InEndpoint);
 
 private:
 
@@ -55,3 +57,5 @@ private:
 };
 
 }
+
+#undef UE_API

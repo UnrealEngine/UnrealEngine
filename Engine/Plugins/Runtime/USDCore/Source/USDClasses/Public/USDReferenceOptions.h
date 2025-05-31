@@ -7,8 +7,8 @@
 /**
  * Options to display when adding a reference or a payload for a prim
  */
-UCLASS(Blueprintable)
-class USDCLASSES_API UUsdReferenceOptions : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UUsdReferenceOptions : public UObject
 {
 	GENERATED_BODY()
 

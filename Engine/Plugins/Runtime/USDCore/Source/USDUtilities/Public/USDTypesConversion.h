@@ -50,12 +50,12 @@ PXR_NAMESPACE_CLOSE_SCOPE
 template<typename UsdObjectType>
 class TUsdStore;
 
-struct USDUTILITIES_API FUsdStageInfo
+struct FUsdStageInfo
 {
 	EUsdUpAxis UpAxis = EUsdUpAxis::ZAxis;
 	double MetersPerUnit = 0.01;
 
-	explicit FUsdStageInfo(const pxr::UsdStageRefPtr& Stage);
+	USDUTILITIES_API explicit FUsdStageInfo(const pxr::UsdStageRefPtr& Stage);
 };
 
 namespace UsdToUnreal

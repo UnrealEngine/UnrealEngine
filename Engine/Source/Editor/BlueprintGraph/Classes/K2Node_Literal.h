@@ -61,6 +61,6 @@ public:
 	BLUEPRINTGRAPH_API void SetObjectRef(UObject* NewValue);
 
 	/** Gets the referenced object */
-	BLUEPRINTGRAPH_API UObject* GetObjectRef() const { return ObjectRef; }
+	UObject* GetObjectRef() const { return ObjectRef; }
 };
 

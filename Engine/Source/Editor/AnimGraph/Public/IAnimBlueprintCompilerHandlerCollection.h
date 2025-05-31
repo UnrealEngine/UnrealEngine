@@ -10,7 +10,7 @@ class IAnimBlueprintCompilerCreationContext;
 
 class UE_DEPRECATED(5.0, "IAnimBlueprintCompilerHandlerCollection is no longer used") IAnimBlueprintCompilerHandlerCollection;
 
-class ANIMGRAPH_API IAnimBlueprintCompilerHandlerCollection
+class IAnimBlueprintCompilerHandlerCollection
 {
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

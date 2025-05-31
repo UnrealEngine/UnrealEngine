@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectSaveContext.h"
 
+#define UE_API UNSAVEDASSETSTRACKER_API
+
 class FUnsavedAssetsTracker;
 class FUnsavedAssetsAutoCheckout;
 class SWidget;
@@ -31,12 +33,12 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FPostUnsavedAssetAutoCheckout, const FStrin
  * Tracks assets that has in-memory modification not saved to disk yet and checks
  * the source control states of those assets when a source control provider is available.
  */
-class UNSAVEDASSETSTRACKER_API FUnsavedAssetsTrackerModule : public IModuleInterface
+class FUnsavedAssetsTrackerModule : public IModuleInterface
 {
 public:
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	/**
 	 * Retrieve the module instance.
@@ -47,19 +49,19 @@ public:
 	}
 
 	/** Returns the number of unsaved assets currently tracked. */
-	int32 GetUnsavedAssetNum() const;
+	UE_API int32 GetUnsavedAssetNum() const;
 
 	/** Returns the list of unsaved assets. */
-	TArray<FString> GetUnsavedAssets() const;
+	UE_API TArray<FString> GetUnsavedAssets() const;
 
 	/** Check if the input asset is unsaved. */
-	bool IsAssetUnsaved(const FString& FileAbsPathname) const;
+	UE_API bool IsAssetUnsaved(const FString& FileAbsPathname) const;
 
 	/** Construct the widget for the Editor status bar.*/
-	TSharedRef<SWidget> MakeUnsavedAssetsStatusBarWidget();
+	UE_API TSharedRef<SWidget> MakeUnsavedAssetsStatusBarWidget();
 
 	/** Displays a dialog prompting the user to save unsaved packages. */
-	bool PromptToSavePackages();
+	UE_API bool PromptToSavePackages();
 
 	/** Invoked when a file is added to the unsaved list. */
 	FOnUnsavedAssetAdded OnUnsavedAssetAdded;
@@ -84,3 +86,5 @@ private:
 	TSharedPtr<FUnsavedAssetsTracker> UnsavedAssetTracker;
 	TSharedPtr<FUnsavedAssetsAutoCheckout> UnsavedAssetAutoCheckout;
 };
+
+#undef UE_API

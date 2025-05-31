@@ -10,11 +10,13 @@
 
 #include "MovieSceneLensComponentSection.generated.h"
 
+#define UE_API LENSCOMPONENTEDITOR_API
+
 struct FMovieSceneChannelProxyData;
 
 /** Movie Scene section for Lens Component */
-UCLASS()
-class LENSCOMPONENTEDITOR_API UMovieSceneLensComponentSection : public UMovieSceneHookSection
+UCLASS(MinimalAPI)
+class UMovieSceneLensComponentSection : public UMovieSceneHookSection
 {
 	GENERATED_BODY()
 
@@ -27,34 +29,34 @@ public:
 	}
 
 	//~ Begin UMovieSceneHookSection interface
-	virtual void Begin(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
-	virtual void Update(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
-	virtual void End(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
+	UE_API virtual void Begin(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
+	UE_API virtual void Update(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
+	UE_API virtual void End(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
 	//~ End UMovieSceneHookSection interface
 
 	/** Initialize the section with the Lens Component whose properties it will record */
-	void Initialize(ULensComponent* Component);
+	UE_API void Initialize(ULensComponent* Component);
 
 	/** Reduce keys in each of the recorded channels */
-	void Finalize();
+	UE_API void Finalize();
 
 	/** Record the current value of each distortion state property to its appropriate track */
-	void RecordFrame(FFrameNumber FrameNumber);
+	UE_API void RecordFrame(FFrameNumber FrameNumber);
 
 	//~ Begin UObject interface
-	virtual void PostEditImport() override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 private:
 	/** Create the channels in which distortion state values will be recorded */
-	void CreateChannelProxy();
+	UE_API void CreateChannelProxy();
 
 	/** Add the distortion state channels to the channel proxy */
-	void UpdateChannelProxy();
+	UE_API void UpdateChannelProxy();
 
 #if WITH_EDITOR
-	void AddChannelWithEditor(FMovieSceneChannelProxyData& ChannelProxyData, FMovieSceneFloatChannel& Channel, FText GroupName, FText ChannelName, int32 SortOrder);
+	UE_API void AddChannelWithEditor(FMovieSceneChannelProxyData& ChannelProxyData, FMovieSceneFloatChannel& Channel, FText GroupName, FText ChannelName, int32 SortOrder);
 #endif // WITH_EDITOR
 
 public:
@@ -90,3 +92,5 @@ private:
 private:
 	TWeakObjectPtr<ULensComponent> RecordedComponent;
 };
+
+#undef UE_API

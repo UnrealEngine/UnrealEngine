@@ -26,6 +26,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 #define ENABLE_BLUEPRINT_ACTION_FILTER_PROFILING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) && 0)
 
 class FProperty;
@@ -91,13 +93,13 @@ struct FBlueprintActionContext
  * UBlueprintNodeSpawner, and caches associated fields/files/etc. as they're 
  * requested (to optimize duplicated queries cross rejection tests).
  */
-struct BLUEPRINTGRAPH_API FBlueprintActionInfo
+struct FBlueprintActionInfo
 {
 	/** */
-	FBlueprintActionInfo(UObject const* ActionOwner, UBlueprintNodeSpawner const* Action);
+	UE_API FBlueprintActionInfo(UObject const* ActionOwner, UBlueprintNodeSpawner const* Action);
 
 	/** */
-	FBlueprintActionInfo(FBlueprintActionInfo const& Rhs, IBlueprintNodeBinder::FBindingSet const& Bindings);
+	UE_API FBlueprintActionInfo(FBlueprintActionInfo const& Rhs, IBlueprintNodeBinder::FBindingSet const& Bindings);
 
 	/**
 	 * Retrieves the key that the wrapped action is associated with in the 
@@ -105,14 +107,14 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The class/asset that this action conceptually belongs to.
 	 */
-	UObject const* GetActionOwner() const;
+	UE_API UObject const* GetActionOwner() const;
 
 	/**
 	 * Retrieves any bindings that the action will apply to spawned nodes.
 	 * 
 	 * @return The set of bindings tied to this action.
 	 */
-	IBlueprintNodeBinder::FBindingSet const& GetBindings() const;
+	UE_API IBlueprintNodeBinder::FBindingSet const& GetBindings() const;
 
 	/**
 	 * Retrieves a class associated with the wrapped action. Intended to be the 
@@ -122,7 +124,7 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The class that this action conceptually belongs to (null if the action is keyed to an asset that we cannot derive a class from).
 	 */
-	UClass const* GetOwnerClass();
+	UE_API UClass const* GetOwnerClass();
 
 	/**
 	 * Retrieves the node class that the wrapped action will spawn (assume to 
@@ -130,7 +132,7 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The node type that the action will spawn.
 	 */
-	UClass const* GetNodeClass();
+	UE_API UClass const* GetNodeClass();
 
 	/**
 	 * Certain actions are associated with specific member fields (a member 
@@ -139,7 +141,7 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The member field associated with the wrapped action (null if there isn't one).
 	 */
-	FFieldVariant GetAssociatedMemberField();
+	UE_API FFieldVariant GetAssociatedMemberField();
 
 	/**
 	 * Certain actions are associated with specific properties (like delegate  
@@ -149,7 +151,7 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The property associated with the wrapped action (null if there isn't one).
 	 */
-	FProperty const* GetAssociatedProperty();
+	UE_API FProperty const* GetAssociatedProperty();
 
 	/**
 	 * Certain actions are associated with specific functions (like function    
@@ -158,7 +160,7 @@ struct BLUEPRINTGRAPH_API FBlueprintActionInfo
 	 * 
 	 * @return The function associated with the wrapped action (null if there isn't one).
 	 */
-	UFunction const* GetAssociatedFunction();
+	UE_API UFunction const* GetAssociatedFunction();
 
 	/** The raw action that this struct represent (const so we don't mutate the database) */
 	UBlueprintNodeSpawner const* const NodeSpawner;
@@ -207,14 +209,14 @@ ENUM_CLASS_FLAGS(EActionFilterTestFlags);
 ******************************************************************************/
 
 // @todo - Need to revisit this later; for now this wrapper type remains in place for backcompat, but flags are currently not in use.
-struct BLUEPRINTGRAPH_API FActionFilterTest : TSharedFromThis<FActionFilterTest>
+struct FActionFilterTest : TSharedFromThis<FActionFilterTest>
 {
-	static TAutoConsoleVariable<bool> CVarEnableCaching;
+	static UE_API TAutoConsoleVariable<bool> CVarEnableCaching;
 
 	/** The filter uses a series of rejection tests matching */
 	typedef FBlueprintGraphModule::FActionMenuRejectionTest FRejectionDelegate;
 
-	FActionFilterTest(const FRejectionDelegate Delegate, FString Name, EActionFilterTestFlags Flags = EActionFilterTestFlags::Default);
+	UE_API FActionFilterTest(const FRejectionDelegate Delegate, FString Name, EActionFilterTestFlags Flags = EActionFilterTestFlags::Default);
 
 	TSharedRef<FActionFilterTest> WithFlags(EActionFilterTestFlags InFlags)
 	{
@@ -222,8 +224,8 @@ struct BLUEPRINTGRAPH_API FActionFilterTest : TSharedFromThis<FActionFilterTest>
 		return AsShared();
 	}
 
-	bool Call(FBlueprintActionFilter const& Filter, FBlueprintActionInfo& ActionInfo);
-	bool operator==(const FActionFilterTest& other) const;
+	UE_API bool Call(FBlueprintActionFilter const& Filter, FBlueprintActionInfo& ActionInfo);
+	UE_API bool operator==(const FActionFilterTest& other) const;
 
 	FRejectionDelegate RejectionDelegate;
 	FString Name; // this name must be unique
@@ -239,7 +241,7 @@ struct BLUEPRINTGRAPH_API FActionFilterTest : TSharedFromThis<FActionFilterTest>
  * FBlueprintActionFilter
  ******************************************************************************/
 
-class BLUEPRINTGRAPH_API FBlueprintActionFilter
+class FBlueprintActionFilter
 {
 public:
 	/** The filter uses a series of rejection tests matching */
@@ -289,10 +291,10 @@ public:
 	};
 
 	/** @param InFlags - Filter configuration flags. */
-	FBlueprintActionFilter(const EFlags InFlags = BPFILTER_NoFlags);
+	UE_API FBlueprintActionFilter(const EFlags InFlags = BPFILTER_NoFlags);
 
 	UE_DEPRECATED(5.1, "Please use the version that takes the EFlags type as input")
-	FBlueprintActionFilter(uint32 const Flags);
+	UE_API FBlueprintActionFilter(uint32 const Flags);
 	
 	/**
 	 * Contains the full blueprint/graph/pin context that this is filtering 
@@ -333,10 +335,10 @@ public:
 	TArray<FTargetClassFilterData> TargetClasses;
 
 	/** Helper to add a class to the TargetClasses, TargetClass may already be in the array */
-	static void AddUnique(TArray<FTargetClassFilterData>& ToArray, UClass* TargetClass);
+	static UE_API void AddUnique(TArray<FTargetClassFilterData>& ToArray, UClass* TargetClass);
 
 	/** Helper to add a class to the TargetClasses, fills out FTargetClassFilterData */
-	static void Add(TArray<FTargetClassFilterData>& ToArray, UClass* TargetClass);
+	static UE_API void Add(TArray<FTargetClassFilterData>& ToArray, UClass* TargetClass);
 
 	/** Cached reference to the BluprintGraphModule, which has extra rejection tests: */
 	class FBlueprintGraphModule* BluprintGraphModule;
@@ -351,13 +353,13 @@ public:
 	 *
 	 * @param  RejectionTestDelegate	The rejection test you wish to add to this filter.
 	 */
-	void AddRejectionTest(FRejectionTestDelegate RejectionTestDelegate);
+	UE_API void AddRejectionTest(FRejectionTestDelegate RejectionTestDelegate);
 
 	/**
 	 * @param  RejectionTest	a test this filter will run to cull blueprint actions
 	 * @param  Flags	List of flags that will be added in the provided rejection test
 	 */
-	void AddRejectionTest(TSharedRef<FActionFilterTest> RejectionTest);
+	UE_API void AddRejectionTest(TSharedRef<FActionFilterTest> RejectionTest);
 
 	/**
 	 * Query to check and see if the specified action gets filtered out by this 
@@ -367,7 +369,7 @@ public:
 	 * @param  BlueprintAction	The node-spawner you wish to test.
 	 * @return False if the action passes the filter, otherwise false (the action got filtered out).
 	 */
-	bool IsFiltered(FBlueprintActionInfo& BlueprintAction);
+	UE_API bool IsFiltered(FBlueprintActionInfo& BlueprintAction);
 
 	/**
 	 * Appends another filter to be utilized in IsFiltered() queries, extending  
@@ -379,7 +381,7 @@ public:
 	 * @param  Rhs	The filter to append to this one.
 	 * @return This.
 	 */
-	FBlueprintActionFilter const& operator|=(FBlueprintActionFilter const& Rhs);
+	UE_API FBlueprintActionFilter const& operator|=(FBlueprintActionFilter const& Rhs);
 
 	/**
 	 * Appends another filter to be utilized in IsFiltered() queries, extending  
@@ -391,7 +393,7 @@ public:
 	 * @param  Rhs	The filter to append to this one.
 	 * @return This.
 	 */
-	FBlueprintActionFilter const& operator&=(FBlueprintActionFilter const& Rhs);
+	UE_API FBlueprintActionFilter const& operator&=(FBlueprintActionFilter const& Rhs);
 
 	/**
 	 * @return TRUE if any of the given configuration flags are set on this filter.
@@ -410,9 +412,9 @@ public:
 	}
 
 #if ENABLE_BLUEPRINT_ACTION_FILTER_PROFILING
-	static bool IsFilterTestTraceLoggingEnabled();
-	static bool IsFilterTestStatsLoggingEnabled();
-	TArray<FString> GetFilterTestProfile();
+	static UE_API bool IsFilterTestTraceLoggingEnabled();
+	static UE_API bool IsFilterTestStatsLoggingEnabled();
+	UE_API TArray<FString> GetFilterTestProfile();
 #endif	// ENABLE_BLUEPRINT_ACTION_FILTER_PROFILING
 
 private:
@@ -423,7 +425,7 @@ private:
 	 * @param  BlueprintAction	The node-spawner you wish to test.
 	 * @return False if the action passes the filter, otherwise true (the action got filtered out).
 	 */
-	bool IsFilteredByThis(FBlueprintActionInfo& BlueprintAction) const;
+	UE_API bool IsFilteredByThis(FBlueprintActionInfo& BlueprintAction) const;
 
 	/** Configuration flags for this filter. */
 	EFlags FilterFlags = BPFILTER_NoFlags;
@@ -449,9 +451,11 @@ private:
 
 	mutable TMap<int32, FFilterTestProfileRecord> FilterTestProfiles;
 
-	FFilterTestProfileRecord* BeginFilterTestProfileEvent(int32 FilterTestIndex, uint64 FilterTestFuncPtr) const;
-	void EndFilterTestProfileEvent(FFilterTestProfileRecord* InEvent, bool bWasFiltered, double StartTime) const;
+	UE_API FFilterTestProfileRecord* BeginFilterTestProfileEvent(int32 FilterTestIndex, uint64 FilterTestFuncPtr) const;
+	UE_API void EndFilterTestProfileEvent(FFilterTestProfileRecord* InEvent, bool bWasFiltered, double StartTime) const;
 #endif	// ENABLE_BLUEPRINT_ACTION_FILTER_PROFILING
 };
 
 ENUM_CLASS_FLAGS(FBlueprintActionFilter::EFlags);
+
+#undef UE_API

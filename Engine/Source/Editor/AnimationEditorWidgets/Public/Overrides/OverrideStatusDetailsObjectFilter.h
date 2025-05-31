@@ -6,6 +6,8 @@
 #include "Overrides/OverrideStatusWidgetMenuBuilder.h"
 #include "DetailsViewObjectFilter.h"
 
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOverrideStatusObjectFilter_CanMergeObjects, const UObject*, const UObject*);
 
 /**
@@ -14,7 +16,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FOverrideStatusObjectFilter_CanMergeObje
  * is used to provide the override status widget instead of the reset value arrow to the details
  * panel.
  */
-class ANIMATIONEDITORWIDGETS_API FOverrideStatusDetailsViewObjectFilter : public FDetailsViewObjectFilter
+class FOverrideStatusDetailsViewObjectFilter : public FDetailsViewObjectFilter
 {	
 public:
 	// the standard method to create an object filter. 
@@ -27,30 +29,30 @@ public:
 	}
 
 	// default constructor
-	FOverrideStatusDetailsViewObjectFilter();
+	UE_API FOverrideStatusDetailsViewObjectFilter();
 
 	// sets up the  display manager for this filter
-	virtual void InitializeDisplayManager();
+	UE_API virtual void InitializeDisplayManager();
 
 	// Given a const TArray<UObject*>& SourceObjects, filters the objects and puts the objects which should
 	// be shown in the Details panel in the return TArray<FDetailsViewObjectRoot>. These may be some part of the
 	// original SourceObjects array, itself, or it may be some contained sub-objects within the SourceObjects.
-	virtual TArray<FDetailsViewObjectRoot> FilterObjects(const TArray<UObject*>& SourceObjects) override;
+	UE_API virtual TArray<FDetailsViewObjectRoot> FilterObjects(const TArray<UObject*>& SourceObjects) override;
 
 	// Returns a preconfigured menu builder for this filter.
-	TSharedPtr<FOverrideStatusWidgetMenuBuilder> GetMenuBuilder(const FOverrideStatusSubject& InSubject) const;
+	UE_API TSharedPtr<FOverrideStatusWidgetMenuBuilder> GetMenuBuilder(const FOverrideStatusSubject& InSubject) const;
 	
-	FOverrideStatus_CanCreateWidget& OnCanCreateWidget();
-	FOverrideStatus_GetStatus& OnGetStatus();
-	FOverrideStatus_OnWidgetClicked& OnWidgetClicked();
-	FOverrideStatus_OnGetMenuContent& OnGetMenuContent();
-	FOverrideStatus_AddOverride& OnAddOverride();
-	FOverrideStatus_ClearOverride& OnClearOverride();
-	FOverrideStatus_ResetToDefault& OnResetToDefault();
-	FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
+	UE_API FOverrideStatus_CanCreateWidget& OnCanCreateWidget();
+	UE_API FOverrideStatus_GetStatus& OnGetStatus();
+	UE_API FOverrideStatus_OnWidgetClicked& OnWidgetClicked();
+	UE_API FOverrideStatus_OnGetMenuContent& OnGetMenuContent();
+	UE_API FOverrideStatus_AddOverride& OnAddOverride();
+	UE_API FOverrideStatus_ClearOverride& OnClearOverride();
+	UE_API FOverrideStatus_ResetToDefault& OnResetToDefault();
+	UE_API FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
 	FOverrideStatusObjectFilter_CanMergeObjects& OnCanMergeObjects() { return CanMergeObjectDelegate; }
 
-	static bool MergeObjectByClass(const UObject* InObjectA, const UObject* InObjectB);
+	static UE_API bool MergeObjectByClass(const UObject* InObjectA, const UObject* InObjectB);
 
 private:
 	
@@ -62,3 +64,5 @@ private:
 
 	FOverrideStatusObjectFilter_CanMergeObjects CanMergeObjectDelegate;
 };
+
+#undef UE_API

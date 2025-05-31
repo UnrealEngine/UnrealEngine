@@ -11,6 +11,8 @@
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API TRACEINSIGHTSFRONTEND_API
+
 struct FSlateBrush;
 
 namespace UE::Insights
@@ -51,14 +53,14 @@ public:
 		}
 	}
 
-	class TRACEINSIGHTSFRONTEND_API FStyle : public FSlateStyleSet
+	class FStyle : public FSlateStyleSet
 	{
 	public:
-		FStyle(const FName& InStyleSetName);
+		UE_API FStyle(const FName& InStyleSetName);
 
-		void Initialize();
+		UE_API void Initialize();
 
-		void SyncParentStyles();
+		UE_API void SyncParentStyles();
 
 	public:
 		// Styles inherited from the parent style
@@ -77,3 +79,5 @@ private:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

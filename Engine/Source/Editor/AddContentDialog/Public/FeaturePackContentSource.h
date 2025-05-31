@@ -16,6 +16,8 @@
 
 #include "FeaturePackContentSource.generated.h"
 
+#define UE_API ADDCONTENTDIALOG_API
+
 class FJsonValue;
 class FPakPlatformFile;
 class UObject;
@@ -142,32 +144,32 @@ class FPakPlatformFile;
 struct FSearchEntry;
 
 /** A content source which represents a content upack. */
-class ADDCONTENTDIALOG_API FFeaturePackContentSource : public IContentSource
+class FFeaturePackContentSource : public IContentSource
 {
 public:
-	FFeaturePackContentSource();
-	FFeaturePackContentSource(FString InFeaturePackPath);
+	UE_API FFeaturePackContentSource();
+	UE_API FFeaturePackContentSource(FString InFeaturePackPath);
 
-	virtual ~FFeaturePackContentSource();
+	UE_API virtual ~FFeaturePackContentSource();
 
-	virtual const TArray<FLocalizedText>& GetLocalizedNames() const override;
-	virtual const TArray<FLocalizedText>& GetLocalizedDescriptions() const override;
+	UE_API virtual const TArray<FLocalizedText>& GetLocalizedNames() const override;
+	UE_API virtual const TArray<FLocalizedText>& GetLocalizedDescriptions() const override;
 	
-	virtual const TArray<EContentSourceCategory>& GetCategories() const override;
-	virtual const TArray<FLocalizedText>& GetLocalizedAssetTypes() const override;
-	virtual const FString& GetSortKey() const override;
-	virtual const FString& GetClassTypesUsed() const override;
-	virtual const FString& GetIdent() const override;
-	virtual TSharedPtr<FImageData> GetIconData() const override;
-	virtual const TArray<TSharedPtr<FImageData>>& GetScreenshotData() const override;
-	const FString& GetFocusAssetName() const;
+	UE_API virtual const TArray<EContentSourceCategory>& GetCategories() const override;
+	UE_API virtual const TArray<FLocalizedText>& GetLocalizedAssetTypes() const override;
+	UE_API virtual const FString& GetSortKey() const override;
+	UE_API virtual const FString& GetClassTypesUsed() const override;
+	UE_API virtual const FString& GetIdent() const override;
+	UE_API virtual TSharedPtr<FImageData> GetIconData() const override;
+	UE_API virtual const TArray<TSharedPtr<FImageData>>& GetScreenshotData() const override;
+	UE_API const FString& GetFocusAssetName() const;
 
-	virtual bool InstallToProject(FString InstallPath) override;
+	UE_API virtual bool InstallToProject(FString InstallPath) override;
 
-	void InsertAdditionalFeaturePacks();
-	bool InsertAdditionalResources(TArray<FFeaturePackLevelSet> InAdditionalFeaturePacks,EFeaturePackDetailLevel RequiredLevel, const FString& InDestinationFolder,TArray<FString>& InFilesCopied);
+	UE_API void InsertAdditionalFeaturePacks();
+	UE_API bool InsertAdditionalResources(TArray<FFeaturePackLevelSet> InAdditionalFeaturePacks,EFeaturePackDetailLevel RequiredLevel, const FString& InDestinationFolder,TArray<FString>& InFilesCopied);
 
-	virtual bool IsDataValid() const override;
+	UE_API virtual bool IsDataValid() const override;
 			
 	/*
 	 * Copies the list of files specified in 'AdditionFilesToInclude' section in the config.ini of the feature pack.
@@ -177,7 +179,7 @@ public:
 	 * @param bContainsSource 	Set to true if the file list contains any source files
 	 * @returns true if config file was read and parsed successfully
 	 */
-	void CopyAdditionalFilesToFolder( const FString& DestinationFolder, TArray<FString>& FilesCopied, bool &bHasSourceFiles, FString InGameFolder = FString() );
+	UE_API void CopyAdditionalFilesToFolder( const FString& DestinationFolder, TArray<FString>& FilesCopied, bool &bHasSourceFiles, FString InGameFolder = FString() );
 
 	/*
 	 * Returns a list of additional files (including the path) as specified in the config file if one exists in the pack file.
@@ -186,18 +188,18 @@ public:
 	 * @param bContainsSource did the file list contain any source files
 	 * @returns true if config file was read and parsed successfully
 	 */
-	bool GetAdditionalFilesForPack(TArray<FString>& FileList, bool& bContainsSource);
+	UE_API bool GetAdditionalFilesForPack(TArray<FString>& FileList, bool& bContainsSource);
 
-	static void ImportPendingPacks();
+	static UE_API void ImportPendingPacks();
 	
 	/* Errors found when parsing manifest (if any) */
 	TArray<FString>	ParseErrors;
 	
-	void BuildListOfAdditionalFiles(TArray<FString>& AdditionalFileSourceList,TArray<FString>& FileList, bool& bContainsSourceFiles);
+	UE_API void BuildListOfAdditionalFiles(TArray<FString>& AdditionalFileSourceList,TArray<FString>& FileList, bool& bContainsSourceFiles);
 
 private:
-	static void ParseAndImportPacks();
-	bool LoadPakFileToBuffer(FPakPlatformFile& PakPlatformFile, FString Path, TArray<uint8>& Buffer);
+	static UE_API void ParseAndImportPacks();
+	UE_API bool LoadPakFileToBuffer(FPakPlatformFile& PakPlatformFile, FString Path, TArray<uint8>& Buffer);
 	
 	
 	/*
@@ -207,22 +209,22 @@ private:
 	 * @param FileList		  array to receive list of files
 	 * @param bContainsSource did the file list contain any source files
 	 */
-	bool ExtractListOfAdditionalFiles(const FString& ConfigFile, TArray<FString>& FileList,bool& bContainsSource);
+	UE_API bool ExtractListOfAdditionalFiles(const FString& ConfigFile, TArray<FString>& FileList,bool& bContainsSource);
 
-	void RecordAndLogError(const FString& ErrorString);
+	UE_API void RecordAndLogError(const FString& ErrorString);
 
 	/* Load the images for the icon and screen shots directly from disk */
-	bool LoadFeaturePackImageData();
+	UE_API bool LoadFeaturePackImageData();
 	
 	/* extract the images for the icon and screen shots from a pak file */
-	bool LoadFeaturePackImageDataFromPackFile(FPakPlatformFile& PakPlatformFile);
+	UE_API bool LoadFeaturePackImageDataFromPackFile(FPakPlatformFile& PakPlatformFile);
 	
 	/* Parse the manifest string describing this pack file */
-	bool ParseManifestString(const FString& ManifestString);
+	UE_API bool ParseManifestString(const FString& ManifestString);
 
 	/** Selects an FLocalizedText from an array which matches either the supplied language code, or the default language code. */
-	FLocalizedTextArray ChooseLocalizedTextArray(TArray<FLocalizedTextArray> Choices, FString LanguageCode);
-	FLocalizedText ChooseLocalizedText(TArray<FLocalizedText> Choices, FString LanguageCode);
+	UE_API FLocalizedTextArray ChooseLocalizedTextArray(TArray<FLocalizedTextArray> Choices, FString LanguageCode);
+	UE_API FLocalizedText ChooseLocalizedText(TArray<FLocalizedText> Choices, FString LanguageCode);
 
 	/* The path of the file we used to create this feature pack instance */
 	FString FeaturePackPath;
@@ -281,3 +283,5 @@ private:
 	FString Identity;
 	FString VersionNumber;
 };
+
+#undef UE_API

@@ -22,8 +22,8 @@ enum class EParameterizeMeshUVMethod
 };
 
 
-UCLASS()
-class MODELINGOPERATORSEDITORONLY_API UParameterizeMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UParameterizeMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -36,8 +36,8 @@ public:
 /**
  * Settings for the UVAtlas Automatic UV Generation Method
  */
-UCLASS()
-class MODELINGOPERATORSEDITORONLY_API UParameterizeMeshToolUVAtlasProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UParameterizeMeshToolUVAtlasProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -71,8 +71,8 @@ public:
 };
 
 
-UCLASS()
-class MODELINGOPERATORSEDITORONLY_API UParameterizeMeshToolXAtlasProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UParameterizeMeshToolXAtlasProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -82,8 +82,8 @@ public:
 };
 
 
-UCLASS()
-class MODELINGOPERATORSEDITORONLY_API UParameterizeMeshToolPatchBuilderProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UParameterizeMeshToolPatchBuilderProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

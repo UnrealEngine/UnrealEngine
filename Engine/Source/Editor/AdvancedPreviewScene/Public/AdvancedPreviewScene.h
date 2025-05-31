@@ -14,6 +14,8 @@
 #include "PreviewScene.h"
 #include "TickableEditorObject.h"
 
+#define UE_API ADVANCEDPREVIEWSCENE_API
+
 class FViewport;
 class UAssetViewerSettings;
 class UMaterialInstanceConstant;
@@ -24,82 +26,82 @@ class USphereReflectionCaptureComponent;
 struct FPreviewSceneProfile;
 class FUICommandList;
 
-class ADVANCEDPREVIEWSCENE_API FAdvancedPreviewScene : public FPreviewScene, public FTickableEditorObject
+class FAdvancedPreviewScene : public FPreviewScene, public FTickableEditorObject
 {
 public:
 	/** An event for when a profile changes. Includes the changed profile and (optionally) the name of the property in the profile that changed. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnProfileChanged, const FPreviewSceneProfile&, FName);
 
-	FAdvancedPreviewScene(ConstructionValues CVS, float InFloorOffset = 0.0f);
-	~FAdvancedPreviewScene();
+	UE_API FAdvancedPreviewScene(ConstructionValues CVS, float InFloorOffset = 0.0f);
+	UE_API ~FAdvancedPreviewScene();
 
-	void UpdateScene(FPreviewSceneProfile& Profile, bool bUpdateSkyLight = true, bool bUpdateEnvironment = true, bool bUpdatePostProcessing = true, bool bUpdateDirectionalLight = true);
+	UE_API void UpdateScene(FPreviewSceneProfile& Profile, bool bUpdateSkyLight = true, bool bUpdateEnvironment = true, bool bUpdatePostProcessing = true, bool bUpdateDirectionalLight = true);
 
 	/** Begin FPreviewScene */
-	virtual FLinearColor GetBackgroundColor() const override;
+	UE_API virtual FLinearColor GetBackgroundColor() const override;
 	/** End FPreviewScene */
 
 	/* Begin FTickableEditorObject */
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	/* End FTickableEditorObject */
 	
 	FOnProfileChanged& OnProfileChanged() { return OnProfileChangedDelegate; }
 
-	const bool HandleViewportInput(FViewport* InViewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad);
-	const bool HandleInputKey(const FInputKeyEventArgs& EventArgs);
+	UE_API const bool HandleViewportInput(FViewport* InViewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad);
+	UE_API const bool HandleInputKey(const FInputKeyEventArgs& EventArgs);
 
-	void SetSkyRotation(const float SkyRotation);
+	UE_API void SetSkyRotation(const float SkyRotation);
 	/* Sets the visiblity state for the floor/environment by storing it in the scene profile and refreshing the scene, in case bDirect is true it sets the visibility directly and leaves the profile untouched. */
-	bool GetFloorVisibility() const;
-	void SetFloorVisibility(const bool bVisible, const bool bDirect = false);
-	void SetEnvironmentVisibility(const bool bVisible, const bool bDirect = false);
-	float GetFloorOffset() const;
-	void SetFloorOffset(const float InFloorOffset);
-	void SetProfileIndex(const int32 InProfileIndex);
-	FPreviewSceneProfile* GetCurrentProfile() const;
+	UE_API bool GetFloorVisibility() const;
+	UE_API void SetFloorVisibility(const bool bVisible, const bool bDirect = false);
+	UE_API void SetEnvironmentVisibility(const bool bVisible, const bool bDirect = false);
+	UE_API float GetFloorOffset() const;
+	UE_API void SetFloorOffset(const float InFloorOffset);
+	UE_API void SetProfileIndex(const int32 InProfileIndex);
+	UE_API FPreviewSceneProfile* GetCurrentProfile() const;
 
-	const UStaticMeshComponent* GetFloorMeshComponent() const;
-	const float GetSkyRotation() const;
-	const int32 GetCurrentProfileIndex() const;
-	const bool IsUsingPostProcessing() const;
+	UE_API const UStaticMeshComponent* GetFloorMeshComponent() const;
+	UE_API const float GetSkyRotation() const;
+	UE_API const int32 GetCurrentProfileIndex() const;
+	UE_API const bool IsUsingPostProcessing() const;
 
 	TSharedPtr<FUICommandList> GetCommandList() const { return UICommandList; }
 
 	/** Toggle the sky sphere on and off */
-	void HandleToggleEnvironment();
+	UE_API void HandleToggleEnvironment();
 	
 	/** Whether the sky sphere is on. */
-	bool IsEnvironmentEnabled() const;
+	UE_API bool IsEnvironmentEnabled() const;
 
 	/** Toggle the floor mesh on and off */
-	void HandleToggleFloor();
+	UE_API void HandleToggleFloor();
 
 	/** Whether the floor is on */
-	bool IsFloorEnabled() const;
+	UE_API bool IsFloorEnabled() const;
 
 	/** Toggle the grid on and off. */
-	void HandleToggleGrid();
+	UE_API void HandleToggleGrid();
 	
 	/** Whether the grid is enabled. */
-	bool IsGridEnabled() const;
+	UE_API bool IsGridEnabled() const;
 
 	/** Toggle post processing on and off */
-	void HandleTogglePostProcessing();
+	UE_API void HandleTogglePostProcessing();
 	
 	/** Whether post processing is enabled */
-	bool IsPostProcessingEnabled() const;
+	UE_API bool IsPostProcessingEnabled() const;
 
 protected:
 	/** Create and map the command list. */
-	virtual void BindCommands();
+	UE_API virtual void BindCommands();
 	
 	/** Add commands to a provided command list. */
-	virtual TSharedRef<FUICommandList> CreateCommandList();
+	UE_API virtual TSharedRef<FUICommandList> CreateCommandList();
 	
 	/** Handle refreshing the scene when settings change */
-	void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
+	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
 
 protected:
 	FOnProfileChanged OnProfileChangedDelegate;
@@ -126,3 +128,5 @@ protected:
 	/** Delegate handle used to refresh the scene when settings change */
 	FDelegateHandle RefreshDelegate;
 };
+
+#undef UE_API

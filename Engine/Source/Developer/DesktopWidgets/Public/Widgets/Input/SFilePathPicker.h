@@ -12,6 +12,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateTypes.h"
 
+#define UE_API DESKTOPWIDGETS_API
+
 class SEditableTextBox;
 
 /**
@@ -25,7 +27,7 @@ DECLARE_DELEGATE_OneParam(FOnPathPicked, const FString& /*PickedPath*/);
 /**
  * Implements an editable text box with a browse button.
  */
-class DESKTOPWIDGETS_API SFilePathPicker
+class SFilePathPicker
 	: public SCompoundWidget
 {
 public:
@@ -78,18 +80,18 @@ public:
 	 *
 	 * @param InArgs The construction arguments.
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 private:
 
 	/** Callback for clicking the browse button. */
-	FReply HandleBrowseButtonClicked( );
+	UE_API FReply HandleBrowseButtonClicked( );
 
 	/** Callback for getting the text in the path text box. */
-	FText HandleTextBoxText( ) const;
+	UE_API FText HandleTextBoxText( ) const;
 
 	/** Callback for committing the text in the path text box. */
-	void HandleTextBoxTextCommitted( const FText& NewText, ETextCommit::Type /*CommitInfo*/ );
+	UE_API void HandleTextBoxTextCommitted( const FText& NewText, ETextCommit::Type /*CommitInfo*/ );
 
 private:
 
@@ -116,3 +118,5 @@ private:
 	/** Holds a delegate that is executed when a file was picked. */
 	FOnPathPicked OnPathPicked;
 };
+
+#undef UE_API

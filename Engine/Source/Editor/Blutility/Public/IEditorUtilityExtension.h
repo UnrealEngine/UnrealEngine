@@ -8,13 +8,13 @@
 
 #include "IEditorUtilityExtension.generated.h"
 
-UINTERFACE(BlueprintType)
-class BLUTILITY_API UEditorUtilityExtension : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType)
+class UEditorUtilityExtension : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
 
-class BLUTILITY_API IEditorUtilityExtension
+class IEditorUtilityExtension
 {
 	GENERATED_IINTERFACE_BODY()
 };

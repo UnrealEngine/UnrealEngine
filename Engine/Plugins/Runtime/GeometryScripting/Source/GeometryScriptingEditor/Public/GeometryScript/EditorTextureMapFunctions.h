@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "EditorTextureMapFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGEDITOR_API
+
 #if WITH_EDITOR
 
 class UTexture2D;
@@ -32,7 +34,7 @@ enum class EGeometryScriptReadGammaSpace : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptChannelPackSource
+struct FGeometryScriptChannelPackSource
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptChannelPackSource
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptChannelPackResult
+struct FGeometryScriptChannelPackResult
 {
 	GENERATED_BODY();
 
@@ -63,15 +65,15 @@ struct GEOMETRYSCRIPTINGEDITOR_API FGeometryScriptChannelPackResult
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_EditorTextureUtils"))
-class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_EditorTextureMapFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_EditorTextureUtils"))
+class UGeometryScriptLibrary_EditorTextureMapFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils", meta = (HidePin = "Debug"))
-	static FGeometryScriptChannelPackResult ChannelPack(
+	static UE_API FGeometryScriptChannelPackResult ChannelPack(
 		FGeometryScriptChannelPackSource RChannelSource,
 		FGeometryScriptChannelPackSource GChannelSource,
 		FGeometryScriptChannelPackSource BChannelSource,
@@ -81,3 +83,5 @@ public:
 };
 
 #endif // WITH_EDITOR
+
+#undef UE_API

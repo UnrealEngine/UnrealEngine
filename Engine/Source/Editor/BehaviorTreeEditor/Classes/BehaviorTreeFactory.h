@@ -10,20 +10,23 @@
 
 #include "BehaviorTreeFactory.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class FFeedbackContext;
 class UClass;
 class UObject;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeFactory : public UFactory
+UCLASS(MinimalAPI)
+class UBehaviorTreeFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 	// UFactory interface
-	virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	// End of UFactory interface
 };
 
 
 
+#undef UE_API

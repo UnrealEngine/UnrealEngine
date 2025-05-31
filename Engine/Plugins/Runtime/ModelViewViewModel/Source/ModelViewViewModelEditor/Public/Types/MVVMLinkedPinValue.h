@@ -9,35 +9,37 @@
 
 #include "MVVMLinkedPinValue.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELEDITOR_API
+
 class UFunction;
 class UK2Node;
 
 /** */
 USTRUCT(BlueprintType)
-struct MODELVIEWVIEWMODELEDITOR_API FMVVMLinkedPinValue
+struct FMVVMLinkedPinValue
 {
 public:
 	GENERATED_BODY()
 
 	FMVVMLinkedPinValue() = default;
-	explicit FMVVMLinkedPinValue(FMVVMBlueprintPropertyPath InPath);
-	explicit FMVVMLinkedPinValue(const UBlueprint* InBlueprint, FMVVMBlueprintFunctionReference InConversion);
-	explicit FMVVMLinkedPinValue(UE::MVVM::FConversionFunctionValue Function);
-	explicit FMVVMLinkedPinValue(const UFunction* Function);
-	explicit FMVVMLinkedPinValue(TSubclassOf<UK2Node> Node);
+	UE_API explicit FMVVMLinkedPinValue(FMVVMBlueprintPropertyPath InPath);
+	UE_API explicit FMVVMLinkedPinValue(const UBlueprint* InBlueprint, FMVVMBlueprintFunctionReference InConversion);
+	UE_API explicit FMVVMLinkedPinValue(UE::MVVM::FConversionFunctionValue Function);
+	UE_API explicit FMVVMLinkedPinValue(const UFunction* Function);
+	UE_API explicit FMVVMLinkedPinValue(TSubclassOf<UK2Node> Node);
 
 public:
-	bool IsPropertyPath() const;
-	const FMVVMBlueprintPropertyPath& GetPropertyPath() const;
+	UE_API bool IsPropertyPath() const;
+	UE_API const FMVVMBlueprintPropertyPath& GetPropertyPath() const;
 
-	bool IsConversionFunction() const;
-	const UFunction* GetConversionFunction() const;
+	UE_API bool IsConversionFunction() const;
+	UE_API const UFunction* GetConversionFunction() const;
 
-	bool IsConversionNode() const;
-	TSubclassOf<UK2Node> GetConversionNode() const;
+	UE_API bool IsConversionNode() const;
+	UE_API TSubclassOf<UK2Node> GetConversionNode() const;
 
 public:
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 	bool operator== (const FMVVMLinkedPinValue& Other) const
 	{
 		return ConversionNode == Other.ConversionNode && ConversionFunction == Other.ConversionFunction && PropertyPath == Other.PropertyPath;
@@ -53,3 +55,5 @@ protected:
 	UPROPERTY(BlueprintReadWrite, Category = "MVVM")
 	TSubclassOf<UK2Node> ConversionNode;
 };
+
+#undef UE_API

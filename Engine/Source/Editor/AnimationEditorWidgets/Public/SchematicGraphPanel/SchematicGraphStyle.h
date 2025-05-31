@@ -8,7 +8,9 @@
 #include "Styling/StyleColors.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphStyle final
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
+class FSchematicGraphStyle final
 	: public FSlateStyleSet
 {
 
@@ -43,10 +45,12 @@ public:
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
 
-	static FSchematicGraphStyle& Get();
+	static UE_API FSchematicGraphStyle& Get();
 	
 	~FSchematicGraphStyle()
 	{
 		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 	}
 };
+
+#undef UE_API

@@ -14,6 +14,8 @@
 
 #include "AnimationEditMode.generated.h"
 
+#define UE_API ANIMATIONEDITMODE_API
+
 class FAnimationEditMode;
 class FText;
 
@@ -40,17 +42,19 @@ private:
 	friend FAnimationEditMode;
 };
 
-class ANIMATIONEDITMODE_API FAnimationEditMode : public FEdMode, public IAnimationEditContext
+class FAnimationEditMode : public FEdMode, public IAnimationEditContext
 {
 public:
-	FAnimationEditMode();
+	UE_API FAnimationEditMode();
 
 	FAnimationEditMode(const FAnimationEditMode&) = delete;
 	FAnimationEditMode& operator=(const FAnimationEditMode&) = delete;
 
-	virtual void Enter() override;
-	virtual void Exit() override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void Enter() override;
+	UE_API virtual void Exit() override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 private:
 	TObjectPtr<UAnimationEditModeContext> AnimationEditModeContext;
 };
+
+#undef UE_API

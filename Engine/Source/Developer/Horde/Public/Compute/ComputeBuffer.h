@@ -61,7 +61,7 @@ public:
 	HORDE_API void Close();
 
 	// Test if the buffer is currently open
-	HORDE_API bool IsValid() const { return Detail != nullptr; }
+	bool IsValid() const { return Detail != nullptr; }
 
 	// Creates a new reader for this buffer
 	HORDE_API FComputeBufferReader CreateReader();

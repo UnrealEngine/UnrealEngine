@@ -593,9 +593,9 @@ namespace UnrealIdentifiers
 
 }	 // namespace UnrealIdentifiers
 
-struct UNREALUSDWRAPPER_API FUsdDelegates
+struct FUsdDelegates
 {
 	DECLARE_MULTICAST_DELEGATE_OneParam(FUsdImportDelegate, FString /* FilePath */);
-	static FUsdImportDelegate OnPreUsdImport;
-	static FUsdImportDelegate OnPostUsdImport;
+	static UNREALUSDWRAPPER_API FUsdImportDelegate OnPreUsdImport;
+	static UNREALUSDWRAPPER_API FUsdImportDelegate OnPostUsdImport;
 };

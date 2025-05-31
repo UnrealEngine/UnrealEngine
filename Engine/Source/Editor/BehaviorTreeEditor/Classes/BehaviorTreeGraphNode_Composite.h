@@ -11,27 +11,31 @@
 
 #include "BehaviorTreeGraphNode_Composite.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class UObject;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeGraphNode_Composite : public UBehaviorTreeGraphNode
+UCLASS(MinimalAPI)
+class UBehaviorTreeGraphNode_Composite : public UBehaviorTreeGraphNode
 {
 	GENERATED_UCLASS_BODY()
 	
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetDescription() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetDescription() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	virtual bool RefreshNodeClass() override{ return false; }
 
 	/** Gets a list of actions that can be done to this particular node */
-	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 
 	/** check if node can accept breakpoints */
 	virtual bool CanPlaceBreakpoints() const override { return true; }
 
-	virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const override;
+	UE_API virtual FLinearColor GetBackgroundColor(bool bIsActiveForDebugger) const override;
 
 protected:
 
-	virtual void PostPasteNode() override;
+	UE_API virtual void PostPasteNode() override;
 };
+
+#undef UE_API

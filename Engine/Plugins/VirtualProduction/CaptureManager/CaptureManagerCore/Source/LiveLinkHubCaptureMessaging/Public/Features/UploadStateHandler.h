@@ -9,30 +9,34 @@
 
 #include "LiveLinkHubCaptureMessages.h"
 
-class LIVELINKHUBCAPTUREMESSAGING_API FUploadStateHandler : public FFeatureBase
+#define UE_API LIVELINKHUBCAPTUREMESSAGING_API
+
+class FUploadStateHandler : public FFeatureBase
 {
 public:
 
 	DECLARE_DELEGATE_ThreeParams(FUploadStateCallback, const FGuid& InCaptureSourceId, const FGuid& InTakeUploadId, double InProgress);
 	DECLARE_DELEGATE_FourParams(FUploadFinishedCallback, const FGuid& InCaptureSourceId, const FGuid& InTakeUploadId, FString InMessage, int32 InCode);
 
-	FUploadStateHandler();
+	UE_API FUploadStateHandler();
 
-	void SetUploadCallbacks(FUploadStateCallback InStateCallback,
+	UE_API void SetUploadCallbacks(FUploadStateCallback InStateCallback,
 							FUploadFinishedCallback InFinishedCallback);
 
 protected:
 
-	void Initialize(FMessageEndpointBuilder& InBuilder);
+	UE_API void Initialize(FMessageEndpointBuilder& InBuilder);
 
 private:
 
 	using FFeatureBase::Endpoint;
 	using FFeatureBase::Address;
 
-	void HandleUploadStateMessage(const FUploadState& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
-	void HandleUploadFinishedMessage(const FUploadFinished& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	UE_API void HandleUploadStateMessage(const FUploadState& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	UE_API void HandleUploadFinishedMessage(const FUploadFinished& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
 	FUploadStateCallback StateCallback;
 	FUploadFinishedCallback FinishedCallback;
 };
+
+#undef UE_API

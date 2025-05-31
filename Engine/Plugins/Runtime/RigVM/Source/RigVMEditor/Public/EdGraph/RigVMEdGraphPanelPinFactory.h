@@ -5,14 +5,18 @@
 #include "CoreMinimal.h"
 #include "EdGraphUtilities.h"
 
-class RIGVMEDITOR_API FRigVMEdGraphPanelPinFactory : public FGraphPanelPinFactory
+#define UE_API RIGVMEDITOR_API
+
+class FRigVMEdGraphPanelPinFactory : public FGraphPanelPinFactory
 {
 public:
-	virtual FName GetFactoryName() const;
+	UE_API virtual FName GetFactoryName() const;
 	
 	// FGraphPanelPinFactory interface
-	virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* InPin) const override;
+	UE_API virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* InPin) const override;
 
 
-	virtual TSharedPtr<class SGraphPin> CreatePin_Internal(class UEdGraphPin* InPin) const;
+	UE_API virtual TSharedPtr<class SGraphPin> CreatePin_Internal(class UEdGraphPin* InPin) const;
 };
+
+#undef UE_API

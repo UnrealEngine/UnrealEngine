@@ -11,22 +11,24 @@
 
 #include "RigVMIfNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UObject;
 struct FRigVMTemplate;
 
 /**
  * A if node is used to pick between two values
  */
-UCLASS(BlueprintType, Deprecated)
-class RIGVMDEVELOPER_API UDEPRECATED_RigVMIfNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType, Deprecated)
+class UDEPRECATED_RigVMIfNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Override from URigVMTemplateNode
-	virtual FName GetNotation() const override;
-	virtual const FRigVMTemplate* GetTemplate() const override;
+	UE_API virtual FName GetNotation() const override;
+	UE_API virtual const FRigVMTemplate* GetTemplate() const override;
 	virtual bool IsSingleton() const override { return false; }
 
 	// Override from URigVMNode
@@ -48,3 +50,4 @@ private:
 	friend struct FRigVMRemoveNodeAction;
 };
 
+#undef UE_API

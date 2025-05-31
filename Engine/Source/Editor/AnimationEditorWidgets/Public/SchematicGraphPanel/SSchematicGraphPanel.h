@@ -11,16 +11,16 @@
 class SSchematicGraphPanel;
 class SSchematicGraphNode;
 
-class ANIMATIONEDITORWIDGETS_API FSchematicGraphNodeDragDropOp : public FDragDropOperation
+class FSchematicGraphNodeDragDropOp : public FDragDropOperation
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FSchematicGraphNodeDragDropOp, FDragDropOperation)
 
-	static TSharedRef<FSchematicGraphNodeDragDropOp> New(TArray<SSchematicGraphNode*> InSchematicGraphNodes, const TArray<FGuid>& InElements);
+	static ANIMATIONEDITORWIDGETS_API TSharedRef<FSchematicGraphNodeDragDropOp> New(TArray<SSchematicGraphNode*> InSchematicGraphNodes, const TArray<FGuid>& InElements);
 
-	virtual ~FSchematicGraphNodeDragDropOp() override;
+	ANIMATIONEDITORWIDGETS_API virtual ~FSchematicGraphNodeDragDropOp() override;
 	
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+	ANIMATIONEDITORWIDGETS_API virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
 	/** @return true if this drag operation contains property paths */
 	bool HasElements() const
@@ -35,9 +35,9 @@ public:
 	}
 
 	/** @return The nodes being dragged */
-	const TArray<const FSchematicGraphNode*> GetNodes() const;
+	ANIMATIONEDITORWIDGETS_API const TArray<const FSchematicGraphNode*> GetNodes() const;
 
-	FString GetJoinedDecoratorLabels() const;
+	ANIMATIONEDITORWIDGETS_API FString GetJoinedDecoratorLabels() const;
 
 private:
 
@@ -48,7 +48,7 @@ private:
 	TArray<FGuid> Elements;
 };
 
-class ANIMATIONEDITORWIDGETS_API SSchematicGraphNode : public SNodePanel::SNode
+class SSchematicGraphNode : public SNodePanel::SNode
 {
 public:
 
@@ -76,32 +76,32 @@ public:
 	SLATE_ATTRIBUTE(FText, ToolTipText)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	ANIMATIONEDITORWIDGETS_API void Construct(const FArguments& InArgs);
 
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	ANIMATIONEDITORWIDGETS_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	ANIMATIONEDITORWIDGETS_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual EVisibility GetNodeVisibility() const;
-	virtual FVector2f GetPosition2f() const override;
-	void EnablePositionAnimation(bool bEnabled = true);
+	ANIMATIONEDITORWIDGETS_API virtual EVisibility GetNodeVisibility() const;
+	ANIMATIONEDITORWIDGETS_API virtual FVector2f GetPosition2f() const override;
+	ANIMATIONEDITORWIDGETS_API void EnablePositionAnimation(bool bEnabled = true);
 
 	const FVector2d& GetOriginalSize() const { return OriginalSize; }
 
 	const FSchematicGraphNode* GetNodeData() const { return NodeData.Get(); }
 	FSchematicGraphNode* GetNodeData() { return NodeData.Get(); }
-	const FGuid GetGuid() const;
-	bool IsInteractive() const;
+	ANIMATIONEDITORWIDGETS_API const FGuid GetGuid() const;
+	ANIMATIONEDITORWIDGETS_API bool IsInteractive() const;
 
 	const bool IsBeingDragged() const { return bIsBeingDragged; }
-	const bool IsFadedOut() const;
+	ANIMATIONEDITORWIDGETS_API const bool IsFadedOut() const;
 	
 private:
 
@@ -132,7 +132,7 @@ private:
 
 
 /** Widget allowing editing of a control rig's structure */
-class ANIMATIONEDITORWIDGETS_API SSchematicGraphPanel : public SNodePanel, public FTickableEditorObject
+class SSchematicGraphPanel : public SNodePanel, public FTickableEditorObject
 {
 public:
 
@@ -188,58 +188,58 @@ public:
 	UE_DEPRECATED(5.6, "GetSchematicGraph with raw pointer has been deprecated, please, use GetSchematicGraphModel with a weak pointer instead.")
 	FSchematicGraphModel* GetSchematicGraph() { return nullptr; }
 
-	void SetSchematicGraphModel(TWeakPtr<FSchematicGraphModel> InGraphData);
+	ANIMATIONEDITORWIDGETS_API void SetSchematicGraphModel(TWeakPtr<FSchematicGraphModel> InGraphData);
 	const TWeakPtr<const FSchematicGraphModel> GetSchematicGraphModel() const { return GraphDataWeak; }
 	TWeakPtr<FSchematicGraphModel> GetSchematicGraphModel() { return GraphDataWeak; }
-	void Construct(const FArguments& InArgs);
+	ANIMATIONEDITORWIDGETS_API void Construct(const FArguments& InArgs);
 
-	void RebuildPanel();
-	void AddNode(const FSchematicGraphNode* InNodeToAdd);
-	void RemoveNode(const FSchematicGraphNode* InNodeToRemove);
-	const SSchematicGraphNode* FindNode(const FGuid& InGuid) const;
-	SSchematicGraphNode* FindNode(const FGuid& InGuid);
-	void AddLink(const FSchematicGraphLink* InLinkToAdd);
-	void RemoveLink(const FSchematicGraphLink* InLinkToRemove);
-	const FSchematicLinkWidgetInfo* FindLink(const FGuid& InGuid) const;
-	FSchematicLinkWidgetInfo* FindLink(const FGuid& InGuid);
+	ANIMATIONEDITORWIDGETS_API void RebuildPanel();
+	ANIMATIONEDITORWIDGETS_API void AddNode(const FSchematicGraphNode* InNodeToAdd);
+	ANIMATIONEDITORWIDGETS_API void RemoveNode(const FSchematicGraphNode* InNodeToRemove);
+	ANIMATIONEDITORWIDGETS_API const SSchematicGraphNode* FindNode(const FGuid& InGuid) const;
+	ANIMATIONEDITORWIDGETS_API SSchematicGraphNode* FindNode(const FGuid& InGuid);
+	ANIMATIONEDITORWIDGETS_API void AddLink(const FSchematicGraphLink* InLinkToAdd);
+	ANIMATIONEDITORWIDGETS_API void RemoveLink(const FSchematicGraphLink* InLinkToRemove);
+	ANIMATIONEDITORWIDGETS_API const FSchematicLinkWidgetInfo* FindLink(const FGuid& InGuid) const;
+	ANIMATIONEDITORWIDGETS_API FSchematicLinkWidgetInfo* FindLink(const FGuid& InGuid);
 
 	// SNodePanel interface
-	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual void RemoveAllNodes() override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	ANIMATIONEDITORWIDGETS_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	ANIMATIONEDITORWIDGETS_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	ANIMATIONEDITORWIDGETS_API virtual void RemoveAllNodes() override;
+	ANIMATIONEDITORWIDGETS_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	// End of SNodePanel interface
 	
-	TSharedRef<SSchematicGraphNode> GetChild(int32 ChildIndex) const;
+	ANIMATIONEDITORWIDGETS_API TSharedRef<SSchematicGraphNode> GetChild(int32 ChildIndex) const;
 
 	// FTickableEditorObject Interface
-	virtual TStatId GetStatId() const override;
-	virtual void Tick(float DeltaTime) override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	ANIMATIONEDITORWIDGETS_API virtual TStatId GetStatId() const override;
+	ANIMATIONEDITORWIDGETS_API virtual void Tick(float DeltaTime) override;
+	ANIMATIONEDITORWIDGETS_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	virtual bool IsTickable() const override { return true; }
 	// End of FTickableEditorObject interface
 
-	void ToggleVisibility();
-	void OnNodeClicked(SSchematicGraphNode* Node, const FPointerEvent& MouseEvent);
-	void OnBeginDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
-	void OnEndDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
-	void OnEnterDragEvent(const TSharedPtr<FDragDropOperation>& InDragDropEvent);
-	void OnLeaveDragEvent(const TSharedPtr<FDragDropOperation>& InDragDropEvent);
-	void OnCancelDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
-	void OnDropEvent(SSchematicGraphNode* Node, const FDragDropEvent& InDragDropEvent);
-	FReply HandleNodeDragDetected(FGuid Guid, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	ANIMATIONEDITORWIDGETS_API void ToggleVisibility();
+	ANIMATIONEDITORWIDGETS_API void OnNodeClicked(SSchematicGraphNode* Node, const FPointerEvent& MouseEvent);
+	ANIMATIONEDITORWIDGETS_API void OnBeginDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API void OnEndDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API void OnEnterDragEvent(const TSharedPtr<FDragDropOperation>& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API void OnLeaveDragEvent(const TSharedPtr<FDragDropOperation>& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API void OnCancelDragEvent(SSchematicGraphNode* Node, const TSharedPtr<FDragDropOperation>& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API void OnDropEvent(SSchematicGraphNode* Node, const FDragDropEvent& InDragDropEvent);
+	ANIMATIONEDITORWIDGETS_API FReply HandleNodeDragDetected(FGuid Guid, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	virtual FVector2d GetPositionForNode(FGuid InNodeGuid) const;
-	virtual FLinearColor GetColorForNode(FGuid InNodeGuid, int32 InLayerIndex) const;
-	virtual FText GetToolTipForNode(FGuid InNodeGuid) const;
-	virtual float GetScaleForNode(FGuid InNodeGuid) const;
-	void AdjustPositionWithDPIScale(FVector2d& InOutPosition, bool bInverse = false) const;
+	ANIMATIONEDITORWIDGETS_API virtual FVector2d GetPositionForNode(FGuid InNodeGuid) const;
+	ANIMATIONEDITORWIDGETS_API virtual FLinearColor GetColorForNode(FGuid InNodeGuid, int32 InLayerIndex) const;
+	ANIMATIONEDITORWIDGETS_API virtual FText GetToolTipForNode(FGuid InNodeGuid) const;
+	ANIMATIONEDITORWIDGETS_API virtual float GetScaleForNode(FGuid InNodeGuid) const;
+	ANIMATIONEDITORWIDGETS_API void AdjustPositionWithDPIScale(FVector2d& InOutPosition, bool bInverse = false) const;
 
-	virtual bool IsAutoGroupingEnabled() const;
-	virtual float GetAutoGroupingDistance() const;
+	ANIMATIONEDITORWIDGETS_API virtual bool IsAutoGroupingEnabled() const;
+	ANIMATIONEDITORWIDGETS_API virtual float GetAutoGroupingDistance() const;
 
-	virtual bool IsAutoScaleEnabledForNode(FGuid InNodeGuid) const;
-	virtual float GetMinimumLinkDistanceForNode(FGuid InLinkGuid, bool bIncludeScale = true) const;
+	ANIMATIONEDITORWIDGETS_API virtual bool IsAutoScaleEnabledForNode(FGuid InNodeGuid) const;
+	ANIMATIONEDITORWIDGETS_API virtual float GetMinimumLinkDistanceForNode(FGuid InLinkGuid, bool bIncludeScale = true) const;
 
 	FOnNodeClicked& OnNodeClicked() { return OnNodeClickedDelegate; }
 	FOnBeginDrag& OnBeginDrag() { return OnBeginDragDelegate; }
@@ -250,13 +250,13 @@ public:
 	FOnDrop& OnAcceptDrop() { return OnDropDelegate; }
 
 	const FVector2d& GetNodeLabelOffset() const { return NodeLabelOffset; }
-	void IncrementNodeLabelOffset(const FVector2d& InOffset);
+	ANIMATIONEDITORWIDGETS_API void IncrementNodeLabelOffset(const FVector2d& InOffset);
 
 private:
 
-	void UpdatePerNodeCaches(bool bRemoveNodesFromAutoGroups);
-	void UpdateAutoGroupingForNodes();
-	void UpdateAutoScalingForNodes();
+	ANIMATIONEDITORWIDGETS_API void UpdatePerNodeCaches(bool bRemoveNodesFromAutoGroups);
+	ANIMATIONEDITORWIDGETS_API void UpdateAutoGroupingForNodes();
+	ANIMATIONEDITORWIDGETS_API void UpdateAutoScalingForNodes();
 
 	bool bIsDragDropping = false;
 	TSharedPtr<FDragDropOperation> DragDropOpFromOutside;

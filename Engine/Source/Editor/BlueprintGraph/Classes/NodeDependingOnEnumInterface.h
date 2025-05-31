@@ -13,13 +13,13 @@
 
 class UObject;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class BLUEPRINTGRAPH_API UNodeDependingOnEnumInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UNodeDependingOnEnumInterface : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
 
-class BLUEPRINTGRAPH_API INodeDependingOnEnumInterface
+class INodeDependingOnEnumInterface
 {
 	GENERATED_IINTERFACE_BODY()
 

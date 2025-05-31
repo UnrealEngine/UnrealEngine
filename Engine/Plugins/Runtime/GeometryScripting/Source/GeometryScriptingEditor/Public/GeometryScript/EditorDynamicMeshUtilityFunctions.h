@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "EditorDynamicMeshUtilityFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGEDITOR_API
+
 namespace UE::Geometry
 { 
 	struct FDynamicMeshChangeContainerInternals;
@@ -20,7 +22,7 @@ namespace UE::Geometry
  * and EmitTrackedMeshChange() functions
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "Dynamic Mesh ChangeTracker"))
-struct GEOMETRYSCRIPTINGEDITOR_API FDynamicMeshChangeContainer
+struct FDynamicMeshChangeContainer
 {
 	GENERATED_BODY()
 public:
@@ -38,8 +40,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_EditorDynamicMeshUtil"))
-class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_EditorDynamicMeshFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_EditorDynamicMeshUtil"))
+class UGeometryScriptLibrary_EditorDynamicMeshFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -50,7 +52,7 @@ public:
 	 * @param ChangeTracker output structure containing initial TargetMesh state
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMesh|Changes")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	BeginTrackedMeshChange(UDynamicMesh* TargetMesh, FDynamicMeshChangeContainer& ChangeTracker);
 
 	/**
@@ -59,7 +61,7 @@ public:
 	 * called in the context of a Transaction (ie BeginTransaction / EndTransaction pair)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMesh|Changes")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	EmitTrackedMeshChange(UDynamicMesh* TargetMesh, UPARAM(ref) FDynamicMeshChangeContainer& ChangeTracker);
 
 
@@ -69,7 +71,7 @@ public:
 	 * @warning This function stores the mesh in a global data structure, the caller must take care to avoid storing large numbers of debug meshes
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMesh|Changes")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	StashDebugMesh(UDynamicMesh* TargetMesh, FString DebugMeshName);
 
 
@@ -80,6 +82,8 @@ public:
 	 * @param bDebugMeshExists will return as true if DebugMeshName existed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DynamicMesh|Changes")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	FetchDebugMesh(FString DebugMeshName, UDynamicMesh* ToTargetMesh, bool bClearDebugMesh, bool& bDebugMeshExists);
 };
+
+#undef UE_API

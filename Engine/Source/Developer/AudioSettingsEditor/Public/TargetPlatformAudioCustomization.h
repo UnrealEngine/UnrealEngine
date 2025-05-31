@@ -8,25 +8,27 @@
 
 #include "AudioPluginUtilities.h"
 
-class AUDIOSETTINGSEDITOR_API FAudioPluginWidgetManager
+#define UE_API AUDIOSETTINGSEDITOR_API
+
+class FAudioPluginWidgetManager
 {
 public:
-	FAudioPluginWidgetManager();
-	~FAudioPluginWidgetManager();
+	UE_API FAudioPluginWidgetManager();
+	UE_API ~FAudioPluginWidgetManager();
 
 	/* Builds out the audio category for a specific audio section for a platform settings page. */
-	void BuildAudioCategory(IDetailLayoutBuilder& DetailLayout, const FString& PlatformName, const UStruct* ClassOuterMost = nullptr);
+	UE_API void BuildAudioCategory(IDetailLayoutBuilder& DetailLayout, const FString& PlatformName, const UStruct* ClassOuterMost = nullptr);
 
 	/** Creates widget from a scan of loaded audio plugins for an individual plugin type. */
-	TSharedRef<SWidget> MakeAudioPluginSelectorWidget(const TSharedPtr<IPropertyHandle>& PropertyHandle, EAudioPlugin AudioPluginType, const FString& PlatformName);
+	UE_API TSharedRef<SWidget> MakeAudioPluginSelectorWidget(const TSharedPtr<IPropertyHandle>& PropertyHandle, EAudioPlugin AudioPluginType, const FString& PlatformName);
 
 private:
 	/** Handles when a new plugin is selected. */
-	static void OnPluginSelected(FString PluginName, TSharedPtr<IPropertyHandle> PropertyHandle);
+	static UE_API void OnPluginSelected(FString PluginName, TSharedPtr<IPropertyHandle> PropertyHandle);
 
-	void OnPluginTextCommitted(const FText& InText, ETextCommit::Type CommitType, EAudioPlugin AudioPluginType, TSharedPtr<IPropertyHandle> PropertyHandle);
+	UE_API void OnPluginTextCommitted(const FText& InText, ETextCommit::Type CommitType, EAudioPlugin AudioPluginType, TSharedPtr<IPropertyHandle> PropertyHandle);
 
-	FText OnGetPluginText(EAudioPlugin AudioPluginType);
+	UE_API FText OnGetPluginText(EAudioPlugin AudioPluginType);
 
 private:
 	/** Cached references to text for Spatialization, Reverb and Occlusion settings */
@@ -45,3 +47,5 @@ private:
 	TArray<TSharedPtr<FText>> ReverbPlugins;
 	TArray<TSharedPtr<FText>> OcclusionPlugins;
 };
+
+#undef UE_API

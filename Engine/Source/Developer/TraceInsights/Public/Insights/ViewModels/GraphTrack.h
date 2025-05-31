@@ -12,6 +12,8 @@
 #include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/GraphSeries.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FMenuBuilder;
 struct FSlateBrush;
 
@@ -50,11 +52,11 @@ ENUM_CLASS_FLAGS(EGraphOptions);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FGraphTrack : public FBaseTimingTrack
+class FGraphTrack : public FBaseTimingTrack
 {
 	friend class FGraphTrackBuilder;
 
-	INSIGHTS_DECLARE_RTTI(FGraphTrack, FBaseTimingTrack)
+	INSIGHTS_DECLARE_RTTI(FGraphTrack, FBaseTimingTrack, UE_API)
 
 private:
 	// Visual size of points (in pixels).
@@ -65,9 +67,9 @@ private:
 	static constexpr float PointSizeY = 3.0f;
 
 public:
-	explicit FGraphTrack();
-	explicit FGraphTrack(const FString& InName);
-	virtual ~FGraphTrack();
+	UE_API explicit FGraphTrack();
+	UE_API explicit FGraphTrack(const FString& InName);
+	UE_API virtual ~FGraphTrack();
 
 	//////////////////////////////////////////////////
 	// Options
@@ -90,19 +92,19 @@ public:
 	//////////////////////////////////////////////////
 	// FBaseTimingTrack
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
-	virtual void PostUpdate(const ITimingTrackUpdateContext& Context) override;
+	UE_API virtual void PostUpdate(const ITimingTrackUpdateContext& Context) override;
 
-	virtual void PreDraw(const ITimingTrackDrawContext& Context) const override;
-	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
-	virtual void DrawEvent(const ITimingTrackDrawContext& Context, const ITimingEvent& InTimingEvent, EDrawEventMode InDrawMode) const override;
+	UE_API virtual void PreDraw(const ITimingTrackDrawContext& Context) const override;
+	UE_API virtual void Draw(const ITimingTrackDrawContext& Context) const override;
+	UE_API virtual void DrawEvent(const ITimingTrackDrawContext& Context, const ITimingEvent& InTimingEvent, EDrawEventMode InDrawMode) const override;
 
-	virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
+	UE_API virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
 
-	virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override;
+	UE_API virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override;
 
-	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
 
 	//////////////////////////////////////////////////
 
@@ -120,23 +122,23 @@ public:
 	int32 GetNumDrawBoxes() const { return NumDrawBoxes; }
 
 protected:
-	void UpdateStats();
+	UE_API void UpdateStats();
 
-	void DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawContext& DrawContext, const FTimingTrackViewport& Viewport) const;
+	UE_API void DrawSeries(const FGraphSeries& Series, UE::Insights::FDrawContext& DrawContext, const FTimingTrackViewport& Viewport) const;
 
-	virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const;
-	virtual void DrawHeader(const ITimingTrackDrawContext& Context) const;
+	UE_API virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const;
+	UE_API virtual void DrawHeader(const ITimingTrackDrawContext& Context) const;
 
 	// Get the Y value that is used to provide a clipping border between adjacent graph tracks.
 	virtual float GetBorderY() const { return 0.0f; }
 
-	bool ContextMenu_ToggleOption_CanExecute(EGraphOptions Option);
-	virtual void ContextMenu_ToggleOption_Execute(EGraphOptions Option);
-	bool ContextMenu_ToggleOption_IsChecked(EGraphOptions Option);
+	UE_API bool ContextMenu_ToggleOption_CanExecute(EGraphOptions Option);
+	UE_API virtual void ContextMenu_ToggleOption_Execute(EGraphOptions Option);
+	UE_API bool ContextMenu_ToggleOption_IsChecked(EGraphOptions Option);
 
 private:
-	bool ContextMenu_ShowPointsWithBorder_CanExecute();
-	bool ContextMenu_UseEventDuration_CanExecute();
+	UE_API bool ContextMenu_ShowPointsWithBorder_CanExecute();
+	UE_API bool ContextMenu_UseEventDuration_CanExecute();
 
 protected:
 	TArray<TSharedPtr<FGraphSeries>> AllSeries;
@@ -166,20 +168,22 @@ protected:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FRandomGraphTrack : public FGraphTrack
+class FRandomGraphTrack : public FGraphTrack
 {
-	INSIGHTS_DECLARE_RTTI(FRandomGraphTrack, FGraphTrack)
+	INSIGHTS_DECLARE_RTTI(FRandomGraphTrack, FGraphTrack, UE_API)
 
 public:
-	FRandomGraphTrack();
-	virtual ~FRandomGraphTrack();
+	UE_API FRandomGraphTrack();
+	UE_API virtual ~FRandomGraphTrack();
 
-	virtual void Update(const ITimingTrackUpdateContext& Context) override;
+	UE_API virtual void Update(const ITimingTrackUpdateContext& Context) override;
 
-	void AddDefaultSeries();
+	UE_API void AddDefaultSeries();
 
 protected:
-	void GenerateSeries(FGraphSeries& Series, const FTimingTrackViewport& Viewport, const int32 EventCount, int32 Seed);
+	UE_API void GenerateSeries(FGraphSeries& Series, const FTimingTrackViewport& Viewport, const int32 EventCount, int32 Seed);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

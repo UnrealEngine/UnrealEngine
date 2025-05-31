@@ -6,6 +6,8 @@
 #include "KismetCompiler.h"
 #include "Containers/ArrayView.h"
 
+#define UE_API ANIMGRAPH_API
+
 class UEdGraphNode;
 class UEdGraph;
 class UEdGraphPin;
@@ -20,7 +22,7 @@ struct FKismetCompilerOptions;
 #define ANIM_FUNC_DECORATOR	TEXT("__AnimFunc")
 
 /** Interface to the anim BP compiler context for use while compilation is in progress */
-class ANIMGRAPH_API IAnimBlueprintCompilationContext
+class IAnimBlueprintCompilationContext
 {
 public:
 	// Record of a property that can be folded into the class members/constant blocks
@@ -63,7 +65,7 @@ public:
 	virtual ~IAnimBlueprintCompilationContext() {}
 
 	// Get a compilation context from a kismet compiler context assuming that it is an FAnimBlueprintCompilerContext
-	static TUniquePtr<IAnimBlueprintCompilationContext> Get(FKismetCompilerContext& InKismetCompiler);
+	static UE_API TUniquePtr<IAnimBlueprintCompilationContext> Get(FKismetCompilerContext& InKismetCompiler);
 
 	// Spawns an intermediate node associated with the source node (for error purposes)
 	template <typename NodeType>
@@ -217,3 +219,5 @@ protected:
 	// Get the compiler as a base class to avoid circular include issues with templated functions/classes
 	virtual FKismetCompilerContext* GetKismetCompiler() const = 0;
 };
+
+#undef UE_API

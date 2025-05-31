@@ -6,27 +6,29 @@
 
 #include "MovieSceneLensComponentTrack.generated.h"
 
+#define UE_API LENSCOMPONENTEDITOR_API
+
 /** Movie Scene track for Lens Component */
-UCLASS()
-class LENSCOMPONENTEDITOR_API UMovieSceneLensComponentTrack : public UMovieSceneNameableTrack
+UCLASS(MinimalAPI)
+class UMovieSceneLensComponentTrack : public UMovieSceneNameableTrack
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UMovieSceneTrack interface
-	virtual void AddSection(UMovieSceneSection& Section) override;
-	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
-	virtual bool HasSection(const UMovieSceneSection& Section) const override;
-	virtual bool IsEmpty() const override;
-	virtual void RemoveAllAnimationData() override;
-	virtual void RemoveSection(UMovieSceneSection& Section) override;
-	virtual void RemoveSectionAt(int32 SectionIndex) override;
+	UE_API virtual void AddSection(UMovieSceneSection& Section) override;
+	UE_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
+	UE_API virtual bool HasSection(const UMovieSceneSection& Section) const override;
+	UE_API virtual bool IsEmpty() const override;
+	UE_API virtual void RemoveAllAnimationData() override;
+	UE_API virtual void RemoveSection(UMovieSceneSection& Section) override;
+	UE_API virtual void RemoveSectionAt(int32 SectionIndex) override;
 
-	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
-	virtual UMovieSceneSection* CreateNewSection() override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
+	UE_API virtual UMovieSceneSection* CreateNewSection() override;
 
 #if WITH_EDITORONLY_DATA
-	virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 #endif
 	//~ End UMovieSceneTrack interface
 
@@ -35,3 +37,5 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSection>> Sections;
 };
+
+#undef UE_API

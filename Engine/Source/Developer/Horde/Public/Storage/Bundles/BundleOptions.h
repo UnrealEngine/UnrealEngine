@@ -5,13 +5,15 @@
 #include "Bundle.h"
 #include "BundleCompression.h"
 
+#define UE_API HORDE_API
+
 /*
  * Options for configuring a bundle serializer
  */
-struct HORDE_API FBundleOptions
+struct FBundleOptions
 {
 	/** Default options value. */
-	static const FBundleOptions Default;
+	static UE_API const FBundleOptions Default;
 
 	/** Maximum version number of bundles to write. */
 	EBundleVersion MaxVersion = EBundleVersion::LatestV2;
@@ -25,6 +27,7 @@ struct HORDE_API FBundleOptions
 	/** Minimum size of a block to be compressed. */
 	int MinCompressionPacketSize = 16 * 1024;
 
-	FBundleOptions();
+	UE_API FBundleOptions();
 };
 
+#undef UE_API

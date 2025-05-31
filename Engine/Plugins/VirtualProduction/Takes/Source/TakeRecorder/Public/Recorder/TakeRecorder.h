@@ -9,6 +9,8 @@
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "TakeRecorder.generated.h"
 
+#define UE_API TAKERECORDER_API
+
 class ISequencer;
 class UTakePreset;
 class UTakeMetaData;
@@ -47,42 +49,42 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTickRecording, UTakeRecorder*, const FQu
 
 DECLARE_DELEGATE_RetVal_OneParam(FTakeRecorderParameters, FTakeRecorderParameterDelegate,const FTakeRecorderParameters&);
 
-struct TAKERECORDER_API FTakeRecorderParameterOverride
+struct FTakeRecorderParameterOverride
 {
-	void RegisterHandler(FName OverrideName, FTakeRecorderParameterDelegate Delegate);
-	void UnregisterHandler(FName OverrideName);
+	UE_API void RegisterHandler(FName OverrideName, FTakeRecorderParameterDelegate Delegate);
+	UE_API void UnregisterHandler(FName OverrideName);
 
 	TMap<FName, FTakeRecorderParameterDelegate> Delegates;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(ManifestSerialization, Verbose, All);
 
-UCLASS(BlueprintType)
-class TAKERECORDER_API UTakeRecorder : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UTakeRecorder : public UObject
 {
 public:
 
 	GENERATED_BODY()
 
-	UTakeRecorder(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorder(const FObjectInitializer& ObjInit);
 
 public:
 
 	/**
 	 * Retrieve the currently active take recorder instance
 	 */
-	static UTakeRecorder* GetActiveRecorder();
+	static UE_API UTakeRecorder* GetActiveRecorder();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a new recording begins
 	 */
-	static FOnTakeRecordingInitialized& OnRecordingInitialized();
+	static UE_API FOnTakeRecordingInitialized& OnRecordingInitialized();
 
 	/**
 	 * On take initialization overrides provide a mechanism to adjust parameter values when
 	 * a new take is initialized.
 	 */
-	static FTakeRecorderParameterOverride& TakeInitializeParameterOverride();
+	static UE_API FTakeRecorderParameterOverride& TakeInitializeParameterOverride();
 
 public:
 
@@ -99,7 +101,7 @@ public:
 	 * Sets the current countdown time in seconds.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
-	void SetCountdown(float InSeconds);
+	UE_API void SetCountdown(float InSeconds);
 
 	/**
 	 * Access the sequence asset that this recorder is recording into
@@ -122,7 +124,7 @@ public:
 	/**
 	 * Disable saving data on tick event. This make the TakeRecord a no-op.
 	 */
-	void SetDisableSaveTick( bool );
+	UE_API void SetDisableSaveTick( bool );
 
 public:
 
@@ -136,115 +138,115 @@ public:
 	 * @param OutError            Error string to receive for context
 	 * @return True if the recording process was successfully initialized, false otherwise
 	 */
-	bool Initialize(ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, const FTakeRecorderParameters& InParameters, FText* OutError = nullptr);
+	UE_API bool Initialize(ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, const FTakeRecorderParameters& InParameters, FText* OutError = nullptr);
 
 	/**
 	 * Called to stop the recording
 	 */
-	void Stop();
+	UE_API void Stop();
 
 	/**
 	 * Called to cancel the recording
 	 */
-	void Cancel();
+	UE_API void Cancel();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered before initialization occurs (ie. when the recording button is pressed and before the countdown starts)
 	 */
-	FOnTakeRecordingPreInitialize& OnRecordingPreInitialize();
+	UE_API FOnTakeRecordingPreInitialize& OnRecordingPreInitialize();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when this recording starts
 	 */
-	FOnTakeRecordingStarted& OnRecordingStarted();
+	UE_API FOnTakeRecordingStarted& OnRecordingStarted();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when this recording is stopped
 	 */
-	FOnTakeRecordingStopped& OnRecordingStopped();
+	UE_API FOnTakeRecordingStopped& OnRecordingStopped();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when this recording finishes
 	 */
-	FOnTakeRecordingFinished& OnRecordingFinished();
+	UE_API FOnTakeRecordingFinished& OnRecordingFinished();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when this recording is cancelled
 	 */
-	FOnTakeRecordingCancelled& OnRecordingCancelled();
+	UE_API FOnTakeRecordingCancelled& OnRecordingCancelled();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a delta time has been applied to the Movie Scene
 	 */
-	FOnStartPlayFrameModified& OnStartPlayFrameModified();
+	UE_API FOnStartPlayFrameModified& OnStartPlayFrameModified();
 
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when this recording ticks
 	 */
-	FOnTickRecording& OnTickRecording();
+	UE_API FOnTickRecording& OnTickRecording();
 
 private:
 
 	/**
 	 * Called after the countdown to PreRecord
 	 */
-	void PreRecord();
+	UE_API void PreRecord();
 
 	/**
 	 * Called after PreRecord To Start
 	 */
-	void Start();
+	UE_API void Start();
 
 	/*
 	 * Stop or cancel
 	 */
-	void StopInternal(const bool bCancelled);
+	UE_API void StopInternal(const bool bCancelled);
 
 	/**
 	 * Ticked by a tickable game object to performe any necessary time-sliced logic
 	 */
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
 	/**
 	 * Called if we're currently recording a PIE world that has been shut down or if we start PIE in a non-PIE world. Bound in Initialize, and unbound in Stop.
 	 */
-	void HandlePIE(bool bIsSimulating);
+	UE_API void HandlePIE(bool bIsSimulating);
 
 	/**
 	 * Create a new destination asset to record into based on the parameters
 	 */
-	bool CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer = true);
+	UE_API bool CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer = true);
 
 	/**
 	 * Setup a existing asset to record into based on the parameters
 	 */
-	bool SetupDestinationAsset(const FTakeRecorderParameters& InParameters, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer = true);
+	UE_API bool SetupDestinationAsset(const FTakeRecorderParameters& InParameters, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer = true);
 
 	/**
 	 * Discovers the source world to record from, and initializes it for recording
 	 */
-	void DiscoverSourceWorld();
+	UE_API void DiscoverSourceWorld();
 
 	/**
 	 * Called to perform any initialization based on the user-provided parameters
 	 */
-	void InitializeFromParameters();
+	UE_API void InitializeFromParameters();
 
 	/**
      * Returns true if notification widgets should be shown when recording.
 	 * It takes into account TakeRecorder project settings, the command line, and global unattended settings.
      */
-	bool ShouldShowNotifications();
+	UE_API bool ShouldShowNotifications();
 
 private:
 
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
-	FQualifiedFrameTime GetRecordTime() const;
+	UE_API FQualifiedFrameTime GetRecordTime() const;
 
 	/** Called by Tick and Start to make sure we record at start */
-	void InternalTick(float DeltaTime);
+	UE_API void InternalTick(float DeltaTime);
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 private:
 
@@ -316,10 +318,10 @@ private:
 	/**
 	 * Set the currently active take recorder instance
 	 */
-	static bool SetActiveRecorder(UTakeRecorder* NewActiveRecorder);
+	static UE_API bool SetActiveRecorder(UTakeRecorder* NewActiveRecorder);
 
 	/** Event to trigger when a new recording is initialized */
-	static FOnTakeRecordingInitialized OnRecordingInitializedEvent;
+	static UE_API FOnTakeRecordingInitialized OnRecordingInitializedEvent;
 
 private:
 
@@ -333,3 +335,5 @@ private:
 
 	TUniquePtr<UE::MovieScene::FScopedVolatilityManagerSuppression> CompileSuppression;
 };
+
+#undef UE_API

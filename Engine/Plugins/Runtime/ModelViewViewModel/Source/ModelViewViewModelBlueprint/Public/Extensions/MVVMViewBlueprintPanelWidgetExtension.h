@@ -8,6 +8,8 @@
 #include "Components/PanelSlot.h"
 #include "MVVMViewBlueprintPanelWidgetExtension.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UMVVMBlueprintView;
 class UMVVMViewClass;
 class UMVVMViewPanelWidgetClassExtension;
@@ -26,19 +28,19 @@ namespace UE::MVVM::Compiler
 	struct FBlueprintViewUserWidgetProperty;
 }
 
-UCLASS()
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintViewExtension_PanelWidget : public UMVVMBlueprintViewExtension
+UCLASS(MinimalAPI)
+class UMVVMBlueprintViewExtension_PanelWidget : public UMVVMBlueprintViewExtension
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UMVVMBlueprintViewExtension overrides
-	virtual TArray<UE::MVVM::Compiler::FBlueprintViewUserWidgetProperty> AddProperties() override;
-	virtual TArray<UE::MVVM::Compiler::FBlueprintViewUserWidgetWidgetProperty> AddWidgetProperties() override;
-	virtual void Precompile(UE::MVVM::Compiler::IMVVMBlueprintViewPrecompile* Compiler, UWidgetBlueprintGeneratedClass* Class) override;
-	virtual void Compile(UE::MVVM::Compiler::IMVVMBlueprintViewCompile* Compiler, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension) override;
-	virtual bool WidgetRenamed(FName OldName, FName NewName) override;
-	virtual void OnPreviewContentChanged(TSharedRef<SWidget> NewContent) override;
+	UE_API virtual TArray<UE::MVVM::Compiler::FBlueprintViewUserWidgetProperty> AddProperties() override;
+	UE_API virtual TArray<UE::MVVM::Compiler::FBlueprintViewUserWidgetWidgetProperty> AddWidgetProperties() override;
+	UE_API virtual void Precompile(UE::MVVM::Compiler::IMVVMBlueprintViewPrecompile* Compiler, UWidgetBlueprintGeneratedClass* Class) override;
+	UE_API virtual void Compile(UE::MVVM::Compiler::IMVVMBlueprintViewCompile* Compiler, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension) override;
+	UE_API virtual bool WidgetRenamed(FName OldName, FName NewName) override;
+	UE_API virtual void OnPreviewContentChanged(TSharedRef<SWidget> NewContent) override;
 	//~ End UMVVMBlueprintViewExtension overrides
 
 	FGuid GetEntryViewModelId() const
@@ -47,9 +49,9 @@ public:
 	}
 
 private:
-	const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
+	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
 
-	static void RefreshDesignerPreviewEntries(UPanelWidget* PanelWidget, TSubclassOf<UUserWidget> EntryWidgetClass, UPanelSlot* SlotTemplate, int32 NumDesignerPreviewEntries, bool bFullRebuild);
+	static UE_API void RefreshDesignerPreviewEntries(UPanelWidget* PanelWidget, TSubclassOf<UUserWidget> EntryWidgetClass, UPanelSlot* SlotTemplate, int32 NumDesignerPreviewEntries, bool bFullRebuild);
 
 private:
 	UPROPERTY()
@@ -77,3 +79,5 @@ private:
 
 	friend UE::MVVM::FMVVMPanelWidgetExtensionCustomizationExtender;
 };
+
+#undef UE_API

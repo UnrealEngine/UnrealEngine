@@ -5,8 +5,10 @@
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMBuildData.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 USTRUCT(BlueprintType)
-struct RIGVMDEVELOPER_API FRigVMFunctionReferenceArray
+struct FRigVMFunctionReferenceArray
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct RIGVMDEVELOPER_API FRigVMFunctionReferenceArray
 };
 
 USTRUCT()
-struct RIGVMDEVELOPER_API FRigVMReferenceNodeData
+struct FRigVMReferenceNodeData
 {
 	GENERATED_BODY();
 
@@ -37,7 +39,7 @@ public:
 		:ReferenceNodePath(), ReferencedFunctionIdentifier()
 	{}
 
-	FRigVMReferenceNodeData(URigVMFunctionReferenceNode* InReferenceNode);
+	UE_API FRigVMReferenceNodeData(URigVMFunctionReferenceNode* InReferenceNode);
 
 	UPROPERTY()
 	FString ReferenceNodePath;
@@ -51,8 +53,8 @@ public:
 	UPROPERTY()
 	FRigVMGraphFunctionIdentifier ReferencedFunctionIdentifier;
 
-	TSoftObjectPtr<URigVMFunctionReferenceNode> GetReferenceNodeObjectPath();
-	URigVMFunctionReferenceNode* GetReferenceNode();
+	UE_API TSoftObjectPtr<URigVMFunctionReferenceNode> GetReferenceNodeObjectPath();
+	UE_API URigVMFunctionReferenceNode* GetReferenceNode();
 
 private:
 
@@ -64,8 +66,8 @@ private:
  * for the RigVM graph to improve the user experience.
  * This object is never serialized.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMBuildData : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMBuildData : public UObject
 {
 	GENERATED_BODY()
 
@@ -73,15 +75,15 @@ public:
 
 	// Returns the singleton build data
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	static URigVMBuildData* Get();
+	static UE_API URigVMBuildData* Get();
 	
 	// Looks for all function references (in RigVMClientHost metadata) and initializes the URigVMBuildData
-	void InitializeIfNeeded();
+	UE_API void InitializeIfNeeded();
 
-	static void RegisterReferencesFromAsset(const FAssetData& AssetData);
+	static UE_API void RegisterReferencesFromAsset(const FAssetData& AssetData);
 
 	// Returns the list of references for a given function definition
-	const FRigVMFunctionReferenceArray* FindFunctionReferences(const FRigVMGraphFunctionIdentifier& InFunction) const;
+	UE_API const FRigVMFunctionReferenceArray* FindFunctionReferences(const FRigVMGraphFunctionIdentifier& InFunction) const;
 
 	/**
 	 * Iterator function to invoke a lambda / TFunction for each reference of a function
@@ -89,114 +91,114 @@ public:
 	 * @param PerReferenceFunction The function to invoke for each reference
 	 * @param bLoadIfNecessary If true, will load packages if necessary
 	 */
-	void ForEachFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary = true) const;
+	UE_API void ForEachFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary = true) const;
 
 	/**
 	* Iterator function to invoke a lambda / TFunction for each reference of a function
 	* @param InFunction The function to iterate all references for
 	* @param PerReferenceFunction The function to invoke for each reference
 	*/
-	void ForEachFunctionReferenceSoftPtr(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(TSoftObjectPtr<URigVMFunctionReferenceNode>)>
+	UE_API void ForEachFunctionReferenceSoftPtr(const FRigVMGraphFunctionIdentifier& InFunction, TFunction<void(TSoftObjectPtr<URigVMFunctionReferenceNode>)>
 	                                     PerReferenceFunction) const;
 
 	// registers a new reference node for a given function
-	void RegisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, URigVMFunctionReferenceNode* InReference);
+	UE_API void RegisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, URigVMFunctionReferenceNode* InReference);
 
 	// registers a new reference node for a given function
-	void RegisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TSoftObjectPtr<URigVMFunctionReferenceNode> InReference);
+	UE_API void RegisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TSoftObjectPtr<URigVMFunctionReferenceNode> InReference);
 
 	// registers a new reference node for a given function
-	void RegisterFunctionReference(FRigVMReferenceNodeData InReferenceNodeData);
+	UE_API void RegisterFunctionReference(FRigVMReferenceNodeData InReferenceNodeData);
 
 	// unregisters a new reference node for a given function
-	void UnregisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, URigVMFunctionReferenceNode* InReference);
+	UE_API void UnregisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, URigVMFunctionReferenceNode* InReference);
 
 	// unregisters a new reference node for a given function
-	void UnregisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TSoftObjectPtr<URigVMFunctionReferenceNode> InReference);
+	UE_API void UnregisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction, TSoftObjectPtr<URigVMFunctionReferenceNode> InReference);
 
 	// Clear references to temp assets
-	void ClearInvalidReferences();
+	UE_API void ClearInvalidReferences();
 
 	// Helper function to disable clearing transient package references
 	void SetIsRunningUnitTest(bool bIsRunning) { bIsRunningUnitTest = bIsRunning; }
 
 	// Will find all public function variant refs, and private function variant refs from loaded assets
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMVariantRef> GatherAllFunctionVariantRefs() const;
+	UE_API TArray<FRigVMVariantRef> GatherAllFunctionVariantRefs() const;
 
 	// Will find the public function variant refs inside this asset, and private function variant refs if the asset is loaded
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMVariantRef> GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData) const;
+	UE_API TArray<FRigVMVariantRef> GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData) const;
 
 	// Will find all the function variants matching the given variant guid
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMVariantRef> FindFunctionVariantRefs(const FGuid& InGuid) const;
+	UE_API TArray<FRigVMVariantRef> FindFunctionVariantRefs(const FGuid& InGuid) const;
 
 	// Returns the function identifier given a variant reference
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FRigVMGraphFunctionIdentifier GetFunctionIdentifierForVariant(const FRigVMVariantRef& InVariantRef) const;
+	UE_API FRigVMGraphFunctionIdentifier GetFunctionIdentifierForVariant(const FRigVMVariantRef& InVariantRef) const;
 
 	// Creates a new variant of a graph function within the same asset
 	UFUNCTION(BlueprintCallable, Category=RigVMBuildData)
-	FRigVMVariantRef CreateFunctionVariant(const FRigVMGraphFunctionIdentifier& InFunctionIdentifier, FName InName = NAME_None);
+	UE_API FRigVMVariantRef CreateFunctionVariant(const FRigVMGraphFunctionIdentifier& InFunctionIdentifier, FName InName = NAME_None);
 
 	// Will find all asset variant refs
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMVariantRef> GatherAllAssetVariantRefs() const;
+	UE_API TArray<FRigVMVariantRef> GatherAllAssetVariantRefs() const;
 
 	// Will find all the asset variants matching the given variant guid
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMVariantRef> FindAssetVariantRefs(const FGuid& InGuid) const;
+	UE_API TArray<FRigVMVariantRef> FindAssetVariantRefs(const FGuid& InGuid) const;
 
 	// Creates a new variant of an asset
 	UFUNCTION(BlueprintCallable, Category=RigVMBuildData)
-	FRigVMVariantRef CreateAssetVariant(const FAssetData& InAssetData, FName InName = NAME_None);
+	UE_API FRigVMVariantRef CreateAssetVariant(const FAssetData& InAssetData, FName InName = NAME_None);
 
 	// Returns the asset data given an object path
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FAssetData GetAssetDataForPath(const FSoftObjectPath& InObjectPath) const;
+	UE_API FAssetData GetAssetDataForPath(const FSoftObjectPath& InObjectPath) const;
 
 	// Returns the asset data given a variant reference
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FRigVMVariantRef GetVariantRefForAsset(const FAssetData& InAssetData) const;
+	UE_API FRigVMVariantRef GetVariantRefForAsset(const FAssetData& InAssetData) const;
 	
 	// Returns the asset data given a variant reference
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FAssetData GetAssetDataForVariant(const FRigVMVariantRef& InVariantRef) const;
+	UE_API FAssetData GetAssetDataForVariant(const FRigVMVariantRef& InVariantRef) const;
 
 	// Splits a variant from its variant set (by assigning a new, unique guid
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FRigVMVariantRef SplitVariantFromSet(const FRigVMVariantRef& InVariantRef);
+	UE_API FRigVMVariantRef SplitVariantFromSet(const FRigVMVariantRef& InVariantRef);
 
 	// Joins a variant with another variant's set
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	FRigVMVariantRef JoinVariantSet(const FRigVMVariantRef& InVariantRef, const FGuid& InGuid);
+	UE_API FRigVMVariantRef JoinVariantSet(const FRigVMVariantRef& InVariantRef, const FGuid& InGuid);
 
 #if WITH_EDITOR
 	// Returns all known public function identifiers used in the project
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMGraphFunctionIdentifier> GetAllFunctionIdentifiers(bool bOnlyPublic = true) const;
+	UE_API TArray<FRigVMGraphFunctionIdentifier> GetAllFunctionIdentifiers(bool bOnlyPublic = true) const;
 #endif
 
 	// Returns all known public function identifiers used in the project
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
-	TArray<FRigVMGraphFunctionIdentifier> GetUsedFunctionIdentifiers(bool bOnlyPublic = true) const;
+	UE_API TArray<FRigVMGraphFunctionIdentifier> GetUsedFunctionIdentifiers(bool bOnlyPublic = true) const;
 
 	// Returns all known function references
-	FRigVMFunctionReferenceArray GetAllFunctionReferences() const;
+	UE_API FRigVMFunctionReferenceArray GetAllFunctionReferences() const;
 
 private:
 
 	// disable default constructor
-	URigVMBuildData();
+	UE_API URigVMBuildData();
 
-	static TArray<UClass*> FindAllRigVMAssetClasses();
+	static UE_API TArray<UClass*> FindAllRigVMAssetClasses();
 
-	void SetupRigVMGraphFunctionPointers();
-	void TearDownRigVMGraphFunctionPointers();
-	static TArray<FRigVMGraphFunctionHeader> GetFunctionHeadersForAsset(const FAssetData& InAssetData);
+	UE_API void SetupRigVMGraphFunctionPointers();
+	UE_API void TearDownRigVMGraphFunctionPointers();
+	static UE_API TArray<FRigVMGraphFunctionHeader> GetFunctionHeadersForAsset(const FAssetData& InAssetData);
 	
-	static bool bInitialized;
+	static UE_API bool bInitialized;
 
 	UPROPERTY(meta=(DeprecatedProperty))
 	TMap< TSoftObjectPtr<URigVMLibraryNode>, FRigVMFunctionReferenceArray > FunctionReferences_DEPRECATED;
@@ -212,3 +214,4 @@ private:
 	friend class FRigVMDeveloperModule;
 };
 
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "StateTreeEditorSettings.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 UENUM()
 enum class EStateTreeSaveOnCompile : uint8
 {
@@ -13,8 +15,8 @@ enum class EStateTreeSaveOnCompile : uint8
 	Always UMETA(DisplayName = "Always"),
 };
 
-UCLASS(config = EditorPerProjectUserSettings)
-class STATETREEEDITORMODULE_API UStateTreeEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UStateTreeEditorSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -41,9 +43,11 @@ public:
 
 protected:
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
 };
+
+#undef UE_API

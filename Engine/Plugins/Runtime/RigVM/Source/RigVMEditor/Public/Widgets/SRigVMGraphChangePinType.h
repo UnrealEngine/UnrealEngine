@@ -10,9 +10,11 @@
 #include "IPropertyAccessEditor.h"
 #include "RigVMBlueprint.h"
 
+#define UE_API RIGVMEDITOR_API
+
 DECLARE_DELEGATE_OneParam(FOnTypeSelected, TRigVMTypeIndex);
 
-class RIGVMEDITOR_API SRigVMGraphChangePinType : public SCompoundWidget
+class SRigVMGraphChangePinType : public SCompoundWidget
 {
 public:
 
@@ -26,22 +28,24 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 protected:
 
-	static FText GetBindingText(const FRigVMTemplateArgumentType& InType);
-	FText GetBindingText(URigVMPin* ModelPin) const;
-	FText GetBindingText() const;
-	const FSlateBrush* GetBindingImage() const;
-	FLinearColor GetBindingColor() const;
-	bool OnCanBindProperty(FProperty* InProperty) const;
-	bool OnCanBindToClass(UClass* InClass) const;
-	void OnAddBinding(FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain);
-	void FillPinTypeMenu( FMenuBuilder& MenuBuilder );
-	void HandlePinTypeChanged(FRigVMTemplateArgumentType InType);
+	static UE_API FText GetBindingText(const FRigVMTemplateArgumentType& InType);
+	UE_API FText GetBindingText(URigVMPin* ModelPin) const;
+	UE_API FText GetBindingText() const;
+	UE_API const FSlateBrush* GetBindingImage() const;
+	UE_API FLinearColor GetBindingColor() const;
+	UE_API bool OnCanBindProperty(FProperty* InProperty) const;
+	UE_API bool OnCanBindToClass(UClass* InClass) const;
+	UE_API void OnAddBinding(FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain);
+	UE_API void FillPinTypeMenu( FMenuBuilder& MenuBuilder );
+	UE_API void HandlePinTypeChanged(FRigVMTemplateArgumentType InType);
 
 	TArray<TRigVMTypeIndex> Types;
 	FOnTypeSelected OnTypeSelected;
 	FPropertyBindingWidgetArgs BindingArgs;
 };
+
+#undef UE_API

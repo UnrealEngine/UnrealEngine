@@ -6,15 +6,17 @@
 
 #include "Templates/ValueOrError.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREUTILS_API FCaptureProtocolError
+class FCaptureProtocolError
 {
 public:
 
-	FCaptureProtocolError();
-	FCaptureProtocolError(FString InMessage, int32 InCode = 0);
+	UE_API FCaptureProtocolError();
+	UE_API FCaptureProtocolError(FString InMessage, int32 InCode = 0);
 
 	FCaptureProtocolError(const FCaptureProtocolError& InOther) = default;
 	FCaptureProtocolError(FCaptureProtocolError&& InOther) = default;
@@ -22,8 +24,8 @@ public:
 	FCaptureProtocolError& operator=(const FCaptureProtocolError& InOther) = default;
 	FCaptureProtocolError& operator=(FCaptureProtocolError&& InOther) = default;
 
-	const FString& GetMessage() const;
-	int32 GetCode() const;
+	UE_API const FString& GetMessage() const;
+	UE_API int32 GetCode() const;
 
 private:
 
@@ -107,3 +109,5 @@ public:
 const TProtocolResult<void> ResultOk = TInPlaceType<void>{};
 
 }
+
+#undef UE_API

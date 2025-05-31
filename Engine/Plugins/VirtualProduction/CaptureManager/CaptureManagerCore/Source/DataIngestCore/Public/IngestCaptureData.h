@@ -5,11 +5,13 @@
 #include "Templates/ValueOrError.h"
 #include "Containers/UnrealString.h"
 
+#define UE_API DATAINGESTCORE_API
+
 /** Capture archive data object for import into UE. */
-struct DATAINGESTCORE_API FIngestCaptureData
+struct FIngestCaptureData
 {
 	/** Expected extension for capture archive files. */
-	static const FString Extension;
+	static UE_API const FString Extension;
 
 	/** Video/image sequence information. */
 	struct FVideo
@@ -66,3 +68,5 @@ DATAINGESTCORE_API FParseResult ParseFile(const FString& InFilePath);
 DATAINGESTCORE_API TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName, const FIngestCaptureData& InIngestCaptureData);
 
 }
+
+#undef UE_API

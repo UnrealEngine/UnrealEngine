@@ -4,11 +4,15 @@
 
 #include "PCGDataVisualization.h"
 
+#define UE_API PCGEDITOR_API
+
 class UPCGData;
 
-class PCGEDITOR_API IPCGParamDataVisualization : public IPCGDataVisualization
+class IPCGParamDataVisualization : public IPCGDataVisualization
 {
 public:
 	virtual void ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data, AActor* TargetActor) const { /* Do nothing. */ }
-	virtual FPCGTableVisualizerInfo GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const override;
+	UE_API virtual FPCGTableVisualizerInfo GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const override;
 };
+
+#undef UE_API

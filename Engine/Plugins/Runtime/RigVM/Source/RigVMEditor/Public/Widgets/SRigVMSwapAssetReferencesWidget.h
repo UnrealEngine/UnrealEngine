@@ -6,6 +6,8 @@
 #include "Widgets/SRigVMBulkEditWidget.h"
 #include "RigVMEditorBlueprintLibrary.h"
 
+#define UE_API RIGVMEDITOR_API
+
 DECLARE_DELEGATE_RetVal_OneParam(TArray<FSoftObjectPath>, FOnGetReferences, FAssetData);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnSwapReference, FSoftObjectPath, FAssetData);
 
@@ -167,7 +169,7 @@ private:
 	FOnSwapReference SwapFunction;
 };
 
-class RIGVMEDITOR_API SRigVMSwapAssetReferencesWidget : public SCompoundWidget
+class SRigVMSwapAssetReferencesWidget : public SCompoundWidget
 {
 public:
 
@@ -188,7 +190,7 @@ public:
 	SLATE_EVENT(FOnSwapReference, OnSwapReference)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	TSharedRef<SRigVMBulkEditWidget> GetBulkEditWidget()
 	{
@@ -208,14 +210,16 @@ private:
 	FOnGetReferences OnGetReferences;
 	FOnSwapReference OnSwapReference;
 
-	TArray<TSharedRef<FRigVMTreeNode>> GetAssetNodes(const FArguments& InArgs, const int32& InPhase);
-	void OnPhaseActivated(TSharedRef<FRigVMTreePhase> Phase);
-	FReply OnNodeSelected(TSharedRef<FRigVMTreeNode> Node);
-	FReply OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode> Node);
-	void SetSourceAsset(const FAssetData& InAsset);
-	void SetTargetAsset(const FAssetData& InAsset);
+	UE_API TArray<TSharedRef<FRigVMTreeNode>> GetAssetNodes(const FArguments& InArgs, const int32& InPhase);
+	UE_API void OnPhaseActivated(TSharedRef<FRigVMTreePhase> Phase);
+	UE_API FReply OnNodeSelected(TSharedRef<FRigVMTreeNode> Node);
+	UE_API FReply OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode> Node);
+	UE_API void SetSourceAsset(const FAssetData& InAsset);
+	UE_API void SetTargetAsset(const FAssetData& InAsset);
 
 	static constexpr int32 PHASE_PICKSOURCE = 0;
 	static constexpr int32 PHASE_PICKTARGET = 1;
 	static constexpr int32 PHASE_PICKASSETREFS = 2;
 };
+
+#undef UE_API

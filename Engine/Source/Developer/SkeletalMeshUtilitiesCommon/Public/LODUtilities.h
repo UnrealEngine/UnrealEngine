@@ -45,7 +45,7 @@ class FSkeletalMeshImportData;
 // FLODUtilities
 
 
-class SKELETALMESHUTILITIESCOMMON_API FLODUtilities
+class FLODUtilities
 {
 public:
 
@@ -56,7 +56,7 @@ public:
 	* @param Influences - BoneWeights and Ids for the corresponding vertices. 
 	* @param MeshName	- Name of mesh, used for warning messages
 	*/
-	static void ProcessImportMeshInfluences(const int32 VertexCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences, const FString& MeshName);
+	static SKELETALMESHUTILITIESCOMMON_API void ProcessImportMeshInfluences(const int32 VertexCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences, const FString& MeshName);
 
 	/** Regenerate LODs of the mesh
 	*
@@ -68,21 +68,21 @@ public:
 	*
 	* @return true if succeed. If mesh reduction is not available this will return false.
 	*/
-	static bool RegenerateLOD(USkeletalMesh* SkeletalMesh, const class ITargetPlatform* TargetPlatform, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
+	static SKELETALMESHUTILITIESCOMMON_API bool RegenerateLOD(USkeletalMesh* SkeletalMesh, const class ITargetPlatform* TargetPlatform, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
 
 	/** Removes a particular LOD from the SkeletalMesh. 
 	*
 	* @param UpdateContext - The skeletal mesh and actor components to operate on.
 	* @param DesiredLOD   - The LOD index to remove the LOD from.
 	*/
-	static void RemoveLOD( FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD );
+	static SKELETALMESHUTILITIESCOMMON_API void RemoveLOD( FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD );
 
 	/** Removes the specified LODs from the SkeletalMesh.
 	*
 	* @param UpdateContext - The skeletal mesh and actor components to operate on.
 	* @param DesiredLODs   - The array of LOD index to remove the LOD from. The order is irrelevant since the array will be sorted to be reverse iterate.
 	*/
-	static void RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const TArray<int32>& DesiredLODs);
+	static SKELETALMESHUTILITIESCOMMON_API void RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const TArray<int32>& DesiredLODs);
 
 	/*
 	 * Add or change the LOD data specified by LodIndex with the content of the sourceSkeletalMesh.
@@ -92,7 +92,7 @@ public:
 	 * @Param LodIndex - The destination lod index we want to add or modify.
 	 * @Param SourceDataFilename - The file name we use to import the source skeletal mesh.
 	 */
-	static bool SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkeletalMesh* SourceSkeletalMesh, const int32 LodIndex, const FString& SourceDataFilename);
+	static SKELETALMESHUTILITIESCOMMON_API bool SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkeletalMesh* SourceSkeletalMesh, const int32 LodIndex, const FString& SourceDataFilename);
 
 	/**
 	*	Simplifies the static mesh based upon various user settings for DesiredLOD.
@@ -100,7 +100,7 @@ public:
 	* @param UpdateContext - The skeletal mesh and actor components to operate on.
 	* @param DesiredLOD - The LOD to simplify
 	*/
-	static void SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const class ITargetPlatform* TargetPlatform, bool bRestoreClothing = false, std::atomic<bool>* OutNeedsPackageDirtied = nullptr);
+	static SKELETALMESHUTILITIESCOMMON_API void SimplifySkeletalMeshLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 DesiredLOD, const class ITargetPlatform* TargetPlatform, bool bRestoreClothing = false, std::atomic<bool>* OutNeedsPackageDirtied = nullptr);
 
 	/**
 	*	Restore the LOD imported model to the last imported data. Call this function if you want to remove the reduce on the base LOD
@@ -109,7 +109,7 @@ public:
 	* @param LodIndex - The LOD index to restore the imported LOD model
 	* @param bReregisterComponent - if true the component using the skeletal mesh will all be re register.
 	*/
-	static bool RestoreSkeletalMeshLODImportedData_DEPRECATED(USkeletalMesh* SkeletalMesh, int32 LodIndex);
+	static SKELETALMESHUTILITIESCOMMON_API bool RestoreSkeletalMeshLODImportedData_DEPRECATED(USkeletalMesh* SkeletalMesh, int32 LodIndex);
 	
 	/**
 	 * Refresh LOD Change
@@ -119,23 +119,23 @@ public:
 	 *
 	 * @param	InSkeletalMesh	SkeletalMesh that LOD has been changed for
 	 */
-	static void RefreshLODChange(const USkeletalMesh* SkeletalMesh);
+	static SKELETALMESHUTILITIESCOMMON_API void RefreshLODChange(const USkeletalMesh* SkeletalMesh);
 
 
 	/*
 	 * Regenerate LOD that are dependent of LODIndex
 	 */
-	static void RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 LODIndex, const class ITargetPlatform* TargetPlatform);
+	static SKELETALMESHUTILITIESCOMMON_API void RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 LODIndex, const class ITargetPlatform* TargetPlatform);
 
 	/*
 	 * Build the morph targets for the specified LOD. The function use the Morph target data stored in the FSkeletalMeshImportData ImportData structure
 	 */
-	static void BuildMorphTargets(USkeletalMesh* SkeletalMesh, class FSkeletalMeshImportData &ImportData, int32 LODIndex, bool ShouldImportNormals, bool ShouldImportTangents, bool bUseMikkTSpace, const FOverlappingThresholds& Thresholds);
+	static SKELETALMESHUTILITIESCOMMON_API void BuildMorphTargets(USkeletalMesh* SkeletalMesh, class FSkeletalMeshImportData &ImportData, int32 LODIndex, bool ShouldImportNormals, bool ShouldImportTangents, bool bUseMikkTSpace, const FOverlappingThresholds& Thresholds);
 
 	/*
 	 * Same as above but use normals from the source mesh description to build up the morph targets. 
 	 */
-	static void BuildMorphTargets(
+	static SKELETALMESHUTILITIESCOMMON_API void BuildMorphTargets(
 		USkeletalMesh* SkeletalMesh,
 		const FMeshDescription& SkeletalMeshModel,
 		FSkeletalMeshImportData& ImportData,
@@ -158,7 +158,7 @@ public:
 	 * @param LODIndexDest - the destination LOD
 	 * @param LODIndexSrc - the Source LOD index
 	 */
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		USkeletalMesh* SkeletalMeshDest,
 		const FName& ProfileNameDest,
 		USkeletalMesh* SkeletalMeshSrc,
@@ -167,7 +167,7 @@ public:
 		const IMeshUtilities::MeshBuildOptions& Options);
 
 	UE_DEPRECATED(5.2, "Please use the new overloads of UpdateAlternateSkinWeights that take an IMeshUtilities::MeshBuildOptions. Note that IMeshUtilities::MeshBuildOptions::bComputeNormals/Tangents has the opposite meaning of ShouldImportNormals/Tangents.")
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		USkeletalMesh* SkeletalMeshDest,
 		const FName& ProfileNameDest,
 		USkeletalMesh* SkeletalMeshSrc,
@@ -186,14 +186,14 @@ public:
 	 * @param SkeletalMeshDest - The skeletal mesh that will receive the alternate skinning weights.
 	 * @param LODIndexDest - the destination LOD
 	 */
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		USkeletalMesh* SkeletalMeshDest,
 		const FName& ProfileNameDest,
 		int32 LODIndexDest,
 		const IMeshUtilities::MeshBuildOptions& Options);
 
 	UE_DEPRECATED(5.2, "Please use the new overloads of UpdateAlternateSkinWeights that take an IMeshUtilities::MeshBuildOptions. Note that IMeshUtilities::MeshBuildOptions::bComputeNormals/Tangents has the opposite meaning of ShouldImportNormals/Tangents.")
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		USkeletalMesh* SkeletalMeshDest,
 		const FName& ProfileNameDest,
 		int32 LODIndexDest,
@@ -203,7 +203,7 @@ public:
 		bool bUseMikkTSpace,
 		bool bComputeWeightedNormals);
 
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		FSkeletalMeshLODModel& LODModelDest,
 		FSkeletalMeshImportData& ImportDataDest,
 		USkeletalMesh* SkeletalMeshDest,
@@ -213,7 +213,7 @@ public:
 		const IMeshUtilities::MeshBuildOptions& Options);
 
 	UE_DEPRECATED(5.2, "Please use the new overloads of UpdateAlternateSkinWeights that take an IMeshUtilities::MeshBuildOptions. Note that IMeshUtilities::MeshBuildOptions::bComputeNormals/Tangents has the opposite meaning of ShouldImportNormals/Tangents.")
-	static bool UpdateAlternateSkinWeights(
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateAlternateSkinWeights(
 		FSkeletalMeshLODModel& LODModelDest,
 		FSkeletalMeshImportData& ImportDataDest,
 		USkeletalMesh* SkeletalMeshDest,
@@ -228,20 +228,20 @@ public:
 
 	
 	/** Build the vertex attributes */
-	static bool UpdateLODInfoVertexAttributes(USkeletalMesh *InSkeletalMesh, int32 InSourceLODIndex, int32 InTargetLODIndex, bool bInCopyAttributeValues);
+	static SKELETALMESHUTILITIESCOMMON_API bool UpdateLODInfoVertexAttributes(USkeletalMesh *InSkeletalMesh, int32 InSourceLODIndex, int32 InTargetLODIndex, bool bInCopyAttributeValues);
 	
 	/**
 	 * Re-generate all (editor-only) skin weight profile, used whenever we rebuild the skeletal mesh data which could change the chunking and bone indices
 	 * 
 	 * If BoneInfluenceLimit is 0, the DefaultBoneInfluenceLimit from the project settings will be used.
 	 */
-	static void RegenerateAllImportSkinWeightProfileData(FSkeletalMeshLODModel& LODModelDest, int32 BoneInfluenceLimit = 0, const ITargetPlatform* TargetPlatform = nullptr);
+	static SKELETALMESHUTILITIESCOMMON_API void RegenerateAllImportSkinWeightProfileData(FSkeletalMeshLODModel& LODModelDest, int32 BoneInfluenceLimit = 0, const ITargetPlatform* TargetPlatform = nullptr);
 
-	static void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
-	static void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);
+	static SKELETALMESHUTILITIESCOMMON_API void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
+	static SKELETALMESHUTILITIESCOMMON_API void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);
 	
-	static void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
-	static void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);
+	static SKELETALMESHUTILITIESCOMMON_API void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
+	static SKELETALMESHUTILITIESCOMMON_API void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);
 
 	struct FMorphTargetLodBackupData
 	{
@@ -253,12 +253,12 @@ public:
 	/**
 	 * Backup all the custom imported morph targets.
 	 */
-	static void BackupCustomImportedMorphTargetData(USkeletalMesh* SkeletalMesh, TMap<FString, TArray<FMorphTargetLodBackupData>>& BackupImportedMorphTargetData);
+	static SKELETALMESHUTILITIESCOMMON_API void BackupCustomImportedMorphTargetData(USkeletalMesh* SkeletalMesh, TMap<FString, TArray<FMorphTargetLodBackupData>>& BackupImportedMorphTargetData);
 
 	/**
 	 * Restore the custom imported morph target in the mesh description. Return true if the mesh description was changed because it restore some morph targets
 	 */
-	static bool RestoreCustomImportedMorphTargetData(USkeletalMesh* SkeletalMesh, const int32 LodIndex, FMeshDescription& LodMeshDescription, const TMap<FString, TArray<FMorphTargetLodBackupData>>& BackupImportedMorphTargetData);
+	static SKELETALMESHUTILITIESCOMMON_API bool RestoreCustomImportedMorphTargetData(USkeletalMesh* SkeletalMesh, const int32 LodIndex, FMeshDescription& LodMeshDescription, const TMap<FString, TArray<FMorphTargetLodBackupData>>& BackupImportedMorphTargetData);
 
 	/**
 	 * Before building skeletalmesh base LOD (LOD index 0) using MeshUtilities.BuildSkeletalMesh, we want to adjust the imported faces material index to point on the correct sk material. We use the material name to match the material.
@@ -267,7 +267,7 @@ public:
 	 * @param LODFaces - The face to adjust with the material remap
 	 * @param LODIndex - We can adjust only the base LOD (LODIndex 0), the function will not do anything if LODIndex is not 0
 	 */
-	static void AdjustImportDataFaceMaterialIndex(const TArray<FSkeletalMaterial>& Materials, TArray<SkeletalMeshImportData::FMaterial>& RawMeshMaterials, TArray<SkeletalMeshImportData::FMeshFace>& LODFaces, int32 LODIndex);
+	static SKELETALMESHUTILITIESCOMMON_API void AdjustImportDataFaceMaterialIndex(const TArray<FSkeletalMaterial>& Materials, TArray<SkeletalMeshImportData::FMaterial>& RawMeshMaterials, TArray<SkeletalMeshImportData::FMeshFace>& LODFaces, int32 LODIndex);
 
 	/**
 	 * Structure to pass all the needed parameters to do match the material when importing a skeletal mesh LOD.
@@ -293,17 +293,17 @@ public:
 	 * In case we re-import a LOD this code will match the sections using imported material name to be able to keep any section data.
 	 * The material slot array is not re-order even if we re-import the base LOD.
 	 */
-	static void MatchImportedMaterials(FSkeletalMeshMatchImportedMaterialsParameters& Parameters);
+	static SKELETALMESHUTILITIESCOMMON_API void MatchImportedMaterials(FSkeletalMeshMatchImportedMaterialsParameters& Parameters);
 
 	/**
 	 * Reorder the material slot array to follow the base LOD section order. It will readjust all LOD section material index and LODMaterialMap.
 	 */
-	static void ReorderMaterialSlotToBaseLod(USkeletalMesh* SkeletalMesh);
+	static SKELETALMESHUTILITIESCOMMON_API void ReorderMaterialSlotToBaseLod(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * Remove any material slot that is not used by any LODs
 	 */
-	static void RemoveUnusedMaterialSlot(USkeletalMesh* SkeletalMesh);
+	static SKELETALMESHUTILITIESCOMMON_API void RemoveUnusedMaterialSlot(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * This function will strip all triangle in the specified LOD that don't have any UV area pointing on a black pixel in the TextureMask.
@@ -314,13 +314,13 @@ public:
 	 * @Param TextureMask: The texture containing the stripping mask. non black pixel strip triangle, black pixel keep them.
 	 * @Param Threshold: The threshold we want when comparing the texture value with zero.
 	 */
-	static bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
+	static SKELETALMESHUTILITIESCOMMON_API bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
 
 private:
 	FLODUtilities() {}
 
 	/** Generate the editor-only data stored for a skin weight profile (relies on bone indices) */
-	static void GenerateImportedSkinWeightProfileData(
+	static SKELETALMESHUTILITIESCOMMON_API void GenerateImportedSkinWeightProfileData(
 		FSkeletalMeshLODModel& LODModelDest,
 		struct FImportedSkinWeightProfileData& ImportedProfileData,
 		int32 BoneInfluenceLimit,
@@ -366,7 +366,7 @@ private:
 	 * @param SkeletalMesh - The skeletal mesh and actor components to operate on.
 	 * @param DesiredLOD - Desired LOD
 	 */
-	static void SimplifySkeletalMeshLOD(
+	static SKELETALMESHUTILITIESCOMMON_API void SimplifySkeletalMeshLOD(
 		USkeletalMesh* SkeletalMesh, 
 		int32 DesiredLOD, 
 		const ITargetPlatform* TargetPlatform,
@@ -382,7 +382,7 @@ private:
 	* @param SourceLOD      - The source LOD morph target .
 	* @param DestinationLOD   - The destination LOD morph target to apply the source LOD morph target
 	*/
-	static void ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 SourceLOD, int32 DestinationLOD, const FInlineReductionDataParameter& InlineApplyMorphTargetParameter);
+	static SKELETALMESHUTILITIESCOMMON_API void ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 SourceLOD, int32 DestinationLOD, const FInlineReductionDataParameter& InlineApplyMorphTargetParameter);
 
 	/**
 	*  Clear generated morphtargets for the given LODs
@@ -390,7 +390,7 @@ private:
 	* @param SkeletalMesh - The skeletal mesh and actor components to operate on.
 	* @param DesiredLOD - Desired LOD
 	*/
-	static void ClearGeneratedMorphTarget(USkeletalMesh* SkeletalMesh, int32 DesiredLOD);
+	static SKELETALMESHUTILITIESCOMMON_API void ClearGeneratedMorphTarget(USkeletalMesh* SkeletalMesh, int32 DesiredLOD);
 };
 
 #endif //WITH_EDITOR

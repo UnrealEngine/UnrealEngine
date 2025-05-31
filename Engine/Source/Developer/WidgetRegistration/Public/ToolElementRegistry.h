@@ -5,6 +5,8 @@
 #include "BuilderKey.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API WIDGETREGISTRATION_API
+
 class FToolElementRegistry;
 
 /** An enum to provide the type of Tool Element*/
@@ -20,39 +22,39 @@ enum class EToolElement : uint32
  * extended and used to hold whatever information is needed to generate or update the
  * widgets that make up the tool, and implement the virtual widget methods
  */
-class WIDGETREGISTRATION_API FToolElementRegistrationArgs :
+class FToolElementRegistrationArgs :
 	public TSharedFromThis<FToolElementRegistrationArgs>
 {
 	
 public:
 
 	/** The constructor, which takes an EToolElement which will define the type of Tool Element*/
-	FToolElementRegistrationArgs(EToolElement InToolElementType);
+	UE_API FToolElementRegistrationArgs(EToolElement InToolElementType);
 
 	/** The constructor, which takes an EToolElement which will define the type of Tool Element*/
-	FToolElementRegistrationArgs(FName InStyleClassName);
+	UE_API FToolElementRegistrationArgs(FName InStyleClassName);
 	
 	/**
 	 * The constructor, which takes an FBuilderKey which will define the type of Tool Element
 	 *
 	 * @param InBuilderKey the FBuilderKey that provides the Key for this builder
 	 */
-	FToolElementRegistrationArgs( UE::DisplayBuilders::FBuilderKey InBuilderKey );
+	UE_API FToolElementRegistrationArgs( UE::DisplayBuilders::FBuilderKey InBuilderKey );
 
 	/** default destructor in case any subclasses need to provide a destructor*/
 	virtual ~FToolElementRegistrationArgs() = default;
 
 	/** Implements the generation of the TSharedPtr<SWidget> */
-	virtual TSharedPtr<SWidget> GenerateWidget();
+	UE_API virtual TSharedPtr<SWidget> GenerateWidget();
 
 	/** Implements the generation of the TSharedRef<SWidget> */
-	TSharedRef<SWidget> GenerateWidgetSharedRef();
+	UE_API TSharedRef<SWidget> GenerateWidgetSharedRef();
 
 	/** Updates/reloads this widget. This should be called after a consumer has changed any Data in this */
-	virtual void UpdateWidget();
+	UE_API virtual void UpdateWidget();
 
 	/** Resets the widget to its initial state */
-	virtual void ResetWidget();
+	UE_API virtual void ResetWidget();
 
 	/** The type of tool element this is Registration args for */
 	const EToolElement ToolElementType;
@@ -68,7 +70,7 @@ public:
 };
 
 /** Serves as a key into the FToolElementRegistry of FToolElements */
-class WIDGETREGISTRATION_API FToolElementRegistrationKey :
+class FToolElementRegistrationKey :
 	public TSharedFromThis<FToolElementRegistrationKey> {
 
 public:
@@ -78,7 +80,7 @@ public:
 	 * @param InName the FName that will be part of the compound key for the FToolElement this denotes
 	 * @param InToolElementType the EToolElementType that will be part of the compound key for the FToolElement this denotes
 	 */
-	FToolElementRegistrationKey(FName InName, EToolElement InToolElementType );
+	UE_API FToolElementRegistrationKey(FName InName, EToolElement InToolElementType );
 
 	/** the FName that will be part of the compound key for the FToolElement this denotes */
 	FName Name;
@@ -86,14 +88,14 @@ public:
 	/** the EToolElementType that will be part of the compound key for the FToolElement this denotes */ 
 	EToolElement ToolElementType;
 
-	FString GetKeyString();
+	UE_API FString GetKeyString();
 
 private:
 FString KeyString;
 };
 
 /** Represents one Tool Element, and is responsible for displaying the UI for that element  */
-class WIDGETREGISTRATION_API FToolElement : public FToolElementRegistrationKey
+class FToolElement : public FToolElementRegistrationKey
 {
 
 public:
@@ -107,7 +109,7 @@ public:
 	 * @param InBuilderArgs the shared reference to the FToolElementRegistrationArgs. Need to have a shared reference
 	 * here so that if the registered outlives the registrar, we maintain a copy
 	 */
-	FToolElement(
+	UE_API FToolElement(
 		const FName InName,
 		TSharedRef<FToolElementRegistrationArgs> InBuilderArgs);
 
@@ -117,14 +119,14 @@ public:
 	 *
 	 * @return the TSharedRef<SWidget> which makes up the UI for this tool element
 	 */
-	TSharedRef<SWidget> GenerateWidget();
+	UE_API TSharedRef<SWidget> GenerateWidget();
 
 	/*
 	 * Sets the FToolElementRegistrationArgs for the this tool element to RegistrationArgs
 	 *
 	 * @param RegistrationArgs the FToolElementRegistrationArgs for the this tool element
 	 */
-	void SetRegistrationArgs(TSharedRef<FToolElementRegistrationArgs> RegistrationArgs);
+	UE_API void SetRegistrationArgs(TSharedRef<FToolElementRegistrationArgs> RegistrationArgs);
 
 private:
 	/** the FToolElementRegistrationArgs for the this tool element */
@@ -133,7 +135,7 @@ private:
 };
 
 /** A Registry for FToolElements, where the FToolElements will generate the UI for a certain tool */
-class WIDGETREGISTRATION_API FToolElementRegistry 
+class FToolElementRegistry 
 {
 public:
 
@@ -142,10 +144,10 @@ public:
 	 *
 	 *@param ToolElementKey the given FToolElementRegistrationKey& tool element key for which to find the tool element
 	 */
-	TSharedPtr<FToolElement> GetToolElementSP( FToolElementRegistrationKey& ToolElementKey);
-	explicit FToolElementRegistry();
+	UE_API TSharedPtr<FToolElement> GetToolElementSP( FToolElementRegistrationKey& ToolElementKey);
+	UE_API explicit FToolElementRegistry();
 
-	static FToolElementRegistry& Get();
+	static UE_API FToolElementRegistry& Get();
 
 	/**
 	 * Generates the widget for the tool element denoted by the FToolElementRegistrationKey, using the specified
@@ -160,7 +162,7 @@ public:
 	 * @param bUpdateRegistrationArgs a bool that indicates whether we store any provided FToolElementRegistrationArgs
 	 * as the new FToolElementRegistrationArgs for this tool element
 	 */
-	TSharedRef< SWidget > GenerateWidget(
+	UE_API TSharedRef< SWidget > GenerateWidget(
 		TSharedRef<FToolElementRegistrationKey> ToolElementKeySR,
 		TSharedPtr<FToolElementRegistrationArgs> RegistrationArgsSP = nullptr,
 		bool bUpdateRegistrationArgs = false);
@@ -169,13 +171,13 @@ public:
 	 *
 	 * @param ToolElement the FToolElement that is to be registered
 	 */
-	void RegisterElement(const TSharedRef<FToolElement> ToolElement);
+	UE_API void RegisterElement(const TSharedRef<FToolElement> ToolElement);
 	
 	/** Unregisters the FToolElement ToolElement
 	 *
 	 * @param ToolElement the FToolElement that is to be registered
 	 */
-	void UnregisterElement(const TSharedRef<FToolElement> ToolElement);
+	UE_API void UnregisterElement(const TSharedRef<FToolElement> ToolElement);
 
 private:
 	/* the Map of tool element Key to tool element */
@@ -183,3 +185,5 @@ private:
 };
 
  
+
+#undef UE_API

@@ -10,6 +10,8 @@
 
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -49,7 +51,7 @@ enum class TRACEINSIGHTSCORE_API ETableColumnAggregation : uint32
  * Table Column View Model.
  * Holds information about a column in STableListView or STableTreeView widgets.
  */
-class TRACEINSIGHTSCORE_API FTableColumn
+class FTableColumn
 {
 public:
 	/** No default constructor. */
@@ -160,30 +162,30 @@ public:
 	//////////////////////////////////////////////////
 	// Value Getter
 
-	static TSharedRef<ITableCellValueGetter> GetDefaultValueGetter();
+	static UE_API TSharedRef<ITableCellValueGetter> GetDefaultValueGetter();
 
 	TSharedRef<ITableCellValueGetter> GetValueGetter() const { return ValueGetter; }
 	void SetValueGetter(TSharedRef<ITableCellValueGetter> InValueGetter) { ValueGetter = InValueGetter; }
 
-	const TOptional<FTableCellValue> GetValue(const FBaseTreeNode& InNode) const;
-	uint64 GetValueId(const FBaseTreeNode& InNode) const;
+	UE_API const TOptional<FTableCellValue> GetValue(const FBaseTreeNode& InNode) const;
+	UE_API uint64 GetValueId(const FBaseTreeNode& InNode) const;
 
 	//////////////////////////////////////////////////
 	// Value Formatter
 
-	static TSharedRef<ITableCellValueFormatter> GetDefaultValueFormatter();
+	static UE_API TSharedRef<ITableCellValueFormatter> GetDefaultValueFormatter();
 
 	TSharedRef<ITableCellValueFormatter> GetValueFormatter() const { return ValueFormatter; }
 	void SetValueFormatter(TSharedRef<ITableCellValueFormatter> InValueFormatter) { ValueFormatter = InValueFormatter; }
 
-	FText GetValueAsText(const FBaseTreeNode& InNode) const;
-	FText GetValueAsTooltipText(const FBaseTreeNode& InNode) const;
-	FText GetValueAsGroupingText(const FBaseTreeNode& InNode) const;
+	UE_API FText GetValueAsText(const FBaseTreeNode& InNode) const;
+	UE_API FText GetValueAsTooltipText(const FBaseTreeNode& InNode) const;
+	UE_API FText GetValueAsGroupingText(const FBaseTreeNode& InNode) const;
 
-	FText CopyValue(const FBaseTreeNode& InNode) const;
-	FText CopyTooltip(const FBaseTreeNode& InNode) const;
+	UE_API FText CopyValue(const FBaseTreeNode& InNode) const;
+	UE_API FText CopyTooltip(const FBaseTreeNode& InNode) const;
 
-	FString GetValueAsSerializableString(const FBaseTreeNode& InNode) const;
+	UE_API FString GetValueAsSerializableString(const FBaseTreeNode& InNode) const;
 
 	//////////////////////////////////////////////////
 	// Value Sorter (can be nullptr)
@@ -271,3 +273,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

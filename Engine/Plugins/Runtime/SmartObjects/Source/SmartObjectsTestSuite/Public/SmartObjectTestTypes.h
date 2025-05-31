@@ -8,8 +8,8 @@
 /**
  * Concrete definition class for testing purposes
  */
-UCLASS(HideDropdown, NotBlueprintType)
-class SMARTOBJECTSTESTSUITE_API USmartObjectTestBehaviorDefinition : public USmartObjectBehaviorDefinition
+UCLASS(MinimalAPI, HideDropdown, NotBlueprintType)
+class USmartObjectTestBehaviorDefinition : public USmartObjectBehaviorDefinition
 {
 	GENERATED_BODY()
 };

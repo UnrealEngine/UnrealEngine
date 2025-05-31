@@ -11,6 +11,8 @@
 #include "ZoneShapeComponent.h"
 #include "ZoneShapeComponentVisualizer.generated.h"
 
+#define UE_API ZONEGRAPHEDITOR_API
+
 class AActor;
 class FEditorViewportClient;
 class FMenuBuilder;
@@ -31,8 +33,8 @@ enum class FZoneShapeControlPointType : uint8
 };
 
 /** Selection state data that will be captured by scoped transactions.*/
-UCLASS(Transient)
-class ZONEGRAPHEDITOR_API UZoneShapeComponentVisualizerSelectionState : public UObject
+UCLASS(MinimalAPI, Transient)
+class UZoneShapeComponentVisualizerSelectionState : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -81,9 +83,9 @@ protected:
 };
 
 /** Base class for clickable shape editing proxies */
-struct ZONEGRAPHEDITOR_API HZoneShapeVisProxy : public HComponentVisProxy
+struct HZoneShapeVisProxy : public HComponentVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HZoneShapeVisProxy(const UActorComponent* InComponent, EHitProxyPriority InPriority = HPP_Wireframe)
 		: HComponentVisProxy(InComponent, InPriority)
@@ -96,9 +98,9 @@ struct ZONEGRAPHEDITOR_API HZoneShapeVisProxy : public HComponentVisProxy
 };
 
 /** Proxy for a shape point */
-struct ZONEGRAPHEDITOR_API HZoneShapePointProxy : public HZoneShapeVisProxy
+struct HZoneShapePointProxy : public HZoneShapeVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HZoneShapePointProxy(const UActorComponent* InComponent, int32 InPointIndex)
 		: HZoneShapeVisProxy(InComponent, HPP_Foreground)
@@ -114,9 +116,9 @@ struct ZONEGRAPHEDITOR_API HZoneShapePointProxy : public HZoneShapeVisProxy
 };
 
 /** Proxy for a shape segment */
-struct ZONEGRAPHEDITOR_API HZoneShapeSegmentProxy : public HZoneShapeVisProxy
+struct HZoneShapeSegmentProxy : public HZoneShapeVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HZoneShapeSegmentProxy(const UActorComponent* InComponent, int32 InSegmentIndex)
 		: HZoneShapeVisProxy(InComponent)
@@ -132,9 +134,9 @@ struct ZONEGRAPHEDITOR_API HZoneShapeSegmentProxy : public HZoneShapeVisProxy
 };
 
 /** Proxy for a control point handle */
-struct ZONEGRAPHEDITOR_API HZoneShapeControlPointProxy : public HZoneShapeVisProxy
+struct HZoneShapeControlPointProxy : public HZoneShapeVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HZoneShapeControlPointProxy(const UActorComponent* InComponent, int32 InPointIndex, bool bInInControlPoint)
 		: HZoneShapeVisProxy(InComponent, HPP_Foreground)
@@ -152,38 +154,38 @@ struct ZONEGRAPHEDITOR_API HZoneShapeControlPointProxy : public HZoneShapeVisPro
 };
 
 /** ZoneShapeComponent visualizer/edit functionality */
-class ZONEGRAPHEDITOR_API FZoneShapeComponentVisualizer : public FComponentVisualizer, public FGCObject
+class FZoneShapeComponentVisualizer : public FComponentVisualizer, public FGCObject
 {
 public:
-	FZoneShapeComponentVisualizer();
-	virtual ~FZoneShapeComponentVisualizer();
+	UE_API FZoneShapeComponentVisualizer();
+	UE_API virtual ~FZoneShapeComponentVisualizer();
 
 	//~ Begin FComponentVisualizer Interface
-	virtual void OnRegister() override;
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
-	virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
-	virtual void EndEditing() override;
-	virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
-	virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
-	virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
-	virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
+	UE_API virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void EndEditing() override;
+	UE_API virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
+	UE_API virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
+	UE_API virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
+	UE_API virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
 	/** Handle box select input */
-	virtual bool HandleBoxSelect(const FBox& InBox, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	UE_API virtual bool HandleBoxSelect(const FBox& InBox, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	/** Handle frustum select input */
-	virtual bool HandleFrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	UE_API virtual bool HandleFrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	/** Return whether focus on selection should focus on bounding box defined by active visualizer */
-	virtual bool HasFocusOnSelectionBoundingBox(FBox& OutBoundingBox) override;
+	UE_API virtual bool HasFocusOnSelectionBoundingBox(FBox& OutBoundingBox) override;
 	/** Pass snap input to active visualizer */
-	virtual bool HandleSnapTo(const bool bInAlign, const bool bInUseLineTrace, const bool bInUseBounds, const bool bInUsePivot, AActor* InDestination) override;
+	UE_API virtual bool HandleSnapTo(const bool bInAlign, const bool bInUseLineTrace, const bool bInUseBounds, const bool bInUsePivot, AActor* InDestination) override;
 	/** Get currently edited component, this is needed to reset the active visualizer after undo/redo */
-	virtual UActorComponent* GetEditedComponent() const override;
-	virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
-	virtual bool IsVisualizingArchetype() const override;
+	UE_API virtual UActorComponent* GetEditedComponent() const override;
+	UE_API virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
+	UE_API virtual bool IsVisualizingArchetype() const override;
 	//~ End FComponentVisualizer Interface
 
 	/** Get the shape component we are currently editing */
-	UZoneShapeComponent* GetEditedShapeComponent() const;
+	UE_API UZoneShapeComponent* GetEditedShapeComponent() const;
 
 	const TSet<int32>& GetSelectedPoints() const
 	{
@@ -214,70 +216,70 @@ protected:
 	};
 
 	/** Determine if any selected key index is out of range (perhaps because something external has modified the shape) */
-	bool IsAnySelectedPointIndexOutOfRange(const UZoneShapeComponent& Comp) const;
+	UE_API bool IsAnySelectedPointIndexOutOfRange(const UZoneShapeComponent& Comp) const;
 
 	/** Whether a single point is currently selected */
-	bool IsSinglePointSelected() const;
+	UE_API bool IsSinglePointSelected() const;
 
 	/** Transforms selected control point by given translation */
-	bool TransformSelectedControlPoint(const FVector& DeltaTranslate);
+	UE_API bool TransformSelectedControlPoint(const FVector& DeltaTranslate);
 
 	/** Transforms selected points by given delta translation, rotation and scale. */
-	bool TransformSelectedPoints(const FEditorViewportClient* ViewportClient, const FVector& DeltaTranslate, const FRotator& DeltaRotate, const FVector& DeltaScale) const;
+	UE_API bool TransformSelectedPoints(const FEditorViewportClient* ViewportClient, const FVector& DeltaTranslate, const FRotator& DeltaRotate, const FVector& DeltaScale) const;
 
 	/** Update the key selection state of the visualizer */
-	void ChangeSelectionState(int32 Index, bool bIsCtrlHeld) const;
+	UE_API void ChangeSelectionState(int32 Index, bool bIsCtrlHeld) const;
 
 	/** Alt-drag: duplicates the selected point */
-	bool DuplicatePointForAltDrag(const FVector& InDrag) const;
+	UE_API bool DuplicatePointForAltDrag(const FVector& InDrag) const;
 
 	/** Split segment using given interpolation value, selects the new point */
-	void SplitSegment(const int32 InSegmentIndex, const float SegmentSplitT, UZoneShapeComponent* ShapeComp = nullptr) const;
+	UE_API void SplitSegment(const int32 InSegmentIndex, const float SegmentSplitT, UZoneShapeComponent* ShapeComp = nullptr) const;
 
 	/** Add segment using given position and index, selects the new point */
-	void AddSegment(const FVector& InWorldPos, const int32 InSelectedIndex, UZoneShapeComponent* InShapeComp = nullptr) const;
+	UE_API void AddSegment(const FVector& InWorldPos, const int32 InSelectedIndex, UZoneShapeComponent* InShapeComp = nullptr) const;
 
 	/** Duplicates selected points and selects them. */
-	void DuplicateSelectedPoints(const FVector& WorldOffset = FVector::ZeroVector, bool bInsertAfter = true) const;
+	UE_API void DuplicateSelectedPoints(const FVector& WorldOffset = FVector::ZeroVector, bool bInsertAfter = true) const;
 
 	/** Updates the component and selected properties if the component has changed */
-	const UZoneShapeComponent* UpdateSelectedShapeComponent(const HComponentVisProxy* VisProxy);
+	UE_API const UZoneShapeComponent* UpdateSelectedShapeComponent(const HComponentVisProxy* VisProxy);
 
 	/** Returns the rotation of last selected point, or false if last selection is not valid. */
-	bool GetLastSelectedPointRotation(FQuat& OutRotation) const;
+	UE_API bool GetLastSelectedPointRotation(FQuat& OutRotation) const;
 
-	void OnDeletePoint() const;
-	bool CanDeletePoint() const;
+	UE_API void OnDeletePoint() const;
+	UE_API bool CanDeletePoint() const;
 
 	/** Duplicates selected points in place */
-	void OnDuplicatePoint() const;
-	bool IsPointSelectionValid() const;
+	UE_API void OnDuplicatePoint() const;
+	UE_API bool IsPointSelectionValid() const;
 
-	void OnAddPointToSegment() const;
-	bool CanAddPointToSegment() const;
+	UE_API void OnAddPointToSegment() const;
+	UE_API bool CanAddPointToSegment() const;
 
-	void OnSetPointType(FZoneShapePointType Type) const;
-	bool IsPointTypeSet(FZoneShapePointType Type) const;
+	UE_API void OnSetPointType(FZoneShapePointType Type) const;
+	UE_API bool IsPointTypeSet(FZoneShapePointType Type) const;
 
-	void OnSelectAllPoints() const;
-	bool CanSelectAllPoints() const;
+	UE_API void OnSelectAllPoints() const;
+	UE_API bool CanSelectAllPoints() const;
 
-	void OnBreakAtPointNewActors() const;
-	void OnBreakAtPointNewComponents() const;
-	bool CanBreakAtPoint() const;
+	UE_API void OnBreakAtPointNewActors() const;
+	UE_API void OnBreakAtPointNewComponents() const;
+	UE_API bool CanBreakAtPoint() const;
 
-	void OnBreakAtSegmentNewActors() const;
-	void OnBreakAtSegmentNewComponents() const;
-	bool CanBreakAtSegment() const;
+	UE_API void OnBreakAtSegmentNewActors() const;
+	UE_API void OnBreakAtSegmentNewComponents() const;
+	UE_API bool CanBreakAtSegment() const;
 
-	void GenerateShapePointTypeSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateShapePointTypeSubMenu(FMenuBuilder& MenuBuilder) const;
 
-	void GenerateSnapAlignSubMenu(FMenuBuilder& MenuBuilder) const;
-	void GenerateBreakAtPointSubMenu(FMenuBuilder& MenuBuilder) const;
-	void GenerateBreakAtSegmentSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateSnapAlignSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateBreakAtPointSubMenu(FMenuBuilder& MenuBuilder) const;
+	UE_API void GenerateBreakAtSegmentSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FZoneShapeComponentVisualizer");
@@ -339,19 +341,21 @@ protected:
 
 private:
 
-	TArray<UZoneShapeComponent*>  BreakAtPoint(bool bCreateNewActor, UZoneShapeComponent* ShapeComp = nullptr) const;
-	void BreakAtSegment(bool bCreateNewActor) const;
+	UE_API TArray<UZoneShapeComponent*>  BreakAtPoint(bool bCreateNewActor, UZoneShapeComponent* ShapeComp = nullptr) const;
+	UE_API void BreakAtSegment(bool bCreateNewActor) const;
 
-	void DetectCloseByShapeForAutoConnection(const UZoneShapeComponent* ShapeComp, const FZoneShapePoint& DraggedPoint);
-	void DetectCloseByShapeForAutoIntersectionCreation(const UZoneShapeComponent* ShapeComp, const FZoneShapePoint& DraggedPoint);
+	UE_API void DetectCloseByShapeForAutoConnection(const UZoneShapeComponent* ShapeComp, const FZoneShapePoint& DraggedPoint);
+	UE_API void DetectCloseByShapeForAutoIntersectionCreation(const UZoneShapeComponent* ShapeComp, const FZoneShapePoint& DraggedPoint);
 
-	void CreateIntersection(UZoneShapeComponent* ShapeComp);
-	void CreateIntersectionForSplineShape(UZoneShapeComponent* ShapeComp, FZoneShapePoint& DraggedPoint, bool DestroyCoveredShape = true);
-	void CreateIntersectionForPolygonShape(UZoneShapeComponent* ShapeComp, FZoneShapePoint& DraggedPoint);
+	UE_API void CreateIntersection(UZoneShapeComponent* ShapeComp);
+	UE_API void CreateIntersectionForSplineShape(UZoneShapeComponent* ShapeComp, FZoneShapePoint& DraggedPoint, bool DestroyCoveredShape = true);
+	UE_API void CreateIntersectionForPolygonShape(UZoneShapeComponent* ShapeComp, FZoneShapePoint& DraggedPoint);
 
-	void ClearAutoConnectingStatus();
-	void ClearAutoIntersectionStatus();
+	UE_API void ClearAutoConnectingStatus();
+	UE_API void ClearAutoIntersectionStatus();
 
-	bool CanAutoConnect(const UZoneShapeComponent* ShapeComp) const;
-	bool CanAutoCreateIntersection(const UZoneShapeComponent* ShapeComp) const;
+	UE_API bool CanAutoConnect(const UZoneShapeComponent* ShapeComp) const;
+	UE_API bool CanAutoCreateIntersection(const UZoneShapeComponent* ShapeComp) const;
 };
+
+#undef UE_API

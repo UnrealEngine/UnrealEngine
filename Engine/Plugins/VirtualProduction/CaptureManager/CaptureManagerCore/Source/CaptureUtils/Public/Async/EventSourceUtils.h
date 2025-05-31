@@ -4,24 +4,26 @@
 
 #include "Async/Event.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 namespace Private
 {
-	class CAPTUREUTILS_API FCaptureEventSourceBase : public ICaptureEventSource
+	class FCaptureEventSourceBase : public ICaptureEventSource
 	{
 	public:
-		virtual ~FCaptureEventSourceBase();
+		UE_API virtual ~FCaptureEventSourceBase();
 
 	public:
-		virtual TArray<FString> GetAvailableEvents() const override;
+		UE_API virtual TArray<FString> GetAvailableEvents() const override;
 		// NOTE: SubscribeToEvent() must not be called from an event handler that is being executed on the same thread
-		virtual void SubscribeToEvent(const FString& InEventName, FCaptureEventHandler InHandler) override;
-		virtual void UnsubscribeAll() override;
+		UE_API virtual void SubscribeToEvent(const FString& InEventName, FCaptureEventHandler InHandler) override;
+		UE_API virtual void UnsubscribeAll() override;
 
 	protected:
-		void RegisterEvent(const FString& InEventName);
-		void PublishEventInternal(TSharedPtr<const FCaptureEvent> InEvent) const;
+		UE_API void RegisterEvent(const FString& InEventName);
+		UE_API void PublishEventInternal(TSharedPtr<const FCaptureEvent> InEvent) const;
 
 	private:
 		using FHandlers = TTSMulticastDelegate<void(TSharedPtr<const FCaptureEvent>)>;
@@ -33,7 +35,7 @@ namespace Private
 }
 
 // Class to be publicly inherited to get basic event source functionality. All functions are thread-safe.
-class CAPTUREUTILS_API FCaptureEventSource : public Private::FCaptureEventSourceBase
+class FCaptureEventSource : public Private::FCaptureEventSourceBase
 {
 protected:
 	template<typename EventType, typename ... Args>
@@ -52,7 +54,7 @@ private:
 };
 
 // Class to be publicly inherited to get event source functionality where rate of events published is limited. All functions are thread-safe.
-class CAPTUREUTILS_API FCaptureEventSourceWithLimiter : public Private::FCaptureEventSourceBase
+class FCaptureEventSourceWithLimiter : public Private::FCaptureEventSourceBase
 {
 public:
 	FCaptureEventSourceWithLimiter(int32 InThresholdMillis) : ThresholdMillis(InThresholdMillis), LastPublish(0)
@@ -111,3 +113,5 @@ private:
 };
 
 }
+
+#undef UE_API

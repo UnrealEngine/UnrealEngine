@@ -9,33 +9,35 @@
 
 #include "ScriptableToolLine.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
 
-UCLASS(BlueprintType)
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolLine : public UObject
+
+UCLASS(MinimalAPI, BlueprintType)
+class UScriptableToolLine : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	void SetLineID(int32 LineIDIn);
-	int32 GetLineID() const;
+	UE_API void SetLineID(int32 LineIDIn);
+	UE_API int32 GetLineID() const;
 
-	bool IsDirty() const;
-	FRenderableLine GenerateLineDescription();
+	UE_API bool IsDirty() const;
+	UE_API FRenderableLine GenerateLineDescription();
 
 	/**
 	 * Set the starting position of the line
 	 * @param Start The position in space of the start of the line
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineStart(FVector Start);
+	UE_API void SetLineStart(FVector Start);
 
 	/**
 	 * Set the ending position of the line
 	 * @param End The position in space of the end of the line
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineEnd(FVector End);
+	UE_API void SetLineEnd(FVector End);
 
 	/**
 	 * Set the starting and ending positions of the line
@@ -43,21 +45,21 @@ public:
 	 * @param End The position in space of the end of the line
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineEndPoints(FVector Start, FVector End);
+	UE_API void SetLineEndPoints(FVector Start, FVector End);
 
 	/**
 	 * Set the line's color
 	 * @param Color The color the line should be rendered as
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineColor(FColor Color);
+	UE_API void SetLineColor(FColor Color);
 
 	/**
 	 * Set the line's thickness
 	 * @param Thickness The visual thickness in pixels the line should be rendered as
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineThickness(float Thickness);
+	UE_API void SetLineThickness(float Thickness);
 
 	/**
 	 * Set the line's depth bias. The depth bias controls small micro adjustments in effective
@@ -66,7 +68,7 @@ public:
 	 * @param DepthBias The depth bias adjustment for the line
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing|Lines")
-	void SetLineDepthBias(float DepthBias);
+	UE_API void SetLineDepthBias(float DepthBias);
 
 private:
 
@@ -79,3 +81,5 @@ private:
 	int32 LineID;
 
 };
+
+#undef UE_API

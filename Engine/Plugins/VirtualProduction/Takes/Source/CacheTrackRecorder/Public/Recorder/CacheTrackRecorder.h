@@ -6,16 +6,18 @@
 #include "ISequencer.h"
 #include "CacheTrackRecorder.generated.h"
 
+#define UE_API CACHETRACKRECORDER_API
+
 class ULevelSequence;
 class UMovieSceneTrackRecorder;
 class IMovieSceneCachedTrack;
 
 USTRUCT()
-struct CACHETRACKRECORDER_API FCacheRecorderUserParameters
+struct FCacheRecorderUserParameters
 {
 	GENERATED_BODY()
 
-	FCacheRecorderUserParameters();
+	UE_API FCacheRecorderUserParameters();
 
 	/** Whether to maximize the viewport (enter Immersive Mode) when recording */
 	UPROPERTY(config, EditAnywhere, Category="User Settings")
@@ -35,11 +37,11 @@ struct CACHETRACKRECORDER_API FCacheRecorderUserParameters
 };
 
 USTRUCT()
-struct CACHETRACKRECORDER_API FCacheRecorderProjectParameters
+struct FCacheRecorderProjectParameters
 {
 	GENERATED_BODY()
 
-	FCacheRecorderProjectParameters();
+	UE_API FCacheRecorderProjectParameters();
 	
 	/**
 	 * The default name to use for the Slate information
@@ -81,7 +83,7 @@ struct CACHETRACKRECORDER_API FCacheRecorderProjectParameters
  * Structure housing all configurable parameters for a take recorder instance
  */
 USTRUCT()
-struct CACHETRACKRECORDER_API FCacheRecorderParameters
+struct FCacheRecorderParameters
 {
 	GENERATED_BODY()
 
@@ -117,8 +119,8 @@ struct FCachedTrackSource
 	TObjectPtr<UMovieSceneTrackRecorder> Recorder;
 };
 
-UCLASS(BlueprintType)
-class CACHETRACKRECORDER_API UCacheTrackRecorder : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UCacheTrackRecorder : public UObject
 {
 public:
 
@@ -127,22 +129,22 @@ public:
 	/**
 	 * Retrieve the currently active take recorder instance
 	 */
-	static UCacheTrackRecorder* GetActiveRecorder();
+	static UE_API UCacheTrackRecorder* GetActiveRecorder();
 
 	/**
 	 * Utility method to record a single cache track
 	 */
-	static void RecordCacheTrack(IMovieSceneCachedTrack* Track, TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
+	static UE_API void RecordCacheTrack(IMovieSceneCachedTrack* Track, TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
 	
 	/**
 	 * Utility method to record several cache tracks at once
 	 */
-	static void RecordCacheTracks(const TArray<IMovieSceneCachedTrack*>& CacheTracks, TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
+	static UE_API void RecordCacheTracks(const TArray<IMovieSceneCachedTrack*>& CacheTracks, TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
 
 	/**
 	 * Utility method to record all the cache tracks selected in sequencer
 	 */
-	static void RecordSelectedTracks(TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
+	static UE_API void RecordSelectedTracks(TSharedPtr<ISequencer> Sequencer, FCacheRecorderParameters Parameters = FCacheRecorderParameters());
 
 	/**
 	 * Access the sequence asset that this recorder is recording into
@@ -166,77 +168,77 @@ public:
 	 * Initialize a new recording with the specified parameters. Fails if another recording is currently in progress.
 	 *
 	 */
-	bool Initialize(ULevelSequence* RootLevelSequence, const TArray<IMovieSceneCachedTrack*>& CacheTracks, const FString& Slate, const FCacheRecorderParameters& InParameters, FText* OutError = nullptr);
+	UE_API bool Initialize(ULevelSequence* RootLevelSequence, const TArray<IMovieSceneCachedTrack*>& CacheTracks, const FString& Slate, const FCacheRecorderParameters& InParameters, FText* OutError = nullptr);
 
 	/**
 	 * Called to stop the recording
 	 */
-	void Stop();
+	UE_API void Stop();
 
 	/**
 	 * Called to cancel the recording
 	 */
-	void Cancel();
+	UE_API void Cancel();
 
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
-	FQualifiedFrameTime GetRecordTime() const;
+	UE_API FQualifiedFrameTime GetRecordTime() const;
 
 private:
 
 	/**
 	 * Called after the countdown to PreRecord
 	 */
-	void PreRecord();
+	UE_API void PreRecord();
 
 	/**
 	 * Called after PreRecord To Start
 	 */
-	void Start();
+	UE_API void Start();
 
 	/*
 	 * Stop or cancel
 	 */
-	void StopInternal(const bool bCancelled);
+	UE_API void StopInternal(const bool bCancelled);
 
 	/**
 	 * Ticked by a tickable game object to performe any necessary time-sliced logic
 	 */
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
 	/**
 	 * Called if we're currently recording a PIE world that has been shut down or if we start PIE in a non-PIE world. Bound in Initialize, and unbound in Stop.
 	 */
-	void HandlePIE(bool bIsSimulating);
+	UE_API void HandlePIE(bool bIsSimulating);
 
 	/**
 	 * Discovers the source world to record from, and initializes it for recording
 	 */
-	void DiscoverSourceWorld();
+	UE_API void DiscoverSourceWorld();
 
 	/**
 	 * Called to perform any initialization based on the user-provided parameters
 	 */
-	void InitializeFromParameters();
+	UE_API void InitializeFromParameters();
 
 	/**
      * Returns true if notification widgets should be shown when recording.
 	 * It takes into account CacheTrackRecorder project settings, the command line, and global unattended settings.
      */
-	bool ShouldShowNotifications();
+	UE_API bool ShouldShowNotifications();
 
 	/* Called before setting the editor into a fixed time step mode */
-	void BackupEditorTickState();
+	UE_API void BackupEditorTickState();
 
 	/* Sets the editor up to tick in a fixed time step */
-	void ModifyEditorTickState();
+	UE_API void ModifyEditorTickState();
 
 	/* Restores the editor tick state if necessary */
-	void RestoreEditorTickState();
+	UE_API void RestoreEditorTickState();
 
 	/** Called by Tick and Start to make sure we record at start */
-	void InternalTick(float DeltaTime);
+	UE_API void InternalTick(float DeltaTime);
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	/** The state of this recorder instance */
 	ECacheTrackRecorderState State;
@@ -281,7 +283,7 @@ private:
 	/**
 	 * Set the currently active take recorder instance
 	 */
-	static bool SetActiveRecorder(UCacheTrackRecorder* NewActiveRecorder);
+	static UE_API bool SetActiveRecorder(UCacheTrackRecorder* NewActiveRecorder);
 
 	EUpdateClockSource CachedClockSource;
 	TRange<FFrameNumber> CachedPlaybackRange;
@@ -296,3 +298,5 @@ private:
 
 	FSavedState SavedState;
 };
+
+#undef UE_API

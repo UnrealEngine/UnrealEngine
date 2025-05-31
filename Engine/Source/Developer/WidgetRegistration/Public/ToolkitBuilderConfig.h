@@ -8,7 +8,7 @@
 
 // The actual struct that contains the properties saved for an FEditableToolPalette
 USTRUCT()
-struct WIDGETREGISTRATION_API FEditableToolPaletteSettings
+struct FEditableToolPaletteSettings
 {
 	GENERATED_BODY()
 	

@@ -10,26 +10,28 @@
 #include "Storage/Clients/BundleStorageClient.h"
 #include "Storage/Clients/KeyValueStorageClient.h"
 
+#define UE_API HORDE_API
+
 class FPacketWriter;
 
 /**
  * Writes blobs into bundles
  */
-class HORDE_API FBundleWriter final : public FBlobWriter
+class FBundleWriter final : public FBlobWriter
 {
 public:
-	FBundleWriter(TSharedRef<FKeyValueStorageClient> InStorageClient, FUtf8String InBasePath, const FBundleOptions& InOptions);
-	~FBundleWriter();
+	UE_API FBundleWriter(TSharedRef<FKeyValueStorageClient> InStorageClient, FUtf8String InBasePath, const FBundleOptions& InOptions);
+	UE_API ~FBundleWriter();
 
 	// Inherited from FBlobWriter
-	void Flush() override;
-	TUniquePtr<FBlobWriter> Fork() override;
-	virtual void AddAlias(const FAliasInfo& AliasInfo) override;
-	virtual void AddImport(FBlobHandle Target) override;
-	virtual void AddRef(const FRefName& RefName, const FRefOptions& Options) override;
-	virtual FBlobHandle CompleteBlob(const FBlobType& InType) override;
-	virtual FMutableMemoryView GetOutputBufferAsSpan(size_t UsedSize, size_t DesiredSize) override;
-	virtual void Advance(size_t Size) override;
+	UE_API void Flush() override;
+	UE_API TUniquePtr<FBlobWriter> Fork() override;
+	UE_API virtual void AddAlias(const FAliasInfo& AliasInfo) override;
+	UE_API virtual void AddImport(FBlobHandle Target) override;
+	UE_API virtual void AddRef(const FRefName& RefName, const FRefOptions& Options) override;
+	UE_API virtual FBlobHandle CompleteBlob(const FBlobType& InType) override;
+	UE_API virtual FMutableMemoryView GetOutputBufferAsSpan(size_t UsedSize, size_t DesiredSize) override;
+	UE_API virtual void Advance(size_t Size) override;
 
 private:
 	class FPendingExportHandleData;
@@ -51,6 +53,8 @@ private:
 	//	std::vector<std::pair<FBlobHandle, FAliasInfo>> PendingExportAliases;
 	//	FChunkedBlobWriter EncodedPacketWriter;
 
-	void StartPacket();
-	void FinishPacket();
+	UE_API void StartPacket();
+	UE_API void FinishPacket();
 };
+
+#undef UE_API

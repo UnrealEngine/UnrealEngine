@@ -8,8 +8,8 @@
 /**
  * Editor-Only variant of UScriptableModularBehaviorTool, which gives access to Editor-Only BP functions
  */
-UCLASS(Transient, Blueprintable)
-class EDITORSCRIPTABLETOOLSFRAMEWORK_API UEditorScriptableModularBehaviorTool : public UScriptableModularBehaviorTool
+UCLASS(MinimalAPI, Transient, Blueprintable)
+class UEditorScriptableModularBehaviorTool : public UScriptableModularBehaviorTool
 {
 	GENERATED_BODY()
 public:

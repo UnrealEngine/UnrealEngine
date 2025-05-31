@@ -7,10 +7,12 @@
 #include "BlobType.h"
 #include "../SharedBufferView.h"
 
+#define UE_API HORDE_API
+
 /**
  * Describes a blob of data in the storage system
  */
-struct HORDE_API FBlob
+struct FBlob
 {
 	/** Type of the blob. */
 	FBlobType Type;
@@ -21,6 +23,8 @@ struct HORDE_API FBlob
 	/** References to other blobs. */
 	TArray<FBlobHandle> References;
 
-	FBlob(const FBlobType& InType, FSharedBufferView InData, TArray<FBlobHandle> InReferences);
-	~FBlob();
+	UE_API FBlob(const FBlobType& InType, FSharedBufferView InData, TArray<FBlobHandle> InReferences);
+	UE_API ~FBlob();
 };
+
+#undef UE_API

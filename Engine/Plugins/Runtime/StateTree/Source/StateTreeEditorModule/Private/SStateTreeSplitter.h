@@ -4,6 +4,8 @@
 #include "StateTreeDiffHelper.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 class SStateTreeView;
 
 namespace UE::StateTree::Diff
@@ -11,7 +13,7 @@ namespace UE::StateTree::Diff
 class FAsyncDiff;
 
 /** Splitter that allows you to provide an FAsyncStateTreeViewDiff to connect like-properties between two or more state tree panels */
-class STATETREEEDITORMODULE_API SDiffSplitter : public SCompoundWidget
+class SDiffSplitter : public SCompoundWidget
 {
 public:
 	class FSlot : public TSlotBase<FSlot>
@@ -28,7 +30,7 @@ public:
 			SLATE_ATTRIBUTE(TSharedPtr<FAsyncDiff>, DifferencesWithRightPanel)
 		SLATE_SLOT_END_ARGS()
 	};
-	static FSlot::FSlotArguments Slot();
+	static UE_API FSlot::FSlotArguments Slot();
 
 	SLATE_BEGIN_ARGS(SDiffSplitter)
 	{
@@ -36,14 +38,14 @@ public:
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void AddSlot(const FSlot::FSlotArguments& SlotArgs, int32 Index = INDEX_NONE);
+	UE_API void AddSlot(const FSlot::FSlotArguments& SlotArgs, int32 Index = INDEX_NONE);
 
-	void HandleSelectionChanged(const FStateSoftPath& StatePath, const FStateSoftPath& SecondaryStatePath);
+	UE_API void HandleSelectionChanged(const FStateSoftPath& StatePath, const FStateSoftPath& SecondaryStatePath);
 
 protected:
-	void HandleSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates);
+	UE_API void HandleSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates);
 
 private:
 	struct FPanel
@@ -69,3 +71,5 @@ private:
 	FStateSoftPath SelectedState;
 };
 } // UE::StateTree::Diff
+
+#undef UE_API

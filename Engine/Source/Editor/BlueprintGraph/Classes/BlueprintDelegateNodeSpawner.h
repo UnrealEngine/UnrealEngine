@@ -12,6 +12,8 @@
 
 #include "BlueprintDelegateNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FMulticastDelegateProperty;
 class UK2Node_BaseMCDelegate;
 class UObject;
@@ -21,8 +23,8 @@ class UObject;
  * "action" portion for certain FBlueprintActionMenuItems. Evolved from 
  * FEdGraphSchemaAction_K2Delegate, FEdGraphSchemaAction_K2AssignDelegate, etc.
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintDelegateNodeSpawner : public UBlueprintFieldNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintDelegateNodeSpawner : public UBlueprintFieldNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -37,7 +39,7 @@ public:
 	 * @param  Outer		Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintDelegateNodeSpawner* Create(TSubclassOf<UK2Node_BaseMCDelegate> NodeClass, FMulticastDelegateProperty const* const Property, UObject* Outer = nullptr);
+	static UE_API UBlueprintDelegateNodeSpawner* Create(TSubclassOf<UK2Node_BaseMCDelegate> NodeClass, FMulticastDelegateProperty const* const Property, UObject* Outer = nullptr);
 
 	/**
 	 * Accessor to the delegate property that this spawner wraps (the delegate
@@ -45,5 +47,7 @@ public:
 	 *
 	 * @return The delegate property that this was initialized with.
 	 */
-	FMulticastDelegateProperty const* GetDelegateProperty() const;
+	UE_API FMulticastDelegateProperty const* GetDelegateProperty() const;
 };
+
+#undef UE_API

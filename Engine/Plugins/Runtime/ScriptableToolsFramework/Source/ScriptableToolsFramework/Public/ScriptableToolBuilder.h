@@ -5,6 +5,8 @@
 #include "InteractiveToolBuilder.h"
 #include "ScriptableToolBuilder.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
+
 
 namespace ScriptableToolBuilderHelpers
 {
@@ -17,16 +19,16 @@ class UScriptableInteractiveTool;
  * UBaseScriptableToolBuilder is a trivial base UInteractiveToolBuilder for any UScriptableInteractiveTool subclass.
  * CanBuildTool will return true as long as the ToolClass is a valid UClass.
  */
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UBaseScriptableToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UBaseScriptableToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
 
 	TWeakObjectPtr<UClass> ToolClass;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 UINTERFACE(MinimalAPI, BlueprintType)
@@ -45,8 +47,8 @@ public:
 	virtual void SetupTool(const FToolBuilderState& SceneState, UInteractiveTool* Tool) const = 0;
 };
 
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UCustomScriptableToolBuilderComponentBase : public UObject
+UCLASS(MinimalAPI)
+class UCustomScriptableToolBuilderComponentBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -55,18 +57,18 @@ public:
 };
 
 
-UCLASS(Transient, Blueprintable, Hidden)
-class SCRIPTABLETOOLSFRAMEWORK_API UCustomScriptableToolBuilderContainer : public UBaseScriptableToolBuilder
+UCLASS(MinimalAPI, Transient, Blueprintable, Hidden)
+class UCustomScriptableToolBuilderContainer : public UBaseScriptableToolBuilder
 {
 	GENERATED_BODY()
 
 
 public:
 
-	void Initialize(TObjectPtr<UCustomScriptableToolBuilderComponentBase> BuilderInstanceIn);
+	UE_API void Initialize(TObjectPtr<UCustomScriptableToolBuilderComponentBase> BuilderInstanceIn);
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 private:
 
@@ -80,25 +82,25 @@ private:
 *
 */
 
-UCLASS(Transient, Blueprintable, Abstract)
-class SCRIPTABLETOOLSFRAMEWORK_API UCustomScriptableToolBuilder : public UCustomScriptableToolBuilderComponentBase, public ICustomScriptableToolBuilderBaseInterface
+UCLASS(MinimalAPI, Transient, Blueprintable, Abstract)
+class UCustomScriptableToolBuilder : public UCustomScriptableToolBuilderComponentBase, public ICustomScriptableToolBuilderBaseInterface
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ScriptableToolBuilder|Events")
-	bool OnCanBuildTool(const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
+	UE_API bool OnCanBuildTool(const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
 
-	bool OnCanBuildTool_Implementation(const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
+	UE_API bool OnCanBuildTool_Implementation(const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ScriptableToolBuilder|Events")
-	void OnSetupTool(UScriptableInteractiveTool* Tool, const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
+	UE_API void OnSetupTool(UScriptableInteractiveTool* Tool, const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
 
-	void OnSetupTool_Implementation(UScriptableInteractiveTool* Tool, const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
+	UE_API void OnSetupTool_Implementation(UScriptableInteractiveTool* Tool, const TArray<AActor*>& SelectedActors, const TArray<UActorComponent*>& SelectedComponents) const;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void SetupTool(const FToolBuilderState& SceneState, UInteractiveTool* Tool) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void SetupTool(const FToolBuilderState& SceneState, UInteractiveTool* Tool) const override;
 };
 
 
@@ -108,14 +110,14 @@ public:
 * 
 */
 
-UCLASS(Blueprintable)
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableToolTargetRequirements : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UScriptableToolTargetRequirements : public UObject
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableToolBuilder|ToolTargets")
-	static UPARAM(DisplayName = "New Target Requirements") UScriptableToolTargetRequirements*
+	static UE_API UPARAM(DisplayName = "New Target Requirements") UScriptableToolTargetRequirements*
 	BuildToolTargetRequirements(TArray<UClass*> RequirementInterfaces);
 
 	const FToolTargetTypeRequirements& GetRequirements() const { return Requirements; };
@@ -132,27 +134,27 @@ private:
 
 };
 
-UCLASS(Transient, Blueprintable, Abstract)
-class SCRIPTABLETOOLSFRAMEWORK_API UToolTargetScriptableToolBuilder: public UCustomScriptableToolBuilderComponentBase, public ICustomScriptableToolBuilderBaseInterface
+UCLASS(MinimalAPI, Transient, Blueprintable, Abstract)
+class UToolTargetScriptableToolBuilder: public UCustomScriptableToolBuilderComponentBase, public ICustomScriptableToolBuilderBaseInterface
 {
 	GENERATED_BODY()
 
 public:
 
-	void Initialize();
+	UE_API void Initialize();
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Tool Targets")
-	UScriptableToolTargetRequirements* GetToolTargetRequirements() const;
+	UE_API UScriptableToolTargetRequirements* GetToolTargetRequirements() const;
 
-	virtual UScriptableToolTargetRequirements* GetToolTargetRequirements_Implementation() const;
+	UE_API virtual UScriptableToolTargetRequirements* GetToolTargetRequirements_Implementation() const;
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ScriptableToolBuilder|Events")
-	void OnSetupTool(UScriptableInteractiveTool* Tool) const;
+	UE_API void OnSetupTool(UScriptableInteractiveTool* Tool) const;
 
-	void OnSetupTool_Implementation(UScriptableInteractiveTool* Tool) const;
+	UE_API void OnSetupTool_Implementation(UScriptableInteractiveTool* Tool) const;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void SetupTool(const FToolBuilderState& SceneState, UInteractiveTool* Tool) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void SetupTool(const FToolBuilderState& SceneState, UInteractiveTool* Tool) const override;
 	
 private:
 
@@ -160,3 +162,5 @@ private:
 	TObjectPtr<UScriptableToolTargetRequirements> Requirements;
 
 };
+
+#undef UE_API

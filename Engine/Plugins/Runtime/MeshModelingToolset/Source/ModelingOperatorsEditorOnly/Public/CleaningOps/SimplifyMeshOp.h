@@ -11,6 +11,8 @@
 
 #include "SimplifyMeshOp.generated.h"
 
+#define UE_API MODELINGOPERATORSEDITORONLY_API
+
 struct FMeshDescription;
 class IMeshReduction;
 
@@ -65,7 +67,7 @@ namespace Geometry
 {
 
 
-class MODELINGOPERATORSEDITORONLY_API FSimplifyMeshOp : public FDynamicMeshOperator
+class FSimplifyMeshOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FSimplifyMeshOp() {}
@@ -114,7 +116,7 @@ public:
 	 * @param Progress If non-null, can early-out if this is set to request cancellation
 	 * @return true if succeeded, false otherwise (e.g. if cancelled)
 	 */
-	static bool ComputeStandardSimplifier(IMeshReduction* MeshReduction, const FMeshDescription& SrcMeshDescription, FDynamicMesh3& OutResult,
+	static UE_API bool ComputeStandardSimplifier(IMeshReduction* MeshReduction, const FMeshDescription& SrcMeshDescription, FDynamicMesh3& OutResult,
 		float PercentReduction, bool bTriBasedReduction, bool bDiscardAttributes,
 		FProgressCancel* Progress = nullptr);
 
@@ -128,8 +130,10 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

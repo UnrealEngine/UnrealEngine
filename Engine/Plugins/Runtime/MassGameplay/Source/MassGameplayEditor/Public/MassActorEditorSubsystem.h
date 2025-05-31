@@ -5,11 +5,13 @@
 #include "EditorSubsystem.h"
 #include "MassActorEditorSubsystem.generated.h"
 
+#define UE_API MASSGAMEPLAYEDITOR_API
+
 
 struct FMassActorManager;
 
-UCLASS()
-class MASSGAMEPLAYEDITOR_API UMassActorEditorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UMassActorEditorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
@@ -17,7 +19,9 @@ public:
 	FMassActorManager& GetMutableActorManager() { return *ActorManager.Get(); }
 
 protected:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	TSharedPtr<FMassActorManager> ActorManager;
 };
+
+#undef UE_API

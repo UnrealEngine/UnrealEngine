@@ -39,36 +39,36 @@ struct FMassTraitInspectionContext
  * traits supply a fragment they need.
  * It also serves to post trait validation information and fix options to the MessageLog.
  */
-UCLASS()
-class MASSGAMEPLAYEDITOR_API UMassTraitRepository : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UMassTraitRepository : public UEditorSubsystem
 {
 	GENERATED_BODY()
 	
 public:
-	static UWorld* GetInvestigationWorld();
+	static MASSGAMEPLAYEDITOR_API UWorld* GetInvestigationWorld();
 
-	TConstArrayView<FName> GetTraitsNameAddingElements(const FName ElementName);
-	TWeakObjectPtr<UClass> GetTraitClass(const FName TraitClassName) const;
+	MASSGAMEPLAYEDITOR_API TConstArrayView<FName> GetTraitsNameAddingElements(const FName ElementName);
+	MASSGAMEPLAYEDITOR_API TWeakObjectPtr<UClass> GetTraitClass(const FName TraitClassName) const;
 
 protected:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MASSGAMEPLAYEDITOR_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MASSGAMEPLAYEDITOR_API virtual void Deinitialize() override;
 
 #if WITH_MASSENTITY_DEBUG
 	/** 
 	 * Note that the function does nothing until InitRepository is called. This is done to avoid collecting trait
 	 * data until it's actually necessary.
 	 */
-	void OnNewTraitType(UMassEntityTraitBase& Trait);
+	MASSGAMEPLAYEDITOR_API void OnNewTraitType(UMassEntityTraitBase& Trait);
 
-	void OnDebugEvent(const FName EventName, FConstStructView Payload, EMassDebugMessageSeverity SeverityOverride);
+	MASSGAMEPLAYEDITOR_API void OnDebugEvent(const FName EventName, FConstStructView Payload, EMassDebugMessageSeverity SeverityOverride);
 #endif // WITH_MASSENTITY_DEBUG
 	/** 
 	 * The method gathers all existing trait classes and processed them. We don't do that on subsystem's init since
 	 * very often the data won't be needed during the given editor run. We call the function lazily the first time 
 	 * the data is needed.
 	 */
-	void InitRepository();
+	MASSGAMEPLAYEDITOR_API void InitRepository();
 
 	FDelegateHandle OnNewTraitTypeHandle;
 	struct FTraitAndElements
@@ -87,7 +87,7 @@ protected:
 	/** We initialize the repository's data lazily and this property indicates whether it has been already done. */
 	bool bIsRepositoryInitialized;
 
-	static TWeakObjectPtr<UWorld> GlobalInvestigationWorld;
+	static MASSGAMEPLAYEDITOR_API TWeakObjectPtr<UWorld> GlobalInvestigationWorld;
 };
 
 

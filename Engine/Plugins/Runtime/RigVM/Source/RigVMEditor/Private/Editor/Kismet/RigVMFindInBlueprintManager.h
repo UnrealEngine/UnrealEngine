@@ -70,83 +70,83 @@ typedef TSharedPtr<FRigVMImaginaryFiBData, ESPMode::ThreadSafe> FRigVMImaginaryF
 /**
  *Const values for Find-in-Blueprints to tag searchable data
  */
-struct RIGVMEDITOR_API FRigVMFindInBlueprintSearchTags
+struct FRigVMFindInBlueprintSearchTags
 {
 	/** Properties tag, for Blueprint variables */
-	static const FText FiB_Properties;
+	static RIGVMEDITOR_API const FText FiB_Properties;
 
 	/** Components tags */
-	static const FText FiB_Components;
-	static const FText FiB_IsSCSComponent;
+	static RIGVMEDITOR_API const FText FiB_Components;
+	static RIGVMEDITOR_API const FText FiB_IsSCSComponent;
 	/** End Components tags */
 
 	/** Nodes tag */
-	static const FText FiB_Nodes;
+	static RIGVMEDITOR_API const FText FiB_Nodes;
 
 	/** Schema Name tag, to identify the schema that a graph uses */
-	static const FText FiB_SchemaName;
+	static RIGVMEDITOR_API const FText FiB_SchemaName;
 	/** Uber graphs tag */
-	static const FText FiB_UberGraphs;
+	static RIGVMEDITOR_API const FText FiB_UberGraphs;
 	/** Function graph tag */
-	static const FText FiB_Functions;
+	static RIGVMEDITOR_API const FText FiB_Functions;
 	/** Macro graph tag */
-	static const FText FiB_Macros;
+	static RIGVMEDITOR_API const FText FiB_Macros;
 	/** Sub graph tag, for any sub-graphs in a Blueprint */
-	static const FText FiB_SubGraphs;
+	static RIGVMEDITOR_API const FText FiB_SubGraphs;
 	/** Extension graph tag, for any graphs in a Blueprint Extension */
-	static const FText FiB_ExtensionGraphs;
+	static RIGVMEDITOR_API const FText FiB_ExtensionGraphs;
 	/** Blueprint extension tag. */
-	static const FText FiB_Extensions;
+	static RIGVMEDITOR_API const FText FiB_Extensions;
 
 	/** Name tag */
-	static const FText FiB_Name;
+	static RIGVMEDITOR_API const FText FiB_Name;
 	/** Native Name tag */
-	static const FText FiB_NativeName;
+	static RIGVMEDITOR_API const FText FiB_NativeName;
 	/** Class Name tag */
-	static const FText FiB_ClassName;
+	static RIGVMEDITOR_API const FText FiB_ClassName;
 	/** NodeGuid tag */
-	static const FText FiB_NodeGuid;
+	static RIGVMEDITOR_API const FText FiB_NodeGuid;
 	/** Default value */
-	static const FText FiB_DefaultValue;
+	static RIGVMEDITOR_API const FText FiB_DefaultValue;
 	/** Tooltip tag */
-	static const FText FiB_Tooltip;
+	static RIGVMEDITOR_API const FText FiB_Tooltip;
 	/** Description tag */
-	static const FText FiB_Description;
+	static RIGVMEDITOR_API const FText FiB_Description;
 	/** Comment tag */
-	static const FText FiB_Comment;
+	static RIGVMEDITOR_API const FText FiB_Comment;
 	/** Path tag */
-	static const FText FiB_Path;
+	static RIGVMEDITOR_API const FText FiB_Path;
 	/** Parent Class tag */
-	static const FText FiB_ParentClass;
+	static RIGVMEDITOR_API const FText FiB_ParentClass;
 	/** Interfaces tag */
-	static const FText FiB_Interfaces;
+	static RIGVMEDITOR_API const FText FiB_Interfaces;
 	/** Class that originally defined the function tag */
-	static const FText FiB_FuncOriginClass;
+	static RIGVMEDITOR_API const FText FiB_FuncOriginClass;
 
 	/** Pin type tags */
 
 	/** Pins tag */
-	static const FText FiB_Pins;
+	static RIGVMEDITOR_API const FText FiB_Pins;
 
 	/** Pin Category tag */
-	static const FText FiB_PinCategory;
+	static RIGVMEDITOR_API const FText FiB_PinCategory;
 	/** Pin Sub-Category tag */
-	static const FText FiB_PinSubCategory;
+	static RIGVMEDITOR_API const FText FiB_PinSubCategory;
 	/** Pin object class tag */
-	static const FText FiB_ObjectClass;
+	static RIGVMEDITOR_API const FText FiB_ObjectClass;
 	/** Pin IsArray tag */
-	static const FText FiB_IsArray;
+	static RIGVMEDITOR_API const FText FiB_IsArray;
 	/** Pin IsReference tag */
-	static const FText FiB_IsReference;
+	static RIGVMEDITOR_API const FText FiB_IsReference;
 	/** Glyph icon tag */
-	static const FText FiB_Glyph;
+	static RIGVMEDITOR_API const FText FiB_Glyph;
 	/** Style set the glyph belongs to */
-	static const FText FiB_GlyphStyleSet;
+	static RIGVMEDITOR_API const FText FiB_GlyphStyleSet;
 	/** Glyph icon color tag */
-	static const FText FiB_GlyphColor;
+	static RIGVMEDITOR_API const FText FiB_GlyphColor;
 
 	// Identifier for metadata storage, completely unsearchable tag
-	static const FText FiBMetaDataTag;
+	static RIGVMEDITOR_API const FText FiBMetaDataTag;
 	/** End const values for Find-in-Blueprint */
 };
 #endif
@@ -288,13 +288,13 @@ enum ERigVMSearchQueryFilter
 // 	FText Value;
 // };
 
-struct RIGVMEDITOR_API FRigVMFiBMD
+struct FRigVMFiBMD
 {
-	static const FString FiBSearchableMD;
-	static const FString FiBSearchableShallowMD;
-	static const FString FiBSearchableExplicitMD;
-	static const FString FiBSearchableHiddenExplicitMD;
-	static const FString FiBSearchableFormatVersionMD;
+	static RIGVMEDITOR_API const FString FiBSearchableMD;
+	static RIGVMEDITOR_API const FString FiBSearchableShallowMD;
+	static RIGVMEDITOR_API const FString FiBSearchableExplicitMD;
+	static RIGVMEDITOR_API const FString FiBSearchableHiddenExplicitMD;
+	static RIGVMEDITOR_API const FString FiBSearchableFormatVersionMD;
 };
 
 /** Which assets to index for caching */
@@ -335,7 +335,7 @@ enum class ERigVMFiBCacheOpFlags
 ENUM_CLASS_FLAGS(ERigVMFiBCacheOpFlags);
 
 /** Options to configure the bulk caching task */
-struct RIGVMEDITOR_API FRigVMFindInBlueprintCachingOptions
+struct FRigVMFindInBlueprintCachingOptions
 {
 	/** Type of caching operation */
 	ERigVMFiBCacheOpType OpType = ERigVMFiBCacheOpType::CachePendingAssets;
@@ -366,32 +366,32 @@ ENUM_CLASS_FLAGS(ERigVMAddOrUpdateBlueprintSearchMetadataFlags);
 // FRigVMFindInBlueprintsResult
 
 /* Item that matched the search results */
-class RIGVMEDITOR_API FRigVMFindInBlueprintsResult : public TSharedFromThis< FRigVMFindInBlueprintsResult >
+class FRigVMFindInBlueprintsResult : public TSharedFromThis< FRigVMFindInBlueprintsResult >
 {
 public:
 	FRigVMFindInBlueprintsResult() = default;
 	virtual ~FRigVMFindInBlueprintsResult() = default;
 
 	/* Create a root */
-	explicit FRigVMFindInBlueprintsResult(const FText& InDisplayText);
+	RIGVMEDITOR_API explicit FRigVMFindInBlueprintsResult(const FText& InDisplayText);
 
 	/* Called when user clicks on the search item */
-	virtual FReply OnClick();
+	RIGVMEDITOR_API virtual FReply OnClick();
 
 	/* Get Category for this search result */
-	virtual FText GetCategory() const;
+	RIGVMEDITOR_API virtual FText GetCategory() const;
 
 	/* Create an icon to represent the result */
-	virtual TSharedRef<SWidget>	CreateIcon() const;
+	RIGVMEDITOR_API virtual TSharedRef<SWidget>	CreateIcon() const;
 
 	/** Finalizes any content for the search data that was unsafe to do on a separate thread */
 	virtual void FinalizeSearchData() {};
 
 	/* Gets the comment on this node if any */
-	FString GetCommentText() const;
+	RIGVMEDITOR_API FString GetCommentText() const;
 
 	/** gets the blueprint housing all these search results */
-	UBlueprint* GetParentBlueprint() const;
+	RIGVMEDITOR_API UBlueprint* GetParentBlueprint() const;
 
 	/**
 	* Parses search info for specific data important for displaying the search result in an easy to understand format
@@ -404,10 +404,10 @@ public:
 	virtual void ParseSearchInfo(FText InKey, FText InValue) {};
 
 	/** Returns the Object represented by this search information give the Blueprint it can be found in */
-	virtual UObject* GetObject(UBlueprint* InBlueprint) const;
+	RIGVMEDITOR_API virtual UObject* GetObject(UBlueprint* InBlueprint) const;
 
 	/** Returns the display string for the row */
-	FText GetDisplayString() const;
+	RIGVMEDITOR_API FText GetDisplayString() const;
 
 public:
 	/*Any children listed under this category */
@@ -428,7 +428,7 @@ typedef TSharedPtr<FRigVMFindInBlueprintsResult> FRigVMSearchResult;
 ////////////////////////////////////
 // FRigVMStreamSearch
 
-struct RIGVMEDITOR_API FRigVMStreamSearchOptions
+struct FRigVMStreamSearchOptions
 {
 	/** Filter to limit the FilteredImaginaryResults to */
 	enum ERigVMSearchQueryFilter ImaginaryDataFilter;
@@ -447,40 +447,40 @@ struct RIGVMEDITOR_API FRigVMStreamSearchOptions
 /**
  * Async task for searching Blueprints
  */
-class RIGVMEDITOR_API FRigVMStreamSearch : public FRunnable
+class FRigVMStreamSearch : public FRunnable
 {
 public:
 	/** Constructor */
-	FRigVMStreamSearch(const FString& InSearchValue, const FRigVMStreamSearchOptions& InSearchOptions = FRigVMStreamSearchOptions());
+	RIGVMEDITOR_API FRigVMStreamSearch(const FString& InSearchValue, const FRigVMStreamSearchOptions& InSearchOptions = FRigVMStreamSearchOptions());
 
 	/** Begin FRunnable Interface */
-	virtual bool Init() override;
+	RIGVMEDITOR_API virtual bool Init() override;
 
-	virtual uint32 Run() override;
+	RIGVMEDITOR_API virtual uint32 Run() override;
 
-	virtual void Stop() override;
+	RIGVMEDITOR_API virtual void Stop() override;
 
-	virtual void Exit() override;
+	RIGVMEDITOR_API virtual void Exit() override;
 	/** End FRunnable Interface */
 
 	/** Brings the thread to a safe stop before continuing. */
-	void EnsureCompletion();
+	RIGVMEDITOR_API void EnsureCompletion();
 
 	/** Returns TRUE if the thread is done with it's work. */
-	bool IsComplete() const;
+	RIGVMEDITOR_API bool IsComplete() const;
 
 	/** Returns TRUE if Stop() was called while work is still pending. */
-	bool WasStopped() const;
+	RIGVMEDITOR_API bool WasStopped() const;
 
 	/**
 	 * Appends the items filtered through the search filter to the passed array
 	 *
 	 * @param OutItemsFound		All the items found since last queried
 	 */
-	void GetFilteredItems(TArray<TSharedPtr<class FRigVMFindInBlueprintsResult>>& OutItemsFound);
+	RIGVMEDITOR_API void GetFilteredItems(TArray<TSharedPtr<class FRigVMFindInBlueprintsResult>>& OutItemsFound);
 
 	/** Helper function to query the percent complete this search is */
-	float GetPercentComplete() const;
+	RIGVMEDITOR_API float GetPercentComplete() const;
 
 	/** Returns the Out-of-Date Blueprint count */
 	int32 GetOutOfDateCount() const
@@ -489,7 +489,7 @@ public:
 	}
 
 	/** Returns the FilteredImaginaryResults from the search query, these results have been filtered by the ImaginaryDataFilter. */
-	void GetFilteredImaginaryResults(TArray<FRigVMImaginaryFiBDataSharedPtr>& OutFilteredImaginaryResults);
+	RIGVMEDITOR_API void GetFilteredImaginaryResults(TArray<FRigVMImaginaryFiBDataSharedPtr>& OutFilteredImaginaryResults);
 	
 public:
 	/** Thread to run the cleanup FRunnable on */
@@ -528,19 +528,19 @@ private:
 // FRigVMFindInBlueprintSearchManager
 
 /** Singleton manager for handling all Blueprint searches, helps to manage the going progress of Blueprints, and is thread-safe. */
-class RIGVMEDITOR_API FRigVMFindInBlueprintSearchManager : public FTickableEditorObject
+class FRigVMFindInBlueprintSearchManager : public FTickableEditorObject
 {
 public:
-	static FRigVMFindInBlueprintSearchManager* Instance;
-	static FRigVMFindInBlueprintSearchManager& Get();
+	static RIGVMEDITOR_API FRigVMFindInBlueprintSearchManager* Instance;
+	static RIGVMEDITOR_API FRigVMFindInBlueprintSearchManager& Get();
 
-	FRigVMFindInBlueprintSearchManager();
-	~FRigVMFindInBlueprintSearchManager();
+	RIGVMEDITOR_API FRigVMFindInBlueprintSearchManager();
+	RIGVMEDITOR_API ~FRigVMFindInBlueprintSearchManager();
 
 	//~ Begin FTickableObject Interface
-	virtual void Tick(float DeltaTime) override;
-	virtual bool IsTickable() const override;
-	virtual TStatId GetStatId() const override;
+	RIGVMEDITOR_API virtual void Tick(float DeltaTime) override;
+	RIGVMEDITOR_API virtual bool IsTickable() const override;
+	RIGVMEDITOR_API virtual TStatId GetStatId() const override;
 	//~ End FTickableObject Interface
 
 	/**
@@ -549,7 +549,7 @@ public:
 	 * @param InSearchData		Search data to be applied
 	 * @param bAllowNewEntry	Whether to allow a new entry to be added if a match is not found
 	 */
-	void ApplySearchDataToDatabase(FRigVMSearchData InSearchData, bool bAllowNewEntry = false);
+	RIGVMEDITOR_API void ApplySearchDataToDatabase(FRigVMSearchData InSearchData, bool bAllowNewEntry = false);
 
 	/**
 	 * Given an asset path, locate and return a copy of its matching search data in the index cache.
@@ -557,7 +557,7 @@ public:
 	 * @param InAssetPath				Asset path (search index key).
 	 * @return							Matching search data from the index cache. Will return invalid (empty) search data if a matching entry was not found.
 	 */
-	FRigVMSearchData GetSearchDataForAssetPath(const FSoftObjectPath& InAssetPath);
+	RIGVMEDITOR_API FRigVMSearchData GetSearchDataForAssetPath(const FSoftObjectPath& InAssetPath);
 
 	/**
 	 * Gathers the Blueprint's search metadata and adds or updates it in the cache
@@ -566,14 +566,14 @@ public:
 	 * @param InFlags			Flags to assist with controlling this function's behavior
 	 * @param InVersion			Allows the caller to override the format version to use for caching
 	 */
-	void AddOrUpdateBlueprintSearchMetadata(UBlueprint* InBlueprint, ERigVMAddOrUpdateBlueprintSearchMetadataFlags InFlags = ERigVMAddOrUpdateBlueprintSearchMetadataFlags::None, ERigVMFiBVersion InVersion = ERigVMFiBVersion::RIGVM_FIB_VER_NONE);
+	RIGVMEDITOR_API void AddOrUpdateBlueprintSearchMetadata(UBlueprint* InBlueprint, ERigVMAddOrUpdateBlueprintSearchMetadataFlags InFlags = ERigVMAddOrUpdateBlueprintSearchMetadataFlags::None, ERigVMFiBVersion InVersion = ERigVMFiBVersion::RIGVM_FIB_VER_NONE);
 
 	/**
 	 * Starts a search query, the FiB manager handles where the thread is at in the search query at all times so that post-save of the cache to disk it can correct the index
 	 *
 	 * @param InSearchOriginator		Pointer to the thread object that the query originates from
 	 */
-	void BeginSearchQuery(const class FRigVMStreamSearch* InSearchOriginator);
+	RIGVMEDITOR_API void BeginSearchQuery(const class FRigVMStreamSearch* InSearchOriginator);
 
 	/**
 	 * Continues a search query, returning a single piece of search data
@@ -582,7 +582,7 @@ public:
 	 * @param OutSearchData				Result of the search, if there is any Blueprint search data still available to query
 	 * @return							TRUE if the search was successful, FALSE if the search is complete
 	 */
-	bool ContinueSearchQuery(const class FRigVMStreamSearch* InSearchOriginator, FRigVMSearchData& OutSearchData);
+	RIGVMEDITOR_API bool ContinueSearchQuery(const class FRigVMStreamSearch* InSearchOriginator, FRigVMSearchData& OutSearchData);
 
 	/**
 	 * This function ensures that the passed in search query ends in a safe manner. The search will no longer be valid to this manager, though it does not destroy any objects.
@@ -590,7 +590,7 @@ public:
 	 *
 	 * @param InSearchOriginator	Identifying search stream to be stopped
 	 */
-	void EnsureSearchQueryEnds(const class FRigVMStreamSearch* InSearchOriginator);
+	RIGVMEDITOR_API void EnsureSearchQueryEnds(const class FRigVMStreamSearch* InSearchOriginator);
 
 	/**
 	 * Query how far along a search thread is
@@ -598,7 +598,7 @@ public:
 	 * @param OutSearchData				Result of the search, if there is any Blueprint search data still available to query
 	 * @return							Percent along the search thread is
 	 */
-	float GetPercentComplete(const class FRigVMStreamSearch* InSearchOriginator) const;
+	RIGVMEDITOR_API float GetPercentComplete(const class FRigVMStreamSearch* InSearchOriginator) const;
 
 	/**
 	 * Query for a single, specific Blueprint's search data.
@@ -607,16 +607,16 @@ public:
 	 * @param bInRebuildSearchData		When TRUE the search data will be freshly collected
 	 * @return							The search data, or invalid (empty) search data if not found
 	 */
-	FRigVMSearchData QuerySingleBlueprint(UBlueprint* InBlueprint, bool bInRebuildSearchData);
+	RIGVMEDITOR_API FRigVMSearchData QuerySingleBlueprint(UBlueprint* InBlueprint, bool bInRebuildSearchData);
 
 	/** Processes the encoded string value in the SearchData into the intermediate format, return true if string and version were valid */
-	bool ProcessEncodedValueForUnloadedBlueprint(FRigVMSearchData& SearchData);
+	RIGVMEDITOR_API bool ProcessEncodedValueForUnloadedBlueprint(FRigVMSearchData& SearchData);
 
 	/** Returns the number of unindexed Blueprints, either due to not having been indexed before, or AR data being out-of-date */
-	int32 GetNumberUnindexedAssets() const;
+	RIGVMEDITOR_API int32 GetNumberUnindexedAssets() const;
 
 	/** Returns the number of uncached assets during an active indexing operation */
-	int32 GetNumberUncachedAssets() const;
+	RIGVMEDITOR_API int32 GetNumberUncachedAssets() const;
 
 	/**
 	 * Starts a task to cache Blueprints at a rate of 1 per tick
@@ -624,12 +624,12 @@ public:
 	 * @param InSourceWidget				The source RigVMFindInBlueprints widget, this widget will be informed when caching is complete
 	 * @param InCachingOptions				Options to configure the caching task
 	 */
-	void CacheAllAssets(TWeakPtr< class SRigVMFindInBlueprints > InSourceWidget, const FRigVMFindInBlueprintCachingOptions& InCachingOptions);
+	RIGVMEDITOR_API void CacheAllAssets(TWeakPtr< class SRigVMFindInBlueprints > InSourceWidget, const FRigVMFindInBlueprintCachingOptions& InCachingOptions);
 
 	/**
 	 * Exports a list of all unindexed assets to Saved/RigVMFindInBlueprints_OutdatedAssetList.txt
 	 */
-	void ExportOutdatedAssetList();
+	RIGVMEDITOR_API void ExportOutdatedAssetList();
 
 	/**
 	 * Starts the actual caching process
@@ -637,19 +637,19 @@ public:
 	 * @param bInSourceControlActive		TRUE if source control is active
 	 * @param bInCheckoutAndSave			TRUE if the system should checkout and save all assets that need to be reindexed
 	 */
-	void OnCacheAllUnindexedAssets(bool bInSourceControlActive, bool bInCheckoutAndSave);
+	RIGVMEDITOR_API void OnCacheAllUnindexedAssets(bool bInSourceControlActive, bool bInCheckoutAndSave);
 
 	/** Stops the caching process where it currently is at, the rest can be continued later */
-	void CancelCacheAll(SRigVMFindInBlueprints* InFindInBlueprintWidget);
+	RIGVMEDITOR_API void CancelCacheAll(SRigVMFindInBlueprints* InFindInBlueprintWidget);
 
 	/** Returns the current index in the caching */
-	int32 GetCurrentCacheIndex() const;
+	RIGVMEDITOR_API int32 GetCurrentCacheIndex() const;
 
 	/** Returns the path of the current Blueprint being cached */
-	FSoftObjectPath GetCurrentCacheBlueprintPath() const;
+	RIGVMEDITOR_API FSoftObjectPath GetCurrentCacheBlueprintPath() const;
 
 	/** Returns the progress complete on the caching */
-	float GetCacheProgress() const;
+	RIGVMEDITOR_API float GetCacheProgress() const;
 
 	/** Returns the list of Blueprint paths that failed to cache */
 	TSet<FSoftObjectPath> GetFailedToCachePathList() const { return FailedToCachePaths; }
@@ -661,26 +661,26 @@ public:
 	bool HasCachingFailed() const { return FailedToCachePaths.Num() > 0; };
 
 	/** Callback to note that Blueprint caching is started */
-	void StartedCachingBlueprints(ERigVMFiBCacheOpType InCacheOpType, ERigVMFiBCacheOpFlags InCacheOpFlags);
+	RIGVMEDITOR_API void StartedCachingBlueprints(ERigVMFiBCacheOpType InCacheOpType, ERigVMFiBCacheOpFlags InCacheOpFlags);
 
 	/**
 	 * Callback to note that Blueprint caching is complete
 	 *
 	 * @param InNumberCached		The number of Blueprints cached, to be chopped off the existing array so the rest (if any) can be finished later
 	 */
-	void FinishedCachingBlueprints(ERigVMFiBCacheOpType InCacheOpType, ERigVMFiBCacheOpFlags InCacheOpFlags, int32 InNumberCached, TSet<FSoftObjectPath>& InFailedToCacheList);
+	RIGVMEDITOR_API void FinishedCachingBlueprints(ERigVMFiBCacheOpType InCacheOpType, ERigVMFiBCacheOpFlags InCacheOpFlags, int32 InNumberCached, TSet<FSoftObjectPath>& InFailedToCacheList);
 
 	/** Returns TRUE if Blueprints are being cached. */
-	bool IsCacheInProgress() const;
+	RIGVMEDITOR_API bool IsCacheInProgress() const;
 
 	/** Returns TRUE if unindexed Blueprints are being cached (since this can block the UI) */
-	bool IsUnindexedCacheInProgress() const;
+	RIGVMEDITOR_API bool IsUnindexedCacheInProgress() const;
 
 	/** Returns TRUE if we're still inside the initial asset discovery and registration stage */
-	bool IsAssetDiscoveryInProgress() const;
+	RIGVMEDITOR_API bool IsAssetDiscoveryInProgress() const;
 
 	/** Returns TRUE if there are one or more active asynchronous search queries */
-	bool IsAsyncSearchQueryInProgress() const;
+	RIGVMEDITOR_API bool IsAsyncSearchQueryInProgress() const;
 
 	/** Returns a weak reference to the widget that initiated the current caching operation */
 	TWeakPtr<SRigVMFindInBlueprints> GetSourceCachingWidget() const { return SourceCachingWidget; }
@@ -696,77 +696,77 @@ public:
 	bool ShouldEnableSearchResultTemplates() const { return !bDisableSearchResultTemplates; }
 
 	/** Find or create the global find results widget */
-	TSharedPtr<SRigVMFindInBlueprints> GetGlobalFindResults();
+	RIGVMEDITOR_API TSharedPtr<SRigVMFindInBlueprints> GetGlobalFindResults();
 
 	/** Enable or disable the global find results tab feature */
-	void EnableGlobalFindResults(bool bEnable);
+	RIGVMEDITOR_API void EnableGlobalFindResults(bool bEnable);
 
 	/** Close any orphaned global find results tabs for a particular tab manager */
-	void CloseOrphanedGlobalFindResultsTabs(TSharedPtr<class FTabManager> TabManager);
+	RIGVMEDITOR_API void CloseOrphanedGlobalFindResultsTabs(TSharedPtr<class FTabManager> TabManager);
 
 	/** Returns true if a global find results tab is currently open */
 	bool IsGlobalFindResultsOpen() const { return GlobalFindResults.Num() > 0; }
 
-	void GlobalFindResultsClosed(const TSharedRef<SRigVMFindInBlueprints>& FindResults);
+	RIGVMEDITOR_API void GlobalFindResultsClosed(const TSharedRef<SRigVMFindInBlueprints>& FindResults);
 
 	/** Dumps the full index cache to the given stream (for debugging purposes) */
-	void DumpCache(FArchive& Ar);
+	RIGVMEDITOR_API void DumpCache(FArchive& Ar);
 
 	/** Randomly initiates a partial rebuild of the index cache (for debugging purposes) */
-	void DoRandomIndexCacheRebuild();
+	RIGVMEDITOR_API void DoRandomIndexCacheRebuild();
 
 public:
 	/** Converts a string of hex characters, previously converted by ConvertFTextToHexString, to an FText. */
-	static FText ConvertHexStringToFText(FString InHexString);
+	static RIGVMEDITOR_API FText ConvertHexStringToFText(FString InHexString);
 
 	/** Serializes an FText to memory and converts the memory into a string of hex characters */
-	static FString ConvertFTextToHexString(FText InValue);
+	static RIGVMEDITOR_API FString ConvertFTextToHexString(FText InValue);
 
 	/** Given a fully constructed Find-in-Blueprint FString of searchable data, will parse and construct a JsonObject */
-	static TSharedPtr< class FJsonObject > ConvertJsonStringToObject(FRigVMSearchDataVersionInfo InVersionInfo, const FString& InJsonString, TMap<int32, FText>& OutFTextLookupTable);
+	static RIGVMEDITOR_API TSharedPtr< class FJsonObject > ConvertJsonStringToObject(FRigVMSearchDataVersionInfo InVersionInfo, const FString& InJsonString, TMap<int32, FText>& OutFTextLookupTable);
 
 	/** Generates a human-readable search index for the given Blueprint (for debugging purposes) */
-	static FString GenerateSearchIndexForDebugging(UBlueprint* InBlueprint);
+	static RIGVMEDITOR_API FString GenerateSearchIndexForDebugging(UBlueprint* InBlueprint);
 
 private:
 	/** Initializes the FiB manager */
-	void Initialize();
+	RIGVMEDITOR_API void Initialize();
 
 	/** Callback hook during pre-garbage collection, pauses all processing searches so that the GC can do it's job */ 
-	void PauseFindInBlueprintSearch();
+	RIGVMEDITOR_API void PauseFindInBlueprintSearch();
 
 	/** Callback hook during post-garbage collection, saves the cache to disk and unpauses all processing searches */
-	void UnpauseFindInBlueprintSearch();
+	RIGVMEDITOR_API void UnpauseFindInBlueprintSearch();
 
 	/** Callback hook from the Asset Registry when an asset is added */
-	void OnAssetAdded(const struct FAssetData& InAssetData);
+	RIGVMEDITOR_API void OnAssetAdded(const struct FAssetData& InAssetData);
 
 	/** Callback hook from the Asset Registry, marks the asset for deletion from the cache */
-	void OnAssetRemoved(const struct FAssetData& InAssetData);
+	RIGVMEDITOR_API void OnAssetRemoved(const struct FAssetData& InAssetData);
 
 	/** Callback hook from the Asset Registry, marks the asset for deletion from the cache */
-	void OnAssetRenamed(const struct FAssetData& InAssetData, const FString& InOldName);
+	RIGVMEDITOR_API void OnAssetRenamed(const struct FAssetData& InAssetData, const FString& InOldName);
 
 	/** Callback hook from the Asset Registry, signals that the initial asset discovery stage has been completed */
-	void OnAssetRegistryFilesLoaded();
+	RIGVMEDITOR_API void OnAssetRegistryFilesLoaded();
 
 	/** Callback hook from the Asset Registry when an asset is loaded */
-	void OnAssetLoaded(class UObject* InAsset);
+	RIGVMEDITOR_API void OnAssetLoaded(class UObject* InAsset);
 
 	/** Callback from Kismet when a Blueprint is unloaded */
-	void OnBlueprintUnloaded(class UBlueprint* InBlueprint);
+	RIGVMEDITOR_API void OnBlueprintUnloaded(class UBlueprint* InBlueprint);
 
 	/** Callback hook from the Reload manager that indicates that a module has been reloaded */
-	void OnReloadComplete(EReloadCompleteReason Reason);
+	RIGVMEDITOR_API void OnReloadComplete(EReloadCompleteReason Reason);
 
 	/** Returns a copy of the search data that's cached at the given index. Will return invalid (empty) search data if the index is out of range */
-	FRigVMSearchData GetSearchDataForIndex(int32 CacheIndex);
+	RIGVMEDITOR_API FRigVMSearchData GetSearchDataForIndex(int32 CacheIndex);
 
 	/** Cleans the cache of any excess data from Blueprints that have been moved, renamed, or deleted. Occurs during post-garbage collection */
-	void CleanCache();
+	RIGVMEDITOR_API void CleanCache();
 
 	/** Builds the cache from all available Blueprint assets that the asset registry has discovered at the time of this function. Occurs on startup */
-	void BuildCache();
+	RIGVMEDITOR_API void BuildCache();
 
 	/**
 	 * Helper to properly add a Blueprint's SearchData to the database
@@ -774,25 +774,25 @@ private:
 	 * @param InSearchData		Data to add to the database
 	 * @return					Index into the SearchArray for looking up the added item
 	 */
-	int32 AddSearchDataToDatabase(FRigVMSearchData InSearchData);
+	RIGVMEDITOR_API int32 AddSearchDataToDatabase(FRigVMSearchData InSearchData);
 
 	/** Removes a Blueprint from being managed by the FiB system by passing in the UBlueprint's path */
-	void RemoveBlueprintByPath(const FSoftObjectPath& InPath);
+	RIGVMEDITOR_API void RemoveBlueprintByPath(const FSoftObjectPath& InPath);
 
 	/** Adds a new search database entry for unloaded asset data */
-	void AddUnloadedBlueprintSearchMetadata(const FAssetData& InAssetData);
+	RIGVMEDITOR_API void AddUnloadedBlueprintSearchMetadata(const FAssetData& InAssetData);
 
 	/** Begins the process of extracting FiB data from an unloaded asset */
-	void ExtractUnloadedFiBData(const FAssetData& InAssetData, FString* InFiBData, FName InKeyForFiBData, ERigVMFiBVersion InFiBDataVersion);
+	RIGVMEDITOR_API void ExtractUnloadedFiBData(const FAssetData& InAssetData, FString* InFiBData, FName InKeyForFiBData, ERigVMFiBVersion InFiBDataVersion);
 
 	/** Determines the global find results tab label */
-	FText GetGlobalFindResultsTabLabel(int32 TabIdx);
+	RIGVMEDITOR_API FText GetGlobalFindResultsTabLabel(int32 TabIdx);
 
 	/** Handler for a request to spawn a new global find results tab */
-	TSharedRef<SDockTab> SpawnGlobalFindResultsTab(const FSpawnTabArgs& SpawnTabArgs, int32 TabIdx);
+	RIGVMEDITOR_API TSharedRef<SDockTab> SpawnGlobalFindResultsTab(const FSpawnTabArgs& SpawnTabArgs, int32 TabIdx);
 
 	/** Creates and opens a new global find results tab */
-	TSharedPtr<SRigVMFindInBlueprints> OpenGlobalFindResultsTab();
+	RIGVMEDITOR_API TSharedPtr<SRigVMFindInBlueprints> OpenGlobalFindResultsTab();
 
 protected:
 	/** Contains info about an active search query */
@@ -815,13 +815,13 @@ protected:
 	typedef TSharedPtr<FActiveSearchQuery, ESPMode::ThreadSafe> FActiveSearchQueryPtr;
 
 	/** Thread-safe access to the active search query that's mapped to the given stream search */
-	FActiveSearchQueryPtr FindSearchQuery(const class FRigVMStreamSearch* InSearchOriginator) const;
+	RIGVMEDITOR_API FActiveSearchQueryPtr FindSearchQuery(const class FRigVMStreamSearch* InSearchOriginator) const;
 
 	/** Returns the next pending search data for the given query and advances the index to the next entry */
-	FRigVMSearchData GetNextSearchDataForQuery(const FRigVMStreamSearch* InSearchOriginator, FActiveSearchQueryPtr InSearchQueryPtr, bool bCheckDeferredList);
+	RIGVMEDITOR_API FRigVMSearchData GetNextSearchDataForQuery(const FRigVMStreamSearch* InSearchOriginator, FActiveSearchQueryPtr InSearchQueryPtr, bool bCheckDeferredList);
 
 	/** If searches are paused, blocks the calling thread until searching is resumed */
-	void BlockSearchQueryIfPaused();
+	RIGVMEDITOR_API void BlockSearchQueryIfPaused();
 
 private:
 	/** Maps the Blueprint paths to their index in the SearchArray */
@@ -913,7 +913,7 @@ private:
 	bool bDisableImmediateAssetDiscovery;
 };
 
-struct RIGVMEDITOR_API FRigVMDisableGatheringDataOnScope
+struct FRigVMDisableGatheringDataOnScope
 {
 	bool bOriginallyEnabled;
 	FRigVMDisableGatheringDataOnScope() : bOriginallyEnabled(FRigVMFindInBlueprintSearchManager::Get().IsGatheringDataEnabled())

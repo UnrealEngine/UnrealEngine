@@ -14,13 +14,15 @@
 #include "Insights/ViewModels/ITimingEvent.h"
 #include "Insights/ViewModels/TimingEventSearch.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FBaseTimingTrack;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTimingEvent : public ITimingEvent
+class FTimingEvent : public ITimingEvent
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEvent, ITimingEvent)
+	INSIGHTS_DECLARE_RTTI(FTimingEvent, ITimingEvent, UE_API)
 
 public:
 	FTimingEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth, uint64 InType = uint64(-1))
@@ -76,8 +78,8 @@ public:
 
 	uint64 GetType() const { return Type; }
 
-	static uint32 ComputeEventColor(uint32 Id);
-	static uint32 ComputeEventColor(const TCHAR* Str);
+	static UE_API uint32 ComputeEventColor(uint32 Id);
+	static UE_API uint32 ComputeEventColor(const TCHAR* Str);
 
 protected:
 	void SetType(uint64 InType) { Type = InType; }
@@ -112,7 +114,7 @@ private:
 
 class FAcceptNoneTimingEventFilter : public ITimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FAcceptNoneTimingEventFilter, ITimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FAcceptNoneTimingEventFilter, ITimingEventFilter, UE_API)
 
 public:
 	FAcceptNoneTimingEventFilter() {}
@@ -128,7 +130,7 @@ public:
 
 class FAcceptAllTimingEventFilter : public ITimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FAcceptAllTimingEventFilter, ITimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FAcceptAllTimingEventFilter, ITimingEventFilter, UE_API)
 
 public:
 	FAcceptAllTimingEventFilter() {}
@@ -144,7 +146,7 @@ public:
 
 class FAggregatedTimingEventFilter : public ITimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FAggregatedTimingEventFilter, ITimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FAggregatedTimingEventFilter, ITimingEventFilter, UE_API)
 
 public:
 	FAggregatedTimingEventFilter() : ChangeNumber(0) {}
@@ -172,7 +174,7 @@ protected:
 
 class FAllAggregatedTimingEventFilter : public FAggregatedTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FAllAggregatedTimingEventFilter, FAggregatedTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FAllAggregatedTimingEventFilter, FAggregatedTimingEventFilter, UE_API)
 
 public:
 	FAllAggregatedTimingEventFilter() {}
@@ -224,7 +226,7 @@ public:
 
 class FAnyAggregatedTimingEventFilter : public FAggregatedTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FAnyAggregatedTimingEventFilter, FAggregatedTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FAnyAggregatedTimingEventFilter, FAggregatedTimingEventFilter, UE_API)
 
 public:
 	FAnyAggregatedTimingEventFilter() {}
@@ -274,9 +276,9 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTimingEventFilter : public ITimingEventFilter
+class FTimingEventFilter : public ITimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventFilter, ITimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FTimingEventFilter, ITimingEventFilter, UE_API)
 
 public:
 	FTimingEventFilter()
@@ -298,7 +300,7 @@ public:
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
 
-	virtual bool FilterTrack(const FBaseTimingTrack& InTrack) const override;
+	UE_API virtual bool FilterTrack(const FBaseTimingTrack& InTrack) const override;
 	virtual bool FilterEvent(const ITimingEvent& InEvent) const override { return true; }
 	virtual bool FilterEvent(double InEventStartTime, double InEventEndTime, uint32 InEventDepth, const TCHAR* InEventName, uint64 InEventType = 0, uint32 InEventColor = 0) const override { return true; }
 	virtual uint32 GetChangeNumber() const override { return ChangeNumber; }
@@ -331,7 +333,7 @@ protected:
 
 class FTimingEventFilterByMinDuration : public FTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByMinDuration, FTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByMinDuration, FTimingEventFilter, UE_API)
 
 public:
 	FTimingEventFilterByMinDuration(double InMinDuration) : MinDuration(InMinDuration) {}
@@ -363,7 +365,7 @@ private:
 
 class FTimingEventFilterByMaxDuration : public FTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByMaxDuration, FTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByMaxDuration, FTimingEventFilter, UE_API)
 
 public:
 	FTimingEventFilterByMaxDuration(double InMaxDuration) : MaxDuration(InMaxDuration) {}
@@ -393,9 +395,9 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FTimingEventFilterByEventType : public FTimingEventFilter
+class FTimingEventFilterByEventType : public FTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByEventType, FTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByEventType, FTimingEventFilter, UE_API)
 
 public:
 	FTimingEventFilterByEventType(uint64 InEventType) : EventType(InEventType) {}
@@ -432,7 +434,7 @@ private:
 
 class FTimingEventFilterByFrameIndex : public FTimingEventFilter
 {
-	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByFrameIndex, FTimingEventFilter)
+	INSIGHTS_DECLARE_RTTI(FTimingEventFilterByFrameIndex, FTimingEventFilter, UE_API)
 
 public:
 	FTimingEventFilterByFrameIndex(uint64 InFrameIndex) : FrameIndex(InFrameIndex) {}
@@ -466,3 +468,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

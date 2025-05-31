@@ -9,8 +9,10 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#define UE_API MATERIALBAKING_API
+
 /** Structure extending EMaterialProperty to allow detailed information about custom output */
-struct MATERIALBAKING_API FMaterialPropertyEx
+struct FMaterialPropertyEx
 {
 	FMaterialPropertyEx(EMaterialProperty Type = MP_MAX, const FName& CustomOutput = NAME_None)
 		: Type(Type)
@@ -47,7 +49,7 @@ struct MATERIALBAKING_API FMaterialPropertyEx
 		return !Other.IsCustomOutput() ? GetTypeHash(Other.Type) : GetTypeHash(Other.CustomOutput);
 	}
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/** The material property */
 	EMaterialProperty Type;
@@ -56,8 +58,10 @@ struct MATERIALBAKING_API FMaterialPropertyEx
 	FName CustomOutput;
 
 	/** The identifier for custom output Clear Coat Bottom Normal (used by shading model Clear Coat) */
-	static const FMaterialPropertyEx ClearCoatBottomNormal;
+	static UE_API const FMaterialPropertyEx ClearCoatBottomNormal;
 
 	/** The identifier for custom output Transmittance Color (used by shading model Thin Translucent) */
-	static const FMaterialPropertyEx TransmittanceColor;
+	static UE_API const FMaterialPropertyEx TransmittanceColor;
 };
+
+#undef UE_API

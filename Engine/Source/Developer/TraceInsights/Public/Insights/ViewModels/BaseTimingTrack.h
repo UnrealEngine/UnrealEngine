@@ -130,11 +130,11 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FBaseTimingTrack : public TSharedFromThis<FBaseTimingTrack>
+class FBaseTimingTrack : public TSharedFromThis<FBaseTimingTrack>
 {
 	friend class FTimingViewDrawHelper;
 
-	INSIGHTS_DECLARE_RTTI_BASE(FBaseTimingTrack)
+	INSIGHTS_DECLARE_RTTI_BASE(FBaseTimingTrack, TRACEINSIGHTS_API)
 
 protected:
 	FBaseTimingTrack()
@@ -150,7 +150,7 @@ protected:
 
 	FBaseTimingTrack(const FBaseTimingTrack&) = delete;
 
-	virtual ~FBaseTimingTrack();
+	TRACEINSIGHTS_API virtual ~FBaseTimingTrack();
 
 public:
 	virtual void Reset()
@@ -167,7 +167,7 @@ public:
 
 	ETimingTrackLocation GetValidLocations() const { return ValidLocations; }
 	ETimingTrackLocation GetLocation() const { return Location; }
-	void SetLocation(ETimingTrackLocation InLocation);
+	TRACEINSIGHTS_API void SetLocation(ETimingTrackLocation InLocation);
 	virtual void OnLocationChanged() { SetDirtyFlag(); }
 
 	int32 GetOrder() const { return Order; }
@@ -238,7 +238,7 @@ public:
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) { return FReply::Unhandled(); }
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) { return FReply::Unhandled(); }
 
-	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder);
+	TRACEINSIGHTS_API virtual void BuildContextMenu(FMenuBuilder& MenuBuilder);
 
 	/**
 	 * Gets the event at a specified position. Leaves the InOutEvent unchanged if no event is found at specified position.
@@ -302,20 +302,20 @@ public:
 	 *
 	 * @note This invalidates the result of `GetChildTracks`.
 	 */
-	void AddChildTrack(TSharedRef<FBaseTimingTrack> Track);
+	TRACEINSIGHTS_API void AddChildTrack(TSharedRef<FBaseTimingTrack> Track);
 
 	/**
 	 * Inserts a child track to this track at the specified index.
 	 * @note This invalidates the result of `GetChildTracks`.
 	 */
-	void AddChildTrack(TSharedRef<FBaseTimingTrack> Track, int32 Index);
+	TRACEINSIGHTS_API void AddChildTrack(TSharedRef<FBaseTimingTrack> Track, int32 Index);
 
 	/**
 	 * Removes the provided track from this track's child tracks.
 	 *
 	 * @note This invalidates the result of `GetChildTracks`.
 	 */
-	void RemoveChildTrack(TSharedRef<FBaseTimingTrack> Track);
+	TRACEINSIGHTS_API void RemoveChildTrack(TSharedRef<FBaseTimingTrack> Track);
 
 	// The reason why FindChildTrackOfType does not consider the inheritance hierarchy is because
 	// if it did, downstream inheritors of specific public track types could break plugins defining
@@ -328,7 +328,7 @@ public:
 	 * Note that the type name is matched exactly (without considering inheritance.)
 	 * You should generally prefer the templated version over this.
 	 */
-	TSharedPtr<FBaseTimingTrack> FindChildTrackOfType(FName TrackTypeName);
+	TRACEINSIGHTS_API TSharedPtr<FBaseTimingTrack> FindChildTrackOfType(FName TrackTypeName);
 
 	/**
 	 * Returns the first child track of the given type.
@@ -345,14 +345,14 @@ public:
 	TWeakPtr<FBaseTimingTrack> GetParentTrack() const { return ParentTrack; }
 	bool IsChildTrack() const { return ParentTrack.IsValid(); }
 
-	float GetChildTracksTopHeight(const FTimingViewLayout& Layout) const;
-	void UpdateChildTracksPosY(const FTimingViewLayout& Layout);
+	TRACEINSIGHTS_API float GetChildTracksTopHeight(const FTimingViewLayout& Layout) const;
+	TRACEINSIGHTS_API void UpdateChildTracksPosY(const FTimingViewLayout& Layout);
 
 	// Legacy API supporting a single track. Do not use in new code.
 	UE_DEPRECATED(5.6, "Loop over GetChildTracks instead")
-	TSharedPtr<FBaseTimingTrack> GetChildTrack() const;
+	TRACEINSIGHTS_API TSharedPtr<FBaseTimingTrack> GetChildTrack() const;
 	UE_DEPRECATED(5.6, "Use AddChildTrack/RemoveChildTrack instead")
-	void SetChildTrack(TSharedPtr<FBaseTimingTrack> InTrack);
+	TRACEINSIGHTS_API void SetChildTrack(TSharedPtr<FBaseTimingTrack> InTrack);
 
 	virtual void SetFilterConfigurator(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator) {}
 
@@ -383,7 +383,7 @@ private:
 	float Height = 0.0f; // height, in Slate units
 	ETimingTrackFlags Flags = ETimingTrackFlags::IsVisible | ETimingTrackFlags::IsDirty;
 
-	static uint64 IdGenerator;
+	static TRACEINSIGHTS_API uint64 IdGenerator;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

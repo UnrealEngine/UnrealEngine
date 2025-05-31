@@ -63,14 +63,14 @@ typedef FMacEditorTargetPlatformControlsParent FHostPlatformEditorTargetPlatform
  * You likely can use just this class without needing to subclass TCookedEditorTargetPlatform at all, but you can do that
  * if needed.
  */
-class COOKEDEDITOR_API ICookedEditorPackageManager
+class ICookedEditorPackageManager
 {
 public:
 
 	/** 
 	 * Construct a package manager for the given TP
 	 */
-	static TUniquePtr<ICookedEditorPackageManager> FactoryForTargetPlatform(bool bIsCookedCooker);
+	static COOKEDEDITOR_API TUniquePtr<ICookedEditorPackageManager> FactoryForTargetPlatform(bool bIsCookedCooker);
 
 	virtual ~ICookedEditorPackageManager()
 	{
@@ -134,19 +134,19 @@ protected:
 	 * @param Path rooted path to look in ("/Engine", etc)
 	 * @param SeachMode Recurse or TopDirectoryOnly
 	 */
-	void AddPackagesFromPath(TArray<FName>& Packages, const TCHAR* Path, EPackageSearchMode SearchMode) const;
+	COOKEDEDITOR_API void AddPackagesFromPath(TArray<FName>& Packages, const TCHAR* Path, EPackageSearchMode SearchMode) const;
 
 	/**
 	 * Allow a subclass to remove packages found in GatherAllPackages
 	 */
-	virtual void FilterGatheredPackages(TArray<FName>& PackageNames) const;
+	COOKEDEDITOR_API virtual void FilterGatheredPackages(TArray<FName>& PackageNames) const;
 
 protected:
 
 	/**
 	 * Meat of this class, this calls other functions that generally will be overridden - subclass needs to pass in disabled plugins
 	 */
-	void GatherAllPackagesExceptDisabled(TArray<FName>& PackageNames, const TArray<FString>& DisabledPlugins) const;
+	COOKEDEDITOR_API void GatherAllPackagesExceptDisabled(TArray<FName>& PackageNames, const TArray<FString>& DisabledPlugins) const;
 };
 
 
@@ -155,7 +155,7 @@ protected:
  * An implentation of ICookedEditorPackageManager that uses BaseGame.ini / DefaultGame.ini to control cooked editor packaging setup
  * 
  */
-class COOKEDEDITOR_API FIniCookedEditorPackageManager : public ICookedEditorPackageManager
+class FIniCookedEditorPackageManager : public ICookedEditorPackageManager
 {
 	TArray<FString> EngineAssetPaths;
 	TArray<FString> ProjectAssetPaths;
@@ -174,25 +174,25 @@ class COOKEDEDITOR_API FIniCookedEditorPackageManager : public ICookedEditorPack
 	int32 CookProgressDisplayMode = 0;
 
 	// gets an array from two sections, depending on bIsCookedCooker setting
-	TArray<FString> GetConfigArray(const TCHAR* Key) const;
+	COOKEDEDITOR_API TArray<FString> GetConfigArray(const TCHAR* Key) const;
 
 	// Load the classes specified from config settings that we need to reference
-	void InitializeClasses();
+	COOKEDEDITOR_API void InitializeClasses();
 public:
 
-	FIniCookedEditorPackageManager(bool bIsCookedCooker);
+	COOKEDEDITOR_API FIniCookedEditorPackageManager(bool bIsCookedCooker);
 
 	// gets an array from two sections, depending on bIsCookedCooker setting
-	static TArray<FString> GetConfigArray(const TCHAR* Key, bool bIsCookedCooker);
+	static COOKEDEDITOR_API TArray<FString> GetConfigArray(const TCHAR* Key, bool bIsCookedCooker);
 
-	virtual void FilterGatheredPackages(TArray<FName>& PackageNames) const override;
-	virtual void InitializeForCook() override;
-	virtual void GetEnginePackagesToCook(TArray<FName>& PackagesToCook) const override;
-	virtual void GetProjectPackagesToCook(TArray<FName>& PackagesToCook) const override;
-	virtual bool AllowObjectToBeCooked(const class UObject* Obj) const override;
-	virtual bool AllowAssetToBeGathered(const struct FAssetData& AssetData) const override;
-	virtual bool AllowEnginePluginContentToBeCooked(const TSharedRef<IPlugin>) const override;
-	virtual bool AllowProjectPluginContentToBeCooked(const TSharedRef<IPlugin>) const override;
+	COOKEDEDITOR_API virtual void FilterGatheredPackages(TArray<FName>& PackageNames) const override;
+	COOKEDEDITOR_API virtual void InitializeForCook() override;
+	COOKEDEDITOR_API virtual void GetEnginePackagesToCook(TArray<FName>& PackagesToCook) const override;
+	COOKEDEDITOR_API virtual void GetProjectPackagesToCook(TArray<FName>& PackagesToCook) const override;
+	COOKEDEDITOR_API virtual bool AllowObjectToBeCooked(const class UObject* Obj) const override;
+	COOKEDEDITOR_API virtual bool AllowAssetToBeGathered(const struct FAssetData& AssetData) const override;
+	COOKEDEDITOR_API virtual bool AllowEnginePluginContentToBeCooked(const TSharedRef<IPlugin>) const override;
+	COOKEDEDITOR_API virtual bool AllowProjectPluginContentToBeCooked(const TSharedRef<IPlugin>) const override;
 	
-	virtual void GatherAllPackages(TArray<FName>& PackageNames) const override;
+	COOKEDEDITOR_API virtual void GatherAllPackages(TArray<FName>& PackageNames) const override;
 };

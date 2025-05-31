@@ -8,12 +8,14 @@
 #include "Logging/LogMacros.h"
 #include "Containers/Ticker.h"
 
+#define UE_API TRACEINSIGHTSFRONTEND_API
+
 DECLARE_LOG_CATEGORY_EXTERN(InsightsAutomationController, Log, All);
 
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSFRONTEND_API FInsightsAutomationController : public TSharedFromThis<FInsightsAutomationController>
+class FInsightsAutomationController : public TSharedFromThis<FInsightsAutomationController>
 {
 	enum class ETestsState
 	{
@@ -23,16 +25,16 @@ class TRACEINSIGHTSFRONTEND_API FInsightsAutomationController : public TSharedFr
 	};
 
 public:
-	virtual ~FInsightsAutomationController();
+	UE_API virtual ~FInsightsAutomationController();
 
-	virtual void Initialize();
+	UE_API virtual void Initialize();
 
-	bool Tick(float DeltaTime);
+	UE_API bool Tick(float DeltaTime);
 
 	void SetAutoQuit(bool InAutoQuit) { bAutoQuit = InAutoQuit; }
 	bool GetAutoQuit() const { return bAutoQuit; }
 
-	void RunTests(const FString& InCmd);
+	UE_API void RunTests(const FString& InCmd);
 
 private:
 	/** The delegate to be invoked when this manager ticks. */
@@ -46,7 +48,9 @@ private:
 	bool bAutoQuit = false;
 	ETestsState RunningTestsState = ETestsState::NotStarted;
 
-	static const TCHAR* AutoQuitMsgOnComplete;
+	static UE_API const TCHAR* AutoQuitMsgOnComplete;
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

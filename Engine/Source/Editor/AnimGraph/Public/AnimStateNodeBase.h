@@ -32,13 +32,13 @@ class UAnimStateNodeBase : public UEdGraphNode
 	// End of UEdGraphNode interface
 
 	// @return the input pin for this state
-	ANIMGRAPH_API virtual UEdGraphPin* GetInputPin() const { return NULL; }
+	virtual UEdGraphPin* GetInputPin() const { return NULL; }
 
 	// @return the output pin for this state
-	ANIMGRAPH_API virtual UEdGraphPin* GetOutputPin() const { return NULL; }
+	virtual UEdGraphPin* GetOutputPin() const { return NULL; }
 
 	// @return the name of this state
-	ANIMGRAPH_API virtual FString GetStateName() const { return TEXT("BaseState"); }
+	virtual FString GetStateName() const { return TEXT("BaseState"); }
 
 	// Populates the OutTransitions array with a list of transition nodes connected to this state
 	ANIMGRAPH_API virtual void GetTransitionList(TArray<class UAnimStateTransitionNode*>& OutTransitions, bool bWantSortedList = false) const;

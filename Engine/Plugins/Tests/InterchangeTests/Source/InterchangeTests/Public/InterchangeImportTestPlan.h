@@ -8,6 +8,8 @@
 
 #include "InterchangeImportTestPlan.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class UInterchangeImportTestStepBase;
 class UInterchangeImportTestStepImport;
 class UInterchangeImportTestStepReimport;
@@ -15,21 +17,21 @@ class UInterchangeImportTestStepReimport;
 /**
 * Define a test plan
 */
-UCLASS(BlueprintType, EditInlineNew, meta=(PrioritizeCategories = "Description Level Definition Import Reimport")) // @TODO: can't find a way to force Run to be below Definition
-class INTERCHANGETESTS_API UInterchangeImportTestPlan : public UObject
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, meta=(PrioritizeCategories = "Description Level Definition Import Reimport")) // @TODO: can't find a way to force Run to be below Definition
+class UInterchangeImportTestPlan : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Deserialize a test plan from Json */
-	bool ReadFromJson(const FString& Filename);
+	UE_API bool ReadFromJson(const FString& Filename);
 
 	/* Serialize a test plan to Json */
-	void WriteToJson(const FString& Filename);
+	UE_API void WriteToJson(const FString& Filename);
 
 public:
-	UInterchangeImportTestPlan();
+	UE_API UInterchangeImportTestPlan();
 
 	/** Test Description */
 	UPROPERTY(EditAnywhere, Category = "Description", Meta = (MultiLine = true))
@@ -55,10 +57,10 @@ public:
 public:
 	/** Click here to immediately run this single test through the automation framework */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Automation")
-	void RunThisTest();	
-	bool IsRunningSynchornously() const;
+	UE_API void RunThisTest();	
+	UE_API bool IsRunningSynchornously() const;
 
-	void SetupLevelForImport();
+	UE_API void SetupLevelForImport();
 	
 	UWorld* GetCurrentWorld() const
 	{	
@@ -70,19 +72,19 @@ public:
 		return GetCurrentWorld()->GetCurrentLevel();
 	}
 
-	void CleanupLevel();
+	UE_API void CleanupLevel();
 
-	virtual void PostLoad() override;
-	void OnAssetLoaded(UObject* Asset);
+	UE_API virtual void PostLoad() override;
+	UE_API void OnAssetLoaded(UObject* Asset);
 
 #if WITH_EDITOR
-	static FSuppressableWarningDialog::EMode GetInterchangeTestPlanWarningDialogMode();
+	static UE_API FSuppressableWarningDialog::EMode GetInterchangeTestPlanWarningDialogMode();
 
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 	
 private:
@@ -96,11 +98,13 @@ private:
 
 namespace UE::Interchange
 {
-	class INTERCHANGETESTS_API FInterchangeImportTestPlanStaticHelpers
+	class FInterchangeImportTestPlanStaticHelpers
 	{
 	public:
-		static FString GetTestNameFromObjectPathString(const FString& InObjectPathString, bool bAddBeautifiedTestNamePrefix = false);
-		static FString GetBeautifiedTestName();
-		static FString GetInterchangeImportTestRootGameFolder();
+		static UE_API FString GetTestNameFromObjectPathString(const FString& InObjectPathString, bool bAddBeautifiedTestNamePrefix = false);
+		static UE_API FString GetBeautifiedTestName();
+		static UE_API FString GetInterchangeImportTestRootGameFolder();
 	};
 }
+
+#undef UE_API

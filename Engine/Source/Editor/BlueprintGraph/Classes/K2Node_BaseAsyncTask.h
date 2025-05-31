@@ -19,6 +19,8 @@
 
 #include "K2Node_BaseAsyncTask.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FBlueprintActionDatabaseRegistrar;
 class FKismetCompilerContext;
 class FMulticastDelegateProperty;
@@ -48,36 +50,36 @@ struct FAsyncTaskPinRedirectMapInfo
  * Base class used for a blueprint node that calls a function and provides asynchronous exec pins when the function is complete.
  * The created proxy object should have RF_StrongRefOnFrame flag.
  */
-UCLASS(Abstract)
-class BLUEPRINTGRAPH_API UK2Node_BaseAsyncTask : public UK2Node
+UCLASS(MinimalAPI, Abstract)
+class UK2Node_BaseAsyncTask : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// UEdGraphNode interface
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
-	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
-	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
-	virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
-	virtual bool IsLatentForMacros() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
+	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
+	UE_API virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
+	UE_API virtual bool IsLatentForMacros() const override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface
-	virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual FName GetCornerIcon() const override;
-	virtual FText GetToolTipHeading() const override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual void GetRedirectPinNames(const UEdGraphPin& Pin, TArray<FString>& RedirectPinNames) const override;
-	virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const override;
+	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual FName GetCornerIcon() const override;
+	UE_API virtual FText GetToolTipHeading() const override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual void GetRedirectPinNames(const UEdGraphPin& Pin, TArray<FString>& RedirectPinNames) const override;
+	UE_API virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const override;
 	// End of UK2Node interface
 
 	/** Returns the primary function that this node will call */
-	UFunction* GetFactoryFunction() const;
+	UE_API UFunction* GetFactoryFunction() const;
 
 protected:
 	/**
@@ -91,7 +93,7 @@ protected:
 	 * @return	True if a successful connection was made to an intermediate node
 	 *			or if one was not necessary. False if a connection was failed.
 	 */
-	bool ExpandDefaultToSelfPin(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, UK2Node_CallFunction* IntermediateProxyNode);
+	UE_API bool ExpandDefaultToSelfPin(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, UK2Node_CallFunction* IntermediateProxyNode);
 	
 	// The name of the function to call to create a proxy object
 	UPROPERTY()
@@ -109,7 +111,7 @@ protected:
 	UPROPERTY()
 	FName ProxyActivateFunctionName;
 
-	struct BLUEPRINTGRAPH_API FBaseAsyncTaskHelper
+	struct FBaseAsyncTaskHelper
 	{
 		struct FOutputPinAndLocalVariable
 		{
@@ -119,23 +121,23 @@ protected:
 			FOutputPinAndLocalVariable(UEdGraphPin* Pin, UK2Node_TemporaryVariable* Var) : OutputPin(Pin), TempVar(Var) {}
 		};
 
-		static bool ValidDataPin(const UEdGraphPin* Pin, EEdGraphPinDirection Direction);
-		static bool CreateDelegateForNewFunction(UEdGraphPin* DelegateInputPin, FName FunctionName, UK2Node* CurrentNode, UEdGraph* SourceGraph, FKismetCompilerContext& CompilerContext);
-		static bool CopyEventSignature(UK2Node_CustomEvent* CENode, UFunction* Function, const UEdGraphSchema_K2* Schema);
-		static bool HandleDelegateImplementation(
+		static UE_API bool ValidDataPin(const UEdGraphPin* Pin, EEdGraphPinDirection Direction);
+		static UE_API bool CreateDelegateForNewFunction(UEdGraphPin* DelegateInputPin, FName FunctionName, UK2Node* CurrentNode, UEdGraph* SourceGraph, FKismetCompilerContext& CompilerContext);
+		static UE_API bool CopyEventSignature(UK2Node_CustomEvent* CENode, UFunction* Function, const UEdGraphSchema_K2* Schema);
+		static UE_API bool HandleDelegateImplementation(
 			FMulticastDelegateProperty* CurrentProperty, const TArray<FBaseAsyncTaskHelper::FOutputPinAndLocalVariable>& VariableOutputs,
 			UEdGraphPin* ProxyObjectPin, UEdGraphPin*& InOutLastThenPin, UEdGraphPin*& OutLastActivatedThenPin,
 			UK2Node* CurrentNode, UEdGraph* SourceGraph, FKismetCompilerContext& CompilerContext);
 
-		static const FName GetAsyncTaskProxyName();
+		static UE_API const FName GetAsyncTaskProxyName();
 	};
 
 	// Pin Redirector support
-	static TMap<FName, FAsyncTaskPinRedirectMapInfo> AsyncTaskPinRedirectMap;
-	static bool bAsyncTaskPinRedirectMapInitialized;
+	static UE_API TMap<FName, FAsyncTaskPinRedirectMapInfo> AsyncTaskPinRedirectMap;
+	static UE_API bool bAsyncTaskPinRedirectMapInitialized;
 
 	/** Expand out the logic to handle the delegate output pins */
-	virtual bool HandleDelegates(
+	UE_API virtual bool HandleDelegates(
 		const TArray<FBaseAsyncTaskHelper::FOutputPinAndLocalVariable>& VariableOutputs, UEdGraphPin* ProxyObjectPin,
 		UEdGraphPin*& InOutLastThenPin, UEdGraph* SourceGraph, FKismetCompilerContext& CompilerContext);
 
@@ -148,8 +150,10 @@ private:
 	*
 	* @param   Pin				The pin you want hover text for (should belong to this node)
 	*/
-	void GeneratePinTooltip(UEdGraphPin& Pin) const;
+	UE_API void GeneratePinTooltip(UEdGraphPin& Pin) const;
 
 	/** Flag used to track validity of pin tooltips, when tooltips are invalid they will be refreshed before being displayed */
 	mutable bool bPinTooltipsValid;
 };
+
+#undef UE_API

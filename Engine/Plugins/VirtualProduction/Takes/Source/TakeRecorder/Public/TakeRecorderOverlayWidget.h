@@ -5,16 +5,18 @@
 #include "Blueprint/UserWidget.h"
 #include "TakeRecorderOverlayWidget.generated.h"
 
+#define UE_API TAKERECORDER_API
+
 class UTakeRecorder;
 
-UCLASS(Blueprintable, BlueprintType)
-class TAKERECORDER_API UTakeRecorderOverlayWidget : public UUserWidget
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UTakeRecorderOverlayWidget : public UUserWidget
 {
 public:
 
 	GENERATED_BODY()
 
-	UTakeRecorderOverlayWidget(const FObjectInitializer& ObjectInitializer);
+	UE_API UTakeRecorderOverlayWidget(const FObjectInitializer& ObjectInitializer);
 
 	/**
 	 * Set the recorder that this overlay is reflecting
@@ -30,3 +32,5 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category="Take Recorder")
 	TObjectPtr<UTakeRecorder> Recorder;
 };
+
+#undef UE_API

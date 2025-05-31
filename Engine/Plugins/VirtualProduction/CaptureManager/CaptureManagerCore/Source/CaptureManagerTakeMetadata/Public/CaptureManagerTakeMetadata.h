@@ -12,8 +12,10 @@
 #include "Math/MathFwd.h"
 #include "ImageCore.h"
 
+#define UE_API CAPTUREMANAGERTAKEMETADATA_API
+
 /** Class for constructing take thumbnails and accessing thumbnail data. */
-class CAPTUREMANAGERTAKEMETADATA_API FTakeThumbnailData
+class FTakeThumbnailData
 {
 public:
 
@@ -26,34 +28,34 @@ public:
 	};
 
 	/** Default thumbnail constructor. */
-	FTakeThumbnailData();
+	UE_API FTakeThumbnailData();
 
 	/** Construct thumbnail from file path. */
-	FTakeThumbnailData(FString InImagePath);
+	UE_API FTakeThumbnailData(FString InImagePath);
 
 	/** Construct thumbnail from file data array. */
-	FTakeThumbnailData(TArray<uint8> InCompressedImageData);
+	UE_API FTakeThumbnailData(TArray<uint8> InCompressedImageData);
 
 	/** Construct thumbnail from raw data array. */
-	FTakeThumbnailData(TArray<FColor> InDecompressedImageData, uint32 InWidth, uint32 InHeight, ERawImageFormat::Type InFormat);
+	UE_API FTakeThumbnailData(TArray<FColor> InDecompressedImageData, uint32 InWidth, uint32 InHeight, ERawImageFormat::Type InFormat);
 
 	/** Construct thumbnail from file path. */
-	void operator=(FString InImagePath);
+	UE_API void operator=(FString InImagePath);
 
 	/** Construct thumbnail from file data array. */
-	void operator=(TArray<uint8> InCompressedImageData);
+	UE_API void operator=(TArray<uint8> InCompressedImageData);
 
 	/** Assign thumbnail from raw data array. */
-	void operator=(FRawImage InRawImage);
+	UE_API void operator=(FRawImage InRawImage);
 
 	/** Get thumbnail. */
-	TOptional<TArray<uint8>> GetThumbnailData() const;
+	UE_API TOptional<TArray<uint8>> GetThumbnailData() const;
 	
 	/** Get thumbnail file path. */
-	TOptional<FString> GetThumbnailPath() const;
+	UE_API TOptional<FString> GetThumbnailPath() const;
 
 	/** Get decompressed image. */
-	TOptional<FRawImage> GetRawImage() const;
+	UE_API TOptional<FRawImage> GetRawImage() const;
 
 private:
 
@@ -62,11 +64,11 @@ private:
 };
 
 /** Data assosciated with a take. */
-class CAPTUREMANAGERTAKEMETADATA_API FTakeMetadata
+class FTakeMetadata
 {
 public:
 	/** File extension for take metadata files. */
-	static const FString FileExtension;
+	static UE_API const FString FileExtension;
 
 	/** Version of the take metadata schema. */
 	struct FSchemaVersion
@@ -219,7 +221,7 @@ public:
 	TArray<FAudio> Audio;
 };
 
-struct CAPTUREMANAGERTAKEMETADATA_API FTakeMetadataParserError
+struct FTakeMetadataParserError
 {
 	enum EOrigin
 	{
@@ -232,25 +234,25 @@ struct CAPTUREMANAGERTAKEMETADATA_API FTakeMetadataParserError
 	FText Message;
 };
 
-struct CAPTUREMANAGERTAKEMETADATA_API FTakeMetadataSerializerError
+struct FTakeMetadataSerializerError
 {
 	FText Message;
 };
 
-class CAPTUREMANAGERTAKEMETADATA_API FTakeMetadataParser
+class FTakeMetadataParser
 {
 public:
-	FTakeMetadataParser();
-	~FTakeMetadataParser();
+	UE_API FTakeMetadataParser();
+	UE_API ~FTakeMetadataParser();
 
 	FTakeMetadataParser(const FTakeMetadataParser& other) = delete;
-	FTakeMetadataParser(FTakeMetadataParser&& other);
+	UE_API FTakeMetadataParser(FTakeMetadataParser&& other);
 
 	FTakeMetadataParser& operator=(const FTakeMetadataParser& other) = delete;
-	FTakeMetadataParser& operator=(FTakeMetadataParser&& other);
+	UE_API FTakeMetadataParser& operator=(FTakeMetadataParser&& other);
 
 	/** Tries to parse file into a take metadata object. */
-	TValueOrError<FTakeMetadata, FTakeMetadataParserError> Parse(const FString& InJsonFile);
+	UE_API TValueOrError<FTakeMetadata, FTakeMetadataParserError> Parse(const FString& InJsonFile);
 
 private:
 	struct FImpl;
@@ -259,20 +261,21 @@ private:
 };
 
 /** Utility functions for handling paths within take metadata files. */
-class CAPTUREMANAGERTAKEMETADATA_API FTakeMetadataPathUtils
+class FTakeMetadataPathUtils
 {
 public:
 	/** Detects path type from the input path (Folder or File). */
-	static FTakeMetadata::FVideo::EPathType DetectPathType(const FString& InPath);
+	static UE_API FTakeMetadata::FVideo::EPathType DetectPathType(const FString& InPath);
 
 	/** Checks the path matches the path type. */
-	static bool ValidatePathType(const FString& InPath, FTakeMetadata::FVideo::EPathType InPathType);
+	static UE_API bool ValidatePathType(const FString& InPath, FTakeMetadata::FVideo::EPathType InPathType);
 
 	/** Converts path type to a string. */
-	static FString PathTypeToString(FTakeMetadata::FVideo::EPathType InPathType);
+	static UE_API FString PathTypeToString(FTakeMetadata::FVideo::EPathType InPathType);
 };
 
 /** Writes a take metadata object to the specified path. */
 CAPTUREMANAGERTAKEMETADATA_API TOptional<FTakeMetadataSerializerError> SerializeTakeMetadata(const FString& InFilePath, const FTakeMetadata& InMetadata);
 
 
+#undef UE_API

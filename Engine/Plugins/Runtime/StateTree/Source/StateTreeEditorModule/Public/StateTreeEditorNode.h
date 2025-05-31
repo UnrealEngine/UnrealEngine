@@ -5,6 +5,8 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreeEditorNode.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 UENUM()
 enum class EStateTreeNodeType : uint8
 {
@@ -20,7 +22,7 @@ enum class EStateTreeNodeType : uint8
  * Base for Evaluator, Task and Condition nodes.
  */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreeEditorNode
+struct FStateTreeEditorNode
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorNode
 	 * If the node has a specified name, used that, or else of return the display name of the node.
 	 * @return name of the node.
 	 */
-	FName GetName() const;
+	UE_API FName GetName() const;
 
 	FStateTreeDataView GetInstance() const
 	{
@@ -92,3 +94,5 @@ struct TStateTreeEditorNode : public FStateTreeEditorNode
 	FORCEINLINE T& GetNode() { return Node.template GetMutable<T>(); }
 	FORCEINLINE typename T::FInstanceDataType& GetInstanceData() { return Instance.template GetMutable<typename T::FInstanceDataType>(); }
 };
+
+#undef UE_API

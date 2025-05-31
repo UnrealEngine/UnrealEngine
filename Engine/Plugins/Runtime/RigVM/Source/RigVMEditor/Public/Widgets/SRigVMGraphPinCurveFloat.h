@@ -9,32 +9,36 @@
 #include "Curves/CurveFloat.h"
 #include "SGraphPin.h"
 
-class RIGVMEDITOR_API SRigVMGraphPinCurveFloat : public SGraphPin, public FCurveOwnerInterface
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMGraphPinCurveFloat : public SGraphPin, public FCurveOwnerInterface
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphPinCurveFloat) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 	/** FCurveOwnerInterface interface */
-	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
-	virtual TArray<FRichCurveEditInfo> GetCurves() override;
-	virtual void ModifyOwner() override;
-	virtual TArray<const UObject*> GetOwners() const override;
-	virtual void MakeTransactional() override;
-	virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
-	virtual bool IsValidCurve(FRichCurveEditInfo CurveInfo) override;
+	UE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	UE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
+	UE_API virtual void ModifyOwner() override;
+	UE_API virtual TArray<const UObject*> GetOwners() const override;
+	UE_API virtual void MakeTransactional() override;
+	UE_API virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
+	UE_API virtual bool IsValidCurve(FRichCurveEditInfo CurveInfo) override;
 
 protected:
 
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SGraphPin Interface
 
-	FRuntimeFloatCurve& UpdateAndGetCurve();
+	UE_API FRuntimeFloatCurve& UpdateAndGetCurve();
 
 	TSharedPtr<SCurveEditor> CurveEditor;
 	FRuntimeFloatCurve Curve;
 };
+
+#undef UE_API

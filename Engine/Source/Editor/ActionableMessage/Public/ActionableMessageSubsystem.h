@@ -7,6 +7,8 @@
 
 #include "ActionableMessageSubsystem.generated.h"
 
+#define UE_API ACTIONABLEMESSAGE_API
+
 struct FActionableMessage
 {
 	/**
@@ -40,8 +42,8 @@ FORCEINLINE bool operator!=(const FActionableMessage& LHS, const FActionableMess
 /**
  * Used to push messages that will be used by a viewport widget to present to the user.
  */
-UCLASS()
-class ACTIONABLEMESSAGE_API UActionableMessageSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UActionableMessageSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -57,13 +59,13 @@ public:
 	 * @param InProvider The name of the entry.
 	 * @param InActionableMessage The content of the actionable message.
 	 */
-	void SetActionableMessage(FName InProvider, const FActionableMessage& InActionableMessage);
+	UE_API void SetActionableMessage(FName InProvider, const FActionableMessage& InActionableMessage);
 
 	/**
 	 * Removes an entry from the current actionable messages. 
 	 * @param InProvider The name of the entry to remove.
 	 */
-	void ClearActionableMessage(FName InProvider);
+	UE_API void ClearActionableMessage(FName InProvider);
 
 	/**
 	 * Returns the current stateID. Any modification in the current entries will update it. 
@@ -75,3 +77,5 @@ private:
 	TMap<FName, TSharedPtr<FActionableMessage>> ProviderActionableMessageMap;
 	uint32 StateID = 0;
 };
+
+#undef UE_API

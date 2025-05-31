@@ -10,6 +10,8 @@
 
 #include "RigVMCommentNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 class UObject;
 struct FFrame;
 
@@ -19,34 +21,34 @@ struct FFrame;
  * Comment Nodes are purely cosmetic and don't contribute
  * to the runtime result of the Graph / Function.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMCommentNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMCommentNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	URigVMCommentNode();
+	UE_API URigVMCommentNode();
 
 	// Override of node title
 	virtual FString GetNodeTitle() const override { return GetCommentText(); }
 
 	// Returns the current user provided text of this comment.
 	UFUNCTION(BlueprintCallable, Category = RigVMCommentNode)
-	FString GetCommentText() const;
+	UE_API FString GetCommentText() const;
 
 	// Returns the current user provided font size of this comment.
 	UFUNCTION(BlueprintCallable, Category = RigVMCommentNode)
-	int32 GetCommentFontSize() const;
+	UE_API int32 GetCommentFontSize() const;
 
 	// Returns the current user provided bubble visibility of this comment.
 	UFUNCTION(BlueprintCallable, Category = RigVMCommentNode)
-	bool GetCommentBubbleVisible() const;
+	UE_API bool GetCommentBubbleVisible() const;
 
 	// Returns the current user provided bubble color inheritance of this comment.
 	UFUNCTION(BlueprintCallable, Category = RigVMCommentNode)
-	bool GetCommentColorBubble() const;
+	UE_API bool GetCommentColorBubble() const;
 
 private:
 
@@ -65,3 +67,4 @@ private:
 	friend class URigVMController;
 };
 
+#undef UE_API

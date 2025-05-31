@@ -7,62 +7,64 @@
 #include "CollectionManagerTypes.h"
 #include "Styling/SlateTypes.h"
 
+#define UE_API ASSETTOOLS_API
+
 class ICollectionContainer;
 
 /** Handles the collection management for the given assets */
-class ASSETTOOLS_API FCollectionAssetManagement
+class FCollectionAssetManagement
 {
 public:
 	/** Constructor */
 	UE_DEPRECATED(5.6, "Use the ICollectionContainer constructor instead.")
-	FCollectionAssetManagement();
-	explicit FCollectionAssetManagement(const TSharedRef<ICollectionContainer>& InCollectionContainer);
+	UE_API FCollectionAssetManagement();
+	UE_API explicit FCollectionAssetManagement(const TSharedRef<ICollectionContainer>& InCollectionContainer);
 	FCollectionAssetManagement(const FCollectionAssetManagement&) = delete;
 
 	/** Destructor */
-	~FCollectionAssetManagement();
+	UE_API ~FCollectionAssetManagement();
 
 	FCollectionAssetManagement& operator=(const FCollectionAssetManagement&) = delete;
 
 	/** Set the assets that we are currently observing and managing the collection state of */
-	void SetCurrentAssets(const TArray<FAssetData>& CurrentAssets);
+	UE_API void SetCurrentAssets(const TArray<FAssetData>& CurrentAssets);
 
 	/** Set the asset paths that we are currently observing and managing the collection state of */
-	void SetCurrentAssetPaths(const TArray<FSoftObjectPath>& CurrentAssets);
+	UE_API void SetCurrentAssetPaths(const TArray<FSoftObjectPath>& CurrentAssets);
 
 	/** Get the number of assets in the current set */
-	int32 GetCurrentAssetCount() const;
+	UE_API int32 GetCurrentAssetCount() const;
 
 	/** Add the current assets to the given collection */
-	void AddCurrentAssetsToCollection(FCollectionNameType InCollectionKey);
+	UE_API void AddCurrentAssetsToCollection(FCollectionNameType InCollectionKey);
 
 	/** Remove the current assets from the given collection */
-	void RemoveCurrentAssetsFromCollection(FCollectionNameType InCollectionKey);
+	UE_API void RemoveCurrentAssetsFromCollection(FCollectionNameType InCollectionKey);
 
 	/** Return whether or not the given collection should be enabled in any management UIs */
-	bool IsCollectionEnabled(FCollectionNameType InCollectionKey) const;
+	UE_API bool IsCollectionEnabled(FCollectionNameType InCollectionKey) const;
 
 	/** Get the check box state the given collection should use in any management UIs */
-	ECheckBoxState GetCollectionCheckState(FCollectionNameType InCollectionKey) const;
+	UE_API ECheckBoxState GetCollectionCheckState(FCollectionNameType InCollectionKey) const;
 
 private:
 	/** Update the internal state used to track the check box status for each collection */
-	void UpdateAssetManagementState();
+	UE_API void UpdateAssetManagementState();
 
 	/** Handles an on collection renamed event */
-	void HandleCollectionRenamed(ICollectionContainer&, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
+	UE_API void HandleCollectionRenamed(ICollectionContainer&, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection);
 
 	/** Handles an on collection updated event */
-	void HandleCollectionUpdated(ICollectionContainer&, const FCollectionNameType& Collection);
+	UE_API void HandleCollectionUpdated(ICollectionContainer&, const FCollectionNameType& Collection);
 
 	/** Handles an on collection destroyed event */
-	void HandleCollectionDestroyed(ICollectionContainer&, const FCollectionNameType& Collection);
+	UE_API void HandleCollectionDestroyed(ICollectionContainer&, const FCollectionNameType& Collection);
 
 	/** Handles assets being added to a collection */
-	void HandleAssetsAddedToCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded);
+	UE_API void HandleAssetsAddedToCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsAdded);
 
 	/** Handles assets being removed from a collection */
-	void HandleAssetsRemovedFromCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved);
+	UE_API void HandleAssetsRemovedFromCollection(ICollectionContainer&, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> AssetsRemoved);
 
 	TSharedRef<ICollectionContainer> CollectionContainer;
 
@@ -79,3 +81,5 @@ private:
 	FDelegateHandle OnAssetsAddedHandle;
 	FDelegateHandle OnAssetsRemovedHandle;
 };
+
+#undef UE_API

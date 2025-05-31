@@ -9,13 +9,15 @@
 #include "AnimGraphNode_Base.h"
 #include "AnimationGraph.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class UEdGraphPin;
 
 /** Delegate fired when a pin's default value is changed */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinDefaultValueChanged, UEdGraphPin* /*InPinThatChanged*/)
 
-UCLASS(BlueprintType)
-class ANIMGRAPH_API UAnimationGraph : public UEdGraph
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimationGraph : public UEdGraph
 {
 	GENERATED_UCLASS_BODY()
 
@@ -28,13 +30,14 @@ class ANIMGRAPH_API UAnimationGraph : public UEdGraph
 
 	/** Returns contained graph nodes of the specified (or child) class */
 	UFUNCTION(BlueprintCallable, Category=AnimationGraph)
-	void GetGraphNodesOfClass(TSubclassOf<UAnimGraphNode_Base> NodeClass, TArray<UAnimGraphNode_Base*>& GraphNodes, bool bIncludeChildClasses = true);
+	UE_API void GetGraphNodesOfClass(TSubclassOf<UAnimGraphNode_Base> NodeClass, TArray<UAnimGraphNode_Base*>& GraphNodes, bool bIncludeChildClasses = true);
 
 private:
 	// UObject interface
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 
 	// Reconstruct layer nodes post-undo
-	void ReconstructLayerNodes() const;
+	UE_API void ReconstructLayerNodes() const;
 };
 
+#undef UE_API

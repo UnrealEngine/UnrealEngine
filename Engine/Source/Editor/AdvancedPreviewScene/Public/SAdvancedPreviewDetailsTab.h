@@ -9,12 +9,14 @@
 #include "PropertyEditorDelegates.h"
 #include "AdvancedPreviewSceneModule.h"
 
+#define UE_API ADVANCEDPREVIEWSCENE_API
+
 class FAdvancedPreviewScene;
 class IDetailsView;
 class UAssetViewerSettings;
 class UEditorPerProjectUserSettings;
 
-class ADVANCEDPREVIEWSCENE_API SAdvancedPreviewDetailsTab : public SCompoundWidget
+class SAdvancedPreviewDetailsTab : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAdvancedPreviewDetailsTab)
@@ -37,24 +39,24 @@ public:
 
 public:
 	/** **/
-	SAdvancedPreviewDetailsTab();
-	~SAdvancedPreviewDetailsTab();
+	UE_API SAdvancedPreviewDetailsTab();
+	UE_API ~SAdvancedPreviewDetailsTab();
 
 	/** SWidget functions */
-	void Construct(const FArguments& InArgs, const TSharedRef<FAdvancedPreviewScene>& InPreviewScene);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<FAdvancedPreviewScene>& InPreviewScene);
 
-	void Refresh();
+	UE_API void Refresh();
 
 protected:
-	void CreateSettingsView();
-	void ComboBoxSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type /*SelectInfo*/);
-	void UpdateSettingsView();
-	void UpdateProfileNames();
-	FReply AddProfileButtonClick();
-	FReply RemoveOrResetProfileButtonClick();
+	UE_API void CreateSettingsView();
+	UE_API void ComboBoxSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type /*SelectInfo*/);
+	UE_API void UpdateSettingsView();
+	UE_API void UpdateProfileNames();
+	UE_API FReply AddProfileButtonClick();
+	UE_API FReply RemoveOrResetProfileButtonClick();
 protected:
-	void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
-	void OnAssetViewerSettingsPostUndo();
+	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
+	UE_API void OnAssetViewerSettingsPostUndo();
 protected:
 	/** Property viewing widget */
 	TSharedPtr<IDetailsView> SettingsView;
@@ -66,7 +68,7 @@ protected:
 	TArray<TSharedPtr<FString>> ProfileNames;
 	int32 ProfileIndex;
 
-	void OnPreviewSceneChanged(TSharedRef<FAdvancedPreviewScene> PreviewScene);
+	UE_API void OnPreviewSceneChanged(TSharedRef<FAdvancedPreviewScene> PreviewScene);
 
 	FDelegateHandle RefreshDelegate;
 	FDelegateHandle AddRemoveProfileDelegate;
@@ -80,3 +82,5 @@ protected:
 
 	TArray<FAdvancedPreviewSceneModule::FDetailDelegates> Delegates;
 };
+
+#undef UE_API

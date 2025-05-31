@@ -13,7 +13,9 @@
 #include "RigVMCore/RigVMAssetUserData.h"
 #include "IPropertyAccessEditor.h"
 
-class RIGVMEDITOR_API SRigVMUserDataPath : public SCompoundWidget
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMUserDataPath : public SCompoundWidget
 {
 public:
 
@@ -25,33 +27,33 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 protected:
 
-	FString GetUserDataPath(URigVMPin* ModelPin) const;
-	FString GetUserDataPath() const;
+	UE_API FString GetUserDataPath(URigVMPin* ModelPin) const;
+	UE_API FString GetUserDataPath() const;
 	FText GetUserDataPathText() const { return FText::FromString(GetUserDataPath()); }
-	const FSlateBrush* GetUserDataIcon() const;
-	FLinearColor GetUserDataColor() const;
-	const FSlateBrush* GetUserDataIcon(const UNameSpacedUserData::FUserData* InUserData) const;
-	FLinearColor GetUserDataColor(const UNameSpacedUserData::FUserData* InUserData) const;
-	TSharedRef<SWidget> GetTopLevelMenuContent();
-	void FillUserDataPathMenu( FMenuBuilder& InMenuBuilder, FString InParentPath );
-	void HandleSetUserDataPath(FString InUserDataPath);
+	UE_API const FSlateBrush* GetUserDataIcon() const;
+	UE_API FLinearColor GetUserDataColor() const;
+	UE_API const FSlateBrush* GetUserDataIcon(const UNameSpacedUserData::FUserData* InUserData) const;
+	UE_API FLinearColor GetUserDataColor(const UNameSpacedUserData::FUserData* InUserData) const;
+	UE_API TSharedRef<SWidget> GetTopLevelMenuContent();
+	UE_API void FillUserDataPathMenu( FMenuBuilder& InMenuBuilder, FString InParentPath );
+	UE_API void HandleSetUserDataPath(FString InUserDataPath);
 
-	URigVMBlueprint* GetBlueprint() const;
-	FString GetUserDataNameSpace(URigVMPin* ModelPin) const;
-	FString GetUserDataNameSpace() const;
-	const UNameSpacedUserData* GetUserDataObject() const;
-	const UNameSpacedUserData::FUserData* GetUserData() const;
+	UE_API URigVMBlueprint* GetBlueprint() const;
+	UE_API FString GetUserDataNameSpace(URigVMPin* ModelPin) const;
+	UE_API FString GetUserDataNameSpace() const;
+	UE_API const UNameSpacedUserData* GetUserDataObject() const;
+	UE_API const UNameSpacedUserData::FUserData* GetUserData() const;
 
 	TArray<URigVMPin*> ModelPins;
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	bool bAllowUObjects = false;
 };
 
-class RIGVMEDITOR_API  SRigVMGraphPinUserDataPath : public SGraphPin
+class  SRigVMGraphPinUserDataPath : public SGraphPin
 {
 public:
 
@@ -61,13 +63,15 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
 	TArray<URigVMPin*> ModelPins;
 };
+
+#undef UE_API

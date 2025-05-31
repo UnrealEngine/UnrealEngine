@@ -10,17 +10,19 @@
 #include "Delegates/DelegateCombinations.h"
 #include "InterchangeImportTestStepReimport.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class UInterchangeImportTestPlan;
 class UInterchangePipelineBase;
 struct FInterchangeTestFunction;
 
-UCLASS(BlueprintType, Meta = (DisplayName = "Reimport a file"), AutoExpandCategories="General")
-class INTERCHANGETESTS_API UInterchangeImportTestStepReimport : public UInterchangeImportTestStepBase
+UCLASS(MinimalAPI, BlueprintType, Meta = (DisplayName = "Reimport a file"), AutoExpandCategories="General")
+class UInterchangeImportTestStepReimport : public UInterchangeImportTestStepBase
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeImportTestStepReimport();
+	UE_API UInterchangeImportTestStepReimport();
 
 	/** The source file to import (path relative to the json script). */
 	UPROPERTY(EditAnywhere, Category = General)
@@ -59,29 +61,29 @@ public:
 	FInterchangeTestScreenshotParameters ScreenshotParameters;
 
 public:
-	void InitializeReimportStepFromImportStep(UInterchangeImportTestStepImport* ImportTestStep);
-	void RemoveImportStepPipelineSettingsModifiedDelegate();
+	UE_API void InitializeReimportStepFromImportStep(UInterchangeImportTestStepImport* ImportTestStep);
+	UE_API void RemoveImportStepPipelineSettingsModifiedDelegate();
 
 	// UInterchangeImportTestStepBase interface
-	virtual TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr>
+	UE_API virtual TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr>
 		StartStep(FInterchangeImportTestData& Data) override;
-	virtual FTestStepResults FinishStep(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest) override;
-	virtual FString GetContextString() const override;
-	virtual bool HasScreenshotTest() const override;
-	virtual FInterchangeTestScreenshotParameters GetScreenshotParameters() const override;
+	UE_API virtual FTestStepResults FinishStep(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest) override;
+	UE_API virtual FString GetContextString() const override;
+	UE_API virtual bool HasScreenshotTest() const override;
+	UE_API virtual FInterchangeTestScreenshotParameters GetScreenshotParameters() const override;
 
-	virtual bool CanEditPipelineSettings() const override;
-	virtual void EditPipelineSettings() override;
-	virtual void ClearPipelineSettings() override;
-	virtual bool IsUsingOverridePipelines(bool bCheckForValidPipelines) const override;
+	UE_API virtual bool CanEditPipelineSettings() const override;
+	UE_API virtual void EditPipelineSettings() override;
+	UE_API virtual void ClearPipelineSettings() override;
+	UE_API virtual bool IsUsingOverridePipelines(bool bCheckForValidPipelines) const override;
 
-	void HandleImportPipelineSettingsModified(FImportStepChangedData ChangedData);
+	UE_API void HandleImportPipelineSettingsModified(FImportStepChangedData ChangedData);
 
-	FString GetReimportStepSourceFilePathString();
+	UE_API FString GetReimportStepSourceFilePathString();
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
 private:
@@ -90,3 +92,5 @@ private:
 
 	TWeakObjectPtr<UInterchangeImportTestStepImport> CachedImportStep = nullptr;
 };
+
+#undef UE_API

@@ -12,12 +12,14 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API SHAREDSETTINGSWIDGETS_API
+
 /////////////////////////////////////////////////////
 // SPlatformSetupMessage
 
 // This widget displays a setup message indicating if the game project is configured for a platform or not
 
-class SHAREDSETTINGSWIDGETS_API SPlatformSetupMessage : public SCompoundWidget
+class SPlatformSetupMessage : public SCompoundWidget
 {
 	enum ESetupState
 	{
@@ -40,31 +42,33 @@ class SHAREDSETTINGSWIDGETS_API SPlatformSetupMessage : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, const FString& InTargetFilename);
+	UE_API void Construct(const FArguments& InArgs, const FString& InTargetFilename);
 
-	TAttribute<bool> GetReadyToGoAttribute() const;
+	UE_API TAttribute<bool> GetReadyToGoAttribute() const;
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of Swidget interface
 private:
-	int32 GetSetupStateAsInt() const;
-	bool IsReadyToGo() const;
-	FSlateColor GetBorderColor() const;
+	UE_API int32 GetSetupStateAsInt() const;
+	UE_API bool IsReadyToGo() const;
+	UE_API FSlateColor GetBorderColor() const;
 
-	TSharedRef<SWidget> MakeRow(FName IconName, FText Message, FText ButtonMessage);
+	UE_API TSharedRef<SWidget> MakeRow(FName IconName, FText Message, FText ButtonMessage);
 
-	FReply OnButtonPressed();
+	UE_API FReply OnButtonPressed();
 
-	void OnSourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult);
+	UE_API void OnSourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult);
 
 	// Returns the setup state of a specified file
-	ESetupState GetSetupStateBasedOnFile(bool bInitStatus);
+	UE_API ESetupState GetSetupStateBasedOnFile(bool bInitStatus);
 
 	// Updates the cache CachedSetupState 
-	void UpdateCache(bool bForceUpdate);
+	UE_API void UpdateCache(bool bForceUpdate);
 private:
 	FString TargetFilename;
 	ESetupState CachedSetupState;
 	FSimpleDelegate OnSetupClicked;
 };
+
+#undef UE_API

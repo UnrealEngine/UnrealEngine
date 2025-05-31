@@ -21,12 +21,14 @@
 
 #include "Delegates/Delegate.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
 using FSocketPtr = TUniquePtr<FSocket, FSocketDeleter>;
 
-class CAPTUREUTILS_API FTcpClientHandler final
+class FTcpClientHandler final
 {
 public:
 
@@ -34,17 +36,17 @@ public:
 	static constexpr int32 DisconnectedError = -10;
 	static constexpr int32 TimeoutError = -1;
 
-	FTcpClientHandler(FSocketPtr InSocket, FString InEndpoint);
-	~FTcpClientHandler();
+	UE_API FTcpClientHandler(FSocketPtr InSocket, FString InEndpoint);
+	UE_API ~FTcpClientHandler();
 
-	TProtocolResult<void> SendMessage(const TArray<uint8>& InData);
-	TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = ITcpSocketReader::DefaultWaitTimeoutMs);
+	UE_API TProtocolResult<void> SendMessage(const TArray<uint8>& InData);
+	UE_API TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = ITcpSocketReader::DefaultWaitTimeoutMs);
 
-	TProtocolResult<uint32> HasPendingData() const;
+	UE_API TProtocolResult<uint32> HasPendingData() const;
 
-	const FString& GetEndpoint() const;
+	UE_API const FString& GetEndpoint() const;
 
-	bool operator==(const FTcpClientHandler& InOther);
+	UE_API bool operator==(const FTcpClientHandler& InOther);
 
 private:
 
@@ -52,7 +54,7 @@ private:
 	FString Endpoint;
 };
 
-class CAPTUREUTILS_API FTcpServer
+class FTcpServer
 {
 public:
 
@@ -61,19 +63,19 @@ public:
 
 	DECLARE_DELEGATE_TwoParams(FConnectionHandler, TWeakPtr<FTcpClientHandler> InClient, bool bConnected)
 
-	FTcpServer(const uint32 InMaxNumberOfClients);
+	UE_API FTcpServer(const uint32 InMaxNumberOfClients);
 
-	TProtocolResult<uint16> Start(const uint16 InListenPort = AnyPort);
-	TProtocolResult<void> Stop();
+	UE_API TProtocolResult<uint16> Start(const uint16 InListenPort = AnyPort);
+	UE_API TProtocolResult<void> Stop();
 
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
-	TProtocolResult<void> SendMessage(const TArray<uint8>& InMessage, const FString& InEndpoint);
+	UE_API TProtocolResult<void> SendMessage(const TArray<uint8>& InMessage, const FString& InEndpoint);
 
-	void DisconnectClient(const FString& InEndpoint);
-	void SetConnectionHandler(FConnectionHandler InOnConnectionHandler);
+	UE_API void DisconnectClient(const FString& InEndpoint);
+	UE_API void SetConnectionHandler(FConnectionHandler InOnConnectionHandler);
 
-	int32 GetPort() const;
+	UE_API int32 GetPort() const;
 
 private:
 
@@ -89,23 +91,23 @@ private:
 	std::atomic_bool bRunning;
 };
 
-class CAPTUREUTILS_API FTcpConnectionReader final : public ITcpSocketReader
+class FTcpConnectionReader final : public ITcpSocketReader
 {
 public:
-	FTcpConnectionReader(FTcpClientHandler& InClient);
+	UE_API FTcpConnectionReader(FTcpClientHandler& InClient);
 
-	virtual TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = DefaultWaitTimeoutMs) override;
+	UE_API virtual TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = DefaultWaitTimeoutMs) override;
 
 private:
 	FTcpClientHandler& Client;
 };
 
-class CAPTUREUTILS_API FTcpConnectionWriter final : public ITcpSocketWriter
+class FTcpConnectionWriter final : public ITcpSocketWriter
 {
 public:
-	FTcpConnectionWriter(FTcpClientHandler& InClient);
+	UE_API FTcpConnectionWriter(FTcpClientHandler& InClient);
 
-	virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override;
+	UE_API virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override;
 
 private:
 
@@ -113,3 +115,5 @@ private:
 };
 
 }
+
+#undef UE_API

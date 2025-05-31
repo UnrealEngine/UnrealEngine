@@ -16,6 +16,8 @@
 
 #include "K2Node_GetSubsystem.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FBlueprintActionDatabaseRegistrar;
 class FKismetCompilerContext;
@@ -27,41 +29,41 @@ class UObject;
 class USubsystem;
 template <typename KeyType, typename ValueType> struct TKeyValuePair;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_GetSubsystem : public UK2Node
+UCLASS(MinimalAPI)
+class UK2Node_GetSubsystem : public UK2Node
 {
 	GENERATED_BODY()
 public:
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	void Initialize(UClass* NodeClass);
+	UE_API void Initialize(UClass* NodeClass);
 	//~Begin UEdGraphNode interface.
-	virtual void AllocateDefaultPins() override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	//~End UEdGraphNode interface.
 
 	virtual bool IsNodePure() const { return true; }
 	virtual bool IsNodeSafeToIgnore() const override { return true; }
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
-	virtual FText GetMenuCategory() const override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
+	UE_API virtual FText GetMenuCategory() const override;
 
 	/** Get the blueprint input pin */
-	UEdGraphPin* GetClassPin(const TArray< UEdGraphPin* >* InPinsToSearch = nullptr) const;
+	UE_API UEdGraphPin* GetClassPin(const TArray< UEdGraphPin* >* InPinsToSearch = nullptr) const;
 	/** Get the world context input pin, can return NULL */
-	UEdGraphPin* GetWorldContextPin() const;
+	UE_API UEdGraphPin* GetWorldContextPin() const;
 	/** Get the result output pin */
-	UEdGraphPin* GetResultPin() const;
+	UE_API UEdGraphPin* GetResultPin() const;
 
 	virtual bool ShouldDrawCompact() const override { return true; }
 
@@ -126,3 +128,5 @@ public:
 	virtual FText GetMenuCategory() const override;
 
 };
+
+#undef UE_API

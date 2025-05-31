@@ -6,6 +6,8 @@
 #include "IGeometryCacheStream.h"
 #include "HAL/CriticalSection.h"
 
+#define UE_API GEOMETRYCACHESTREAMER_API
+
 struct FGeometryCacheStreamReadRequest;
 
 /* Details about the animation to be streamed */
@@ -25,25 +27,25 @@ struct FGeometryCacheStreamDetails
  * Derived classes need to implement a way to retrieve the mesh data for a frame
  * through GetMeshData.
  */
-class GEOMETRYCACHESTREAMER_API FGeometryCacheStreamBase : public IGeometryCacheStream
+class FGeometryCacheStreamBase : public IGeometryCacheStream
 {
 public:
-	FGeometryCacheStreamBase(int32 ReadConcurrency, FGeometryCacheStreamDetails&& Details);
-	virtual ~FGeometryCacheStreamBase();
+	UE_API FGeometryCacheStreamBase(int32 ReadConcurrency, FGeometryCacheStreamDetails&& Details);
+	UE_API virtual ~FGeometryCacheStreamBase();
 
 	//~ Begin IGeometryCacheStream Interface
-	virtual void Prefetch(int32 StartFrameIndex, int32 NumFrames = 0) override;
-	virtual uint32 GetNumFramesNeeded() override;
-	virtual bool RequestFrameData() override;
-	virtual void UpdateRequestStatus(TArray<int32>& OutFramesCompleted) override;
-	virtual bool GetFrameData(int32 FrameIndex, FGeometryCacheMeshData& OutMeshData) override;
-	virtual int32 CancelRequests() override;
-	virtual const FGeometryCacheStreamStats& GetStreamStats() const override;
-	virtual void SetLimits(float MaxMemoryAllowed, float MaxCachedDuration) override;
+	UE_API virtual void Prefetch(int32 StartFrameIndex, int32 NumFrames = 0) override;
+	UE_API virtual uint32 GetNumFramesNeeded() override;
+	UE_API virtual bool RequestFrameData() override;
+	UE_API virtual void UpdateRequestStatus(TArray<int32>& OutFramesCompleted) override;
+	UE_API virtual bool GetFrameData(int32 FrameIndex, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual int32 CancelRequests() override;
+	UE_API virtual const FGeometryCacheStreamStats& GetStreamStats() const override;
+	UE_API virtual void SetLimits(float MaxMemoryAllowed, float MaxCachedDuration) override;
 	//~ End IGeometryCacheStream Interface
 
 	/* Updates the current position in the stream */
-	void UpdateCurrentFrameIndex(int32 FrameIndex);
+	UE_API void UpdateCurrentFrameIndex(int32 FrameIndex);
 
 protected:
 	/* Function called from main thread to prepare for GetMeshData */
@@ -52,10 +54,10 @@ protected:
 	/* Derived class must provide a way to get the mesh data for the given FrameIndex, called from worker threads */
 	virtual void GetMeshData(int32 FrameIndex, int32 ReadConcurrencyIndex, FGeometryCacheMeshData& OutMeshData) = 0;
 
-	void LoadFrameData(int32 FrameIndex);
-	void UpdateFramesNeeded(int32 StartIndex, int32 NumFrames);
-	void IncrementMemoryStat(const FGeometryCacheMeshData& MeshData);
-	void DecrementMemoryStat(const FGeometryCacheMeshData& MeshData);
+	UE_API void LoadFrameData(int32 FrameIndex);
+	UE_API void UpdateFramesNeeded(int32 StartIndex, int32 NumFrames);
+	UE_API void IncrementMemoryStat(const FGeometryCacheMeshData& MeshData);
+	UE_API void DecrementMemoryStat(const FGeometryCacheMeshData& MeshData);
 
 	TArray<int32> ReadIndices;
 	TArray<FGeometryCacheStreamReadRequest*> ReadRequestsPool;
@@ -79,3 +81,5 @@ protected:
 	std::atomic<bool> bCancellationRequested;
 	bool bCacheNeedsUpdate;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "MVVMBlueprintPin.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UWidgetBlueprint;
 class UEdGraphNode;
 class UEdGraphPin;
@@ -24,15 +26,15 @@ enum class EMVVMBlueprintPinStatus : uint8
  * Pin name type to help with compare operation and moving it around.
  */
 USTRUCT()
-struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintPinId
+struct FMVVMBlueprintPinId
 {
 	GENERATED_BODY()
 
 	FMVVMBlueprintPinId() = default;
-	explicit FMVVMBlueprintPinId(const TArrayView<const FName> Names);
-	explicit FMVVMBlueprintPinId(TArray<FName>&& Names);
+	UE_API explicit FMVVMBlueprintPinId(const TArrayView<const FName> Names);
+	UE_API explicit FMVVMBlueprintPinId(TArray<FName>&& Names);
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	const TArrayView<const FName> GetNames() const
 	{
@@ -40,15 +42,15 @@ struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintPinId
 	}
 
 	/** return true if the Pin is part of the Other pin. It can be a grand child. */
-	bool IsChildOf(const FMVVMBlueprintPinId& Other) const;
+	UE_API bool IsChildOf(const FMVVMBlueprintPinId& Other) const;
 
 	/** return true if the Pin is the directly child of the Other pin. It can be a child but not a grand child. */
-	bool IsDirectChildOf(const FMVVMBlueprintPinId& Other) const;
+	UE_API bool IsDirectChildOf(const FMVVMBlueprintPinId& Other) const;
 
-	bool operator==(const FMVVMBlueprintPinId& Other) const;
-	bool operator==(const TArrayView<const FName> Other) const;
+	UE_API bool operator==(const FMVVMBlueprintPinId& Other) const;
+	UE_API bool operator==(const TArrayView<const FName> Other) const;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "MVVM")
@@ -59,7 +61,7 @@ private:
  *
  */
 USTRUCT()
-struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintPin
+struct FMVVMBlueprintPin
 {
 	GENERATED_BODY()
 
@@ -99,9 +101,9 @@ private:
 public:
 	FMVVMBlueprintPin() = default;
 	UE_DEPRECATED(5.4, "FMVVMBlueprintPin with a single name is deprecated. Use the TArrayView constructor instead")
-	FMVVMBlueprintPin(FName PinName);
-	explicit FMVVMBlueprintPin(FMVVMBlueprintPinId PinId);
-	explicit FMVVMBlueprintPin(const TArrayView<const FName> PinName);
+	UE_API FMVVMBlueprintPin(FName PinName);
+	UE_API explicit FMVVMBlueprintPin(FMVVMBlueprintPinId PinId);
+	UE_API explicit FMVVMBlueprintPin(const TArrayView<const FName> PinName);
 
 	UE_DEPRECATED(5.4, "GetName is deprecated. Use GetId().GetNames instead")
 	FName GetName() const
@@ -143,26 +145,26 @@ public:
 		return Path;
 	}
 
-	FString GetValueAsString(const UClass* SelfContext) const;
+	UE_API FString GetValueAsString(const UClass* SelfContext) const;
 
-	void SetDefaultValue(UObject* Value);
-	void SetDefaultValue(const FText& Value);
-	void SetDefaultValue(const FString& Value);
-	void SetPath(const FMVVMBlueprintPropertyPath& Value);
-
-public:
-	void PostSerialize(const FArchive& Ar);
+	UE_API void SetDefaultValue(UObject* Value);
+	UE_API void SetDefaultValue(const FText& Value);
+	UE_API void SetDefaultValue(const FString& Value);
+	UE_API void SetPath(const FMVVMBlueprintPropertyPath& Value);
 
 public:
-	static bool IsInputPin(const UEdGraphPin* Pin);
-	static TArray<FMVVMBlueprintPin> CopyAndReturnMissingPins(UBlueprint* Blueprint, UEdGraphNode* GraphNode, const TArray<FMVVMBlueprintPin>& Pins);
-	static TArray<FMVVMBlueprintPin> CreateFromNode(UBlueprint* Blueprint, UEdGraphNode* GraphNode);
-	static FMVVMBlueprintPin CreateFromPin(const UBlueprint* Blueprint, const UEdGraphPin* Pin);
+	UE_API void PostSerialize(const FArchive& Ar);
 
-	void CopyTo(const UBlueprint* WidgetBlueprint, UEdGraphNode* Node) const;
-	UEdGraphPin* FindGraphPin(const UEdGraph* Graph) const;
+public:
+	static UE_API bool IsInputPin(const UEdGraphPin* Pin);
+	static UE_API TArray<FMVVMBlueprintPin> CopyAndReturnMissingPins(UBlueprint* Blueprint, UEdGraphNode* GraphNode, const TArray<FMVVMBlueprintPin>& Pins);
+	static UE_API TArray<FMVVMBlueprintPin> CreateFromNode(UBlueprint* Blueprint, UEdGraphNode* GraphNode);
+	static UE_API FMVVMBlueprintPin CreateFromPin(const UBlueprint* Blueprint, const UEdGraphPin* Pin);
 
-	void Reset();
+	UE_API void CopyTo(const UBlueprint* WidgetBlueprint, UEdGraphNode* Node) const;
+	UE_API UEdGraphPin* FindGraphPin(const UEdGraph* Graph) const;
+
+	UE_API void Reset();
 };
 
 template<>
@@ -173,3 +175,5 @@ struct TStructOpsTypeTraits<FMVVMBlueprintPin> : public TStructOpsTypeTraitsBase
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

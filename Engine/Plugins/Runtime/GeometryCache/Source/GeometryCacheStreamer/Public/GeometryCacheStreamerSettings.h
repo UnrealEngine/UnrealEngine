@@ -6,15 +6,17 @@
 
 #include "GeometryCacheStreamerSettings.generated.h"
 
+#define UE_API GEOMETRYCACHESTREAMER_API
+
 /** Settings for the GeometryCache streamer */
-UCLASS(config = Engine, meta = (DisplayName = "Geometry Cache"))
-class GEOMETRYCACHESTREAMER_API UGeometryCacheStreamerSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, meta = (DisplayName = "Geometry Cache"))
+class UGeometryCacheStreamerSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	 
-	UGeometryCacheStreamerSettings();
+	UE_API UGeometryCacheStreamerSettings();
 
 	/** The amount of animation (in seconds) to stream ahead of time (per stream) */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Geometry Cache Streamer", meta = (DisplayName = "Look-Ahead Buffer (in seconds)", ClampMin = "0.01", ClampMax = "3600.0"))
@@ -24,3 +26,5 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Geometry Cache Streamer", meta = (DisplayName = "Maximum Memory Allowed (in MB)", ClampMin = "1.0", ClampMax = "262144.0"))
 	float MaxMemoryAllowed;
 };
+
+#undef UE_API

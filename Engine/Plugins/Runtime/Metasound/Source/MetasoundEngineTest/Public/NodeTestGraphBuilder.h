@@ -7,13 +7,15 @@
 #include "MetasoundGenerator.h"
 #include "MetasoundNodeInterface.h"
 
+#define UE_API METASOUNDENGINETEST_API
+
 namespace Metasound::Test
 {
 	/** Helper to make testing nodes simpler. */
-	class METASOUNDENGINETEST_API FNodeTestGraphBuilder
+	class FNodeTestGraphBuilder
 	{
 	public:
-		FNodeTestGraphBuilder();
+		UE_API FNodeTestGraphBuilder();
 
 		/** 
 		* Add a node to the graph 
@@ -22,7 +24,7 @@ namespace Metasound::Test
 		* @param MajorVersion	Major version of the node to add
 		* @return				NodeHandle of the added node
 		*/
-		Frontend::FNodeHandle AddNode(const FNodeClassName& ClassName, int32 MajorVersion) const;
+		UE_API Frontend::FNodeHandle AddNode(const FNodeClassName& ClassName, int32 MajorVersion) const;
 
 		/**
 		* Add an input node from the graph by name
@@ -30,7 +32,7 @@ namespace Metasound::Test
 		* @param Name			The name of the input node to get
 		* @return				NodeHandle, which can be invalid if an input with the given name doesn't exist in the graph
 		*/
-		Frontend::FNodeHandle GetInput(const FName& Name) const;
+		UE_API Frontend::FNodeHandle GetInput(const FName& Name) const;
 
 		/**
 		* Add an output node from the graph by name
@@ -38,7 +40,7 @@ namespace Metasound::Test
 		* @param Name			The name of the output node to get
 		* @return				NodeHandle, which can be invalid if an input with the given name doesn't exist in the graph
 		*/
-		Frontend::FNodeHandle GetOutput(const FName& Name) const;
+		UE_API Frontend::FNodeHandle GetOutput(const FName& Name) const;
 
 		/**
 		* Add an input node from the graph by name, type, and access type
@@ -48,7 +50,7 @@ namespace Metasound::Test
 		* @param AccessType		Whether the node should be a Value, Reference, or Unset type
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		Frontend::FNodeHandle AddInput(
+		UE_API Frontend::FNodeHandle AddInput(
 			const FName& InputName,
 			const FName& TypeName,
 			EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Reference) const;
@@ -81,7 +83,7 @@ namespace Metasound::Test
 		* @param TypeName		The type for the node to reference
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		Frontend::FNodeHandle AddOutput(const FName& OutputName, const FName& TypeName);
+		UE_API Frontend::FNodeHandle AddOutput(const FName& OutputName, const FName& TypeName);
 
 		/** 
 		* Adds a constructor input node to the graph and connects it as an input to the NodeToConnect
@@ -144,7 +146,7 @@ namespace Metasound::Test
 		* @param NodeHandle		The node to connect the input reference nodes to
 		* @return				whether all the nodes were successfully created and connected
 		*/
-		bool AddAndConnectDataReferenceInputs(const Frontend::FNodeHandle& NodeHandle);
+		UE_API bool AddAndConnectDataReferenceInputs(const Frontend::FNodeHandle& NodeHandle);
 
 		/** 
 		* Adds a data reference input node with InputName and connects it to the node's input with the same name
@@ -155,7 +157,7 @@ namespace Metasound::Test
 		* @param NodeName		Optional name to use for the created data reference input node
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		Frontend::FNodeHandle AddAndConnectDataReferenceInput(const Frontend::FNodeHandle& NodeToConnect, const FName& InputName, const FName& TypeName, const FName& NodeName = NAME_None) const;
+		UE_API Frontend::FNodeHandle AddAndConnectDataReferenceInput(const Frontend::FNodeHandle& NodeToConnect, const FName& InputName, const FName& TypeName, const FName& NodeName = NAME_None) const;
 
 		/** Adds a data reference output node with OutputName and connects it to the node's output with the same name
 		* 	
@@ -165,7 +167,7 @@ namespace Metasound::Test
 		* @param NodeName		Optoinal name to use for the created data reference output node
 		* @return				NodeHandle of the added node, can be invalid if failed to add
 		*/
-		Frontend::FNodeHandle AddAndConnectDataReferenceOutput(const Frontend::FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName = NAME_None);
+		UE_API Frontend::FNodeHandle AddAndConnectDataReferenceOutput(const Frontend::FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName = NAME_None);
 
 		/** 
 		* Call last to create a generator from the graph constructed using the other method. 
@@ -174,7 +176,7 @@ namespace Metasound::Test
 		* @param SamplesPerBlock	The number of samples to render per block
 		* @return					A unique pointer to the Metasound Generator created
 		*/
-		TUniquePtr<FMetasoundGenerator> BuildGenerator(FSampleRate SampleRate = 48000, int32 SamplesPerBlock = 256) const;
+		UE_API TUniquePtr<FMetasoundGenerator> BuildGenerator(FSampleRate SampleRate = 48000, int32 SamplesPerBlock = 256) const;
 
 		/** 
 		* Helper that will add a single node, wire up the node's inputs and outputs, and hand back the graph's operator 
@@ -185,7 +187,7 @@ namespace Metasound::Test
 		* @param SamplesPerBlock	The number of samples to render per block
 		* @return					A unique pointer to the Metasound Generator created
 		*/
-		static TUniquePtr<FMetasoundGenerator> MakeSingleNodeGraph(
+		static UE_API TUniquePtr<FMetasoundGenerator> MakeSingleNodeGraph(
 			const FNodeClassName& ClassName,
 			int32 MajorVersion,
 			FSampleRate SampleRate = 48000,
@@ -200,7 +202,7 @@ namespace Metasound::Test
 		* @param InputName		The name of the input pin to connect to the right node
 		* @bool					true if able to connect the nodes (ie. all nodes were valid, all input/outputs were valid)
 		*/
-		static bool ConnectNodes(const Frontend::FNodeHandle& LeftNode, const FName& OutputName, const Frontend::FNodeHandle& RightNode, const FName& InputName);
+		static UE_API bool ConnectNodes(const Frontend::FNodeHandle& LeftNode, const FName& OutputName, const Frontend::FNodeHandle& RightNode, const FName& InputName);
 
 		/**
 		* Connects an Input (Left) Node's output with name OutputName to another (Right) node's input with name InputName
@@ -210,7 +212,7 @@ namespace Metasound::Test
 		* @param InputOutputName	The name of the input pin to connect to the right node
 		* @bool						true if able to connect the nodes (ie. all nodes were valid, all input/outputs were valid)
 		*/
-		static bool ConnectNodes(const Frontend::FNodeHandle& LeftNode, const Frontend::FNodeHandle& RightNode, const FName& InputOutputName);
+		static UE_API bool ConnectNodes(const Frontend::FNodeHandle& LeftNode, const Frontend::FNodeHandle& RightNode, const FName& InputOutputName);
 
 	private:
 		FMetasoundFrontendDocument Document;
@@ -219,3 +221,5 @@ namespace Metasound::Test
 		TArray<FVertexName> AudioOutputNames;
 	};
 }
+
+#undef UE_API

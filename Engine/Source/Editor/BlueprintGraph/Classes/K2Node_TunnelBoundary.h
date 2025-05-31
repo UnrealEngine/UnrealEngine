@@ -14,6 +14,8 @@
 
 #include "K2Node_TunnelBoundary.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FKismetCompilerContext;
 class UK2Node_Tunnel;
 class UObject;
@@ -27,8 +29,8 @@ enum class ETunnelBoundaryType : uint8
 	OutputSite
 };
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_TunnelBoundary : public UK2Node
+UCLASS(MinimalAPI)
+class UK2Node_TunnelBoundary : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
@@ -43,11 +45,11 @@ class BLUEPRINTGRAPH_API UK2Node_TunnelBoundary : public UK2Node
 public:
 
 	//~ Begin UEdGraphNode Interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin K2Node Interface
-	virtual class FNodeHandlingFunctor* CreateNodeHandler(FKismetCompilerContext& CompilerContext) const override;
+	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(FKismetCompilerContext& CompilerContext) const override;
 	virtual int32 GetNodeRefreshPriority() const override { return EBaseNodeRefreshPriority::Low_UsesDependentWildcard; }
 	//~ End UK2Node Interface
 
@@ -55,5 +57,7 @@ public:
 	ETunnelBoundaryType GetTunnelBoundaryType() const { return TunnelBoundaryType; }
 
 	/** Set node attributes based on the tunnel source node */
-	void SetNodeAttributes(const UK2Node_Tunnel* SourceNode);
+	UE_API void SetNodeAttributes(const UK2Node_Tunnel* SourceNode);
 };
+
+#undef UE_API

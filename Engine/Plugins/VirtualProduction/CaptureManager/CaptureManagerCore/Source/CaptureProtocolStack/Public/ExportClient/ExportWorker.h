@@ -96,7 +96,7 @@ private:
 	FExportTaskExecutor& Client;
 };
 
-class CAPTUREPROTOCOLSTACK_API FBaseStream
+class FBaseStream
 {
 public:
 

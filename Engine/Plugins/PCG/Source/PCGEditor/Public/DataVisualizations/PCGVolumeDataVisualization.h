@@ -4,20 +4,22 @@
 
 #include "PCGSpatialDataVisualization.h"
 
+#define UE_API PCGEDITOR_API
+
 class UPCGData;
 struct FPCGContext;
 
 /** Overrides collapse behavior to target a given number of points generated, to avoid too coarse debug (points way bigger than data) or enormous amount of points (points way smaller than data). */
-class PCGEDITOR_API FPCGPrimitiveDataVisualization : public IPCGSpatialDataVisualization
+class FPCGPrimitiveDataVisualization : public IPCGSpatialDataVisualization
 {
 public:
 	// ~Begin IPCGSpatialDataVisualization interface
-	virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
-	FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
+	UE_API virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
+	UE_API FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
 	// ~End IPCGSpatialDataVisualization interface
 
 protected:
-	virtual void GetComponentsAndTransforms(const UPCGData* InData, TArray<TObjectPtr<UPrimitiveComponent>>& OutComponents, TArray<FTransform>& OutComponentTransforms) const;
+	UE_API virtual void GetComponentsAndTransforms(const UPCGData* InData, TArray<TObjectPtr<UPrimitiveComponent>>& OutComponents, TArray<FTransform>& OutComponentTransforms) const;
 };
 
 /** Specialization for volumes that don't always rely on their primitive component */
@@ -40,3 +42,5 @@ class FPCGCollisionWrapperDataVisualization : public FPCGPrimitiveDataVisualizat
 protected:
 	virtual void GetComponentsAndTransforms(const UPCGData* InData, TArray<TObjectPtr<UPrimitiveComponent>>& OutComponents, TArray<FTransform>& OutComponentTransforms) const override;
 };
+
+#undef UE_API

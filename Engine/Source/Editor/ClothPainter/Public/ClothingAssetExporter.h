@@ -19,7 +19,7 @@ class UClothingAssetExporter;
 template <typename FuncType> class TFunctionRef;
 
 /** A modular interface to provide ways to export clothing assets. */
-class CLOTHPAINTER_API IClothingAssetExporterClassProvider : public IModularFeature
+class IClothingAssetExporterClassProvider : public IModularFeature
 {
 public:
 	inline static const FName FeatureName = TEXT("ClothingAssetExporterClassProvider");
@@ -28,8 +28,8 @@ public:
 };
 
 /** Modular exporter base class. */
-UCLASS(Abstract)
-class CLOTHPAINTER_API UClothingAssetExporter : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UClothingAssetExporter : public UObject
 {
 	GENERATED_BODY()
 

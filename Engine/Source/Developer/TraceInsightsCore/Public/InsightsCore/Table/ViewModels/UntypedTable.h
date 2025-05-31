@@ -9,6 +9,8 @@
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/Table.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace TraceServices
 {
 	class ITableLayout;
@@ -21,22 +23,22 @@ namespace UE::Insights
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FUntypedTable : public FTable
+class FUntypedTable : public FTable
 {
 public:
-	FUntypedTable();
-	virtual ~FUntypedTable();
+	UE_API FUntypedTable();
+	UE_API virtual ~FUntypedTable();
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	TSharedPtr<TraceServices::IUntypedTable> GetSourceTable() const { return SourceTable; }
 	TSharedPtr<TraceServices::IUntypedTableReader> GetTableReader() const { return TableReader; }
 
 	/* Update table content. Returns true if the table layout has changed. */
-	bool UpdateSourceTable(TSharedPtr<TraceServices::IUntypedTable> InSourceTable);
+	UE_API bool UpdateSourceTable(TSharedPtr<TraceServices::IUntypedTable> InSourceTable);
 
 private:
-	void CreateColumns(const TraceServices::ITableLayout& TableLayout);
+	UE_API void CreateColumns(const TraceServices::ITableLayout& TableLayout);
 
 private:
 	TSharedPtr<TraceServices::IUntypedTable> SourceTable;
@@ -46,3 +48,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

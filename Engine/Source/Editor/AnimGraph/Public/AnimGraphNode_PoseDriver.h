@@ -9,10 +9,12 @@
 #include "EdGraph/EdGraphNodeUtils.h"
 #include "AnimGraphNode_PoseDriver.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class FCompilerResultsLog;
 
-UCLASS(BlueprintType)
-class ANIMGRAPH_API UAnimGraphNode_PoseDriver : public UAnimGraphNode_PoseHandler
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimGraphNode_PoseDriver : public UAnimGraphNode_PoseHandler
 {
 	GENERATED_UCLASS_BODY()
 
@@ -39,85 +41,85 @@ class ANIMGRAPH_API UAnimGraphNode_PoseDriver : public UAnimGraphNode_PoseHandle
 public:
 
 	/** Get the current preview node instance */
-	FAnimNode_PoseDriver* GetPreviewPoseDriverNode() const;
+	UE_API FAnimNode_PoseDriver* GetPreviewPoseDriverNode() const;
 
 	/** Util to replace current contents of PoseTargets with info from assigned PoseAsset */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void CopyTargetsFromPoseAsset();
+	UE_API void CopyTargetsFromPoseAsset();
 
 	/** Sets the pose-driver its source bones by name */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void SetSourceBones(const TArray<FName>& BoneNames);
+	UE_API void SetSourceBones(const TArray<FName>& BoneNames);
 
 	/** Returns the pose-driver its source bones by name */
 	UFUNCTION(BlueprintPure, Category=PoseDriver)
-	void GetSourceBoneNames(TArray<FName>& BoneNames);
+	UE_API void GetSourceBoneNames(TArray<FName>& BoneNames);
  
 	/** Set the pose-driver its driven bones by name */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void SetDrivingBones(const TArray<FName>& BoneNames);
+	UE_API void SetDrivingBones(const TArray<FName>& BoneNames);
 
 	/** Returns the pose-driver its driven bones by name */
 	UFUNCTION(BlueprintPure, Category=PoseDriver)
-	void GetDrivingBoneNames(TArray<FName>& BoneNames);
+	UE_API void GetDrivingBoneNames(TArray<FName>& BoneNames);
 
 	/**  */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void SetRBFParameters(FRBFParams Parameters);
+	UE_API void SetRBFParameters(FRBFParams Parameters);
 
 	/**  */
 	UFUNCTION(BlueprintPure, Category=PoseDriver)
-	FRBFParams& GetRBFParameters();
+	UE_API FRBFParams& GetRBFParameters();
 	
 	/**  */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void SetPoseDriverSource(EPoseDriverSource DriverSource);
+	UE_API void SetPoseDriverSource(EPoseDriverSource DriverSource);
 
 	/**  */
 	UFUNCTION(BlueprintPure, Category=PoseDriver)
-	EPoseDriverSource& GetPoseDriverSource();
+	UE_API EPoseDriverSource& GetPoseDriverSource();
 	
 	/**  */
 	UFUNCTION(BlueprintCallable, Category=PoseDriver)
-	void SetPoseDriverOutput(EPoseDriverOutput DriverOutput);
+	UE_API void SetPoseDriverOutput(EPoseDriverOutput DriverOutput);
 
 	/**  */
 	UFUNCTION(BlueprintPure, Category=PoseDriver)
-	EPoseDriverOutput& GetPoseDriverOutput();
+	UE_API EPoseDriverOutput& GetPoseDriverOutput();
 	
 	/** Automatically modify TargetScale for each PoseTarget, based on distance to nearest neighbor */
-	void AutoSetTargetScales(float& OutMaxDistance);
+	UE_API void AutoSetTargetScales(float& OutMaxDistance);
 
 	/** Adds a new target, reallocating transforms array appropriately */
-	void AddNewTarget();
+	UE_API void AddNewTarget();
 
 	/** Reallocates transforms arrays as necessary to accommodate source bones */
-	void ReserveTargetTransforms();
+	UE_API void ReserveTargetTransforms();
 
 	/** Return the color for a given weight. Used for Details and EditMode */
-	FLinearColor GetColorFromWeight(float InWeight);
+	UE_API FLinearColor GetColorFromWeight(float InWeight);
 
 	/** Used to refer back to preview instance in anim tools */
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> LastPreviewComponent;
 
 	// Begin UObject Interface.
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject Interface.
 
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 	// End of UEdGraphNode interface
 
 	// UAnimGraphNode_Base interface
-	virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
-	virtual FEditorModeID GetEditorMode() const override;
-	virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const override;
-	virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* InPreviewNode) override;
+	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
+	UE_API virtual FEditorModeID GetEditorMode() const override;
+	UE_API virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const override;
+	UE_API virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* InPreviewNode) override;
 	// End of UAnimGraphNode_Base interface
 
 protected:
@@ -130,3 +132,5 @@ protected:
 	/** Constructing FText strings can be costly, so we cache the node's title */
 	FNodeTitleTextTable CachedNodeTitles;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 struct FSlateBrush;
 
 namespace UE::Insights
@@ -28,7 +30,7 @@ enum class TRACEINSIGHTSCORE_API ESortMode
 
 typedef TFunction<bool(const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B)> FTreeNodeCompareFunc;
 
-class TRACEINSIGHTSCORE_API ITableCellValueSorter
+class ITableCellValueSorter
 {
 public:
 	virtual FName GetName() const = 0;
@@ -48,10 +50,10 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableCellValueSorter : public ITableCellValueSorter
+class FTableCellValueSorter : public ITableCellValueSorter
 {
 public:
-	FTableCellValueSorter(const FName InName, const FText& InShortName, const FText& InTitleName, const FText& InDescription, TSharedRef<FTableColumn> InColumnRef);
+	UE_API FTableCellValueSorter(const FName InName, const FText& InShortName, const FText& InTitleName, const FText& InDescription, TSharedRef<FTableColumn> InColumnRef);
 	virtual ~FTableCellValueSorter() {}
 
 	virtual FName GetName() const override { return Name; }
@@ -63,14 +65,14 @@ public:
 	virtual FSlateBrush* GetIcon(ESortMode SortMode) const override { return SortMode == ESortMode::Ascending ? AscendingIcon : DescendingIcon; }
 	virtual FTreeNodeCompareFunc GetTreeNodeCompareDelegate(ESortMode SortMode) const override { return SortMode == ESortMode::Ascending ? AscendingCompareDelegate : DescendingCompareDelegate; }
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 
 	virtual void SetAsyncOperationProgress(IAsyncOperationProgress* InAsyncOperationProgress) override { AsyncOperationProgress = InAsyncOperationProgress; }
 
 protected:
 	// Attempts to cancel the sort by throwing an exception. If exceptions are not available the return value is meant to be returned from sort predicates to speed up the sort.
-	bool CancelSort() const;
-	bool ShouldCancelSort() const;
+	UE_API bool CancelSort() const;
+	UE_API bool ShouldCancelSort() const;
 
 protected:
 	FName Name;
@@ -91,94 +93,96 @@ protected:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FBaseTableColumnSorter : public FTableCellValueSorter
+class FBaseTableColumnSorter : public FTableCellValueSorter
 {
 public:
-	FBaseTableColumnSorter(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FBaseTableColumnSorter(TSharedRef<FTableColumn> InColumnRef);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByName : public FTableCellValueSorter
+class FSorterByName : public FTableCellValueSorter
 {
 public:
-	FSorterByName(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByName(TSharedRef<FTableColumn> InColumnRef);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByTypeName : public FTableCellValueSorter
+class FSorterByTypeName : public FTableCellValueSorter
 {
 public:
-	FSorterByTypeName(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByTypeName(TSharedRef<FTableColumn> InColumnRef);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByBoolValue : public FBaseTableColumnSorter
+class FSorterByBoolValue : public FBaseTableColumnSorter
 {
 public:
-	FSorterByBoolValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByBoolValue(TSharedRef<FTableColumn> InColumnRef);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByInt64Value : public FBaseTableColumnSorter
+class FSorterByInt64Value : public FBaseTableColumnSorter
 {
 public:
-	FSorterByInt64Value(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByInt64Value(TSharedRef<FTableColumn> InColumnRef);
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByFloatValue : public FBaseTableColumnSorter
+class FSorterByFloatValue : public FBaseTableColumnSorter
 {
 public:
-	FSorterByFloatValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByFloatValue(TSharedRef<FTableColumn> InColumnRef);
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByDoubleValue : public FBaseTableColumnSorter
+class FSorterByDoubleValue : public FBaseTableColumnSorter
 {
 public:
-	FSorterByDoubleValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByDoubleValue(TSharedRef<FTableColumn> InColumnRef);
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByCStringValue : public FBaseTableColumnSorter
+class FSorterByCStringValue : public FBaseTableColumnSorter
 {
 public:
-	FSorterByCStringValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByCStringValue(TSharedRef<FTableColumn> InColumnRef);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByTextValue : public FBaseTableColumnSorter
+class FSorterByTextValue : public FBaseTableColumnSorter
 {
 public:
-	FSorterByTextValue(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByTextValue(TSharedRef<FTableColumn> InColumnRef);
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FSorterByTextValueWithId : public FBaseTableColumnSorter
+class FSorterByTextValueWithId : public FBaseTableColumnSorter
 {
 public:
-	FSorterByTextValueWithId(TSharedRef<FTableColumn> InColumnRef);
+	UE_API FSorterByTextValueWithId(TSharedRef<FTableColumn> InColumnRef);
 
-	virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

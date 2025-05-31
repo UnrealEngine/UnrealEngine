@@ -8,8 +8,8 @@
 
 class IAnimationEditor;
 
-UCLASS()
-class ANIMATIONEDITOR_API UAnimationToolMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UAnimationToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 

@@ -13,6 +13,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "RigVMEditorBlueprintLibrary.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 UENUM(BlueprintType)
 enum ERigVMBlueprintLoadLogSeverity : uint8
 {
@@ -22,7 +24,7 @@ enum ERigVMBlueprintLoadLogSeverity : uint8
 };
 
 USTRUCT(BlueprintType)
-struct RIGVMEDITOR_API FRigVMBlueprintLoadLogEntry
+struct FRigVMBlueprintLoadLogEntry
 {
 	GENERATED_BODY()
 
@@ -54,81 +56,83 @@ DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FRigVMAssetDataFilterDynamic, FAs
 DECLARE_DYNAMIC_DELEGATE_RetVal_TwoParams(bool, FRigVMBlueprintFilterDynamic, const URigVMBlueprint*, Blueprint, TArray<FRigVMBlueprintLoadLogEntry>, LogDuringLoad);
 DECLARE_DYNAMIC_DELEGATE_RetVal_TwoParams(bool, FRigVMNodeFilterDynamic, const URigVMBlueprint*, Blueprint, const URigVMNode*, Node);
 
-UCLASS(BlueprintType, meta=(ScriptName="RigVMBlueprintLibrary"))
-class RIGVMEDITOR_API URigVMEditorBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, BlueprintType, meta=(ScriptName="RigVMBlueprintLibrary"))
+class URigVMEditorBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	static void RecompileVM(URigVMBlueprint* InBlueprint);
+	static UE_API void RecompileVM(URigVMBlueprint* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	static void RecompileVMIfRequired(URigVMBlueprint* InBlueprint);
+	static UE_API void RecompileVMIfRequired(URigVMBlueprint* InBlueprint);
 	
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	static void RequestAutoVMRecompilation(URigVMBlueprint* InBlueprint);
+	static UE_API void RequestAutoVMRecompilation(URigVMBlueprint* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static URigVMGraph* GetModel(URigVMBlueprint* InBlueprint);
+	static UE_API URigVMGraph* GetModel(URigVMBlueprint* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "RigVM Blueprint")
-	static URigVMController* GetController(URigVMBlueprint* InBlueprint);
+	static UE_API URigVMController* GetController(URigVMBlueprint* InBlueprint);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	static TArray<URigVMBlueprint*> LoadAssets();
+	static UE_API TArray<URigVMBlueprint*> LoadAssets();
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	static TArray<URigVMBlueprint*> LoadAssetsByClass(TSubclassOf<URigVMBlueprint> InClass);
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsByClass(TSubclassOf<URigVMBlueprint> InClass);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "LoadAssetsWithBlueprintFilter", ScriptName = "LoadAssetsWithBlueprintFilter"))
-		static TArray<URigVMBlueprint*> LoadAssetsWithBlueprintFilter_ForBlueprint(
+		static UE_API TArray<URigVMBlueprint*> LoadAssetsWithBlueprintFilter_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMBlueprintFilterDynamic InBlueprintFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "LoadAssetsWithAssetDataFilter", ScriptName = "LoadAssetsWithAssetDataFilter"))
-		static TArray<URigVMBlueprint*> LoadAssetsWithAssetDataFilter_ForBlueprint(
+		static UE_API TArray<URigVMBlueprint*> LoadAssetsWithAssetDataFilter_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilterDynamic InAssetDataFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "LoadAssetsWithNodeFilter", ScriptName = "LoadAssetsWithNodeFilter"))
-	static TArray<URigVMBlueprint*> LoadAssetsWithNodeFilter_ForBlueprint(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithNodeFilter_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMNodeFilterDynamic InNodeFilter);
 
-	static TArray<URigVMBlueprint*> LoadAssetsWithNodeFilter(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithNodeFilter(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMNodeFilter InNodeFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "LoadAssetsWithAssetDataAndBlueprintFilters", ScriptName = "LoadAssetsWithAssetDataAndBlueprintFilters"))
-	static TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndBlueprintFilters_ForBlueprint(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndBlueprintFilters_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilterDynamic InAssetDataFilter,
 		FRigVMBlueprintFilterDynamic InBlueprintFilter);
 
-	static TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndBlueprintFilters(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndBlueprintFilters(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilter InAssetDataFilter,
 		FRigVMBlueprintFilter InBlueprintFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "LoadAssetsWithAssetDataAndNodeFilters", ScriptName = "LoadAssetsWithAssetDataAndNodeFilters"))
-	static TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndNodeFilters_ForBlueprint(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndNodeFilters_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilterDynamic InAssetDataFilter,
 		FRigVMNodeFilterDynamic InNodeFilter);
 
-	static TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndNodeFilters(
+	static UE_API TArray<URigVMBlueprint*> LoadAssetsWithAssetDataAndNodeFilters(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilter InAssetDataFilter,
 		FRigVMNodeFilter InNodeFilter);
 
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint", meta = (DisplayName = "GetAssetsWithFilter", ScriptName = "GetAssetsWithFilter"))
-	static TArray<FAssetData> GetAssetsWithFilter_ForBlueprint(
+	static UE_API TArray<FAssetData> GetAssetsWithFilter_ForBlueprint(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilterDynamic InAssetDataFilter);
 
-	static TArray<FAssetData> GetAssetsWithFilter(
+	static UE_API TArray<FAssetData> GetAssetsWithFilter(
 		TSubclassOf<URigVMBlueprint> InClass,
 		FRigVMAssetDataFilter InAssetDataFilter);
 };
+
+#undef UE_API

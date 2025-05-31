@@ -113,7 +113,7 @@ public:
 	 * @param NewVisibility the TAttribute<EVisibility> to bind for the SSeparator. 
 	 * @return this FSeparatorBuilder to enable cascading.
 	 */
-	WIDGETREGISTRATION_API FSeparatorBuilder& BindVisibility(TAttribute<EVisibility> NewVisibility)
+	FSeparatorBuilder& BindVisibility(TAttribute<EVisibility> NewVisibility)
 	{
 		Visibility = NewVisibility;
 		return *this;

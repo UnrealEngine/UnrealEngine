@@ -6,22 +6,26 @@
 
 #include "LiveLinkHubWorkerManager.h"
 
-class LIVELINKHUBWORKERMANAGER_API FLiveLinkHubWorkerManagerModule : public IModuleInterface
+#define UE_API LIVELINKHUBWORKERMANAGER_API
+
+class FLiveLinkHubWorkerManagerModule : public IModuleInterface
 {
 public:
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	TSharedRef<FLiveLinkHubWorkerManager> GetManager();
+	UE_API TSharedRef<FLiveLinkHubWorkerManager> GetManager();
 
 private:
 
-	void PostEngineInit();
-	void EnginePreExit();
+	UE_API void PostEngineInit();
+	UE_API void EnginePreExit();
 
-	bool CheckExportServerAvailability(float InDelay);
+	UE_API bool CheckExportServerAvailability(float InDelay);
 
 	TSharedPtr<FLiveLinkHubWorkerManager> Manager;
 	FTSTicker::FDelegateHandle Delegate;
 };
+
+#undef UE_API

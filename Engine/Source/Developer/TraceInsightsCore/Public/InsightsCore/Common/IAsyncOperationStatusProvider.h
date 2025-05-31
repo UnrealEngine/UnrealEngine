@@ -9,7 +9,7 @@ class FText;
 namespace UE::Insights
 {
 
-class TRACEINSIGHTSCORE_API IAsyncOperationStatusProvider
+class IAsyncOperationStatusProvider
 {
 public:
 	virtual bool IsRunning() const = 0;

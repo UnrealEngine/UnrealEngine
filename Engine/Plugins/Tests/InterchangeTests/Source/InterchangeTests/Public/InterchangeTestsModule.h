@@ -3,17 +3,21 @@
 
 #include "Modules/ModuleInterface.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 #define INTERCHANGETESTS_MODULE_NAME TEXT("InterchangeTests")
 
 /**
  * Module for implementing Interchange automation tests
  */
-class INTERCHANGETESTS_API FInterchangeTestsModule : public IModuleInterface
+class FInterchangeTestsModule : public IModuleInterface
 {
 public:
-	static FInterchangeTestsModule& Get();
-	static bool IsAvailable();
+	static UE_API FInterchangeTestsModule& Get();
+	static UE_API bool IsAvailable();
 
 private:
-	virtual void StartupModule() override;
+	UE_API virtual void StartupModule() override;
 };
+
+#undef UE_API

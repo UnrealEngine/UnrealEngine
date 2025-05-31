@@ -11,8 +11,10 @@
 
 #include "Templates/ValueOrError.h"
 
+#define UE_API LIVELINKHUBCAPTUREMESSAGING_API
 
-class LIVELINKHUBCAPTUREMESSAGING_API FFeatureBase
+
+class FFeatureBase
 {
 protected:
 
@@ -20,8 +22,8 @@ protected:
 
 	virtual void Initialize(FMessageEndpointBuilder& InBuilder) = 0;
 
-	void SetEndpoint(TSharedPtr<FMessageEndpoint> InEndpoint);
-	void SetAddress(const FMessageAddress& InAddress);
+	UE_API void SetEndpoint(TSharedPtr<FMessageEndpoint> InEndpoint);
+	UE_API void SetAddress(const FMessageAddress& InAddress);
 
 	TSharedPtr<FMessageEndpoint> Endpoint;
 	FMessageAddress Address;
@@ -80,3 +82,5 @@ private:
 	TSharedPtr<FMessageEndpoint> Endpoint;
 	FMessageAddress Address;
 };
+
+#undef UE_API

@@ -8,29 +8,31 @@
 
 #include "AssetDefinitionRegistry.generated.h"
 
+#define UE_API ASSETDEFINITION_API
+
 class UAssetDefinition;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetDefinitionRegistryVersionChange, UAssetDefinitionRegistry*);
 
-UCLASS(config=Editor)
-class ASSETDEFINITION_API UAssetDefinitionRegistry : public UObject
+UCLASS(MinimalAPI, config=Editor)
+class UAssetDefinitionRegistry : public UObject
 {
 	GENERATED_BODY()
 
 public:	
-	static UAssetDefinitionRegistry* Get();
+	static UE_API UAssetDefinitionRegistry* Get();
 
-	UAssetDefinitionRegistry();
+	UE_API UAssetDefinitionRegistry();
 	
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
-	const UAssetDefinition* GetAssetDefinitionForAsset(const FAssetData& Asset) const;
-	const UAssetDefinition* GetAssetDefinitionForClass(const UClass* Class) const;
+	UE_API const UAssetDefinition* GetAssetDefinitionForAsset(const FAssetData& Asset) const;
+	UE_API const UAssetDefinition* GetAssetDefinitionForClass(const UClass* Class) const;
 
 	// Gets the current version of the AssetDefinitions.   Version is updated whenever an AssetDefinition is Registered/Unregistered
-	uint64 GetAssetDefinitionVersion() const;
-	TArray<TObjectPtr<UAssetDefinition>> GetAllAssetDefinitions() const;
-	TArray<TSoftClassPtr<UObject>> GetAllRegisteredAssetClasses() const;
+	UE_API uint64 GetAssetDefinitionVersion() const;
+	UE_API TArray<TObjectPtr<UAssetDefinition>> GetAllAssetDefinitions() const;
+	UE_API TArray<TSoftClassPtr<UObject>> GetAllRegisteredAssetClasses() const;
 
 	/**
 	 * Normally UAssetDefinitionRegistry are registered automatically by their CDO.  The only reason you need to do this is if
@@ -38,21 +40,21 @@ public:
 	 * to be able to create wrappers for the to be replaced IAssetTypeActions, that you can access AssetDefinition
 	 * versions of any IAssetType making the upgrade easier.
 	 */
-	void RegisterAssetDefinition(UAssetDefinition* AssetDefinition);
+	UE_API void RegisterAssetDefinition(UAssetDefinition* AssetDefinition);
 
-	void UnregisterAssetDefinition(UAssetDefinition* AssetDefinition);
+	UE_API void UnregisterAssetDefinition(UAssetDefinition* AssetDefinition);
 
 	/**
 	 * Called when the AssetDefinitionRegistry's version has changed.
 	 */
-	FOnAssetDefinitionRegistryVersionChange& OnAssetDefinitionRegistryVersionChange();
+	UE_API FOnAssetDefinitionRegistryVersionChange& OnAssetDefinitionRegistryVersionChange();
 	
 private:
-	void RegisterTickerForVersionNotification();
-	bool TickVersionNotification(float);
+	UE_API void RegisterTickerForVersionNotification();
+	UE_API bool TickVersionNotification(float);
 	
-	static UAssetDefinitionRegistry* Singleton;
-	static bool bHasShutDown;
+	static UE_API UAssetDefinitionRegistry* Singleton;
+	static UE_API bool bHasShutDown;
 
 	UPROPERTY()
 	TMap<TSoftClassPtr<UObject>, TObjectPtr<UAssetDefinition>> AssetDefinitions;
@@ -63,3 +65,5 @@ private:
 	FTSTicker::FDelegateHandle TickerDelegateHandle;
 	FOnAssetDefinitionRegistryVersionChange OnAssetDefinitionRegistryVersionChangeDelegate;
 };
+
+#undef UE_API

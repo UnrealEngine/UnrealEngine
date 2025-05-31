@@ -8,38 +8,40 @@
 
 #include "UsdWrappers/SdfPath.h"
 
+#define UE_API USDUTILITIES_API
+
 namespace UE
 {
 	class FSdfPath;
 }
 
-class USDUTILITIES_API FUsdPrimLinkCache
+class FUsdPrimLinkCache
 {
 public:
 	struct FUsdPrimLinkCacheImpl;
 
-	FUsdPrimLinkCache();
-	~FUsdPrimLinkCache();
+	UE_API FUsdPrimLinkCache();
+	UE_API ~FUsdPrimLinkCache();
 
 	// Begin UObject interface
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 	// End UObject interface
 
 	// Returns whether we contain any info about prim at 'Path' at all
-	bool ContainsInfoAboutPrim(const UE::FSdfPath& Path) const;
+	UE_API bool ContainsInfoAboutPrim(const UE::FSdfPath& Path) const;
 
-	void Clear();
-	bool IsEmpty();
+	UE_API void Clear();
+	UE_API bool IsEmpty();
 
 public:
-	void LinkAssetToPrim(const UE::FSdfPath& Path, UObject* Asset);
-	void UnlinkAssetFromPrim(const UE::FSdfPath& Path, UObject* Asset);
+	UE_API void LinkAssetToPrim(const UE::FSdfPath& Path, UObject* Asset);
+	UE_API void UnlinkAssetFromPrim(const UE::FSdfPath& Path, UObject* Asset);
 
-	TArray<TWeakObjectPtr<UObject>> RemoveAllAssetPrimLinks(const UE::FSdfPath& Path);
-	TArray<UE::FSdfPath> RemoveAllAssetPrimLinks(const UObject* Asset);
-	void RemoveAllAssetPrimLinks();
+	UE_API TArray<TWeakObjectPtr<UObject>> RemoveAllAssetPrimLinks(const UE::FSdfPath& Path);
+	UE_API TArray<UE::FSdfPath> RemoveAllAssetPrimLinks(const UObject* Asset);
+	UE_API void RemoveAllAssetPrimLinks();
 
-	TArray<TWeakObjectPtr<UObject>> GetAllAssetsForPrim(const UE::FSdfPath& Path) const;
+	UE_API TArray<TWeakObjectPtr<UObject>> GetAllAssetsForPrim(const UE::FSdfPath& Path) const;
 
 	template<typename T = UObject>
 	T* GetSingleAssetForPrim(const UE::FSdfPath& Path) const
@@ -78,9 +80,11 @@ public:
 		return CastAssets;
 	}
 
-	TArray<UE::FSdfPath> GetPrimsForAsset(const UObject* Asset) const;
-	TMap<UE::FSdfPath, TArray<TWeakObjectPtr<UObject>>> GetAllAssetPrimLinks() const;
+	UE_API TArray<UE::FSdfPath> GetPrimsForAsset(const UObject* Asset) const;
+	UE_API TMap<UE::FSdfPath, TArray<TWeakObjectPtr<UObject>>> GetAllAssetPrimLinks() const;
 
 private:
 	TUniquePtr<FUsdPrimLinkCacheImpl> Impl;
 };
+
+#undef UE_API

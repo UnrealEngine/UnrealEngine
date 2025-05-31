@@ -12,10 +12,12 @@
 
 #include "K2Node_AddPinInterface.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UObject;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class BLUEPRINTGRAPH_API UK2Node_AddPinInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UK2Node_AddPinInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -29,7 +31,7 @@ class UEdGraphPin;
 * 
 * @see UK2Node_CommutativeAssociativeBinaryOperator, UK2Node_DoOnceMultiInput
 */
-class BLUEPRINTGRAPH_API IK2Node_AddPinInterface
+class IK2Node_AddPinInterface
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ public:
 	*
 	* @return FName			Name of this additional pin
 	*/
-	static FName GetNameForAdditionalPin(int32 PinIndex);
+	static UE_API FName GetNameForAdditionalPin(int32 PinIndex);
 
 	/**
 	* Add an additional input pin to this node
@@ -86,3 +88,5 @@ public:
 	*/
 	virtual bool CanRemovePin(const UEdGraphPin* Pin) const { return true; };
 };
+
+#undef UE_API

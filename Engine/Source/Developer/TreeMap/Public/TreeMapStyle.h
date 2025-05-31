@@ -5,22 +5,26 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateStyle.h"
 
+#define UE_API TREEMAP_API
+
 /**
  * Style data for STreeMap
  */
-class TREEMAP_API FTreeMapStyle
+class FTreeMapStyle
 {
 public:
-	static void Initialize();
-	static void Shutdown();
-	static const ISlateStyle& Get();
-	static FName GetStyleSetName();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
+	static UE_API const ISlateStyle& Get();
+	static UE_API FName GetStyleSetName();
 
 private:
 
-	static TSharedRef< class FSlateStyleSet > Create();
+	static UE_API TSharedRef< class FSlateStyleSet > Create();
 
 private:
 
-	static TSharedPtr< class FSlateStyleSet > StyleInstance;
+	static UE_API TSharedPtr< class FSlateStyleSet > StyleInstance;
 };
+
+#undef UE_API

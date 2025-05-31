@@ -16,6 +16,8 @@
 
 #include "AnimGraphNode_Base.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 class FAnimGraphNodeDetails;
 class FBlueprintActionDatabaseRegistrar;
 class FCanvas;
@@ -194,8 +196,8 @@ struct FAnimGraphNodePropertyBinding
   *
   * Any concrete implementations will be paired with a runtime graph node derived from FAnimNode_Base
   */
-UCLASS(Abstract, BlueprintType)
-class ANIMGRAPH_API UAnimGraphNode_Base : public UK2Node
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UAnimGraphNode_Base : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
@@ -236,50 +238,50 @@ private:
 
 public:
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditUndo() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 
 	// UEdGraphNode interface
-	virtual void AllocateDefaultPins() override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FString GetDocumentationLink() const override;
-	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FString GetDocumentationLink() const override;
+	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
 	virtual bool ShowPaletteIconOnNode() const override{ return false; }
-	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
-	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
-	virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
-	virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void AutowireNewNode(UEdGraphPin* FromPin) override;
-	virtual void PostPlacedNewNode() override;
-	virtual void PostPasteNode() override;
-	virtual void DestroyNode() override;
+	UE_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	UE_API virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
+	UE_API virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
+	UE_API virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void AutowireNewNode(UEdGraphPin* FromPin) override;
+	UE_API virtual void PostPlacedNewNode() override;
+	UE_API virtual void PostPasteNode() override;
+	UE_API virtual void DestroyNode() override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface
-	virtual void ReconstructNode() override;
+	UE_API virtual void ReconstructNode() override;
 	virtual bool NodeCausesStructuralBlueprintChange() const override { return true; }
 	virtual bool ShouldShowNodeProperties() const override { return true; }
 	virtual bool CanPlaceBreakpoints() const override { return false; }
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
-	virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
-	virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
+	UE_API virtual void GetNodeAttributes(TArray<TKeyValuePair<FString, FString>>& OutNodeAttributes) const override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 
 	// By default return any animation assets we have
 	virtual UObject* GetJumpTargetForDoubleClick() const override { return GetAnimationAsset(); }
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
-	virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) override;
-	virtual void HandleFunctionRenamed(UBlueprint* InBlueprint, UClass* InFunctionClass, UEdGraph* InGraph, const FName& InOldFuncName, const FName& InNewFuncName) override;
-	virtual void ReplaceReferences(UBlueprint* InBlueprint, UBlueprint* InReplacementBlueprint, const FMemberReference& InSource, const FMemberReference& InReplacement) override;
-	virtual bool ReferencesVariable(const FName& InVarName, const UStruct* InScope) const override;
-	virtual bool ReferencesFunction(const FName& InFunctionName, const UStruct* InScope) const override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) override;
+	UE_API virtual void HandleFunctionRenamed(UBlueprint* InBlueprint, UClass* InFunctionClass, UEdGraph* InGraph, const FName& InOldFuncName, const FName& InNewFuncName) override;
+	UE_API virtual void ReplaceReferences(UBlueprint* InBlueprint, UBlueprint* InReplacementBlueprint, const FMemberReference& InSource, const FMemberReference& InReplacement) override;
+	UE_API virtual bool ReferencesVariable(const FName& InVarName, const UStruct* InScope) const override;
+	UE_API virtual bool ReferencesFunction(const FName& InFunctionName, const UStruct* InScope) const override;
 	// End of UK2Node interface
 
 	// UAnimGraphNode_Base interface
@@ -288,19 +290,19 @@ public:
 	virtual bool IsPoseWatchable() const { return true; }
 
 	// Gets the menu category this node belongs in
-	virtual FString GetNodeCategory() const;
+	UE_API virtual FString GetNodeCategory() const;
 
 	// Is this node a sink that has no pose outputs?
 	virtual bool IsSinkNode() const { return false; }
 
 	// Create any output pins necessary for this node
-	virtual void CreateOutputPins();
+	UE_API virtual void CreateOutputPins();
 
 	// customize pin data based on the input
 	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const {}
 
 	// Gives each visual node a chance to do final validation before it's node is harvested for use at runtime
-	virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog);
+	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog);
 
 	// Gives each visual node a chance to validate that they are still valid in the context of the compiled class, giving a last shot at error or warning generation after primary compilation is finished
 	virtual void ValidateAnimNodePostCompile(FCompilerResultsLog& MessageLog, UAnimBlueprintGeneratedClass* CompiledClass, int32 CompiledNodeIndex) {}
@@ -312,7 +314,7 @@ public:
 	virtual void BakeDataDuringCompilation(FCompilerResultsLog& MessageLog) {}
 
 	// Give the node a chance to change the display name of a pin
-	virtual void PostProcessPinName(const UEdGraphPin* Pin, FString& DisplayName) const;
+	UE_API virtual void PostProcessPinName(const UEdGraphPin* Pin, FString& DisplayName) const;
 
 	/** Get the animation blueprint to which this node belongs */
 	UAnimBlueprint* GetAnimBlueprint() const { return CastChecked<UAnimBlueprint>(GetBlueprint()); }
@@ -324,7 +326,7 @@ public:
 	virtual void ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& AnimAssetReplacementMap) {};
 
 	// Helper function for GetAllAnimationSequencesReferred
-	void HandleAnimReferenceCollection(UAnimationAsset* AnimAsset, TArray<UAnimationAsset*>& AnimationAssets) const;
+	UE_API void HandleAnimReferenceCollection(UAnimationAsset* AnimAsset, TArray<UAnimationAsset*>& AnimationAssets) const;
 
 	// Helper function for ReplaceReferredAnimations	
 	template<class AssetType>
@@ -339,16 +341,16 @@ public:
 	 * @param	InModeTools		The mode tools. Use this to push the editor mode if required.
 	 * @param	InRuntimeNode	The runtime node to go with this skeletal control. This may be NULL in some cases when bInIsSelected is false.
 	 */
-	virtual void OnNodeSelected(bool bInIsSelected, class FEditorModeTools& InModeTools, struct FAnimNode_Base* InRuntimeNode);
+	UE_API virtual void OnNodeSelected(bool bInIsSelected, class FEditorModeTools& InModeTools, struct FAnimNode_Base* InRuntimeNode);
 
 	/** Pose Watch change notification callback. Should be called every time a pose watch on this node is created or destroyed. */
-	virtual void OnPoseWatchChanged(const bool IsPoseWatchEnabled, TObjectPtr<class UPoseWatch> InPoseWatch, FEditorModeTools& InModeTools, FAnimNode_Base* InRuntimeNode);
+	UE_API virtual void OnPoseWatchChanged(const bool IsPoseWatchEnabled, TObjectPtr<class UPoseWatch> InPoseWatch, FEditorModeTools& InModeTools, FAnimNode_Base* InRuntimeNode);
 
 	/**
 	 * Override this function to push an editor mode when this node is selected
 	 * @return the editor mode to use when this node is selected
 	 */
-	virtual FEditorModeID GetEditorMode() const;
+	UE_API virtual FEditorModeID GetEditorMode() const;
 
 	// Draw function for supporting visualization
 	virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent * PreviewSkelMeshComp) const {}
@@ -357,7 +359,7 @@ public:
 	 *	Default implementation calls the basic draw function for selected nodes and does nothing for pose watched nodes. Nodes
 	 *	that should render something when a pose watch is enabled but they are not selected should override this function.
 	 */
-	virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp, const bool bIsSelected, const bool bIsPoseWatchEnabled) const;
+	UE_API virtual void Draw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp, const bool bIsSelected, const bool bIsPoseWatchEnabled) const;
 
 	// Canvas draw function to draw to viewport
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas, USkeletalMeshComponent * PreviewSkelMeshComp) const {}
@@ -386,7 +388,7 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder){ }
 
 	/** Try to find the preview node instance for this anim graph node */
-	FAnimNode_Base* FindDebugAnimNode(USkeletalMeshComponent * PreviewSkelMeshComp) const;
+	UE_API FAnimNode_Base* FindDebugAnimNode(USkeletalMeshComponent * PreviewSkelMeshComp) const;
 
 	template<typename NodeType>
 	NodeType* GetActiveInstanceNode(UObject* AnimInstanceObject) const
@@ -408,7 +410,7 @@ public:
 	 *	Returns whether this node supports the supplied asset class
 	 *	@param	bPrimaryAssetHandler	Is this the 'primary' handler for this asset (the node that should be created when asset is dropped)
 	 */
-	virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const;
+	UE_API virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const;
 
 	// Event that observers can bind to so that they are notified about changes
 	// made to this node through the property system
@@ -425,7 +427,7 @@ public:
 	 * @param	InPinDirection	The direction of the pin we are looking for. If this is EGPD_MAX, all directions are considered
 	 * @return true if the pin is present and connected
 	 */
-	bool IsPinExposedAndLinked(const FString& InPinName, const EEdGraphPinDirection Direction = EGPD_MAX) const;
+	UE_API bool IsPinExposedAndLinked(const FString& InPinName, const EEdGraphPinDirection Direction = EGPD_MAX) const;
 
 	/**
 	 * Helper function to check whether a pin is valid and bound via property access
@@ -433,7 +435,7 @@ public:
 	 * @param	InPinDirection	The direction of the pin we are looking for. If this is EGPD_MAX, all directions are considered
 	 * @return true if the pin is present and bound
 	 */
-	bool IsPinExposedAndBound(const FString& InPinName, const EEdGraphPinDirection InDirection = EGPD_MAX) const;
+	UE_API bool IsPinExposedAndBound(const FString& InPinName, const EEdGraphPinDirection InDirection = EGPD_MAX) const;
 
 	/**
 	 * Helper function to check whether a pin is not linked, not bound via property access and still has its default value
@@ -441,7 +443,7 @@ public:
 	 * @param	InPinDirection	The direction of the pin we are looking for. If this is EGPD_MAX, all directions are considered
 	 * @return true if the pin is unlinked, unbound and still has its default value
 	 */
-	bool IsPinUnlinkedUnboundAndUnset(const FString& InPinName, const EEdGraphPinDirection InDirection) const;
+	UE_API bool IsPinUnlinkedUnboundAndUnset(const FString& InPinName, const EEdGraphPinDirection InDirection) const;
 
 	// Event that is broadcast to inform observers that the node title has changed
 	// The default SAnimationGraphNode uses this to invalidate cached node title text
@@ -465,7 +467,7 @@ public:
 	virtual const UAnimGraphNode_Base* GetProxyNodeForAttributes() const { return this; }
 
 	// Sets the visibility of the specified pin, reconstructs the node if it changes
-	void SetPinVisibility(bool bInVisible, int32 InOptionalPinIndex);
+	UE_API void SetPinVisibility(bool bInVisible, int32 InOptionalPinIndex);
 
 	// Arguments used to construct a property binding widget
 	struct FAnimPropertyBindingWidgetArgs
@@ -515,20 +517,20 @@ public:
 	};
 	
 	// Make a property binding widget to edit the bindings of the passed-in nodes
-	static TSharedRef<SWidget> MakePropertyBindingWidget(const FAnimPropertyBindingWidgetArgs& InArgs);
+	static UE_API TSharedRef<SWidget> MakePropertyBindingWidget(const FAnimPropertyBindingWidgetArgs& InArgs);
 
 	// Get the property corresponding to a pin. For array element pins returns the outer array property. Returns null if a property cannot be found.
-	FProperty* GetPinProperty(const UEdGraphPin* InPin) const;
-	virtual FProperty* GetPinProperty(FName InPinName) const;
+	UE_API FProperty* GetPinProperty(const UEdGraphPin* InPin) const;
+	UE_API virtual FProperty* GetPinProperty(FName InPinName) const;
 	
 	// Check whether the named pin is bindable
-	virtual bool IsPinBindable(const UEdGraphPin* InPin) const;
+	UE_API virtual bool IsPinBindable(const UEdGraphPin* InPin) const;
 
 	// Get the tag for this node, if any
 	FName GetTag() const { return Tag; }
 
 	// Set the tag for this node
-	void SetTag(FName InTag);
+	UE_API void SetTag(FName InTag);
 
 	// Get the currently-debugged runtime anim node (in the anim BP debugger that this node is currently being edited in)
 	// @return nullptr if the node cannot be found
@@ -541,20 +543,20 @@ public:
 	// Refreshes the debugged component post-edit.
 	// This is required to see changes as the component may be either an editor-only component that is not ticking,
 	// or in a paused PIE world
-	void PostEditRefreshDebuggedComponent();
+	UE_API void PostEditRefreshDebuggedComponent();
 
 	// Gets editor information for all the bound anim node functions (category metadata string, member variable's name)
 	// Used by SAnimGraphNode to display all bound functions of an anim node.
-	virtual void GetBoundFunctionsInfo(TArray<TPair<FName, FName>> & InOutBindingsInfo);
+	UE_API virtual void GetBoundFunctionsInfo(TArray<TPair<FName, FName>> & InOutBindingsInfo);
 	
 	// Check if a specified function reference appears to be valid by inspecting only the validity of the name and guid
-	static bool IsPotentiallyBoundFunction(const FMemberReference& FunctionReference);
+	static UE_API bool IsPotentiallyBoundFunction(const FMemberReference& FunctionReference);
 
 	// Check whether the specified property is bound via PropertyBindings
-	virtual bool HasBinding(FName InPropertyName) const;
+	UE_API virtual bool HasBinding(FName InPropertyName) const;
 
 	// Update the property binding name
-	bool RedirectBinding(FName OldPropertyBindingName, FName NewPropertyBindingName);
+	UE_API bool RedirectBinding(FName OldPropertyBindingName, FName NewPropertyBindingName);
 	
 	// Get the bindings for this node
 	const UAnimGraphNodeBinding* GetBinding() const { return Binding; }
@@ -563,16 +565,16 @@ public:
 	UAnimGraphNodeBinding* GetMutableBinding() { return Binding; }
 
 	// Remove any bindings for the specified name
-	void RemoveBindings(FName InBindingName);
+	UE_API void RemoveBindings(FName InBindingName);
 
 	// Gets the animation FNode type represented by this ed graph node
-	UScriptStruct* GetFNodeType() const;
+	UE_API UScriptStruct* GetFNodeType() const;
 
 	// Gets the animation FNode property represented by this ed graph node
-	FStructProperty* GetFNodeProperty() const;
+	UE_API FStructProperty* GetFNodeProperty() const;
 
 	// Get the runtime anim node that we template
-	FAnimNode_Base* GetFNode();
+	UE_API FAnimNode_Base* GetFNode();
 
 protected:
 	friend class FAnimBlueprintCompilerContext;
@@ -591,29 +593,29 @@ protected:
 	// This will be called when a pose link is found, and can be called with PoseProperty being either of:
 	//  - an array property (ArrayIndex >= 0)
 	//  - a single pose property (ArrayIndex == INDEX_NONE)
-	virtual void CreatePinsForPoseLink(FProperty* PoseProperty, int32 ArrayIndex);
+	UE_API virtual void CreatePinsForPoseLink(FProperty* PoseProperty, int32 ArrayIndex);
 
 	//
-	virtual FPoseLinkMappingRecord GetLinkIDLocation(const UScriptStruct* NodeType, UEdGraphPin* InputLinkPin);
+	UE_API virtual FPoseLinkMappingRecord GetLinkIDLocation(const UScriptStruct* NodeType, UEdGraphPin* InputLinkPin);
 
 	/** Get the property (and possibly array index) associated with the supplied pin */
-	virtual void GetPinAssociatedProperty(const UScriptStruct* NodeType, const UEdGraphPin* InputPin, FProperty*& OutProperty, int32& OutIndex) const;
+	UE_API virtual void GetPinAssociatedProperty(const UScriptStruct* NodeType, const UEdGraphPin* InputPin, FProperty*& OutProperty, int32& OutIndex) const;
 
 	// Process this node's data during compilation
-	void ProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void ProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	// Process this node's data during compilation (override point)
 	virtual void OnProcessDuringCompilation(IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) {}
 
 	// Copy this node's data during the last phase of compilation where term defaults are copied to the new CDO
-	void CopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
+	UE_API void CopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData);
 
 	// Override point for CopyTermDefaultsToDefaultObject
 	// Copy this node's data during the last phase of compilation where term defaults are copied to the new CDO
 	virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) {}
 
 	// Called to override the assets held on a runtime anim node. Implements per-node logic for child anim blueprints.
-	void OverrideAssets(IAnimBlueprintNodeOverrideAssetsContext& InContext) const;
+	UE_API void OverrideAssets(IAnimBlueprintNodeOverrideAssetsContext& InContext) const;
 
 	// Override point for OverrideAssets
 	virtual void OnOverrideAssets(IAnimBlueprintNodeOverrideAssetsContext& InContext) const {}
@@ -622,7 +624,7 @@ protected:
 	virtual bool ShouldCreateStructEvalHandlers() const { return true; }
 	
 	// Allocates or reallocates pins
-	void InternalPinCreation(TArray<UEdGraphPin*>* OldPins);
+	UE_API void InternalPinCreation(TArray<UEdGraphPin*>* OldPins);
 
 	// Override point to create custom pins
 	// @param	OldPins		In the case of reconstruction, the OldPins array contains all the pins that the node had prior, otherwise if the
@@ -635,7 +637,7 @@ protected:
 	// @param	OutPinProperty	The property that the binding represents
 	// @param	OutOptionalPinIndex	The optional pin index (index into the ShowPinForProperties array) 
 	// @return false if the pin cannot be bound
-	virtual bool GetPinBindingInfo(FName InPinName, FName& OutBindingName, FProperty*& OutPinProperty, int32& OutOptionalPinIndex) const;
+	UE_API virtual bool GetPinBindingInfo(FName InPinName, FName& OutBindingName, FProperty*& OutPinProperty, int32& OutOptionalPinIndex) const;
 
 	FOnNodePropertyChangedEvent PropertyChangeEvent;
 
@@ -644,16 +646,16 @@ protected:
 	FPinVisibilityChangedEvent PinVisibilityChangedEvent;
 
 	// Helper function used to refresh the type of a binding
-	void RecalculateBindingType(FAnimGraphNodePropertyBinding& InBinding);
+	UE_API void RecalculateBindingType(FAnimGraphNodePropertyBinding& InBinding);
 	
 	/** @return the current object being debugged from the blueprint for this node. Can be nullptr. */
-	UObject* GetObjectBeingDebugged() const;
+	UE_API UObject* GetObjectBeingDebugged() const;
 
 	/** Helper function used to validate anim node function references */
-	void ValidateFunctionRef(FName InPropertyName, const FMemberReference& InRef, const FText& InFunctionName, FCompilerResultsLog& MessageLog);
+	UE_API void ValidateFunctionRef(FName InPropertyName, const FMemberReference& InRef, const FText& InFunctionName, FCompilerResultsLog& MessageLog);
 	
 	// Create the bindings subobject if required
-	void EnsureBindingsArePresent();
+	UE_API void EnsureBindingsArePresent();
 
 protected:
 	// Old shown pins. Needs to be a member variable to track pin visibility changes between Pre and PostEditChange 
@@ -690,3 +692,5 @@ template<class TNodeType> TNodeType* UAnimGraphNode_Base::GetDebuggedAnimNode() 
 
 	return nullptr;
 }
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 #include "InsightsCore/Table/Widgets/STableTreeViewRow.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class ITableRow;
 class IToolTip;
 
@@ -21,7 +23,7 @@ class FTableColumn;
 
 DECLARE_DELEGATE_ThreeParams(FSetHoveredTableTreeViewCell, TSharedPtr<FTable> /*TablePtr*/, TSharedPtr<FTableColumn> /*ColumnPtr*/, FTableTreeNodePtr /*TableTreeNodePtr*/);
 
-class TRACEINSIGHTSCORE_API STableTreeViewCell : public SCompoundWidget
+class STableTreeViewCell : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STableTreeViewCell) {}
@@ -32,12 +34,12 @@ public:
 		SLATE_ARGUMENT(FTableTreeNodePtr, TableTreeNodePtr)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<ITableRow>& InTableRow);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<ITableRow>& InTableRow);
 
 protected:
-	TSharedRef<SWidget> GenerateWidgetForColumn(const FArguments& InArgs);
-	TSharedRef<SWidget> GenerateWidgetForNameColumn(const FArguments& InArgs);
-	TSharedRef<SWidget> GenerateWidgetForTableColumn(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> GenerateWidgetForColumn(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> GenerateWidgetForNameColumn(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> GenerateWidgetForTableColumn(const FArguments& InArgs);
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has entered it. This event is NOT bubbled.
@@ -101,7 +103,7 @@ protected:
 		return IsHovered() ? EVisibility::Visible : EVisibility::Hidden;
 	}
 
-	bool IsSelected() const;
+	UE_API bool IsSelected() const;
 
 	const FSlateBrush* GetIcon() const
 	{
@@ -123,13 +125,13 @@ protected:
 		return TableTreeNodePtr->HasExtraDisplayName() ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
-	FText GetValueAsText() const;
+	UE_API FText GetValueAsText() const;
 
-	FSlateColor GetIconColorAndOpacity() const;
-	FSlateColor GetDisplayNameColorAndOpacity() const;
-	FSlateColor GetExtraDisplayNameColorAndOpacity() const;
-	FSlateColor GetNormalTextColorAndOpacity() const;
-	FLinearColor GetShadowColorAndOpacity() const;
+	UE_API FSlateColor GetIconColorAndOpacity() const;
+	UE_API FSlateColor GetDisplayNameColorAndOpacity() const;
+	UE_API FSlateColor GetExtraDisplayNameColorAndOpacity() const;
+	UE_API FSlateColor GetNormalTextColorAndOpacity() const;
+	UE_API FLinearColor GetShadowColorAndOpacity() const;
 
 protected:
 	TSharedPtr<ITableRow> TableRow;
@@ -147,3 +149,5 @@ protected:
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

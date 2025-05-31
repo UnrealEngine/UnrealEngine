@@ -4,6 +4,8 @@
 
 #include "ComponentVisualizer.h"
 
+#define UE_API SMARTOBJECTSEDITORMODULE_API
+
 class USmartObjectComponent;
 class USmartObjectDefinition;
 class USmartObjectAssetEditorTool;
@@ -12,9 +14,9 @@ class USmartObjectSubsystem;
 /**
  * Hit proxy for Smart Object slots and annotations.
  */
-struct SMARTOBJECTSEDITORMODULE_API HSmartObjectItemProxy : public HHitProxy
+struct HSmartObjectItemProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSmartObjectItemProxy(const FGuid InID)
 		: HHitProxy(HPP_Foreground)
@@ -42,9 +44,11 @@ namespace UE::SmartObject::Editor
 /**
  * Visualizer for SmartObjectComponent
  */
-class SMARTOBJECTSEDITORMODULE_API FSmartObjectComponentVisualizer : public FComponentVisualizer
+class FSmartObjectComponentVisualizer : public FComponentVisualizer
 {
 protected:
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 };
+
+#undef UE_API

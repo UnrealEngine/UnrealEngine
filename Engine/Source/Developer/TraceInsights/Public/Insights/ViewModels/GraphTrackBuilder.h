@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FGraphTrack;
 class FGraphSeries;
 class FTimingTrackViewport;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTS_API FGraphTrackBuilder
+class FGraphTrackBuilder
 {
 private:
 	struct FPointInfo
@@ -23,8 +25,8 @@ private:
 	};
 
 public:
-	explicit FGraphTrackBuilder(FGraphTrack& InTrack, FGraphSeries& InSeries, const FTimingTrackViewport& InViewport);
-	~FGraphTrackBuilder();
+	UE_API explicit FGraphTrackBuilder(FGraphTrack& InTrack, FGraphSeries& InSeries, const FTimingTrackViewport& InViewport);
+	UE_API ~FGraphTrackBuilder();
 
 	/**
 	 * Non-copyable
@@ -36,24 +38,24 @@ public:
 	FGraphSeries& GetSeries() const { return Series; }
 	const FTimingTrackViewport& GetViewport() const { return Viewport; }
 
-	void AddEvent(double Time, double Duration, double Value, bool bConnected = true);
+	UE_API void AddEvent(double Time, double Duration, double Value, bool bConnected = true);
 
 private:
-	void BeginPoints();
-	bool AddPoint(double Time, double Value);
-	void FlushPoints();
-	void EndPoints();
+	UE_API void BeginPoints();
+	UE_API bool AddPoint(double Time, double Value);
+	UE_API void FlushPoints();
+	UE_API void EndPoints();
 
-	void BeginConnectedLines();
-	void AddConnectedLine(double Time, double Value, bool bNewBatch);
-	void FlushConnectedLine();
-	void AddConnectedLinePoint(float X, float Y);
-	void EndConnectedLines();
+	UE_API void BeginConnectedLines();
+	UE_API void AddConnectedLine(double Time, double Value, bool bNewBatch);
+	UE_API void FlushConnectedLine();
+	UE_API void AddConnectedLinePoint(float X, float Y);
+	UE_API void EndConnectedLines();
 
-	void BeginBoxes();
-	void AddBox(double Time, double Duration, double Value);
-	void FlushBox();
-	void EndBoxes();
+	UE_API void BeginBoxes();
+	UE_API void AddBox(double Time, double Duration, double Value);
+	UE_API void FlushBox();
+	UE_API void EndBoxes();
 
 private:
 	FGraphTrack& Track;
@@ -77,3 +79,5 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

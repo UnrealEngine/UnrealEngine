@@ -5,31 +5,33 @@
 #include "ISerializedRecorder.h"
 #include "LevelSequence.h"
 
+#define UE_API TAKERECORDER_API
+
 class UWorld;
 class AActor;
 struct FActorFileHeader;
 struct FActorProperty;
 //Implementation of ISerializedRecorder that's defined in the SerializedRecorderInterface Module
 
-class TAKERECORDER_API FSerializedRecorder:  public ISerializedRecorder
+class FSerializedRecorder:  public ISerializedRecorder
 {
 public:
 	FSerializedRecorder() : bLoadSequenceFile(false) {}
 	~FSerializedRecorder() {}
 
-	virtual bool LoadRecordedSequencerFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback) override;
+	UE_API virtual bool LoadRecordedSequencerFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback) override;
 
 	//this is only valid during LoadSequenceFile or LoadActorFile
-	AActor GetActorFromGuid(const FGuid& InGuid);
+	UE_API AActor GetActorFromGuid(const FGuid& InGuid);
 
 private:
-	bool LoadSequenceFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
-	bool LoadActorFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
-	bool LoadPropertyFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
-	bool LoadSubSequenceFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
+	UE_API bool LoadSequenceFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
+	UE_API bool LoadActorFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
+	UE_API bool LoadPropertyFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
+	UE_API bool LoadSubSequenceFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback);
 
-	AActor* SetActorPossesableOrSpawnable(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FActorFileHeader& ActorHeader);
-	void SetComponentPossessable(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, AActor* Actor, const FActorFileHeader& ActorHeader, const FActorProperty& ActorProperty);
+	UE_API AActor* SetActorPossesableOrSpawnable(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FActorFileHeader& ActorHeader);
+	UE_API void SetComponentPossessable(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, AActor* Actor, const FActorFileHeader& ActorHeader, const FActorProperty& ActorProperty);
 
 
 private:
@@ -38,3 +40,4 @@ private:
 	
 };
 
+#undef UE_API

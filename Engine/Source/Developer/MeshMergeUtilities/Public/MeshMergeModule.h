@@ -6,7 +6,7 @@
 #include "Modules/ModuleInterface.h"
 #include "IMeshMergeUtilities.h"
 
-class MESHMERGEUTILITIES_API IMeshMergeModule : public IModuleInterface
+class IMeshMergeModule : public IModuleInterface
 {
 public:
 	virtual const IMeshMergeUtilities& GetUtilities() const = 0;

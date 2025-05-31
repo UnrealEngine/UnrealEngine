@@ -13,8 +13,8 @@
 // Forward Declare
 class UMovieSceneTrackRecorderSettings;
 
-UCLASS(BlueprintType, Transient, Abstract)
-class TAKETRACKRECORDERS_API UMovieSceneTrackRecorder : public UObject
+UCLASS(MinimalAPI, BlueprintType, Transient, Abstract)
+class UMovieSceneTrackRecorder : public UObject
 {
 	GENERATED_BODY()
 public:

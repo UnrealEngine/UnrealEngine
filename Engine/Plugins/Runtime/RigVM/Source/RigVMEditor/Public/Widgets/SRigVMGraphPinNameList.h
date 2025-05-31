@@ -9,9 +9,11 @@
 #include "RigVMModel/RigVMPin.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMEdGraph;
 
-class RIGVMEDITOR_API SRigVMGraphPinNameList : public SGraphPin
+class SRigVMGraphPinNameList : public SGraphPin
 {
 public:
 
@@ -40,22 +42,22 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
-	const TArray<TSharedPtr<FRigVMStringWithTag>>* GetNameList(bool bForContent = true) const;
-	FText GetNameListText() const;
-	FSlateColor GetNameColor() const;
-	virtual void SetNameListText(const FText& NewTypeInValue, ETextCommit::Type CommitInfo);
-	void UpdateNameLists(bool bUpdateCurrent = true, bool bUpdateValidation = true);
+	UE_API const TArray<TSharedPtr<FRigVMStringWithTag>>* GetNameList(bool bForContent = true) const;
+	UE_API FText GetNameListText() const;
+	UE_API FSlateColor GetNameColor() const;
+	UE_API virtual void SetNameListText(const FText& NewTypeInValue, ETextCommit::Type CommitInfo);
+	UE_API void UpdateNameLists(bool bUpdateCurrent = true, bool bUpdateValidation = true);
 
-	TSharedRef<SWidget> MakeNameListItemWidget(TSharedPtr<FRigVMStringWithTag> InItem);
-	void OnNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo);
-	void OnNameListComboBox();
+	UE_API TSharedRef<SWidget> MakeNameListItemWidget(TSharedPtr<FRigVMStringWithTag> InItem);
+	UE_API void OnNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void OnNameListComboBox();
 
 	FOnGetNameListContent OnGetNameListContent;
 	FOnGetNameListContent OnGetNameListContentForValidation;
@@ -70,11 +72,13 @@ protected:
 	bool AllowUserProvidedText;
 
 	/** Helper buttons. */
-	FSlateColor OnGetWidgetForeground() const;
-	FSlateColor OnGetWidgetBackground() const;
-	FReply HandleGetSelectedClicked();
-	FReply HandleBrowseClicked();
+	UE_API FSlateColor OnGetWidgetForeground() const;
+	UE_API FSlateColor OnGetWidgetBackground() const;
+	UE_API FReply HandleGetSelectedClicked();
+	UE_API FReply HandleBrowseClicked();
 	FOnGetNameFromSelection OnGetNameFromSelection;
 	FOnGetSelectedClicked OnGetSelectedClicked;
 	FOnBrowseClicked OnBrowseClicked;
 };
+
+#undef UE_API

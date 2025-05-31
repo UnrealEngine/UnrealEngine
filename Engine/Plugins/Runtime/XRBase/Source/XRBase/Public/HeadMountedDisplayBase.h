@@ -7,16 +7,18 @@
 #include "DefaultSpectatorScreenController.h"
 #include "RenderGraphFwd.h"
 
+#define UE_API XRBASE_API
+
 /**
  * Default implementation for various IHeadMountedDisplay methods.
  * You can extend this class instead of IHeadMountedDisplay directly when implementing support for new HMD devices.
  */
 
-class XRBASE_API FHeadMountedDisplayBase : public FXRTrackingSystemBase, public IHeadMountedDisplay, public IStereoRendering
+class FHeadMountedDisplayBase : public FXRTrackingSystemBase, public IHeadMountedDisplay, public IStereoRendering
 {
 
 public:
-	FHeadMountedDisplayBase(IARSystemSupport* InARImplementation);
+	UE_API FHeadMountedDisplayBase(IARSystemSupport* InARImplementation);
 	virtual ~FHeadMountedDisplayBase() {}
 
 	/**
@@ -27,45 +29,45 @@ public:
 	/**
 	 * Record analytics - To add custom information logged with the analytics, override PopulateAnalyticsAttributes
 	 */
-	virtual void RecordAnalytics() override;
+	UE_API virtual void RecordAnalytics() override;
 
 	/** 
 	 * Default IXRTrackingSystem implementation
 	 */
-	virtual bool IsHeadTrackingAllowed() const override;
+	UE_API virtual bool IsHeadTrackingAllowed() const override;
 
 	/** Optional IXRTrackingSystem methods.
 	  */
-	virtual bool IsHeadTrackingEnforced() const override;
-	virtual void SetHeadTrackingEnforced(bool bEnabled) override;
+	UE_API virtual bool IsHeadTrackingEnforced() const override;
+	UE_API virtual void SetHeadTrackingEnforced(bool bEnabled) override;
 
 	/** 
 	 * Default stereo layer implementation
 	 */
-	virtual IStereoLayers* GetStereoLayers() override;
+	UE_API virtual IStereoLayers* GetStereoLayers() override;
 
-	virtual bool GetHMDDistortionEnabled(EShadingPath ShadingPath) const override;
+	UE_API virtual bool GetHMDDistortionEnabled(EShadingPath ShadingPath) const override;
 
-	virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
+	UE_API virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
 
-	virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
-	virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override;
+	UE_API virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
+	UE_API virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override;
 
-	virtual bool IsSpectatorScreenActive() const override;
+	UE_API virtual bool IsSpectatorScreenActive() const override;
 
-	virtual class ISpectatorScreenController* GetSpectatorScreenController() override;
-	virtual class ISpectatorScreenController const* GetSpectatorScreenController() const override;
+	UE_API virtual class ISpectatorScreenController* GetSpectatorScreenController() override;
+	UE_API virtual class ISpectatorScreenController const* GetSpectatorScreenController() const override;
 
 	// Spectator Screen Hooks into specific implementations
 	// Get the point on the left eye render target which the viewers eye is aimed directly at when looking straight forward. 0,0 is top left.
-	virtual FVector2D GetEyeCenterPoint_RenderThread(const int32 ViewIndex) const;
+	UE_API virtual FVector2D GetEyeCenterPoint_RenderThread(const int32 ViewIndex) const;
 	// Get the rectangle of the HMD rendertarget for the left eye which seems undistorted enough to be cropped and displayed on the spectator screen.
 	virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture) const { return FIntRect(0, 0, 1, 1); }
 	UE_DEPRECATED(5.6, "Use the FRHITextureDesc overload instead")
 	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const final { return FIntRect(0, 0, 1, 1); }
 	// Helper to copy one render target into another for spectator screen display
 	UE_DEPRECATED(5.6, "Call ::AddXRCopyTexturePass instead")
-	virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const;
+	UE_API virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const;
 
 protected:
 	/**
@@ -73,7 +75,7 @@ protected:
 	 *
 	 * Return false to disable recording the analytics event	
 	 */
-	virtual bool PopulateAnalyticsAttributes(TArray<struct FAnalyticsEventAttribute>& EventAttributes);
+	UE_API virtual bool PopulateAnalyticsAttributes(TArray<struct FAnalyticsEventAttribute>& EventAttributes);
 
 	/**
 	 * Implement this method to provide an alternate render target for head locked stereo layer rendering, when using the default Stereo Layers implementation.
@@ -102,9 +104,11 @@ protected:
 	/**
 	 * CVar sink for pixel density
 	 */
-	static void CVarSinkHandler();
-	static FAutoConsoleVariableSink CVarSink;
+	static UE_API void CVarSinkHandler();
+	static UE_API FAutoConsoleVariableSink CVarSink;
 
 private:
 	bool bHeadTrackingEnforced;
 };
+
+#undef UE_API

@@ -6,16 +6,20 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "SGraphNodeKnot.h"
 
-class RIGVMEDITOR_API SRigVMGraphNodeKnot : public SGraphNodeKnot
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMGraphNodeKnot : public SGraphNodeKnot
 {
 	SLATE_BEGIN_ARGS(SRigVMGraphNodeKnot) {} 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphNode* InKnot);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphNode* InKnot);
 
 	// SGraphNode interface
-	virtual void EndUserInteraction() const override;
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual void EndUserInteraction() const override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 
-	void HandleNodeBeginRemoval();
+	UE_API void HandleNodeBeginRemoval();
 };
+
+#undef UE_API

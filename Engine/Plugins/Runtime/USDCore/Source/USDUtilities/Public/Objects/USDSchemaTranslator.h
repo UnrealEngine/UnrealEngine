@@ -43,7 +43,7 @@ namespace UE
 	class FUsdGeomBBoxCache;
 }
 
-class USDUTILITIES_API FRegisteredSchemaTranslatorHandle
+class FRegisteredSchemaTranslatorHandle
 {
 public:
 	FRegisteredSchemaTranslatorHandle()
@@ -76,24 +76,24 @@ public:
 	}
 
 private:
-	static int32 CurrentSchemaTranslatorId;
+	static USDUTILITIES_API int32 CurrentSchemaTranslatorId;
 
 	FString SchemaName;
 	int32 Id;
 };
 
-class USDUTILITIES_API FUsdSchemaTranslatorRegistry
+class FUsdSchemaTranslatorRegistry
 {
 	using FCreateTranslator = TFunction<TSharedRef<FUsdSchemaTranslator>(TSharedRef<FUsdSchemaTranslationContext>, const UE::FUsdTyped&)>;
 	using FSchemaTranslatorsStack = TArray<FRegisteredSchemaTranslator, TInlineAllocator<1>>;
 
 public:
-	static FUsdSchemaTranslatorRegistry& Get();
+	static USDUTILITIES_API FUsdSchemaTranslatorRegistry& Get();
 
 	/**
 	 * Returns the translator to use for InSchema
 	 */
-	TSharedPtr<FUsdSchemaTranslator> CreateTranslatorForSchema(
+	USDUTILITIES_API TSharedPtr<FUsdSchemaTranslator> CreateTranslatorForSchema(
 		TSharedRef<FUsdSchemaTranslationContext> InTranslationContext,
 		const UE::FUsdTyped& InSchema
 	);
@@ -115,21 +115,21 @@ public:
 		return Register(SchemaName, CreateSchemaTranslator);
 	}
 
-	void Unregister(const FRegisteredSchemaTranslatorHandle& TranslatorHandle);
+	USDUTILITIES_API void Unregister(const FRegisteredSchemaTranslatorHandle& TranslatorHandle);
 
-	int32 GetExternalSchemaTranslatorCount();
+	USDUTILITIES_API int32 GetExternalSchemaTranslatorCount();
 
 protected:
-	FRegisteredSchemaTranslatorHandle Register(const FString& SchemaName, FCreateTranslator CreateFunction);
+	USDUTILITIES_API FRegisteredSchemaTranslatorHandle Register(const FString& SchemaName, FCreateTranslator CreateFunction);
 
-	FSchemaTranslatorsStack* FindSchemaTranslatorStack(const FString& SchemaName);
+	USDUTILITIES_API FSchemaTranslatorsStack* FindSchemaTranslatorStack(const FString& SchemaName);
 
 	TArray<TPair<FString, FSchemaTranslatorsStack>> RegisteredSchemaTranslators;
 
 private:
 	// Small machinery that lets us collect basic analytics about how many custom schema translators are being used in this session
 	friend class FUsdSchemasModule;
-	void ResetExternalTranslatorCount();
+	USDUTILITIES_API void ResetExternalTranslatorCount();
 	int32 ExternalSchemaTranslatorCount = 0;
 };
 
@@ -154,7 +154,7 @@ public:
 	const FName& GetUnrealRenderContext() const;
 };
 
-struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FUsdSchemaTranslationContext>
+struct FUsdSchemaTranslationContext : public TSharedFromThis<FUsdSchemaTranslationContext>
 {
 	// Explicitly declare these defaulted special functions or else the compiler will do it elsewhere and emit
 	// deprecated warnings due to usage of bCollapseTopLevelPointInstancers
@@ -164,10 +164,10 @@ struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FU
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.5, "Use the constructor that receives an UUsdAssetCache3 instead")
-	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache2& InAssetCache);
+	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache2& InAssetCache);
 
-	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage);
-	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache3& InAssetCache);
+	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage);
+	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache3& InAssetCache);
 
 	/** True if we're a context created by the USDStageImporter to fully import to persistent assets and actors */
 	bool bIsImporting = false;
@@ -330,7 +330,7 @@ struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FU
 		return Level != nullptr;
 	}
 
-	void CompleteTasks();
+	USDUTILITIES_API void CompleteTasks();
 
 	TArray<TSharedPtr<FUsdSchemaTranslatorTaskChain>> TranslatorTasks;
 };
@@ -357,7 +357,7 @@ enum class ESchemaTranslationLaunchPolicy
 	Async
 };
 
-class USDUTILITIES_API FUsdSchemaTranslator
+class FUsdSchemaTranslator
 {
 public:
 	explicit FUsdSchemaTranslator(TSharedRef<FUsdSchemaTranslationContext> InContext, const UE::FUsdTyped& InSchema)
@@ -395,7 +395,7 @@ public:
 		return {};
 	}
 
-	bool IsCollapsed(ECollapsingType CollapsingType) const;
+	USDUTILITIES_API bool IsCollapsed(ECollapsingType CollapsingType) const;
 	virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const
 	{
 		return false;
@@ -412,14 +412,14 @@ public:
 	 * will "own" the translation for that prototype, and any subsequent calls by other schema translators
 	 * with the same prototype will just return true so they can early out.
 	 */
-	bool ShouldSkipInstance() const;
+	USDUTILITIES_API bool ShouldSkipInstance() const;
 
 	/**
 	 * If this prim is a prototype or an instance proxy, returns the prototype path (or the path to the
 	 * analogue prim in the prototype's hierarchy).
 	 * If this prim is just a regular non-instance prim, this just returns our PrimPath member.
 	 */
-	UE::FSdfPath GetPrototypePrimPath() const;
+	USDUTILITIES_API UE::FSdfPath GetPrototypePrimPath() const;
 
 	UE::FUsdPrim GetPrim() const
 	{
@@ -431,7 +431,7 @@ protected:
 	TSharedRef<FUsdSchemaTranslationContext> Context;
 };
 
-struct USDUTILITIES_API FSchemaTranslatorTask
+struct FSchemaTranslatorTask
 {
 	explicit FSchemaTranslatorTask(ESchemaTranslationLaunchPolicy InPolicy, TFunction<bool()> InCallable)
 		: Callable(InCallable)
@@ -449,15 +449,15 @@ struct USDUTILITIES_API FSchemaTranslatorTask
 
 	FThreadSafeBool bIsDone;
 
-	void Start();
-	void StartIfAsync();
+	USDUTILITIES_API void Start();
+	USDUTILITIES_API void StartIfAsync();
 
 	bool IsStarted() const
 	{
 		return Result.IsSet() && Result->IsValid();
 	}
 
-	bool DoWork();
+	USDUTILITIES_API bool DoWork();
 
 	bool IsDone() const
 	{
@@ -465,15 +465,15 @@ struct USDUTILITIES_API FSchemaTranslatorTask
 	}
 };
 
-class USDUTILITIES_API FUsdSchemaTranslatorTaskChain
+class FUsdSchemaTranslatorTaskChain
 {
 public:
 	virtual ~FUsdSchemaTranslatorTaskChain() = default;
 
-	FUsdSchemaTranslatorTaskChain& Do(ESchemaTranslationLaunchPolicy Policy, TFunction<bool()> Callable);
-	FUsdSchemaTranslatorTaskChain& Then(ESchemaTranslationLaunchPolicy Policy, TFunction<bool()> Callable);
+	USDUTILITIES_API FUsdSchemaTranslatorTaskChain& Do(ESchemaTranslationLaunchPolicy Policy, TFunction<bool()> Callable);
+	USDUTILITIES_API FUsdSchemaTranslatorTaskChain& Then(ESchemaTranslationLaunchPolicy Policy, TFunction<bool()> Callable);
 
-	ESchemaTranslationStatus Execute(bool bExclusiveSyncTasks = false);
+	USDUTILITIES_API ESchemaTranslationStatus Execute(bool bExclusiveSyncTasks = false);
 
 private:
 	TSharedPtr<FSchemaTranslatorTask> CurrentTask;

@@ -3,19 +3,21 @@
 #include <atomic>
 #include "HAL/Platform.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREUTILS_API FTaskWaiter
+class FTaskWaiter
 {
 public:
 
-	FTaskWaiter();
-	~FTaskWaiter();
+	UE_API FTaskWaiter();
+	UE_API ~FTaskWaiter();
 
-	bool CreateTask();
-	void FinishTask();
-	void WaitForAll();
+	UE_API bool CreateTask();
+	UE_API void FinishTask();
+	UE_API void WaitForAll();
 
 private:
 
@@ -24,3 +26,5 @@ private:
 };
 
 }
+
+#undef UE_API

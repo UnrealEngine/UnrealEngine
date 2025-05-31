@@ -19,6 +19,8 @@
 
 #include "GlobalEditorUtilityBase.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class AActor;
 class UEditorPerProjectUserSettings;
 struct FFrame;
@@ -27,8 +29,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams( FForEachActorIteratorSignature, cl
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams( FForEachAssetIteratorSignature, class UObject*, Asset, int32, Index );
 
 
-UCLASS(Abstract, hideCategories=(Object), Blueprintable, Deprecated)
-class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
+UCLASS(MinimalAPI, Abstract, hideCategories=(Object), Blueprintable, Deprecated)
+class UDEPRECATED_GlobalEditorUtilityBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -39,10 +41,10 @@ class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
 	bool bDirtiedSelectionSet;
 
 	/** UObject interface */
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	TArray<AActor*> GetSelectionSet();
+	UE_API TArray<AActor*> GetSelectionSet();
 
 	/**
 	 * Attempts to find the actor specified by PathToActor in the current editor world
@@ -50,7 +52,7 @@ class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
 	 * @return	A reference to the actor, or none if it wasn't found
 	 */
 	UFUNCTION(BlueprintPure, Category = "Development|Editor")
-	AActor* GetActorReference(FString PathToActor);
+	UE_API AActor* GetActorReference(FString PathToActor);
 
 	////////////////////////////
 
@@ -60,13 +62,13 @@ class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
 
 	// The default action called when the blutility is invoked if bAutoRunDefaultAction=true (it is never called otherwise)
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnDefaultActionClicked();
+	UE_API void OnDefaultActionClicked();
 
 	////////////////////////////
 
 	// Calls OnEachSelectedActor for each selected actor
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	void ForEachSelectedActor();
+	UE_API void ForEachSelectedActor();
 
 	// The method called for each selected actor when ForEachSelectedActor is called
 	UPROPERTY(BlueprintAssignable)
@@ -76,7 +78,7 @@ class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
 
 	// Calls OnEachSelectedAsset for each selected asset
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	void ForEachSelectedAsset();
+	UE_API void ForEachSelectedAsset();
 
 	// The method called for each selected asset when ForEachSelectedAsset is called
 	UPROPERTY(BlueprintAssignable)
@@ -84,37 +86,39 @@ class BLUTILITY_API UDEPRECATED_GlobalEditorUtilityBase : public UObject
 
 	// Gets the set of currently selected assets
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	TArray<UObject*> GetSelectedAssets();
+	UE_API TArray<UObject*> GetSelectedAssets();
 
 	///////////////////////////
 
 	UFUNCTION(BlueprintPure, Category="Development|Editor")
-	UEditorPerProjectUserSettings* GetEditorUserSettings();
+	UE_API UEditorPerProjectUserSettings* GetEditorUserSettings();
 
 	// Remove all actors from the selection set
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	void ClearActorSelectionSet();
+	UE_API void ClearActorSelectionSet();
 
 	// Selects nothing in the editor (another way to clear the selection)
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void SelectNothing();
+	UE_API void SelectNothing();
 
 	// Set the selection state for the selected actor
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	void SetActorSelectionState(AActor* Actor, bool bShouldBeSelected);
+	UE_API void SetActorSelectionState(AActor* Actor, bool bShouldBeSelected);
 
 	UFUNCTION(BlueprintCallable, Category="Development|Editor")
-	void GetSelectionBounds(FVector& Origin, FVector& BoxExtent, float& SphereRadius);
+	UE_API void GetSelectionBounds(FVector& Origin, FVector& BoxExtent, float& SphereRadius);
 
 	// Renames an asset (cannot move folders)
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
-	void RenameAsset(UObject* Asset, const FString& NewName);
+	UE_API void RenameAsset(UObject* Asset, const FString& NewName);
 
 	////////////////////////////
 
 	// Run the default action
-	void ExecuteDefaultAction();
+	UE_API void ExecuteDefaultAction();
 
 	// Handles notifying the editor if the recent command mucked with the selection set
-	void PostExecutionCleanup();
+	UE_API void PostExecutionCleanup();
 };
+
+#undef UE_API

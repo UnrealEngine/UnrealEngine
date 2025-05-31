@@ -15,8 +15,8 @@
 class UObject;
 
 
-UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API UEditorUtilityActorComponent : public UActorComponent
+UCLASS(MinimalAPI, Abstract, Blueprintable, meta = (ShowWorldContextPin))
+class UEditorUtilityActorComponent : public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
 

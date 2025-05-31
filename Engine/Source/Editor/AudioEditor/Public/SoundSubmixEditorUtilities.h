@@ -6,10 +6,12 @@
 #include "CoreMinimal.h"
 #include "Math/Vector2D.h"
 
+#define UE_API AUDIOEDITOR_API
+
 class UEdGraph;
 class UEdGraphPin;
 
-class AUDIOEDITOR_API FSoundSubmixEditorUtilities
+class FSoundSubmixEditorUtilities
 {
 public:
 
@@ -20,8 +22,10 @@ public:
 	 * @param	FromPin		Pin that was dragged to create sound class
 	 * @param	Location	Location for new sound class
 	 */
-	static void CreateSoundSubmix(const UEdGraph* Graph, UEdGraphPin* FromPin, FVector2D Location, const FString& Name);
+	static UE_API void CreateSoundSubmix(const UEdGraph* Graph, UEdGraphPin* FromPin, FVector2D Location, const FString& Name);
 
 private:
 	FSoundSubmixEditorUtilities() {}
 };
+
+#undef UE_API

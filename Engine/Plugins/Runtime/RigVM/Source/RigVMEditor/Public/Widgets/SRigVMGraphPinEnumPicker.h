@@ -9,7 +9,9 @@
 #include "SSearchableComboBox.h"
 #include "RigVMModel/RigVMPin.h"
 
-class RIGVMEDITOR_API SRigVMEnumPicker : public SCompoundWidget
+#define UE_API RIGVMEDITOR_API
+
+class SRigVMEnumPicker : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal(TObjectPtr<UEnum>, FGetCurrentEnum);
@@ -20,7 +22,7 @@ public:
 		SLATE_ARGUMENT(bool, IsEnabled)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 protected:
 
@@ -41,8 +43,8 @@ protected:
 		return nullptr;
 	}
 
-	TSharedRef<SWidget> OnGetEnumNameWidget(TSharedPtr<FString> InItem);
-	void PopulateEnumOptions();
+	UE_API TSharedRef<SWidget> OnGetEnumNameWidget(TSharedPtr<FString> InItem);
+	UE_API void PopulateEnumOptions();
 
 	TArray<TSharedPtr<FString>> EnumOptions;
 	SSearchableComboBox::FOnSelectionChanged OnEnumChangedDelegate;
@@ -50,7 +52,7 @@ protected:
 	bool bIsEnabled;
 };
 
-class RIGVMEDITOR_API SRigVMGraphPinEnumPicker : public SGraphPin
+class SRigVMGraphPinEnumPicker : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphPinEnumPicker)
@@ -58,15 +60,17 @@ public:
 		SLATE_ARGUMENT(URigVMPin*, ModelPin)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
-	void HandleControlEnumChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionInfo);
+	UE_API void HandleControlEnumChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionInfo);
 	
 	URigVMPin* ModelPin;
 
 };
+
+#undef UE_API

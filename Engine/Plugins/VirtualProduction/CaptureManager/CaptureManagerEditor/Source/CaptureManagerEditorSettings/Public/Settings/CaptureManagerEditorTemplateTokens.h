@@ -6,6 +6,8 @@
 
 #include "CaptureManagerEditorTemplateTokens.generated.h"
 
+#define UE_API CAPTUREMANAGEREDITORSETTINGS_API
+
 namespace UE::CaptureManager
 {
 
@@ -45,108 +47,109 @@ static constexpr FStringView CameraNameKey = TEXTVIEW("cameraName");
 }
 }
 
-UCLASS()
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerIngestNamingTokens final : public UNamingTokens
+UCLASS(MinimalAPI)
+class UCaptureManagerIngestNamingTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerIngestNamingTokens();
+	UE_API UCaptureManagerIngestNamingTokens();
 
-	UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
+	UE_API UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
 
 protected:
 	// ~Begin UNamingTokens
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
-	virtual void OnPostEvaluate_Implementation() override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
+	UE_API virtual void OnPostEvaluate_Implementation() override;
 	// ~End UNamingTokens
 
 private:
 	TMap<FString, UE::CaptureManager::FIngestToken> IngestGeneralTokens;
 };
 
-UCLASS()
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerVideoNamingTokens final : public UNamingTokens
+UCLASS(MinimalAPI)
+class UCaptureManagerVideoNamingTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerVideoNamingTokens();
+	UE_API UCaptureManagerVideoNamingTokens();
 
-	UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
+	UE_API UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
 
 protected:
 	// ~Begin UNamingTokens
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
-	virtual void OnPostEvaluate_Implementation() override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
+	UE_API virtual void OnPostEvaluate_Implementation() override;
 	// ~End UNamingTokens
 
 private:
 	TMap<FString, UE::CaptureManager::FIngestToken> IngestVideoTokens;
 };
 
-UCLASS()
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerAudioNamingTokens final : public UNamingTokens
+UCLASS(MinimalAPI)
+class UCaptureManagerAudioNamingTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerAudioNamingTokens();
+	UE_API UCaptureManagerAudioNamingTokens();
 
-	UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
+	UE_API UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
 
 protected:
 	// ~Begin UNamingTokens
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
-	virtual void OnPostEvaluate_Implementation() override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
+	UE_API virtual void OnPostEvaluate_Implementation() override;
 	// ~End UNamingTokens
 
 private:
 	TMap<FString, UE::CaptureManager::FIngestToken> IngestAudioTokens;
 };
 
-UCLASS()
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerCalibrationNamingTokens final : public UNamingTokens
+UCLASS(MinimalAPI)
+class UCaptureManagerCalibrationNamingTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerCalibrationNamingTokens();
+	UE_API UCaptureManagerCalibrationNamingTokens();
 
-	UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
+	UE_API UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
 
 protected:
 	// ~Begin UNamingTokens
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
-	virtual void OnPostEvaluate_Implementation() override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
+	UE_API virtual void OnPostEvaluate_Implementation() override;
 	// ~End UNamingTokens
 
 private:
 	TMap<FString, UE::CaptureManager::FIngestToken> IngestCalibTokens;
 };
 
-UCLASS()
-class CAPTUREMANAGEREDITORSETTINGS_API UCaptureManagerLensFileNamingTokens final : public UNamingTokens
+UCLASS(MinimalAPI)
+class UCaptureManagerLensFileNamingTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerLensFileNamingTokens();
+	UE_API UCaptureManagerLensFileNamingTokens();
 
-	UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
+	UE_API UE::CaptureManager::FIngestToken GetToken(const FString& InKey) const;
 
 protected:
 	// ~Begin UNamingTokens
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
-	virtual void OnPostEvaluate_Implementation() override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData) override;
+	UE_API virtual void OnPostEvaluate_Implementation() override;
 	// ~End UNamingTokens
 
 private:
 	TMap<FString, UE::CaptureManager::FIngestToken> IngestLensFileTokens;
 };
 
+#undef UE_API

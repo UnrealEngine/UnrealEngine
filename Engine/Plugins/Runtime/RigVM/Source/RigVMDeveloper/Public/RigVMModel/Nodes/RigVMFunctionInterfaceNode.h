@@ -5,35 +5,38 @@
 #include "RigVMModel/Nodes/RigVMTemplateNode.h"
 #include "RigVMFunctionInterfaceNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * The Function Interface node is is used as the base class for
  * both the entry and return nodes.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMFunctionInterfaceNode : public URigVMTemplateNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMFunctionInterfaceNode : public URigVMTemplateNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Override template node functions
-	virtual uint32 GetStructureHash() const override;
+	UE_API virtual uint32 GetStructureHash() const override;
 
 	// Override node functions
-	virtual FLinearColor GetNodeColor() const override;
-	virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual FLinearColor GetNodeColor() const override;
+	UE_API virtual bool IsDefinedAsVarying() const override;
 	
 	// URigVMNode interface
-	virtual  FText GetToolTipText() const override;
-	virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;	
+	UE_API virtual  FText GetToolTipText() const override;
+	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;	
 
 protected:
 
-	const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
-	const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
+	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
+	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
 
 private:
 
 	friend class URigVMController;
 };
 
+#undef UE_API

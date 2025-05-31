@@ -58,7 +58,7 @@ class UK2Node_DelegateSet : public UK2Node
 	BLUEPRINTGRAPH_API UEdGraphPin* GetDelegateOwner() const;
 
 	// @todo document
-	BLUEPRINTGRAPH_API FName GetDelegateTargetEntryPointName() const
+	FName GetDelegateTargetEntryPointName() const
 	{
 		const FString TargetName = GetName() + TEXT("_") + DelegatePropertyName.ToString() + TEXT("_EP");
 		return FName(*TargetName);

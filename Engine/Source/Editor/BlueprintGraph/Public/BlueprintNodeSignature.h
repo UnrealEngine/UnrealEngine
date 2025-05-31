@@ -12,14 +12,16 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UEdGraphNode;
 
-struct BLUEPRINTGRAPH_API FBlueprintNodeSignature
+struct FBlueprintNodeSignature
 {
 public:
 	FBlueprintNodeSignature() {}
-	FBlueprintNodeSignature(FString const& UserString);
-	FBlueprintNodeSignature(TSubclassOf<UEdGraphNode> NodeClass);
+	UE_API FBlueprintNodeSignature(FString const& UserString);
+	UE_API FBlueprintNodeSignature(TSubclassOf<UEdGraphNode> NodeClass);
 
 	/**
 	 * 
@@ -27,7 +29,7 @@ public:
 	 * @param  NodeClass	
 	 * @return 
 	 */
-	void SetNodeClass(TSubclassOf<UEdGraphNode> NodeClass);
+	UE_API void SetNodeClass(TSubclassOf<UEdGraphNode> NodeClass);
 
 	/**
 	 * 
@@ -35,7 +37,7 @@ public:
 	 * @param  SignatureObj	
 	 * @return 
 	 */
-	void AddSubObject(FFieldVariant SignatureObj);
+	UE_API void AddSubObject(FFieldVariant SignatureObj);
 
 	/**
 	 * 
@@ -43,7 +45,7 @@ public:
 	 * @param  Value	
 	 * @return 
 	 */
-	void AddKeyValue(FString const& KeyValue);
+	UE_API void AddKeyValue(FString const& KeyValue);
 
 	/**
 	 * 
@@ -52,28 +54,28 @@ public:
 	 * @param  Value	
 	 * @return 
 	 */
-	void AddNamedValue(FName SignatureKey, FString const& Value);
+	UE_API void AddNamedValue(FName SignatureKey, FString const& Value);
 
 	/**
 	 * 
 	 * 
 	 * @return 
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * 
 	 * 
 	 * @return 
 	 */
-	FString const& ToString() const;
+	UE_API FString const& ToString() const;
 
 	/**
 	*
 	*
 	* @return
 	*/
-	FGuid const& AsGuid() const;
+	UE_API FGuid const& AsGuid() const;
 
 private:
 	/**
@@ -81,7 +83,7 @@ private:
 	 * 
 	 * @return 
 	 */
-	void MarkDirty();
+	UE_API void MarkDirty();
 
 private:
 	typedef TMap<FName, FString> FSignatureSet;
@@ -91,3 +93,4 @@ private:
 	mutable FString CachedSignatureString;
 };
 
+#undef UE_API

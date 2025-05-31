@@ -186,7 +186,7 @@ namespace UsdToUnreal
 	 * This is used so that the reading process can be decoupled from the baking process (ConvertXTimeSamples functions) and reused for different
 	 * attributes c.f. CreatePropertyTrackReader
 	 */
-	struct USDUTILITIES_API FPropertyTrackReader
+	struct FPropertyTrackReader
 	{
 		TFunction<float(double)> FloatReader;
 		TFunction<bool(double)> BoolReader;
@@ -384,7 +384,7 @@ namespace UnrealToUsd
 	const static inline int32 NumBakingTypes = 6;
 
 	// Contains a lambda function responsible for baking a USceneComponent on the level into a prim on an FUsdStage
-	struct USDUTILITIES_API FComponentBaker
+	struct FComponentBaker
 	{
 		EBakingType BakerType;
 		FString ComponentPath;	  // Used for sorting, to ensure we evaluate parents and skeletal stuff before children and attached stuff
@@ -425,7 +425,7 @@ namespace UnrealToUsd
 	 * This is used so that the writing process can be decoupled from the baking process (ConvertXTrack functions) and reused for different attributes
 	 * c.f. CreatePropertyTrackWriter
 	 */
-	struct USDUTILITIES_API FPropertyTrackWriter
+	struct FPropertyTrackWriter
 	{
 		TFunction<void(float, double)> FloatWriter;
 		TFunction<void(bool, double)> BoolWriter;

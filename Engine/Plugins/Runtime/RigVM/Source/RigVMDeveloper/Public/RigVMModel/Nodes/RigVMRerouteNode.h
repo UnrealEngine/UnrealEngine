@@ -5,6 +5,8 @@
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMRerouteNode.generated.h"
 
+#define UE_API RIGVMDEVELOPER_API
+
 /**
  * A reroute node is used to visually improve the 
  * data flow within a Graph. Reroutes are purely 
@@ -12,23 +14,23 @@
  * VM whatsoever. Reroutes can furthermore be
  * displayed as full nodes or as small circles.
  */
-UCLASS(BlueprintType)
-class RIGVMDEVELOPER_API URigVMRerouteNode : public URigVMNode
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMRerouteNode : public URigVMNode
 {
 	GENERATED_BODY()
 
 public:
 
 	// Default constructor
-	URigVMRerouteNode();
+	UE_API URigVMRerouteNode();
 
 	// Override of node title
-	virtual FString GetNodeTitle() const override;
+	UE_API virtual FString GetNodeTitle() const override;
 
-	virtual FLinearColor GetNodeColor() const override;
+	UE_API virtual FLinearColor GetNodeColor() const override;
 
 	// Has no source connections
-	bool IsLiteral() const;
+	UE_API bool IsLiteral() const;
 
 private:
 
@@ -41,3 +43,4 @@ private:
 	friend class FRigVMDeveloperModule;
 };
 
+#undef UE_API

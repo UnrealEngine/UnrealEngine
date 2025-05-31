@@ -36,7 +36,7 @@ UE_DEPRECATED(5.0, "Anim BP compiler delegate system is deprecated. Use UAnimBlu
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnCopyTermDefaultsToDefaultObject, UObject* /*InDefaultObject*/, IAnimBlueprintCopyTermDefaultsContext& /*InCompilerContext*/, IAnimBlueprintGeneratedClassCompiledData& /*OutCompiledData*/);
 
 /** Interface to the creation of an anim BP compiler context */
-class ANIMGRAPH_API IAnimBlueprintCompilerCreationContext
+class IAnimBlueprintCompilerCreationContext
 {
 public:
 	virtual ~IAnimBlueprintCompilerCreationContext() {}

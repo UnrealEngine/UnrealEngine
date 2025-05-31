@@ -26,7 +26,7 @@ public:
 	 * 
 	 * @return An array of additional rejection tests for FBlueprintActionFilter.
 	 */
-	BLUEPRINTGRAPH_API TArray<FActionMenuRejectionTest>& GetExtendedActionMenuFilters() { return ExtendedMenuFilters; }
+	TArray<FActionMenuRejectionTest>& GetExtendedActionMenuFilters() { return ExtendedMenuFilters; }
 
 	virtual void ShutdownModule() override;
 	BLUEPRINTGRAPH_API void RegisterGraphAction(const UClass* AssetType, TUniquePtr<FAssetBlueprintGraphActions> Action);

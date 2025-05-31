@@ -6,33 +6,37 @@
 #include "ImportTestFunctionsBase.h"
 #include "LevelSequenceImportTestFunctions.generated.h"
 
+#define UE_API INTERCHANGETESTS_API
+
 class ULevelSequence;
 struct FInterchangeTestFunctionResult;
 
 
-UCLASS()
-class INTERCHANGETESTS_API ULevelSequenceImportTestFunctions : public UImportTestFunctionsBase
+UCLASS(MinimalAPI)
+class ULevelSequenceImportTestFunctions : public UImportTestFunctionsBase
 {
 	GENERATED_BODY()
 
 public:
 
 	// UImportTestFunctionsBase interface
-	virtual UClass* GetAssociatedAssetType() const override;
+	UE_API virtual UClass* GetAssociatedAssetType() const override;
 
 	/** Check whether the expected number of level sequences are imported */
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckLevelSequenceCount(const TArray<ULevelSequence*>& LevelSequences, int32 ExpectedNumberOfLevelSequences);
+	static UE_API FInterchangeTestFunctionResult CheckLevelSequenceCount(const TArray<ULevelSequence*>& LevelSequences, int32 ExpectedNumberOfLevelSequences);
 
 	/** Check whether the level sequence length (second) is as expected */
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckSequenceLength(const ULevelSequence* LevelSequence, float ExpectedLevelSequenceLength);
+	static UE_API FInterchangeTestFunctionResult CheckSequenceLength(const ULevelSequence* LevelSequence, float ExpectedLevelSequenceLength);
 
 	/** Check whether the imported level sequence has the expected number of sections */
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckSectionCount(const ULevelSequence* LevelSequence, int32 ExpectedNumberOfSections);
+	static UE_API FInterchangeTestFunctionResult CheckSectionCount(const ULevelSequence* LevelSequence, int32 ExpectedNumberOfSections);
 
 	/** Check whether the imported level sequence has the expected interpolation mode for the given section */
 	UFUNCTION(Exec)
-	static FInterchangeTestFunctionResult CheckSectionInterpolationMode(const ULevelSequence* LevelSequence, int32 SectionIndex, ERichCurveInterpMode ExpectedInterpolationMode);
+	static UE_API FInterchangeTestFunctionResult CheckSectionInterpolationMode(const ULevelSequence* LevelSequence, int32 SectionIndex, ERichCurveInterpMode ExpectedInterpolationMode);
 };
+
+#undef UE_API

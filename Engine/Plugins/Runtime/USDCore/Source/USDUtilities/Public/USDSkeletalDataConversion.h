@@ -63,7 +63,7 @@ namespace UE
 
 namespace UsdUtils
 {
-	struct USDUTILITIES_API FUsdBlendShapeInbetween
+	struct FUsdBlendShapeInbetween
 	{
 		// Name of the FUsdBlendShape/UMorphTarget that holds the morph data for this inbetween
 		FString Name;
@@ -78,7 +78,7 @@ namespace UsdUtils
 		}
 	};
 
-	struct USDUTILITIES_API FUsdBlendShape
+	struct FUsdBlendShape
 	{
 		FString Name;
 

@@ -7,31 +7,33 @@
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMDetailsViewWrapperObject.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMDetailsViewWrapperObject;
 
 DECLARE_EVENT_ThreeParams(URigVMDetailsViewWrapperObject, FWrappedPropertyChangedChainEvent, URigVMDetailsViewWrapperObject*, const FString&, FPropertyChangedChainEvent&);
 
-UCLASS()
-class RIGVMEDITOR_API URigVMDetailsViewWrapperObject : public UObject
+UCLASS(MinimalAPI)
+class URigVMDetailsViewWrapperObject : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	URigVMDetailsViewWrapperObject();
+	UE_API URigVMDetailsViewWrapperObject();
 
 	// Creating wrappers from a given struct
-	virtual UClass* GetClassForStruct(UScriptStruct* InStruct, bool bCreateIfNeeded = true) const;
-	static URigVMDetailsViewWrapperObject* MakeInstance(UClass* InWrapperObjectClass, UObject* InOuter, UScriptStruct* InStruct, uint8* InStructMemory, UObject* InSubject = nullptr);
-	UScriptStruct* GetWrappedStruct() const;
+	UE_API virtual UClass* GetClassForStruct(UScriptStruct* InStruct, bool bCreateIfNeeded = true) const;
+	static UE_API URigVMDetailsViewWrapperObject* MakeInstance(UClass* InWrapperObjectClass, UObject* InOuter, UScriptStruct* InStruct, uint8* InStructMemory, UObject* InSubject = nullptr);
+	UE_API UScriptStruct* GetWrappedStruct() const;
 
 	// Creating wrappers from a RigVMNode
-	virtual UClass* GetClassForNodes(TArray<URigVMNode*> InNodes, bool bCreateIfNeeded = true) const;
-	static URigVMDetailsViewWrapperObject* MakeInstance(UClass* InWrapperObjectClass, UObject* InOuter, TArray<URigVMNode*> InNodes, URigVMNode* InSubject);
+	UE_API virtual UClass* GetClassForNodes(TArray<URigVMNode*> InNodes, bool bCreateIfNeeded = true) const;
+	static UE_API URigVMDetailsViewWrapperObject* MakeInstance(UClass* InWrapperObjectClass, UObject* InOuter, TArray<URigVMNode*> InNodes, URigVMNode* InSubject);
 	
-	static void MarkOutdatedClass(UClass* InClass);
-	static bool IsValidClass(UClass* InClass);
+	static UE_API void MarkOutdatedClass(UClass* InClass);
+	static UE_API bool IsValidClass(UClass* InClass);
 	
-	FString GetWrappedNodeNotation() const;
+	UE_API FString GetWrappedNodeNotation() const;
 	
 	bool IsChildOf(const UStruct* InStruct) const
 	{
@@ -45,9 +47,9 @@ public:
 		return IsChildOf(T::StaticStruct());
 	}
 
-	virtual void SetContent(const uint8* InStructMemory, const UStruct* InStruct);
-	virtual void GetContent(uint8* OutStructMemory, const UStruct* InStruct) const;
-	void SetContent(URigVMNode* InNode);
+	UE_API virtual void SetContent(const uint8* InStructMemory, const UStruct* InStruct);
+	UE_API virtual void GetContent(uint8* OutStructMemory, const UStruct* InStruct) const;
+	UE_API void SetContent(URigVMNode* InNode);
 
 	template<typename T>
 	T GetContent() const
@@ -67,17 +69,17 @@ public:
 		SetContent((const uint8*)&InValue, T::StaticStruct());
 	}
 
-	UObject* GetSubject() const;
-	void SetSubject(UObject* InSubject);
+	UE_API UObject* GetSubject() const;
+	UE_API void SetSubject(UObject* InSubject);
 
 	FWrappedPropertyChangedChainEvent& GetWrappedPropertyChangedChainEvent() { return WrappedPropertyChangedChainEvent; }
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 private:
 
-	static void CopyPropertiesForUnrelatedStructs(uint8* InTargetMemory, const UStruct* InTargetStruct, const uint8* InSourceMemory, const UStruct* InSourceStruct);
-	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
-	void SetContentForPin(URigVMPin* InPin);
+	static UE_API void CopyPropertiesForUnrelatedStructs(uint8* InTargetMemory, const UStruct* InTargetStruct, const uint8* InSourceMemory, const UStruct* InSourceStruct);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void SetContentForPin(URigVMPin* InPin);
 
 	struct FPerClassInfo
 	{
@@ -115,9 +117,9 @@ private:
 		}
 	};
 	
-	static TMap<FPerClassInfo, UClass*> InfoToClass;
-	static TMap<UClass*, FPerClassInfo> ClassToInfo;
-	static TSet<UClass*> OutdatedClassToRecreate;
+	static UE_API TMap<FPerClassInfo, UClass*> InfoToClass;
+	static UE_API TMap<UClass*, FPerClassInfo> ClassToInfo;
+	static UE_API TSet<UClass*> OutdatedClassToRecreate;
 	bool bIsSettingValue;
 
 	UPROPERTY()
@@ -125,3 +127,5 @@ private:
 	
 	FWrappedPropertyChangedChainEvent WrappedPropertyChangedChainEvent;
 };
+
+#undef UE_API

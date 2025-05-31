@@ -9,11 +9,13 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SSearchBox.h"
 
+#define UE_API RIGVMEDITOR_API
+
 //=====================================================================================
 // UI for displaying property info
 //=====================================================================================
 
-struct RIGVMEDITOR_API FRigVMVariableMappingInfo
+struct FRigVMVariableMappingInfo
 {
 public:
 	// This is the property that is the most shallow type
@@ -77,7 +79,7 @@ DECLARE_DELEGATE_TwoParams(FOnRigVMPinCheckStateChanged, ECheckBoxState, FName /
 DECLARE_DELEGATE_RetVal_OneParam(ECheckBoxState, FOnRigVMPinGetCheckState, FName /** Property Name */);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRigVMPinIsCheckEnabled, FName /** Property Name */);
 
-class RIGVMEDITOR_API SRigVMVariableMappingTreeRow
+class SRigVMVariableMappingTreeRow
 	: public STableRow< TSharedPtr<FRigVMVariableMappingInfoPtr> >
 {
 public:
@@ -96,7 +98,7 @@ public:
 	SLATE_EVENT(FOnRigVMPinIsCheckEnabled, OnPinIsEnabledCheckState)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
 
 private:
 
@@ -108,20 +110,20 @@ private:
 	FRigVMVariableMappingInfoPtr	Item;
 
 	// Curve combo box options
-	FReply OnClearButtonClicked();
-	FText GetFilterText() const;
+	UE_API FReply OnClearButtonClicked();
+	UE_API FText GetFilterText() const;
 
-	TSharedRef<SWidget> MakeVarOptionComboWidget(TSharedPtr<FString> InItem);
-	void OnVarOptionSourceChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
-	FText GetVarOptionComboBoxContent() const;
-	FText GetVarOptionComboBoxToolTip() const;
-	void OnVarOptionComboOpening();
-	bool IsVarOptionEnabled() const;
-	TSharedPtr<FString> GetVarOptionString(FName VarOptionName) const;
+	UE_API TSharedRef<SWidget> MakeVarOptionComboWidget(TSharedPtr<FString> InItem);
+	UE_API void OnVarOptionSourceChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API FText GetVarOptionComboBoxContent() const;
+	UE_API FText GetVarOptionComboBoxToolTip() const;
+	UE_API void OnVarOptionComboOpening();
+	UE_API bool IsVarOptionEnabled() const;
+	UE_API TSharedPtr<FString> GetVarOptionString(FName VarOptionName) const;
 
-	ECheckBoxState IsPinChecked() const;
-	void OnPinCheckStatusChanged(ECheckBoxState NewState);
-	bool IsPinEnabled() const;
+	UE_API ECheckBoxState IsPinChecked() const;
+	UE_API void OnPinCheckStatusChanged(ECheckBoxState NewState);
+	UE_API bool IsPinEnabled() const;
 
 	FOnRigVMVariableMappingChanged	OnVariableMappingChanged;
 	FOnRigVMGetVariableMapping		OnGetVariableMapping;
@@ -135,7 +137,7 @@ private:
 
 typedef STreeView< TSharedPtr<FRigVMVariableMappingInfo> > SRigVMVariableMappingTreeView;
 
-class RIGVMEDITOR_API SRigVMVariableMappingWidget : public SCompoundWidget
+class SRigVMVariableMappingWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMVariableMappingWidget)
@@ -158,7 +160,7 @@ public:
 	* @param InArgs - Arguments passed from Slate
 	*
 	*/
-	void Construct(const FArguments& InArgs/*, FSimpleMulticastDelegate& InOnPostUndo*/);
+	UE_API void Construct(const FArguments& InArgs/*, FSimpleMulticastDelegate& InOnPostUndo*/);
 
 	/**
 	* Filters the SListView when the user changes the search text box (NameFilterBox)
@@ -166,7 +168,7 @@ public:
 	* @param SearchText - The text the user has typed
 	*
 	*/
-	void OnFilterTextChanged(const FText& SearchText);
+	UE_API void OnFilterTextChanged(const FText& SearchText);
 
 	/**
 	* Filters the SListView when the user hits enter or clears the search box
@@ -176,7 +178,7 @@ public:
 	* @param CommitInfo - Not used
 	*
 	*/
-	void OnFilterTextCommitted(const FText& SearchText, ETextCommit::Type CommitInfo);
+	UE_API void OnFilterTextCommitted(const FText& SearchText, ETextCommit::Type CommitInfo);
 
 	/**
 	* Create a widget for an entry in the tree from an info
@@ -186,12 +188,12 @@ public:
 	*
 	* @return A new Slate widget, containing the UI for this row
 	*/
-	TSharedRef<ITableRow> GenerateVariableMappingRow(TSharedPtr<FRigVMVariableMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> GenerateVariableMappingRow(TSharedPtr<FRigVMVariableMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/**
 	* Handler for the delete of retarget source
 	*/
-	void RefreshVariableMappingList();
+	UE_API void RefreshVariableMappingList();
 
 private:
 
@@ -214,13 +216,13 @@ private:
 	FText FilterText;
 
 	/** Delegate for undo/redo transaction **/
-	void PostUndo();
+	UE_API void PostUndo();
 
 	// Make a single tree row widget
-	TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FRigVMVariableMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FRigVMVariableMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 
 	// Get the children for the provided bone info
-	void GetChildrenForInfo(TSharedPtr<FRigVMVariableMappingInfo> InInfo, TArray< TSharedPtr<FRigVMVariableMappingInfo> >& OutChildren);
+	UE_API void GetChildrenForInfo(TSharedPtr<FRigVMVariableMappingInfo> InInfo, TArray< TSharedPtr<FRigVMVariableMappingInfo> >& OutChildren);
 
 	FOnRigVMGetAvailableMapping		OnGetAvailableMappingDelegate;
 	FOnRigVMVariableMappingChanged	OnVariableMappingChangedDelegate;
@@ -233,3 +235,4 @@ private:
 
 };
 
+#undef UE_API

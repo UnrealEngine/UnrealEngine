@@ -7,20 +7,22 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 
-class HORDE_API FHordeHttpClient
+#define UE_API HORDE_API
+
+class FHordeHttpClient
 {
 public:
-	FHordeHttpClient(FString InServerUrl);
-	~FHordeHttpClient();
+	UE_API FHordeHttpClient(FString InServerUrl);
+	UE_API ~FHordeHttpClient();
 
-	bool Login(bool bUnattended, FFeedbackContext* Warn = nullptr);
+	UE_API bool Login(bool bUnattended, FFeedbackContext* Warn = nullptr);
 
-	bool LoginWithOidc(const TCHAR* Profile, bool bUnattended, FFeedbackContext* Warn = nullptr);
+	UE_API bool LoginWithOidc(const TCHAR* Profile, bool bUnattended, FFeedbackContext* Warn = nullptr);
 
-	bool LoginWithEnvironmentVariable();
+	UE_API bool LoginWithEnvironmentVariable();
 	
-	TSharedRef<IHttpRequest> CreateRequest(const TCHAR* Verb, const TCHAR* Path);
-	TSharedRef<IHttpResponse> Get(const TCHAR* Path);
+	UE_API TSharedRef<IHttpRequest> CreateRequest(const TCHAR* Verb, const TCHAR* Path);
+	UE_API TSharedRef<IHttpResponse> Get(const TCHAR* Path);
 
 	template<typename T>
 	T Get(const TCHAR* Path)
@@ -30,9 +32,11 @@ public:
 		return Result;
 	}
 
-	static TSharedRef<IHttpResponse> ExecuteRequest(TSharedRef<IHttpRequest> Request);
+	static UE_API TSharedRef<IHttpResponse> ExecuteRequest(TSharedRef<IHttpRequest> Request);
 
 private:
 	FString ServerUrl;
 	FString Token;
 };
+
+#undef UE_API

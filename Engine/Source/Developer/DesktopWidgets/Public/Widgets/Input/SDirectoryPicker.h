@@ -8,12 +8,14 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Application/SlateWindowHelper.h"
 
+#define UE_API DESKTOPWIDGETS_API
+
 class SEditableTextBox;
 
 /**
  * A directory path box, with a button for picking a new path.
  */
-class DESKTOPWIDGETS_API SDirectoryPicker : public SCompoundWidget
+class SDirectoryPicker : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnDirectoryChanged, const FString& /*Directory*/);
@@ -33,9 +35,9 @@ public:
 	
 public:
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	
-	FString GetFilePath() const;
+	UE_API FString GetFilePath() const;
 
 	FString GetDirectory() const { return Directory; }
 
@@ -47,14 +49,14 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnDirectoryPicked, const FString& /*PickedPath*/);
 	
 private:
-	void OnDirectoryTextChanged(const FText& InDirectoryPath);
-	void OnDirectoryTextCommited(const FText& InText, ETextCommit::Type InCommitType);
+	UE_API void OnDirectoryTextChanged(const FText& InDirectoryPath);
+	UE_API void OnDirectoryTextCommited(const FText& InText, ETextCommit::Type InCommitType);
 
-	FText GetFilePathText() const;
+	UE_API FText GetFilePathText() const;
 
-	bool OpenPlatformDirectoryPicker(FString& OutDirectory, const FString& DefaultPath);
+	UE_API bool OpenPlatformDirectoryPicker(FString& OutDirectory, const FString& DefaultPath);
 
-	FReply BrowseForDirectory();
+	UE_API FReply BrowseForDirectory();
 
 private:
 	FString File;
@@ -66,3 +68,5 @@ private:
 
 	TSharedPtr<SEditableTextBox> EditableTextBox;
 };
+
+#undef UE_API

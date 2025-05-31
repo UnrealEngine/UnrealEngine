@@ -7,6 +7,8 @@
 #include "StateTreePropertyBindings.h"
 #include "StateTreePropertyBindingCompiler.generated.h"
 
+#define UE_API STATETREEEDITORMODULE_API
+
 enum class EPropertyAccessCompatibility;
 struct FStateTreeCompilerLog;
 struct FStateTreePropertyPathBinding;
@@ -16,7 +18,7 @@ struct FStateTreePropertyPathBinding;
  * TODO: Better error reporting, something that can be shown in the UI.
  */
 USTRUCT()
-struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
+struct FStateTreePropertyBindingCompiler
 {
 	GENERATED_BODY()
 
@@ -25,7 +27,7 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param PropertyBindings - Reference to the Property Bindings where all the batches will be stored.
 	  * @return true on success.
 	  */
-	[[nodiscard]] bool Init(FStateTreePropertyBindings& InPropertyBindings, FStateTreeCompilerLog& InLog);
+	[[nodiscard]] UE_API bool Init(FStateTreePropertyBindings& InPropertyBindings, FStateTreeCompilerLog& InLog);
 
 	/**
 	  * Compiles a batch of property copies.
@@ -36,7 +38,7 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param OutBatchIndex - Resulting batch index, if index is INDEX_NONE, no bindings were found and no batch was generated.
 	  * @return True on success, false on failure.
 	 */
-	[[nodiscard]] bool CompileBatch(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyBindings, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, int32& OutBatchIndex);
+	[[nodiscard]] UE_API bool CompileBatch(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyBindings, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, int32& OutBatchIndex);
 
 	 /**
 	  * Compiles delegates dispatcher for selected struct.
@@ -46,7 +48,7 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param InstanceDataView - View to the instance data
 	  * @return True on success, false on failure.
 	 */
-	[[nodiscard]] bool CompileDelegateDispatchers(const FStateTreeBindableStructDesc& SourceStruct, TConstArrayView<FStateTreeEditorDelegateDispatcherCompiledBinding> PreviousDistpatchers, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
+	[[nodiscard]] UE_API bool CompileDelegateDispatchers(const FStateTreeBindableStructDesc& SourceStruct, TConstArrayView<FStateTreeEditorDelegateDispatcherCompiledBinding> PreviousDistpatchers, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
 
 	 /**
 	  * Compiles delegates listener for selected struct.
@@ -55,7 +57,7 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param InstanceDataView - View to the instance data
 	  * @return True on success, false on failure.
 	 */
-	[[nodiscard]] bool CompileDelegateListeners(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
+	[[nodiscard]] UE_API bool CompileDelegateListeners(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
 
 	/**
 	  * Compiles references for selected struct
@@ -64,10 +66,10 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param InstanceDataView - view to the instance data
 	  * @return True on success, false on failure.
 	 */
-	[[nodiscard]] bool CompileReferences(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyReferenceBindings, FStateTreeDataView InstanceDataView, const TMap<FGuid, const FStateTreeDataView>& IDToStructValue);
+	[[nodiscard]] UE_API bool CompileReferences(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyReferenceBindings, FStateTreeDataView InstanceDataView, const TMap<FGuid, const FStateTreeDataView>& IDToStructValue);
 
 	/** Finalizes compilation, should be called once all batches are compiled. */
-	void Finalize();
+	UE_API void Finalize();
 
 	/**
 	  * Adds source struct. When compiling a batch, the bindings can be between any of the defined source structs, and the target struct.
@@ -75,13 +77,13 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  * @param SourceStruct - Description of the source struct to add.
 	  * @return Source struct index.
 	  */
-	int32 AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct);
+	UE_API int32 AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct);
 
 	/** @return delegate dispatcher residing behind given path. */
-	FStateTreeDelegateDispatcher GetDispatcherFromPath(const FPropertyBindingPath& PathToDispatcher) const;
+	UE_API FStateTreeDelegateDispatcher GetDispatcherFromPath(const FPropertyBindingPath& PathToDispatcher) const;
 
 	/** @return the list of compiled delegate dispatcher. */
-	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> GetCompiledDelegateDispatchers() const;
+	UE_API TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> GetCompiledDelegateDispatchers() const;
 
 	const FStateTreeBindableStructDesc* GetSourceStructDescByID(const FGuid& ID) const
 	{
@@ -90,7 +92,7 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	FStateTreeIndex16 GetDispatcherIDFromPath(const FStateTreePropertyPath& PathToDispatcher) const;
+	UE_API FStateTreeIndex16 GetDispatcherIDFromPath(const FStateTreePropertyPath& PathToDispatcher) const;
 
 	UE_DEPRECATED(5.5, "Use CompileBatch with PropertyFuncsBegin and PropertyFuncsEnd instead.")
 	[[nodiscard]] bool CompileBatch(const FStateTreeBindableStructDesc& InTargetStruct, TConstArrayView<FStateTreePropertyPathBinding> InPropertyBindings, int32& OutBatchIndex) 
@@ -123,3 +125,5 @@ protected:
 
 	FStateTreeCompilerLog* Log = nullptr;
 };
+
+#undef UE_API

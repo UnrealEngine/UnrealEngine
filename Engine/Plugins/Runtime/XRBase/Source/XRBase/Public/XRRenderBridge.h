@@ -6,7 +6,9 @@
 #include "RHI.h"
 #include "RHIResources.h"
 
-class XRBASE_API  FXRRenderBridge : public FRHICustomPresent
+#define UE_API XRBASE_API
+
+class  FXRRenderBridge : public FRHICustomPresent
 {
 public:
 
@@ -28,5 +30,7 @@ public:
 	 * rendering the current frame. Note that you *should not* call Viewport->SetCustomPresent() from this method, as
 	 * that is handled by the XRRenderTargetManager implementation.
 	 */
-	virtual void UpdateViewport(const class FViewport& Viewport, class FRHIViewport* InViewportRHI);
+	UE_API virtual void UpdateViewport(const class FViewport& Viewport, class FRHIViewport* InViewportRHI);
 };
+
+#undef UE_API

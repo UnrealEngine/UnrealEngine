@@ -7,34 +7,38 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
 class IAsyncOperationStatusProvider;
 
 // A widget representing the status message used in table / tree views for background operations.
-class TRACEINSIGHTSCORE_API SAsyncOperationStatus : public SCompoundWidget
+class SAsyncOperationStatus : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAsyncOperationStatus) {}
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<IAsyncOperationStatusProvider> InStatusProvider);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<IAsyncOperationStatusProvider> InStatusProvider);
 
 private:
-	EVisibility GetContentVisibility() const;
+	UE_API EVisibility GetContentVisibility() const;
 
-	FSlateColor GetBackgroundColorAndOpacity() const;
-	FSlateColor GetTextColorAndOpacity() const;
-	float ComputeOpacity() const;
+	UE_API FSlateColor GetBackgroundColorAndOpacity() const;
+	UE_API FSlateColor GetTextColorAndOpacity() const;
+	UE_API float ComputeOpacity() const;
 
-	FText GetText() const;
-	FText GetAnimatedText() const;
-	FText GetTooltipText() const;
+	UE_API FText GetText() const;
+	UE_API FText GetAnimatedText() const;
+	UE_API FText GetTooltipText() const;
 
 private:
 	TWeakPtr<IAsyncOperationStatusProvider> StatusProvider;
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

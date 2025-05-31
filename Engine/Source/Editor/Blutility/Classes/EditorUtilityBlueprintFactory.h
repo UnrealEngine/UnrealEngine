@@ -16,13 +16,15 @@
 
 #include "EditorUtilityBlueprintFactory.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class FFeedbackContext;
 class SWindow;
 class UClass;
 class UObject;
 
-UCLASS()
-class BLUTILITY_API UEditorUtilityBlueprintFactory : public UFactory
+UCLASS(MinimalAPI)
+class UEditorUtilityBlueprintFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
@@ -31,15 +33,17 @@ class BLUTILITY_API UEditorUtilityBlueprintFactory : public UFactory
 	TSubclassOf<class UObject> ParentClass;
 
 	// UFactory interface
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual bool CanCreateNew() const override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool CanCreateNew() const override;
 	// End of UFactory interface
 
 	/** Handler for when a class is picked in the class picker */
-	void OnClassPicked(UClass* InChosenClass);
+	UE_API void OnClassPicked(UClass* InChosenClass);
 
 protected:
 	/** A pointer to the window that is asking the user to select a parent class */
 	TWeakPtr<SWindow> PickerWindow;
 };
+
+#undef UE_API

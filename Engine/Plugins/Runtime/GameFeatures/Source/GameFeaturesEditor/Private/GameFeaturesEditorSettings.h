@@ -53,8 +53,8 @@ struct FPluginTemplateData
 };
 
 
-UCLASS(config = Editor, defaultconfig)
-class GAMEFEATURESEDITOR_API UGameFeaturesEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Editor, defaultconfig)
+class UGameFeaturesEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

@@ -17,6 +17,8 @@
 
 #include "BlueprintEventNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UBlueprint;
 class UEdGraph;
 class UEdGraphNode;
@@ -31,8 +33,8 @@ class UObject;
  * return the existing one). Evolved from FEdGraphSchemaAction_K2AddEvent and 
  * FEdGraphSchemaAction_K2ViewNode.
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintEventNodeSpawner : public UBlueprintNodeSpawner
+UCLASS(MinimalAPI, Transient)
+class UBlueprintEventNodeSpawner : public UBlueprintNodeSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -46,7 +48,7 @@ public:
 	 * @param  Outer		Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintEventNodeSpawner* Create(UFunction const* const EventFunc, UObject* Outer = nullptr);
+	static UE_API UBlueprintEventNodeSpawner* Create(UFunction const* const EventFunc, UObject* Outer = nullptr);
 
 	/**
 	 * Creates a new UBlueprintEventNodeSpawner for custom events. The
@@ -58,11 +60,11 @@ public:
 	 * @param  Outer			Optional outer for the new spawner (if left null, the transient package will be used).
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintEventNodeSpawner* Create(TSubclassOf<UK2Node_Event> NodeClass, FName CustomEventName, UObject* Outer = nullptr);
+	static UE_API UBlueprintEventNodeSpawner* Create(TSubclassOf<UK2Node_Event> NodeClass, FName CustomEventName, UObject* Outer = nullptr);
 
 	// UBlueprintNodeSpawner interface
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const override;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
 	// End UBlueprintNodeSpawner interface
 
 	/**
@@ -70,7 +72,7 @@ public:
 	 * 
 	 * @return 
 	 */
-	bool IsForCustomEvent() const;
+	UE_API bool IsForCustomEvent() const;
 	
 	/**
 	 * Retrieves the function that this assigns to spawned nodes (defines the
@@ -78,14 +80,14 @@ public:
 	 *
 	 * @return The event function that this class was initialized with.
 	 */
-	UFunction const* GetEventFunction() const;
+	UE_API UFunction const* GetEventFunction() const;
 
 	/**
 	 * 
 	 * 
 	 * @return 
 	 */
-	virtual UK2Node_Event const* FindPreExistingEvent(UBlueprint* Blueprint, FBindingSet const& Bindings) const;
+	UE_API virtual UK2Node_Event const* FindPreExistingEvent(UBlueprint* Blueprint, FBindingSet const& Bindings) const;
 
 protected:
 	/** The function to configure new nodes with. */
@@ -96,3 +98,5 @@ protected:
 	UPROPERTY()
 	FName CustomEventName;	
 };
+
+#undef UE_API

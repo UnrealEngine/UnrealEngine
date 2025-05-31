@@ -8,6 +8,8 @@
 #include "PropertyHandle.h"
 #include "IExternalImagePickerModule.h"
 
+#define UE_API SHAREDSETTINGSWIDGETS_API
+
 /**
  * Delegate fired before an image has been copied
  * @param	InChosenImage	The path to the image that has been picked by the user.
@@ -28,7 +30,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnPostExternalImageCopy, const FString& 
 // This widget shows an external image preview of a per-project configurable image
 // (one where the engine provides a default, but each project may have its own override)
 
-class SHAREDSETTINGSWIDGETS_API SExternalImageReference : public SCompoundWidget
+class SExternalImageReference : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SExternalImageReference)
 		: _FileDescription(NSLOCTEXT("SExternalImageReference", "FileDescription", "External Image"))
@@ -82,11 +84,11 @@ class SHAREDSETTINGSWIDGETS_API SExternalImageReference : public SCompoundWidget
 
 public:
 
-	void Construct(const FArguments& InArgs, const FString& InBaseFilename, const FString& InOverrideFilename);
+	UE_API void Construct(const FArguments& InArgs, const FString& InBaseFilename, const FString& InOverrideFilename);
 
 protected:
 	/** Delegate handler for when an image is picked */
-	bool HandleExternalImagePicked(const FString& InChosenImage, const FString& InTargetImage);
+	UE_API bool HandleExternalImagePicked(const FString& InChosenImage, const FString& InTargetImage);
 
 protected:
 
@@ -117,3 +119,5 @@ protected:
 	/** If true, the previous target image will be deleted if the file extension changes */
 	bool bDeletePreviousTargetWhenExtensionChanges;
 };
+
+#undef UE_API

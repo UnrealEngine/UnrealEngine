@@ -4,9 +4,11 @@
 
 #include "BlueprintConnectionDrawingPolicy.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class URigVMEdGraphNode;
 
-class RIGVMEDITOR_API FRigVMEdGraphConnectionDrawingPolicy : public FKismetConnectionDrawingPolicy
+class FRigVMEdGraphConnectionDrawingPolicy : public FKismetConnectionDrawingPolicy
 {
 public:
 	FRigVMEdGraphConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj)
@@ -19,18 +21,18 @@ public:
 		MidpointRadius = CastImage->ImageSize * InZoomFactor * 0.5f;
 	}
 
-	virtual void SetIncompatiblePinDrawState(const TSharedPtr<SGraphPin>& StartPin, const TSet< TSharedRef<SWidget> >& VisiblePins) override;
-	virtual void ResetIncompatiblePinDrawState(const TSet< TSharedRef<SWidget> >& VisiblePins) override;
-	virtual void BuildPinToPinWidgetMap(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries) override;
-	virtual void DrawPinGeometries(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes) override;
-	virtual void DetermineLinkGeometry(
+	UE_API virtual void SetIncompatiblePinDrawState(const TSharedPtr<SGraphPin>& StartPin, const TSet< TSharedRef<SWidget> >& VisiblePins) override;
+	UE_API virtual void ResetIncompatiblePinDrawState(const TSet< TSharedRef<SWidget> >& VisiblePins) override;
+	UE_API virtual void BuildPinToPinWidgetMap(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries) override;
+	UE_API virtual void DrawPinGeometries(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes) override;
+	UE_API virtual void DetermineLinkGeometry(
 	FArrangedChildren& ArrangedNodes, 
 	TSharedRef<SWidget>& OutputPinWidget,
 	UEdGraphPin* OutputPin,
 	UEdGraphPin* InputPin,
 	/*out*/ FArrangedWidget*& StartWidgetGeometry,
 	/*out*/ FArrangedWidget*& EndWidgetGeometry) override;
-	virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params) override;
+	UE_API virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params) override;
 	virtual bool UseDrawStateCaching() const override { return true; }
 
 private:
@@ -39,9 +41,11 @@ private:
 
 	bool UseLowDetailConnections() const { return ZoomFactor <= 0.175f; /* zoom level -9 */ }
 
-	bool ShouldChangeTangentForReouteControlPoint(URigVMEdGraphNode* Node);
+	UE_API bool ShouldChangeTangentForReouteControlPoint(URigVMEdGraphNode* Node);
 	// Average of the positions of all pins connected to InPin
-	bool GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2f& OutPos) const;
+	UE_API bool GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2f& OutPos) const;
 
 	const FSlateBrush* CastImage;
 };
+
+#undef UE_API

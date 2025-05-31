@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API USDCLASSES_API
+
 class UMaterialInstanceDynamic;
 class UMaterialInstanceConstant;
 
@@ -19,14 +21,14 @@ ENUM_CLASS_FLAGS(EUsdReferenceMaterialProperties)
 namespace UsdUnreal::MaterialUtils
 {
 	/** Describes the type of vertex color/DisplayColor material that we would need in order to render a prim's displayColor data as intended */
-	struct USDCLASSES_API FDisplayColorMaterial
+	struct FDisplayColorMaterial
 	{
 		bool bHasOpacity = false;
 		bool bIsDoubleSided = false;
 
-		FString ToString() const;
-		FString ToPrettyString() const;
-		static TOptional<FDisplayColorMaterial> FromString(const FString& DisplayColorString);
+		UE_API FString ToString() const;
+		UE_API FString ToPrettyString() const;
+		static UE_API TOptional<FDisplayColorMaterial> FromString(const FString& DisplayColorString);
 	};
 
 	USDCLASSES_API const FSoftObjectPath* GetReferenceMaterialPath(const FDisplayColorMaterial& DisplayColorDescription);
@@ -62,3 +64,5 @@ namespace UsdUnreal::MaterialUtils
 	USDCLASSES_API void UnregisterRenderContext(const FName& RenderContextName);
 	USDCLASSES_API const TArray<FName>& GetRegisteredRenderContexts();
 };	  // namespace UsdUnreal::MaterialUtils
+
+#undef UE_API

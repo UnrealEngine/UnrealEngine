@@ -17,6 +17,8 @@
 
 #include "K2Node_VariableGet.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FArchive;
 class FProperty;
 class UEdGraph;
@@ -33,44 +35,44 @@ enum class EGetNodeVariation
 	Branch,
 };
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_VariableGet : public UK2Node_Variable
+UCLASS(MinimalAPI)
+class UK2Node_VariableGet : public UK2Node_Variable
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin UEdGraphNode Interface
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	virtual bool IncludeParentNodeContextMenu() const override { return true; }
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin K2Node Interface
 	virtual bool IsNodePure() const override { return CurrentVariation == EGetNodeVariation::Pure; }
-	virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
 	virtual bool ShouldShowNodeProperties() const override { return true; }
-	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
-	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End K2Node Interface
 
-	static FText GetPropertyTooltip(const FProperty* VariableProperty);
-	static FText GetBlueprintVarTooltip(const FBPVariableDescription& VarDesc);
+	static UE_API FText GetPropertyTooltip(const FProperty* VariableProperty);
+	static UE_API FText GetBlueprintVarTooltip(const FBPVariableDescription& VarDesc);
 
 private:
 
 	/** Adds pins required for the node to function in a impure manner */
-	void CreateImpurePins(TArray<UEdGraphPin*>* InOldPinsPtr);
+	UE_API void CreateImpurePins(TArray<UEdGraphPin*>* InOldPinsPtr);
 
 	/** Flips the node's purity (adding/removing exec pins as needed). */
-	void TogglePurity(EGetNodeVariation BoundVariation);
+	UE_API void TogglePurity(EGetNodeVariation BoundVariation);
 
 	/** Constructing FText strings can be costly, so we cache the node's title/tooltip */
 	FNodeTextCache CachedTooltip;
@@ -83,3 +85,4 @@ private:
 	EGetNodeVariation CurrentVariation;
 };
 
+#undef UE_API

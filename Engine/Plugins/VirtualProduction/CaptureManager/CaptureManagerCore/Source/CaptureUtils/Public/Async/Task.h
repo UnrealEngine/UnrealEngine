@@ -5,27 +5,29 @@
 #include "Templates/Function.h"
 #include "Async/StopToken.h"
 
+#define UE_API CAPTUREUTILS_API
+
 template<typename TTask>
 class FAsyncTask;
 
 namespace UE::CaptureManager
 {
 
-class CAPTUREUTILS_API FCancelableAsyncTask
+class FCancelableAsyncTask
 {
 public:
 	using FTaskFunction = TFunction<void(const FStopToken&)>;
 
-	explicit FCancelableAsyncTask(FTaskFunction InTaskFunction);
+	UE_API explicit FCancelableAsyncTask(FTaskFunction InTaskFunction);
 
-	~FCancelableAsyncTask();
+	UE_API ~FCancelableAsyncTask();
 
-	bool IsDone();
+	UE_API bool IsDone();
 
-	void StartSync();
-	void StartAsync();
+	UE_API void StartSync();
+	UE_API void StartAsync();
 
-	void Cancel();
+	UE_API void Cancel();
 
 private:
 	class FAsyncTaskInternal;
@@ -35,3 +37,5 @@ private:
 };
 
 }
+
+#undef UE_API

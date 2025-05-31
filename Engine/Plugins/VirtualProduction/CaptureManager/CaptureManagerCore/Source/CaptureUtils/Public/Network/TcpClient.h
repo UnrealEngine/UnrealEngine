@@ -20,12 +20,14 @@
 
 #include "Misc/DateTime.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
 using FSocketPtr = TUniquePtr<FSocket, FSocketDeleter>;
 
-class CAPTUREUTILS_API FTcpClient final
+class FTcpClient final
 {
 public:
 
@@ -35,18 +37,18 @@ public:
 	static constexpr int32 NoPendingDataError = -2;
 	static constexpr int32 TimeoutError = -1;
 
-	FTcpClient();
-	~FTcpClient();
+	UE_API FTcpClient();
+	UE_API ~FTcpClient();
 
-	TProtocolResult<void> Init();
+	UE_API TProtocolResult<void> Init();
 	// Blocking function until connection is established
-	TProtocolResult<void> Start(const FString& InServerAddress);
-	TProtocolResult<void> Stop();
+	UE_API TProtocolResult<void> Start(const FString& InServerAddress);
+	UE_API TProtocolResult<void> Stop();
 
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
-	TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload);
-	TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = ITcpSocketReader::DefaultWaitTimeoutMs);
+	UE_API TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload);
+	UE_API TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = ITcpSocketReader::DefaultWaitTimeoutMs);
 
 private:
 
@@ -55,23 +57,23 @@ private:
 	bool bRunning;
 };
 
-class CAPTUREUTILS_API FTcpClientReader final : public ITcpSocketReader
+class FTcpClientReader final : public ITcpSocketReader
 {
 public:
-	FTcpClientReader(FTcpClient& InClient);
+	UE_API FTcpClientReader(FTcpClient& InClient);
 
-	virtual TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = DefaultWaitTimeoutMs) override;
+	UE_API virtual TProtocolResult<TArray<uint8>> ReceiveMessage(const uint64 InSize, const uint32 InWaitTimeoutMs = DefaultWaitTimeoutMs) override;
 
 private:
 	FTcpClient& Client;
 };
 
-class CAPTUREUTILS_API FTcpClientWriter final : public ITcpSocketWriter
+class FTcpClientWriter final : public ITcpSocketWriter
 {
 public:
-	FTcpClientWriter(FTcpClient& InClient);
+	UE_API FTcpClientWriter(FTcpClient& InClient);
 
-	virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override;
+	UE_API virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override;
 
 private:
 
@@ -79,3 +81,5 @@ private:
 };
 
 }
+
+#undef UE_API

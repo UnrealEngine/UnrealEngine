@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CLOTHPAINTER_API
+
 class IDetailsView;
 class IPersonaToolkit;
 class ISkeletalMeshEditor;
@@ -17,7 +19,7 @@ class SScrollBox;
 class UClothingAssetCommon;
 struct FGeometry;
 
-class CLOTHPAINTER_API SClothPaintTab : public SCompoundWidget
+class SClothPaintTab : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SClothPaintTab)
@@ -25,28 +27,28 @@ public:
 	SLATE_ARGUMENT(TWeakPtr<class FAssetEditorToolkit>, InHostingApp)
 	SLATE_END_ARGS()
 
-	SClothPaintTab();
-	~SClothPaintTab();
+	UE_API SClothPaintTab();
+	UE_API ~SClothPaintTab();
 
 	/** SWidget functions */
-	void Construct(const FArguments& InArgs);
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Setup and teardown the cloth paint UI */
-	void EnterPaintMode();
-	void ExitPaintMode();
+	UE_API void EnterPaintMode();
+	UE_API void ExitPaintMode();
 
 protected:
 
 	/** Called from the selector when the asset selection changes (Asset, LOD, Mask) */
-	void OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetCommon> InAssetPtr, int32 InLodIndex, int32 InMaskIndex);
+	UE_API void OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetCommon> InAssetPtr, int32 InLodIndex, int32 InMaskIndex);
 
 	/** Whether or not the asset config section is enabled for editing */
-	bool IsAssetDetailsPanelEnabled();
+	UE_API bool IsAssetDetailsPanelEnabled();
 
 	/** Helpers for getting editor objects */
-	ISkeletalMeshEditor* GetSkeletalMeshEditor() const;
-	TSharedRef<IPersonaToolkit> GetPersonaToolkit() const;
+	UE_API ISkeletalMeshEditor* GetSkeletalMeshEditor() const;
+	UE_API TSharedRef<IPersonaToolkit> GetPersonaToolkit() const;
 
 	TWeakPtr<class FAssetEditorToolkit> HostingApp;
 	
@@ -57,3 +59,5 @@ protected:
 
 	bool bModeApplied;
 };
+
+#undef UE_API

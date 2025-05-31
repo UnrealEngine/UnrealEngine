@@ -12,6 +12,8 @@
 
 #include "AnimBlueprintPostCompileValidation.generated.h"
 
+#define UE_API ANIMGRAPH_API
+
 // Encapsulated Parameters, to upgrade these without changing function signature.
 struct FAnimBPCompileValidationParams
 {
@@ -35,19 +37,19 @@ struct FAnimBPCompileValidationParams
 };
 
 // This class is a base class for performing AnimBlueprint Post Compilation Validation.
-UCLASS()
-class ANIMGRAPH_API UAnimBlueprintPostCompileValidation : public UObject
+UCLASS(MinimalAPI)
+class UAnimBlueprintPostCompileValidation : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual void DoPostCompileValidation(FAnimBPCompileValidationParams& InParams) const;
+	UE_API virtual void DoPostCompileValidation(FAnimBPCompileValidationParams& InParams) const;
 
 protected:
-	static void PCV_PreloadObject(const UObject* const ReferencedObject);
+	static UE_API void PCV_PreloadObject(const UObject* const ReferencedObject);
 
-	static void PCV_GatherAnimSequences(TArray<const UAnimSequence*>& OutAnimSequences, const UAnimSequenceBase* const InAnimSequenceBase);
-	static void PCV_GatherAnimSequences(TArray<const UAnimSequence*>& OutAnimSequences, const class UBlendSpace* const InBlendSpace);
+	static UE_API void PCV_GatherAnimSequences(TArray<const UAnimSequence*>& OutAnimSequences, const UAnimSequenceBase* const InAnimSequenceBase);
+	static UE_API void PCV_GatherAnimSequences(TArray<const UAnimSequence*>& OutAnimSequences, const class UBlendSpace* const InBlendSpace);
 
 	struct FPCV_GatherParams
 	{
@@ -84,8 +86,8 @@ protected:
 		{}
 	};
 
-	static void PCV_GatherAnimSequencesFromGraph(TArray<const UAnimSequence*>& OutAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const FPCV_GatherParams& GatherParams);
-	static void PCV_GatherBlendSpacesFromGraph(TArray<const class UBlendSpace*>& OutBlendSpaces, FAnimBPCompileValidationParams& PCV_Params);
+	static UE_API void PCV_GatherAnimSequencesFromGraph(TArray<const UAnimSequence*>& OutAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const FPCV_GatherParams& GatherParams);
+	static UE_API void PCV_GatherBlendSpacesFromGraph(TArray<const class UBlendSpace*>& OutBlendSpaces, FAnimBPCompileValidationParams& PCV_Params);
 
 	struct FPCV_ReferencedAnimSequence
 	{
@@ -117,11 +119,13 @@ protected:
 		{}
 	};
 
-	static void PCV_GatherAllReferencedAnimSequences(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params);
-	static void PCV_GatherAnimSequencesFromStruct(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const UStruct* InStruct, const void* InData, TArray<FPCV_PropertyAndValue> InPropertyCallChain);
-	static void PCV_GatherAnimSequencesFromProperty(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const FProperty* InProperty, const void* InData, TArray<FPCV_PropertyAndValue> InPropertyCallChain);
+	static UE_API void PCV_GatherAllReferencedAnimSequences(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params);
+	static UE_API void PCV_GatherAnimSequencesFromStruct(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const UStruct* InStruct, const void* InData, TArray<FPCV_PropertyAndValue> InPropertyCallChain);
+	static UE_API void PCV_GatherAnimSequencesFromProperty(TArray<FPCV_ReferencedAnimSequence>& OutRefAnimSequences, FAnimBPCompileValidationParams& PCV_Params, const FProperty* InProperty, const void* InData, TArray<FPCV_PropertyAndValue> InPropertyCallChain);
 
 private:
 	virtual bool NeedsLoadForClient() const override { return false; }
 	virtual bool NeedsLoadForServer() const override { return false; }
 };
+
+#undef UE_API

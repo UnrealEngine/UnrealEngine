@@ -11,6 +11,8 @@
 #include "Widgets/SRigVMBulkEditWidget.h"
 #include "Widgets/SRigVMNodePreviewWidget.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class FRigVMSwapFunctionContext : public FRigVMTreeContext
 {
 public:
@@ -276,7 +278,7 @@ private:
 	FRigVMGraphFunctionIdentifier Identifier;
 };
 
-class RIGVMEDITOR_API SRigVMSwapFunctionsWidget : public SCompoundWidget
+class SRigVMSwapFunctionsWidget : public SCompoundWidget
 {
 public:
 
@@ -295,7 +297,7 @@ public:
 	SLATE_ARGUMENT(bool, CloseOnSuccess)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	TSharedRef<SRigVMBulkEditWidget> GetBulkEditWidget()
 	{
@@ -311,15 +313,17 @@ private:
 	TSharedPtr<FRigVMMinimalEnvironment> TargetPreviewEnvironment;
 	bool bSkipPickingFunctionRefs = false;;
 
-	static TArray<TSharedRef<FRigVMTreeNode>> GetFunctionIdentifierNodes(const FArguments& InArgs);
-	static TArray<TSharedRef<FRigVMTreeNode>> GetFunctionRefNodes(const FArguments& InArgs);
-	void OnPhaseActivated(TSharedRef<FRigVMTreePhase> Phase);
-	FReply OnNodeSelected(TSharedRef<FRigVMTreeNode> Node);
-	FReply OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode> Node);
-	void SetSourceFunction(const FRigVMGraphFunctionIdentifier& InIdentifier);
-	void SetTargetFunction(const FRigVMGraphFunctionIdentifier& InIdentifier);
+	static UE_API TArray<TSharedRef<FRigVMTreeNode>> GetFunctionIdentifierNodes(const FArguments& InArgs);
+	static UE_API TArray<TSharedRef<FRigVMTreeNode>> GetFunctionRefNodes(const FArguments& InArgs);
+	UE_API void OnPhaseActivated(TSharedRef<FRigVMTreePhase> Phase);
+	UE_API FReply OnNodeSelected(TSharedRef<FRigVMTreeNode> Node);
+	UE_API FReply OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode> Node);
+	UE_API void SetSourceFunction(const FRigVMGraphFunctionIdentifier& InIdentifier);
+	UE_API void SetTargetFunction(const FRigVMGraphFunctionIdentifier& InIdentifier);
 
 	static constexpr int32 PHASE_PICKSOURCE = 0;
 	static constexpr int32 PHASE_PICKTARGET = 1;
 	static constexpr int32 PHASE_PICKFUNCTIONREFS = 2;
 };
+
+#undef UE_API

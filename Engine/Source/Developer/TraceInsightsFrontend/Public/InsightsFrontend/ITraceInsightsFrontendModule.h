@@ -34,7 +34,7 @@ class SConnectionWindow;
 } // namespace UE::Insights
 
 /** Interface for TraceInsightsCore module. */
-class TRACEINSIGHTSFRONTEND_API ITraceInsightsFrontendModule : public IModuleInterface
+class ITraceInsightsFrontendModule : public IModuleInterface
 {
 public:
 	virtual ~ITraceInsightsFrontendModule() {}

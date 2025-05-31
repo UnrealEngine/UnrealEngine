@@ -7,6 +7,8 @@
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -28,50 +30,50 @@ typedef TWeakPtr<class FFilterConfiguratorNode> FFilterConfiguratorNodeWeak;
 /**
  * Class used to store information about a filter node
  */
-class TRACEINSIGHTSCORE_API FFilterConfiguratorNode : public FBaseTreeNode
+class FFilterConfiguratorNode : public FBaseTreeNode
 {
-	INSIGHTS_DECLARE_RTTI(FFilterConfiguratorNode, FBaseTreeNode)
+	INSIGHTS_DECLARE_RTTI(FFilterConfiguratorNode, FBaseTreeNode, UE_API)
 
 public:
 	/** Initialization constructor for the filter configurator node. */
-	FFilterConfiguratorNode(const FName InName, bool bInIsGroup);
+	UE_API FFilterConfiguratorNode(const FName InName, bool bInIsGroup);
 
-	static TSharedRef<FFilterConfiguratorNode> DeepCopy(const FFilterConfiguratorNode& Node);
+	static UE_API TSharedRef<FFilterConfiguratorNode> DeepCopy(const FFilterConfiguratorNode& Node);
 
-	bool operator==(const FFilterConfiguratorNode& Other) const;
+	UE_API bool operator==(const FFilterConfiguratorNode& Other) const;
 
 	virtual ~FFilterConfiguratorNode() {}
 
-	void SetAvailableFilters(TSharedPtr<TArray<TSharedPtr<FFilter>>> InAvailableFilters);
+	UE_API void SetAvailableFilters(TSharedPtr<TArray<TSharedPtr<FFilter>>> InAvailableFilters);
 	TSharedPtr<TArray<TSharedPtr<FFilter>>> GetAvailableFilters() { return AvailableFilters; }
 
-	void SetSelectedFilter(TSharedPtr<FFilter> InSelectedFilter);
+	UE_API void SetSelectedFilter(TSharedPtr<FFilter> InSelectedFilter);
 	TSharedPtr<FFilter> GetSelectedFilter() const { return SelectedFilter; }
 
-	void SetSelectedFilterOperator(TSharedPtr<IFilterOperator> InSelectedFilterOperator);
-	TSharedPtr<const IFilterOperator> GetSelectedFilterOperator() const;
+	UE_API void SetSelectedFilterOperator(TSharedPtr<IFilterOperator> InSelectedFilterOperator);
+	UE_API TSharedPtr<const IFilterOperator> GetSelectedFilterOperator() const;
 
-	const TArray<TSharedPtr<FFilterGroupOperator>>& GetFilterGroupOperators() const;
+	UE_API const TArray<TSharedPtr<FFilterGroupOperator>>& GetFilterGroupOperators() const;
 	void SetSelectedFilterGroupOperator(TSharedPtr<FFilterGroupOperator> InSelectedFilterGroupOperator) { SelectedFilterGroupOperator = InSelectedFilterGroupOperator; }
 	TSharedPtr<FFilterGroupOperator> GetSelectedFilterGroupOperator() const { return SelectedFilterGroupOperator; }
 
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> GetAvailableFilterOperators() const { return AvailableFilterOperators; }
 
 	const FString& GetTextBoxValue() { return TextBoxValue; }
-	void SetTextBoxValue(const FString& InValue);
+	UE_API void SetTextBoxValue(const FString& InValue);
 
-	bool ApplyFilters(const class FFilterContext& Context) const;
+	UE_API bool ApplyFilters(const class FFilterContext& Context) const;
 
-	void GetUsedKeys(TSet<int32>& GetUsedKeys) const;
+	UE_API void GetUsedKeys(TSet<int32>& GetUsedKeys) const;
 
-	void ProcessFilter();
+	UE_API void ProcessFilter();
 
-	void Update();
+	UE_API void Update();
 
 	TSharedPtr<FFilterState> GetSelectedFilterState() { return FilterState; }
 
 private:
-	FFilterConfiguratorNode& operator=(const FFilterConfiguratorNode& Other);
+	UE_API FFilterConfiguratorNode& operator=(const FFilterConfiguratorNode& Other);
 
 	TSharedPtr<TArray<TSharedPtr<FFilter>>> AvailableFilters;
 
@@ -89,3 +91,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

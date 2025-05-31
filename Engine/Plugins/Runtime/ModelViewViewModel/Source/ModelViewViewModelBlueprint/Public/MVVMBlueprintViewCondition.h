@@ -9,6 +9,8 @@
 
 #include "MVVMBlueprintViewCondition.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 struct FEdGraphEditAction;
 class UEdGraph;
 class UK2Node;
@@ -21,8 +23,8 @@ class UWidgetBlueprint;
  * 
  * Ex: UButton::OnClick 
  */
-UCLASS(Within = MVVMBlueprintView)
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintViewCondition : public UObject
+UCLASS(MinimalAPI, Within = MVVMBlueprintView)
+class UMVVMBlueprintViewCondition : public UObject
 {
 	GENERATED_BODY()
 
@@ -54,32 +56,32 @@ public:
 	{
 		return ConditionPath;
 	}
-	void SetConditionPath(FMVVMBlueprintPropertyPath ConditionPath);
+	UE_API void SetConditionPath(FMVVMBlueprintPropertyPath ConditionPath);
 
 	const FMVVMBlueprintPropertyPath& GetDestinationPath() const
 	{
 		return DestinationPath;
 	}
-	void SetDestinationPath(FMVVMBlueprintPropertyPath DestinationPath);
+	UE_API void SetDestinationPath(FMVVMBlueprintPropertyPath DestinationPath);
 
 	EMVVMConditionOperation GetOperation() const
 	{
 		return ConditionOperation;
 	}
 
-	void SetOperation(EMVVMConditionOperation Operation);
+	UE_API void SetOperation(EMVVMConditionOperation Operation);
 
 	float GetOperationValue() const
 	{
 		return Value;
 	}
-	void SetOperationValue(float NewValue);
+	UE_API void SetOperationValue(float NewValue);
 
 	float GetOperationMaxValue() const
 	{
 		return MaxValue;
 	}
-	void SetOperationMaxValue(float NewMaxValue);
+	UE_API void SetOperationMaxValue(float NewMaxValue);
 
 public:
 	UEdGraph* GetWrapperGraph() const
@@ -97,16 +99,16 @@ public:
 		RemoveConversionFunctionCurrentValues, // when removing or changing the conversion function, we want to remove all the conversion function parameters
 		LeaveConversionFunctionCurrentValues // when we remove the wrapper graph because the destination path or condition properties are changed, we want to keep the conversion function parameters
 	};
-	void RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues = RemoveConversionFunctionCurrentValues);
+	UE_API void RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues = RemoveConversionFunctionCurrentValues);
 
 	UK2Node* GetWrapperDestinationNode() const
 	{
 		return CachedWrapperDestinationNode;
 	}
 
-	UEdGraph* GetOrCreateWrapperGraph();
+	UE_API UEdGraph* GetOrCreateWrapperGraph();
 
-	void RecreateWrapperGraph();
+	UE_API void RecreateWrapperGraph();
 
 public:
 	TArrayView<const FMVVMBlueprintPin> GetPins() const
@@ -115,54 +117,54 @@ public:
 	}
 
 	/** Generates SavedPins from the wrapper graph, if it exists. */
-	void SavePinValues();
+	UE_API void SavePinValues();
 	/** Keep the orphaned pins. Add the missing pins. */
-	void UpdatePinValues();
+	UE_API void UpdatePinValues();
 	/** Keep the orphaned pins. Add the missing pins. */
-	bool HasOrphanedPin() const;
+	UE_API bool HasOrphanedPin() const;
 	/** Condition sources are tested at runtime to check if they are valid. */
-	void UpdateConditionKey(FMVVMViewClass_ConditionKey ConditionKey);
+	UE_API void UpdateConditionKey(FMVVMViewClass_ConditionKey ConditionKey);
 
-	UEdGraphPin* GetOrCreateGraphPin(const FMVVMBlueprintPinId& Pin);
+	UE_API UEdGraphPin* GetOrCreateGraphPin(const FMVVMBlueprintPinId& Pin);
 
-	FMVVMBlueprintPropertyPath GetPinPath(const FMVVMBlueprintPinId& Pin) const;
-	void SetPinPath(const FMVVMBlueprintPinId& Pin, const FMVVMBlueprintPropertyPath& Path);
+	UE_API FMVVMBlueprintPropertyPath GetPinPath(const FMVVMBlueprintPinId& Pin) const;
+	UE_API void SetPinPath(const FMVVMBlueprintPinId& Pin, const FMVVMBlueprintPropertyPath& Path);
 	// To set a pin when loading the asset (no graph generation)
-	void SetPinPathNoGraphGeneration(const FMVVMBlueprintPinId& Pin, const FMVVMBlueprintPropertyPath& Path);
+	UE_API void SetPinPathNoGraphGeneration(const FMVVMBlueprintPinId& Pin, const FMVVMBlueprintPropertyPath& Path);
 
 	FSimpleMulticastDelegate OnWrapperGraphModified;
 
 public:
-	TArray<FText> GetCompilationMessages(EMessageType InMessageType) const;
-	bool HasCompilationMessage(EMessageType InMessageType) const;
-	void AddCompilationToBinding(FMessage MessageToAdd) const;
-	void ResetCompilationMessages();
+	UE_API TArray<FText> GetCompilationMessages(EMessageType InMessageType) const;
+	UE_API bool HasCompilationMessage(EMessageType InMessageType) const;
+	UE_API void AddCompilationToBinding(FMessage MessageToAdd) const;
+	UE_API void ResetCompilationMessages();
 
 public:
 	/** 
 	 * Get a string that identifies this event. 
 	 */
-	FText GetDisplayName(bool bUseDisplayName) const;
+	UE_API FText GetDisplayName(bool bUseDisplayName) const;
 
 	/**
 	 * Get a string that identifies this event and is specifically formatted for search. 
 	 * This includes the display name and variable name of all fields and widgets, as well as all function keywords.
 	 * For use in the UI, use GetDisplayNameString()
 	 */
-	FString GetSearchableString() const;
+	UE_API FString GetSearchableString() const;
 
 public:
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
 
 private:
-	const UFunction* GetDestinationSignature() const;
-	void HandleGraphChanged(const FEdGraphEditAction& Action);
-	void HandleUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName);
-	UWidgetBlueprint* GetWidgetBlueprintInternal() const;
-	void SetCachedWrapperGraphInternal(UEdGraph* Graph, UK2Node* Node, UMVVMK2Node_IsConditionValid* SourceNode);
-	UEdGraph* CreateWrapperGraphInternal();
-	void LoadPinValuesInternal();
-	void UpdateConditionKeyInternal();
+	UE_API const UFunction* GetDestinationSignature() const;
+	UE_API void HandleGraphChanged(const FEdGraphEditAction& Action);
+	UE_API void HandleUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName);
+	UE_API UWidgetBlueprint* GetWidgetBlueprintInternal() const;
+	UE_API void SetCachedWrapperGraphInternal(UEdGraph* Graph, UK2Node* Node, UMVVMK2Node_IsConditionValid* SourceNode);
+	UE_API UEdGraph* CreateWrapperGraphInternal();
+	UE_API void LoadPinValuesInternal();
+	UE_API void UpdateConditionKeyInternal();
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Viewmodel")
@@ -210,3 +212,5 @@ private:
 
 	bool bNeedsToRegenerateChildren;
 };
+
+#undef UE_API

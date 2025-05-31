@@ -5,13 +5,15 @@
 #include "K2Node.h"
 #include "Templates/SubclassOf.h"
 
+#define UE_API MODELVIEWVIEWMODELEDITOR_API
+
 class UFunction;
 class UK2Node;
 
 namespace UE::MVVM
 {
 /** */
-struct MODELVIEWVIEWMODELEDITOR_API FConversionFunctionValue
+struct FConversionFunctionValue
 {
 public:
 
@@ -44,13 +46,13 @@ public:
 		return ConversionNode;
 	}
 
-	FString GetName() const;
-	FName GetFName() const;
-	FString GetFullGroupName(bool bStartWithOuter) const;
-	FText GetDisplayName() const;
-	FText GetTooltip() const;
-	FText GetCategory() const;
-	TArray<FString> GetSearchKeywords() const;
+	UE_API FString GetName() const;
+	UE_API FName GetFName() const;
+	UE_API FString GetFullGroupName(bool bStartWithOuter) const;
+	UE_API FText GetDisplayName() const;
+	UE_API FText GetTooltip() const;
+	UE_API FText GetCategory() const;
+	UE_API TArray<FString> GetSearchKeywords() const;
 
 public:
 	bool IsValid() const
@@ -85,3 +87,5 @@ private:
 };
 
 } // namespace UE::MVVM
+
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "UICommandsScriptingSubsystem.generated.h"
 
+#define UE_API SLATESCRIPTINGCOMMANDS_API
+
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCommandsScripting, Log, All);
 
@@ -174,8 +176,8 @@ struct FScriptingCommandSet
  * UEditorInputSubsystem
  * Subsystem for dynamically registering editor commands through scripting
  */
-UCLASS()
-class SLATESCRIPTINGCOMMANDS_API UUICommandsScriptingSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI)
+class UUICommandsScriptingSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
@@ -187,10 +189,10 @@ public:
 	 * To expose command lists from external systems to this subsystem, call FInputBindingManager::RegisterCommandList
 	 * from the external system. The binding manager will then broadcast the registered command list to all subscribers.
 	 */
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	
 	/** USubsystem Interface: handles deinitialization of instances of the system */
-	virtual void Deinitialize() override;
+	UE_API virtual void Deinitialize() override;
 
 	/**
 	 * Registers a command list in the given context. Optionally registering the context itself if it does not exist
@@ -201,20 +203,20 @@ public:
 	 * @param	ContextName		The context name as defined in the binding manager
 	 * @param	CommandList		The command list to register in this context
 	 */
-	void RegisterCommandListForContext(const FName ContextName, TSharedRef<FUICommandList> CommandList);
+	UE_API void RegisterCommandListForContext(const FName ContextName, TSharedRef<FUICommandList> CommandList);
 
 	/**
 	 * Unregisters a command list from the given context.
 	 * @param	ContextName		The context name as defined in the binding manager
 	 * @param	CommandList		The command list to register in this context
 	 */
-	void UnregisterCommandListForContext(const FName ContextName, TSharedRef<FUICommandList> CommandList);
+	UE_API void UnregisterCommandListForContext(const FName ContextName, TSharedRef<FUICommandList> CommandList);
 
 	/**
 	 * Unregisters all command lists from the given context.
 	 * @param	ContextName		The context name as defined in the binding manager
 	 */
-	bool UnregisterContext(const FName ContextName);
+	UE_API bool UnregisterContext(const FName ContextName);
 
 public:	
 	/**
@@ -226,7 +228,7 @@ public:
 	 * @return Whether the command was succesfully registered
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands |")
-	bool RegisterCommand(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand, bool bOverrideExisting = false);
+	UE_API bool RegisterCommand(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand, bool bOverrideExisting = false);
 
 	/**
 	 * Registers a command within the given context and set.
@@ -238,7 +240,7 @@ public:
 	 * @return Whether the command was successfully registered
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands |")
-	bool RegisterCommandChecked(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand,
+	UE_API bool RegisterCommandChecked(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand,
 	                            FCanExecuteCommand OnCanExecuteCommand, bool bOverrideExisting = false);
 
 	/**
@@ -246,30 +248,30 @@ public:
 	 * @return Whether the command was successfully unregistered.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands |")
-	bool UnregisterCommand(FScriptingCommandInfo CommandInfo);
+	UE_API bool UnregisterCommand(FScriptingCommandInfo CommandInfo);
 
 	/** Checks whether the given command is registered within the subsystem. Using name, set and context for comparison */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands |")
-	bool IsCommandRegistered(FScriptingCommandInfo CommandInfo, bool bCheckInputChord = true) const;
+	UE_API bool IsCommandRegistered(FScriptingCommandInfo CommandInfo, bool bCheckInputChord = true) const;
 	
 	/** Retrieves the list of command info for all commands currently registered in the subsystem */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Global")
-	TArray<FScriptingCommandInfo> GetRegisteredCommands() const;
+	UE_API TArray<FScriptingCommandInfo> GetRegisteredCommands() const;
 
 	/** Checks whether commands registered in the subsystem can be executed */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Global")
-	bool CanExecuteCommands() const;
+	UE_API bool CanExecuteCommands() const;
 
 	/** Sets whether commands registered in the subsystem can be executed */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Global")
-	void SetCanExecuteCommands(bool bShouldExecuteCommands);
+	UE_API void SetCanExecuteCommands(bool bShouldExecuteCommands);
 
 	/**
 	 * Unregisters all commands dynamically registered within all contexts and sets.
 	 * @warning this will unregister all commands currently registered by this subsystem
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Global")
-	void UnregisterAllSets();
+	UE_API void UnregisterAllSets();
 
 	
 	/**
@@ -277,26 +279,26 @@ public:
 	 * @return Whether the set did not already exist and was successfully registered
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Sets")
-	bool RegisterCommandSet(FName SetName);
+	UE_API bool RegisterCommandSet(FName SetName);
 
 	/** Checks whether the given set is currently registered in the subsystem */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Sets")
-	bool IsCommandSetRegistered(FName SetName) const;
+	UE_API bool IsCommandSetRegistered(FName SetName) const;
 	
 	/**
 	 * Unregisters the corresponding command set with all commands registered within it
 	 * @return Whether the command set existed and was successfully unregistered
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Sets")
-	bool UnregisterCommandSet(FName SetName);
+	UE_API bool UnregisterCommandSet(FName SetName);
 
 	/** Enables or disables execution of commands registered within the given set */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Sets", Meta = (DisplayName = "Set Can Execute Commands"))
-	void SetCanSetExecuteCommands(FName SetName, bool bShouldExecuteCommands);
+	UE_API void SetCanSetExecuteCommands(FName SetName, bool bShouldExecuteCommands);
 
 	/** Checks whether commands in the given set can be executed. This will also check CanExecuteCommands at a global scope */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Sets", Meta = (DisplayName = "Can Execute Commands"))
-	bool CanSetExecuteCommands(const FName SetName) const;
+	UE_API bool CanSetExecuteCommands(const FName SetName) const;
 
 	
 	/**
@@ -304,57 +306,57 @@ public:
 	 * This does not check whether the contexts are bound to any UI Command List. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Contexts")
-	TArray<FName> GetAvailableContexts() const;
+	UE_API TArray<FName> GetAvailableContexts() const;
 	
 	/**
 	 * Checks whether the context with the given name is currently registered in the subsystem
 	 * This does not check whether the context is bound to any UI Command List. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Contexts")
-	bool IsContextRegistered(FName ContextName) const;
+	UE_API bool IsContextRegistered(FName ContextName) const;
 	
 	/**
 	 * Retrieves the number of UI Command Lists registered within this context through the subsystem.
 	 * UI Command Lists are typically used to bind the list of commands associated with a single UI (i.e. a single viewport).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Contexts")
-	int GetBindingCountForContext(FName ContextName);
+	UE_API int GetBindingCountForContext(FName ContextName);
 
 	/**
 	 * Checks whether the given input chord is already mapped to a command in the given context.
 	 * This includes commands not registered through the subsystem.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Commands | Contexts")
-	bool IsInputChordMapped(FName ContextName, FInputChord InputChord) const;	
+	UE_API bool IsInputChordMapped(FName ContextName, FInputChord InputChord) const;	
 	
 private:
 	/** The internal method to dynamically registers an editor command */
-	bool RegisterNewScriptingCommand(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand,
+	UE_API bool RegisterNewScriptingCommand(FScriptingCommandInfo CommandInfo, FExecuteCommand OnExecuteCommand,
 	                               FCanExecuteAction OnCanExecuteAction, bool bOverrideExisting = false);
 
 	/** Registers a context command in its command lists. This assumes the command is already contained in a set */
-	bool RegisterScriptingCommand(const TSharedRef<FScriptingCommand> ScriptingCommand);
+	UE_API bool RegisterScriptingCommand(const TSharedRef<FScriptingCommand> ScriptingCommand);
 
 	/** Unregisters a context command from its command lists. This assumes the command is already contained in a set */
-	bool UnregisterScriptingCommand(const TSharedRef<FScriptingCommand> ScriptingCommand);
+	UE_API bool UnregisterScriptingCommand(const TSharedRef<FScriptingCommand> ScriptingCommand);
 
 	/** The delegate bound to registered commands. It will broadcast back to the given dynamic delegate */
 	UFUNCTION()
-	static void HandleExecuteAction(FExecuteCommand OnExecuteAction, const FScriptingCommandInfo CommandInfo);
+	static UE_API void HandleExecuteAction(FExecuteCommand OnExecuteAction, const FScriptingCommandInfo CommandInfo);
 
 	/**
 	 * The delegate used to check whether a command can be executed.
 	 * @return true if the given delegate returns true and the given set and all subsystem commands are enabled
 	 */
 	UFUNCTION()
-	bool HandleCanExecuteAction(FCanExecuteCommand OnCanExecuteAction, const FScriptingCommandInfo CommandInfo) const;
+	UE_API bool HandleCanExecuteAction(FCanExecuteCommand OnCanExecuteAction, const FScriptingCommandInfo CommandInfo) const;
 
 	/**
 	 * The default delegate to check if a command can be executed (when the user does not provide a specific delegate).
 	 * @return true if the given set and all subsystem commands are enabled
 	 */
 	UFUNCTION()
-	bool DefaultCanExecuteAction(FName SetName) const;
+	UE_API bool DefaultCanExecuteAction(FName SetName) const;
 
 private:
 	/** The list of commands contexts. Each context contains its own list of registered commands and UI command lists */
@@ -366,3 +368,5 @@ private:
 	/** Whether the commands for all the sets of the subsystem can be executed */
 	bool bCanExecuteCommands = true;
 };
+
+#undef UE_API

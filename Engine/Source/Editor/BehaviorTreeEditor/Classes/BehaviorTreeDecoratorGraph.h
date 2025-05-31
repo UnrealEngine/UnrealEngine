@@ -12,25 +12,29 @@
 
 #include "BehaviorTreeDecoratorGraph.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class UBehaviorTreeDecoratorGraphNode;
 class UEdGraphPin;
 class UObject;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeDecoratorGraph : public UEdGraph
+UCLASS(MinimalAPI)
+class UBehaviorTreeDecoratorGraph : public UEdGraph
 {
 	GENERATED_UCLASS_BODY()
 
-	void CollectDecoratorData(TArray<class UBTDecorator*>& DecoratorInstances, TArray<struct FBTDecoratorLogic>& DecoratorOperations) const;
-	int32 SpawnMissingNodes(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32 StartIndex);
+	UE_API void CollectDecoratorData(TArray<class UBTDecorator*>& DecoratorInstances, TArray<struct FBTDecoratorLogic>& DecoratorOperations) const;
+	UE_API int32 SpawnMissingNodes(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32 StartIndex);
 
 protected:
 
-	const class UBehaviorTreeDecoratorGraphNode* FindRootNode() const;
-	void CollectDecoratorDataWorker(const class UBehaviorTreeDecoratorGraphNode* Node, TArray<class UBTDecorator*>& DecoratorInstances, TArray<struct FBTDecoratorLogic>& DecoratorOperations) const;
+	UE_API const class UBehaviorTreeDecoratorGraphNode* FindRootNode() const;
+	UE_API void CollectDecoratorDataWorker(const class UBehaviorTreeDecoratorGraphNode* Node, TArray<class UBTDecorator*>& DecoratorInstances, TArray<struct FBTDecoratorLogic>& DecoratorOperations) const;
 
-	UEdGraphPin* FindFreePin(UEdGraphNode* Node, EEdGraphPinDirection Direction);
-	UBehaviorTreeDecoratorGraphNode* SpawnMissingNodeWorker(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32& Index,
+	UE_API UEdGraphPin* FindFreePin(UEdGraphNode* Node, EEdGraphPinDirection Direction);
+	UE_API UBehaviorTreeDecoratorGraphNode* SpawnMissingNodeWorker(const TArray<class UBTDecorator*>& NodeInstances, const TArray<struct FBTDecoratorLogic>& Operations, int32& Index,
 		UEdGraphNode* ParentGraphNode, int32 ChildIdx);
 
 };
+
+#undef UE_API

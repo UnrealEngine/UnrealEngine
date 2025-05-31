@@ -7,6 +7,8 @@
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -14,7 +16,7 @@ class FTable;
 class FTreeNodeGrouping;
 class STableTreeView;
 
-struct TRACEINSIGHTSCORE_API FTableRowId
+struct FTableRowId
 {
 	static constexpr int32 InvalidRowIndex = -1;
 
@@ -46,9 +48,9 @@ typedef TWeakPtr<class FTableTreeNode> FTableTreeNodeWeak;
  * Table Tree Node View Model.
  * Class used to store information about a generic table tree node (used in STableTreeView).
  */
-class TRACEINSIGHTSCORE_API FTableTreeNode : public FBaseTreeNode
+class FTableTreeNode : public FBaseTreeNode
 {
-	INSIGHTS_DECLARE_RTTI(FTableTreeNode, FBaseTreeNode)
+	INSIGHTS_DECLARE_RTTI(FTableTreeNode, FBaseTreeNode, UE_API)
 
 public:
 	/** Initialization constructor for a table record node. */
@@ -167,9 +169,9 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FCustomTableTreeNode : public FTableTreeNode
+class FCustomTableTreeNode : public FTableTreeNode
 {
-	INSIGHTS_DECLARE_RTTI(FCustomTableTreeNode, FTableTreeNode)
+	INSIGHTS_DECLARE_RTTI(FCustomTableTreeNode, FTableTreeNode, UE_API)
 
 public:
 	/** Initialization constructor for a table record node. */
@@ -258,3 +260,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

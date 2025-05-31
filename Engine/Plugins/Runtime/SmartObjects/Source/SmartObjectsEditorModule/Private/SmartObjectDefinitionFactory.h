@@ -5,14 +5,18 @@
 #include "Factories/Factory.h"
 #include "SmartObjectDefinitionFactory.generated.h"
 
+#define UE_API SMARTOBJECTSEDITORMODULE_API
+
 /**
  * Factory responsible to create SmartObjectDefinitions
  */
-UCLASS()
-class SMARTOBJECTSEDITORMODULE_API USmartObjectDefinitionFactory : public UFactory
+UCLASS(MinimalAPI)
+class USmartObjectDefinitionFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
 protected:
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
+
+#undef UE_API

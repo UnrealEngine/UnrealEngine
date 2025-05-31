@@ -6,9 +6,13 @@
 #include "EdGraphUtilities.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class SGraphPin;
 
-class BLUEPRINTGRAPH_API FBlueprintGraphPanelPinFactory: public FGraphPanelPinFactory
+class FBlueprintGraphPanelPinFactory: public FGraphPanelPinFactory
 {
-	virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* InPin) const override;
+	UE_API virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* InPin) const override;
 };
+
+#undef UE_API

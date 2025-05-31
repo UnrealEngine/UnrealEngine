@@ -8,6 +8,8 @@
 #include "RigVMModel/RigVMNode.h"
 #include "Input/DragAndDrop.h"
 
+#define UE_API RIGVMEDITOR_API
+
 DECLARE_DELEGATE_RetVal(TArray<FString> /* pin paths  */, FRigVMNodeLayoutWidget_OnGetUncategorizedPins);
 DECLARE_DELEGATE_RetVal(TArray<FRigVMPinCategory> /* categories */, FRigVMNodeLayoutWidget_OnGetCategories);
 DECLARE_DELEGATE_OneParam(FRigVMNodeLayoutWidget_OnCategoryAdded, FString /* category */);
@@ -24,7 +26,7 @@ DECLARE_DELEGATE_TwoParams(FRigVMNodeLayoutWidget_OnElementCategoryChanged, FStr
 DECLARE_DELEGATE_RetVal(uint32, FRigVMNodeLayoutWidget_OnGetStructuralHash);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMNodeLayoutWidget_ValidateName, FString /* in path */, FString /* new name */, FText& /* out error */);
 
-class RIGVMEDITOR_API SRigVMNodeLayoutWidget : public SBox
+class SRigVMNodeLayoutWidget : public SBox
 {
 public:
 	
@@ -51,13 +53,13 @@ public:
 	SLATE_ATTRIBUTE(float, MaxScrollBoxSize)
 	SLATE_END_ARGS()
 
-	SRigVMNodeLayoutWidget();
-	virtual ~SRigVMNodeLayoutWidget() override;
+	UE_API SRigVMNodeLayoutWidget();
+	UE_API virtual ~SRigVMNodeLayoutWidget() override;
 	
-	void Construct(const FArguments& InArgs);
-	void Refresh();
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API void Refresh();
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 
@@ -139,7 +141,7 @@ private:
 	DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FRigVMNodeLayoutWidget_OnElementCanDrop, TSharedPtr<FNodeLayoutRow>, TSharedPtr<FNodeLayoutRow>, EItemDropZone);
 	DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FRigVMNodeLayoutWidget_OnElementAcceptDrop, TSharedPtr<FNodeLayoutRow>, TSharedPtr<FNodeLayoutRow>, EItemDropZone);
 
-	class RIGVMEDITOR_API SRigVMNowLayoutRow
+	class SRigVMNowLayoutRow
 	: public STableRow<TSharedPtr<FNodeLayoutRow>>
 	{
 	public:
@@ -165,13 +167,13 @@ private:
 
 		SLATE_END_ARGS()
 
-		virtual ~SRigVMNowLayoutRow() override;
-		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
-		static TSharedPtr<SInlineEditableTextBlock> ConstructLabel(TSharedPtr<FNodeLayoutRow> InNodeLayoutRow, TSharedRef<SHorizontalBox> OutHorizontalBox, SRigVMNowLayoutRow* InRow);
+		UE_API virtual ~SRigVMNowLayoutRow() override;
+		UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
+		static UE_API TSharedPtr<SInlineEditableTextBlock> ConstructLabel(TSharedPtr<FNodeLayoutRow> InNodeLayoutRow, TSharedRef<SHorizontalBox> OutHorizontalBox, SRigVMNowLayoutRow* InRow);
 
 		TSharedPtr<FNodeLayoutRow> GetNodeLayoutRow() const { return NodeLayoutRow; }
-		void OnLabelCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
-		bool OnVerifyLabelChanged(const FText& InText, FText& OutErrorMessage);
+		UE_API void OnLabelCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
+		UE_API bool OnVerifyLabelChanged(const FText& InText, FText& OutErrorMessage);
 
 	private:
 		TSharedPtr<FNodeLayoutRow> NodeLayoutRow;
@@ -186,12 +188,12 @@ private:
 		TSharedPtr<SInlineEditableTextBlock> LabelEditWidget;
 	};
 
-	TSharedRef<ITableRow> GenerateRow(TSharedPtr<FNodeLayoutRow> InRow, const TSharedRef<STableViewBase>& OwnerTable);
-	void GetChildrenForRow(TSharedPtr<FNodeLayoutRow> InRow, TArray<TSharedPtr<FNodeLayoutRow>>& OutChildren);
-	void OnItemExpansionChanged(TSharedPtr<FNodeLayoutRow> InRow, bool bExpanded);
-	void OnItemSelectionChanged(TSharedPtr<FNodeLayoutRow> InRow, ESelectInfo::Type InSelectInfo);
-	bool IsNodeLayoutEditable() const;
-	FReply HandleAddCategory();
+	UE_API TSharedRef<ITableRow> GenerateRow(TSharedPtr<FNodeLayoutRow> InRow, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API void GetChildrenForRow(TSharedPtr<FNodeLayoutRow> InRow, TArray<TSharedPtr<FNodeLayoutRow>>& OutChildren);
+	UE_API void OnItemExpansionChanged(TSharedPtr<FNodeLayoutRow> InRow, bool bExpanded);
+	UE_API void OnItemSelectionChanged(TSharedPtr<FNodeLayoutRow> InRow, ESelectInfo::Type InSelectInfo);
+	UE_API bool IsNodeLayoutEditable() const;
+	UE_API FReply HandleAddCategory();
 
 	class FRigVMNodeLayoutDragDropOp : public FDragDropOperation
 	{
@@ -215,12 +217,14 @@ private:
 		TArray<TSharedPtr<FNodeLayoutRow>> NodeLayoutRows;
 	};
 
-	FReply OnDragDetectedForRow(TSharedPtr<FNodeLayoutRow> InSourceRow);
-	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
-	FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
-	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
+	UE_API FReply OnDragDetectedForRow(TSharedPtr<FNodeLayoutRow> InSourceRow);
+	UE_API TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
+	UE_API FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
+	UE_API virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 	
 	TArray<TSharedPtr<FNodeLayoutRow>> NodeLayoutRows;
 	TSharedPtr<STreeView<TSharedPtr<FNodeLayoutRow>>> TreeView;
 	TOptional<uint32> LastStructuralHash;
 };
+
+#undef UE_API

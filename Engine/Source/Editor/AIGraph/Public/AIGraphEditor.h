@@ -6,46 +6,48 @@
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
 
-class AIGRAPH_API FAIGraphEditor : public FEditorUndoClient
+#define UE_API AIGRAPH_API
+
+class FAIGraphEditor : public FEditorUndoClient
 {
 public:
-	FAIGraphEditor();
-	virtual ~FAIGraphEditor();
+	UE_API FAIGraphEditor();
+	UE_API virtual ~FAIGraphEditor();
 
-	FGraphPanelSelectionSet GetSelectedNodes() const;
-	virtual void OnSelectedNodesChanged(const TSet<class UObject*>& NewSelection);
+	UE_API FGraphPanelSelectionSet GetSelectedNodes() const;
+	UE_API virtual void OnSelectedNodesChanged(const TSet<class UObject*>& NewSelection);
 
 	//~ Begin FEditorUndoClient Interface
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
 
-	void CreateCommandList();
+	UE_API void CreateCommandList();
 
 	// Delegates for graph editor commands
-	void SelectAllNodes();
-	bool CanSelectAllNodes() const;
-	void DeleteSelectedNodes();
-	bool CanDeleteNodes() const;
-	void DeleteSelectedDuplicatableNodes();
-	void CutSelectedNodes();
-	bool CanCutNodes() const;
-	void CopySelectedNodes();
-	bool CanCopyNodes() const;
-	void PasteNodes();
-	void PasteNodesHere(const FVector2D& Location);
-	bool CanPasteNodes() const;
-	void DuplicateNodes();
-	bool CanDuplicateNodes() const;
+	UE_API void SelectAllNodes();
+	UE_API bool CanSelectAllNodes() const;
+	UE_API void DeleteSelectedNodes();
+	UE_API bool CanDeleteNodes() const;
+	UE_API void DeleteSelectedDuplicatableNodes();
+	UE_API void CutSelectedNodes();
+	UE_API bool CanCutNodes() const;
+	UE_API void CopySelectedNodes();
+	UE_API bool CanCopyNodes() const;
+	UE_API void PasteNodes();
+	UE_API void PasteNodesHere(const FVector2D& Location);
+	UE_API bool CanPasteNodes() const;
+	UE_API void DuplicateNodes();
+	UE_API bool CanDuplicateNodes() const;
 
-	bool CanCreateComment() const;
-	void OnCreateComment();
+	UE_API bool CanCreateComment() const;
+	UE_API void OnCreateComment();
 
 
-	virtual void OnClassListUpdated();
+	UE_API virtual void OnClassListUpdated();
 
 protected:
-	virtual void FixupPastedNodes(const TSet<UEdGraphNode*>& NewPastedGraphNodes, const TMap<FGuid/*New*/, FGuid/*Old*/>& NewToOldNodeMapping);
+	UE_API virtual void FixupPastedNodes(const TSet<UEdGraphNode*>& NewPastedGraphNodes, const TMap<FGuid/*New*/, FGuid/*Old*/>& NewToOldNodeMapping);
 
 protected:
 
@@ -58,3 +60,5 @@ protected:
 	/** Handle to the registered OnClassListUpdated delegate */
 	FDelegateHandle OnClassListUpdatedDelegateHandle;
 };
+
+#undef UE_API

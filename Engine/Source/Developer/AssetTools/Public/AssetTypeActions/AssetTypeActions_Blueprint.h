@@ -7,13 +7,15 @@
 #include "Toolkits/IToolkitHost.h"
 #include "AssetTypeActions/AssetTypeActions_ClassTypeBase.h"
 
+#define UE_API ASSETTOOLS_API
+
 struct FAssetData;
 class IClassTypeActions;
 class UFactory;
 
 class
 // UE_DEPRECATED(5.2, "The AssetDefinition system is replacing AssetTypeActions and UAssetDefinition_Blueprint replaced this.  Please see the Conversion Guide in AssetDefinition.h")
-ASSETTOOLS_API FAssetTypeActions_Blueprint : public FAssetTypeActions_ClassTypeBase
+FAssetTypeActions_Blueprint : public FAssetTypeActions_ClassTypeBase
 {
 public:
 	// IAssetTypeActions Implementation
@@ -26,39 +28,41 @@ public:
 	// move.
 	virtual bool ShouldCallGetActions() const override { return GetSupportedClass() != UBlueprint::StaticClass(); }
 
-	virtual void GetActions(const TArray<UObject*>& InObjects, FToolMenuSection& Section) override;
-	virtual void OpenAssetEditor(const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor = TSharedPtr<IToolkitHost>()) override;
-	virtual bool CanMerge() const override;
-	virtual void Merge(UObject* InObject) override;
-	virtual void Merge(UObject* BaseAsset, UObject* RemoteAsset, UObject* LocalAsset, const FOnMergeResolved& ResolutionCallback) override;
+	UE_API virtual void GetActions(const TArray<UObject*>& InObjects, FToolMenuSection& Section) override;
+	UE_API virtual void OpenAssetEditor(const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor = TSharedPtr<IToolkitHost>()) override;
+	UE_API virtual bool CanMerge() const override;
+	UE_API virtual void Merge(UObject* InObject) override;
+	UE_API virtual void Merge(UObject* BaseAsset, UObject* RemoteAsset, UObject* LocalAsset, const FOnMergeResolved& ResolutionCallback) override;
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Blueprint | EAssetTypeCategories::Basic; }
-	virtual void PerformAssetDiff(UObject* Asset1, UObject* Asset2, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision) const override;
-	virtual class UThumbnailInfo* GetThumbnailInfo(UObject* Asset) const override;
-	virtual FText GetAssetDescription(const FAssetData& AssetData) const override;
+	UE_API virtual void PerformAssetDiff(UObject* Asset1, UObject* Asset2, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision) const override;
+	UE_API virtual class UThumbnailInfo* GetThumbnailInfo(UObject* Asset) const override;
+	UE_API virtual FText GetAssetDescription(const FAssetData& AssetData) const override;
 
 	// FAssetTypeActions_ClassTypeBase Implementation
-	virtual TWeakPtr<IClassTypeActions> GetClassTypeActions(const FAssetData& AssetData) const override;
+	UE_API virtual TWeakPtr<IClassTypeActions> GetClassTypeActions(const FAssetData& AssetData) const override;
 
 protected:
 	/** Whether or not this asset can create derived blueprints */
-	virtual bool CanCreateNewDerivedBlueprint() const;
+	UE_API virtual bool CanCreateNewDerivedBlueprint() const;
 
 	/** Return the factory responsible for creating this type of Blueprint */
-	virtual UFactory* GetFactoryForBlueprintType(UBlueprint* InBlueprint) const;
+	UE_API virtual UFactory* GetFactoryForBlueprintType(UBlueprint* InBlueprint) const;
 
 	/** Returns the tooltip to display when attempting to derive a Blueprint */
-	FText GetNewDerivedBlueprintTooltip(TWeakObjectPtr<UBlueprint> InObject);
+	UE_API FText GetNewDerivedBlueprintTooltip(TWeakObjectPtr<UBlueprint> InObject);
 
 	/** Returns TRUE if you can derive a Blueprint */
-	bool CanExecuteNewDerivedBlueprint(TWeakObjectPtr<UBlueprint> InObject);
+	UE_API bool CanExecuteNewDerivedBlueprint(TWeakObjectPtr<UBlueprint> InObject);
 
 private:
 	/** Handler for when EditDefaults is selected */
-	void ExecuteEditDefaults(TArray<TWeakObjectPtr<UBlueprint>> Objects);
+	UE_API void ExecuteEditDefaults(TArray<TWeakObjectPtr<UBlueprint>> Objects);
 
 	/** Handler for when NewDerivedBlueprint is selected */
-	void ExecuteNewDerivedBlueprint(TWeakObjectPtr<UBlueprint> InObject);
+	UE_API void ExecuteNewDerivedBlueprint(TWeakObjectPtr<UBlueprint> InObject);
 
 	/** Returns true if the blueprint is data only */
-	bool ShouldUseDataOnlyEditor( const UBlueprint* Blueprint ) const;
+	UE_API bool ShouldUseDataOnlyEditor( const UBlueprint* Blueprint ) const;
 };
+
+#undef UE_API

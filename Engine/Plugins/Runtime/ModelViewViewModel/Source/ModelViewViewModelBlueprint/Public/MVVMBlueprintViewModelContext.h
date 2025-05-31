@@ -7,6 +7,8 @@
 
 #include "MVVMBlueprintViewModelContext.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UMVVMBlueprintInstancedViewModelBase;
 class UMVVMViewModelContextResolver;
 
@@ -39,13 +41,13 @@ namespace UE::MVVM
  *
  */
 USTRUCT()
-struct MODELVIEWVIEWMODELBLUEPRINT_API FMVVMBlueprintViewModelContext
+struct FMVVMBlueprintViewModelContext
 {
 	GENERATED_BODY()
 
 public:
 	FMVVMBlueprintViewModelContext() = default;
-	FMVVMBlueprintViewModelContext(const UClass* InClass, FName InViewModelName);
+	UE_API FMVVMBlueprintViewModelContext(const UClass* InClass, FName InViewModelName);
 
 	FGuid GetViewModelId() const
 	{
@@ -57,7 +59,7 @@ public:
 		return ViewModelName;
 	}
 
-	FText GetDisplayName() const;
+	UE_API FText GetDisplayName() const;
 
 	UClass* GetViewModelClass() const
 	{
@@ -103,7 +105,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	[[nodiscard]] TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UPackage* Package) const;
+	[[nodiscard]] UE_API TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UPackage* Package) const;
 #endif
 
 private:
@@ -213,3 +215,5 @@ struct TStructOpsTypeTraits<FMVVMBlueprintViewModelContext> : public TStructOpsT
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

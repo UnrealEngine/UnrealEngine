@@ -6,7 +6,7 @@
 
 
 /** StateTree Editor public interface */
-class STATETREEEDITORMODULE_API IStateTreeEditor : public FAssetEditorToolkit
+class IStateTreeEditor : public FAssetEditorToolkit
 {
 public:
 

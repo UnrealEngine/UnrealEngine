@@ -20,8 +20,8 @@ struct FSoftClassPath;
 /**
  * Implements the settings for the Class Viewer Project Settings
  */
-UCLASS(config=Engine, defaultconfig)
-class CLASSVIEWER_API UClassViewerProjectSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UClassViewerProjectSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

@@ -36,8 +36,8 @@ public:
 	virtual TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> GetTabHost() const = 0;
 };
 
-UCLASS()
-class STATETREEEDITORMODULE_API UStateTreeEditorContext : public UObject
+UCLASS(MinimalAPI)
+class UStateTreeEditorContext : public UObject
 {
 	GENERATED_BODY()
 public:

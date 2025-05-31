@@ -6,32 +6,35 @@
 
 #include "SkeletonTransformProxy.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 class UObject;
 
 /**
  * USkeletonTransformProxy is a derivation of UTransformProxy that manages several bones and update their transform individually.
  */
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEDITORONLY_API USkeletonTransformProxy : public UTransformProxy
+UCLASS(MinimalAPI, Transient)
+class USkeletonTransformProxy : public UTransformProxy
 {
 	GENERATED_BODY()
 
 public:
 
-	void Initialize(const FTransform& InTransform, const EToolContextCoordinateSystem& InTransformMode);
+	UE_API void Initialize(const FTransform& InTransform, const EToolContextCoordinateSystem& InTransformMode);
 	
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// UTransformProxy overrides
-	virtual FTransform GetTransform() const override;
+	UE_API virtual FTransform GetTransform() const override;
 
 	UPROPERTY()
 	EToolContextCoordinateSystem TransformMode = EToolContextCoordinateSystem::Local;
 	
 protected:
 	// UTransformProxy overrides
-	virtual void UpdateSharedTransform() override;
-	virtual void UpdateObjects() override;
+	UE_API virtual void UpdateSharedTransform() override;
+	UE_API virtual void UpdateObjects() override;
 };
 
+#undef UE_API

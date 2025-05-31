@@ -5,6 +5,8 @@
 *****************************************************************************/
 #include "CoreMinimal.h"
 
+#define UE_API LOGVISUALIZER_API
+
 class FText;
 struct FGeometry;
 struct FKeyEvent;
@@ -31,14 +33,14 @@ struct FVisualLoggerEvents
 };
 
 class FVisualLoggerTimeSliderController;
-struct LOGVISUALIZER_API FLogVisualizer
+struct FLogVisualizer
 {
 	/** LogVisualizer interface*/
-	void Reset();
+	UE_API void Reset();
 
-	FLinearColor GetColorForCategory(int32 Index) const;
-	FLinearColor GetColorForCategory(const FString& InFilterName) const;
-	UWorld* GetWorld(UObject* OptionalObject = nullptr);
+	UE_API FLinearColor GetColorForCategory(int32 Index) const;
+	UE_API FLinearColor GetColorForCategory(const FString& InFilterName) const;
+	UE_API UWorld* GetWorld(UObject* OptionalObject = nullptr);
 	FVisualLoggerEvents& GetEvents() { return VisualLoggerEvents; }
 
 	void SetCurrentVisualizer(TSharedPtr<class SVisualLogger> Visualizer) { CurrentVisualizer = Visualizer; }
@@ -53,30 +55,30 @@ struct LOGVISUALIZER_API FLogVisualizer
 		return AnimationOutlinerFillPercentage;
 	}
 
-	int32 GetNextItem(FName RowName, int32 MoveDistance = 1);
-	int32 GetPreviousItem(FName RowName, int32 MoveDistance = 1);
+	UE_API int32 GetNextItem(FName RowName, int32 MoveDistance = 1);
+	UE_API int32 GetPreviousItem(FName RowName, int32 MoveDistance = 1);
 
 	// @todo: This function currently doesn't do anything!
-	void GotoNextItem(FName RowName, int32 MoveDistance = 1);
+	UE_API void GotoNextItem(FName RowName, int32 MoveDistance = 1);
 	// @todo: This function currently doesn't do anything!
-	void GotoPreviousItem(FName RowName, int32 MoveDistance = 1);
-	void GotoFirstItem(FName RowName);
-	void GotoLastItem(FName RowName);
-	void GotoLastItemAnyRow();
+	UE_API void GotoPreviousItem(FName RowName, int32 MoveDistance = 1);
+	UE_API void GotoFirstItem(FName RowName);
+	UE_API void GotoLastItem(FName RowName);
+	UE_API void GotoLastItemAnyRow();
 
-	void UpdateCameraPosition(FName Rowname, int32 ItemIndes);
+	UE_API void UpdateCameraPosition(FName Rowname, int32 ItemIndes);
 
-	void SeekToTime(float Time);
+	UE_API void SeekToTime(float Time);
 
 	/** Static access */
-	static void Initialize();
-	static void Shutdown();
-	static FLogVisualizer& Get();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
+	static UE_API FLogVisualizer& Get();
 
 protected:
 	TSharedPtr<FVisualLoggerTimeSliderController> GetTimeSliderController() { return TimeSliderController; }
 
-	static TSharedPtr< struct FLogVisualizer > StaticInstance;
+	static UE_API TSharedPtr< struct FLogVisualizer > StaticInstance;
 
 	TSharedPtr<FVisualLoggerTimeSliderController> TimeSliderController;
 	FVisualLoggerEvents VisualLoggerEvents;
@@ -88,3 +90,5 @@ protected:
 	friend class SVisualLogger;
 	friend struct FVisualLoggerCanvasRenderer;
 };
+
+#undef UE_API

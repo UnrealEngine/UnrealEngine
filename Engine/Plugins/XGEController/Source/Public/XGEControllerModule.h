@@ -69,7 +69,7 @@ public:
 	virtual void InitializeController() override final;
 	virtual bool SupportsLocalWorkers() override final;
 
-	XGECONTROLLER_API virtual const FString GetName() override final { return FString("XGE Controller"); };
+	virtual const FString GetName() override final { return FString("XGE Controller"); };
 
 	XGECONTROLLER_API virtual bool IsSupported() override final;
 

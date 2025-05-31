@@ -8,6 +8,8 @@
 
 #include <atomic>
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
@@ -45,13 +47,13 @@ struct FFunctionTraits<Return(*)(Args ...)>
 	using FnType = Return(Args ...);
 };
 
-class CAPTUREUTILS_API FCallbackSynchronizer : public TSharedFromThis<FCallbackSynchronizer>
+class FCallbackSynchronizer : public TSharedFromThis<FCallbackSynchronizer>
 {
 public:
 	DECLARE_DELEGATE(FAfterAllDelegate);
 
-	FCallbackSynchronizer();
-	~FCallbackSynchronizer();
+	UE_API FCallbackSynchronizer();
+	UE_API ~FCallbackSynchronizer();
 
 	template<typename FCallback>
 	auto CreateCallback(FCallback&& InCallback)
@@ -60,9 +62,9 @@ public:
 		return FMakeCallbackInternal<FIdentityFnArgs>::Get(AsShared(), MoveTemp(InCallback));
 	}
 
-	void AfterAll(FAfterAllDelegate InAfterAllDelegate, bool bExecuteIfCounterZero = true);
+	UE_API void AfterAll(FAfterAllDelegate InAfterAllDelegate, bool bExecuteIfCounterZero = true);
 
-	static TSharedPtr<FCallbackSynchronizer> Create();
+	static UE_API TSharedPtr<FCallbackSynchronizer> Create();
 
 private:
 
@@ -87,7 +89,7 @@ private:
 		}
 	};
 
-	void Decrease();
+	UE_API void Decrease();
 
 	FAfterAllDelegate AfterAllDelegate;
 
@@ -95,3 +97,5 @@ private:
 };
 
 }
+
+#undef UE_API

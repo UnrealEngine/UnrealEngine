@@ -6,6 +6,8 @@
 #include "MVVMBlueprintViewExtension.h"
 #include "MVVMViewBlueprintListViewBaseExtension.generated.h"
 
+#define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
+
 class UWidgetBlueprintGeneratedClass;
 class UMVVMBlueprintView;
 class UMVVMViewClass;
@@ -22,16 +24,16 @@ namespace UE::MVVM::Compiler
 	class IMVVMBlueprintViewCompile;
 }
 
-UCLASS()
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintViewExtension_ListViewBase : public UMVVMBlueprintViewExtension
+UCLASS(MinimalAPI)
+class UMVVMBlueprintViewExtension_ListViewBase : public UMVVMBlueprintViewExtension
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UMVVMBlueprintViewExtension overrides
-	virtual void Precompile(UE::MVVM::Compiler::IMVVMBlueprintViewPrecompile* Compiler, UWidgetBlueprintGeneratedClass* Class) override;
-	virtual void Compile(UE::MVVM::Compiler::IMVVMBlueprintViewCompile* Compiler, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension) override;
-	virtual bool WidgetRenamed(FName OldName, FName NewName) override;
+	UE_API virtual void Precompile(UE::MVVM::Compiler::IMVVMBlueprintViewPrecompile* Compiler, UWidgetBlueprintGeneratedClass* Class) override;
+	UE_API virtual void Compile(UE::MVVM::Compiler::IMVVMBlueprintViewCompile* Compiler, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension) override;
+	UE_API virtual bool WidgetRenamed(FName OldName, FName NewName) override;
 	//~ End UMVVMBlueprintViewExtension overrides
 
 	FGuid GetEntryViewModelId() const
@@ -40,7 +42,7 @@ public:
 	}
 
 private:
-	const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
+	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
 
 private:
 	UPROPERTY()
@@ -53,3 +55,5 @@ private:
 
 	friend UE::MVVM::FMVVMListViewBaseExtensionCustomizationExtender;
 };
+
+#undef UE_API

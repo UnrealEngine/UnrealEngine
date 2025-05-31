@@ -22,6 +22,8 @@
 
 #include "BlueprintNodeSpawner.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UEdGraph;
 class UEdGraphNode;
 
@@ -110,8 +112,8 @@ private:
  * different node types). That way, we get the type inference that comes with  
  * UObjects (and we don't have to continuously compare identification strings). 
  */
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UBlueprintNodeSpawner : public UObject, public IBlueprintNodeBinder
+UCLASS(MinimalAPI, Transient)
+class UBlueprintNodeSpawner : public UObject, public IBlueprintNodeBinder
 {
 	GENERATED_UCLASS_BODY()
 	DECLARE_DELEGATE_TwoParams(FCustomizeNodeDelegate, UEdGraphNode*, bool);
@@ -128,7 +130,7 @@ public:
 	 * @param  PostSpawnDelegate    A delegate to perform specialized node setup post-spawn.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UBlueprintNodeSpawner* Create(TSubclassOf<UEdGraphNode> const NodeClass, UObject* Outer = nullptr, FCustomizeNodeDelegate PostSpawnDelegate = FCustomizeNodeDelegate());
+	static UE_API UBlueprintNodeSpawner* Create(TSubclassOf<UEdGraphNode> const NodeClass, UObject* Outer = nullptr, FCustomizeNodeDelegate PostSpawnDelegate = FCustomizeNodeDelegate());
 	
 	/**
 	 * Templatized version of the above Create() method (where we specify the 
@@ -156,7 +158,7 @@ public:
 	FUiSpecOverrideDelegate DynamicUiSignatureGetter;
 
 	// UObject interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// End UObject interface
 
 	/**
@@ -164,7 +166,7 @@ public:
 	 * operations. Will cache a node-template (via GetTemplateNode), along with  
 	 * any expensive text strings, to avoid constructing them all on demand.
 	 */
-	virtual void Prime();
+	UE_API virtual void Prime();
 
 	/**
 	 * Takes the FBlueprintActionUiSpec that this was spawned with and attempts 
@@ -173,7 +175,7 @@ public:
 	 * @param  TargetGraph	Optional context for helping spawn the template node. 
 	 * @return This spawner's default ui spec.
 	 */
-	FBlueprintActionUiSpec const& PrimeDefaultUiSpec(UEdGraph* TargetGraph = nullptr) const;
+	UE_API FBlueprintActionUiSpec const& PrimeDefaultUiSpec(UEdGraph* TargetGraph = nullptr) const;
 
 	/**
 	 * We want to be able to compare spawners, and have a signature that is 
@@ -183,7 +185,7 @@ public:
 	 * 
 	 * @return A set of object-paths/names that distinguish this spawner from others.
 	 */
-	virtual FBlueprintNodeSignature GetSpawnerSignature() const;
+	UE_API virtual FBlueprintNodeSignature GetSpawnerSignature() const;
 
 	/**
 	 * Takes the default FBlueprintActionUiSpec and modifies it dynamically to 
@@ -193,7 +195,7 @@ public:
 	 * @param  Bindings		Bindings that will be applied to the node post-spawn.
 	 * @return A ui spec, detailing how to present this action in the menu.
 	 */
-	virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const;
+	UE_API virtual FBlueprintActionUiSpec GetUiSpec(FBlueprintActionContext const& Context, FBindingSet const& Bindings) const;
 
 	/**
 	 * Takes care of spawning a node for the specified graph. Looks to see if 
@@ -210,7 +212,7 @@ public:
 	 * @param  Location     Where you want the new node positioned in the graph.
 	 * @return Null if it failed to spawn a node, otherwise a newly spawned node or possibly one that already existed.
 	 */
-	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const;
+	UE_API virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const;
 
 	/**
 	 * Retrieves a cached template for the node that this is set to spawn. Will
@@ -218,7 +220,7 @@ public:
 	 *
 	 * @return The cached template-node (if one already exists for this spawner).
 	 */
-	UEdGraphNode* GetCachedTemplateNode() const;
+	UE_API UEdGraphNode* GetCachedTemplateNode() const;
 
 	/**
 	 * Retrieves a cached template for the node that this is set to spawn. Will
@@ -230,19 +232,19 @@ public:
 	 * @param  Bindings    	  Objects to bind to the template node
 	 * @return Should return a new/cached template-node (but could be null, or some pre-existing node... depends on the sub-class's Invoke() method).
 	 */
-	UEdGraphNode* GetTemplateNode(UEdGraph* TargetGraph = nullptr, FBindingSet const& Bindings = FBindingSet()) const;
+	UE_API UEdGraphNode* GetTemplateNode(UEdGraph* TargetGraph = nullptr, FBindingSet const& Bindings = FBindingSet()) const;
 
 	/**
 	 * Removes the spawner's cached template node (if it has one), meaning that
 	 * the next GetTemplateNode() call will spawn a new one (and that calls to 
 	 * GetCachedTemplateNode() will return null).
 	 */
-	void ClearCachedTemplateNode() const;
+	UE_API void ClearCachedTemplateNode() const;
 
 	/**
 	 * Determine if the node of this spawner's template's type should be filtered in the actions menu
 	 */
-	virtual bool IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const;
+	UE_API virtual bool IsTemplateNodeFilteredOut(FBlueprintActionFilter const& Filter) const;
 
 	// IBlueprintNodeBinder interface
 	virtual bool IsBindingCompatible(FBindingObject BindingCandidate) const override { return false; }
@@ -292,7 +294,7 @@ private:
 	 * @param  PostSpawnDelegate	A delegate to run after spawning the node, but prior to allocating the node's pins.
 	 * @return Null if it failed to spawn a node (if NodeClass is null), otherwise a newly spawned node.
 	 */
-	UEdGraphNode* SpawnEdGraphNode(TSubclassOf<UEdGraphNode> NodeClass, UEdGraph* ParentGraph, const FBindingSet& Bindings, FVector2D Location, FCustomizeNodeDelegate PostSpawnDelegate) const;
+	UE_API UEdGraphNode* SpawnEdGraphNode(TSubclassOf<UEdGraphNode> NodeClass, UEdGraph* ParentGraph, const FBindingSet& Bindings, FVector2D Location, FCustomizeNodeDelegate PostSpawnDelegate) const;
 };
 
 /*******************************************************************************
@@ -319,3 +321,5 @@ NodeType* UBlueprintNodeSpawner::SpawnNode(UEdGraph* ParentGraph, FBindingSet co
 {
 	return SpawnNode<NodeType>(NodeType::StaticClass(), ParentGraph, Bindings, Location, PostSpawnDelegate);
 }
+
+#undef UE_API

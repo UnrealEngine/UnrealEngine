@@ -9,6 +9,8 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "TakeRecorderSource.generated.h"
 
+#define UE_API TAKESCORE_API
+
 struct FMovieSceneSequenceID;
 class ULevelSequence;
 
@@ -25,13 +27,13 @@ class ULevelSequence;
  * Sources should reset their state before recording as there is not a guarantee that the object will be newly
  * created for each recording.
  */
-UCLASS(Abstract, Blueprintable, BlueprintType)
-class TAKESCORE_API UTakeRecorderSource : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType)
+class UTakeRecorderSource : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	UTakeRecorderSource(const FObjectInitializer& ObjInit);
+	UE_API UTakeRecorderSource(const FObjectInitializer& ObjInit);
 
 	/** True if this source is cued for recording or not */
 	UPROPERTY(BlueprintReadWrite, Category="Source")
@@ -76,7 +78,7 @@ public:
 	* @return An array of newly created take recorder sources. Can be an empty list if no additional sources needed to be
 	* created by this source.
 	*/
-	virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer);
+	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer);
 
 	/**
 	* This is called when the UTakeRecorderSources starts a recording, after all sources have had PreRecording called on them.
@@ -223,9 +225,11 @@ public:
 private:
 
 	/** Default implementations for UI functions */
-	virtual const FSlateBrush* GetDisplayIconImpl() const;
+	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const;
 	virtual FText GetCategoryTextImpl() const { return FText(); }
 	virtual FText GetDisplayTextImpl() const { return FText(); }
 	virtual FText GetDescriptionTextImpl() const { return FText(); }
 	virtual FText GetAddSourceDisplayTextImpl() const { return FText(); };
 };
+
+#undef UE_API

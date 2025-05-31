@@ -8,6 +8,8 @@
 #include "SharedBufferView.h"
 #include "Storage/BlobHandle.h"
 
+#define UE_API HORDE_API
+
 
 class FBlobReader;
 class FBlobWriter;
@@ -41,7 +43,7 @@ ENUM_CLASS_FLAGS(EFileEntryFlags)
 /**
  * Entry for a file within a directory node
  */
-class HORDE_API FFileEntry
+class FFileEntry
 {
 public:
 	/** Handle to the root chunked data node. */
@@ -62,9 +64,11 @@ public:
 	/** Custom user data for this file entry. */
 	FSharedBufferView CustomData;
 
-	FFileEntry(FBlobHandleWithHash InTarget, FUtf8String InName, EFileEntryFlags InFlags, int64 InLength, const FIoHash& InHash, FSharedBufferView InCustomData);
-	~FFileEntry();
+	UE_API FFileEntry(FBlobHandleWithHash InTarget, FUtf8String InName, EFileEntryFlags InFlags, int64 InLength, const FIoHash& InHash, FSharedBufferView InCustomData);
+	UE_API ~FFileEntry();
 
-	static FFileEntry Read(FBlobReader& Reader);
-	void Write(FBlobWriter& Writer) const;
+	static UE_API FFileEntry Read(FBlobReader& Reader);
+	UE_API void Write(FBlobWriter& Writer) const;
 };
+
+#undef UE_API

@@ -7,36 +7,40 @@
 
 #include "ImageSequenceTimecodeUtils.generated.h"
 
-UCLASS(BlueprintType, Blueprintable)
-class CAPTUREDATAUTILS_API UImageSequenceTimecodeUtils
+#define UE_API CAPTUREDATAUTILS_API
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UImageSequenceTimecodeUtils
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	static const FName TimecodeTagName;
-	static const FName TimecodeRateTagName;
+	static UE_API const FName TimecodeTagName;
+	static UE_API const FName TimecodeRateTagName;
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static void SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, UImgMediaSource* InImageSequence);
+	static UE_API void SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, UImgMediaSource* InImageSequence);
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static void SetTimecodeInfoString(const FString& InTimecode, const FString& InFrameRate, UImgMediaSource* InImageSequence);
+	static UE_API void SetTimecodeInfoString(const FString& InTimecode, const FString& InFrameRate, UImgMediaSource* InImageSequence);
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static FTimecode GetTimecode(UImgMediaSource* InImageSequence);
+	static UE_API FTimecode GetTimecode(UImgMediaSource* InImageSequence);
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static FFrameRate GetFrameRate(UImgMediaSource* InImageSequence);
+	static UE_API FFrameRate GetFrameRate(UImgMediaSource* InImageSequence);
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static FString GetTimecodeString(UImgMediaSource* InImageSequence);
+	static UE_API FString GetTimecodeString(UImgMediaSource* InImageSequence);
 
 	UFUNCTION(BlueprintCallable, Category = "ImageSequence")
-	static FString GetFrameRateString(UImgMediaSource* InImageSequence);
+	static UE_API FString GetFrameRateString(UImgMediaSource* InImageSequence);
 
-	static bool IsValidTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InTimecodeRate);
-	static bool IsValidTimecode(const FTimecode& InTimecode);
-	static bool IsValidFrameRate(const FFrameRate& InTimecodeRate);
+	static UE_API bool IsValidTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InTimecodeRate);
+	static UE_API bool IsValidTimecode(const FTimecode& InTimecode);
+	static UE_API bool IsValidFrameRate(const FFrameRate& InTimecodeRate);
 };
+
+#undef UE_API

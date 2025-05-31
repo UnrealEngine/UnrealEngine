@@ -9,6 +9,8 @@
 #include "RefName.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API HORDE_API
+
 class FBlobAlias;
 struct FAliasInfo;
 class FBlobWriter;
@@ -29,10 +31,10 @@ struct FRefCacheTime
 /**
  * Interface for the storage system.
  */
-class HORDE_API FStorageClient : public TSharedFromThis<FStorageClient, ESPMode::ThreadSafe>
+class FStorageClient : public TSharedFromThis<FStorageClient, ESPMode::ThreadSafe>
 {
 public:
-	virtual ~FStorageClient();
+	UE_API virtual ~FStorageClient();
 
 	//
 	// Blobs
@@ -68,13 +70,13 @@ public:
 	virtual FBlobHandle ReadRef(const FRefName& Name, const FRefCacheTime& CacheTime) const = 0;
 
 	/** Writes a new ref to the store. */
-	void WriteRef(const FRefName& Name, const FBlobHandle& Handle);
+	UE_API void WriteRef(const FRefName& Name, const FBlobHandle& Handle);
 	virtual void WriteRef(const FRefName& Name, const FBlobHandle& Handle, const FRefOptions& Options) = 0;
 
 protected:
 
 	/** Creates a new locator with a particular base path. */
-	static FBlobLocator CreateLocator(const FUtf8StringView& BasePath);
+	static UE_API FBlobLocator CreateLocator(const FUtf8StringView& BasePath);
 };
 
 /**
@@ -115,3 +117,4 @@ struct FAliasInfo
 	~FAliasInfo();
 };
 
+#undef UE_API

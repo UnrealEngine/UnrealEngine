@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API USDUTILITIES_API
+
 namespace UsdUnreal::ExportUtils
 {
 	/**
@@ -25,11 +27,11 @@ namespace UsdUnreal::ExportUtils
 	USDUTILITIES_API void EndUniquePathScope();
 
 	/** Utility to call BeginUniquePathScope() on construction and EndUniquePathScope() on destruction */
-	class USDUTILITIES_API FUniquePathScope final
+	class FUniquePathScope final
 	{
 	public:
-		FUniquePathScope();
-		~FUniquePathScope();
+		UE_API FUniquePathScope();
+		UE_API ~FUniquePathScope();
 
 		FUniquePathScope(const FUniquePathScope&) = delete;
 		FUniquePathScope(FUniquePathScope&&) = delete;
@@ -51,3 +53,5 @@ namespace UsdUnreal::ExportUtils
 	 */
 	USDUTILITIES_API void SanitizeFilePath(FString& Path);
 }
+
+#undef UE_API

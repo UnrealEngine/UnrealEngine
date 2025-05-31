@@ -9,6 +9,8 @@
 
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 class IToolTip;
 class SWidget;
 
@@ -20,7 +22,7 @@ class FTableColumn;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API ITableCellValueFormatter
+class ITableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const = 0;
@@ -39,7 +41,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTableCellValueFormatter : public ITableCellValueFormatter
+class FTableCellValueFormatter : public ITableCellValueFormatter
 {
 public:
 	FTableCellValueFormatter() {}
@@ -48,22 +50,22 @@ public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override { return FText::GetEmpty(); }
 	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override { return FormatValue(InValue); }
 
-	virtual FText FormatValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValue(Column.GetValue(Node)); }
-	virtual FText FormatValueForTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column.GetValue(Node)); }
-	virtual FText FormatValueForGrouping(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column.GetValue(Node)); }
+	UE_API virtual FText FormatValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValue(Column.GetValue(Node)); }
+	UE_API virtual FText FormatValueForTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column.GetValue(Node)); }
+	UE_API virtual FText FormatValueForGrouping(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column.GetValue(Node)); }
 
-	virtual FText CopyValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValue(Column, Node); }
-	virtual FText CopyTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column, Node); }
+	UE_API virtual FText CopyValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValue(Column, Node); }
+	UE_API virtual FText CopyTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override; // { return FormatValueForTooltip(Column, Node); }
 
 	virtual TSharedPtr<SWidget> GenerateCustomWidget(const FTableColumn& Column, const FBaseTreeNode& Node) const override { return nullptr; }
-	virtual TSharedPtr<IToolTip> GetCustomTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
+	UE_API virtual TSharedPtr<IToolTip> GetCustomTooltip(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
 
-	static EVisibility GetTooltipVisibility();
+	static UE_API EVisibility GetTooltipVisibility();
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FTextValueFormatter : public FTableCellValueFormatter
+class FTextValueFormatter : public FTableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
@@ -78,7 +80,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FAsTextValueFormatter : public FTableCellValueFormatter
+class FAsTextValueFormatter : public FTableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
@@ -93,23 +95,23 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FBoolValueFormatterAsTrueFalse : public FTableCellValueFormatter
+class FBoolValueFormatterAsTrueFalse : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FBoolValueFormatterAsOnOff : public FTableCellValueFormatter
+class FBoolValueFormatterAsOnOff : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FInt64ValueFormatterAsNumber : public FTableCellValueFormatter
+class FInt64ValueFormatterAsNumber : public FTableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
@@ -120,16 +122,16 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FInt64ValueFormatterAsUInt32InfinteNumber : public FTableCellValueFormatter
+class FInt64ValueFormatterAsUInt32InfinteNumber : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
-	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FInt64ValueFormatterAsHex32 : public FTableCellValueFormatter
+class FInt64ValueFormatterAsHex32 : public FTableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
@@ -140,7 +142,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FInt64ValueFormatterAsHex64 : public FTableCellValueFormatter
+class FInt64ValueFormatterAsHex64 : public FTableCellValueFormatter
 {
 public:
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
@@ -151,7 +153,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FInt64ValueFormatterAsMemory : public FTableCellValueFormatter
+class FInt64ValueFormatterAsMemory : public FTableCellValueFormatter
 {
 public:
 	FInt64ValueFormatterAsMemory()
@@ -163,10 +165,10 @@ public:
 	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
 	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
 
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
-	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 
-	static FText FormatForTooltip(int64 InValue);
+	static UE_API FText FormatForTooltip(int64 InValue);
 
 private:
 	FNumberFormattingOptions FormattingOptions;
@@ -174,55 +176,57 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFloatValueFormatterAsNumber : public FTableCellValueFormatter
+class FFloatValueFormatterAsNumber : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FFloatValueFormatterAsTimeAuto : public FTableCellValueFormatter
+class FFloatValueFormatterAsTimeAuto : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
-	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FDoubleValueFormatterAsNumber : public FTableCellValueFormatter
+class FDoubleValueFormatterAsNumber : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter
+class FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
-	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FDoubleValueFormatterAsTimeMs : public FTableCellValueFormatter
+class FDoubleValueFormatterAsTimeMs : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
-	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FCStringValueFormatterAsText : public FTableCellValueFormatter
+class FCStringValueFormatterAsText : public FTableCellValueFormatter
 {
 public:
-	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

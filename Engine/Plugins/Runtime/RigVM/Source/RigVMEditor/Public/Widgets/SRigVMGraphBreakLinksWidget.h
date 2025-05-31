@@ -7,36 +7,38 @@
 #include "Dialogs/Dialogs.h"
 #include "IAssetTypeActions.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class ITableRow;
 class STableViewBase;
 
 DECLARE_DELEGATE_OneParam(FRigVMOnFocusOnLinkRequestedDelegate, URigVMLink*);
 
-class RIGVMEDITOR_API SRigVMGraphBreakLinksWidget : public SCompoundWidget
+class SRigVMGraphBreakLinksWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphBreakLinksWidget) {}
 	SLATE_ARGUMENT(FRigVMOnFocusOnLinkRequestedDelegate, OnFocusOnLink)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TArray<URigVMLink*> InLinks);
+	UE_API void Construct(const FArguments& InArgs, TArray<URigVMLink*> InLinks);
 
 private:
 
 	/** Handler for when the user double clicks, presses enter, or presses space on an asset */
-	void OnLinkDoubleClicked(const URigVMLink* InLink, EAssetTypeActivationMethod::Type ActivationMethod);
+	UE_API void OnLinkDoubleClicked(const URigVMLink* InLink, EAssetTypeActivationMethod::Type ActivationMethod);
 
-	TSharedRef<ITableRow> GenerateItemRow(URigVMLink* Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> GenerateItemRow(URigVMLink* Item, const TSharedRef<STableViewBase>& OwnerTable);
  
 	TArray<URigVMLink*> Links;
 	FRigVMOnFocusOnLinkRequestedDelegate OnFocusOnLink;
 
-	void HandleItemMouseDoubleClick(URigVMLink* InItem);
+	UE_API void HandleItemMouseDoubleClick(URigVMLink* InItem);
 
 	friend class SRigVMGraphBreakLinksDialog;
 };
 
-class RIGVMEDITOR_API SRigVMGraphBreakLinksDialog : public SWindow
+class SRigVMGraphBreakLinksDialog : public SWindow
 {
 public:
 	
@@ -48,15 +50,17 @@ public:
 	SLATE_ARGUMENT(FRigVMOnFocusOnLinkRequestedDelegate, OnFocusOnLink)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	EAppReturnType::Type ShowModal();
+	UE_API EAppReturnType::Type ShowModal();
 
 protected:
 
 	TSharedPtr<SRigVMGraphBreakLinksWidget> BreakLinksWidget;
 	
-	FReply OnButtonClick(EAppReturnType::Type ButtonID);
-	bool IsOkButtonEnabled() const;
+	UE_API FReply OnButtonClick(EAppReturnType::Type ButtonID);
+	UE_API bool IsOkButtonEnabled() const;
 	EAppReturnType::Type UserResponse;
 };
+
+#undef UE_API

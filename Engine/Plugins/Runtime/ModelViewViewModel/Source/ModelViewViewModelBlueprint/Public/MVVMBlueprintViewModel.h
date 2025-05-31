@@ -6,8 +6,8 @@
 #include "MVVMBlueprintViewModel.generated.h"
 
 
-UCLASS(DisplayName="ViewModel Blueprint")
-class MODELVIEWVIEWMODELBLUEPRINT_API UMVVMBlueprintViewModel : public UObject
+UCLASS(MinimalAPI, DisplayName="ViewModel Blueprint")
+class UMVVMBlueprintViewModel : public UObject
 {
 	GENERATED_BODY()
 

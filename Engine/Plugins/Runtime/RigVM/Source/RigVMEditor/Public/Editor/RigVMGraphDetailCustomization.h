@@ -21,24 +21,26 @@
 #include "Widgets/SRigVMLogWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class IDetailLayoutBuilder;
 class FRigVMGraphDetailCustomizationImpl;
 
-class RIGVMEDITOR_API FRigVMFunctionArgumentGroupLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentGroupLayout>
+class FRigVMFunctionArgumentGroupLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentGroupLayout>
 {
 public:
-	FRigVMFunctionArgumentGroupLayout(
+	UE_API FRigVMFunctionArgumentGroupLayout(
 		const TWeakObjectPtr<URigVMGraph>& InGraph,
 		const TWeakInterfacePtr<IRigVMClientHost>& InRigVMClientHost,
 		const TWeakPtr<IRigVMEditor>& InEditor,
 		bool bInputs);
-	virtual ~FRigVMFunctionArgumentGroupLayout();
+	UE_API virtual ~FRigVMFunctionArgumentGroupLayout();
 
 private:
 	/** IDetailCustomNodeBuilder Interface*/
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override { OnRebuildChildren = InOnRegenerateChildren; }
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override {}
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual void Tick(float DeltaTime) override {}
 	virtual bool RequiresTick() const override { return false; }
 	virtual FName GetName() const override { return NAME_None; }
@@ -46,7 +48,7 @@ private:
 
 private:
 
-	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
@@ -55,7 +57,7 @@ private:
 	FSimpleDelegate OnRebuildChildren;
 };
 
-class RIGVMEDITOR_API FRigVMFunctionArgumentLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentLayout>
+class FRigVMFunctionArgumentLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentLayout>
 {
 public:
 
@@ -74,8 +76,8 @@ public:
 private:
 
 	/** IDetailCustomNodeBuilder Interface*/
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual void Tick(float DeltaTime) override {}
 	virtual bool RequiresTick() const override { return false; }
 	virtual FName GetName() const override { return PinPtr.Get()->GetFName(); }
@@ -84,26 +86,26 @@ private:
 private:
 
 	/** Determines if this pin should not be editable */
-	bool ShouldPinBeReadOnly(bool bIsEditingPinType = false) const;
+	UE_API bool ShouldPinBeReadOnly(bool bIsEditingPinType = false) const;
 
 	/** Determines if editing the pins on the node should be read only */
-	bool IsPinEditingReadOnly(bool bIsEditingPinType = false) const;
+	UE_API bool IsPinEditingReadOnly(bool bIsEditingPinType = false) const;
 
 	/** Determines if an argument can be moved up or down */
-	bool CanArgumentBeMoved(bool bMoveUp) const;
+	UE_API bool CanArgumentBeMoved(bool bMoveUp) const;
 
 	/** Callbacks for all the functionality for modifying arguments */
-	void OnRemoveClicked();
-	FReply OnArgMoveUp();
-	FReply OnArgMoveDown();
+	UE_API void OnRemoveClicked();
+	UE_API FReply OnArgMoveUp();
+	UE_API FReply OnArgMoveDown();
 
-	FText OnGetArgNameText() const;
-	FText OnGetArgToolTipText() const;
-	void OnArgNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
+	UE_API FText OnGetArgNameText() const;
+	UE_API FText OnGetArgToolTipText() const;
+	UE_API void OnArgNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
 
-	FEdGraphPinType OnGetPinInfo() const;
-	void PinInfoChanged(const FEdGraphPinType& PinType);
-	void OnPrePinInfoChange(const FEdGraphPinType& PinType);
+	UE_API FEdGraphPinType OnGetPinInfo() const;
+	UE_API void PinInfoChanged(const FEdGraphPinType& PinType);
+	UE_API void OnPrePinInfoChange(const FEdGraphPinType& PinType);
 
 private:
 
@@ -126,20 +128,20 @@ private:
 	FRigVMLocalVariableNameValidator NameValidator;
 };
 
-class RIGVMEDITOR_API FRigVMFunctionArgumentDefaultNode : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentDefaultNode>
+class FRigVMFunctionArgumentDefaultNode : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentDefaultNode>
 {
 public:
-	FRigVMFunctionArgumentDefaultNode(
+	UE_API FRigVMFunctionArgumentDefaultNode(
 		const TWeakObjectPtr<URigVMGraph>& InGraph,
 		const TWeakInterfacePtr<IRigVMClientHost>& InClientHost
 	);
-	virtual ~FRigVMFunctionArgumentDefaultNode();
+	UE_API virtual ~FRigVMFunctionArgumentDefaultNode();
 
 private:
 	/** IDetailCustomNodeBuilder Interface*/
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override { OnRebuildChildren = InOnRegenerateChildren; }
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override {}
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual void Tick(float DeltaTime) override {}
 	virtual bool RequiresTick() const override { return false; }
 	virtual FName GetName() const override { return NAME_None; }
@@ -147,8 +149,8 @@ private:
 
 private:
 
-	void OnGraphChanged(const FEdGraphEditAction& InAction);
-	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void OnGraphChanged(const FEdGraphEditAction& InAction);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 	TWeakObjectPtr<URigVMEdGraph> EdGraphOuterPtr;
@@ -159,20 +161,20 @@ private:
 };
 
 /** Customization for editing rig vm graphs */
-class RIGVMEDITOR_API FRigVMGraphDetailCustomization : public IDetailCustomization
+class FRigVMGraphDetailCustomization : public IDetailCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
 #if WITH_RIGVMLEGACYEDITOR
-	static TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
+	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
 #endif
 
 
 	// IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
 private:
 	/** The editor we are embedded in */
@@ -187,10 +189,10 @@ private:
 	TSharedPtr<FRigVMGraphDetailCustomizationImpl> RigVMGraphDetailCustomizationImpl;
 };
 
-class RIGVMEDITOR_API FRigVMGraphDetailCustomizationImpl : public TSharedFromThis<FRigVMGraphDetailCustomizationImpl>
+class FRigVMGraphDetailCustomizationImpl : public TSharedFromThis<FRigVMGraphDetailCustomizationImpl>
 {
 public:
-	void CustomizeDetails(IDetailLayoutBuilder& DetailLayout,
+	UE_API void CustomizeDetails(IDetailLayoutBuilder& DetailLayout,
 		URigVMGraph* Model,
 		URigVMController* Controller,
 		IRigVMClientHost* InRigVMClientHost,
@@ -198,59 +200,59 @@ public:
 
 private:
 
-	bool IsAddNewInputOutputEnabled() const;
-	EVisibility GetAddNewInputOutputVisibility() const;
-	FReply OnAddNewInputClicked();
-	FReply OnAddNewOutputClicked();
-	FText GetNodeCategory() const;
-	void SetNodeCategory(const FText& InNewText, ETextCommit::Type InCommitType);
-	FText GetNodeKeywords() const;
-	void SetNodeKeywords(const FText& InNewText, ETextCommit::Type InCommitType);
-	FText GetNodeDescription() const;
-	void SetNodeDescription(const FText& InNewText, ETextCommit::Type InCommitType);
-	FLinearColor GetNodeColor() const;
-	void SetNodeColor(FLinearColor InColor, bool bSetupUndoRedo);
-	void OnNodeColorBegin();
-	void OnNodeColorEnd();
-	void OnNodeColorCancelled(FLinearColor OriginalColor);
-	FReply OnNodeColorClicked();
-	FText GetCurrentAccessSpecifierName() const;
-	void OnAccessSpecifierSelected( TSharedPtr<FRigVMStringWithTag> SpecifierName, ESelectInfo::Type SelectInfo );
-	TSharedRef<ITableRow> HandleGenerateRowAccessSpecifier( TSharedPtr<FRigVMStringWithTag> SpecifierName, const TSharedRef<STableViewBase>& OwnerTable );
-	bool IsValidFunction() const;
-	FRigVMVariant GetVariant() const;
-	FRigVMVariantRef GetSubjectVariantRef() const;
-	TArray<FRigVMVariantRef> GetVariantRefs() const;
+	UE_API bool IsAddNewInputOutputEnabled() const;
+	UE_API EVisibility GetAddNewInputOutputVisibility() const;
+	UE_API FReply OnAddNewInputClicked();
+	UE_API FReply OnAddNewOutputClicked();
+	UE_API FText GetNodeCategory() const;
+	UE_API void SetNodeCategory(const FText& InNewText, ETextCommit::Type InCommitType);
+	UE_API FText GetNodeKeywords() const;
+	UE_API void SetNodeKeywords(const FText& InNewText, ETextCommit::Type InCommitType);
+	UE_API FText GetNodeDescription() const;
+	UE_API void SetNodeDescription(const FText& InNewText, ETextCommit::Type InCommitType);
+	UE_API FLinearColor GetNodeColor() const;
+	UE_API void SetNodeColor(FLinearColor InColor, bool bSetupUndoRedo);
+	UE_API void OnNodeColorBegin();
+	UE_API void OnNodeColorEnd();
+	UE_API void OnNodeColorCancelled(FLinearColor OriginalColor);
+	UE_API FReply OnNodeColorClicked();
+	UE_API FText GetCurrentAccessSpecifierName() const;
+	UE_API void OnAccessSpecifierSelected( TSharedPtr<FRigVMStringWithTag> SpecifierName, ESelectInfo::Type SelectInfo );
+	UE_API TSharedRef<ITableRow> HandleGenerateRowAccessSpecifier( TSharedPtr<FRigVMStringWithTag> SpecifierName, const TSharedRef<STableViewBase>& OwnerTable );
+	UE_API bool IsValidFunction() const;
+	UE_API FRigVMVariant GetVariant() const;
+	UE_API FRigVMVariantRef GetSubjectVariantRef() const;
+	UE_API TArray<FRigVMVariantRef> GetVariantRefs() const;
 
 private:
 
-	void OnVariantChanged(const FRigVMVariant& InVariant);
-	void OnBrowseVariantRef(const FRigVMVariantRef& InVariantRef);
-	TArray<FRigVMTag> OnGetAssignedTags() const;
-	void OnAddAssignedTag(const FName& InTagName);
-	void OnRemoveAssignedTag(const FName& InTagName);
+	UE_API void OnVariantChanged(const FRigVMVariant& InVariant);
+	UE_API void OnBrowseVariantRef(const FRigVMVariantRef& InVariantRef);
+	UE_API TArray<FRigVMTag> OnGetAssignedTags() const;
+	UE_API void OnAddAssignedTag(const FName& InTagName);
+	UE_API void OnRemoveAssignedTag(const FName& InTagName);
 
-	URigVMLibraryNode* GetLibraryNode() const;
-	URigVMNode* GetNodeForLayout() const;
-	const FRigVMNodeLayout* GetNodeLayout() const;
-	TArray<FString> GetUncategorizedPins() const;
-	TArray<FRigVMPinCategory> GetPinCategories() const;
-	FString GetPinCategory(FString InPinPath) const;
-	int32 GetPinIndexInCategory(FString InPinPath) const;
-	FString GetPinLabel(FString InPinPath) const;
-	FLinearColor GetPinColor(FString InPinPath) const;
-	const FSlateBrush* GetPinIcon(FString InPinPath) const;
-	void HandleCategoryAdded(FString InCategory);
-	void HandleCategoryRemoved(FString InCategory);
-	void HandleCategoryRenamed(FString InOldCategory, FString InNewCategory);
-	void HandlePinCategoryChanged(FString InPinPath, FString InCategory);
-	void HandlePinLabelChanged(FString InPinPath, FString InNewLabel);
-	void HandlePinIndexInCategoryChanged(FString InPinPath, int32 InIndexInCategory);
-	static bool ValidateName(FString InNewName, FText& OutErrorMessage);
-	bool HandleValidateCategoryName(FString InCategoryPath, FString InNewName, FText& OutErrorMessage);
-	bool HandleValidatePinDisplayName(FString InPinPath, FString InNewName, FText& OutErrorMessage);
+	UE_API URigVMLibraryNode* GetLibraryNode() const;
+	UE_API URigVMNode* GetNodeForLayout() const;
+	UE_API const FRigVMNodeLayout* GetNodeLayout() const;
+	UE_API TArray<FString> GetUncategorizedPins() const;
+	UE_API TArray<FRigVMPinCategory> GetPinCategories() const;
+	UE_API FString GetPinCategory(FString InPinPath) const;
+	UE_API int32 GetPinIndexInCategory(FString InPinPath) const;
+	UE_API FString GetPinLabel(FString InPinPath) const;
+	UE_API FLinearColor GetPinColor(FString InPinPath) const;
+	UE_API const FSlateBrush* GetPinIcon(FString InPinPath) const;
+	UE_API void HandleCategoryAdded(FString InCategory);
+	UE_API void HandleCategoryRemoved(FString InCategory);
+	UE_API void HandleCategoryRenamed(FString InOldCategory, FString InNewCategory);
+	UE_API void HandlePinCategoryChanged(FString InPinPath, FString InCategory);
+	UE_API void HandlePinLabelChanged(FString InPinPath, FString InNewLabel);
+	UE_API void HandlePinIndexInCategoryChanged(FString InPinPath, int32 InIndexInCategory);
+	static UE_API bool ValidateName(FString InNewName, FText& OutErrorMessage);
+	UE_API bool HandleValidateCategoryName(FString InCategoryPath, FString InNewName, FText& OutErrorMessage);
+	UE_API bool HandleValidatePinDisplayName(FString InPinPath, FString InNewName, FText& OutErrorMessage);
 
-	uint32 GetNodeLayoutHash() const;
+	UE_API uint32 GetNodeLayoutHash() const;
 
 	/** The graph we are editing */
 	TWeakObjectPtr<URigVMGraph> WeakModel;
@@ -270,30 +272,30 @@ private:
 	/** Set to true if the UI is currently picking a color */
 	bool bIsPickingColor;
 
-	static TArray<TSharedPtr<FRigVMStringWithTag>> AccessSpecifierStrings;
+	static UE_API TArray<TSharedPtr<FRigVMStringWithTag>> AccessSpecifierStrings;
 	mutable TOptional<FRigVMNodeLayout> CachedNodeLayout;
 };
 
 /** Customization for editing a rig vm node */
-class RIGVMEDITOR_API FRigVMWrappedNodeDetailCustomization : public IDetailCustomization
+class FRigVMWrappedNodeDetailCustomization : public IDetailCustomization
 {
 public:
 	
-	FRigVMWrappedNodeDetailCustomization();
+	UE_API FRigVMWrappedNodeDetailCustomization();
 
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	// IDetailCustomization interface
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
-	TSharedRef<SWidget> MakeNameListItemWidget(TSharedPtr<FRigVMStringWithTag> InItem);
-	FText GetNameListText(const FNameProperty* InProperty) const;
-	TSharedPtr<FRigVMStringWithTag> GetCurrentlySelectedItem(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList) const;
-	void SetNameListText(const FText& NewTypeInValue, ETextCommit::Type, const FNameProperty* InProperty, TSharedRef<IPropertyUtilities> PropertyUtilities);
-	void OnNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo, const FNameProperty* InProperty, TSharedRef<IPropertyUtilities> PropertyUtilities);
-	void OnNameListComboBox(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList);
-	void CustomizeLiveValues(IDetailLayoutBuilder& DetailLayout);
+	UE_API TSharedRef<SWidget> MakeNameListItemWidget(TSharedPtr<FRigVMStringWithTag> InItem);
+	UE_API FText GetNameListText(const FNameProperty* InProperty) const;
+	UE_API TSharedPtr<FRigVMStringWithTag> GetCurrentlySelectedItem(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList) const;
+	UE_API void SetNameListText(const FText& NewTypeInValue, ETextCommit::Type, const FNameProperty* InProperty, TSharedRef<IPropertyUtilities> PropertyUtilities);
+	UE_API void OnNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo, const FNameProperty* InProperty, TSharedRef<IPropertyUtilities> PropertyUtilities);
+	UE_API void OnNameListComboBox(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList);
+	UE_API void CustomizeLiveValues(IDetailLayoutBuilder& DetailLayout);
 
 	URigVMBlueprint* BlueprintBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMDetailsViewWrapperObject>> ObjectsBeingCustomized;
@@ -302,11 +304,11 @@ public:
 };
 
 /** Customization for editing a rig vm integer control enum class */
-class RIGVMEDITOR_API FRigVMGraphEnumDetailCustomization : public IPropertyTypeCustomization
+class FRigVMGraphEnumDetailCustomization : public IPropertyTypeCustomization
 {
 public:
 
-	FRigVMGraphEnumDetailCustomization();
+	UE_API FRigVMGraphEnumDetailCustomization();
 	
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
 	{
@@ -314,8 +316,8 @@ public:
 	}
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 protected:
 
@@ -422,7 +424,7 @@ protected:
 		return (UEnum**)MemoryPtr;
 	}
 
-	void HandleControlEnumChanged(TSharedPtr<FString> InEnumPath, ESelectInfo::Type InSelectType, TSharedRef<IPropertyHandle> InPropertyHandle);
+	UE_API void HandleControlEnumChanged(TSharedPtr<FString> InEnumPath, ESelectInfo::Type InSelectType, TSharedRef<IPropertyHandle> InPropertyHandle);
 
 	URigVMBlueprint* BlueprintBeingCustomized;
 	URigVMGraph* GraphBeingCustomized;
@@ -431,11 +433,11 @@ protected:
 };
 
 /** Customization for editing a rig vm node */
-class RIGVMEDITOR_API FRigVMGraphMathTypeDetailCustomization : public IPropertyTypeCustomization
+class FRigVMGraphMathTypeDetailCustomization : public IPropertyTypeCustomization
 {
 public:
 
-	FRigVMGraphMathTypeDetailCustomization();
+	UE_API FRigVMGraphMathTypeDetailCustomization();
 	
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
 	{
@@ -443,8 +445,8 @@ public:
 	}
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 protected:
 
@@ -812,3 +814,5 @@ inline FName FRigVMGraphMathTypeDetailCustomization::GetScalePropertyName<FEuler
 {
 	return TEXT("Scale");
 }
+
+#undef UE_API

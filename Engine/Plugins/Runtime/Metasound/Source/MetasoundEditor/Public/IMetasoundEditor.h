@@ -8,7 +8,7 @@
 #include "UObject/Object.h"
 
 
-class METASOUNDEDITOR_API IMetasoundEditor : public FAssetEditorToolkit
+class IMetasoundEditor : public FAssetEditorToolkit
 {
 public:
 	// Returns the editor's assigned MetaSound UObject.

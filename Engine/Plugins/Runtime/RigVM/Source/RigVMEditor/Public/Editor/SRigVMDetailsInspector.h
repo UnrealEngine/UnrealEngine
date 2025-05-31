@@ -23,6 +23,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class IRigVMEditor;
 class FProperty;
 class FStructOnScope;
@@ -42,7 +44,7 @@ typedef TSet<class UObject*> FInspectorSelectionSet;
 // SRigVMDetailsInspector
 
 /** Widget that shows properties and tools related to the selected node(s) */
-class RIGVMEDITOR_API SRigVMDetailsInspector : public SCompoundWidget, public FGCObject
+class SRigVMDetailsInspector : public SCompoundWidget, public FGCObject
 {
 public:
 	SLATE_BEGIN_ARGS( SRigVMDetailsInspector )
@@ -70,7 +72,7 @@ public:
 		SLATE_ARGUMENT( bool, ShowSectionSelector)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Options for ShowDetails */
 	struct FShowDetailsOptions
@@ -96,42 +98,42 @@ public:
 	};
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	/** Update the inspector window to show information on the supplied object */
-	void ShowDetailsForSingleObject(UObject* Object, const FShowDetailsOptions& Options = FShowDetailsOptions());
+	UE_API void ShowDetailsForSingleObject(UObject* Object, const FShowDetailsOptions& Options = FShowDetailsOptions());
 
 	/** Update the inspector window to show information on the supplied objects */
-	void ShowDetailsForObjects(const TArray<UObject*>& PropertyObjects, const FShowDetailsOptions& Options = FShowDetailsOptions());
+	UE_API void ShowDetailsForObjects(const TArray<UObject*>& PropertyObjects, const FShowDetailsOptions& Options = FShowDetailsOptions());
 
 	/** Update the inspector window to show single struct. This invalidates ShowDetailsForObjects */
-	void ShowSingleStruct(TSharedPtr<FStructOnScope> InStructToDisplay);
+	UE_API void ShowSingleStruct(TSharedPtr<FStructOnScope> InStructToDisplay);
 
 	/** Used to control visibility of a property in the property window */
-	bool IsPropertyVisible( const struct FPropertyAndParent& PropertyAndParent ) const;
+	UE_API bool IsPropertyVisible( const struct FPropertyAndParent& PropertyAndParent ) const;
 
 
 	TSharedPtr<class IDetailsView> GetPropertyView() const { return PropertyView; }
 
-	TSharedPtr<SDockTab> GetOwnerTab() const;
-	void SetOwnerTab(TSharedRef<SDockTab> Tab);
+	UE_API TSharedPtr<SDockTab> GetOwnerTab() const;
+	UE_API void SetOwnerTab(TSharedRef<SDockTab> Tab);
 
 
 	/** returns the list of selected objects */
-	const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
+	UE_API const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
 
-	void OnEditorClose(const IRigVMEditor* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint);
+	UE_API void OnEditorClose(const IRigVMEditor* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint);
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 
 protected:
 	/** Update the inspector window to show information on the supplied objects */
-	void UpdateFromObjects(const TArray<UObject*>& PropertyObjects, TArray<UObject*>& SelectionInfo, const FShowDetailsOptions& Options);
+	UE_API void UpdateFromObjects(const TArray<UObject*>& PropertyObjects, TArray<UObject*>& SelectionInfo, const FShowDetailsOptions& Options);
 
 	/** Add this property and all its child properties to SelectedObjectProperties */
-	void AddPropertiesRecursive(FProperty* Property);
+	UE_API void AddPropertiesRecursive(FProperty* Property);
 
 	/** Pointer back to the kismet 2 tool that owns us */
 	TWeakPtr<IRigVMEditor> WeakEditor;
@@ -188,36 +190,38 @@ protected:
 	TSharedPtr<class IStructureDetailsView> StructureDetailsView;
 
 	/** Update the inspector window to show information on the single struct */
-	void UpdateFromSingleStruct(const TSharedPtr<FStructOnScope>& InStructToDisplay);
+	UE_API void UpdateFromSingleStruct(const TSharedPtr<FStructOnScope>& InStructToDisplay);
 
 	/** Is struct view property read only */
-	bool IsStructViewPropertyReadOnly(const struct FPropertyAndParent& PropertyAndParent) const;
+	UE_API bool IsStructViewPropertyReadOnly(const struct FPropertyAndParent& PropertyAndParent) const;
 
 protected:
 
 	/** Returns whether the property view be visible */
-	EVisibility GetPropertyViewVisibility() const;
+	UE_API EVisibility GetPropertyViewVisibility() const;
 
 	/** Returns whether the properties in the view should be editable */
-	bool IsPropertyEditingEnabled() const;
+	UE_API bool IsPropertyEditingEnabled() const;
 
 	/**
 	 * Generates a widget that is used to edit the specified object array contextually.  This widget
 	 * will be displayed along with a property view in the level editor
 	 */
-	TSharedRef<SWidget> MakeContextualEditingWidget(TArray<UObject*>& SelectionInfo, const FShowDetailsOptions& Options);
+	UE_API TSharedRef<SWidget> MakeContextualEditingWidget(TArray<UObject*>& SelectionInfo, const FShowDetailsOptions& Options);
 
 	/**
 	 * Generates the text for the title in the contextual editing widget
 	 */
-	FText GetContextualEditingWidgetTitle() const;
+	UE_API FText GetContextualEditingWidgetTitle() const;
 
-	ECheckBoxState GetPublicViewCheckboxState() const;
-	void SetPublicViewCheckboxState(ECheckBoxState InIsChecked);
+	UE_API ECheckBoxState GetPublicViewCheckboxState() const;
+	UE_API void SetPublicViewCheckboxState(ECheckBoxState InIsChecked);
 
-	bool IsAnyParentOrContainerSelected(const FPropertyAndParent& PropertyAndParent) const;
+	UE_API bool IsAnyParentOrContainerSelected(const FPropertyAndParent& PropertyAndParent) const;
 
 	/** Callback invoked after a value change on the selected object(s) */
-	void OnFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void OnFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
 
 };
+
+#undef UE_API

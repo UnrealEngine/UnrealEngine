@@ -17,19 +17,21 @@
 
 #include "EditorUtilityWidget.generated.h"
 
+#define UE_API BLUTILITY_API
+
 class AActor;
 class UEditorPerProjectUserSettings;
 class UObject;
 
-UCLASS(Abstract, meta = (ShowWorldContextPin), config = Editor)
-class BLUTILITY_API UEditorUtilityWidget : public UUserWidget, public IAssetRegistryTagProviderInterface
+UCLASS(MinimalAPI, Abstract, meta = (ShowWorldContextPin), config = Editor)
+class UEditorUtilityWidget : public UUserWidget, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 
 public:
 	// The default action called when the widget is invoked if bAutoRunDefaultAction=true (it is never called otherwise)
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
-	void Run();
+	UE_API void Run();
 
 	//~ Begin IAssetRegistryTagProviderInterface interface
 	virtual bool ShouldAddCDOTagsToBlueprintClass() const override
@@ -39,10 +41,10 @@ public:
 	//~ End IAssetRegistryTagProviderInterface interface
 
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Utility Widget")
-	UWidget* FindChildWidgetByName(FName WidgetName) const;
+	UE_API UWidget* FindChildWidgetByName(FName WidgetName) const;
 
 	// Run the default action
-	void ExecuteDefaultAction();
+	UE_API void ExecuteDefaultAction();
 
 	bool ShouldAlwaysReregisterWithWindowsMenu() const
 	{
@@ -86,3 +88,5 @@ protected:
 	UPROPERTY(Category=Settings, EditDefaultsOnly, AssetRegistrySearchable, DisplayName="Run on Start-up")
 	bool bRunEditorUtilityOnStartup = false;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 #include "InsightsCore/Table/ViewModels/UntypedTable.h"
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace TraceServices
 {
 	class IUntypedTable;
@@ -23,11 +25,11 @@ namespace UE::Insights
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API SUntypedTableTreeView : public STableTreeView
+class SUntypedTableTreeView : public STableTreeView
 {
 public:
-	SUntypedTableTreeView();
-	virtual ~SUntypedTableTreeView();
+	UE_API SUntypedTableTreeView();
+	UE_API virtual ~SUntypedTableTreeView();
 
 	SLATE_BEGIN_ARGS(SUntypedTableTreeView)
 		: _RunInAsyncMode(false)
@@ -39,33 +41,33 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedPtr<FUntypedTable> InTablePtr);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FUntypedTable> InTablePtr);
 
 	TSharedPtr<FUntypedTable> GetUntypedTable() const { return StaticCastSharedPtr<FUntypedTable>(GetTable()); }
 
-	void UpdateSourceTable(TSharedPtr<TraceServices::IUntypedTable> SourceTable);
+	UE_API void UpdateSourceTable(TSharedPtr<TraceServices::IUntypedTable> SourceTable);
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	//////////////////////////////////////////////////
 	// IAsyncOperationStatusProvider
 
-	virtual bool IsRunning() const override;
-	virtual double GetAllOperationsDuration() override;
+	UE_API virtual bool IsRunning() const override;
+	UE_API virtual double GetAllOperationsDuration() override;
 	virtual double GetCurrentOperationDuration() override { return 0.0; }
 	virtual uint32 GetOperationCount() const override { return 1; }
-	virtual FText GetCurrentOperationName() const override;
+	UE_API virtual FText GetCurrentOperationName() const override;
 
 	//////////////////////////////////////////////////
 
-	void SetCurrentOperationNameOverride(const FText& InOperationName);
-	void ClearCurrentOperationNameOverride();
+	UE_API void SetCurrentOperationNameOverride(const FText& InOperationName);
+	UE_API void ClearCurrentOperationNameOverride();
 
 	/**
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync even if the list did not changed since last sync.
 	 */
-	virtual void RebuildTree(bool bResync);
+	UE_API virtual void RebuildTree(bool bResync);
 
 private:
 	FStopwatch CurrentOperationStopwatch;
@@ -75,3 +77,5 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

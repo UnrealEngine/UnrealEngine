@@ -13,6 +13,8 @@
 #include "ShowFlags.h"
 #include "AssetViewerSettings.generated.h"
 
+#define UE_API ADVANCEDPREVIEWSCENE_API
+
 /**
 * Preview scene profile settings structure.
 */
@@ -176,8 +178,8 @@ struct FPreviewSceneProfile
 	}
 };
 
-UCLASS()
-class ADVANCEDPREVIEWSCENE_API UDefaultEditorProfiles : public UObject
+UCLASS(MinimalAPI)
+class UDefaultEditorProfiles : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -221,11 +223,11 @@ public:
 		Profiles.Add(GreyAmbientProfile);
 	}
 
-	const FPreviewSceneProfile* GetProfile(const FString& ProfileName);
+	UE_API const FPreviewSceneProfile* GetProfile(const FString& ProfileName);
 
-	static FName DefaultProfileName;
-	static FName EditingProfileName;
-	static FName GreyAmbientProfileName;
+	static UE_API FName DefaultProfileName;
+	static UE_API FName EditingProfileName;
+	static UE_API FName GreyAmbientProfileName;
 	
 	/** Collection of default engine-provided profiles used in various editing environments*/
 	UPROPERTY()
@@ -255,23 +257,23 @@ public:
 /**
 * Default asset viewer settings.
 */
-UCLASS(config=Editor, meta=(DisplayName = "Asset Viewer"))
-class ADVANCEDPREVIEWSCENE_API UAssetViewerSettings : public UObject, public FEditorUndoClient
+UCLASS(MinimalAPI, config=Editor, meta=(DisplayName = "Asset Viewer"))
+class UAssetViewerSettings : public UObject, public FEditorUndoClient
 {
 	GENERATED_BODY()
 public:
-	UAssetViewerSettings();
-	virtual ~UAssetViewerSettings();
+	UE_API UAssetViewerSettings();
+	UE_API virtual ~UAssetViewerSettings();
 
-	static UAssetViewerSettings* Get();
+	static UE_API UAssetViewerSettings* Get();
 
-	static FPreviewSceneProfile& GetCurrentUserProjectProfile();
+	static UE_API FPreviewSceneProfile& GetCurrentUserProjectProfile();
 	
 	/**
 	 * Saves the config data out to the ini files
 	 * @param bWarnIfFail Should we log a warning if a ini file couldn't be saved.
 	 */
-	void Save(bool bWarnIfFail = true);
+	UE_API void Save(bool bWarnIfFail = true);
 
 	DECLARE_EVENT_OneParam(UAssetViewerSettings, FOnAssetViewerSettingsChangedEvent, const FName&);
 	FOnAssetViewerSettingsChangedEvent& OnAssetViewerSettingsChanged() { return OnAssetViewerSettingsChangedEvent; }
@@ -283,13 +285,13 @@ public:
 	FOnAssetViewerSettingsPostUndo& OnAssetViewerSettingsPostUndo() { return OnAssetViewerSettingsPostUndoEvent; }
 
 	/** Begin UObject */
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
 	/** End UObject */
 
 	/** Begin FEditorUndoClient */
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 	/** End FEditorUndoClient */
 
 	/** Collection of scene profiles */
@@ -310,3 +312,5 @@ protected:
 	UPROPERTY(Config)
 	bool bFakeConfigValue_HACK;
 };
+
+#undef UE_API

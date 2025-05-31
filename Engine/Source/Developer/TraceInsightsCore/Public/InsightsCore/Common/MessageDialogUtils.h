@@ -4,6 +4,8 @@
 
 #include "Internationalization/Text.h"
 
+#define UE_API TRACEINSIGHTSCORE_API
+
 namespace UE::Insights
 {
 
@@ -17,12 +19,14 @@ enum class EDialogResponse
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class TRACEINSIGHTSCORE_API FMessageDialogUtils
+class FMessageDialogUtils
 {
 public:
-	static EDialogResponse ShowChoiceDialog(const FText& Title, const FText& Content);
+	static UE_API EDialogResponse ShowChoiceDialog(const FText& Title, const FText& Content);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights
+
+#undef UE_API

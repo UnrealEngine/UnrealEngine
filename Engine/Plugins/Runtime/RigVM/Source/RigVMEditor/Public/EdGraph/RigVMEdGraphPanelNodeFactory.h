@@ -4,10 +4,14 @@
 
 #include "EdGraphUtilities.h"
 
-class RIGVMEDITOR_API FRigVMEdGraphPanelNodeFactory : public FGraphPanelNodeFactory
+#define UE_API RIGVMEDITOR_API
+
+class FRigVMEdGraphPanelNodeFactory : public FGraphPanelNodeFactory
 {
 public:
-	virtual FName GetFactoryName() const;
+	UE_API virtual FName GetFactoryName() const;
 private:
-	virtual TSharedPtr<class SGraphNode> CreateNode(UEdGraphNode* Node) const override;
+	UE_API virtual TSharedPtr<class SGraphNode> CreateNode(UEdGraphNode* Node) const override;
 };
+
+#undef UE_API

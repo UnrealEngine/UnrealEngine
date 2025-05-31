@@ -8,13 +8,13 @@
 
 class UEdGraph;
 
-UINTERFACE(meta=(CannotImplementInterfaceInBlueprint))
-class BLUEPRINTGRAPH_API UK2Node_ExternalGraphInterface : public UInterface
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+class UK2Node_ExternalGraphInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class BLUEPRINTGRAPH_API IK2Node_ExternalGraphInterface
+class IK2Node_ExternalGraphInterface
 {
 	GENERATED_BODY()
 

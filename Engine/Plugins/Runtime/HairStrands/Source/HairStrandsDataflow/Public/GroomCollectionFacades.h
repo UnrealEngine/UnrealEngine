@@ -9,6 +9,8 @@
 
 #include "GroomCollectionFacades.generated.h"
 
+#define UE_API HAIRSTRANDSDATAFLOW_API
+
 class FGeometryCollection;
 namespace Chaos
 {
@@ -33,7 +35,7 @@ namespace UE::Groom
 	* @brief Base facade to store the TArray<T> groups necessary to setup the groom asset.
 	*/
 	template<typename DerivedType>
-	class HAIRSTRANDSDATAFLOW_API FGroomCollectionFacade
+	class FGroomCollectionFacade
 	{
 	public:
 		/** Groom collection group names */
@@ -172,15 +174,15 @@ namespace UE::Groom
 	* FGroomStrandsFacade 
 	* @brief Strands facade to store the TArray<T> groups necessary to setup the groom strands.
 	*/
-	class HAIRSTRANDSDATAFLOW_API FGroomStrandsFacade : public FGroomCollectionFacade<FGroomStrandsFacade>
+	class FGroomStrandsFacade : public FGroomCollectionFacade<FGroomStrandsFacade>
 	{
 	public:
 		/** Groom collection group names */
-		static const FName GroupPrefix;
+		static UE_API const FName GroupPrefix;
 		using FEditableType = FEditableHairStrand;
 
-		FGroomStrandsFacade(FManagedArrayCollection& InCollection);
-		FGroomStrandsFacade(const FManagedArrayCollection& InCollection);
+		UE_API FGroomStrandsFacade(FManagedArrayCollection& InCollection);
+		UE_API FGroomStrandsFacade(const FManagedArrayCollection& InCollection);
 
 		/** Create the facade attributes. */
 		void DefineFacadeSchema() {}
@@ -202,34 +204,34 @@ namespace UE::Groom
 	* FGroomGuidesFacade 
 	* @brief Guides facade to store the TArray<T> groups necessary to setup the groom guides.
 	*/
-	class HAIRSTRANDSDATAFLOW_API FGroomGuidesFacade : public FGroomCollectionFacade<FGroomGuidesFacade>
+	class FGroomGuidesFacade : public FGroomCollectionFacade<FGroomGuidesFacade>
 	{
 	public:
 		/** Groom collection group names */
-		static const FName GroupPrefix;
+		static UE_API const FName GroupPrefix;
 		using FEditableType = FEditableHairGuide;
 
-		FGroomGuidesFacade(FManagedArrayCollection& InCollection);
-		FGroomGuidesFacade(const FManagedArrayCollection& InCollection);
+		UE_API FGroomGuidesFacade(FManagedArrayCollection& InCollection);
+		UE_API FGroomGuidesFacade(const FManagedArrayCollection& InCollection);
 
-		static const FName ObjectMeshLODsAttribute;
-		static const FName ObjectSkeletalMeshesAttribute;
-		static const FName PointKinematicWeightsAttribute;
-		static const FName PointBoneIndicesAttribute;
-		static const FName PointBoneWeightsAttribute;
-		static const FName ObjectPointSamplesAttribute;
-		static const FName CurveStrandIndicesAttribute;
-		static const FName CurveParentIndicesAttribute;
-		static const FName CurveLodIndicesAttribute;
+		static UE_API const FName ObjectMeshLODsAttribute;
+		static UE_API const FName ObjectSkeletalMeshesAttribute;
+		static UE_API const FName PointKinematicWeightsAttribute;
+		static UE_API const FName PointBoneIndicesAttribute;
+		static UE_API const FName PointBoneWeightsAttribute;
+		static UE_API const FName ObjectPointSamplesAttribute;
+		static UE_API const FName CurveStrandIndicesAttribute;
+		static UE_API const FName CurveParentIndicesAttribute;
+		static UE_API const FName CurveLodIndicesAttribute;
 		
 		/** Create the facade attributes. */
-		void DefineFacadeSchema();
+		UE_API void DefineFacadeSchema();
 
 		/** Is the Facade defined on the collection? */
-		bool IsFacadeValid() const;
+		UE_API bool IsFacadeValid() const;
 
 		/** Init facade collection attributes */
-		void InitFacadeCollection();
+		UE_API void InitFacadeCollection();
 
 		/** Get the editable groom types */
 		static const TArray<FEditableType>& GetEditableGroom(const FEditableGroomGroup& GroomGroup)
@@ -280,7 +282,7 @@ namespace UE::Groom
 		void SetCurveLodIndices(const TArray<int32>& LodIndices) { CurveLodIndices.Modify() = LodIndices; }
 
 		/** Resize the geometry groups (vertex, points, edges) based on a new total number of points */
-		void ResizePointsGroups(const int32 NumPoints) const;
+		UE_API void ResizePointsGroups(const int32 NumPoints) const;
 
 	protected :
 		
@@ -306,3 +308,5 @@ namespace UE::Groom
 		TManagedArrayAccessor<int32> CurveLodIndices;
 	};
 }
+
+#undef UE_API

@@ -5,19 +5,23 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateStyle.h"
 
+#define UE_API CAPTUREMANAGERSTYLE_API
+
 /** A style set for Capture Manager */
-class CAPTUREMANAGERSTYLE_API FCaptureManagerStyle : public FSlateStyleSet
+class FCaptureManagerStyle : public FSlateStyleSet
 {
 public:
 
-	virtual const FName& GetStyleSetName() const override;
-	static const FCaptureManagerStyle& Get();
+	UE_API virtual const FName& GetStyleSetName() const override;
+	static UE_API const FCaptureManagerStyle& Get();
 
-	static void ReloadTextures();
+	static UE_API void ReloadTextures();
 
 private:
 
-	FCaptureManagerStyle();
+	UE_API FCaptureManagerStyle();
 
-	static FName StyleName;
+	static UE_API FName StyleName;
 };
+
+#undef UE_API

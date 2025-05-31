@@ -9,6 +9,8 @@
 #include "DebugRenderSceneProxy.h"
 #include "VisualLoggerRenderingActorBase.generated.h"
 
+#define UE_API LOGVISUALIZER_API
+
 class UVisualLoggerRenderingComponent;
 
 /**
@@ -16,12 +18,12 @@ class UVisualLoggerRenderingComponent;
 *	Base class shared between RewindDebugger and Visual Logger implementations
 */
 
-UCLASS(config = Engine, NotBlueprintable, Transient, notplaceable, AdvancedClassDisplay)
-class LOGVISUALIZER_API AVisualLoggerRenderingActorBase : public AActor
+UCLASS(MinimalAPI, config = Engine, NotBlueprintable, Transient, notplaceable, AdvancedClassDisplay)
+class AVisualLoggerRenderingActorBase : public AActor
 {
 public:
 	GENERATED_UCLASS_BODY()
-	virtual ~AVisualLoggerRenderingActorBase();
+	UE_API virtual ~AVisualLoggerRenderingActorBase();
 
 	struct FTimelineDebugShapes
 	{
@@ -64,13 +66,15 @@ public:
 #endif // WITH_EDITOR
 
 // Allows to override the far clipping distance for all the log elements by this actor :
-	void SetFarClippingDistance(double Distance);
-	double GetFarClippingDistance() const;
+	UE_API void SetFarClippingDistance(double Distance);
+	UE_API double GetFarClippingDistance() const;
 
 protected:
 #if ENABLE_VISUAL_LOG
-	void GetDebugShapes(const FVisualLogEntry& EntryItem, bool bAddEntryLocationPointer, FTimelineDebugShapes& OutDebugShapes);
+	UE_API void GetDebugShapes(const FVisualLogEntry& EntryItem, bool bAddEntryLocationPointer, FTimelineDebugShapes& OutDebugShapes);
 #endif
 
 	UVisualLoggerRenderingComponent* RenderingComponent = nullptr;
 };
+
+#undef UE_API

@@ -4,7 +4,7 @@
 
 #include "HairDescription.h"
 
-class HAIRSTRANDSEDITOR_API IGroomTranslator
+class IGroomTranslator
 {
 public:
 	virtual ~IGroomTranslator() {}

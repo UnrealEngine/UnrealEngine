@@ -43,22 +43,22 @@ public:
 	virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
 	// End of UEdGraphNode interface
 
-	BLUEPRINTGRAPH_API void SetFromProperty(const FProperty* Property, bool bSelfContext, UClass* OwnerClass)
+	void SetFromProperty(const FProperty* Property, bool bSelfContext, UClass* OwnerClass)
 	{
 		DelegateReference.SetFromField<FProperty>(Property, bSelfContext, OwnerClass);
 	}
 
-	BLUEPRINTGRAPH_API FProperty* GetProperty() const
+	FProperty* GetProperty() const
 	{
 		return DelegateReference.ResolveMember<FMulticastDelegateProperty>(GetBlueprintClassFromNode());
 	}
 
-	BLUEPRINTGRAPH_API FName GetPropertyName() const
+	FName GetPropertyName() const
 	{
 		return DelegateReference.GetMemberName();
 	}
 
-	BLUEPRINTGRAPH_API FText GetPropertyDisplayName() const
+	FText GetPropertyDisplayName() const
 	{
 		FProperty* Prop = GetProperty();
 		return (Prop ? Prop->GetDisplayNameText() : FText::FromName(GetPropertyName()));

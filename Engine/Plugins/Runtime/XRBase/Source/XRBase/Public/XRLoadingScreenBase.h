@@ -12,7 +12,7 @@
 * Base utility class for implementations of the IXRLoadingScreen interface
 */
 template<typename SplashType>
-class XRBASE_API TXRLoadingScreenBase : public IXRLoadingScreen, protected FTickableGameObject
+class TXRLoadingScreenBase : public IXRLoadingScreen, protected FTickableGameObject
 {
 public: 
 

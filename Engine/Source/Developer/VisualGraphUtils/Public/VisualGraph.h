@@ -15,9 +15,11 @@
 #include "VisualGraphElement.h"
 #include "VisualGraphNode.h"
 
+#define UE_API VISUALGRAPHUTILS_API
+
 class FVisualGraph;
 
-class VISUALGRAPHUTILS_API FVisualGraphSubGraph : public FVisualGraphElement
+class FVisualGraphSubGraph : public FVisualGraphElement
 {
 public:
 
@@ -33,7 +35,7 @@ public:
 
 protected:
 
-	virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
+	UE_API virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
 
 	int32 ParentGraphIndex;
 	TArray<int32> Nodes;
@@ -41,7 +43,7 @@ protected:
 	friend class FVisualGraph;
 };
 
-class VISUALGRAPHUTILS_API FVisualGraph : public FVisualGraphElement
+class FVisualGraph : public FVisualGraphElement
 {
 public:
 
@@ -51,20 +53,20 @@ public:
 
 	virtual ~FVisualGraph() override {}
 
-	FVisualGraph(const FName& InName, const FName& InDisplayName = NAME_None);
+	UE_API FVisualGraph(const FName& InName, const FName& InDisplayName = NAME_None);
 
 	const TArray<FVisualGraphNode>& GetNodes() const { return Nodes; }
 	const TArray<FVisualGraphEdge>& GetEdges() const { return Edges; }
 	const TArray<FVisualGraphSubGraph>& GetSubGraphs() const { return SubGraphs; }
 
-	int32 AddNode(
+	UE_API int32 AddNode(
 		const FName& InName,
 		TOptional<FName> InDisplayName = TOptional<FName>(),
 		TOptional<FLinearColor> InColor = TOptional<FLinearColor>(),
 		TOptional<EVisualGraphShape> InShape = TOptional<EVisualGraphShape>(), 
 		TOptional<EVisualGraphStyle> InStyle = TOptional<EVisualGraphStyle>());
 
-	int32 AddEdge(
+	UE_API int32 AddEdge(
 		int32 InSourceNode,
 		int32 InTargetNode,
 		EVisualGraphEdgeDirection InDirection,
@@ -73,7 +75,7 @@ public:
 		TOptional<FLinearColor> InColor = TOptional<FLinearColor>(),
 		TOptional<EVisualGraphStyle> InStyle = TOptional<EVisualGraphStyle>());
 
-	int32 AddSubGraph(
+	UE_API int32 AddSubGraph(
 		const FName& InName,
 		TOptional<FName> InDisplayName = TOptional<FName>(),
 		int32 InParentGraphIndex = INDEX_NONE,
@@ -81,14 +83,14 @@ public:
 		TOptional<EVisualGraphStyle> InStyle = TOptional<EVisualGraphStyle>(),
 		const TArray<int32> InNodes = TArray<int32>());
 
-	int32 FindNode(const FName& InName) const;
-	int32 FindEdge(const FName& InName) const;
-	int32 FindSubGraph(const FName& InName) const;
+	UE_API int32 FindNode(const FName& InName) const;
+	UE_API int32 FindEdge(const FName& InName) const;
+	UE_API int32 FindSubGraph(const FName& InName) const;
 
-	bool AddNodeToSubGraph(int32 InNodeIndex, int32 InSubGraphIndex);
-	bool RemoveNodeFromSubGraph(int32 InNodeIndex);
+	UE_API bool AddNodeToSubGraph(int32 InNodeIndex, int32 InSubGraphIndex);
+	UE_API bool RemoveNodeFromSubGraph(int32 InNodeIndex);
 
-	void TransitiveReduction(TFunction<bool(FVisualGraphEdge&)> KeepEdgeFunction);
+	UE_API void TransitiveReduction(TFunction<bool(FVisualGraphEdge&)> KeepEdgeFunction);
 
 	FORCEINLINE FString DumpDot() const
 	{
@@ -97,7 +99,7 @@ public:
 
 protected:
 
-	virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
+	UE_API virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
 
 	template<typename T>
 	FORCEINLINE static void RefreshNameMap(const TArray<T>& InElements, TMap<FName, int32>& OutMap)
@@ -131,8 +133,8 @@ protected:
 		return AddedIndex;
 	}
 
-	static bool IsNameAvailable(const FName& InName, const TMap<FName, int32>& InMap);
-	static FName GetUniqueName(const FName& InName, const TMap<FName, int32>& InMap);
+	static UE_API bool IsNameAvailable(const FName& InName, const TMap<FName, int32>& InMap);
+	static UE_API FName GetUniqueName(const FName& InName, const TMap<FName, int32>& InMap);
 
 	TArray<FVisualGraphNode> Nodes;
 	TArray<FVisualGraphEdge> Edges;
@@ -142,3 +144,5 @@ protected:
 	TMap<FName,int32> EdgeNameMap;
 	TMap<FName,int32> SubGraphNameMap;
 };
+
+#undef UE_API

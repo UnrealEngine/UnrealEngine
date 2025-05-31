@@ -141,7 +141,7 @@ class UK2Node_EditablePinBase : public UK2Node
 	/** Pins defined by the user */
 	TArray< TSharedPtr<FUserPinInfo> >UserDefinedPins;
 
-	BLUEPRINTGRAPH_API virtual bool IsEditable() const { return bIsEditable; }
+	virtual bool IsEditable() const { return bIsEditable; }
 
 	// UObject interface
 	BLUEPRINTGRAPH_API virtual void Serialize(FArchive& Ar) override;
@@ -156,7 +156,7 @@ class UK2Node_EditablePinBase : public UK2Node
 	// End of UEdGraphNode interface
 
 	// UK2Node interface
-	BLUEPRINTGRAPH_API virtual bool ShouldShowNodeProperties() const override { return bIsEditable; }
+	virtual bool ShouldShowNodeProperties() const override { return bIsEditable; }
 	// End of UK2Node interface
 
 	/**
@@ -166,7 +166,7 @@ class UK2Node_EditablePinBase : public UK2Node
 	 * @param			OutErrorMessage		Only filled with an error if there is pin add support but there is an error with the pin type
 	 * @return			TRUE if a user defined pin can be constructed
 	 */
-	BLUEPRINTGRAPH_API virtual bool CanCreateUserDefinedPin(const FEdGraphPinType& InPinType, EEdGraphPinDirection InDesiredDirection, FText& OutErrorMessage) { return false; }
+	virtual bool CanCreateUserDefinedPin(const FEdGraphPinType& InPinType, EEdGraphPinDirection InDesiredDirection, FText& OutErrorMessage) { return false; }
 
 	/**
 	 * Creates a UserPinInfo from the specified information, and also adds a pin based on that description to the node

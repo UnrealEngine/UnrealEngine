@@ -13,7 +13,7 @@ struct FPreviewSceneProfile;
 namespace UE::AdvancedPreviewScene::Menus
 {
 
-struct ADVANCEDPREVIEWSCENE_API FSettingsOptions
+struct FSettingsOptions
 {
 	bool bShowToggleEnvironment = true;
 	bool bShowToggleGrid = true;

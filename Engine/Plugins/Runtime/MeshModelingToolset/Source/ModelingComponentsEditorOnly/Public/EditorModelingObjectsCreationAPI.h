@@ -7,6 +7,8 @@
 
 #include "EditorModelingObjectsCreationAPI.generated.h"
 
+#define UE_API MODELINGCOMPONENTSEDITORONLY_API
+
 class UInteractiveToolsContext;
 
 /**
@@ -25,26 +27,26 @@ class UInteractiveToolsContext;
  *  - OnModelingTextureCreated is broadcast for each new created texture object
  *  - OnModelingMaterialCreated is broadcast for each new created material object
  */
-UCLASS()
-class MODELINGCOMPONENTSEDITORONLY_API UEditorModelingObjectsCreationAPI : public UModelingObjectsCreationAPI
+UCLASS(MinimalAPI)
+class UEditorModelingObjectsCreationAPI : public UModelingObjectsCreationAPI
 {
 	GENERATED_BODY()
 public:
 
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
-	virtual FCreateMeshObjectResult CreateMeshObject(const FCreateMeshObjectParams& CreateMeshParams) override;
+	UE_API virtual FCreateMeshObjectResult CreateMeshObject(const FCreateMeshObjectParams& CreateMeshParams) override;
 
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
-	virtual FCreateTextureObjectResult CreateTextureObject(const FCreateTextureObjectParams& CreateTexParams) override;
+	UE_API virtual FCreateTextureObjectResult CreateTextureObject(const FCreateTextureObjectParams& CreateTexParams) override;
 
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
-	virtual FCreateMaterialObjectResult CreateMaterialObject(const FCreateMaterialObjectParams& CreateMaterialParams) override;
+	UE_API virtual FCreateMaterialObjectResult CreateMaterialObject(const FCreateMaterialObjectParams& CreateMaterialParams) override;
 
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
-	virtual FCreateActorResult CreateNewActor(const FCreateActorParams& CreateActorParams) override;
+	UE_API virtual FCreateActorResult CreateNewActor(const FCreateActorParams& CreateActorParams) override;
 
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
-	virtual FCreateComponentResult CreateNewComponentOnActor(const FCreateComponentParams& CreateComponentParams) override;
+	UE_API virtual FCreateComponentResult CreateNewComponentOnActor(const FCreateComponentParams& CreateComponentParams) override;
 
 
 	//
@@ -53,15 +55,15 @@ public:
 
 	virtual bool HasMoveVariants() const { return true; }
 
-	virtual FCreateMeshObjectResult CreateMeshObject(FCreateMeshObjectParams&& CreateMeshParams) override;
+	UE_API virtual FCreateMeshObjectResult CreateMeshObject(FCreateMeshObjectParams&& CreateMeshParams) override;
 
-	virtual FCreateTextureObjectResult CreateTextureObject(FCreateTextureObjectParams&& CreateTexParams) override;
+	UE_API virtual FCreateTextureObjectResult CreateTextureObject(FCreateTextureObjectParams&& CreateTexParams) override;
 
-	virtual FCreateMaterialObjectResult CreateMaterialObject(FCreateMaterialObjectParams&& CreateMaterialParams) override;
+	UE_API virtual FCreateMaterialObjectResult CreateMaterialObject(FCreateMaterialObjectParams&& CreateMaterialParams) override;
 
-	virtual FCreateActorResult CreateNewActor(FCreateActorParams&& CreateActorParams) override;
+	UE_API virtual FCreateActorResult CreateNewActor(FCreateActorParams&& CreateActorParams) override;
 
-	virtual FCreateComponentResult CreateNewComponentOnActor(FCreateComponentParams&& CreateComponentParams) override;
+	UE_API virtual FCreateComponentResult CreateNewComponentOnActor(FCreateComponentParams&& CreateComponentParams) override;
 
 	//
 	// Callbacks that editor can hook into to handle asset creation
@@ -89,19 +91,21 @@ public:
 	// Utility functions to handle registration/unregistration
 	//
 
-	static UEditorModelingObjectsCreationAPI* Register(UInteractiveToolsContext* ToolsContext);
-	static UEditorModelingObjectsCreationAPI* Find(UInteractiveToolsContext* ToolsContext);
-	static bool Deregister(UInteractiveToolsContext* ToolsContext);
+	static UE_API UEditorModelingObjectsCreationAPI* Register(UInteractiveToolsContext* ToolsContext);
+	static UE_API UEditorModelingObjectsCreationAPI* Find(UInteractiveToolsContext* ToolsContext);
+	static UE_API bool Deregister(UInteractiveToolsContext* ToolsContext);
 
 
 
 	//
 	// internal implementations called by public functions
 	//
-	FCreateMeshObjectResult CreateStaticMeshAsset(FCreateMeshObjectParams&& CreateMeshParams);
-	FCreateMeshObjectResult CreateVolume(FCreateMeshObjectParams&& CreateMeshParams);
-	FCreateMeshObjectResult CreateDynamicMeshActor(FCreateMeshObjectParams&& CreateMeshParams);
-	ECreateModelingObjectResult GetNewAssetPath(FString& OutNewAssetPath, const FString& BaseName, const UObject* StoreRelativeToObject, const UWorld* World);
+	UE_API FCreateMeshObjectResult CreateStaticMeshAsset(FCreateMeshObjectParams&& CreateMeshParams);
+	UE_API FCreateMeshObjectResult CreateVolume(FCreateMeshObjectParams&& CreateMeshParams);
+	UE_API FCreateMeshObjectResult CreateDynamicMeshActor(FCreateMeshObjectParams&& CreateMeshParams);
+	UE_API ECreateModelingObjectResult GetNewAssetPath(FString& OutNewAssetPath, const FString& BaseName, const UObject* StoreRelativeToObject, const UWorld* World);
 
-	TArray<UMaterialInterface*> FilterMaterials(const TArray<UMaterialInterface*>& MaterialsIn);
+	UE_API TArray<UMaterialInterface*> FilterMaterials(const TArray<UMaterialInterface*>& MaterialsIn);
 };
+
+#undef UE_API

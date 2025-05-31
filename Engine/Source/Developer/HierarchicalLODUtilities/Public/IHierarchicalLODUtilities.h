@@ -35,7 +35,7 @@ ENUM_CLASS_FLAGS(EClusterGenerationError);
 /**
  * IHierarchicalLODUtilities module interface
  */
-class HIERARCHICALLODUTILITIES_API IHierarchicalLODUtilities
+class IHierarchicalLODUtilities
 {
 public:	
 	virtual ~IHierarchicalLODUtilities() {}

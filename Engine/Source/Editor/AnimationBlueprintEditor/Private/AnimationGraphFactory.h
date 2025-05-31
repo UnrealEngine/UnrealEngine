@@ -6,19 +6,23 @@
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
-struct ANIMATIONBLUEPRINTEDITOR_API FAnimationGraphNodeFactory : public FGraphPanelNodeFactory
+#define UE_API ANIMATIONBLUEPRINTEDITOR_API
+
+struct FAnimationGraphNodeFactory : public FGraphPanelNodeFactory
 {
-	virtual TSharedPtr<class SGraphNode> CreateNode(class UEdGraphNode* InNode) const override;
+	UE_API virtual TSharedPtr<class SGraphNode> CreateNode(class UEdGraphNode* InNode) const override;
 };
 
-struct ANIMATIONBLUEPRINTEDITOR_API FAnimationGraphPinFactory : public FGraphPanelPinFactory
+struct FAnimationGraphPinFactory : public FGraphPanelPinFactory
 {
 public:
-	virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* Pin) const override;
+	UE_API virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* Pin) const override;
 };
 
-struct ANIMATIONBLUEPRINTEDITOR_API FAnimationGraphPinConnectionFactory : public FGraphPanelPinConnectionFactory
+struct FAnimationGraphPinConnectionFactory : public FGraphPanelPinConnectionFactory
 {
 public:
-	virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(const class UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;
+	UE_API virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(const class UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;
 };
+
+#undef UE_API

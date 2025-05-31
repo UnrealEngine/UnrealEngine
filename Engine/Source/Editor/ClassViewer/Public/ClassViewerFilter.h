@@ -15,6 +15,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#define UE_API CLASSVIEWER_API
+
 class FClassViewerFilterFuncs;
 class FClassViewerInitializationOptions;
 class FClassViewerNode;
@@ -148,7 +150,7 @@ namespace EFilterReturn
 {
 	enum Type{ Failed = 0, Passed, NoItems };
 }
-class CLASSVIEWER_API FClassViewerFilterFuncs
+class FClassViewerFilterFuncs
 {
 public:
 
@@ -162,7 +164,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of a class in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfInChildOfClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfInChildOfClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if the given Class is a child-of any of the classes in a set.
@@ -172,7 +174,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of a class in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfInChildOfClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfInChildOfClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 
 	/** 
 	 * Checks if the given Class is a child-of ALL of the classes in a set.
@@ -182,7 +184,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of ALL the classes in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAllInChildOfClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAllInChildOfClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if the given Class is a child-of ALL of the classes in a set.
@@ -192,7 +194,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of ALL the classes in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAllInChildOfClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAllInChildOfClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 
 	/** 
 	 * Checks if ALL the Objects has a Is-A relationship with the passed in class.
@@ -202,7 +204,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if ALL the Objects set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAll_ObjectsSetIsAClass(TSet< const UObject* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAll_ObjectsSetIsAClass(TSet< const UObject* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if ALL the Objects has a Is-A relationship with the passed in class.
@@ -212,7 +214,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if ALL the Objects set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAll_ObjectsSetIsAClass(TSet< const UObject* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAll_ObjectsSetIsAClass(TSet< const UObject* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 
 	/** 
 	 * Checks if ALL the Classes set has a Is-A relationship with the passed in class.
@@ -222,7 +224,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if ALL the Classes set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAll_ClassesSetIsAClass(TSet< const UClass* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAll_ClassesSetIsAClass(TSet< const UClass* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if ALL the Classes set has a Is-A relationship with the passed in class.
@@ -232,7 +234,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if ALL the Classes set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatchesAll_ClassesSetIsAClass(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfMatchesAll_ClassesSetIsAClass(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 
 	/** 
 	 * Checks if any in the Classes set has a Is-A relationship with the passed in class.
@@ -242,7 +244,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if the Classes set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatches_ClassesSetIsAClass(TSet< const UClass* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfMatches_ClassesSetIsAClass(TSet< const UClass* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if any in the Classes set has a Is-A relationship with the passed in class.
@@ -252,7 +254,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if the Classes set IsA the passed class, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfMatches_ClassesSetIsAClass(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfMatches_ClassesSetIsAClass(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 
 	/** 
 	 * Checks if the Class is in the Classes set.
@@ -262,7 +264,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if the Class is in the Classes set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfInClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
+	UE_API virtual EFilterReturn::Type IfInClassesSet(TSet< const UClass* >& InSet, const UClass* InClass);
 
 	/** 
 	 * Checks if the Class is in the Classes set.
@@ -272,7 +274,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if the Class is in the Classes set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EFilterReturn::Type IfInClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
+	UE_API virtual EFilterReturn::Type IfInClassesSet(TSet< const UClass* >& InSet, const TSharedPtr< const class IUnloadedBlueprintData > InClass);
 };
 
 class IUnloadedBlueprintData
@@ -369,3 +371,5 @@ public:
 	 */
 	virtual FTopLevelAssetPath GetClassPathName() const = 0;
 };
+
+#undef UE_API

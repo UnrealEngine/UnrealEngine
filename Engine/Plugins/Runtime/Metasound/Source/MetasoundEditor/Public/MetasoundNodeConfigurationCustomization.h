@@ -3,6 +3,8 @@
 
 #include "InstancedStructDetails.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 // Forward Declarations
 struct FPropertyChangedEvent;
 class FInstancedStructDataDetails;
@@ -12,7 +14,7 @@ class UMetasoundEditorGraphNode;
 
 namespace Metasound::Editor
 {
-	class METASOUNDEDITOR_API FMetaSoundNodeConfigurationDataDetails : public FInstancedStructDataDetails
+	class FMetaSoundNodeConfigurationDataDetails : public FInstancedStructDataDetails
 	{
 	public:
 		FMetaSoundNodeConfigurationDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
@@ -21,11 +23,13 @@ namespace Metasound::Editor
 		{
 		}
 
-		virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override;
+		UE_API virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override;
 
 	protected:
-		void OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+		UE_API void OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
 
 		TWeakObjectPtr<UMetasoundEditorGraphNode> GraphNode;
 	};
 } // namespace Metasound::Editor
+
+#undef UE_API

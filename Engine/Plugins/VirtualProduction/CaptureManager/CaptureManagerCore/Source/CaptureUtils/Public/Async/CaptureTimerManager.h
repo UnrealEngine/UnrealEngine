@@ -8,22 +8,24 @@
 
 #include "TimerManager.h"
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
-class CAPTUREUTILS_API FCaptureTimerManager
+class FCaptureTimerManager
 {
 public:
 
 	using FTimerHandle = FTSTicker::FDelegateHandle;
 
-	FCaptureTimerManager();
-	FCaptureTimerManager(const float Resolution);
+	UE_API FCaptureTimerManager();
+	UE_API FCaptureTimerManager(const float Resolution);
 
-	~FCaptureTimerManager();
+	UE_API ~FCaptureTimerManager();
 
-	FTimerHandle AddTimer(FTimerDelegate InDelegate, float InRate, bool InbLoop = false, float InFirstDelay = 0.f);
-	void RemoveTimer(FTimerHandle Handle);
+	UE_API FTimerHandle AddTimer(FTimerDelegate InDelegate, float InRate, bool InbLoop = false, float InFirstDelay = 0.f);
+	UE_API void RemoveTimer(FTimerHandle Handle);
 
 private:
 	static constexpr float IdealTimeResolution = 0.1f;
@@ -50,3 +52,5 @@ private:
 };
 
 }
+
+#undef UE_API

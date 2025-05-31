@@ -13,6 +13,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SBorder.h"
 
+#define UE_API AIGRAPH_API
+
 class SEditableTextBox;
 class SGraphActionMenu;
 class UAIGraphNode;
@@ -23,7 +25,7 @@ struct FGraphActionListBuilderBase;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////
 
-class AIGRAPH_API SGraphEditorActionMenuAI : public SBorder
+class SGraphEditorActionMenuAI : public SBorder
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphEditorActionMenuAI)
@@ -43,11 +45,11 @@ public:
 		SLATE_ARGUMENT( int32, SubNodeFlags)
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
-	~SGraphEditorActionMenuAI();
+	UE_API ~SGraphEditorActionMenuAI();
 
-	TSharedRef<SEditableTextBox> GetFilterTextBox();
+	UE_API TSharedRef<SEditableTextBox> GetFilterTextBox();
 
 protected:
 	UEdGraph* GraphObj;
@@ -60,8 +62,10 @@ protected:
 	SGraphEditor::FActionMenuClosed OnClosedCallback;
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 
-	void OnActionSelected( const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedAction, ESelectInfo::Type InSelectionType );
+	UE_API void OnActionSelected( const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedAction, ESelectInfo::Type InSelectionType );
 
 	/** Callback used to populate all actions list in SGraphActionMenu */
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
+	UE_API void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
 };
+
+#undef UE_API

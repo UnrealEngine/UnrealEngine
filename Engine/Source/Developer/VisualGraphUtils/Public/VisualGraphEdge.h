@@ -9,6 +9,8 @@
 
 #include "VisualGraphEdge.generated.h"
 
+#define UE_API VISUALGRAPHUTILS_API
+
 class FVisualGraph;
 
 UENUM()
@@ -19,7 +21,7 @@ enum class EVisualGraphEdgeDirection : uint8
 	BothWays
 };
 
-class VISUALGRAPHUTILS_API FVisualGraphEdge : public FVisualGraphElement
+class FVisualGraphEdge : public FVisualGraphElement
 {
 public:
 
@@ -36,7 +38,7 @@ public:
 
 protected:
 
-	virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
+	UE_API virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
 
 	int32 SourceNode;
 	int32 TargetNode;
@@ -46,3 +48,4 @@ protected:
 	friend class FVisualGraphSubGraph;
 };
 
+#undef UE_API

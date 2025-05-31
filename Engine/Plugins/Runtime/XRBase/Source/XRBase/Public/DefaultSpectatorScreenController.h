@@ -8,6 +8,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "TextureResource.h"
 
+#define UE_API XRBASE_API
+
 class FHeadMountedDisplayBase;
 
 UE_DEPRECATED(5.6, "Override AddSpectatorModePass instead")
@@ -17,10 +19,10 @@ DECLARE_DELEGATE_FiveParams(FSpectatorScreenRenderDelegate, FRHICommandListImmed
  *	Default implementation of spectator screen controller.
  *
  */
-class XRBASE_API FDefaultSpectatorScreenController : public ISpectatorScreenController, public TSharedFromThis<FDefaultSpectatorScreenController, ESPMode::ThreadSafe>
+class FDefaultSpectatorScreenController : public ISpectatorScreenController, public TSharedFromThis<FDefaultSpectatorScreenController, ESPMode::ThreadSafe>
 {
 public:
-	FDefaultSpectatorScreenController(FHeadMountedDisplayBase* InHMDDevice);
+	UE_API FDefaultSpectatorScreenController(FHeadMountedDisplayBase* InHMDDevice);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
 	virtual ~FDefaultSpectatorScreenController() {}
@@ -28,24 +30,24 @@ public:
 	FDefaultSpectatorScreenController(FDefaultSpectatorScreenController&&) = default;
 	FDefaultSpectatorScreenController& operator=(const FDefaultSpectatorScreenController&) = default;
 	FDefaultSpectatorScreenController& operator=(FDefaultSpectatorScreenController&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// ISpectatorScreenController
 	virtual ESpectatorScreenMode GetSpectatorScreenMode() const override;
-	virtual void SetSpectatorScreenMode(ESpectatorScreenMode Mode) override;
-	virtual void SetSpectatorScreenTexture(UTexture* InTexture) override;
-	virtual UTexture* GetSpectatorScreenTexture() const override;
-	virtual void SetSpectatorScreenModeTexturePlusEyeLayout(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) override;
+	UE_API virtual void SetSpectatorScreenMode(ESpectatorScreenMode Mode) override;
+	UE_API virtual void SetSpectatorScreenTexture(UTexture* InTexture) override;
+	UE_API virtual UTexture* GetSpectatorScreenTexture() const override;
+	UE_API virtual void SetSpectatorScreenModeTexturePlusEyeLayout(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) override;
 
 	UE_DEPRECATED(5.6, "This API will be removed. Override RenderSpectatorScreen_RenderThread if you need to change this behavior.")
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSpectatorScreenRenderDelegate* GetSpectatorScreenRenderDelegate_RenderThread();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Implementation methods called by HMD
 	UE_DEPRECATED(5.6, "Use the FSceneViewFamily& overload instead.")
 	virtual void BeginRenderViewFamily() {}
-	virtual void BeginRenderViewFamily(FSceneViewFamily& ViewFamily);
+	UE_API virtual void BeginRenderViewFamily(FSceneViewFamily& ViewFamily);
 
 	ESpectatorScreenMode GetSpectatorScreenMode_RenderThread()
 	{
@@ -53,12 +55,12 @@ public:
 	}
 
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void UpdateSpectatorScreenMode_RenderThread() final;
+	UE_API virtual void UpdateSpectatorScreenMode_RenderThread() final;
 	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	virtual void RenderSpectatorScreen_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FTextureRHIRef SrcTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorScreen_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FTextureRHIRef SrcTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	virtual void RenderSpectatorScreen_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FTextureRHIRef SrcTexture, FTextureRHIRef LayersTexture, FVector2D WindowSize) final;
-	virtual void RenderSpectatorScreen_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FRDGTextureRef LayersTexture, FVector2f WindowSize);
+	UE_API virtual void RenderSpectatorScreen_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FTextureRHIRef SrcTexture, FTextureRHIRef LayersTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorScreen_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FRDGTextureRef LayersTexture, FVector2f WindowSize);
 
 protected:
 	UE_DEPRECATED(5.6, "This function is no longer used and will be removed.")
@@ -71,30 +73,30 @@ protected:
 	UE_DEPRECATED(5.6, "This function is no longer used and will be removed.")
 	virtual void SetSpectatorScreenModeTexturePlusEyeLayout_RenderThread(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) final {}
 
-	virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture);
+	UE_API virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture);
 	UE_DEPRECATED(5.6, "Use the FRHITextureDesc overload instead")
-	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) final;
+	UE_API virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) final;
 
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeSingleEyeLetterboxed(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeSingleEyeLetterboxed(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeUndistorted(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeUndistorted(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeDistorted(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeDistorted(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeSingleEye(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeSingleEye(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeTexture(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeTexture(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeMirrorAndTexture(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeMirrorAndTexture(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
-	virtual void RenderSpectatorModeSingleEyeCroppedToFill(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
+	UE_API virtual void RenderSpectatorModeSingleEyeCroppedToFill(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, FTextureRHIRef EyeTexture, FTextureRHIRef OtherTexture, FVector2D WindowSize) final;
 
-	virtual void AddSpectatorModePass(ESpectatorScreenMode SpectatorMode, class FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, FRDGTextureRef EyeTexture, FRDGTextureRef OtherTexture, FVector2f WindowSize);
+	UE_API virtual void AddSpectatorModePass(ESpectatorScreenMode SpectatorMode, class FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, FRDGTextureRef EyeTexture, FRDGTextureRef OtherTexture, FVector2f WindowSize);
 
 	UE_DEPRECATED(5.6, "Use GetFallbackRDGTexture instead")
-	virtual FRHITexture* GetFallbackRHITexture() const final;
-	virtual FRDGTextureRef GetFallbackRDGTexture(FRDGBuilder& GraphBuilder) const;
+	UE_API virtual FRHITexture* GetFallbackRHITexture() const final;
+	UE_API virtual FRDGTextureRef GetFallbackRDGTexture(FRDGBuilder& GraphBuilder) const;
 
 	static constexpr ESpectatorScreenMode DefaultSpectatorMode = ESpectatorScreenMode::SingleEyeCroppedToFill;
 
@@ -116,19 +118,19 @@ protected:
 	TArray<int32> DebugCanvasLayerIDs;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	class XRBASE_API Helpers
+	class Helpers
 	{
 	public:
-		static FIntRect GetEyeCroppedToFitRect(FVector2D EyeCenterPoint, const FIntRect& EyeRect, const FIntRect& TargetRect);
-		static FIntRect GetLetterboxedDestRect(const FIntRect& SrcRect, const FIntRect& TargetRect);
+		static UE_API FIntRect GetEyeCroppedToFitRect(FVector2D EyeCenterPoint, const FIntRect& EyeRect, const FIntRect& TargetRect);
+		static UE_API FIntRect GetLetterboxedDestRect(const FIntRect& SrcRect, const FIntRect& TargetRect);
 	};
 
 private:
 	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	void CopyEmulatedLayers(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, const FIntRect SrcRect, const FIntRect DstRect);
-	void CopyEmulatedLayers(FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, const FIntRect SrcRect, const FIntRect DstRect);
+	UE_API void CopyEmulatedLayers(FRHICommandListImmediate& RHICmdList, FTextureRHIRef TargetTexture, const FIntRect SrcRect, const FIntRect DstRect);
+	UE_API void CopyEmulatedLayers(FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, const FIntRect SrcRect, const FIntRect DstRect);
 
-	void AddSpectatorModePassTexturePlusEye(FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, FRDGTextureRef EyeTexture, FRDGTextureRef OtherTexture);
+	UE_API void AddSpectatorModePassTexturePlusEye(FRDGBuilder& GraphBuilder, FRDGTextureRef TargetTexture, FRDGTextureRef EyeTexture, FRDGTextureRef OtherTexture);
 
 	FHeadMountedDisplayBase* HMDDevice;
 	// Face locked stereo layers are composited to a single texture which has to be copied over to the spectator screen.
@@ -138,3 +140,5 @@ private:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRDGTextureRef StereoLayersTextureRDG;
 };
+
+#undef UE_API

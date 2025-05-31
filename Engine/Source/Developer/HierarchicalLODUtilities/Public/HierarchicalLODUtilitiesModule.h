@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API HIERARCHICALLODUTILITIES_API
+
 class FHierarchicalLODProxyProcessor;
 class IHierarchicalLODUtilities;
 
@@ -19,16 +21,18 @@ public:
 /**
 * IHierarchicalLODUtilities module interface
 */
-class HIERARCHICALLODUTILITIES_API FHierarchicalLODUtilitiesModule : public IHierarchicalLODUtilitiesModule
+class FHierarchicalLODUtilitiesModule : public IHierarchicalLODUtilitiesModule
 {
 public:
-	virtual void ShutdownModule() override;
-	virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
 
 	/** Returns the Proxy processor instance from within this module */
-	virtual FHierarchicalLODProxyProcessor* GetProxyProcessor() override;
-	virtual IHierarchicalLODUtilities* GetUtilities() override;
+	UE_API virtual FHierarchicalLODProxyProcessor* GetProxyProcessor() override;
+	UE_API virtual IHierarchicalLODUtilities* GetUtilities() override;
 private:
 	FHierarchicalLODProxyProcessor* ProxyProcessor;
 	IHierarchicalLODUtilities* Utilities;
 };
+
+#undef UE_API

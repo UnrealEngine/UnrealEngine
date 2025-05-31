@@ -18,6 +18,8 @@
 
 #include "RigVMActionMenuItem.generated.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class FReferenceCollector;
 class UBlueprintNodeSpawner;
 class UEdGraph;
@@ -34,7 +36,7 @@ struct FSlateBrush;
  * invoked from this class (separated to divide ui and node-spawning).
  */
 USTRUCT()
-struct RIGVMEDITOR_API FRigVMActionMenuItem : public FEdGraphSchemaAction
+struct FRigVMActionMenuItem : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 	static FName StaticGetTypeId() { static FName const TypeId("FRigVMActionMenuItem"); return TypeId; }
@@ -42,17 +44,17 @@ struct RIGVMEDITOR_API FRigVMActionMenuItem : public FEdGraphSchemaAction
 public:	
 	/** Constructors */
 	FRigVMActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner = nullptr) : Action(NodeSpawner), IconTint(FLinearColor::White), IconBrush(nullptr) {}
-	FRigVMActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner, FBlueprintActionUiSpec const& UiDef, IBlueprintNodeBinder::FBindingSet const& Bindings = IBlueprintNodeBinder::FBindingSet(), FText InNodeCategory = FText(), int32 InGrouping = 0);
+	UE_API FRigVMActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner, FBlueprintActionUiSpec const& UiDef, IBlueprintNodeBinder::FBindingSet const& Bindings = IBlueprintNodeBinder::FBindingSet(), FText InNodeCategory = FText(), int32 InGrouping = 0);
 	
 	// FEdGraphSchemaAction interface
 	virtual FName         GetTypeId() const final { return StaticGetTypeId(); }
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) final;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) final;
-	virtual void          AddReferencedObjects(FReferenceCollector& Collector) final;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) final;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) final;
+	UE_API virtual void          AddReferencedObjects(FReferenceCollector& Collector) final;
 	// End FEdGraphSchemaAction interface
 
 	/** @return */
-	UBlueprintNodeSpawner const* GetRawAction() const;
+	UE_API UBlueprintNodeSpawner const* GetRawAction() const;
 
 	/**
 	 * Retrieves the icon brush for this menu entry (to be displayed alongside
@@ -61,7 +63,7 @@ public:
 	 * @param  ColorOut	An output parameter that's filled in with the color to tint the brush with.
 	 * @return An slate brush to be used for this menu item in the action menu.
 	 */
-	FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
+	UE_API FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
 
 
 
@@ -75,3 +77,5 @@ private:
 	/** */
 	IBlueprintNodeBinder::FBindingSet Bindings;
 };
+
+#undef UE_API

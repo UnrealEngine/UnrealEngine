@@ -8,6 +8,8 @@
 #include "Overrides/SOverrideStatusWidget.h"
 #include "Overrides/OverrideStatusDetailsWidgetBuilder.h"
 
+#define UE_API ANIMATIONEDITORWIDGETS_API
+
 class FPropertyPath;
 class FOverrideStatusDetailsDisplayManager;
 
@@ -15,7 +17,7 @@ class FOverrideStatusDetailsDisplayManager;
  * Builder for the override status menu that goes on the top right side of each property
  * Component in the details panel
  */
-class ANIMATIONEDITORWIDGETS_API FOverrideStatusWidgetMenuBuilder : public FToolElementRegistrationArgs
+class FOverrideStatusWidgetMenuBuilder : public FToolElementRegistrationArgs
 {
 
 	DECLARE_DELEGATE(FResetToDefault);
@@ -25,12 +27,12 @@ public:
 	 * constructor
 	 *
 	 */
-	FOverrideStatusWidgetMenuBuilder(const FOverrideStatusSubject& InSubject, const TWeakPtr<FOverrideStatusDetailsDisplayManager>& InDisplayManager = TWeakPtr<FOverrideStatusDetailsDisplayManager>());
+	UE_API FOverrideStatusWidgetMenuBuilder(const FOverrideStatusSubject& InSubject, const TWeakPtr<FOverrideStatusDetailsDisplayManager>& InDisplayManager = TWeakPtr<FOverrideStatusDetailsDisplayManager>());
 
-	virtual ~FOverrideStatusWidgetMenuBuilder() override;
+	UE_API virtual ~FOverrideStatusWidgetMenuBuilder() override;
 
 	// returns the status of the override
-	EOverrideWidgetStatus::Type GetStatus() const;
+	UE_API EOverrideWidgetStatus::Type GetStatus() const;
 
 	// returns the attribute backing up the status of the override
 	TAttribute<EOverrideWidgetStatus::Type>& GetStatusAttribute() { return StatusAttribute; }
@@ -38,34 +40,34 @@ public:
 	/**
 	 * Override the active overrideable object at the given property path
 	 */
-	void AddOverride();
-	bool CanAddOverride() const;
-	FOverrideStatus_AddOverride& OnAddOverride();
+	UE_API void AddOverride();
+	UE_API bool CanAddOverride() const;
+	UE_API FOverrideStatus_AddOverride& OnAddOverride();
 	
 	/**
 	 * Clears any active overrides on the property / object
 	 */
-	void ClearOverride();
-	bool CanClearOverride() const;
-	FOverrideStatus_ClearOverride& OnClearOverride();
+	UE_API void ClearOverride();
+	UE_API bool CanClearOverride() const;
+	UE_API FOverrideStatus_ClearOverride& OnClearOverride();
 
 	/**
 	 * Override the active overrideable object at the given property path
 	 */
-	void ResetToDefault();
-	bool CanResetToDefault() const;
-	FOverrideStatus_ResetToDefault& OnResetToDefault();
-	FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
+	UE_API void ResetToDefault();
+	UE_API bool CanResetToDefault() const;
+	UE_API FOverrideStatus_ResetToDefault& OnResetToDefault();
+	UE_API FOverrideStatus_ValueDiffersFromDefault& OnValueDiffersFromDefault();
 
 	/**
 	 * Set up the menu
 	 */
-	void InitializeMenu();
+	UE_API void InitializeMenu();
 
 	/**
 	 * Fill this method in with your Slate to create it
 	 */
-	virtual TSharedPtr<SWidget> GenerateWidget() override;
+	UE_API virtual TSharedPtr<SWidget> GenerateWidget() override;
 
 private:
 	/**
@@ -89,3 +91,4 @@ private:
 	FOverrideStatus_ValueDiffersFromDefault ValueDiffersFromDefaultDelegate;
 };
 
+#undef UE_API

@@ -7,23 +7,25 @@
 #include "UObject/WeakObjectPtr.h"
 #include "AIGraphTypes.generated.h"
 
+#define UE_API AIGRAPH_API
+
 USTRUCT()
-struct AIGRAPH_API FGraphNodeClassData
+struct FGraphNodeClassData
 {
 	GENERATED_USTRUCT_BODY()
 
 	FGraphNodeClassData() {}
-	FGraphNodeClassData(UClass* InClass, const FString& InDeprecatedMessage);
-	FGraphNodeClassData(const FTopLevelAssetPath& InGeneratedClassPath, UClass* InClass);
-	FGraphNodeClassData(const FString& InAssetName, const FString& InGeneratedClassPackage, const FString& InClassName, UClass* InClass);
+	UE_API FGraphNodeClassData(UClass* InClass, const FString& InDeprecatedMessage);
+	UE_API FGraphNodeClassData(const FTopLevelAssetPath& InGeneratedClassPath, UClass* InClass);
+	UE_API FGraphNodeClassData(const FString& InAssetName, const FString& InGeneratedClassPackage, const FString& InClassName, UClass* InClass);
 
-	FString ToString() const;
-	FString GetClassName() const;
-	FText GetCategory() const;
-	FString GetDisplayName() const;
-	FText GetTooltip() const;
-	UClass* GetClass(bool bSilent = false);
-	bool IsAbstract() const;
+	UE_API FString ToString() const;
+	UE_API FString GetClassName() const;
+	UE_API FText GetCategory() const;
+	UE_API FString GetDisplayName() const;
+	UE_API FText GetTooltip() const;
+	UE_API UClass* GetClass(bool bSilent = false);
+	UE_API bool IsAbstract() const;
 
 	FORCEINLINE bool IsBlueprint() const { return AssetName.Len() > 0; }
 	FORCEINLINE bool IsDeprecated() const { return DeprecatedMessage.Len() > 0; }
@@ -60,7 +62,7 @@ private:
 	FString DeprecatedMessage;
 };
 
-struct AIGRAPH_API FGraphNodeClassNode
+struct FGraphNodeClassNode
 {
 	FGraphNodeClassData Data;
 	FString ParentClassName;
@@ -68,57 +70,59 @@ struct AIGRAPH_API FGraphNodeClassNode
 	TSharedPtr<FGraphNodeClassNode> ParentNode;
 	TArray<TSharedPtr<FGraphNodeClassNode> > SubNodes;
 
-	void AddUniqueSubNode(TSharedPtr<FGraphNodeClassNode> SubNode);
+	UE_API void AddUniqueSubNode(TSharedPtr<FGraphNodeClassNode> SubNode);
 };
 
-struct AIGRAPH_API FGraphNodeClassHelper
+struct FGraphNodeClassHelper
 {
 	DECLARE_MULTICAST_DELEGATE(FOnPackageListUpdated);
 
-	FGraphNodeClassHelper(UClass* InRootClass);
-	~FGraphNodeClassHelper();
+	UE_API FGraphNodeClassHelper(UClass* InRootClass);
+	UE_API ~FGraphNodeClassHelper();
 
-	void GatherClasses(const UClass* BaseClass, TArray<FGraphNodeClassData>& AvailableClasses);
-	static FString GetDeprecationMessage(const UClass* Class);
+	UE_API void GatherClasses(const UClass* BaseClass, TArray<FGraphNodeClassData>& AvailableClasses);
+	static UE_API FString GetDeprecationMessage(const UClass* Class);
 
-	void OnAssetAdded(const struct FAssetData& AssetData);
-	void OnAssetRemoved(const struct FAssetData& AssetData);
-	void InvalidateCache();
-	void OnReloadComplete(EReloadCompleteReason Reason);
+	UE_API void OnAssetAdded(const struct FAssetData& AssetData);
+	UE_API void OnAssetRemoved(const struct FAssetData& AssetData);
+	UE_API void InvalidateCache();
+	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 
-	static void AddUnknownClass(const FGraphNodeClassData& ClassData);
-	static bool IsClassKnown(const FGraphNodeClassData& ClassData);
-	static FOnPackageListUpdated OnPackageListUpdated;
+	static UE_API void AddUnknownClass(const FGraphNodeClassData& ClassData);
+	static UE_API bool IsClassKnown(const FGraphNodeClassData& ClassData);
+	static UE_API FOnPackageListUpdated OnPackageListUpdated;
 
-	static int32 GetObservedBlueprintClassCount(UClass* BaseNativeClass);
-	static void AddObservedBlueprintClasses(UClass* BaseNativeClass);
-	void UpdateAvailableBlueprintClasses();
+	static UE_API int32 GetObservedBlueprintClassCount(UClass* BaseNativeClass);
+	static UE_API void AddObservedBlueprintClasses(UClass* BaseNativeClass);
+	UE_API void UpdateAvailableBlueprintClasses();
 
 	/** Adds a single class to the list of hidden classes */
-	void AddForcedHiddenClass(UClass* Class);
+	UE_API void AddForcedHiddenClass(UClass* Class);
 
 	/** Overrides all previously set hidden classes */
-	void SetForcedHiddenClasses(const TSet<UClass*>& Classes);
+	UE_API void SetForcedHiddenClasses(const TSet<UClass*>& Classes);
 
-	void SetGatherBlueprints(bool bGather);
+	UE_API void SetGatherBlueprints(bool bGather);
 
 private:
 
 	UClass* RootNodeClass;
 	TSharedPtr<FGraphNodeClassNode> RootNode;
-	static TArray<FName> UnknownPackages;
-	static TMap<UClass*, int32> BlueprintClassCount;
+	static UE_API TArray<FName> UnknownPackages;
+	static UE_API TMap<UClass*, int32> BlueprintClassCount;
 	TSet<UClass*> ForcedHiddenClasses;
 	bool bGatherBlueprints = true;
 
-	TSharedPtr<FGraphNodeClassNode> CreateClassDataNode(const struct FAssetData& AssetData);
-	TSharedPtr<FGraphNodeClassNode> FindBaseClassNode(TSharedPtr<FGraphNodeClassNode> Node, const FString& ClassName);
-	void FindAllSubClasses(TSharedPtr<FGraphNodeClassNode> Node, TArray<FGraphNodeClassData>& AvailableClasses);
+	UE_API TSharedPtr<FGraphNodeClassNode> CreateClassDataNode(const struct FAssetData& AssetData);
+	UE_API TSharedPtr<FGraphNodeClassNode> FindBaseClassNode(TSharedPtr<FGraphNodeClassNode> Node, const FString& ClassName);
+	UE_API void FindAllSubClasses(TSharedPtr<FGraphNodeClassNode> Node, TArray<FGraphNodeClassData>& AvailableClasses);
 
-	void BuildClassGraph();
-	void AddClassGraphChildren(TSharedPtr<FGraphNodeClassNode> Node, TArray<TSharedPtr<FGraphNodeClassNode> >& NodeList);
+	UE_API void BuildClassGraph();
+	UE_API void AddClassGraphChildren(TSharedPtr<FGraphNodeClassNode> Node, TArray<TSharedPtr<FGraphNodeClassNode> >& NodeList);
 
-	bool IsHidingClass(UClass* Class);
-	bool IsHidingParentClass(UClass* Class);
-	bool IsPackageSaved(FName PackageName);
+	UE_API bool IsHidingClass(UClass* Class);
+	UE_API bool IsHidingParentClass(UClass* Class);
+	UE_API bool IsPackageSaved(FName PackageName);
 };
+
+#undef UE_API

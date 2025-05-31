@@ -11,12 +11,14 @@
 
 #include "BehaviorTreeGraph.generated.h"
 
+#define UE_API BEHAVIORTREEEDITOR_API
+
 class UBehaviorTreeGraphNode_Root;
 class UEdGraphNode;
 class UObject;
 
-UCLASS()
-class BEHAVIORTREEEDITOR_API UBehaviorTreeGraph : public UAIGraph
+UCLASS(MinimalAPI)
+class UBehaviorTreeGraph : public UAIGraph
 {
 	GENERATED_UCLASS_BODY()
 
@@ -37,43 +39,45 @@ class BEHAVIORTREEEDITOR_API UBehaviorTreeGraph : public UAIGraph
 	UPROPERTY()
 	TSubclassOf<UBehaviorTreeGraphNode_Root> RootNodeClass;
 
-	virtual void OnCreated() override;
-	virtual void OnLoaded() override;
-	virtual void Initialize() override;
-	void OnSave();
+	UE_API virtual void OnCreated() override;
+	UE_API virtual void OnLoaded() override;
+	UE_API virtual void Initialize() override;
+	UE_API void OnSave();
 
-	virtual void UpdateVersion() override;
-	virtual void MarkVersion() override;
-	virtual void UpdateAsset(int32 UpdateFlags = 0) override;
-	virtual void OnSubNodeDropped() override;
+	UE_API virtual void UpdateVersion() override;
+	UE_API virtual void MarkVersion() override;
+	UE_API virtual void UpdateAsset(int32 UpdateFlags = 0) override;
+	UE_API virtual void OnSubNodeDropped() override;
 
 	virtual bool DoesSupportServices() const { return true; }
 
-	void UpdateBlackboardChange();
-	void UpdateAbortHighlight(struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
-	void CreateBTFromGraph(class UBehaviorTreeGraphNode* RootEdNode);
-	void SpawnMissingNodes();
-	void UpdatePinConnectionTypes();
-	bool UpdateInjectedNodes();
-	void UpdateBrokenComposites();
-	class UEdGraphNode* FindInjectedNode(int32 Index);
-	void ReplaceNodeConnections(UEdGraphNode* OldNode, UEdGraphNode* NewNode);
-	void RebuildExecutionOrder();
-	void RebuildChildOrder(UEdGraphNode* ParentNode);
-	void SpawnMissingNodesForParallel();
-	void RemoveUnknownSubNodes();
+	UE_API void UpdateBlackboardChange();
+	UE_API void UpdateAbortHighlight(struct FAbortDrawHelper& Mode0, struct FAbortDrawHelper& Mode1);
+	UE_API void CreateBTFromGraph(class UBehaviorTreeGraphNode* RootEdNode);
+	UE_API void SpawnMissingNodes();
+	UE_API void UpdatePinConnectionTypes();
+	UE_API bool UpdateInjectedNodes();
+	UE_API void UpdateBrokenComposites();
+	UE_API class UEdGraphNode* FindInjectedNode(int32 Index);
+	UE_API void ReplaceNodeConnections(UEdGraphNode* OldNode, UEdGraphNode* NewNode);
+	UE_API void RebuildExecutionOrder();
+	UE_API void RebuildChildOrder(UEdGraphNode* ParentNode);
+	UE_API void SpawnMissingNodesForParallel();
+	UE_API void RemoveUnknownSubNodes();
 
-	void AutoArrange();
+	UE_API void AutoArrange();
 
 protected:
 
-	void CollectAllNodeInstances(TSet<UObject*>& NodeInstances) override;
+	UE_API void CollectAllNodeInstances(TSet<UObject*>& NodeInstances) override;
 
 #if WITH_EDITOR
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 
-	void UpdateVersion_UnifiedSubNodes();
-	void UpdateVersion_InnerGraphWhitespace();
-	void UpdateVersion_RunBehaviorInSeparateGraph();
+	UE_API void UpdateVersion_UnifiedSubNodes();
+	UE_API void UpdateVersion_InnerGraphWhitespace();
+	UE_API void UpdateVersion_RunBehaviorInSeparateGraph();
 };
+
+#undef UE_API

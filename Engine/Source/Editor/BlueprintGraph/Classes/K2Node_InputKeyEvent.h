@@ -14,12 +14,14 @@
 
 #include "K2Node_InputKeyEvent.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class UClass;
 class UDynamicBlueprintBinding;
 class UObject;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_InputKeyEvent : public UK2Node_Event
+UCLASS(MinimalAPI)
+class UK2Node_InputKeyEvent : public UK2Node_Event
 {
 	GENERATED_UCLASS_BODY()
 
@@ -39,7 +41,9 @@ class BLUEPRINTGRAPH_API UK2Node_InputKeyEvent : public UK2Node_Event
 	uint32 bOverrideParentBinding:1;
 
 	//~ Begin UK2Node Interface
-	virtual UClass* GetDynamicBindingClass() const override;
-	virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
+	UE_API virtual UClass* GetDynamicBindingClass() const override;
+	UE_API virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
 	//~ End UK2Node Interface
 };
+
+#undef UE_API

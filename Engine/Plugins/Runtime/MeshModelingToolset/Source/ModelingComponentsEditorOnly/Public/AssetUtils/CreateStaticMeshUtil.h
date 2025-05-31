@@ -37,7 +37,7 @@ namespace AssetUtils
 	 * Only one of the arrays should be initialized, and it's size should be equal to 
 	 * the number of LODs specified for the Asset.
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FStaticMeshAssetMeshes
+	struct FStaticMeshAssetMeshes
 	{
 		TArray<const UE::Geometry::FDynamicMesh3*> DynamicMeshes;
 		TArray<const FMeshDescription*> MeshDescriptions;
@@ -47,7 +47,7 @@ namespace AssetUtils
 	/**
 	 * Options for new UStaticMesh asset created by Create() functions below.
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FStaticMeshAssetOptions
+	struct FStaticMeshAssetOptions
 	{
 		// this package will be used if it is not null, otherwise a new package will be created at NewAssetPath
 		UPackage* UsePackage = nullptr;
@@ -108,7 +108,7 @@ namespace AssetUtils
 	 * Output information about a newly-created StaticMesh, returned by Create functions below.
 	 * Some fields may be null, if the relevant function did not create that type of object
 	 */
-	struct MODELINGCOMPONENTSEDITORONLY_API FStaticMeshResults
+	struct FStaticMeshResults
 	{
 		/** UStaticMesh asset that was created */
 		UStaticMesh* StaticMesh = nullptr;

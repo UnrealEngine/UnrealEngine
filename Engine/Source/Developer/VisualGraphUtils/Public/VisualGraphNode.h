@@ -8,9 +8,11 @@
 #include "Misc/Optional.h"
 #include "VisualGraphElement.h"
 
+#define UE_API VISUALGRAPHUTILS_API
+
 class FVisualGraph;
 
-class VISUALGRAPHUTILS_API FVisualGraphNode : public FVisualGraphElement
+class FVisualGraphNode : public FVisualGraphElement
 {
 public:
 
@@ -27,7 +29,7 @@ public:
 
 protected:
 
-	virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
+	UE_API virtual FString DumpDot(const FVisualGraph* InGraph, int32 InIndendation) const override;
 
 	TOptional<EVisualGraphShape> Shape;
 	int32 SubGraphIndex;
@@ -35,3 +37,5 @@ protected:
 	friend class FVisualGraph;
 	friend class FVisualGraphSubGraph;
 };
+
+#undef UE_API

@@ -7,13 +7,15 @@
 #include "../BlobHandle.h"
 #include "IO/IoHash.h"
 
+#define UE_API HORDE_API
+
 class FBlobReader;
 class FBlobWriter;
 
 /**
  * Entry for a directory within a directory node
  */
-class HORDE_API FDirectoryEntry
+class FDirectoryEntry
 {
 public:
 	FBlobHandle Target;
@@ -25,9 +27,11 @@ public:
 	/** Name of this directory. */
 	const FUtf8String Name;
 
-	FDirectoryEntry(FBlobHandle InTarget, const FIoHash& InTargetHash, FUtf8String InName, int64 InLength);
-	~FDirectoryEntry();
+	UE_API FDirectoryEntry(FBlobHandle InTarget, const FIoHash& InTargetHash, FUtf8String InName, int64 InLength);
+	UE_API ~FDirectoryEntry();
 
-	static FDirectoryEntry Read(FBlobReader& Reader);
-	void Write(FBlobWriter& Writer) const;
+	static UE_API FDirectoryEntry Read(FBlobReader& Reader);
+	UE_API void Write(FBlobWriter& Writer) const;
 };
+
+#undef UE_API

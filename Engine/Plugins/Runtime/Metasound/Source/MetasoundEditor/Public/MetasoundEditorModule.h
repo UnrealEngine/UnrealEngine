@@ -14,6 +14,8 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDEDITOR_API
+
 // Forward Declarations
 struct FAudioMeterDefaultColorStyle;
 struct FAudioOscilloscopePanelStyle;
@@ -75,7 +77,7 @@ namespace Metasound
 		DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnCreateGraphNodeVisualizationWidget, const FCreateGraphNodeVisualizationWidgetParams&);
 
 
-		class METASOUNDEDITOR_API IMetasoundEditorModule : public IModuleInterface
+		class IMetasoundEditorModule : public IModuleInterface
 		{
 		public:
 			UE_DEPRECATED(5.3, "IsExplicitProxyClass is deprecated, use Metasound::Frontend::FDataTypeRegistryInfo::bIsExplicit")
@@ -91,10 +93,10 @@ namespace Metasound
 			virtual void PrimeAssetRegistryAsync() { }
 
 			UE_DEPRECATED(5.5, "Prime no longer supported (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
-			virtual EAssetPrimeStatus GetAssetRegistryPrimeStatus() const;
+			UE_API virtual EAssetPrimeStatus GetAssetRegistryPrimeStatus() const;
 
 			UE_DEPRECATED(5.5, "Use FMetaSoundAssetManager::IsInitialAssetScanComplete instead")
-			virtual EAssetScanStatus GetAssetRegistryScanStatus() const;
+			UE_API virtual EAssetScanStatus GetAssetRegistryScanStatus() const;
 
 			virtual TUniquePtr<FMetasoundDefaultLiteralCustomizationBase> CreateMemberDefaultLiteralCustomization(UClass& InClass, IDetailCategoryBuilder& DefaultCategoryBuilder) const = 0;
 
@@ -136,3 +138,5 @@ namespace Metasound
 		};
 	} // namespace Editor
 } // namespace Metasound
+
+#undef UE_API

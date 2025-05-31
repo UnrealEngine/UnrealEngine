@@ -7,7 +7,7 @@
 #include "Modules/ModuleInterface.h"
 
 /** Interface for TraceInsightsCore module. */
-class TRACEINSIGHTSCORE_API ITraceInsightsCoreModule : public IModuleInterface
+class ITraceInsightsCoreModule : public IModuleInterface
 {
 public:
 	virtual ~ITraceInsightsCoreModule()

@@ -8,6 +8,8 @@
 
 #include "ScriptableClickDragTool.generated.h"
 
+#define UE_API SCRIPTABLETOOLSFRAMEWORK_API
+
 class UClickDragInputBehavior;
 class UMouseHoverBehavior;
 
@@ -19,8 +21,8 @@ class UMouseHoverBehavior;
  * Note: Currently these interactions are only supported for mouse devices, or devices remapped to 
  * be a mouse by the UInputRouter. Also currently only the left-mouse-button is supported.
  */
-UCLASS()
-class SCRIPTABLETOOLSFRAMEWORK_API UScriptableClickDragTool : public UScriptableInteractiveTool, public IClickDragBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UScriptableClickDragTool : public UScriptableInteractiveTool, public IClickDragBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -45,36 +47,36 @@ public:
 public:
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
-	FInputRayHit TestIfCanBeginClickDrag(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API FInputRayHit TestIfCanBeginClickDrag(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers);
 
-	virtual FInputRayHit TestIfCanBeginClickDrag_Implementation(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers);
-
-
-	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
-	void OnDragBegin(FInputDeviceRay StartPosition, const FScriptableToolModifierStates& Modifiers);
-
-	virtual void OnDragBegin_Implementation(FInputDeviceRay StartPosition, const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual FInputRayHit TestIfCanBeginClickDrag_Implementation(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers);
 
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
-	void OnDragUpdatePosition(FInputDeviceRay NewPosition, const FScriptableToolModifierStates& Modifiers);
+	UE_API void OnDragBegin(FInputDeviceRay StartPosition, const FScriptableToolModifierStates& Modifiers);
 
-	virtual void OnDragUpdatePosition_Implementation(FInputDeviceRay NewPosition, const FScriptableToolModifierStates& Modifiers);
-
-
-	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
-	void OnDragEnd(FInputDeviceRay EndPosition, const FScriptableToolModifierStates& Modifiers);
-
-	virtual void OnDragEnd_Implementation(FInputDeviceRay EndPosition, const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual void OnDragBegin_Implementation(FInputDeviceRay StartPosition, const FScriptableToolModifierStates& Modifiers);
 
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
-	void OnDragSequenceCancelled();
+	UE_API void OnDragUpdatePosition(FInputDeviceRay NewPosition, const FScriptableToolModifierStates& Modifiers);
 
-	virtual void OnDragSequenceCancelled_Implementation();
+	UE_API virtual void OnDragUpdatePosition_Implementation(FInputDeviceRay NewPosition, const FScriptableToolModifierStates& Modifiers);
+
+
+	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
+	UE_API void OnDragEnd(FInputDeviceRay EndPosition, const FScriptableToolModifierStates& Modifiers);
+
+	UE_API virtual void OnDragEnd_Implementation(FInputDeviceRay EndPosition, const FScriptableToolModifierStates& Modifiers);
+
+
+	UFUNCTION(BlueprintNativeEvent, Category = "ClickDrag Events")
+	UE_API void OnDragSequenceCancelled();
+
+	UE_API virtual void OnDragSequenceCancelled_Implementation();
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input")
-	UPARAM(DisplayName="In ClickDrag State") bool InActiveClickDrag() const;
+	UE_API UPARAM(DisplayName="In ClickDrag State") bool InActiveClickDrag() const;
 
 	//
 	// Hover Support API
@@ -95,9 +97,9 @@ public:
 	 * @return a FInputRayHit indicating a hit (true/false) and the hit depth along the hit-ray (0 for "always consume")
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Hover Events")
-	FInputRayHit OnHoverHitTest(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API FInputRayHit OnHoverHitTest(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
-	virtual FInputRayHit OnHoverHitTest_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual FInputRayHit OnHoverHitTest_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
 	/**
 	 * Begin a sequence of Hover input events 
@@ -105,9 +107,9 @@ public:
 	 * @param Modifiers current modifier key/button state
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Hover Events")
-	void OnHoverBegin(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API void OnHoverBegin(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
-	virtual void OnHoverBegin_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual void OnHoverBegin_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
 	/**
 	 * Update an active Hover sequence. OnHoverUpdate is only ever called between OnHoverBegin and OnHoverEnd
@@ -116,22 +118,22 @@ public:
 	 * @return true to continue hovering, false to stop receiving additional hover events
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Hover Events")
-	UPARAM(DisplayName="Continue Hovering") bool
+	UE_API UPARAM(DisplayName="Continue Hovering") bool
 	OnHoverUpdate(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
-	virtual bool OnHoverUpdate_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual bool OnHoverUpdate_Implementation(FInputDeviceRay HoverPos, const FScriptableToolModifierStates& Modifiers);
 
 	/**
 	 * Indicate that an active captured Hover sequence has ended. The device may no longer be in the viewport, so no position can be provided.
 	 * @param Modifiers current modifier key/button state
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Hover Events")
-	void OnHoverEnd(const FScriptableToolModifierStates& Modifiers);
+	UE_API void OnHoverEnd(const FScriptableToolModifierStates& Modifiers);
 
-	virtual void OnHoverEnd_Implementation(const FScriptableToolModifierStates& Modifiers);
+	UE_API virtual void OnHoverEnd_Implementation(const FScriptableToolModifierStates& Modifiers);
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Input")
-	UPARAM(DisplayName="In Hover State") bool InActiveHover() const;
+	UE_API UPARAM(DisplayName="In Hover State") bool InActiveHover() const;
 
 	//
 	// Modifer Buttons Support API
@@ -140,24 +142,24 @@ public:
 
 	/** @return true if the Shift key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Shift Down") bool IsShiftDown() const;
+	UE_API UPARAM(DisplayName="Shift Down") bool IsShiftDown() const;
 
 	/** @return true if the Ctrl key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Ctrl Down") bool IsCtrlDown() const;
+	UE_API UPARAM(DisplayName="Ctrl Down") bool IsCtrlDown() const;
 
 	/** @return true if the Alt key is currently held down */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	UPARAM(DisplayName="Alt Down") bool IsAltDown() const;
+	UE_API UPARAM(DisplayName="Alt Down") bool IsAltDown() const;
 
 	/** @return a struct containing the current Modifier key states */
 	UFUNCTION(BlueprintCallable, Category="ScriptableTool|Input")
-	FScriptableToolModifierStates GetActiveModifiers();
+	UE_API FScriptableToolModifierStates GetActiveModifiers();
 
 
 
 public:
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<UClickDragInputBehavior> ClickDragBehavior;
@@ -174,17 +176,19 @@ public:
 	bool bAltModifier = false;
 
 	// IClickDragBehaviorTarget API
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
 
 	// IHoverBehaviorTarget API
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos);
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos);
-	virtual void OnEndHover();
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos);
+	UE_API virtual void OnEndHover();
 
 };
+
+#undef UE_API

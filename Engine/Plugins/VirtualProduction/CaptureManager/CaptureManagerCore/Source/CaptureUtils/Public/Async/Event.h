@@ -16,18 +16,20 @@
 
 #include <atomic>
 
+#define UE_API CAPTUREUTILS_API
+
 namespace UE::CaptureManager
 {
 
 // Base class for all event sublasses
-class CAPTUREUTILS_API FCaptureEvent
+class FCaptureEvent
 {
 public:
-	const FString& GetName() const;
-	virtual ~FCaptureEvent();
+	UE_API const FString& GetName() const;
+	UE_API virtual ~FCaptureEvent();
 
 protected:
-	FCaptureEvent(FString InName);
+	UE_API FCaptureEvent(FString InName);
 
 
 private:
@@ -58,3 +60,5 @@ public:
 };
 
 }
+
+#undef UE_API

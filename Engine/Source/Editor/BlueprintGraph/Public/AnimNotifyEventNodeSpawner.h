@@ -6,8 +6,10 @@
 
 #include "AnimNotifyEventNodeSpawner.generated.h"
 
-UCLASS(Transient)
-class BLUEPRINTGRAPH_API UAnimNotifyEventNodeSpawner : public UBlueprintEventNodeSpawner
+#define UE_API BLUEPRINTGRAPH_API
+
+UCLASS(MinimalAPI, Transient)
+class UAnimNotifyEventNodeSpawner : public UBlueprintEventNodeSpawner
 {
 	GENERATED_BODY()
 
@@ -18,7 +20,7 @@ public:
 	 * @param  NotifyName	The name you want assigned to the event.
 	 * @return A newly allocated instance of this class.
 	 */
-	static UAnimNotifyEventNodeSpawner* Create(const FSoftObjectPath& InSkeletonObjectPath, FName InNotifyName);
+	static UE_API UAnimNotifyEventNodeSpawner* Create(const FSoftObjectPath& InSkeletonObjectPath, FName InNotifyName);
 
 	/** @return the skeleton object path */
 	const FSoftObjectPath& GetSkeletonObjectPath() const { return SkeletonObjectPath; }
@@ -28,3 +30,5 @@ private:
 	UPROPERTY()
 	FSoftObjectPath SkeletonObjectPath;
 };
+
+#undef UE_API

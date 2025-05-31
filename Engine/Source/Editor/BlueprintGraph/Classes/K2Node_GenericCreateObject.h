@@ -9,20 +9,22 @@
 
 #include "K2Node_GenericCreateObject.generated.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FKismetCompilerContext;
 class UEdGraph;
 class UK2Node_CallFunction;
 class UObject;
 
-UCLASS()
-class BLUEPRINTGRAPH_API UK2Node_GenericCreateObject : public UK2Node_ConstructObjectFromClass
+UCLASS(MinimalAPI)
+class UK2Node_GenericCreateObject : public UK2Node_ConstructObjectFromClass
 {
 	GENERATED_BODY()
 
 	//~ Begin UEdGraphNode Interface.
-	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual void EarlyValidation(class FCompilerResultsLog& MessageLog) const override;
-	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
+	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual void EarlyValidation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
 	//~ End UEdGraphNode Interface.
 
 	virtual bool UseWorldContext() const override { return false; }
@@ -37,5 +39,7 @@ class BLUEPRINTGRAPH_API UK2Node_GenericCreateObject : public UK2Node_ConstructO
 	 *
 	 * @return	true on success.
 	 */
-	bool ExpandDefaultToSelfPin(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, UK2Node_CallFunction* CallCreateNode);
+	UE_API bool ExpandDefaultToSelfPin(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph, UK2Node_CallFunction* CallCreateNode);
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 
 #include "SkinWeightsBindingTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
+
 class UMeshOpPreviewWithBackgroundCompute;
 struct FDynamicMeshOpResult;
 struct FMeshDescription;
@@ -27,16 +29,16 @@ namespace UE::Geometry
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkinWeightsBindingToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class USkinWeightsBindingToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 // A mirror of UE::Geometry::ESkinBindingType
@@ -47,8 +49,8 @@ enum class ESkinWeightsBindType : uint8
 	GeodesicVoxel = 1 UMETA(DisplayName = "Geodesic Voxel"),
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkinWeightsBindingToolProperties : 
+UCLASS(MinimalAPI)
+class USkinWeightsBindingToolProperties : 
 	public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -79,8 +81,8 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLY_API USkinWeightsBindingTool :
+UCLASS(MinimalAPI)
+class USkinWeightsBindingTool :
 	public UMultiSelectionMeshEditingTool,
 	public UE::Geometry::IDynamicMeshOperatorFactory,
 	public ISkeletalMeshEditingInterface
@@ -88,23 +90,23 @@ class MESHMODELINGTOOLSEDITORONLY_API USkinWeightsBindingTool :
 	GENERATED_BODY()
 
 public:
-	USkinWeightsBindingTool();
-	virtual ~USkinWeightsBindingTool() override;
+	UE_API USkinWeightsBindingTool();
+	UE_API virtual ~USkinWeightsBindingTool() override;
 
-	void Init(const FToolBuilderState& InSceneState);
+	UE_API void Init(const FToolBuilderState& InSceneState);
 	
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 	
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<USkinWeightsBindingToolProperties> Properties = nullptr;
@@ -121,20 +123,22 @@ protected:
 
 	FReferenceSkeleton ReferenceSkeleton;
 	
-	void GenerateAsset(const FDynamicMeshOpResult& Result);
+	UE_API void GenerateAsset(const FDynamicMeshOpResult& Result);
 
-	static FVector4f WeightToColor(float Value);
-	void UpdateVisualization(bool bInForce = false);
+	static UE_API FVector4f WeightToColor(float Value);
+	UE_API void UpdateVisualization(bool bInForce = false);
 
 	UPROPERTY()
 	TWeakObjectPtr<USkeletalMeshEditorContextObjectBase> EditorContext = nullptr;
 
 	// updates the skin weights using the operator's result
-	bool UpdateSkinWeightsFromDynamicMesh(UE::Geometry::FDynamicMesh3& InResultMesh) const;
+	UE_API bool UpdateSkinWeightsFromDynamicMesh(UE::Geometry::FDynamicMesh3& InResultMesh) const;
 	
 	// ISkeletalMeshEditionInterface
-	virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
+	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
 	// Pending update function */
 	TFunction<void()> PendingUpdateFunction;
 };
+
+#undef UE_API
