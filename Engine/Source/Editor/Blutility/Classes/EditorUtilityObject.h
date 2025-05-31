@@ -26,7 +26,7 @@ class UEditorUtilityObject : public UObject, public IAssetRegistryTagProviderInt
 	UE_API void Run();
 
 	// we use this to call tool started delegate
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 	//~ Begin IAssetRegistryTagProviderInterface interface
 	virtual bool ShouldAddCDOTagsToBlueprintClass() const override 
