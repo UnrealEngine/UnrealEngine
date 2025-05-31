@@ -361,7 +361,7 @@ FBoolConfigValueHelper::FBoolConfigValueHelper(const TCHAR* Section, const TCHAR
 FScriptExceptionHandler
 ----------------------------------------------------------------------------*/
 
-UE_DEFINE_THREAD_SINGLETON_TLS(FScriptExceptionHandler)
+UE_DEFINE_THREAD_SINGLETON_TLS(FScriptExceptionHandler, CORE_API)
 
 FScriptExceptionHandlerFunc FScriptExceptionHandler::DefaultExceptionHandler = &FScriptExceptionHandler::LoggingExceptionHandler;
 

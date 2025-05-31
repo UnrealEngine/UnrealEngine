@@ -6,7 +6,7 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
-UE_DEFINE_THREAD_SINGLETON_TLS(FChaosVDThreadContext)
+UE_DEFINE_THREAD_SINGLETON_TLS(FChaosVDThreadContext, CHAOS_API)
 
 bool FChaosVDThreadContext::GetCurrentContext(FChaosVDContext& OutContext)
 {

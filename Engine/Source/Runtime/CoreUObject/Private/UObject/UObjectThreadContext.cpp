@@ -13,7 +13,7 @@
 
 DEFINE_LOG_CATEGORY(LogUObjectThreadContext);
 
-UE_DEFINE_THREAD_SINGLETON_TLS(FUObjectThreadContext)
+UE_DEFINE_THREAD_SINGLETON_TLS(FUObjectThreadContext, COREUOBJECT_API)
 
 FUObjectThreadContext::FUObjectThreadContext()
 : IsRoutingPostLoad(false)

@@ -4,7 +4,7 @@
 #include "ChaosCheck.h"
 
 #if PHYSICS_THREAD_CONTEXT
-UE_DEFINE_THREAD_SINGLETON_TLS(Chaos::FPhysicsThreadContext)
+UE_DEFINE_THREAD_SINGLETON_TLS(Chaos::FPhysicsThreadContext, CHAOS_API)
 #endif
 
 namespace Chaos

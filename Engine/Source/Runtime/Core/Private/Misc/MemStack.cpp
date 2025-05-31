@@ -409,7 +409,7 @@ bool FMemStackBase::ContainsPointer(const void* Pointer) const
 	return false;
 }
 
-UE_DEFINE_THREAD_SINGLETON_TLS(FMemStack)
+UE_DEFINE_THREAD_SINGLETON_TLS(FMemStack, CORE_API)
 
 
 FORCENOINLINE void UE::Core::Private::OnInvalidMemStackAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)

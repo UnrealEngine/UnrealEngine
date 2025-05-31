@@ -8,7 +8,7 @@ UE_TRACE_CHANNEL_DEFINE(ThreadIdleScopeChannel);
 TRACE_CPUPROFILER_EVENT_DECLARE(ThreadIdleScopeTraceEventId);
 #endif
 
-UE_DEFINE_THREAD_SINGLETON_TLS(UE::Stats::FThreadIdleStats)
+UE_DEFINE_THREAD_SINGLETON_TLS(UE::Stats::FThreadIdleStats, CORE_API)
 
 namespace UE::Stats
 {
