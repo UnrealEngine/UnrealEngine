@@ -20,6 +20,8 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FCurveEditorAxis;
 class FName;
@@ -49,7 +51,7 @@ namespace UE::CurveEditor
 /**
  * Class that models an underlying curve data structure through a generic abstraction that the curve editor understands.
  */
-class CURVEEDITOR_API FCurveModel
+class FCurveModel
 {
 public:
 
@@ -209,7 +211,7 @@ public:
 	 * @param OutPreviousKeyHandle The key with time <= InTime that is closest to InTime. Unset if there is no such key.
 	 * @param OutNextKeyHandle The key with time >= InTime that is closest to InTime. Unset if there is no such key.
 	 */
-	virtual void GetClosestKeysTo(double InTime, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const;
+	UE_API virtual void GetClosestKeysTo(double InTime, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const;
 
 	/**
 	 * Get the interpolation mode to use at a specified time
@@ -396,12 +398,12 @@ public:
 	/**
 	 * Helper function for assigning a the same attributes to a number of keys
 	 */
-	void SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, const FKeyAttributes& InAttributes, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified);
+	UE_API void SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, const FKeyAttributes& InAttributes, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified);
 
 	/**
 	 * Helper function for adding a single key to this curve
 	 */
-	TOptional<FKeyHandle> AddKey(const FKeyPosition& NewKeyPosition, const FKeyAttributes& InAttributes);
+	UE_API TOptional<FKeyHandle> AddKey(const FKeyPosition& NewKeyPosition, const FKeyAttributes& InAttributes);
 
 
 	/**
@@ -655,3 +657,5 @@ private:
 	 */
 	TOptional<FCurveModelID> CurveId;
 };
+
+#undef UE_API

@@ -16,6 +16,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#define UE_API EDITORCONFIG_API
+
 class FArrayProperty;
 class FJsonObject;
 class FJsonValue;
@@ -27,7 +29,7 @@ class UClass;
 class UObject;
 class UStruct;
 
-class EDITORCONFIG_API FEditorConfig
+class FEditorConfig
 {
 public:
 	enum class EPropertyFilter
@@ -36,13 +38,13 @@ public:
 		MetadataOnly
 	};
 
-	FEditorConfig();
+	UE_API FEditorConfig();
 
-	void SetParent(TSharedPtr<FEditorConfig> InConfig);
+	UE_API void SetParent(TSharedPtr<FEditorConfig> InConfig);
 
-	bool LoadFromString(FStringView Content);
-	bool LoadFromFile(FStringView FilePath);
-	bool SaveToString(FString& OutResult) const;
+	UE_API bool LoadFromString(FStringView Content);
+	UE_API bool LoadFromFile(FStringView FilePath);
+	UE_API bool SaveToString(FString& OutResult) const;
 
 	bool IsValid() const { return JsonConfig.IsValid() && JsonConfig->IsValid(); }
 
@@ -59,8 +61,8 @@ public:
 	template <typename T>
 	bool TryGetRootUObject(T* OutValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly) const;
 
-	bool TryGetRootStruct(const UStruct* Class, void* OutValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly) const;
-	bool TryGetRootUObject(const UClass* Class, UObject* OutValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly) const;
+	UE_API bool TryGetRootStruct(const UStruct* Class, void* OutValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly) const;
+	UE_API bool TryGetRootUObject(const UClass* Class, UObject* OutValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly) const;
 
 	template <typename T>
 	void SetStruct(FStringView Key, const T& InValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
@@ -72,12 +74,12 @@ public:
 	template <typename T>
 	void SetRootUObject(const T& InValue, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
 
-	void SetRootStruct(const UStruct* Class, const void* Instance, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
-	void SetRootUObject(const UClass* Class, const UObject* Instance, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
+	UE_API void SetRootStruct(const UStruct* Class, const void* Instance, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
+	UE_API void SetRootUObject(const UClass* Class, const UObject* Instance, EPropertyFilter Filter = EPropertyFilter::MetadataOnly);
 
-	bool HasOverride(FStringView Key) const;
+	UE_API bool HasOverride(FStringView Key) const;
 
-	void OnSaved();
+	UE_API void OnSaved();
 
 	DECLARE_EVENT_OneParam(FEditorConfig, FOnEditorConfigDirtied, const FEditorConfig&);
 	FOnEditorConfigDirtied& OnEditorConfigDirtied() { return EditorConfigDirtiedEvent; }
@@ -86,20 +88,20 @@ private:
 
 	friend class UEditorConfigSubsystem; // for access to LoadFromFile and SaveToFile
 
-	static void ReadUObject(const TSharedPtr<FJsonObject>& JsonObject, const UClass* Class, UObject* Instance, EPropertyFilter Filter);
-	static void ReadStruct(const TSharedPtr<FJsonObject>& JsonObject, const UStruct* Struct, void* Instance, UObject* Owner, EPropertyFilter Filter);
-	static void ReadValue(const TSharedPtr<FJsonValue>& JsonValue, const FProperty* Property, void* DataPtr, UObject* Owner);
+	static UE_API void ReadUObject(const TSharedPtr<FJsonObject>& JsonObject, const UClass* Class, UObject* Instance, EPropertyFilter Filter);
+	static UE_API void ReadStruct(const TSharedPtr<FJsonObject>& JsonObject, const UStruct* Struct, void* Instance, UObject* Owner, EPropertyFilter Filter);
+	static UE_API void ReadValue(const TSharedPtr<FJsonValue>& JsonValue, const FProperty* Property, void* DataPtr, UObject* Owner);
 	
-	static TSharedPtr<FJsonObject> WriteStruct(const UStruct* Struct, const void* Instance, const void* Defaults, EPropertyFilter Filter);
-	static TSharedPtr<FJsonObject> WriteUObject(const UClass* Class, const UObject* Instance, EPropertyFilter Filter);
-	static TSharedPtr<FJsonValue> WriteArray(const FArrayProperty* ArrayProperty, const void* DataPtr);
-	static TSharedPtr<FJsonValue> WriteSet(const FSetProperty* Property, const void* DataPtr);
-	static TSharedPtr<FJsonValue> WriteMap(const FMapProperty* Property, const void* DataPtr);
-	static TSharedPtr<FJsonValue> WriteValue(const FProperty* Property, const void* DataPtr, const void* Defaults);
+	static UE_API TSharedPtr<FJsonObject> WriteStruct(const UStruct* Struct, const void* Instance, const void* Defaults, EPropertyFilter Filter);
+	static UE_API TSharedPtr<FJsonObject> WriteUObject(const UClass* Class, const UObject* Instance, EPropertyFilter Filter);
+	static UE_API TSharedPtr<FJsonValue> WriteArray(const FArrayProperty* ArrayProperty, const void* DataPtr);
+	static UE_API TSharedPtr<FJsonValue> WriteSet(const FSetProperty* Property, const void* DataPtr);
+	static UE_API TSharedPtr<FJsonValue> WriteMap(const FMapProperty* Property, const void* DataPtr);
+	static UE_API TSharedPtr<FJsonValue> WriteValue(const FProperty* Property, const void* DataPtr, const void* Defaults);
 
-	bool SaveToFile(FStringView FilePath) const;
+	UE_API bool SaveToFile(FStringView FilePath) const;
 
-	void SetDirty();
+	UE_API void SetDirty();
 
 private:
 	TSharedPtr<UE::FJsonConfig> JsonConfig;
@@ -239,3 +241,5 @@ void FEditorConfig::SetRootUObject(const T& InValue, EPropertyFilter Filter)
 		SetRootUObject(T::StaticClass(), &InValue, Filter);
 	}
 }
+
+#undef UE_API

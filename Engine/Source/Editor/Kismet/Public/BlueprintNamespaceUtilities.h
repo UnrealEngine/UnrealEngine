@@ -9,6 +9,8 @@
 #include "Misc/CoreMiscDefines.h"
 #include "UObject/SoftObjectPath.h"
 
+#define UE_API KISMET_API
+
 class FProperty;
 class UBlueprint;
 class UObject;
@@ -26,7 +28,7 @@ enum class EDefaultBlueprintNamespaceType
 };
 
 /** A wrapper struct around various Blueprint namespace utility and support methods. */
-struct KISMET_API FBlueprintNamespaceUtilities
+struct FBlueprintNamespaceUtilities
 {
 public:
 	/**
@@ -35,7 +37,7 @@ public:
 	 * @param InAssetData	Input asset data.
 	 * @return The unique Blueprint namespace identifier associated with the given asset, or an empty string if the asset belongs to the global namespace (default).
 	 */
-	static FString GetAssetNamespace(const FAssetData& InAssetData);
+	static UE_API FString GetAssetNamespace(const FAssetData& InAssetData);
 
 	/**
 	 * Analyzes the given object to determine its explicitly-assigned namespace identifier, or otherwise returns its default namespace.
@@ -43,7 +45,7 @@ public:
 	 * @param InObject		A reference to the input object.
 	 * @return The unique Blueprint namespace identifier associated with the given object, or an empty string if the object belongs to the global namespace (default).
 	 */
-	static FString GetObjectNamespace(const UObject* InObject);
+	static UE_API FString GetObjectNamespace(const UObject* InObject);
 
 	/**
 	 * Analyzes the given object path to determine its explicitly-assigned namespace identifier, or otherwise returns its default namespace.
@@ -51,7 +53,7 @@ public:
 	 * @param InObjectPath	Path to the given object (may not be loaded yet).
 	 * @return The unique Blueprint namespace identifier associated with the given object (even if unloaded), or an empty string if the object belongs to the global namespace (default).
 	 */
-	static FString GetObjectNamespace(const FSoftObjectPath& InObjectPath);
+	static UE_API FString GetObjectNamespace(const FSoftObjectPath& InObjectPath);
 
 	/**
 	 * Analyzes a property value to determine explicitly-assigned namespace identifiers from any object references, or otherwise returns the default namespace for each occurrence (default).
@@ -60,7 +62,7 @@ public:
 	 * @param InContainer	The source address of the struct/object containing the property's value.
 	 * @param OutNamespaces	Zero or more unique namespace identifier(s) referenced by the property value. An entry with an empty string equates to the default global namespace.
 	 */
-	static void GetPropertyValueNamespaces(const FProperty* InProperty, const void* InContainer, TSet<FString>& OutNamespaces);
+	static UE_API void GetPropertyValueNamespaces(const FProperty* InProperty, const void* InContainer, TSet<FString>& OutNamespaces);
 
 	UE_DEPRECATED(5.1, "Please use the updated version that removes the InStruct parameter (no longer needed).")
 	static void GetPropertyValueNamespaces(const UStruct* InStruct, const FProperty* InProperty, const void* InContainer, TSet<FString>& OutNamespaces)
@@ -73,7 +75,7 @@ public:
 	 * 
 	 * @param OutNamespaces	Zero or more unique namespace identifier(s) representing the shared global namespace set.
 	 */
-	static void GetSharedGlobalImports(TSet<FString>& OutNamespaces);
+	static UE_API void GetSharedGlobalImports(TSet<FString>& OutNamespaces);
 
 	/**
 	 * Gathers the set of default namespaces that are implicitly imported by a given Blueprint asset.
@@ -82,7 +84,7 @@ public:
 	 * @param OutNamespaces	Zero or more unique namespace identifier(s) representing the Blueprint asset's default namespace set.
 	 */
 	UE_DEPRECATED(5.1, "Please use GetDefaultImportsForObject instead")
-	static void GetDefaultImportsForBlueprint(const UBlueprint* InBlueprint, TSet<FString>& OutNamespaces);
+	static UE_API void GetDefaultImportsForBlueprint(const UBlueprint* InBlueprint, TSet<FString>& OutNamespaces);
 
 	/**
 	 * Gathers the set of default namespaces that are implicitly imported by a given object's type.
@@ -90,26 +92,26 @@ public:
 	 * @param InObject		A reference to a loaded object or type.
 	 * @param OutNamespaces	Zero or more unique namespace identifier(s) representing the type's default namespace set.
 	 */
-	static void GetDefaultImportsForObject(const UObject* InObject, TSet<FString>& OutNamespaces);
+	static UE_API void GetDefaultImportsForObject(const UObject* InObject, TSet<FString>& OutNamespaces);
 
 	/**
 	 * Sets the default Blueprint namespace type that objects/assets should use when not explicitly assigned.
 	 *
 	 * @param InType		Default namespace type to use.
 	 */
-	static void SetDefaultBlueprintNamespaceType(EDefaultBlueprintNamespaceType InType);
+	static UE_API void SetDefaultBlueprintNamespaceType(EDefaultBlueprintNamespaceType InType);
 
 	/** @return The default Blueprint namespace type objects/assets should use. Currently used for debugging/testing. */
-	static EDefaultBlueprintNamespaceType GetDefaultBlueprintNamespaceType();
+	static UE_API EDefaultBlueprintNamespaceType GetDefaultBlueprintNamespaceType();
 
 	/** Delegate invoked whenever the default Blueprint namespace type changes. */
 	DECLARE_MULTICAST_DELEGATE(FOnDefaultBlueprintNamespaceTypeChanged);
-	static FOnDefaultBlueprintNamespaceTypeChanged& OnDefaultBlueprintNamespaceTypeChanged();
+	static UE_API FOnDefaultBlueprintNamespaceTypeChanged& OnDefaultBlueprintNamespaceTypeChanged();
 
 	/**
 	 * Refresh the Blueprint editor environment to align with current namespace editor feature settings.
 	 */
-	static void RefreshBlueprintEditorFeatures();
+	static UE_API void RefreshBlueprintEditorFeatures();
 
 	/**
 	 * Helper method to convert a package path to a Blueprint namespace identifier string.
@@ -117,5 +119,7 @@ public:
 	 * @param InPackagePath		Package path input string.
 	 * @param OutNamespacePath	The input string converted to namespace identifier format.
 	 */
-	static void ConvertPackagePathToNamespacePath(const FString& InPackagePath, FString& OutNamespacePath);
+	static UE_API void ConvertPackagePathToNamespacePath(const FString& InPackagePath, FString& OutNamespacePath);
 };
+
+#undef UE_API

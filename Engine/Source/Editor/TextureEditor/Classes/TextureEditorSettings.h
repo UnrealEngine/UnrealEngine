@@ -52,8 +52,8 @@ enum class ETextureEditorZoomMode : uint8
 /**
  * Implements the Editor's user settings.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class TEXTUREEDITOR_API UTextureEditorSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UTextureEditorSettings
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()

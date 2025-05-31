@@ -6,17 +6,19 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "UObject/WeakObjectPtrFwd.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
 /**
  * An extension that is used for view models that represent UObject data
  */
-class SEQUENCERCORE_API IObjectModelExtension
+class IObjectModelExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IObjectModelExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IObjectModelExtension)
 
 	virtual ~IObjectModelExtension(){}
 
@@ -25,3 +27,5 @@ public:
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

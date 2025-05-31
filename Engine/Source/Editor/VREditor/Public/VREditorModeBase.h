@@ -8,14 +8,16 @@
 #include "ShowFlags.h"
 #include "VREditorModeBase.generated.h"
 
+#define UE_API VREDITOR_API
+
 
 class SLevelViewport;
 
 
 /**
  */
-UCLASS(Abstract, BlueprintType, Blueprintable, Transient)
-class VREDITOR_API UVREditorModeBase : public UEditorWorldExtension
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, Transient)
+class UVREditorModeBase : public UEditorWorldExtension
 {
 	GENERATED_BODY()
 
@@ -24,12 +26,12 @@ protected:
 
 public:
 	//~ Begin UEditorWorldExtension interface
-	virtual void Init() override;
-	virtual void Shutdown() override;
+	UE_API virtual void Init() override;
+	UE_API virtual void Shutdown() override;
 	//~ End UEditorWorldExtension interface
 
-	virtual void Enter();
-	virtual void Exit(bool bShouldDisableStereo);
+	UE_API virtual void Enter();
+	UE_API virtual void Exit(bool bShouldDisableStereo);
 
 	/** Sets whether we should actually use an HMD. Call this before activating VR mode */
 	virtual void SetActuallyUsingVR(bool bShouldActuallyUseVR) { bActuallyUsingVR = bShouldActuallyUseVR; }
@@ -54,8 +56,8 @@ public:
 	FOnVRModeEntryComplete& OnVRModeEntryComplete() { return OnVRModeEntryCompleteEvent; }
 
 	// TODO: Deprecate these in favor of replacements below; viewport may be null.
-	const class SLevelViewport& GetLevelViewportPossessedForVR() const;
-	class SLevelViewport& GetLevelViewportPossessedForVR();
+	UE_API const class SLevelViewport& GetLevelViewportPossessedForVR() const;
+	UE_API class SLevelViewport& GetLevelViewportPossessedForVR();
 
 	TSharedPtr<SLevelViewport> GetVrLevelViewport() { return VREditorLevelViewportWeakPtr.Pin(); }
 	TSharedPtr<const SLevelViewport> GetVrLevelViewport() const { return VREditorLevelViewportWeakPtr.Pin(); }
@@ -69,16 +71,16 @@ protected:
 	const FBaseSavedEditorState& SavedEditorStateChecked() const { check(SavedEditorStatePtr); return *SavedEditorStatePtr; }
 
 	/** Start using the viewport passed */
-	virtual void StartViewport(TSharedPtr<SLevelViewport> Viewport);
+	UE_API virtual void StartViewport(TSharedPtr<SLevelViewport> Viewport);
 
 	/** Close the current viewport */
-	virtual void CloseViewport(bool bShouldDisableStereo);
+	UE_API virtual void CloseViewport(bool bShouldDisableStereo);
 
-	virtual void StereoViewportSetup(TSharedRef<SLevelViewport> Viewport);
-	virtual void StereoViewportShutdown(TSharedRef<SLevelViewport> Viewport);
+	UE_API virtual void StereoViewportSetup(TSharedRef<SLevelViewport> Viewport);
+	UE_API virtual void StereoViewportShutdown(TSharedRef<SLevelViewport> Viewport);
 
-	virtual void EnableStereo();
-	virtual void DisableStereo();
+	UE_API virtual void EnableStereo();
+	UE_API virtual void DisableStereo();
 
 protected:
 	/** True if we're in using an actual HMD in this mode, or false if we're "faking" VR mode for testing */
@@ -108,3 +110,5 @@ protected:
 
 	TSharedPtr<FBaseSavedEditorState> SavedEditorStatePtr;
 };
+
+#undef UE_API

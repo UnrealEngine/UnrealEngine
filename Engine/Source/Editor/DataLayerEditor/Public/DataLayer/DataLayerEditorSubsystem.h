@@ -32,6 +32,8 @@
 
 #include "DataLayerEditorSubsystem.generated.h"
 
+#define UE_API DATALAYEREDITOR_API
+
 class AActor;
 class AWorldDataLayers;
 class FDataLayersBroadcast;
@@ -52,11 +54,11 @@ template<typename TItemType> class IFilter;
 namespace WorldPartitionTests { class FExternalDataLayerTest; }
 
 USTRUCT(BlueprintType)
-struct DATALAYEREDITOR_API FDataLayerCreationParameters
+struct FDataLayerCreationParameters
 {
 	GENERATED_USTRUCT_BODY()
 
-	FDataLayerCreationParameters();
+	UE_API FDataLayerCreationParameters();
 
 	// Required. Will assign the asset to the created instance.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data Layer")
@@ -83,27 +85,27 @@ public:
 	TArray<TSoftObjectPtr<const UDataLayerAsset>> DataLayerAssets;
 };
 
-UCLASS()
-class DATALAYEREDITOR_API UDataLayerEditorSubsystem final : public UEditorSubsystem, public IActorEditorContextClient, public FTickableGameObject
+UCLASS(MinimalAPI)
+class UDataLayerEditorSubsystem final : public UEditorSubsystem, public IActorEditorContextClient, public FTickableGameObject
 {
 	GENERATED_BODY()
 
 public:
-	UDataLayerEditorSubsystem();
+	UE_API UDataLayerEditorSubsystem();
 
-	static UDataLayerEditorSubsystem* Get();
+	static UE_API UDataLayerEditorSubsystem* Get();
 
 	typedef IFilter<const TWeakObjectPtr<AActor>&> FActorFilter;
 
 	/**
 	 *	Prepares for use
 	 */
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	/**
 	 *	Internal cleanup
 	 */
-	virtual void Deinitialize() override;
+	UE_API virtual void Deinitialize() override;
 
 	/**
 	 *	Destructor
@@ -111,37 +113,37 @@ public:
 	virtual ~UDataLayerEditorSubsystem() {}
 
 	//~ Begin FTickableGameObject interface
-	virtual UWorld* GetTickableGameObjectWorld() const override;
+	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
 	virtual bool IsTickableInEditor() const { return true; }
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual bool IsTickable() const override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UDataLayerEditorSubsystem, STATGROUP_Tickables); }
 	//~ End FTickableGameObject interface
 
 	//~ Begin UObject overrides.
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~End UObject overrides.
 
 	//~ Begin IActorEditorContextClient interface
-	virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor = nullptr) override;
-	virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const override;
-	virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) override;
-	virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
+	UE_API virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor = nullptr) override;
+	UE_API virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const override;
+	UE_API virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) override;
+	UE_API virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
 	virtual bool CanResetContext(UWorld* InWorld) const override { return true; };
-	virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;
+	UE_API virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;
 	virtual FOnActorEditorContextClientChanged& GetOnActorEditorContextClientChanged() override { return ActorEditorContextClientChanged; }
 	//~ End IActorEditorContextClient interface
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void AddToActorEditorContext(UDataLayerInstance* InDataLayerInstance);
+	UE_API void AddToActorEditorContext(UDataLayerInstance* InDataLayerInstance);
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void RemoveFromActorEditorContext(UDataLayerInstance* InDataLayerInstance);
+	UE_API void RemoveFromActorEditorContext(UDataLayerInstance* InDataLayerInstance);
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SetActorEditorContextCurrentExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool SetActorEditorContextCurrentExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	const UExternalDataLayerAsset* GetActorEditorContextCurrentExternalDataLayer() const;
+	UE_API const UExternalDataLayerAsset* GetActorEditorContextCurrentExternalDataLayer() const;
 
-	TArray<const UDataLayerInstance*> GetDataLayerInstances(const TArray<const UDataLayerAsset*> DataLayerAssets) const;
+	UE_API TArray<const UDataLayerInstance*> GetDataLayerInstances(const TArray<const UDataLayerAsset*> DataLayerAssets) const;
 
 	template<class DataLayerType, typename ...Args>
 	DataLayerType* CreateDataLayerInstance(AWorldDataLayers* WorldDataLayers, Args&&... InArgs);
@@ -177,7 +179,7 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "Use IsActorValidForDataLayerInstances instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool IsActorValidForDataLayer(AActor* Actor);
+	UE_API bool IsActorValidForDataLayer(AActor* Actor);
 
 	/**
 	 *	Checks to see if the specified actor is in an appropriate state to interact with DataLayers
@@ -186,7 +188,7 @@ public:
 	 *  @param  DataLayerInstances	The data layers used to do the validation
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool IsActorValidForDataLayerInstances(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayerInstances);
+	UE_API bool IsActorValidForDataLayerInstances(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayerInstances);
 
 	/**
 	 * Adds the actor to the DataLayer.
@@ -196,7 +198,7 @@ public:
 	 * @return				true if the actor was added.  false is returned if the actor already belongs to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddActorToDataLayer(AActor* Actor, UDataLayerInstance* DataLayer);
+	UE_API bool AddActorToDataLayer(AActor* Actor, UDataLayerInstance* DataLayer);
 
 	/**
 	 * Adds the provided actor to the DataLayers.
@@ -206,7 +208,7 @@ public:
 	 * @return				true if the actor was added to at least one of the provided DataLayers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddActorToDataLayers(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool AddActorToDataLayers(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayers);
 
 	/**
 	 * Removes an actor from the specified DataLayer.
@@ -216,7 +218,7 @@ public:
 	 * @return					true if the actor was removed from the DataLayer.  false is returned if the actor already belonged to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorFromDataLayer(AActor* Actor, UDataLayerInstance* DataLayerToRemove);
+	UE_API bool RemoveActorFromDataLayer(AActor* Actor, UDataLayerInstance* DataLayerToRemove);
 
 	/**
 	 * Removes the provided actor from the DataLayers.
@@ -226,7 +228,7 @@ public:
 	 * @return				true if the actor was removed from at least one of the provided DataLayers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorFromDataLayers(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool RemoveActorFromDataLayers(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayers);
 
 	/**
 	 * Removes an actor from all DataLayers.
@@ -235,7 +237,7 @@ public:
 	 * @return					true if the actor was changed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorFromAllDataLayers(AActor* Actor);
+	UE_API bool RemoveActorFromAllDataLayers(AActor* Actor);
 	
 	/**
 	 * Removes an actor from all DataLayers.
@@ -244,7 +246,7 @@ public:
 	 * @return					true if any actor was changed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorsFromAllDataLayers(const TArray<AActor*>& Actors);
+	UE_API bool RemoveActorsFromAllDataLayers(const TArray<AActor*>& Actors);
 
 	/////////////////////////////////////////////////
 	// Operations on multiple actors.
@@ -257,7 +259,7 @@ public:
 	 * @return				true if at least one actor was added to the DataLayer.  false is returned if all the actors already belonged to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddActorsToDataLayer(const TArray<AActor*>& Actors, UDataLayerInstance* DataLayer);
+	UE_API bool AddActorsToDataLayer(const TArray<AActor*>& Actors, UDataLayerInstance* DataLayer);
 
 	/**
 	 * Add the actors to the DataLayers
@@ -267,7 +269,7 @@ public:
 	 * @return				true if at least one actor was added to at least one DataLayer.  false is returned if all the actors already belonged to all specified DataLayers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddActorsToDataLayers(const TArray<AActor*>& Actors, const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool AddActorsToDataLayers(const TArray<AActor*>& Actors, const TArray<UDataLayerInstance*>& DataLayers);
 
 	/**
 	 * Removes the actors from the specified DataLayer.
@@ -277,7 +279,7 @@ public:
 	 * @return					true if at least one actor was removed from the DataLayer.  false is returned if all the actors already belonged to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorsFromDataLayer(const TArray<AActor*>& Actors, UDataLayerInstance* DataLayer);
+	UE_API bool RemoveActorsFromDataLayer(const TArray<AActor*>& Actors, UDataLayerInstance* DataLayer);
 
 	/**
 	 * Remove the actors from the DataLayers
@@ -287,7 +289,7 @@ public:
 	 * @return				true if at least one actor was removed from at least one DataLayer.  false is returned if none of the actors belonged to any of the specified DataLayers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveActorsFromDataLayers(const TArray<AActor*>& Actors, const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool RemoveActorsFromDataLayers(const TArray<AActor*>& Actors, const TArray<UDataLayerInstance*>& DataLayers);
 
 	/////////////////////////////////////////////////
 	// Operations on selected actors.
@@ -299,7 +301,7 @@ public:
 	 * @return				true if at least one actor was added.  false is returned if all selected actors already belong to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddSelectedActorsToDataLayer(UDataLayerInstance* DataLayer);
+	UE_API bool AddSelectedActorsToDataLayer(UDataLayerInstance* DataLayer);
 
 	/**
 	 * Adds selected actors to the DataLayers.
@@ -308,7 +310,7 @@ public:
 	 * @return				true if at least one actor was added.  false is returned if all selected actors already belong to the DataLayers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool AddSelectedActorsToDataLayers(const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool AddSelectedActorsToDataLayers(const TArray<UDataLayerInstance*>& DataLayers);
 
 	/**
 	 * Removes the selected actors from the DataLayer.
@@ -317,7 +319,7 @@ public:
 	 * @return				true if at least one actor was added.  false is returned if all selected actors already belong to the DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveSelectedActorsFromDataLayer(UDataLayerInstance* DataLayer);
+	UE_API bool RemoveSelectedActorsFromDataLayer(UDataLayerInstance* DataLayer);
 
 	/**
 	 * Removes selected actors from the DataLayers.
@@ -326,7 +328,7 @@ public:
 	 * @return				true if at least one actor was removed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RemoveSelectedActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API bool RemoveSelectedActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers);
 
 
 	/////////////////////////////////////////////////
@@ -342,7 +344,7 @@ public:
 	 * @return									true if at least one actor was selected/deselected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SelectActorsInDataLayer(UDataLayerInstance* DataLayer, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden = false);
+	UE_API bool SelectActorsInDataLayer(UDataLayerInstance* DataLayer, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden = false);
 
 	/**
 	 * Selects/de-selects actors belonging to the DataLayer.
@@ -354,7 +356,7 @@ public:
 	 * @param	Filter	[optional]				Actor that don't pass the specified filter restrictions won't be selected.
 	 * @return									true if at least one actor was selected/deselected.
 	 */
-	bool SelectActorsInDataLayer(UDataLayerInstance* DataLayer, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden, const TSharedPtr<FActorFilter>& Filter);
+	UE_API bool SelectActorsInDataLayer(UDataLayerInstance* DataLayer, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden, const TSharedPtr<FActorFilter>& Filter);
 
 	/**
 	 * Selects/de-selects actors belonging to the DataLayers.
@@ -366,7 +368,7 @@ public:
 	 * @return									true if at least one actor was selected/deselected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SelectActorsInDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden = false);
+	UE_API bool SelectActorsInDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden = false);
 
 	/**
 	 * Selects/de-selects actors belonging to the DataLayers.
@@ -378,7 +380,7 @@ public:
 	 * @param	Filter	[optional]				Actor that don't pass the specified filter restrictions won't be selected.
 	 * @return									true if at least one actor was selected/deselected.
 	 */
-	bool SelectActorsInDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden, const TSharedPtr<FActorFilter>& Filter);
+	UE_API bool SelectActorsInDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const bool bSelect, const bool bNotify, const bool bSelectEvenIfHidden, const TSharedPtr<FActorFilter>& Filter);
 
 	/** 
 	 * Pin/unpin actors belonging to the DataLayers.
@@ -387,7 +389,7 @@ public:
 	 * @param	bPinned							If true actors are pinned; if false, actors are unpinned.
 	 * 
 	 */
-	void SetActorsPinStateInDataLayers(const TArray<UDataLayerInstance*>& DataLayerInstances, const bool bPinned);
+	UE_API void SetActorsPinStateInDataLayers(const TArray<UDataLayerInstance*>& DataLayerInstances, const bool bPinned);
 
 
 	/////////////////////////////////////////////////
@@ -405,7 +407,7 @@ public:
 	 * @param	bRedrawViewports			If true the viewports will be redrawn; if false, they will not
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool UpdateActorVisibility(AActor* Actor, bool& bOutSelectionChanged, bool& bOutActorModified, const bool bNotifySelectionChange, const bool bRedrawViewports);
+	UE_API bool UpdateActorVisibility(AActor* Actor, bool& bOutSelectionChanged, bool& bOutActorModified, const bool bNotifySelectionChange, const bool bRedrawViewports);
 
 	/**
 	 * Updates the visibility of all actors in the viewports
@@ -414,7 +416,7 @@ public:
 	 * @param	bRedrawViewports			If true the viewports will be redrawn; if false, they will not
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool UpdateAllActorsVisibility(const bool bNotifySelectionChange, const bool bRedrawViewports);
+	UE_API bool UpdateAllActorsVisibility(const bool bNotifySelectionChange, const bool bRedrawViewports);
 
 
 	/////////////////////////////////////////////////
@@ -427,7 +429,7 @@ public:
 	 *	@param	InOutActors			The list to append the found actors to.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void AppendActorsFromDataLayer(UDataLayerInstance* DataLayer, TArray<AActor*>& InOutActors) const;
+	UE_API void AppendActorsFromDataLayer(UDataLayerInstance* DataLayer, TArray<AActor*>& InOutActors) const;
 
 	/**
 	 *	Appends all the actors associated with the specified DataLayer.
@@ -436,7 +438,7 @@ public:
 	 *	@param	InOutActors			The list to append the found actors to.
 	 *  @param	Filter	[optional]	Actor that don't pass the specified filter restrictions won't be selected.
 	 */
-	void AppendActorsFromDataLayer(UDataLayerInstance* DataLayer, TArray<AActor*>& InOutActors, const TSharedPtr<FActorFilter>& Filter) const;
+	UE_API void AppendActorsFromDataLayer(UDataLayerInstance* DataLayer, TArray<AActor*>& InOutActors, const TSharedPtr<FActorFilter>& Filter) const;
 	
 	/**
 	 *	Appends all the actors associated with ANY of the specified DataLayers.
@@ -445,7 +447,7 @@ public:
 	 *	@param	InOutActors			The list to append the found actors to.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void AppendActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, TArray<AActor*>& InOutActors) const;
+	UE_API void AppendActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, TArray<AActor*>& InOutActors) const;
 
 	/**
 	 *	Appends all the actors associated with ANY of the specified DataLayers.
@@ -454,7 +456,7 @@ public:
 	 *	@param	InOutActors			The list to append the found actors to.
 	 *  @param	Filter	[optional]	Actor that don't pass the specified filter restrictions won't be selected.
 	 */
-	void AppendActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, TArray<AActor*>& InOutActors, const TSharedPtr<FActorFilter>& Filter) const;
+	UE_API void AppendActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, TArray<AActor*>& InOutActors, const TSharedPtr<FActorFilter>& Filter) const;
 
 	/**
 	 *	Gets all the actors associated with the specified DataLayer. Analog to AppendActorsFromDataLayer but it returns rather than appends the actors.
@@ -463,7 +465,7 @@ public:
 	 *	@return						The list to assign the found actors to.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	TArray<AActor*> GetActorsFromDataLayer(UDataLayerInstance* DataLayer) const;
+	UE_API TArray<AActor*> GetActorsFromDataLayer(UDataLayerInstance* DataLayer) const;
 
 	/**
 	 *	Gets all the actors associated with the specified DataLayer. Analog to AppendActorsFromDataLayer but it returns rather than appends the actors.
@@ -472,7 +474,7 @@ public:
 	 *  @param	Filter	[optional]	Actor that don't pass the specified filter restrictions won't be selected.
 	 *	@return						The list to assign the found actors to.
 	 */
-	TArray<AActor*> GetActorsFromDataLayer(UDataLayerInstance* DataLayer, const TSharedPtr<FActorFilter>& Filter) const;
+	UE_API TArray<AActor*> GetActorsFromDataLayer(UDataLayerInstance* DataLayer, const TSharedPtr<FActorFilter>& Filter) const;
 
 	/**
 	 *	Gets all the actors associated with ANY of the specified DataLayers. Analog to AppendActorsFromDataLayers but it returns rather than appends the actors.
@@ -481,7 +483,7 @@ public:
 	 *	@return						The list to assign the found actors to.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	TArray<AActor*> GetActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers) const;
+	UE_API TArray<AActor*> GetActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers) const;
 
 	/**
 	 *	Gets all the actors associated with ANY of the specified DataLayers. Analog to AppendActorsFromDataLayers but it returns rather than appends the actors.
@@ -490,7 +492,7 @@ public:
 	 *  @param	Filter	[optional]	Actor that don't pass the specified filter restrictions won't be selected.
 	 *	@return						The list to assign the found actors to.
 	 */
-	TArray<AActor*> GetActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const TSharedPtr<FActorFilter>& Filter) const;
+	UE_API TArray<AActor*> GetActorsFromDataLayers(const TArray<UDataLayerInstance*>& DataLayers, const TSharedPtr<FActorFilter>& Filter) const;
 
 	/**
 	 * Changes the DataLayer's visibility to the provided state
@@ -499,7 +501,7 @@ public:
 	 * @param	bIsVisible	If true the DataLayer will be visible; if false, the DataLayer will not be visible.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void SetDataLayerVisibility(UDataLayerInstance* DataLayer, const bool bIsVisible);
+	UE_API void SetDataLayerVisibility(UDataLayerInstance* DataLayer, const bool bIsVisible);
 
 	/**
 	 * Changes visibility of the DataLayers to the provided state
@@ -508,7 +510,7 @@ public:
 	 * @param	bIsVisible	If true the DataLayers will be visible; if false, the DataLayers will not be visible
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void SetDataLayersVisibility(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsVisible);
+	UE_API void SetDataLayersVisibility(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsVisible);
 
 	/**
 	 * Toggles the DataLayer's visibility
@@ -516,7 +518,7 @@ public:
 	 * @param DataLayer	The DataLayer to affect
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void ToggleDataLayerVisibility(UDataLayerInstance* DataLayer);
+	UE_API void ToggleDataLayerVisibility(UDataLayerInstance* DataLayer);
 
 	/**
 	 * Toggles the visibility of all of the DataLayers
@@ -524,7 +526,7 @@ public:
 	 * @param	DataLayers	The DataLayers to affect
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void ToggleDataLayersVisibility(const TArray<UDataLayerInstance*>& DataLayers);
+	UE_API void ToggleDataLayersVisibility(const TArray<UDataLayerInstance*>& DataLayers);
 
 	/**
 	 * Changes the DataLayer's IsLoadedInEditor flag to the provided state
@@ -536,7 +538,7 @@ public:
 	 * @param	bIsFromUserChange				If this change originates from a user change or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SetDataLayerIsLoadedInEditor(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
+	UE_API bool SetDataLayerIsLoadedInEditor(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
 
 	/**
 	 * Changes the IsLoadedInEditor flag of the DataLayers to the provided state
@@ -548,7 +550,7 @@ public:
 	 * @param	bIsFromUserChange				If this change originates from a user change or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SetDataLayersIsLoadedInEditor(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
+	UE_API bool SetDataLayersIsLoadedInEditor(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
 
 	/**
 	 * Toggles the DataLayer's IsLoadedInEditor flag
@@ -557,7 +559,7 @@ public:
 	 * @param	bIsFromUserChange				If this change originates from a user change or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool ToggleDataLayerIsLoadedInEditor(UDataLayerInstance* DataLayer, const bool bIsFromUserChange);
+	UE_API bool ToggleDataLayerIsLoadedInEditor(UDataLayerInstance* DataLayer, const bool bIsFromUserChange);
 
 	/**
 	 * Toggles the IsLoadedInEditor flag of all of the DataLayers
@@ -566,13 +568,13 @@ public:
 	 * @param	bIsFromUserChange				If this change originates from a user change or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool ToggleDataLayersIsLoadedInEditor(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsFromUserChange);
+	UE_API bool ToggleDataLayersIsLoadedInEditor(const TArray<UDataLayerInstance*>& DataLayers, const bool bIsFromUserChange);
 
 	/**
 	 * Set the visibility of all DataLayers to true
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void MakeAllDataLayersVisible();
+	UE_API void MakeAllDataLayersVisible();
 
 	/**
 	 * Gets the UDataLayerInstance associated to the DataLayerAsset
@@ -581,7 +583,7 @@ public:
 	 * @return					The UDataLayerInstance of the provided DataLayerAsset
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UDataLayerInstance* GetDataLayerInstance(const UDataLayerAsset* DataLayerAsset) const;
+	UE_API UDataLayerInstance* GetDataLayerInstance(const UDataLayerAsset* DataLayerAsset) const;
 
 	/**
 	 * Gets the UDataLayerInstances associated to the each DataLayerAssets
@@ -590,7 +592,7 @@ public:
 	 * @return					The array of UDataLayerInstances corresponding to a DataLayerAsset in the DataLayerAssets array
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	TArray<UDataLayerInstance*> GetDataLayerInstances(const TArray<UDataLayerAsset*> DataLayerAssets) const;
+	UE_API TArray<UDataLayerInstance*> GetDataLayerInstances(const TArray<UDataLayerAsset*> DataLayerAssets) const;
 
 	/**
 	 * Gets the UDataLayerInstance Object of the DataLayer name
@@ -598,14 +600,14 @@ public:
 	 * @param	DataLayerName	The name of the DataLayer whose UDataLayerInstance Object is returned
 	 * @return					The UDataLayerInstance Object of the provided DataLayer name
 	 */
-	UDataLayerInstance* GetDataLayerInstance(const FName& DataLayerInstanceName) const;
+	UE_API UDataLayerInstance* GetDataLayerInstance(const FName& DataLayerInstanceName) const;
 
 	/**
 	 * Gets all known DataLayers and appends them to the provided array
 	 *
 	 * @param OutDataLayers[OUT] Output array to store all known DataLayers
 	 */
-	void AddAllDataLayersTo(TArray<TWeakObjectPtr<UDataLayerInstance>>& OutDataLayers) const;
+	UE_API void AddAllDataLayersTo(TArray<TWeakObjectPtr<UDataLayerInstance>>& OutDataLayers) const;
 
 	/**
 	 * Creates a UDataLayerInstance Object
@@ -614,7 +616,7 @@ public:
 	 * @return	The newly created UDataLayerInstance Object
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UDataLayerInstance* CreateDataLayerInstance(const FDataLayerCreationParameters& Parameters);
+	UE_API UDataLayerInstance* CreateDataLayerInstance(const FDataLayerCreationParameters& Parameters);
 
 	/**
 	 * Sets a Parent DataLayer for a specified DataLayer
@@ -625,7 +627,7 @@ public:
 	 *  @return	true if succeeded, false if failed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool SetParentDataLayer(UDataLayerInstance* DataLayer, UDataLayerInstance* ParentDataLayer);
+	UE_API bool SetParentDataLayer(UDataLayerInstance* DataLayer, UDataLayerInstance* ParentDataLayer);
 
 	/**
 	 * Sets a Parent DataLayer for a specified list of DataLayers
@@ -634,7 +636,7 @@ public:
 	 *  @param ParentDataLayer	The parent DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void SetParentDataLayerForDataLayers(const TArray<UDataLayerInstance*>& DataLayers, UDataLayerInstance* ParentDataLayer);
+	UE_API void SetParentDataLayerForDataLayers(const TArray<UDataLayerInstance*>& DataLayers, UDataLayerInstance* ParentDataLayer);
 
 	/**
 	 * Sets the initial runtime state of the DataLayers
@@ -643,7 +645,7 @@ public:
 	 * @param	InitialRuntimeState				The initial runtime state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void SetDataLayerInitialRuntimeState(UDataLayerInstance* DataLayer, EDataLayerRuntimeState InitialRuntimeState);
+	UE_API void SetDataLayerInitialRuntimeState(UDataLayerInstance* DataLayer, EDataLayerRuntimeState InitialRuntimeState);
 
 	/**
 	 * Sets the initial editor visibility state of the DataLayers
@@ -652,7 +654,7 @@ public:
 	 * @param	InitialRuntimeState				The initial editor visibility state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void SetDataLayerIsInitiallyVisible(UDataLayerInstance* DataLayer, bool bIsInitiallyVisible);
+	UE_API void SetDataLayerIsInitiallyVisible(UDataLayerInstance* DataLayer, bool bIsInitiallyVisible);
 
 	/**
 	 * Deletes all of the provided DataLayers
@@ -660,7 +662,7 @@ public:
 	 * @param DataLayersToDelete	A valid list of DataLayer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void DeleteDataLayers(const TArray<UDataLayerInstance*>& DataLayersToDelete);
+	UE_API void DeleteDataLayers(const TArray<UDataLayerInstance*>& DataLayersToDelete);
 
 	/**
 	 * Deletes the provided DataLayer
@@ -668,18 +670,18 @@ public:
 	 * @param DataLayerToDelete		A valid DataLayer
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	void DeleteDataLayer(UDataLayerInstance* DataLayerToDelete);
+	UE_API void DeleteDataLayer(UDataLayerInstance* DataLayerToDelete);
 
 	/**
 	 * Returns all Data Layers
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	TArray<UDataLayerInstance*> GetAllDataLayers();
+	UE_API TArray<UDataLayerInstance*> GetAllDataLayers();
 
 	/**
 	* Resets user override settings of all DataLayers
 	*/
-	bool ResetUserSettings();
+	UE_API bool ResetUserSettings();
 
 	/*
 	 * Returns whether the DataLayer contains one of more actors that are part of the editor selection.
@@ -689,19 +691,19 @@ public:
 	/**
 	* Whether there are any deprecated DataLayerInstance found
 	*/
-	bool HasDeprecatedDataLayers() const;
+	UE_API bool HasDeprecatedDataLayers() const;
 
 	/**
 	 * Assign new unique short name to DataLayerInstance if it supports it. 
 	 */
-	bool SetDataLayerShortName(UDataLayerInstance* InDataLayerInstance, const FString& InNewShortName);
+	UE_API bool SetDataLayerShortName(UDataLayerInstance* InDataLayerInstance, const FString& InNewShortName);
 
 	/**
 	 * Move actors to the Actor Editor Context's Data Layers.
 	 * 
 	 * @return true if operation succeeded.
 	 */
-	bool ApplyActorEditorContextDataLayersToActors(const TArray<AActor*>& InActors);
+	UE_API bool ApplyActorEditorContextDataLayersToActors(const TArray<AActor*>& InActors);
 
 	//~ Begin Deprecated
 
@@ -741,15 +743,15 @@ public:
 			
 	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UDataLayerInstance* GetDataLayer(const FActorDataLayer& ActorDataLayer) const;
+	UE_API UDataLayerInstance* GetDataLayer(const FActorDataLayer& ActorDataLayer) const;
 
 	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const;
+	UE_API UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const;
 
 	UE_DEPRECATED(5.1, "Renaming is not permitted anymore")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
-	bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel);
+	UE_API bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel);
 
 	UE_DEPRECATED(5.1, "Use CreateDataLayerInstance with FDataLayerCreationParameters instead")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
@@ -764,65 +766,65 @@ private:
 	 *
 	 *	@param	Actor	The actor to initialize
 	 */
-	void InitializeNewActorDataLayers(AActor* Actor);
+	UE_API void InitializeNewActorDataLayers(AActor* Actor);
 
 	/**
 	 * Find and return the selected actors.
 	 *
 	 * @return				The selected AActor's as a TArray.
 	 */
-	TArray<AActor*> GetSelectedActors() const;
+	UE_API TArray<AActor*> GetSelectedActors() const;
 
 	/**
 	 * Get the current UWorld object.
 	 *
 	 * @return						The UWorld* object
 	 */
-	UWorld* GetWorld() const; // Fallback to GWorld
+	UE_API UWorld* GetWorld() const; // Fallback to GWorld
 
 	/** Delegate handler for FEditorDelegates::MapChange. It internally calls DataLayerChanged.Broadcast. */
-	void EditorMapChange();
+	UE_API void EditorMapChange();
 
 	/** Delegate handler for FEditorDelegates::RefreshDataLayerBrowser. It internally calls UpdateAllActorsVisibility to refresh the actors of each DataLayer. */
-	void EditorRefreshDataLayerBrowser();
+	UE_API void EditorRefreshDataLayerBrowser();
 
 	/** Delegate handler for FEditorDelegates::PostUndoRedo. It internally calls DataLayerChanged.Broadcast and UpdateAllActorsVisibility to refresh the actors of each DataLayer. */
-	void PostUndoRedo();
+	UE_API void PostUndoRedo();
 
-	void UpdateRegisteredWorldDelegates();
-	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
-	void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
-	void OnLoadedActorAddedToLevel(AActor& InActor);
-	void OnDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
+	UE_API void UpdateRegisteredWorldDelegates();
+	UE_API void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
+	UE_API void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
+	UE_API void OnLoadedActorAddedToLevel(AActor& InActor);
+	UE_API void OnDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
 
-	bool SetDataLayerIsLoadedInEditorInternal(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
+	UE_API bool SetDataLayerIsLoadedInEditorInternal(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
 
-	bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
+	UE_API bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
 
-	void BroadcastActorDataLayersChanged(const TWeakObjectPtr<AActor>& ChangedActor);
-	void BroadcastDataLayerChanged(const EDataLayerAction Action, const TWeakObjectPtr<const UDataLayerInstance>& ChangedDataLayer, const FName& ChangedProperty);
-	void BroadcastDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
-	void OnSelectionChanged();
-	void RebuildSelectedDataLayersFromEditorSelection();
-	const TSet<TWeakObjectPtr<const UDataLayerInstance>>& GetSelectedDataLayersFromEditorSelection() const;
-	bool SetParentDataLayerForDataLayersInternal(const TArray<UDataLayerInstance*>& DataLayers, UDataLayerInstance* ParentDataLayer);
+	UE_API void BroadcastActorDataLayersChanged(const TWeakObjectPtr<AActor>& ChangedActor);
+	UE_API void BroadcastDataLayerChanged(const EDataLayerAction Action, const TWeakObjectPtr<const UDataLayerInstance>& ChangedDataLayer, const FName& ChangedProperty);
+	UE_API void BroadcastDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
+	UE_API void OnSelectionChanged();
+	UE_API void RebuildSelectedDataLayersFromEditorSelection();
+	UE_API const TSet<TWeakObjectPtr<const UDataLayerInstance>>& GetSelectedDataLayersFromEditorSelection() const;
+	UE_API bool SetParentDataLayerForDataLayersInternal(const TArray<UDataLayerInstance*>& DataLayers, UDataLayerInstance* ParentDataLayer);
 
-	bool UpdateAllActorsVisibility(const bool bNotifySelectionChange, const bool bRedrawViewports, ULevel* InLevel);
+	UE_API bool UpdateAllActorsVisibility(const bool bNotifySelectionChange, const bool bRedrawViewports, ULevel* InLevel);
 
-	bool IsActorValidForDataLayerForClasses(AActor* Actor, const TSet<TSubclassOf<UDataLayerInstance>>& DataLayerInstanceClasses);
+	UE_API bool IsActorValidForDataLayerForClasses(AActor* Actor, const TSet<TSubclassOf<UDataLayerInstance>>& DataLayerInstanceClasses);
 
 	// External Data Layer methods
-	void OnActorPreSpawnInitialization(AActor* InActor);
-	void OnNewActorsPlaced(UObject* InObjToUse, const TArray<AActor*>& InPlacedActors);
-	void OnEditorActorReplaced(AActor* InOldActor, AActor* InNewActor);
-	void OnExternalDataLayerAssetRegistrationStateChanged(const UExternalDataLayerAsset* ExternalDataLayerAsset, EExternalDataLayerRegistrationState OldState, EExternalDataLayerRegistrationState NewState);
-	TUniquePtr<FLevelEditorDragDropWorldSurrogateReferencingObject> OnLevelEditorDragDropWorldSurrogateReferencingObject(UWorld* ReferencingWorld, const FSoftObjectPath& Object);
-	void ApplyContext(AActor* InActor, bool bInForceTryApply = false, AActor* InReplacedActor = nullptr);
-	const UExternalDataLayerInstance* GetActorSpawningExternalDataLayerInstance(AActor* InActor) const;
-	static const UExternalDataLayerAsset* GetReferencingWorldSurrogateObjectForObject(UWorld* ReferencingWorld, const FSoftObjectPath& ObjectPath);
-	bool MoveActorToDataLayers(AActor* InActor, const TArray<UDataLayerInstance*>& InDataLayerInstances);
-	void MoveActorToExternalDataLayer(AActor* InActor, const UExternalDataLayerInstance* InExternalDataLayerInstance, bool bInNotifyFailureReason = true);
-	bool ShouldHandleActor(AActor* InActor) const;
+	UE_API void OnActorPreSpawnInitialization(AActor* InActor);
+	UE_API void OnNewActorsPlaced(UObject* InObjToUse, const TArray<AActor*>& InPlacedActors);
+	UE_API void OnEditorActorReplaced(AActor* InOldActor, AActor* InNewActor);
+	UE_API void OnExternalDataLayerAssetRegistrationStateChanged(const UExternalDataLayerAsset* ExternalDataLayerAsset, EExternalDataLayerRegistrationState OldState, EExternalDataLayerRegistrationState NewState);
+	UE_API TUniquePtr<FLevelEditorDragDropWorldSurrogateReferencingObject> OnLevelEditorDragDropWorldSurrogateReferencingObject(UWorld* ReferencingWorld, const FSoftObjectPath& Object);
+	UE_API void ApplyContext(AActor* InActor, bool bInForceTryApply = false, AActor* InReplacedActor = nullptr);
+	UE_API const UExternalDataLayerInstance* GetActorSpawningExternalDataLayerInstance(AActor* InActor) const;
+	static UE_API const UExternalDataLayerAsset* GetReferencingWorldSurrogateObjectForObject(UWorld* ReferencingWorld, const FSoftObjectPath& ObjectPath);
+	UE_API bool MoveActorToDataLayers(AActor* InActor, const TArray<UDataLayerInstance*>& InDataLayerInstances);
+	UE_API void MoveActorToExternalDataLayer(AActor* InActor, const UExternalDataLayerInstance* InExternalDataLayerInstance, bool bInNotifyFailureReason = true);
+	UE_API bool ShouldHandleActor(AActor* InActor) const;
 
 	/** Contains Data Layers that contain actors that are part of the editor selection */
 	mutable TSet<TWeakObjectPtr<const UDataLayerInstance>> SelectedDataLayersFromEditorSelection;
@@ -888,3 +890,5 @@ DataLayerInstanceType* UDataLayerEditorSubsystem::CreateDataLayerInstance(AWorld
 
 	return CastChecked<DataLayerInstanceType>(NewDataLayer);
 }
+
+#undef UE_API

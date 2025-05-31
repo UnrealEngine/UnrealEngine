@@ -5,16 +5,18 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API IHotspotExtension
+class IHotspotExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IHotspotExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IHotspotExtension)
 
 	virtual ~IHotspotExtension(){}
 };
@@ -22,3 +24,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

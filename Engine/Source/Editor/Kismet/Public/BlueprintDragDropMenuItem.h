@@ -17,6 +17,8 @@
 
 #include "BlueprintDragDropMenuItem.generated.h"
 
+#define UE_API KISMET_API
+
 class FDragDropOperation;
 class FReferenceCollector;
 class FText;
@@ -42,7 +44,7 @@ struct FSlateColor;
  * the proper FDragDropOperation.
  */
 USTRUCT()
-struct KISMET_API FBlueprintDragDropMenuItem : public FEdGraphSchemaAction
+struct FBlueprintDragDropMenuItem : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 	
@@ -58,13 +60,13 @@ public:
 	 * @param  SampleAction	One of the node-spawners that this "consolidated" menu item represents (shouldn't matter which one).
 	 * @param  MenuGrouping	Defines the order in which this entry is listed in the menu.
 	 */
-	FBlueprintDragDropMenuItem(FBlueprintActionContext const& Context, UBlueprintNodeSpawner const* SampleAction, int32 MenuGrouping, FText InNodeCategory, FText InMenuDesc, FText InToolTip );
+	UE_API FBlueprintDragDropMenuItem(FBlueprintActionContext const& Context, UBlueprintNodeSpawner const* SampleAction, int32 MenuGrouping, FText InNodeCategory, FText InMenuDesc, FText InToolTip );
 	
 	// FEdGraphSchemaAction interface
 	virtual FName GetTypeId() const final { return StaticGetTypeId(); }
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual void  AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual void  AddReferencedObjects(FReferenceCollector& Collector) override;
 	// End FEdGraphSchemaAction interface
 
 	/**
@@ -74,16 +76,16 @@ public:
 	 * @param  ColorOut	An output parameter that's filled in with the color to tint the brush with.
 	 * @return An slate brush to be used for this menu item in the action menu.
 	 */
-	FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
+	UE_API FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
 
 	/** */
-	void AppendAction(UBlueprintNodeSpawner const* Action);
+	UE_API void AppendAction(UBlueprintNodeSpawner const* Action);
 
 	/** @return   */
-	UBlueprintNodeSpawner const* GetSampleAction() const;
+	UE_API UBlueprintNodeSpawner const* GetSampleAction() const;
 
 	/** @return   */
-	TSet<UBlueprintNodeSpawner const*> const& GetActionSet() const;
+	UE_API TSet<UBlueprintNodeSpawner const*> const& GetActionSet() const;
 
 	/**
 	 * Attempts to create a certain drag/drop action with respect to the 
@@ -92,9 +94,11 @@ public:
 	 * @param  AnalyticsDelegate	The analytics callback to assign the drag/drop operation.
 	 * @return An empty TSharedPtr if we failed to determine the FDragDropOperation type to use, else a newly instantiated drag/drop op.
 	 */
-	TSharedPtr<FDragDropOperation> OnDragged(FNodeCreationAnalytic AnalyticsDelegate) const;
+	UE_API TSharedPtr<FDragDropOperation> OnDragged(FNodeCreationAnalytic AnalyticsDelegate) const;
 
 private:
 	/** An arbitrary member of the node-spawner subset that this menu entry represents. */
 	TSet<TObjectPtr<const UBlueprintNodeSpawner>> ActionSet;
 };
+
+#undef UE_API

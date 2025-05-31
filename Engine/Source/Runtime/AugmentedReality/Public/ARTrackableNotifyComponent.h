@@ -7,6 +7,8 @@
 #include "Components/ActorComponent.h"
 #include "ARTrackableNotifyComponent.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrackableDelegate, UARTrackedGeometry*, TrackedGeometry);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrackablePlaneDelegate, UARPlaneGeometry*, TrackedPlane);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrackablePointDelegate, UARTrackedPoint*, TrackedPoint);
@@ -16,8 +18,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrackableEnvProbeDelegate, UAREnvir
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrackableObjectDelegate, UARTrackedObject*, TrackedObject);
 
 /** Component used to listen to ar trackable object changes */
-UCLASS(meta=(BlueprintSpawnableComponent))
-class AUGMENTEDREALITY_API UARTrackableNotifyComponent :
+UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent))
+class UARTrackableNotifyComponent :
 	public UActorComponent
 {
 	GENERATED_BODY()
@@ -115,8 +117,8 @@ public:
 	FTrackableObjectDelegate OnRemoveTrackedObject;
 
 private:
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
 	/**
 	 * Triggers the delegate type if the object is the desired class
@@ -131,17 +133,19 @@ private:
 	 *
 	 * @param Added the newly added ar trackable
 	 */
-	void OnTrackableAdded(UARTrackedGeometry* Added);
+	UE_API void OnTrackableAdded(UARTrackedGeometry* Added);
 	/**
 	 * Routes the notification to the proper delegate set
 	 *
 	 * @param Updated the updated ar trackable
 	 */
-	void OnTrackableUpdated(UARTrackedGeometry* Updated);
+	UE_API void OnTrackableUpdated(UARTrackedGeometry* Updated);
 	/**
 	 * Routes the notification to the proper delegate set
 	 *
 	 * @param Removed the removed ar trackable
 	 */
-	void OnTrackableRemoved(UARTrackedGeometry* Removed);
+	UE_API void OnTrackableRemoved(UARTrackedGeometry* Removed);
 };
+
+#undef UE_API

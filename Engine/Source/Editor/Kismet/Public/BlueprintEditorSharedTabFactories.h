@@ -7,17 +7,19 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
+#define UE_API KISMET_API
+
 #define LOCTEXT_NAMESPACE "BlueprintEditor"
 
 //////////////////////////////////////////////////////////////////////////
 // FCompilerResultsSummoner
 
-struct KISMET_API FCompilerResultsSummoner : public FWorkflowTabFactory
+struct FCompilerResultsSummoner : public FWorkflowTabFactory
 {
 public:
-	FCompilerResultsSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp);
+	UE_API FCompilerResultsSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp);
 
-	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	UE_API virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
 	{
@@ -26,3 +28,5 @@ public:
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

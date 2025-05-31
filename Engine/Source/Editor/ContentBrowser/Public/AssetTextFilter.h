@@ -68,7 +68,7 @@ public:
 	CONTENTBROWSER_API bool GetIncludeCollectionNames() const;
 
 	/** Delegate to bind for when the effective text filter changes so filtering can be re-run. */
-	CONTENTBROWSER_API FSimpleMulticastDelegate& OnChanged() { return ChangedEvent; }
+	FSimpleMulticastDelegate& OnChanged() { return ChangedEvent; }
 
 private:
 	/** Handles an on collection container created event */
@@ -243,7 +243,7 @@ public:
 	 * @return true If this handler provided an answer for whether the item matches. bOutIsMatch may be true or false in this case.
 	 * @return false If this handler did not decide whether this item was filtered, and other handlers or the built-in implementation should continue.
 	 */
-	CONTENTBROWSER_API virtual bool HandleTextFilterValue(const FContentBrowserItem& InContentBrowserItem,
+	virtual bool HandleTextFilterValue(const FContentBrowserItem& InContentBrowserItem,
 		const FTextFilterString& InValue,
 		const ETextFilterTextComparisonMode InTextComparisonMode,
 		bool& bOutIsMatch) = 0;
@@ -260,7 +260,7 @@ public:
 	 * @return true If this handler provided an answer for whether the item matches. bOutIsMatch may be true or false in this case.
 	 * @return false If this handler did not decide whether this item was filtered, and other handlers or the built-in implementation should continue.
 	 */
-	CONTENTBROWSER_API virtual bool HandleTextFilterKeyValue(const FContentBrowserItem& InContentBrowserItem,
+	virtual bool HandleTextFilterKeyValue(const FContentBrowserItem& InContentBrowserItem,
 		const FName& InKey,
 		const FTextFilterString& InValue,
 		const ETextFilterComparisonOperation InComparisonOperation,

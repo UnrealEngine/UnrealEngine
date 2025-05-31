@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API STRUCTVIEWER_API
+
 class FStructViewerInitializationOptions;
 
 /** Interface class for creating filters for the Struct Viewer. */
@@ -36,7 +38,7 @@ enum class EStructFilterReturn : uint8
 	Passed, 
 	NoItems,
 };
-class STRUCTVIEWER_API FStructViewerFilterFuncs
+class FStructViewerFilterFuncs
 {
 public:
 	virtual ~FStructViewerFilterFuncs() = default;
@@ -49,7 +51,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of a struct in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EStructFilterReturn IfInChildOfStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
+	UE_API virtual EStructFilterReturn IfInChildOfStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
 
 	/** 
 	 * Checks if the given struct is a child-of ALL of the classes in a set.
@@ -59,7 +61,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if it is a child-of ALL the structs in the set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EStructFilterReturn IfMatchesAllInChildOfStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
+	UE_API virtual EStructFilterReturn IfMatchesAllInChildOfStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
 
 	/** 
 	 * Checks if the struct is in the structs set.
@@ -69,5 +71,7 @@ public:
 	 *
 	 * @return					EFilterReturn::Passed if the struct is in the structs set, EFilterReturn::Failed if it is not, EFilterReturn::NoItems if the set is empty.
 	 */
-	virtual EStructFilterReturn IfInStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
+	UE_API virtual EStructFilterReturn IfInStructsSet(TSet<const UScriptStruct*>& InSet, const UScriptStruct* InStruct);
 };
+
+#undef UE_API

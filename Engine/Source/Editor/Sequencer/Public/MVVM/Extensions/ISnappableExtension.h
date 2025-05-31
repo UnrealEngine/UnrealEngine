@@ -7,6 +7,8 @@
 #include "Curves/KeyHandle.h"
 #include "Templates/MemoryOps.h"
 
+#define UE_API SEQUENCER_API
+
 struct FGuid;
 
 class IKeyArea;
@@ -18,7 +20,7 @@ namespace Sequencer
 {
 
 /** Structure defining a point to snap to in the sequencer */
-struct SEQUENCER_API FSnapPoint
+struct FSnapPoint
 {
 	enum ESnapType { Key, SectionBounds, CustomSection, PlaybackRange, CurrentTime, InOutRange, Mark };
 
@@ -55,7 +57,7 @@ private:
 	{}
 };
 
-class SEQUENCER_API ISnapField
+class ISnapField
 {
 public:
 	virtual ~ISnapField() {}
@@ -64,7 +66,7 @@ public:
 };
 
 /** Interface that defines how to construct an FSequencerSnapField */
-struct SEQUENCER_API ISnapCandidate
+struct ISnapCandidate
 {
 	enum class EDefaultApplicability
 	{
@@ -103,11 +105,11 @@ struct SEQUENCER_API ISnapCandidate
 	virtual bool AreSectionCustomSnapsApplicable(UMovieSceneSection* Section) const { return true; }
 };
 
-class SEQUENCER_API ISnappableExtension
+class ISnappableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ISnappableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISnappableExtension)
 
 	virtual ~ISnappableExtension(){}
 
@@ -119,3 +121,4 @@ ENUM_CLASS_FLAGS(ISnapCandidate::ESnapCapabilities);
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

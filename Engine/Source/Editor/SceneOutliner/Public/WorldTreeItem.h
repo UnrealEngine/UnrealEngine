@@ -7,6 +7,8 @@
 #include "ISceneOutlinerTreeItem.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class UToolMenu;
 
 namespace SceneOutliner
@@ -16,7 +18,7 @@ namespace SceneOutliner
 }
 
 /** A tree item that represents an entire world */
-struct SCENEOUTLINER_API FWorldTreeItem : ISceneOutlinerTreeItem
+struct FWorldTreeItem : ISceneOutlinerTreeItem
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const UWorld*);
@@ -39,27 +41,29 @@ public:
 	const FObjectKey ID;
 
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	/** Construct this item from a world */
-	FWorldTreeItem(UWorld* InWorld);
-	FWorldTreeItem(TWeakObjectPtr<UWorld> InWorld);
+	UE_API FWorldTreeItem(UWorld* InWorld);
+	UE_API FWorldTreeItem(TWeakObjectPtr<UWorld> InWorld);
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return World.IsValid(); }
-	virtual FSceneOutlinerTreeItemID GetID() const override;
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	/* End ISceneOutlinerTreeItem Implementation */
 
 	/** Open the world settings for the contained world */
-	void OpenWorldSettings() const;
+	UE_API void OpenWorldSettings() const;
 	/** Browse to world asset in content browser */
-	void BrowseToAsset() const;
-	bool CanBrowseToAsset() const;
+	UE_API void BrowseToAsset() const;
+	UE_API bool CanBrowseToAsset() const;
 
 	/** Get just the name of the world, for tooltip use */
-	FString GetWorldName() const;
+	UE_API FString GetWorldName() const;
 };
+
+#undef UE_API

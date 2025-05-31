@@ -12,6 +12,8 @@
 #include "SequencerKeyParams.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCER_API
+
 class IKeyArea;
 class ISequencer;
 class ISequencerSection;
@@ -34,26 +36,26 @@ class IOutlinerExtension;
  * Temporary structure used for consistent add-key behavior for a set of display nodes
  * Ultimately the operation will call ISequencerTrackEditor::ProcessKeyOperation for each track editor that needs to add keys.
  */
-struct SEQUENCER_API FAddKeyOperation
+struct FAddKeyOperation
 {
 	/**
 	 * Construct an operation from any set of display nodes. Each node in the set will receive keys for all decendant key areas.
 	 *
 	 * @param InModels A set of all the models to key
 	 */
-	static FAddKeyOperation FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InModels);
+	static UE_API FAddKeyOperation FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InModels);
 
 
 	/**
 	 * Construct an operation from a single display node. Every key area underneath this node will receive keys.
 	 */
-	static FAddKeyOperation FromNode(TWeakPtr<FViewModel> InModel);
+	static UE_API FAddKeyOperation FromNode(TWeakPtr<FViewModel> InModel);
 
 
 	/**
 	 * Construct an operation from some key areas on a track.
 	 */
-	static FAddKeyOperation FromKeyAreas(ISequencerTrackEditor* TrackEditor, const TArrayView<TSharedRef<IKeyArea>> InKeyAreas);
+	static UE_API FAddKeyOperation FromKeyAreas(ISequencerTrackEditor* TrackEditor, const TArrayView<TSharedRef<IKeyArea>> InKeyAreas);
 
 
 	/**
@@ -63,7 +65,7 @@ struct SEQUENCER_API FAddKeyOperation
 	 * @param InSequencer   The sequencer instance that is performing this operations
 	 * &param OutResults    The key handles that were added with this operation
 	 */
-	void Commit(FFrameNumber InKeyTime, ISequencer& InSequencer, TArray<FAddKeyResult> *OutResults = nullptr);
+	UE_API void Commit(FFrameNumber InKeyTime, ISequencer& InSequencer, TArray<FAddKeyResult> *OutResults = nullptr);
 
 private:
 
@@ -72,7 +74,7 @@ private:
 	 *
 	 * @param InNodes     A set of nodes to add to this operation that contains no child nodes
 	 */
-	void AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> InNodes);
+	UE_API void AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> InNodes);
 
 
 	/**
@@ -81,7 +83,7 @@ private:
 	 * @param InTrackEditor         The track editor
 	 * @param InKeyAnythingBeneath  A node to search within for key areas
 	 */
-	bool ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackModel, FViewModelPtr InKeyAnythingBeneath);
+	UE_API bool ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackModel, FViewModelPtr InKeyAnythingBeneath);
 
 
 	/**
@@ -90,7 +92,7 @@ private:
 	 * @param InTrackNode         The current track node
 	 * @param InKeyAreaNode       The key area node to add key areas from
 	 */
-	bool ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
+	UE_API bool ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
 
 
 	/**
@@ -99,13 +101,13 @@ private:
 	 * @param InTrackEditor       The track editor responsible for the key area
 	 * @param InKeyArea           The key area to add
 	 */
-	bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea);
+	UE_API bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea);
 
 
 	/**
 	 * Retrieve the operation that relates to a specific track editor instance
 	 */
-	FKeyOperation& GetTrackOperation(ISequencerTrackEditor* TrackEditor);
+	UE_API FKeyOperation& GetTrackOperation(ISequencerTrackEditor* TrackEditor);
 
 private:
 
@@ -118,3 +120,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

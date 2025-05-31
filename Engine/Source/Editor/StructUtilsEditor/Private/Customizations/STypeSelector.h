@@ -4,6 +4,8 @@
 
 #include "SPinTypeSelector.h"
 
+#define UE_API STRUCTUTILSEDITOR_API
+
 /**
  * This widget is a small wrapper around SPinTypeSelector to allow for a right click context menu on the selector pill
  * for the container type so that it can all fit into one compact combo button.
@@ -15,7 +17,7 @@
  * Ex. 'SDoubleComboButton' (SComboButton) which inherits from 'SDoubleMenuAnchor' (SMenuAnchor) or similar with two
  * menu anchors. */
 UE_EXPERIMENTAL(5.6, "This widget is an experimental prototype for StructUtils use only.")
-class STRUCTUTILSEDITOR_API STypeSelector final : public SPinTypeSelector
+class STypeSelector final : public SPinTypeSelector
 {
 public:
 	// Replicated arguments of SPinTypeSelector
@@ -45,15 +47,17 @@ public:
 		SLATE_ARGUMENT(TArray<TSharedPtr<class IPinTypeSelectorFilter>>, CustomFilters)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTypeTreeFunc);
+	UE_API void Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTypeTreeFunc);
 
 	// SWidget interface
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	// End of SWidget interface
 
-	virtual TSharedRef<SWidget> GetMenuContent(bool bForSecondaryType) override;
+	UE_API virtual TSharedRef<SWidget> GetMenuContent(bool bForSecondaryType) override;
 
 private:
-	FText GetToolTipForSelector() const;
+	UE_API FText GetToolTipForSelector() const;
 };
+
+#undef UE_API

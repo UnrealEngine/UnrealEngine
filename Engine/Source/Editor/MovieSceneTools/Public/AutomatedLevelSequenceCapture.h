@@ -9,22 +9,24 @@
 #include "MovieSceneCapture.h"
 #include "AutomatedLevelSequenceCapture.generated.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class ALevelSequenceActor;
 class FJsonObject;
 class FSceneViewport;
 class ULevelSequenceBurnInOptions;
 struct FMovieSceneTimeController_FrameStep;
 
-UCLASS(config=EditorPerProjectUserSettings, PerObjectConfig, BlueprintType)
-class MOVIESCENETOOLS_API UAutomatedLevelSequenceCapture : public UMovieSceneCapture
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, PerObjectConfig, BlueprintType)
+class UAutomatedLevelSequenceCapture : public UMovieSceneCapture
 {
 public:
-	UAutomatedLevelSequenceCapture(const FObjectInitializer&);
+	UE_API UAutomatedLevelSequenceCapture(const FObjectInitializer&);
 
 	GENERATED_BODY()
 
 	/** This name is used by the UI to save/load a specific instance of the settings from config that doesn't affect the CDO which would affect scripting environments. */
-	static const FName AutomatedLevelSequenceCaptureUIName;
+	static UE_API const FName AutomatedLevelSequenceCaptureUIName;
 
 	/** A level sequence asset to playback at runtime - used where the level sequence does not already exist in the world. */
 	UPROPERTY(BlueprintReadWrite, Category=Animation)
@@ -80,71 +82,71 @@ public:
 
 public:
 	// UMovieSceneCapture interface
-	virtual void Initialize(TSharedPtr<FSceneViewport> InViewport, int32 PIEInstance = -1) override;
+	UE_API virtual void Initialize(TSharedPtr<FSceneViewport> InViewport, int32 PIEInstance = -1) override;
 
-	virtual void LoadFromConfig() override;
+	UE_API virtual void LoadFromConfig() override;
 
-	virtual void SaveToConfig() override;
+	UE_API virtual void SaveToConfig() override;
 
-	virtual void Close() override;
+	UE_API virtual void Close() override;
 
-	double GetEstimatedCaptureDurationSeconds() const override;
+	UE_API double GetEstimatedCaptureDurationSeconds() const override;
 	
 	/** Override the render frames with the given start/end frames. Restore the values when done rendering. */
-	void SetFrameOverrides(FFrameNumber InStartFrame, FFrameNumber InEndFrame);
+	UE_API void SetFrameOverrides(FFrameNumber InStartFrame, FFrameNumber InEndFrame);
 
 protected:
 
-	virtual void AddFormatMappings(TMap<FString, FStringFormatArg>& OutFormatMappings, const FFrameMetrics& FrameMetrics) const override;
+	UE_API virtual void AddFormatMappings(TMap<FString, FStringFormatArg>& OutFormatMappings, const FFrameMetrics& FrameMetrics) const override;
 
 	/** Custom, additional json serialization */
-	virtual void SerializeAdditionalJson(FJsonObject& Object);
+	UE_API virtual void SerializeAdditionalJson(FJsonObject& Object);
 
 	/** Custom, additional json deserialization */
-	virtual void DeserializeAdditionalJson(const FJsonObject& Object);
+	UE_API virtual void DeserializeAdditionalJson(const FJsonObject& Object);
 
 private:
 
 	/** Update any cached information we need from the level sequence actor */
-	void UpdateFrameState();
+	UE_API void UpdateFrameState();
 
 	/** Called when the level sequence has updated the world */
-	void SequenceUpdated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
+	UE_API void SequenceUpdated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 
 	/** Called to set up the player's playback range */
-	void SetupFrameRange();
+	UE_API void SetupFrameRange();
 
 	/** Enable cinematic mode override */
-	void EnableCinematicMode();
+	UE_API void EnableCinematicMode();
 
 	/** Export EDL if requested */
-	void ExportEDL();
+	UE_API void ExportEDL();
 
 	/** Export FCPXML if requested */
-	void ExportFCPXML();
+	UE_API void ExportFCPXML();
 
 	/** Delegate binding for the above callback */
 	FDelegateHandle OnPlayerUpdatedBinding;
 
 private:
 
-	virtual void OnTick(float DeltaSeconds) override;
+	UE_API virtual void OnTick(float DeltaSeconds) override;
 
 	/** Initialize all the shots to be recorded, ie. expand section ranges with handle frames */
-	bool InitializeShots();
+	UE_API bool InitializeShots();
 
 	/** Set up the current shot to be recorded, ie. expand playback range to the section range */
-	bool SetupShot(FFrameNumber& StartTime, FFrameNumber& EndTime);
+	UE_API bool SetupShot(FFrameNumber& StartTime, FFrameNumber& EndTime);
 
 	/** Restore any modification to shots */
-	void RestoreShots();
+	UE_API void RestoreShots();
 
 	/** Restore frame settings from overridden shot frames */
-	bool RestoreFrameOverrides();
+	UE_API bool RestoreFrameOverrides();
 
-	void DelayBeforeWarmupFinished();
+	UE_API void DelayBeforeWarmupFinished();
 
-	void PauseFinished();
+	UE_API void PauseFinished();
 
 
 	/** The pre-existing level sequence actor to use for capture that specifies playback settings */
@@ -211,3 +213,4 @@ private:
 	int32 CachedDelayBeforeShotWarmUp;
 };
 
+#undef UE_API

@@ -6,21 +6,6 @@
 #include "ViewRangeInterpolation.h"
 #include "Widgets/SCompoundWidget.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CoreMinimal.h"
-#include "Misc/Attribute.h"
-#include "Input/CursorReply.h"
-#include "Widgets/SWidget.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SCompoundWidget.h"
-#include "Widgets/Input/NumericTypeInterface.h"
-#include "ISequencerInputHandler.h"
-#include "IMovieScenePlayer.h"
-#include "MovieScene.h"
-
-#include "AnimatedRange.h"
-#include "TimeSliderArgs.h"
-#endif
 
 class FSlateWindowElementList;
 struct FSlateBrush;

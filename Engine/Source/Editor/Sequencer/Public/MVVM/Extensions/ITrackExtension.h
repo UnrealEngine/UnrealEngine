@@ -8,6 +8,8 @@
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 
+#define UE_API SEQUENCER_API
+
 class UMovieSceneSection;
 class UMovieSceneTrack;
 class ISequencerTrackEditor;
@@ -17,11 +19,11 @@ namespace UE::Sequencer
 
 struct FViewModelChildren;
 
-class SEQUENCER_API ITrackExtension
+class ITrackExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ITrackExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackExtension)
 
 	virtual ~ITrackExtension(){}
 
@@ -48,3 +50,4 @@ public:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

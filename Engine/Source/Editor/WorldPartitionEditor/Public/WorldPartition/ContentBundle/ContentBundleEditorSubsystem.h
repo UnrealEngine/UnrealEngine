@@ -10,6 +10,8 @@
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystemInterface.h"
 #include "ContentBundleEditorSubsystem.generated.h"
 
+#define UE_API WORLDPARTITIONEDITOR_API
+
 class FContentBundleEditor;
 class UContentBundleDescriptor;
 class UContentBundleEditorSubsystem;
@@ -102,8 +104,8 @@ private:
 	FOnActorEditorContextClientChanged ActorEditorContextClientChanged;
 };
 
-UCLASS()
-class WORLDPARTITIONEDITOR_API UContentBundleEditorSubsystem : public UEditorSubsystem, public IContentBundleEditorSubsystemInterface
+UCLASS(MinimalAPI)
+class UContentBundleEditorSubsystem : public UEditorSubsystem, public IContentBundleEditorSubsystemInterface
 {
 	GENERATED_BODY()
 
@@ -113,47 +115,49 @@ public:
 	UContentBundleEditorSubsystem() {}
 
 	//~ Begin UEditorSubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End UEditorSubsystem interface
 
 	//~ Begin IContentBundleEditorSubsystemInterface interface
 	virtual void NotifyContentBundleAdded(const FContentBundleEditor* ContentBundle) override { OnContentBundleAdded().Broadcast(ContentBundle); }
 	virtual void NotifyContentBundleRemoved(const FContentBundleEditor* ContentBundle) override { OnContentBundleRemoved().Broadcast(ContentBundle); }
-	virtual void NotifyContentBundleInjectedContent(const FContentBundleEditor* ContentBundle) override;
-	virtual void NotifyContentBundleRemovedContent(const FContentBundleEditor* ContentBundle) override;
+	UE_API virtual void NotifyContentBundleInjectedContent(const FContentBundleEditor* ContentBundle) override;
+	UE_API virtual void NotifyContentBundleRemovedContent(const FContentBundleEditor* ContentBundle) override;
 	virtual void NotifyContentBundleChanged(const FContentBundleEditor* ContentBundle) override { OnContentBundleChanged().Broadcast(ContentBundle); }
 	//~ End IContentBundleEditorSubsystemInterface interface
 
-	UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
 	UContentBundleEditingSubmodule* GetEditingSubmodule() { return ContentBundleEditingSubModule; }
 
-	TSharedPtr<FContentBundleEditor> GetEditorContentBundleForActor(const AActor* Actor);
+	UE_API TSharedPtr<FContentBundleEditor> GetEditorContentBundleForActor(const AActor* Actor);
 
-	TArray<TSharedPtr<FContentBundleEditor>> GetEditorContentBundles();
-	TSharedPtr<FContentBundleEditor> GetEditorContentBundle(const UContentBundleDescriptor* ContentBundleDescriptor) const;
-	TSharedPtr<FContentBundleEditor> GetEditorContentBundle(const FGuid& ContentBundleGuid) const override;
+	UE_API TArray<TSharedPtr<FContentBundleEditor>> GetEditorContentBundles();
+	UE_API TSharedPtr<FContentBundleEditor> GetEditorContentBundle(const UContentBundleDescriptor* ContentBundleDescriptor) const;
+	UE_API TSharedPtr<FContentBundleEditor> GetEditorContentBundle(const FGuid& ContentBundleGuid) const override;
 
-	void SelectActors(FContentBundleEditor& EditorContentBundle);
-	void DeselectActors(FContentBundleEditor& EditorContentBundle);
+	UE_API void SelectActors(FContentBundleEditor& EditorContentBundle);
+	UE_API void DeselectActors(FContentBundleEditor& EditorContentBundle);
 
-	void ReferenceAllActors(FContentBundleEditor& EditorContentBundle);
-	void UnreferenceAllActors(FContentBundleEditor& EditorContentBundle);
+	UE_API void ReferenceAllActors(FContentBundleEditor& EditorContentBundle);
+	UE_API void UnreferenceAllActors(FContentBundleEditor& EditorContentBundle);
 
-	bool IsEditingContentBundle() const override;
-	bool IsEditingContentBundle(const FGuid& ContentBundleGuid) const;
-	bool ActivateContentBundleEditing(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const override;
-	bool DeactivateContentBundleEditing(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const override;
-	virtual bool DeactivateCurrentContentBundleEditing() const override;
-	bool IsContentBundleEditingActivated(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const;
+	UE_API bool IsEditingContentBundle() const override;
+	UE_API bool IsEditingContentBundle(const FGuid& ContentBundleGuid) const;
+	UE_API bool ActivateContentBundleEditing(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const override;
+	UE_API bool DeactivateContentBundleEditing(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const override;
+	UE_API virtual bool DeactivateCurrentContentBundleEditing() const override;
+	UE_API bool IsContentBundleEditingActivated(TSharedPtr<FContentBundleEditor>& ContentBundleEditor) const;
 
-	virtual void PushContentBundleEditing(bool bDuplicateContext) override;
-	virtual void PopContentBundleEditing() override;
+	UE_API virtual void PushContentBundleEditing(bool bDuplicateContext) override;
+	UE_API virtual void PopContentBundleEditing() override;
 
 private:
-	void SelectActorsInternal(FContentBundleEditor& EditorContentBundle, bool bSelect);
+	UE_API void SelectActorsInternal(FContentBundleEditor& EditorContentBundle, bool bSelect);
 
 	UPROPERTY()
 	TObjectPtr<UContentBundleEditingSubmodule> ContentBundleEditingSubModule;
 };
+
+#undef UE_API

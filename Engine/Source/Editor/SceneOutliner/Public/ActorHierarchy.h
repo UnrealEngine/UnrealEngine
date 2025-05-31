@@ -59,10 +59,10 @@ protected:
 	SCENEOUTLINER_API virtual void OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* InActorDescInstance);
 
 	UE_DEPRECATED(5.4, "Use OnActorDescInstanceAdded instead")
-	SCENEOUTLINER_API virtual void OnActorDescAdded(FWorldPartitionActorDesc* ActorDesc) {}
+	virtual void OnActorDescAdded(FWorldPartitionActorDesc* ActorDesc) {}
 
 	UE_DEPRECATED(5.4, "Use OnActorDescInstanceRemoved instead")
-	SCENEOUTLINER_API virtual void OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc) {}
+	virtual void OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc) {}
 	
 	void OnComponentsUpdated();
 

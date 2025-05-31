@@ -6,15 +6,17 @@
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
-class SEQUENCERCORE_API FEditorSharedViewModelData
+class FEditorSharedViewModelData
 	: public FSharedViewModelData
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FEditorSharedViewModelData, FSharedViewModelData);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FEditorSharedViewModelData, FSharedViewModelData);
 
 	FEditorSharedViewModelData(TSharedRef<FEditorViewModel> InEditor)
 		: WeakEditor(InEditor)
@@ -34,3 +36,4 @@ private:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

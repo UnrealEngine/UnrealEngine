@@ -14,8 +14,10 @@
 
 #include "ARBlueprintProxy.generated.h"
 
-UCLASS(Abstract)
-class AUGMENTEDREALITY_API UARBaseAsyncTaskBlueprintProxy :
+#define UE_API AUGMENTEDREALITY_API
+
+UCLASS(MinimalAPI, Abstract)
+class UARBaseAsyncTaskBlueprintProxy :
 	public UBlueprintAsyncActionBase,
 	public FTickableGameObject
 {
@@ -23,7 +25,7 @@ class AUGMENTEDREALITY_API UARBaseAsyncTaskBlueprintProxy :
 	
 public:
 	//~ Begin FTickableObject Interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override { return !HasAnyFlags(RF_ClassDefaultObject) && bShouldTick; }
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UARBaseAsyncTaskBlueprintProxy, STATGROUP_Tickables); }
 	//~ End FTickableObject Interface
@@ -31,10 +33,10 @@ public:
 	virtual void ReportSuccess() { check(0); }
 	virtual void ReportFailure() { check(0); }
 
-	static void RegisterAsARSystem(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& NewArSystem);
+	static UE_API void RegisterAsARSystem(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& NewArSystem);
 
 protected:
-	static const TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe>& GetARSystem();
+	static UE_API const TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe>& GetARSystem();
 	/** The async task to check during Tick() */
 	TSharedPtr<FARAsyncTask, ESPMode::ThreadSafe> AsyncTask;
 	
@@ -42,7 +44,7 @@ private:
 	/** True until the async task completes, then false */
 	bool bShouldTick;
 
-	static TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe> RegisteredARSystem;
+	static UE_API TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe> RegisteredARSystem;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARSaveWorldPin, const TArray<uint8>&, SavedWorld);
@@ -118,3 +120,5 @@ private:
 	virtual void ReportSuccess() override;
 	virtual void ReportFailure() override;
 };
+
+#undef UE_API

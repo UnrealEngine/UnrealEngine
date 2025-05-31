@@ -13,6 +13,8 @@
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 
+#define UE_API SEQUENCER_API
+
 class FMenuBuilder;
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -78,39 +80,39 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FCanKeyProperty, FFrameNumber)
  *
  * @todo Sequencer Interface needs cleanup
  */
-class SEQUENCER_API FMovieSceneTrackEditor
+class FMovieSceneTrackEditor
 	: public TSharedFromThis<FMovieSceneTrackEditor>
 	, public ISequencerTrackEditor
 {
 public:
 
 	/** Constructor */
-	FMovieSceneTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FMovieSceneTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Destructor */
-	virtual ~FMovieSceneTrackEditor();
+	UE_API virtual ~FMovieSceneTrackEditor();
 
 public:
 
 	/** @return The current movie scene */
-	UMovieSceneSequence* GetMovieSceneSequence() const;
+	UE_API UMovieSceneSequence* GetMovieSceneSequence() const;
 
 	/**
 	 * @return The current local time at which we should add a key
 	 */
-	FFrameNumber GetTimeForKey();
+	UE_API FFrameNumber GetTimeForKey();
 	
 	/**
 	 * Initiate keying when there is more than one object to key (ie. drag and drop assets). 
 	 * This will allow for different behaviors, ie. keying all at the current time or keying 
 	 * one after the other.
 	 */
-	static void BeginKeying(FFrameNumber InFrameNumber);
-	static void EndKeying();
+	static UE_API void BeginKeying(FFrameNumber InFrameNumber);
+	static UE_API void EndKeying();
 
-	void UpdatePlaybackRange();
+	UE_API void UpdatePlaybackRange();
 
-	void AnimatablePropertyChanged( FOnKeyProperty OnKeyProperty );
+	UE_API void AnimatablePropertyChanged( FOnKeyProperty OnKeyProperty );
 
 	struct FFindOrCreateHandleResult
 	{
@@ -118,7 +120,7 @@ public:
 		bool bWasCreated;
 	};
 	
-	FFindOrCreateHandleResult FindOrCreateHandleToObject( UObject* Object, bool bCreateHandleIfMissing = true, const FName& CreatedFolderName = NAME_None );
+	UE_API FFindOrCreateHandleResult FindOrCreateHandleToObject( UObject* Object, bool bCreateHandleIfMissing = true, const FName& CreatedFolderName = NAME_None );
 
 	struct FFindOrCreateTrackResult
 	{
@@ -128,7 +130,7 @@ public:
 		bool bWasCreated;
 	};
 
-	FFindOrCreateTrackResult FindOrCreateTrackForObject( const FGuid& ObjectHandle, TSubclassOf<UMovieSceneTrack> TrackClass, FName PropertyName = NAME_None, bool bCreateTrackIfMissing = true );
+	UE_API FFindOrCreateTrackResult FindOrCreateTrackForObject( const FGuid& ObjectHandle, TSubclassOf<UMovieSceneTrack> TrackClass, FName PropertyName = NAME_None, bool bCreateTrackIfMissing = true );
 
 	template<typename TrackClass>
 	struct FFindOrCreateRootTrackResult
@@ -165,38 +167,38 @@ public:
 	}
 
 	/** @return The sequencer bound to this handler */
-	TSharedPtr<ISequencer> GetSequencer() const;
+	UE_API TSharedPtr<ISequencer> GetSequencer() const;
 
 public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 
-	virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
+	UE_API virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
 
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 
-	virtual void BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings) override;
-	virtual void BuildPinnedAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	virtual void BuildObjectBindingColumnWidgets(TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding, const UE::Sequencer::FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
-	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
-	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
-	virtual void BuildTrackSidebarMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
-	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
-	virtual bool OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams) override;
-	virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
+	UE_API virtual void BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings) override;
+	UE_API virtual void BuildPinnedAddTrackMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void BuildObjectBindingColumnWidgets(TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding, const UE::Sequencer::FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
+	UE_API virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
+	UE_API virtual void BuildTrackSidebarMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
+	UE_API virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
+	UE_API virtual bool OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams) override;
+	UE_API virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
 
-	virtual void OnInitialize() override;
-	virtual void OnRelease() override;
+	UE_API virtual void OnInitialize() override;
+	UE_API virtual void OnRelease() override;
 
 	virtual bool SupportsType( TSubclassOf<class UMovieSceneTrack> TrackClass ) const override = 0;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override { return true; }
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 protected:
 
@@ -205,7 +207,7 @@ protected:
 	 *
 	 * @return Focused movie scene, or nullptr if no movie scene is focused.
 	 */
-	UMovieScene* GetFocusedMovieScene() const;
+	UE_API UMovieScene* GetFocusedMovieScene() const;
 
 private:
 
@@ -213,8 +215,10 @@ private:
 	TWeakPtr<ISequencer> WeakSequencerPtr;
 
 	/** The key time to use during a multi key operation. Only used if bKeying is true */
-	static TOptional<FFrameNumber> NextKeyTime;
+	static UE_API TOptional<FFrameNumber> NextKeyTime;
 
 	/** Indicates whether we're currently in a keying operation where multiple keys may be created (ie. drag and drop) */
-	static bool bKeying;
+	static UE_API bool bKeying;
 };
+
+#undef UE_API

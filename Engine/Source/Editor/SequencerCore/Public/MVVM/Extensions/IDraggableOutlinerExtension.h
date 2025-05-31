@@ -5,6 +5,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Misc/FrameNumber.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 
 namespace UE
@@ -16,11 +18,11 @@ namespace Sequencer
 /**
  * Extension for models that can be dragged
  */
-class SEQUENCERCORE_API IDraggableOutlinerExtension
+class IDraggableOutlinerExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDraggableOutlinerExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDraggableOutlinerExtension)
 
 	virtual ~IDraggableOutlinerExtension(){}
 
@@ -31,3 +33,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

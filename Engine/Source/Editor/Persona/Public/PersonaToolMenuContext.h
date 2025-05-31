@@ -11,6 +11,8 @@
 
 #include "PersonaToolMenuContext.generated.h"
 
+#define UE_API PERSONA_API
+
 class IPersonaToolkit;
 class UAnimBlueprint;
 class UAnimationAsset;
@@ -19,40 +21,42 @@ class USkeletalMesh;
 class USkeleton;
 struct FFrame;
 
-UCLASS(BlueprintType)
-class PERSONA_API UPersonaToolMenuContext : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UPersonaToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:
 	
 	/** Get the skeleton that we are editing */
 	UFUNCTION(BlueprintCallable, Category = PersonaEditorExtensions)
-	USkeleton* GetSkeleton() const;
+	UE_API USkeleton* GetSkeleton() const;
 
 	/** Get the preview component that we are using */
 	UFUNCTION(BlueprintCallable, Category = PersonaEditorExtensions)
-	UDebugSkelMeshComponent* GetPreviewMeshComponent() const;
+	UE_API UDebugSkelMeshComponent* GetPreviewMeshComponent() const;
 
 	/** Get the skeletal mesh that we are editing */
 	UFUNCTION(BlueprintCallable, Category = PersonaEditorExtensions)
-	USkeletalMesh* GetMesh() const;
+	UE_API USkeletalMesh* GetMesh() const;
 
 	/** Get the anim blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = PersonaEditorExtensions)
-	UAnimBlueprint* GetAnimBlueprint() const;
+	UE_API UAnimBlueprint* GetAnimBlueprint() const;
 
 	/** Get the animation asset that we are editing */
 	UFUNCTION(BlueprintCallable, Category = PersonaEditorExtensions)
-	UAnimationAsset* GetAnimationAsset() const;
+	UE_API UAnimationAsset* GetAnimationAsset() const;
 
 	/** Get the persona toolkit */
-	void SetToolkit(TSharedRef<IPersonaToolkit> InToolkit);
+	UE_API void SetToolkit(TSharedRef<IPersonaToolkit> InToolkit);
 
 	/** Get a weak ptr to the persona toolkit */
 	TWeakPtr<IPersonaToolkit> GetToolkit() const { return WeakToolkit; }
 
 protected:
-	bool HasValidToolkit() const;
+	UE_API bool HasValidToolkit() const;
 private:
 	TWeakPtr<IPersonaToolkit> WeakToolkit;
 };
+
+#undef UE_API

@@ -15,11 +15,13 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboButton.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class SWidget;
 class UEnum;
 struct FButtonStyle;
 
-class EDITORWIDGETS_API SEnumComboBox : public SComboButton
+class SEnumComboBox : public SComboButton
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnEnumSelectionChanged, int32, ESelectInfo::Type);
@@ -48,12 +50,12 @@ public:
 		SLATE_ARGUMENT(bool, bForceBitFlags)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const UEnum* InEnum);
+	UE_API void Construct(const FArguments& InArgs, const UEnum* InEnum);
 
 private:
-	FText GetCurrentValueText() const;
-	FText GetCurrentValueTooltip() const;
-	TSharedRef<SWidget> OnGetMenuContent();
+	UE_API FText GetCurrentValueText() const;
+	UE_API FText GetCurrentValueTooltip() const;
+	UE_API TSharedRef<SWidget> OnGetMenuContent();
 
 private:
 
@@ -87,3 +89,5 @@ private:
 
 	FOnEnumSelectionChanged OnEnumSelectionChangedDelegate;
 };
+
+#undef UE_API

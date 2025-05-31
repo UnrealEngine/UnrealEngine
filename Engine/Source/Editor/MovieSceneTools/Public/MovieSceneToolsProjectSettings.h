@@ -12,6 +12,8 @@
 
 #include "MovieSceneToolsProjectSettings.generated.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 UENUM()
 enum class EMovieSceneToolsPropertyTrackType
 {
@@ -52,13 +54,13 @@ struct FMovieSceneToolsFbxSettings
 };
 
 // Settings for the level sequences
-UCLASS(config=EditorPerProjectUserSettings)
-class MOVIESCENETOOLS_API UMovieSceneToolsProjectSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UMovieSceneToolsProjectSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieSceneToolsProjectSettings();
+	UE_API UMovieSceneToolsProjectSettings();
 
 	/** The default start time for new level sequences, in seconds. */
 	UPROPERTY(config, EditAnywhere, Category=Timeline, meta=(Units=s))
@@ -112,3 +114,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=TrackSettings)
 	TArray<FMovieSceneToolsFbxSettings> FbxSettings;
 };
+
+#undef UE_API

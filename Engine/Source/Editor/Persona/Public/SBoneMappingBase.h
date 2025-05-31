@@ -13,6 +13,8 @@
 #include "Widgets/Input/SComboButton.h"
 #include "BoneSelectionWidget.h"
 
+#define UE_API PERSONA_API
+
 class IEditableSkeleton;
 class URig;
 class USkeleton;
@@ -117,7 +119,7 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // SBoneMappingBase
 
-class PERSONA_API SBoneMappingBase : public SCompoundWidget
+class SBoneMappingBase : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SBoneMappingBase )
@@ -136,7 +138,7 @@ public:
 	* @param InArgs - Arguments passed from Slate
 	*
 	*/
-	void Construct( const FArguments& InArgs, FSimpleMulticastDelegate& InOnPostUndo );
+	UE_API void Construct( const FArguments& InArgs, FSimpleMulticastDelegate& InOnPostUndo );
 
 	/**
 	* Filters the SListView when the user changes the search text box (NameFilterBox)
@@ -144,7 +146,7 @@ public:
 	* @param SearchText - The text the user has typed
 	*
 	*/
-	void OnFilterTextChanged( const FText& SearchText );
+	UE_API void OnFilterTextChanged( const FText& SearchText );
 
 	/**
 	* Filters the SListView when the user hits enter or clears the search box
@@ -154,7 +156,7 @@ public:
 	* @param CommitInfo - Not used
 	*
 	*/
-	void OnFilterTextCommitted( const FText& SearchText, ETextCommit::Type CommitInfo );
+	UE_API void OnFilterTextCommitted( const FText& SearchText, ETextCommit::Type CommitInfo );
 
 	/**
 	* Create a widget for an entry in the tree from an info
@@ -164,12 +166,12 @@ public:
 	*
 	* @return A new Slate widget, containing the UI for this row
 	*/
-	TSharedRef<ITableRow> GenerateBoneMappingRow(TSharedPtr<FDisplayedBoneMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> GenerateBoneMappingRow(TSharedPtr<FDisplayedBoneMappingInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/**
 	* Handler for the delete of retarget source
 	*/
-	void RefreshBoneMappingList();
+	UE_API void RefreshBoneMappingList();
 private:
 
 	/**
@@ -191,13 +193,15 @@ private:
 	FText FilterText;
 
 	/** Delegate for undo/redo transaction **/
-	void PostUndo();
+	UE_API void PostUndo();
 
-	void OnBoneMappingChanged( FName NodeName, FName BoneName );
-	FName GetBoneMapping( FName NodeName );
+	UE_API void OnBoneMappingChanged( FName NodeName, FName BoneName );
+	UE_API FName GetBoneMapping( FName NodeName );
 
 	FGetReferenceSkeleton	OnGetReferenceSkeletonDelegate;
 	FOnBoneMappingChanged	OnBoneMappingChangedDelegate;
 	FOnGetBoneMapping		OnGetBoneMappingDelegate;
 	FOnCreateBoneMapping	OnCreateBoneMappingDelegate;
 };
+
+#undef UE_API

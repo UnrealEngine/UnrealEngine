@@ -6,17 +6,19 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/Optional.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencer;
 
 namespace UE::Sequencer
 {
 
-	class SEQUENCER_API FSequencerBakingSetupRestore 
+	class FSequencerBakingSetupRestore 
 	{
 	public:
 		FSequencerBakingSetupRestore() = delete;
-		FSequencerBakingSetupRestore(TSharedPtr<ISequencer>& SequencerPtr);
-		~FSequencerBakingSetupRestore();
+		UE_API FSequencerBakingSetupRestore(TSharedPtr<ISequencer>& SequencerPtr);
+		UE_API ~FSequencerBakingSetupRestore();
 		
 	private:
 		TWeakPtr<ISequencer> WeakSequencer;
@@ -25,3 +27,5 @@ namespace UE::Sequencer
 	};
 
 } // namespace UE::Sequencer
+
+#undef UE_API

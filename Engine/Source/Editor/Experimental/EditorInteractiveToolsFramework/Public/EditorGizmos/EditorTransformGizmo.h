@@ -10,33 +10,35 @@
 
 #include "EditorTransformGizmo.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UObject;
 
 /**
  * UEditorTransformGizmo handles Editor-specific functionality for the TransformGizmo,
  * applied to a UEditorTransformProxy target object.
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorTransformGizmo : public UTransformGizmo
+UCLASS(MinimalAPI)
+class UEditorTransformGizmo : public UTransformGizmo
 {
 	GENERATED_BODY()
 
 	/**  UTransformGizmo override */
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	
 protected:
 
 	/** Apply translate delta to transform proxy */
-	virtual void ApplyTranslateDelta(const FVector& InTranslateDelta) override;
+	UE_API virtual void ApplyTranslateDelta(const FVector& InTranslateDelta) override;
 
 	/** Apply rotate delta to transform proxy */
-	virtual void ApplyRotateDelta(const FQuat& InRotateDelta) override;
+	UE_API virtual void ApplyRotateDelta(const FQuat& InRotateDelta) override;
 
 	/** Apply scale delta to transform proxy */
-	virtual void ApplyScaleDelta(const FVector& InScaleDelta) override;
+	UE_API virtual void ApplyScaleDelta(const FVector& InScaleDelta) override;
 
 	/**  UTransformGizmo override */
-	virtual void SetActiveTarget(
+	UE_API virtual void SetActiveTarget(
 		UTransformProxy* Target,
 		IToolContextTransactionProvider* TransactionProvider = nullptr,
 		IGizmoStateTarget* InStateTarget = nullptr) override;
@@ -45,6 +47,8 @@ protected:
 	 * Functions to listen to gizmo transform begin/end.
 	 * They are currently used to set data on the legacy widget as some viewport clients rely on current axis to be set.
 	 */
-	void OnGizmoTransformBegin(UTransformProxy* TransformProxy) const;
-	void OnGizmoTransformEnd(UTransformProxy* TransformProxy) const;;
+	UE_API void OnGizmoTransformBegin(UTransformProxy* TransformProxy) const;
+	UE_API void OnGizmoTransformEnd(UTransformProxy* TransformProxy) const;;
 };
+
+#undef UE_API

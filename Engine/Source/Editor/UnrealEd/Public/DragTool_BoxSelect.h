@@ -17,13 +17,13 @@ class UModel;
 class FDragTool_ActorBoxSelect : public FDragTool
 {
 public:
-	UNREALED_API explicit FDragTool_ActorBoxSelect( FLevelEditorViewportClient* InLevelViewportClient )
+	explicit FDragTool_ActorBoxSelect( FLevelEditorViewportClient* InLevelViewportClient )
 		: FDragTool(InLevelViewportClient->GetModeTools())
 		, LevelViewportClient( InLevelViewportClient )
 		, EditorViewportClient( InLevelViewportClient)
 	{}
 
-	UNREALED_API explicit FDragTool_ActorBoxSelect( FEditorViewportClient* InEditorViewportClient )
+	explicit FDragTool_ActorBoxSelect( FEditorViewportClient* InEditorViewportClient )
 		: FDragTool(InEditorViewportClient->GetModeTools())
 		, LevelViewportClient( nullptr)
 		, EditorViewportClient( InEditorViewportClient )

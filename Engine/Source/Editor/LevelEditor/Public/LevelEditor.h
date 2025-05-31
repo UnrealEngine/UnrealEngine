@@ -14,6 +14,8 @@
 #include "ViewportTypeDefinition.h"
 #include "LevelEditorOutlinerSettings.h"
 
+#define UE_API LEVELEDITOR_API
+
 class AActor;
 class IAssetViewport;
 class SDockTab;
@@ -28,38 +30,38 @@ extern const FName LevelEditorApp;
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FAreObjectsEditable, const TArray<TWeakObjectPtr<UObject>>&);
 
-class LEVELEDITOR_API LevelEditorTabIds
+class LevelEditorTabIds
 {
 public:
-	static const FName LevelEditorViewport;
-	static const FName LevelEditorViewport_Clone1;
-	static const FName LevelEditorViewport_Clone2;
-	static const FName LevelEditorViewport_Clone3;
-	static const FName LevelEditorViewport_Clone4;
-	static const FName LevelEditorToolBox;
-	static const FName LevelEditorSelectionDetails;
-	static const FName LevelEditorSelectionDetails2;
-	static const FName LevelEditorSelectionDetails3;
-	static const FName LevelEditorSelectionDetails4;
-	static const FName PlacementBrowser;
-	static const FName LevelEditorBuildAndSubmit;
-	static const FName LevelEditorSceneOutliner;
-	static const FName LevelEditorSceneOutliner2;
-	static const FName LevelEditorSceneOutliner3;
-	static const FName LevelEditorSceneOutliner4;
-	static const FName LevelEditorStatsViewer;
-	static const FName LevelEditorLayerBrowser;
-	static const FName LevelEditorDataLayerBrowser;
-	static const FName Sequencer;
-	static const FName SequencerGraphEditor;
-	static const FName WorldSettings;
-	static const FName WorldBrowserComposition;
-	static const FName WorldBrowserPartitionEditor;
-	static const FName WorldBrowserHierarchy;
-	static const FName WorldBrowserDetails;
-	static const FName LevelEditorHierarchicalLODOutliner;
-	static const FName OutputLog;
-	static const FName LevelEditorEnvironmentLightingViewer;
+	static UE_API const FName LevelEditorViewport;
+	static UE_API const FName LevelEditorViewport_Clone1;
+	static UE_API const FName LevelEditorViewport_Clone2;
+	static UE_API const FName LevelEditorViewport_Clone3;
+	static UE_API const FName LevelEditorViewport_Clone4;
+	static UE_API const FName LevelEditorToolBox;
+	static UE_API const FName LevelEditorSelectionDetails;
+	static UE_API const FName LevelEditorSelectionDetails2;
+	static UE_API const FName LevelEditorSelectionDetails3;
+	static UE_API const FName LevelEditorSelectionDetails4;
+	static UE_API const FName PlacementBrowser;
+	static UE_API const FName LevelEditorBuildAndSubmit;
+	static UE_API const FName LevelEditorSceneOutliner;
+	static UE_API const FName LevelEditorSceneOutliner2;
+	static UE_API const FName LevelEditorSceneOutliner3;
+	static UE_API const FName LevelEditorSceneOutliner4;
+	static UE_API const FName LevelEditorStatsViewer;
+	static UE_API const FName LevelEditorLayerBrowser;
+	static UE_API const FName LevelEditorDataLayerBrowser;
+	static UE_API const FName Sequencer;
+	static UE_API const FName SequencerGraphEditor;
+	static UE_API const FName WorldSettings;
+	static UE_API const FName WorldBrowserComposition;
+	static UE_API const FName WorldBrowserPartitionEditor;
+	static UE_API const FName WorldBrowserHierarchy;
+	static UE_API const FName WorldBrowserDetails;
+	static UE_API const FName LevelEditorHierarchicalLODOutliner;
+	static UE_API const FName OutputLog;
+	static UE_API const FName LevelEditorEnvironmentLightingViewer;
 };
 
 /**
@@ -527,3 +529,5 @@ private:
 	/** The settings used to create any Outliners in the Level Editor */
 	TSharedPtr<FLevelEditorOutlinerSettings> OutlinerSettings;
 };
+
+#undef UE_API

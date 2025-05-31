@@ -27,6 +27,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class ITableRow;
 class SMenuAnchor;
 class STableViewBase;
@@ -67,7 +69,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(FText, FOnAssetSearchBoxSuggestionChosen, cons
  * SetOnSaveSearchHandler
  */
 
-class EDITORWIDGETS_API SAssetSearchBox : public SCompoundWidget
+class SAssetSearchBox : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAssetSearchBox)
@@ -124,23 +126,23 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/** Sets the text string currently being edited */
-	void SetText(const TAttribute< FText >& InNewText);
+	UE_API void SetText(const TAttribute< FText >& InNewText);
 
 	/** Set or clear the current error reporting information for this search box */
-	void SetError( const FText& InError );
-	void SetError( const FString& InError );
+	UE_API void SetError( const FText& InError );
+	UE_API void SetError( const FString& InError );
 
 	/** Show a + button next to the current search and set the handler for when that is clicked */
-	void SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler);
+	UE_API void SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler);
 	
 	// SWidget implementation
-	virtual FReply OnPreviewKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual bool HasKeyboardFocus() const override;
-	virtual FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent ) override;
+	UE_API virtual FReply OnPreviewKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual bool HasKeyboardFocus() const override;
+	UE_API virtual FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent ) override;
 
 private:
 	struct FSuggestionListEntry
@@ -151,37 +153,37 @@ private:
 	};
 
 	/** First chance handler for key down events to the editable text widget */
-	FReply HandleKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API FReply HandleKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Handler for when text in the editable text box changed */
-	void HandleTextChanged(const FText& NewText);
+	UE_API void HandleTextChanged(const FText& NewText);
 
 	/** Handler for when text in the editable text box changed */
-	void HandleTextCommitted(const FText& NewText, ETextCommit::Type CommitType);
+	UE_API void HandleTextCommitted(const FText& NewText, ETextCommit::Type CommitType);
 
 	/** Called by SListView when the selection changes in the suggestion list */
-	void OnSelectionChanged( TSharedPtr<FSuggestionListEntry> NewValue, ESelectInfo::Type SelectInfo );
+	UE_API void OnSelectionChanged( TSharedPtr<FSuggestionListEntry> NewValue, ESelectInfo::Type SelectInfo );
 
 	/** Makes the widget for a suggestion message in the list view */
-	TSharedRef<ITableRow> MakeSuggestionListItemWidget(TSharedPtr<FSuggestionListEntry> Suggestion, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeSuggestionListItemWidget(TSharedPtr<FSuggestionListEntry> Suggestion, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Gets the text to highlight in the suggestion list */
-	FText GetHighlightText() const;
+	UE_API FText GetHighlightText() const;
 
 	/** Updates and shows or hides the suggestion list */
-	void UpdateSuggestionList();
+	UE_API void UpdateSuggestionList();
 
 	/** Sets the focus to the InputText box */
-	void FocusEditBox();
+	UE_API void FocusEditBox();
 
 	/** Returns the currently selected suggestion */
-	TSharedPtr<FSuggestionListEntry> GetSelectedSuggestion() const;
+	UE_API TSharedPtr<FSuggestionListEntry> GetSelectedSuggestion() const;
 
 	/** Default implementation of OnAssetSearchBoxSuggestionFilter, if no external implementation is provided */
-	static void DefaultSuggestionFilterImpl(const FText& SearchText, TArray<FAssetSearchBoxSuggestion>& PossibleSuggestions, FText& SuggestionHighlightText);
+	static UE_API void DefaultSuggestionFilterImpl(const FText& SearchText, TArray<FAssetSearchBoxSuggestion>& PossibleSuggestions, FText& SuggestionHighlightText);
 
 	/** Default implementation of OnAssetSearchBoxSuggestionChosen, if no external implementation is provided */
-	static FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
+	static UE_API FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
 
 private:
 	/** The editable text field */
@@ -223,3 +225,5 @@ private:
 	/** Determines whether or not the committed text should match a suggestion */
 	bool bMustMatchPossibleSuggestions;
 };
+
+#undef UE_API

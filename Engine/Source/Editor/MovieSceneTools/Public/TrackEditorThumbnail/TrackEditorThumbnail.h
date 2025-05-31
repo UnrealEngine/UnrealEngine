@@ -12,6 +12,8 @@
 #include "Misc/FrameTime.h"
 #include "Slate/SlateTextures.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FMinimalViewInfo;
 
 class FLevelEditorViewportClient;
@@ -30,29 +32,29 @@ DECLARE_DELEGATE_OneParam(FOnThumbnailDraw, FTrackEditorThumbnail&);
 /**
  * Track Editor Thumbnail, which keeps a Texture to be displayed by a viewport.
  */
-class MOVIESCENETOOLS_API FTrackEditorThumbnail
+class FTrackEditorThumbnail
 	: public ISlateViewport
 	, public TSharedFromThis<FTrackEditorThumbnail>
 {
 public:
 
 	/** Create and initialize a new instance. */
-	FTrackEditorThumbnail(const FOnThumbnailDraw& InOnDraw, const FIntPoint& InDesiredSize, TRange<double> InTimeRange, double InPosition);
+	UE_API FTrackEditorThumbnail(const FOnThumbnailDraw& InOnDraw, const FIntPoint& InDesiredSize, TRange<double> InTimeRange, double InPosition);
 
 	/** Virtual destructor. */
-	virtual ~FTrackEditorThumbnail();
+	UE_API virtual ~FTrackEditorThumbnail();
 
 public:
 
 	/**
 	 * Assign this thumbnail from a slate texture.
 	 */
-	void AssignFrom(TSharedRef<FSlateTextureData, ESPMode::ThreadSafe> InTextureData);
+	UE_API void AssignFrom(TSharedRef<FSlateTextureData, ESPMode::ThreadSafe> InTextureData);
 
 	/**
 	 * Ensure that this thumbnail has a render target of the specified size
 	 */
-	void ResizeRenderTarget(const FIntPoint& InSize);
+	UE_API void ResizeRenderTarget(const FIntPoint& InSize);
 
 	/**
 	 * Access the (potentially null) render target to be used for rendering onto this thumbnail
@@ -71,14 +73,14 @@ public:
 	}
 
 	/** Renders the thumbnail to the texture. */
-	void DrawThumbnail();
+	UE_API void DrawThumbnail();
 
 	/** Prompt this thumbnail to fade in */
-	void SetupFade(const TSharedRef<SWidget>& InWidget);
-	void PlayFade();
+	UE_API void SetupFade(const TSharedRef<SWidget>& InWidget);
+	UE_API void PlayFade();
 
 	/** Gets the curve for fading in the thumbnail. */
-	float GetFadeInCurve() const;
+	UE_API float GetFadeInCurve() const;
 
 	/** Get the full time-range that this thumbnail occupies */
 	const TRange<double> GetTimeRange() const { return TimeRange; }
@@ -90,12 +92,12 @@ public:
 
 	// ISlateViewport interface
 
-	virtual FIntPoint GetSize() const override;
-	virtual FSlateShaderResource* GetViewportRenderTargetTexture() const override;
-	virtual bool RequiresVsync() const override;
+	UE_API virtual FIntPoint GetSize() const override;
+	UE_API virtual FSlateShaderResource* GetViewportRenderTargetTexture() const override;
+	UE_API virtual bool RequiresVsync() const override;
 
 	/** Destroy the texture on the next tick */
-	void DestroyTexture();
+	UE_API void DestroyTexture();
 
 public:
 
@@ -187,22 +189,22 @@ struct FThumbnailCacheData
 	TOptional<double> SingleReferenceFrame;
 };
 
-class MOVIESCENETOOLS_API FTrackEditorThumbnailCache
+class FTrackEditorThumbnailCache
 {
 public:
-	FTrackEditorThumbnailCache(const TSharedPtr<FTrackEditorThumbnailPool>& ThumbnailPool, IViewportThumbnailClient* InViewportThumbnailClient);
-	FTrackEditorThumbnailCache(const TSharedPtr<FTrackEditorThumbnailPool>& ThumbnailPool, ICustomThumbnailClient* InCustomThumbnailClient);
+	UE_API FTrackEditorThumbnailCache(const TSharedPtr<FTrackEditorThumbnailPool>& ThumbnailPool, IViewportThumbnailClient* InViewportThumbnailClient);
+	UE_API FTrackEditorThumbnailCache(const TSharedPtr<FTrackEditorThumbnailPool>& ThumbnailPool, ICustomThumbnailClient* InCustomThumbnailClient);
 	
-	~FTrackEditorThumbnailCache();
+	UE_API ~FTrackEditorThumbnailCache();
 
 	void ForceRedraw() { bForceRedraw = true; }
 
-	void SetSingleReferenceFrame(TOptional<double> InReferenceFrame);
+	UE_API void SetSingleReferenceFrame(TOptional<double> InReferenceFrame);
 	TOptional<double> GetSingleReferenceFrame() const { return CurrentCache.SingleReferenceFrame; }
 
-	void Update(const TRange<double>& NewRange, const TRange<double>& VisibleRange, const FIntPoint& AllottedSize, const FIntPoint& InDesiredSize, EThumbnailQuality InQuality, double InCurrentTime);
+	UE_API void Update(const TRange<double>& NewRange, const TRange<double>& VisibleRange, const FIntPoint& AllottedSize, const FIntPoint& InDesiredSize, EThumbnailQuality InQuality, double InCurrentTime);
 
-	void Revalidate(double InCurrentTime);
+	UE_API void Revalidate(double InCurrentTime);
 
 	const TArray<TSharedPtr<FTrackEditorThumbnail>>& GetThumbnails() const
 	{
@@ -211,27 +213,27 @@ public:
 
 protected:
 
-	void DrawThumbnail(FTrackEditorThumbnail& TrackEditorThumbnail);
+	UE_API void DrawThumbnail(FTrackEditorThumbnail& TrackEditorThumbnail);
 
-	void DrawViewportThumbnail(FTrackEditorThumbnail& TrackEditorThumbnail) const;
+	UE_API void DrawViewportThumbnail(FTrackEditorThumbnail& TrackEditorThumbnail) const;
 
-	void ComputeNewThumbnails();
+	UE_API void ComputeNewThumbnails();
 
-	void Setup();
+	UE_API void Setup();
 
-	bool ShouldRegenerateEverything() const;
+	UE_API bool ShouldRegenerateEverything() const;
 
-	FIntPoint CalculateTextureSize(const FMinimalViewInfo& ViewInfo) const;
+	UE_API FIntPoint CalculateTextureSize(const FMinimalViewInfo& ViewInfo) const;
 
-	void UpdateSingleThumbnail();
+	UE_API void UpdateSingleThumbnail();
 
-	void UpdateFilledThumbnails();
+	UE_API void UpdateFilledThumbnails();
 
-	void GenerateFront(const TRange<double>& Boundary);
+	UE_API void GenerateFront(const TRange<double>& Boundary);
 
-	void GenerateBack(const TRange<double>& Boundary);
+	UE_API void GenerateBack(const TRange<double>& Boundary);
 
-	void SetupViewportEngineFlags();
+	UE_API void SetupViewportEngineFlags();
 
 protected:
 
@@ -255,3 +257,5 @@ protected:
 	/** Whether to force a redraw or not */
 	bool bForceRedraw;
 };
+
+#undef UE_API

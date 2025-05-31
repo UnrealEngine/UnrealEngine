@@ -6,6 +6,8 @@
 #include "Delegates/Delegate.h"
 #include "MotionTrailOptions.generated.h"
 
+#define UE_API SEQUENCER_API
+
 //if true still use old motion trails for sequencer objects.
 extern SEQUENCER_API TAutoConsoleVariable<bool> CVarUseOldSequencerMotionTrails;
 
@@ -24,8 +26,8 @@ enum class EMotionTrailTrailStyle : uint8
 
 
 // TODO: option to make tick size proportional to distance from camera to get a sense of perspective and scale
-UCLASS(config = EditorPerProjectUserSettings)
-class SEQUENCER_API UMotionTrailToolOptions : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UMotionTrailToolOptions : public UObject
 {
 	GENERATED_BODY()
 
@@ -176,24 +178,24 @@ public:
 		bool operator==(const FGuid& InId) const { return TrailGuid == InId; }
 
 	};
-	void ResetPinnedItems();
-	int32 GetNumPinned() const;
-	FPinnedTrail* GetPinnedTrail(int32 Index);
+	UE_API void ResetPinnedItems();
+	UE_API int32 GetNumPinned() const;
+	UE_API FPinnedTrail* GetPinnedTrail(int32 Index);
 
-	int32 GetIndexFromGuid(FGuid InGuid) const;
-	void PinSelection() const;
-	void UnPinSelection();
-	void AddPinned(const FPinnedTrail& InPinnedTrail);
-	void PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const;
-	void DeletePinned(int32 Index);
-	void DeleteAllPinned();
-	void PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName);
-	void SetLinearColor(int32 Index, const FLinearColor& Color);
-	void SetHasOffset(int32 Index, bool bHasOffset);
+	UE_API int32 GetIndexFromGuid(FGuid InGuid) const;
+	UE_API void PinSelection() const;
+	UE_API void UnPinSelection();
+	UE_API void AddPinned(const FPinnedTrail& InPinnedTrail);
+	UE_API void PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const;
+	UE_API void DeletePinned(int32 Index);
+	UE_API void DeleteAllPinned();
+	UE_API void PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName);
+	UE_API void SetLinearColor(int32 Index, const FLinearColor& Color);
+	UE_API void SetHasOffset(int32 Index, bool bHasOffset);
 	//get name and tooltip name for the color types
-	TArray<TPair<FText, FText>>& GetTrailStyles();
-	void SetTrailStyle(int32 Index);
-	int32 GetTrailStyleIndex() const;
+	UE_API TArray<TPair<FText, FText>>& GetTrailStyles();
+	UE_API void SetTrailStyle(int32 Index);
+	UE_API int32 GetTrailStyleIndex() const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnPinSelection);
 	FOnPinSelection OnPinSelection;
@@ -230,3 +232,4 @@ protected:
 
 
 
+#undef UE_API

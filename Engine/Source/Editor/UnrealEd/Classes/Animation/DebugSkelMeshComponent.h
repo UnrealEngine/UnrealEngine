@@ -499,9 +499,9 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	UNREALED_API void SetProcessRootMotionMode(EProcessRootMotionMode Mode);
 
 	/** Sets how we visualize root motion in the viewport. See EVisualizeRootMotionMode for details. */
-	UNREALED_API void SetVisualizeRootMotionMode(EVisualizeRootMotionMode Mode) { VisualizeRootMotionMode = Mode; };
-	UNREALED_API bool IsVisualizeRootMotionMode(EVisualizeRootMotionMode Mode) const { return VisualizeRootMotionMode == Mode; };
-	UNREALED_API EVisualizeRootMotionMode GetVisualizeRootMotionMode() const { return VisualizeRootMotionMode; };
+	void SetVisualizeRootMotionMode(EVisualizeRootMotionMode Mode) { VisualizeRootMotionMode = Mode; };
+	bool IsVisualizeRootMotionMode(EVisualizeRootMotionMode Mode) const { return VisualizeRootMotionMode == Mode; };
+	EVisualizeRootMotionMode GetVisualizeRootMotionMode() const { return VisualizeRootMotionMode; };
 
 	/** Whether the supplied root motion mode can be used for the current asset */
 	UNREALED_API bool CanUseProcessRootMotionMode(EProcessRootMotionMode Mode) const;
@@ -510,16 +510,16 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	UNREALED_API bool DoesCurrentAssetHaveRootMotion() const;
 
 	/** Sets flags whether we notification visualizations should be drawn in the viewport. */
-	UNREALED_API void SetShowNotificationVisualizations(const bool bShow) { bShowNotificationVisualizations = bShow; }
-	UNREALED_API bool IsNotificationVisualizationsEnabled() const { return bShowNotificationVisualizations; }
+	void SetShowNotificationVisualizations(const bool bShow) { bShowNotificationVisualizations = bShow; }
+	bool IsNotificationVisualizationsEnabled() const { return bShowNotificationVisualizations; }
 
 	UE_DEPRECATED(5.5, "Use VisualizeRootMotionMode functions instead.")
-	UNREALED_API void SetShowRootMotionVisualizations(const bool bShow) { VisualizeRootMotionMode = bShow ? EVisualizeRootMotionMode::Trajectory : EVisualizeRootMotionMode::None; }
-	UNREALED_API bool IsRootMotionVisualizationsEnabled() const { return VisualizeRootMotionMode != EVisualizeRootMotionMode::None; }
+	void SetShowRootMotionVisualizations(const bool bShow) { VisualizeRootMotionMode = bShow ? EVisualizeRootMotionMode::Trajectory : EVisualizeRootMotionMode::None; }
+	bool IsRootMotionVisualizationsEnabled() const { return VisualizeRootMotionMode != EVisualizeRootMotionMode::None; }
 
 	/** Sets flags whether we AssetUserData visualizations should be drawn in the viewport. */
-	UNREALED_API void SetShowAssetUserDataVisualizations(const bool bShow) { bShowAssetUserDataVisualizations = bShow; }
-	UNREALED_API bool IsAssetUserDataVisualizationsEnabled() const { return bShowAssetUserDataVisualizations; }
+	void SetShowAssetUserDataVisualizations(const bool bShow) { bShowAssetUserDataVisualizations = bShow; }
+	bool IsAssetUserDataVisualizationsEnabled() const { return bShowAssetUserDataVisualizations; }
 
 	/** Whether the current LOD of the debug mesh is being synced with the attached (preview) mesh instance. */
 	UNREALED_API bool IsTrackingAttachedLOD() const;

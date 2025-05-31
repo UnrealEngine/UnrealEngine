@@ -8,8 +8,8 @@
 
 class FWidgetBlueprintEditor;
 
-UCLASS()
-class UMGEDITOR_API UWidgetBlueprintToolMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UWidgetBlueprintToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 

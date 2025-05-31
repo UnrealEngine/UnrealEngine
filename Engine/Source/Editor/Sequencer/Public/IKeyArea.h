@@ -12,6 +12,8 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Channels/MovieSceneChannelHandle.h"
 
+#define UE_API SEQUENCER_API
+
 struct FCurveModelID;
 struct FRichCurve;
 struct FKeyDrawParams;
@@ -37,7 +39,7 @@ class FSequencerSectionPainter;
 /**
  * Interface that should be implemented for the UI portion of a key area within a section
  */
-class SEQUENCER_API IKeyArea : public TSharedFromThis<IKeyArea>
+class IKeyArea : public TSharedFromThis<IKeyArea>
 {
 public:
 
@@ -50,7 +52,7 @@ public:
 	 * @param InSection The section that owns the channel that this key area represents
 	 * @param InChannel Handle to the channel this key area represents
 	 */
-	IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel, const FCurveModelID& InCurveId);
+	UE_API IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel, const FCurveModelID& InCurveId);
 
 	/**
 	 * Reinitialize this key area with a new channel
@@ -58,7 +60,7 @@ public:
 	 * @param InSection The section that owns the channel that this key area represents
 	 * @param InChannel Handle to the channel this key area represents
 	 */
-	void Reinitialize(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
+	UE_API void Reinitialize(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
 
 public:
 
@@ -68,7 +70,7 @@ public:
 	 *
 	 * @return The channel interface, or nullptr if one was not found
 	 */
-	ISequencerChannelInterface* FindChannelEditorInterface() const;
+	UE_API ISequencerChannelInterface* FindChannelEditorInterface() const;
 
 	/**
 	 * Access the channel type identifier for the channel that this key area wraps
@@ -95,21 +97,21 @@ public:
 	 *
 	 * @return A (potentially invalid) interface to this key area's channel
 	 */
-	FMovieSceneChannel* ResolveChannel() const;
+	UE_API FMovieSceneChannel* ResolveChannel() const;
 
 	/**
 	 * Get this key area's name
 	 *
 	 * @return This key area's name
 	 */
-	FName GetName() const;
+	UE_API FName GetName() const;
 
 	/**
 	 * Set this key area's name
 	 *
 	 * @param InName This key area's name
 	 */
-	void SetName(FName InName);
+	UE_API void SetName(FName InName);
 
 	/**
 	 * Get the color of this channel that should be drawn underneath its keys
@@ -126,7 +128,7 @@ public:
 	 *
 	 * @return The owning section, or nullptr if it has been destroyed
 	 */
-	UMovieSceneSection* GetOwningSection() const;
+	UE_API UMovieSceneSection* GetOwningSection() const;
 
 
 	/**
@@ -135,21 +137,21 @@ public:
 	 *
 	 * @return The owning object, or nullptr if it has been destroyed
 	 */
-	UObject* GetOwningObject() const;
+	UE_API UObject* GetOwningObject() const;
 
 	/**
 	 * Access section editor interface
 	 *
 	 * @return The owning section interface, or nullptr if it has been destroyed
 	 */
-	TSharedPtr<ISequencerSection> GetSectionInterface() const;
+	UE_API TSharedPtr<ISequencerSection> GetSectionInterface() const;
 
 	/**
 	 * Check whether we should show this key area's curve on its channel UI or not
 	 *
 	 * @return True to show the curve, false otherwise
 	 */
-	bool ShouldShowCurve() const;
+	UE_API bool ShouldShowCurve() const;
 
 public:
 
@@ -161,7 +163,7 @@ public:
 	 * @param InSequencer     The currently active sequencer
 	 * @return A handle to the key that was added or updated
 	 */
-	FKeyHandle AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindingID, ISequencer& InSequencer);
+	UE_API FKeyHandle AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindingID, ISequencer& InSequencer);
 
 	/**
 	 * Delete the specified keys. If all keys are removed, the current value at that time will be set as the default value for the channel
@@ -170,7 +172,7 @@ public:
 	 * @param InHandles             The key handles to delete
 	 * @param InTime                The time at which to evaluate for the default value if there are no keys remaining
 	 */
-	void DeleteKeys(TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime);
+	UE_API void DeleteKeys(TArrayView<const FKeyHandle> InHandles, FFrameNumber InTime);
 
 	/**
 	 * Duplicate the key represented by the specified handle
@@ -178,7 +180,7 @@ public:
 	 * @param InKeyHandle     A handle to the key to duplicate
 	 * @return A handle to the new duplicated key
 	 */
-	FKeyHandle DuplicateKey(FKeyHandle InKeyHandle) const;
+	UE_API FKeyHandle DuplicateKey(FKeyHandle InKeyHandle) const;
 
 	/**
 	 * Get the time of the key represented by the specified handle
@@ -199,7 +201,7 @@ public:
 	 * @param InKeyHandles     A handle to the key to query for
 	 * @param OutTimes         A pre-sized array view to populate with key times
 	 */
-	void GetKeyTimes(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FFrameNumber> OutTimes) const;
+	UE_API void GetKeyTimes(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FFrameNumber> OutTimes) const;
 
 	/**
 	 * Get all key handles that exist within the given time range
@@ -230,7 +232,7 @@ public:
 	 * @param OutTimes         (Optional) An array to populate with key times, any key times will be appended to this array
 	 * @param WithinRange      (Optional) A predicate range to search within
 	 */
-	void GetKeyInfo(TArray<FKeyHandle>* OutHandles, TArray<FFrameNumber>* OutTimes, const TRange<FFrameNumber>& WithinRange = TRange<FFrameNumber>::All()) const;
+	UE_API void GetKeyInfo(TArray<FKeyHandle>* OutHandles, TArray<FFrameNumber>* OutTimes, const TRange<FFrameNumber>& WithinRange = TRange<FFrameNumber>::All()) const;
 
 	/**
 	 * Set the time of the key with the specified handle
@@ -249,7 +251,7 @@ public:
 	 * @param InKeyHandles     An array of handles that should have their time set to times in the corresponding InKeyTimes array
 	 * @param InKeyTimes       Array of times to set to, one per key handle. Must match the size of InKeyHandles
 	 */
-	void SetKeyTimes(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<const FFrameNumber> InKeyTimes) const;
+	UE_API void SetKeyTimes(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<const FFrameNumber> InKeyTimes) const;
 
 public:
 
@@ -259,7 +261,7 @@ public:
 	 * @param InKeyHandles     An array of handles to draw
 	 * @param OutKeyDrawParams Pre-sized array view of parameters to populate with each key
 	 */
-	void DrawKeys(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FKeyDrawParams> OutKeyDrawParams);
+	UE_API void DrawKeys(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FKeyDrawParams> OutKeyDrawParams);
 
 	/**
 	 * Copy all the keys specified in KeyMask to the specified clipboard
@@ -267,7 +269,7 @@ public:
 	 * @param ClipboardBuilder The structure responsible for building clipboard information for each key
 	 * @param KeyMask          A specific set of keys to copy
 	 */
-	void CopyKeys(FMovieSceneClipboardBuilder& ClipboardBuilder, TArrayView<const FKeyHandle> KeyMask) const;
+	UE_API void CopyKeys(FMovieSceneClipboardBuilder& ClipboardBuilder, TArrayView<const FKeyHandle> KeyMask) const;
 
 	/**
 	 * Draw additional content in addition to keys for a particular IKeyArea
@@ -276,7 +278,7 @@ public:
 	 * @param LayerId          The slate layer to paint onto
 	 * @return The new slate layer ID for subsequent elements to paint onto
 	 */
-	int32 DrawExtra(const FSequencerChannelPaintArgs& PaintArgs, int32 LayerId) const;
+	UE_API int32 DrawExtra(const FSequencerChannelPaintArgs& PaintArgs, int32 LayerId) const;
 
 	/**
 	 * Paste the specified key track into this key area
@@ -285,7 +287,7 @@ public:
 	 * @param SrcEnvironment   The environment the source data was copied from
 	 * @param DstEnvironment   The environment we're pasting into
 	 */
-	TArray<FKeyHandle> PasteKeys(const FMovieSceneClipboardKeyTrack& KeyTrack, const FMovieSceneClipboardEnvironment& SrcEnvironment, const FSequencerPasteEnvironment& DstEnvironment);
+	UE_API TArray<FKeyHandle> PasteKeys(const FMovieSceneClipboardKeyTrack& KeyTrack, const FMovieSceneClipboardEnvironment& SrcEnvironment, const FSequencerPasteEnvironment& DstEnvironment);
 
 
 	/**
@@ -293,7 +295,7 @@ public:
 	 *
 	 * @return (Optional) A new model to be added to a curve editor
 	 */
-	TUniquePtr<FCurveModel> CreateCurveEditorModel(TSharedRef<ISequencer> InSequencer) const;
+	UE_API TUniquePtr<FCurveModel> CreateCurveEditorModel(TSharedRef<ISequencer> InSequencer) const;
 
 public:
 
@@ -304,12 +306,12 @@ public:
 	 *
 	 * @return The key structure for this channel, or nullptr
 	 */
-	TSharedPtr<FStructOnScope> GetKeyStruct(FKeyHandle KeyHandle) const;
+	UE_API TSharedPtr<FStructOnScope> GetKeyStruct(FKeyHandle KeyHandle) const;
 
 	/**
 	 * Check whether this key area can create an editor on the sequencer node tree
 	 */
-	bool CanCreateKeyEditor() const;
+	UE_API bool CanCreateKeyEditor() const;
 
 	/**
 	 * Create an editor on the sequencer node tree
@@ -318,7 +320,7 @@ public:
 	 * @param ObjectBindingID  The ID of the object this key area's track is bound to
 	 * @return The editor widget to display on the key area's node
 	 */
-	TSharedRef<SWidget> CreateKeyEditor(TWeakPtr<ISequencer> Sequencer, const FGuid& ObjectBindingID);
+	UE_API TSharedRef<SWidget> CreateKeyEditor(TWeakPtr<ISequencer> Sequencer, const FGuid& ObjectBindingID);
 
 private:
 
@@ -343,3 +345,5 @@ private:
 	/** Consistent ID that is reused and injected into the curve model every time it is created. Pimpl to avoid public build.cs dependency. */
 	const TPimplPtr<FCurveModelID> CurveModelID;
 };
+
+#undef UE_API

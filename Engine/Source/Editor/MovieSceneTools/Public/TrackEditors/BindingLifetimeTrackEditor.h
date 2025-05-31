@@ -13,6 +13,8 @@
 #include "MovieSceneTrackEditor.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FMenuBuilder;
 class ISequencer;
 class SWidget;
@@ -27,7 +29,7 @@ struct FGuid;
 /**
  * A track editor for controlling the lifetime of an object binding
  */
-class MOVIESCENETOOLS_API FBindingLifetimeTrackEditor
+class FBindingLifetimeTrackEditor
 	: public FMovieSceneTrackEditor
 {
 public:
@@ -38,7 +40,7 @@ public:
 	 * @param InSequencer The sequencer instance to be used by this tool.
 	 * @return The new instance of this class.
 	 */
-	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> InSequencer);
+	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 public:
 
@@ -47,30 +49,32 @@ public:
 	 *
 	 * @param InSequencer The sequencer instance to be used by this tool.
 	 */
-	FBindingLifetimeTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FBindingLifetimeTrackEditor(TSharedRef<ISequencer> InSequencer);
 
-	void CreateNewSection(UMovieSceneTrack* Track, bool bSelect);
+	UE_API void CreateNewSection(UMovieSceneTrack* Track, bool bSelect);
 
 public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 
-	virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
-	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	UE_API virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
+	UE_API virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	
-	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 	
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override { return false; }
-	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
-	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
+	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 
 private:
 
 	/** Callback for executing the "Add Binding Lifetime Track" menu entry. */
-	void HandleAddBindingLifetimeTrackMenuEntryExecute(TArray<FGuid> ObjectBindings);
-	bool CanAddBindingLifetimeTrack(FGuid ObjectBinding) const;
+	UE_API void HandleAddBindingLifetimeTrackMenuEntryExecute(TArray<FGuid> ObjectBindings);
+	UE_API bool CanAddBindingLifetimeTrack(FGuid ObjectBinding) const;
 };
+
+#undef UE_API

@@ -60,7 +60,7 @@ public:
 
 public:
 	/** Get the category under which this state's properties should be displayed. */
-	UNREALED_API virtual FText GetCategoryText() const PURE_VIRTUAL(UEditorState::GetCategoryText, return FText::GetEmpty(); );
+	virtual FText GetCategoryText() const PURE_VIRTUAL(UEditorState::GetCategoryText, return FText::GetEmpty(); );
 	
 	/** Get a list of state types this editor state depends on. Dependent types will be restored after their dependencies. */
 	virtual TArray<TSubclassOf<UEditorState>> GetDependencies() const { return {}; }

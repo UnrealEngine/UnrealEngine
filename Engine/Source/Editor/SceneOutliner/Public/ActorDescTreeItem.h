@@ -8,13 +8,15 @@
 #include "UObject/ObjectKey.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class UActorDescContainerInstance;
 class UExternalDataLayerAsset;
 class FWorldPartitionActorDesc;
 class UToolMenu;
 
 /** A tree item that represents an actor in the world */
-struct SCENEOUTLINER_API FActorDescTreeItem : IActorBaseTreeItem
+struct FActorDescTreeItem : IActorBaseTreeItem
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const FWorldPartitionActorDescInstance*);
@@ -36,48 +38,48 @@ public:
 	/** Constant identifier for this tree item */
 	FSceneOutlinerTreeItemID ID;
 
-	static FSceneOutlinerTreeItemID ComputeTreeItemID(FGuid InActorGuid, UActorDescContainerInstance* InContainer);
+	static UE_API FSceneOutlinerTreeItemID ComputeTreeItemID(FGuid InActorGuid, UActorDescContainerInstance* InContainer);
 
-	static bool ShouldDisplayInOutliner(const FWorldPartitionActorDescInstance* InActorDescInstance);
+	static UE_API bool ShouldDisplayInOutliner(const FWorldPartitionActorDescInstance* InActorDescInstance);
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
 	static bool ShouldDisplayInOutliner(const FWorldPartitionActorDesc* ActorDesc) { return false;}
 
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	/** Construct this item from an actor desc */
-	FActorDescTreeItem(const FGuid& InActorGuid, UActorDescContainerInstance* InContainerInstance);
+	UE_API FActorDescTreeItem(const FGuid& InActorGuid, UActorDescContainerInstance* InContainerInstance);
 
 	/** Construct this item from an actor desc instance */
-	FActorDescTreeItem(const FWorldPartitionActorDescInstance* InActorDescInstance);
+	UE_API FActorDescTreeItem(const FWorldPartitionActorDescInstance* InActorDescInstance);
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
 	FActorDescTreeItem(const FGuid& InActorGuid, class UActorDescContainer* InContainer) : IActorBaseTreeItem(Type) {}
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return *ActorDescHandle != nullptr; }
-	virtual FSceneOutlinerTreeItemID GetID() const override;
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
-	virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
 	virtual bool HasVisibilityInfo() const override { return true; }
-	virtual bool GetVisibility() const override;
-	virtual bool ShouldShowPinnedState() const override;
+	UE_API virtual bool GetVisibility() const override;
+	UE_API virtual bool ShouldShowPinnedState() const override;
 	virtual bool ShouldShowVisibilityState() const override { return false; }
 	virtual bool HasPinnedStateInfo() const override { return true; }
-	virtual bool GetPinnedState() const override;
-	virtual FString GetPackageName() const override;
+	UE_API virtual bool GetPinnedState() const override;
+	UE_API virtual FString GetPackageName() const override;
 	/* End ISceneOutlinerTreeItem Implementation */
 	
 	/* Begin IActorBaseTreeItem Implementation */
 	virtual const FGuid& GetGuid() const override { return ActorGuid; }
 	/* End IActorBaseTreeItem Implementation */
 
-	UExternalDataLayerAsset* GetExternalDataLayerAsset() const;
+	UE_API UExternalDataLayerAsset* GetExternalDataLayerAsset() const;
 
-	void FocusActorBounds() const;
+	UE_API void FocusActorBounds() const;
 
 protected:
 	FString DisplayString;
@@ -85,6 +87,8 @@ protected:
 private:
 	mutable TSoftObjectPtr<UExternalDataLayerAsset> CachedExternalDataLayerAsset;
 
-	void CopyActorFilePathtoClipboard() const;
+	UE_API void CopyActorFilePathtoClipboard() const;
 	FGuid ActorGuid;
 };
+
+#undef UE_API

@@ -22,6 +22,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+#define UE_API KISMET_API
+
 class FBlueprintEditor;
 class FExtender;
 class FFieldClass;
@@ -73,21 +75,21 @@ namespace ERefreshBlueprintEditorReason
 /**
  * Enum editor public interface
  */
-class KISMET_API IUserDefinedEnumEditor : public FAssetEditorToolkit
+class IUserDefinedEnumEditor : public FAssetEditorToolkit
 {
 };
 
 /**
  * Enum editor public interface
  */
-class KISMET_API IUserDefinedStructureEditor : public FAssetEditorToolkit
+class IUserDefinedStructureEditor : public FAssetEditorToolkit
 {
 };
 
 /**
  * Blueprint editor public interface
  */
-class KISMET_API IBlueprintEditor : public FWorkflowCentricApplication
+class IBlueprintEditor : public FWorkflowCentricApplication
 {
 public:
 	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) = 0;
@@ -116,7 +118,7 @@ public:
 	virtual bool CanPasteNodes() const= 0;
 
 	UE_DEPRECATED(5.6, "Slate positions are represented in FVector2f. Please update to use the function acceping FVector2f.")
-	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2D& Location) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION { PasteNodesHere(Graph, UE::Slate::CastToVector2f(Location)); };
+	UE_API virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2D& Location) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION { PasteNodesHere(Graph, UE::Slate::CastToVector2f(Location)); };
 	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2f& Location) = 0;
 
 	virtual bool GetBoundsForSelectedNodes(class FSlateRect& Rect, float Padding ) = 0;
@@ -407,3 +409,5 @@ private:
 	/** Blueprint debugger state - refactor into SBlueprintDebugger if needed */
 	TUniquePtr<FBlueprintDebugger> BlueprintDebugger;
 };
+
+#undef UE_API

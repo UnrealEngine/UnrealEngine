@@ -59,6 +59,8 @@
 
 #include "SAssetFilterBar.generated.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class SFilterSearchBox;
 class SWidget;
 
@@ -75,7 +77,7 @@ DECLARE_DELEGATE_ThreeParams(FOnPopulateAddAssetFilterMenu, UToolMenu*, TSharedP
 namespace UE::Editor::Widgets
 {
 	/** A local struct to describe a category in the filter menu */
-	struct EDITORWIDGETS_API FFilterCategoryMenu
+	struct FFilterCategoryMenu
 	{
 		/** The Classes that belong to this category */
 		TArray<TSharedPtr<FCustomClassFilterData>> Classes;
@@ -84,7 +86,7 @@ namespace UE::Editor::Widgets
 		FName SectionExtensionHook;
 		FText SectionHeading;
 
-		FFilterCategoryMenu(const FName& InSectionExtensionHook, const FText& InSectionHeading);
+		UE_API FFilterCategoryMenu(const FName& InSectionExtensionHook, const FText& InSectionHeading);
 	};
 
 	EDITORWIDGETS_API TMap<TSharedPtr<FFilterCategory>, FFilterCategoryMenu> BuildCategoryToMenuMap(
@@ -94,8 +96,8 @@ namespace UE::Editor::Widgets
 }
 
 /** ToolMenuContext that is used to create the Add Filter Menu */
-UCLASS()
-class EDITORWIDGETS_API UAssetFilterBarContext : public UObject
+UCLASS(MinimalAPI)
+class UAssetFilterBarContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -109,21 +111,21 @@ public:
 /** A non-templated base class for SAssetFilterBar, where functionality that does not depend on the type of item
  *  being filtered lives
  */
-class EDITORWIDGETS_API FFilterBarBase
+class FFilterBarBase
 {
 protected:
 
 	/** Get a mutable version of this filter bar's config */
-	FFilterBarSettings* GetMutableConfig();
+	UE_API FFilterBarSettings* GetMutableConfig();
 
 	/** Get a const version of this filter bar's config */
-	const FFilterBarSettings* GetConstConfig() const;
+	UE_API const FFilterBarSettings* GetConstConfig() const;
 
 	/** Save this filte bar's data to the config file */
-	void SaveConfig();
+	UE_API void SaveConfig();
 
 	/** Initialize and load this filter bar's config */
-	void InitializeConfig();
+	UE_API void InitializeConfig();
 
 protected:
 
@@ -1283,3 +1285,5 @@ SAssetFilterBar<FilterType>::~SAssetFilterBar()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

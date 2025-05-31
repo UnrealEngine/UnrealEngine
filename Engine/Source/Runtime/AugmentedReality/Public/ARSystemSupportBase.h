@@ -6,12 +6,15 @@
 
 #include "ARSystem.h"
 
-class AUGMENTEDREALITY_API FARSystemSupportBase : public IARSystemSupport
+#define UE_API AUGMENTEDREALITY_API
+
+class FARSystemSupportBase : public IARSystemSupport
 {
 public:
-	virtual bool OnPinComponentToARPin(USceneComponent* ComponentToPin, UARPin* Pin) override;
+	UE_API virtual bool OnPinComponentToARPin(USceneComponent* ComponentToPin, UARPin* Pin) override;
 };
 
 
 
 
+#undef UE_API

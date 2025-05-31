@@ -6,6 +6,8 @@
 
 #include "MeshPaintSettings.generated.h"
 
+#define UE_API MESHPAINT_API
+
 /** Mesh paint color view modes (somewhat maps to EVertexColorViewMode engine enum.) */
 UENUM()
 enum class EMeshPaintColorViewMode : uint8
@@ -29,24 +31,24 @@ enum class EMeshPaintColorViewMode : uint8
 	Blue UMETA(DisplayName = "Blue Channel"),
 };
 
-UCLASS()
-class MESHPAINT_API UPaintBrushSettings : public UObject
+UCLASS(MinimalAPI)
+class UPaintBrushSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	~UPaintBrushSettings();
+	UE_API ~UPaintBrushSettings();
 
 	float GetBrushRadius() const { return BrushRadius; }
-	void SetBrushRadius(float InRadius);
+	UE_API void SetBrushRadius(float InRadius);
 
 	float GetBrushStrength() const { return BrushStrength; }
-	void SetBrushStrength(float InStrength);
+	UE_API void SetBrushStrength(float InStrength);
 
 	float GetBrushFalloff() const { return BrushFalloffAmount; }
-	void SetBrushFalloff(float InFalloff);
+	UE_API void SetBrushFalloff(float InFalloff);
 
 protected:
 	/** Radius of the Brush used for Painting */
@@ -79,8 +81,8 @@ public:
 	EMeshPaintColorViewMode ColorViewMode;
 };
 
-UCLASS(config = EditorPerProjectUserSettings)
-class MESHPAINT_API UMeshPaintSettings : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UMeshPaintSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -91,3 +93,5 @@ public:
 	float VertexPreviewSize;
 
 };
+
+#undef UE_API

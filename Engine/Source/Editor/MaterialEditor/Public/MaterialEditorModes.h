@@ -7,10 +7,12 @@
 #include "MaterialEditor.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 
-struct MATERIALEDITOR_API FMaterialEditorApplicationModes
+#define UE_API MATERIALEDITOR_API
+
+struct FMaterialEditorApplicationModes
 {
 	// Mode identifiers
-	static const FName StandardMaterialEditorMode;
+	static UE_API const FName StandardMaterialEditorMode;
 	static FText GetLocalizedMode(const FName InMode)
 	{
 		static TMap< FName, FText > LocModes;
@@ -25,18 +27,18 @@ struct MATERIALEDITOR_API FMaterialEditorApplicationModes
 		check(OutDesc);
 		return *OutDesc;
 	}
-	static TSharedPtr<FTabManager::FLayout> GetDefaultEditorLayout(TSharedPtr<class FMaterialEditor> InMaterialEditor);
+	static UE_API TSharedPtr<FTabManager::FLayout> GetDefaultEditorLayout(TSharedPtr<class FMaterialEditor> InMaterialEditor);
 private:
 	FMaterialEditorApplicationModes() {}
 };
 
 // Even though we currently only have one mode of operation, we still need a application mode to handle factory tab spawning
-class MATERIALEDITOR_API FMaterialEditorApplicationMode : public FApplicationMode
+class FMaterialEditorApplicationMode : public FApplicationMode
 {
 public:
-	FMaterialEditorApplicationMode(TSharedPtr<class FMaterialEditor> InMaterialEditor);
+	UE_API FMaterialEditorApplicationMode(TSharedPtr<class FMaterialEditor> InMaterialEditor);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 public:
 
 protected:
@@ -45,3 +47,5 @@ protected:
 	// Set of spawnable tabs handled by workflow factories
 	FWorkflowAllowedTabSet MaterialEditorTabFactories;
 };
+
+#undef UE_API

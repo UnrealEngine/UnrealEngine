@@ -9,15 +9,17 @@
 
 #include "EditorConfigSubsystem.generated.h"
 
-UCLASS()
-class EDITORCONFIG_API UEditorConfigSubsystem : 
+#define UE_API EDITORCONFIG_API
+
+UCLASS(MinimalAPI)
+class UEditorConfigSubsystem : 
 	public UEditorSubsystem,
 	public FTickableEditorObject
 {
 	GENERATED_BODY()
 
 public:
-	UEditorConfigSubsystem();
+	UE_API UEditorConfigSubsystem();
 
 	/** 
 	 * Load a config from the root of the JSON file into a given UObject.
@@ -44,7 +46,7 @@ public:
 	 * @param Object The UObject instance to load into.
 	 * @param Filter Whether to load all properties, or only ones marked with the EditorConfig metadata.
 	 */
-	bool LoadConfigObject(const UClass* Class, UObject* Object, FEditorConfig::EPropertyFilter = FEditorConfig::EPropertyFilter::MetadataOnly);
+	UE_API bool LoadConfigObject(const UClass* Class, UObject* Object, FEditorConfig::EPropertyFilter = FEditorConfig::EPropertyFilter::MetadataOnly);
 	
 	/** 
 	 * Save the given UObject of the given class to the root of the JSON config.
@@ -53,7 +55,7 @@ public:
 	 * @param Object The UObject instance to save.
 	 * @param Filter Whether to save all properties, or only ones marked with the EditorConfig metadata.
 	 */
-	bool SaveConfigObject(const UClass* Class, const UObject* Object, FEditorConfig::EPropertyFilter = FEditorConfig::EPropertyFilter::MetadataOnly);
+	UE_API bool SaveConfigObject(const UClass* Class, const UObject* Object, FEditorConfig::EPropertyFilter = FEditorConfig::EPropertyFilter::MetadataOnly);
 
 	enum class ESearchDirectoryType : uint8
 	{
@@ -68,21 +70,21 @@ public:
 	 * 
 	 * @param IncludedTypes The "lowest" level of search directory types to include, ex. If IncludedTypes is set to Project, only Engine and Project paths will be loaded
 	 */
-	TSharedRef<FEditorConfig> FindOrLoadConfig(FStringView ConfigName, ESearchDirectoryType IncludedTypes = ESearchDirectoryType::User);
+	UE_API TSharedRef<FEditorConfig> FindOrLoadConfig(FStringView ConfigName, ESearchDirectoryType IncludedTypes = ESearchDirectoryType::User);
 
 	/*
 	 * Save the given config to the location it was loaded.
 	 */
-	void SaveConfig(TSharedRef<FEditorConfig> Config);
+	UE_API void SaveConfig(TSharedRef<FEditorConfig> Config);
 
 	/** Force reload the given config and all its (current and potential) parents from disk. */
-	bool ReloadConfig(TSharedRef<FEditorConfig> Config);
+	UE_API bool ReloadConfig(TSharedRef<FEditorConfig> Config);
 
 	/**
 	 * Append a new config search directory to the given type.
 	 * Engine directories are searched first, then Project, then ProjectOverrides, then User.
 	 */
-	void AddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir);
+	UE_API void AddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir);
 
 	/**
 	 * Append a new config search directory to the given type early.
@@ -91,17 +93,17 @@ public:
 	 * Note: this function can only be called before the UEditorConfigSubsystem is initialized otherwise it will assert. 
 	 * This function is useful if there is a need to register a layer of config before any config read could happen.
 	 */
-	static void EarlyAddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir);
+	static UE_API void EarlyAddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir);
 
 private:
-	void Initialize(FSubsystemCollectionBase& Collection) override;
-	void Deinitialize() override;
-	void OnSaveCompleted(TSharedPtr<FEditorConfig> Config);
-	void OnEditorConfigDirtied(const FEditorConfig& Config);
+	UE_API void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API void Deinitialize() override;
+	UE_API void OnSaveCompleted(TSharedPtr<FEditorConfig> Config);
+	UE_API void OnEditorConfigDirtied(const FEditorConfig& Config);
 
 	/** FTickableEditorObject interface */
-	void Tick(float DeltaTime) override;
-	TStatId GetStatId() const override;
+	UE_API void Tick(float DeltaTime) override;
+	UE_API TStatId GetStatId() const override;
 
 private:
 	struct FPendingSave
@@ -117,7 +119,7 @@ private:
 	TArray<TPair<ESearchDirectoryType, FString>> SearchDirectories;
 	TMap<FString, TSharedPtr<FEditorConfig>> LoadedConfigs;
 
-	static TArray<TPair<ESearchDirectoryType, FString>> EarlyRegistredSearchDirectories;
+	static UE_API TArray<TPair<ESearchDirectoryType, FString>> EarlyRegistredSearchDirectories;
 };
 
 template <typename TObject>
@@ -139,3 +141,5 @@ bool UEditorConfigSubsystem::SaveConfigObject(const TObject* Object, FEditorConf
 	const UClass* Class = TObject::StaticClass();
 	return SaveConfigObject(Class, Object);
 }
+
+#undef UE_API

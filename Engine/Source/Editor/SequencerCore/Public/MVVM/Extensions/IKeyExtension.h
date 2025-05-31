@@ -7,6 +7,8 @@
 #include "Curves/KeyHandle.h"
 #include "Misc/FrameTime.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 struct FPointerEvent;
 struct FKeyDrawParams;
@@ -36,11 +38,11 @@ struct FCachedKeys
 	void GetKeysInRangeWithBounds(const TRange<FFrameTime>& Range, TArrayView<const FFrameTime>* OutKeyTimes, TArrayView<const FKeyHandle>* OutHandles, FCachedKey* OutLeadingKey, FCachedKey* OutTrailingKey) const;
 };
 
-class SEQUENCERCORE_API IKeyExtension
+class IKeyExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IKeyExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IKeyExtension)
 
 
 	virtual ~IKeyExtension(){}
@@ -58,3 +60,4 @@ public:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

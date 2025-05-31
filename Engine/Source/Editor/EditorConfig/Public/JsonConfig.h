@@ -23,7 +23,7 @@ class FText;
 
 namespace UE
 {
-	class EDITORCONFIG_API FJsonPath
+	class FJsonPath
 	{
 	public:
 		struct FPart
@@ -32,27 +32,27 @@ namespace UE
 			int32 Index = INDEX_NONE;
 		};
 
-		FJsonPath();
-		FJsonPath(const TCHAR* Path);
-		FJsonPath(FStringView Path);
-		FJsonPath(const FJsonPath& Other);
-		FJsonPath(FJsonPath&& Other);
+		EDITORCONFIG_API FJsonPath();
+		EDITORCONFIG_API FJsonPath(const TCHAR* Path);
+		EDITORCONFIG_API FJsonPath(FStringView Path);
+		EDITORCONFIG_API FJsonPath(const FJsonPath& Other);
+		EDITORCONFIG_API FJsonPath(FJsonPath&& Other);
 
 		bool IsValid() const { return Length() > 0; }
 		const int32 Length() const { return PathParts.Num(); }
 
-		void Append(FStringView Name);
-		void SetArrayIndex(int32 Index);
+		EDITORCONFIG_API void Append(FStringView Name);
+		EDITORCONFIG_API void SetArrayIndex(int32 Index);
 
-		FJsonPath GetSubPath(int32 NumParts) const;
+		EDITORCONFIG_API FJsonPath GetSubPath(int32 NumParts) const;
 
-		FString ToString() const;
+		EDITORCONFIG_API FString ToString() const;
 
 		const FPart& operator[](int32 Idx) const { return PathParts[Idx]; }
 		const TArray<FPart>& GetAll() const { return PathParts; }
 
 	private:
-		void ParsePath(const FString& InPath);
+		EDITORCONFIG_API void ParsePath(const FString& InPath);
 
 	private:
 		TArray<FPart> PathParts;
@@ -60,70 +60,70 @@ namespace UE
 
 	using FJsonValuePair = TPair<TSharedPtr<FJsonValue>, TSharedPtr<FJsonValue>>;
 
-	class EDITORCONFIG_API FJsonConfig
+	class FJsonConfig
 	{
 	public:
-		FJsonConfig();
+		EDITORCONFIG_API FJsonConfig();
 
-		void SetParent(const TSharedPtr<FJsonConfig>& Parent);
+		EDITORCONFIG_API void SetParent(const TSharedPtr<FJsonConfig>& Parent);
 
-		bool LoadFromFile(FStringView FilePath);
-		bool LoadFromString(FStringView Content);
+		EDITORCONFIG_API bool LoadFromFile(FStringView FilePath);
+		EDITORCONFIG_API bool LoadFromString(FStringView Content);
 	
-		bool SaveToFile(FStringView FilePath) const;
-		bool SaveToString(FString& OutResult) const;
+		EDITORCONFIG_API bool SaveToFile(FStringView FilePath) const;
+		EDITORCONFIG_API bool SaveToString(FString& OutResult) const;
 
 		bool IsValid() const { return MergedObject.IsValid(); }
 
-		const FJsonConfig* GetParentConfig() const;
+		EDITORCONFIG_API const FJsonConfig* GetParentConfig() const;
 
 		template <typename T>
 		bool TryGetNumber(const FJsonPath& Path, T& OutValue) const;
-		bool TryGetBool(const FJsonPath& Path, bool& OutValue) const;
-		bool TryGetString(const FJsonPath& Path, FString& OutValue) const;
-		bool TryGetString(const FJsonPath& Path, FName& OutValue) const;
-		bool TryGetString(const FJsonPath& Path, FText& OutValue) const;
-		bool TryGetJsonValue(const FJsonPath& Path, TSharedPtr<FJsonValue>& OutValue) const;
-		bool TryGetJsonObject(const FJsonPath& Path, TSharedPtr<FJsonObject>& OutValue) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<TSharedPtr<FJsonValue>>& OutArray) const;
+		EDITORCONFIG_API bool TryGetBool(const FJsonPath& Path, bool& OutValue) const;
+		EDITORCONFIG_API bool TryGetString(const FJsonPath& Path, FString& OutValue) const;
+		EDITORCONFIG_API bool TryGetString(const FJsonPath& Path, FName& OutValue) const;
+		EDITORCONFIG_API bool TryGetString(const FJsonPath& Path, FText& OutValue) const;
+		EDITORCONFIG_API bool TryGetJsonValue(const FJsonPath& Path, TSharedPtr<FJsonValue>& OutValue) const;
+		EDITORCONFIG_API bool TryGetJsonObject(const FJsonPath& Path, TSharedPtr<FJsonObject>& OutValue) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<TSharedPtr<FJsonValue>>& OutArray) const;
 
-		TSharedPtr<FJsonObject> GetRootObject() const;
+		EDITORCONFIG_API TSharedPtr<FJsonObject> GetRootObject() const;
 
 		// these are specializations for arithmetic and string arrays
 		// these could be templated with enable-ifs, 
 		// but it ended up being more lines of incomprehensible template SFINAE than this clear list of types is
-		bool TryGetArray(const FJsonPath& Path, TArray<bool>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<int8>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<int16>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<int32>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<int64>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<uint8>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<uint16>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<uint32>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<uint64>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<float>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<double>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<FString>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<FText>& OutArray) const;
-		bool TryGetArray(const FJsonPath& Path, TArray<FName>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<bool>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<int8>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<int16>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<int32>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<int64>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<uint8>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<uint16>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<uint32>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<uint64>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<float>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<double>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<FString>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<FText>& OutArray) const;
+		EDITORCONFIG_API bool TryGetArray(const FJsonPath& Path, TArray<FName>& OutArray) const;
 
-		bool TryGetMap(const FJsonPath& Path, TArray<FJsonValuePair>& OutMap) const;
+		EDITORCONFIG_API bool TryGetMap(const FJsonPath& Path, TArray<FJsonValuePair>& OutMap) const;
 
 		// try to set a number - returns false if:
 		// - the path references an object that doesn't exist
 		// - the path references an index in an array that doesn't exist
 		template <typename T>
 		bool SetNumber(const FJsonPath& Path, T Value);
-		bool SetBool(const FJsonPath& Path, bool Value);
-		bool SetString(const FJsonPath& Path, FStringView Value);
-		bool SetString(const FJsonPath& Path, const FText& Value);
-		bool SetJsonValue(const FJsonPath& Path, const TSharedPtr<FJsonValue>& Value);
-		bool SetJsonObject(const FJsonPath& Path, const TSharedPtr<FJsonObject>& Object);
-		bool SetJsonArray(const FJsonPath& Path, const TArray<TSharedPtr<FJsonValue>>& Array);
+		EDITORCONFIG_API bool SetBool(const FJsonPath& Path, bool Value);
+		EDITORCONFIG_API bool SetString(const FJsonPath& Path, FStringView Value);
+		EDITORCONFIG_API bool SetString(const FJsonPath& Path, const FText& Value);
+		EDITORCONFIG_API bool SetJsonValue(const FJsonPath& Path, const TSharedPtr<FJsonValue>& Value);
+		EDITORCONFIG_API bool SetJsonObject(const FJsonPath& Path, const TSharedPtr<FJsonObject>& Object);
+		EDITORCONFIG_API bool SetJsonArray(const FJsonPath& Path, const TArray<TSharedPtr<FJsonValue>>& Array);
 
-		bool SetRootObject(const TSharedPtr<FJsonObject>& Object);
+		EDITORCONFIG_API bool SetRootObject(const TSharedPtr<FJsonObject>& Object);
 
-		bool HasOverride(const FJsonPath& Path) const;
+		EDITORCONFIG_API bool HasOverride(const FJsonPath& Path) const;
 
 	private:
 
@@ -133,15 +133,15 @@ namespace UE
 		template <typename T>
 		bool TryGetNumericArrayHelper(const FJsonPath& Path, TArray<T>& OutArray) const;
 
-		bool SetJsonValueInMerged(const FJsonPath& Path, const TSharedPtr<FJsonValue>& Value);
-		bool SetJsonValueInOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& NewValue, const TSharedPtr<FJsonValue>& PreviousValue, const TSharedPtr<FJsonValue>& ParentValue);
-		bool SetArrayValueInOverride(const TSharedPtr<FJsonValue>& CurrentValue, const TArray<TSharedPtr<FJsonValue>>& NewArray, const TSharedPtr<FJsonValue>& ParentValue);
-		bool SetObjectValueInOverride(const TSharedPtr<FJsonObject>& CurrentObject, const TSharedPtr<FJsonObject>& NewObject, const TSharedPtr<FJsonValue>& ParentValue);
+		EDITORCONFIG_API bool SetJsonValueInMerged(const FJsonPath& Path, const TSharedPtr<FJsonValue>& Value);
+		EDITORCONFIG_API bool SetJsonValueInOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& NewValue, const TSharedPtr<FJsonValue>& PreviousValue, const TSharedPtr<FJsonValue>& ParentValue);
+		EDITORCONFIG_API bool SetArrayValueInOverride(const TSharedPtr<FJsonValue>& CurrentValue, const TArray<TSharedPtr<FJsonValue>>& NewArray, const TSharedPtr<FJsonValue>& ParentValue);
+		EDITORCONFIG_API bool SetObjectValueInOverride(const TSharedPtr<FJsonObject>& CurrentObject, const TSharedPtr<FJsonObject>& NewObject, const TSharedPtr<FJsonValue>& ParentValue);
 
-		bool RemoveJsonValueFromOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& PreviousValue);
+		EDITORCONFIG_API bool RemoveJsonValueFromOverride(const FJsonPath& Path, const TSharedPtr<FJsonValue>& PreviousValue);
 
-		bool MergeThisWithParent();
-		void OnParentConfigChanged();
+		EDITORCONFIG_API bool MergeThisWithParent();
+		EDITORCONFIG_API void OnParentConfigChanged();
 
 	private:
 

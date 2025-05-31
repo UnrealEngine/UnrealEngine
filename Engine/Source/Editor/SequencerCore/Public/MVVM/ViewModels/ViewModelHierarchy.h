@@ -10,6 +10,8 @@
 #include "SequencerCoreFwd.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -66,15 +68,15 @@ SEQUENCERCORE_API EViewModelListType RegisterCustomModelListType();
  *	which can lead to problems. Use the methods on FViewModel.
  *	This link structure is mostly private anyway.
  */
-struct SEQUENCERCORE_API FViewModelListLink
+struct FViewModelListLink
 {
-	~FViewModelListLink();
+	UE_API ~FViewModelListLink();
 
 	/** Detach only this link from its list */
-	void Unlink();
+	UE_API void Unlink();
 
 	/** Find ths last valid link in the list */
-	TSharedPtr<FViewModel> FindLastLink() const;
+	UE_API TSharedPtr<FViewModel> FindLastLink() const;
 
 private:
 
@@ -83,13 +85,13 @@ private:
 	friend FViewModelChildren;
 
 	/** Throws an assert if a cycle is detected */
-	void DetectLinkListCycle();
+	UE_API void DetectLinkListCycle();
 
 	/** Throws an assert if a cycle is detected */
-	static void DetectLinkListCycle(TSharedPtr<FViewModel> StartAt);
+	static UE_API void DetectLinkListCycle(TSharedPtr<FViewModel> StartAt);
 
 	/** Unlinks the model from its siblings and insert it after the given chain link */
-	static void LinkModelTo(TSharedPtr<FViewModel> Model, TSharedPtr<FViewModelListLink> ToLink);
+	static UE_API void LinkModelTo(TSharedPtr<FViewModel> Model, TSharedPtr<FViewModelListLink> ToLink);
 
 	/** Next data model in the list */
 	TSharedPtr<FViewModel> Next;
@@ -112,20 +114,20 @@ private:
  *	which can lead to problems. Use the methods on FViewModel.
  *	This link structure is mostly private anyway.
  */
-struct SEQUENCERCORE_API FViewModelListHead
+struct FViewModelListHead
 {
 	FViewModelListHead(EViewModelListType InType)
 		: Type(InType)
 	{}
 
 	/** Returns the head model of this list */
-	FViewModelPtr GetHead() const;
+	UE_API FViewModelPtr GetHead() const;
 
 	/** Finds the last model of this list */
-	FViewModelPtr GetTail() const;
+	UE_API FViewModelPtr GetTail() const;
 
 	/** Iterate the children held within this sub list */
-	FViewModelSubListIterator Iterate() const;
+	UE_API FViewModelSubListIterator Iterate() const;
 
 	/** Iterate the children held within this sub list */
 	template<typename T>
@@ -138,7 +140,7 @@ struct SEQUENCERCORE_API FViewModelListHead
 	 * Move all the children in this list to a new list.
 	 * @note: does not change parent relationships - NewHead must be within the same parent
 	 */
-	TSharedPtr<FViewModel> ReliquishList();
+	UE_API TSharedPtr<FViewModel> ReliquishList();
 
 	/** Head of this list, where Next is the first item */
 	FViewModelListLink HeadLink;
@@ -152,12 +154,12 @@ struct SEQUENCERCORE_API FViewModelListHead
  * Scoped object that adds a temporary child list to the specified model of the specified type.
  * Primarily used during regeneration of children to temporarily introduce a 'Recycled' child list
  */
-struct SEQUENCERCORE_API FScopedViewModelListHead
+struct FScopedViewModelListHead
 {
 	/** Constructor that adds the list to the model */
-	FScopedViewModelListHead(const TSharedPtr<FViewModel>& InModel, EViewModelListType InType);
+	UE_API FScopedViewModelListHead(const TSharedPtr<FViewModel>& InModel, EViewModelListType InType);
 	/** Destructor that removes the list to the model */
-	~FScopedViewModelListHead();
+	UE_API ~FScopedViewModelListHead();
 
 	/** Non-copyable and non-moveable since a pointer to our ListHead member is added to our owner */
 	FScopedViewModelListHead(const FScopedViewModelListHead&) = delete;
@@ -169,7 +171,7 @@ struct SEQUENCERCORE_API FScopedViewModelListHead
 	/**
 	 * Retrieve this child list
 	 */
-	FViewModelChildren GetChildren();
+	UE_API FViewModelChildren GetChildren();
 
 private:
 
@@ -179,34 +181,34 @@ private:
 	FViewModelListHead ListHead;
 };
 
-struct SEQUENCERCORE_API FViewModelChildren
+struct FViewModelChildren
 {
 	/**
 	 * Get the collective type of these children
 	 */
-	EViewModelListType GetType() const;
+	UE_API EViewModelListType GetType() const;
 
 	/**
 	 * Get this children's parent
 	 */
-	FViewModelPtr GetParent() const;
+	UE_API FViewModelPtr GetParent() const;
 
 	/**
 	 * Add a child from a different parent to these children
 	 * @note: If the child is already under this parent, this function is a noop
 	 */
-	void AddChild(const TSharedPtr<FViewModel>& Child);
+	UE_API void AddChild(const TSharedPtr<FViewModel>& Child);
 
 	/**
 	 * Add a child from a different parent to these children to the specified previous sibling, or the head if nullptr
 	 * @note: If the child is already the specified model's next sibling, this function is a noop
 	 */
-	void InsertChild(const TSharedPtr<FViewModel>& Child, const TSharedPtr<FViewModel>& PreviousSibling);
+	UE_API void InsertChild(const TSharedPtr<FViewModel>& Child, const TSharedPtr<FViewModel>& PreviousSibling);
 
 	/**
 	 * Move all these children into the specified destination list, changing parent pointers if necessary
 	 */
-	void MoveChildrenTo(const FViewModelChildren& OutDestination);
+	UE_API void MoveChildrenTo(const FViewModelChildren& OutDestination);
 
 	/**
 	 * Invoke a callback on these children, and move them all into the specified destination list, changing parent pointers if necessary
@@ -224,12 +226,12 @@ struct SEQUENCERCORE_API FViewModelChildren
 	/**
 	 * Empty this specific sub-list, resetting all parent ptrs
 	 */
-	void Empty();
+	UE_API void Empty();
 
 public:
 
 	/** Returns an iterator over this list */
-	FViewModelSubListIterator IterateSubList() const;
+	UE_API FViewModelSubListIterator IterateSubList() const;
 
 	/** Returns an iterator over this list which will skip any item not of type T */
 	template<typename T>
@@ -245,10 +247,10 @@ public:
 	}
 
 	/** Returns the head model of this list */
-	FViewModelPtr GetHead() const;
+	UE_API FViewModelPtr GetHead() const;
 
 	/** Finds the last model of this list */
-	FViewModelPtr GetTail() const;
+	UE_API FViewModelPtr GetTail() const;
 
 	template<typename T>
 	TViewModelPtr<T> FindFirstChildOfType() const
@@ -265,7 +267,7 @@ private:
 	friend FViewModel;
 	friend FScopedViewModelListHead;
 
-	FViewModelChildren(const TSharedPtr<FViewModel>& InOwner, FViewModelListHead* InListHead);
+	UE_API FViewModelChildren(const TSharedPtr<FViewModel>& InOwner, FViewModelListHead* InListHead);
 
 	TSharedPtr<FViewModel> Owner;
 	FViewModelListHead* ListHead;
@@ -287,7 +289,7 @@ private:
  * be a maximum of one event triggered for each changed node. This is achieved by tracking
  * which models have already been handled during the event processing.
  */
-class SEQUENCERCORE_API FViewModelHierarchyOperation
+class FViewModelHierarchyOperation
 {
 public:
 
@@ -299,17 +301,17 @@ public:
 		Construct();
 	}
 
-	explicit FViewModelHierarchyOperation(const TSharedPtr<FSharedViewModelData>& InSharedData);
-	~FViewModelHierarchyOperation();
+	UE_API explicit FViewModelHierarchyOperation(const TSharedPtr<FSharedViewModelData>& InSharedData);
+	UE_API ~FViewModelHierarchyOperation();
 
 	/**
 	 * Called before a change is made to the specified model's parent or previous sibling
 	 */
-	void PreHierarchicalChange(const TSharedPtr<FViewModel>& InChangedNode);
+	UE_API void PreHierarchicalChange(const TSharedPtr<FViewModel>& InChangedNode);
 
 private:
 
-	void Construct();
+	UE_API void Construct();
 
 	struct FCachedHierarchicalPosition
 	{
@@ -334,3 +336,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

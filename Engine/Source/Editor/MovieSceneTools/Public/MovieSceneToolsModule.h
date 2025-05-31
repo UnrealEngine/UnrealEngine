@@ -10,6 +10,8 @@
 #include "Containers/UnrealString.h"
 #include "IMovieSceneTools.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FAssetData;
 
 class UK2Node;
@@ -49,7 +51,7 @@ public:
 /**
 * Implements the MovieSceneTools module.
 */
-class MOVIESCENETOOLS_API FMovieSceneToolsModule
+class FMovieSceneToolsModule
 	: public IMovieSceneTools
 {
 public:
@@ -60,46 +62,46 @@ public:
 	}
 
 	// IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	void RegisterAnimationBakeHelper(IMovieSceneToolsAnimationBakeHelper* BakeHelper);
-	void UnregisterAnimationBakeHelper(IMovieSceneToolsAnimationBakeHelper* BakeHelper);
+	UE_API void RegisterAnimationBakeHelper(IMovieSceneToolsAnimationBakeHelper* BakeHelper);
+	UE_API void UnregisterAnimationBakeHelper(IMovieSceneToolsAnimationBakeHelper* BakeHelper);
 	const TArray<IMovieSceneToolsAnimationBakeHelper*>& GetAnimationBakeHelpers() { return BakeHelpers; }
-	void RegisterTakeData(IMovieSceneToolsTakeData*);
-	void UnregisterTakeData(IMovieSceneToolsTakeData*);
+	UE_API void RegisterTakeData(IMovieSceneToolsTakeData*);
+	UE_API void UnregisterTakeData(IMovieSceneToolsTakeData*);
 
-	bool GatherTakes(const UMovieSceneSection* Section, TArray<FAssetData>& AssetData, uint32& OutCurrentTakeNumber);
-	bool GetTakeNumber(const UMovieSceneSection* Section, FAssetData AssetData, uint32& OutTakeNumber);
-	bool SetTakeNumber(const UMovieSceneSection* Section, uint32 InTakeNumber);
+	UE_API bool GatherTakes(const UMovieSceneSection* Section, TArray<FAssetData>& AssetData, uint32& OutCurrentTakeNumber);
+	UE_API bool GetTakeNumber(const UMovieSceneSection* Section, FAssetData AssetData, uint32& OutTakeNumber);
+	UE_API bool SetTakeNumber(const UMovieSceneSection* Section, uint32 InTakeNumber);
 
-	void RegisterTrackImporter(IMovieSceneToolsTrackImporter*);
-	void UnregisterTrackImporter(IMovieSceneToolsTrackImporter*);
+	UE_API void RegisterTrackImporter(IMovieSceneToolsTrackImporter*);
+	UE_API void UnregisterTrackImporter(IMovieSceneToolsTrackImporter*);
 
-	bool ImportAnimatedProperty(const FString& InPropertyName, const FRichCurve& InCurve, FGuid InBinding, UMovieScene* InMovieScene);
-	bool ImportStringProperty(const FString& InPropertyName, const FString& InPropertyValue, FGuid InBinding, UMovieScene* InMovieScene);
+	UE_API bool ImportAnimatedProperty(const FString& InPropertyName, const FRichCurve& InCurve, FGuid InBinding, UMovieScene* InMovieScene);
+	UE_API bool ImportStringProperty(const FString& InPropertyName, const FString& InPropertyValue, FGuid InBinding, UMovieScene* InMovieScene);
 
-	void RegisterKeyStructInstancedPropertyTypeCustomizer(IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*);
-	void UnregisterKeyStructInstancedPropertyTypeCustomizer(IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*);
+	UE_API void RegisterKeyStructInstancedPropertyTypeCustomizer(IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*);
+	UE_API void UnregisterKeyStructInstancedPropertyTypeCustomizer(IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*);
 
 	// Called By SKeyEditInterface to allow external modules to add key struct instanced property type customizations
-	void CustomizeKeyStructInstancedPropertyTypes(TSharedRef<IStructureDetailsView> StructureDetailsView, TWeakObjectPtr<UMovieSceneSection> Section);
+	UE_API void CustomizeKeyStructInstancedPropertyTypes(TSharedRef<IStructureDetailsView> StructureDetailsView, TWeakObjectPtr<UMovieSceneSection> Section);
 
 private:
 
-	void RegisterClipboardConversions();
+	UE_API void RegisterClipboardConversions();
 
-	static void FixupPayloadParameterNameForSection(UMovieSceneEventSectionBase* Section, UK2Node* InNode, FName OldPinName, FName NewPinName);
-	static void FixupPayloadParameterNameForDynamicBinding(UMovieScene* MovieScene, UK2Node* InNode, FName OldPinName, FName NewPinName);
-	static bool UpgradeLegacyEventEndpointForSection(UMovieSceneEventSectionBase* Section);
-	static void PostDuplicateEventSection(UMovieSceneEventSectionBase* Section);
-	static void RemoveForCookEventSection(UMovieSceneEventSectionBase* Section);
-	static bool IsTrackClassAllowed(UClass* InClass);
-	static bool IsCustomBindingClassAllowed(UClass* InClass);
-	static bool IsConditionClassAllowed(const UClass* InClass);
-	static void PostDuplicateEvent(ULevelSequence* LevelSequence);
-	static void FixupDynamicBindingsEvent(ULevelSequence* LevelSequence);
-	static void FixupPayloadParameterNameForDirectorBlueprintCondition(UMovieScene* MovieScene, UK2Node* InNode, FName OldPinName, FName NewPinName);
+	static UE_API void FixupPayloadParameterNameForSection(UMovieSceneEventSectionBase* Section, UK2Node* InNode, FName OldPinName, FName NewPinName);
+	static UE_API void FixupPayloadParameterNameForDynamicBinding(UMovieScene* MovieScene, UK2Node* InNode, FName OldPinName, FName NewPinName);
+	static UE_API bool UpgradeLegacyEventEndpointForSection(UMovieSceneEventSectionBase* Section);
+	static UE_API void PostDuplicateEventSection(UMovieSceneEventSectionBase* Section);
+	static UE_API void RemoveForCookEventSection(UMovieSceneEventSectionBase* Section);
+	static UE_API bool IsTrackClassAllowed(UClass* InClass);
+	static UE_API bool IsCustomBindingClassAllowed(UClass* InClass);
+	static UE_API bool IsConditionClassAllowed(const UClass* InClass);
+	static UE_API void PostDuplicateEvent(ULevelSequence* LevelSequence);
+	static UE_API void FixupDynamicBindingsEvent(ULevelSequence* LevelSequence);
+	static UE_API void FixupPayloadParameterNameForDirectorBlueprintCondition(UMovieScene* MovieScene, UK2Node* InNode, FName OldPinName, FName NewPinName);
 
 private:
 
@@ -166,3 +168,5 @@ private:
 	TArray<IMovieSceneToolsAnimationBakeHelper*> BakeHelpers;
 	TArray<IMovieSceneToolsKeyStructInstancedPropertyTypeCustomizer*> KeyStructInstancedPropertyTypeCustomizers;
 };
+
+#undef UE_API

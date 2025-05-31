@@ -5,6 +5,8 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 
+#define UE_API DERIVEDDATAWIDGETS_API
+
 enum class DERIVEDDATAWIDGETS_API ERemoteCacheState : uint8
 {
 	Idle,
@@ -13,29 +15,31 @@ enum class DERIVEDDATAWIDGETS_API ERemoteCacheState : uint8
 	Warning,
 };
 
-class DERIVEDDATAWIDGETS_API FDerivedDataInformation
+class FDerivedDataInformation
 {
 public:
 
-	static double				GetCacheActivityTimeSeconds(bool bGet, bool bLocal);
-	static double				GetCacheActivitySizeBytes(bool bGet, bool bLocal);
-	static bool					GetHasRemoteCache();
-	static bool					GetHasZenCache();
-	static bool					GetHasUnrealCloudCache();
+	static UE_API double				GetCacheActivityTimeSeconds(bool bGet, bool bLocal);
+	static UE_API double				GetCacheActivitySizeBytes(bool bGet, bool bLocal);
+	static UE_API bool					GetHasRemoteCache();
+	static UE_API bool					GetHasZenCache();
+	static UE_API bool					GetHasUnrealCloudCache();
 	static ERemoteCacheState	GetRemoteCacheState() { return RemoteCacheState; }
-	static FText				GetRemoteCacheStateAsText();
+	static UE_API FText				GetRemoteCacheStateAsText();
 	static FText				GetRemoteCacheWarningMessage() { return RemoteCacheWarningMessage; }
-	static void					UpdateRemoteCacheState();
+	static UE_API void					UpdateRemoteCacheState();
 	static bool					IsUploading() { return bIsUploading; }
 	static bool					IsDownloading() { return bIsDownloading; }
 
 private:
 
-	static ERemoteCacheState	RemoteCacheState;
-	static FText				RemoteCacheWarningMessage;
-	static double				LastGetTime;
-	static double				LastPutTime;
-	static bool					bIsUploading;
-	static bool					bIsDownloading;
+	static UE_API ERemoteCacheState	RemoteCacheState;
+	static UE_API FText				RemoteCacheWarningMessage;
+	static UE_API double				LastGetTime;
+	static UE_API double				LastPutTime;
+	static UE_API bool					bIsUploading;
+	static UE_API bool					bIsDownloading;
 
 };
+
+#undef UE_API

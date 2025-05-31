@@ -169,7 +169,7 @@ protected:
 	// Implement this to add an arbitrary set of toolbars or other overlays to the inside of the viewport
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) { }
 
-	UNREALED_API virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() { return nullptr; }
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() { return nullptr; }
 
 	UNREALED_API virtual void BindCommands();
 	UNREALED_API virtual void BindShowCommands( FUICommandList& OutCommandList );

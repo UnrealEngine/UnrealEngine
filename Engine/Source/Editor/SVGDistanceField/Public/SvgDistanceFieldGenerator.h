@@ -9,8 +9,10 @@
 
 #include "SvgDistanceFieldGenerator.generated.h"
 
-UCLASS()
-class SVGDISTANCEFIELD_API USvgDistanceFieldGenerator : public UBlueprintFunctionLibrary
+#define UE_API SVGDISTANCEFIELD_API
+
+UCLASS(MinimalAPI)
+class USvgDistanceFieldGenerator : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -18,7 +20,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UFUNCTION(BlueprintCallable, Category=SvgDistanceField)
-	static UTexture2D* GenerateTextureFromSvgFile(const FString& SvgFilePath, const FSvgDistanceFieldConfiguration& Configuration);
+	static UE_API UTexture2D* GenerateTextureFromSvgFile(const FString& SvgFilePath, const FSvgDistanceFieldConfiguration& Configuration);
 #endif
 
 };
+
+#undef UE_API

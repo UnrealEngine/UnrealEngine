@@ -16,6 +16,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FArrangedChildren;
 class FArrangedWidget;
 class FSlateRect;
@@ -30,7 +32,7 @@ class UEdGraphPin;
 // FKismetConnectionDrawingPolicy
 
 // This class draws the connections for an UEdGraph using a K2-based schema
-class GRAPHEDITOR_API FKismetConnectionDrawingPolicy : public FConnectionDrawingPolicy
+class FKismetConnectionDrawingPolicy : public FConnectionDrawingPolicy
 {
 protected:
 	// Times for one execution pair within the current graph
@@ -83,32 +85,32 @@ protected:
 
 protected:
 	// Should this wire be treated as an execution pin, querying the execution trace for connected nodes to draw it differently?
-	virtual bool TreatWireAsExecutionPin(UEdGraphPin* InputPin, UEdGraphPin* OutputPin) const;
+	UE_API virtual bool TreatWireAsExecutionPin(UEdGraphPin* InputPin, UEdGraphPin* OutputPin) const;
 
 	// Determines the target Blueprint for querying the active debugging context.
-	UBlueprint* GetTargetBlueprint() const;
+	UE_API UBlueprint* GetTargetBlueprint() const;
 
 	// Determines if the given Blueprint context has a valid object for debugging.
-	bool CanBuildRoadmap(UBlueprint* TargetBP) const;
+	UE_API bool CanBuildRoadmap(UBlueprint* TargetBP) const;
 
 public:
-	FKismetConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
+	UE_API FKismetConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
 
-	virtual void BuildExecutionRoadmap();
+	UE_API virtual void BuildExecutionRoadmap();
 
-	virtual bool CanBuildRoadmap() const;
+	UE_API virtual bool CanBuildRoadmap() const;
 
-	void CalculateEnvelopeAlphas(double ExecutionTime, /*out*/ float& AttackAlpha, /*out*/ float& SustainAlpha) const;
+	UE_API void CalculateEnvelopeAlphas(double ExecutionTime, /*out*/ float& AttackAlpha, /*out*/ float& SustainAlpha) const;
 
 	// FConnectionDrawingPolicy interface
-	virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params) override;
-	virtual void Draw(TMap<TSharedRef<SWidget>, FArrangedWidget>& PinGeometries, FArrangedChildren& ArrangedNodes) override;
+	UE_API virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params) override;
+	UE_API virtual void Draw(TMap<TSharedRef<SWidget>, FArrangedWidget>& PinGeometries, FArrangedChildren& ArrangedNodes) override;
 	// End of FConnectionDrawingPolicy interface
 
-	virtual void DetermineStyleOfExecWire(float& Thickness, FLinearColor& WireColor, bool& bDrawBubbles, const FTimePair& Times);
+	UE_API virtual void DetermineStyleOfExecWire(float& Thickness, FLinearColor& WireColor, bool& bDrawBubbles, const FTimePair& Times);
 
-	virtual void SetIncompatiblePinDrawState(const TSharedPtr<SGraphPin>& StartPin, const TSet< TSharedRef<SWidget> >& VisiblePins) override;
-	virtual void ResetIncompatiblePinDrawState(const TSet< TSharedRef<SWidget> >& VisiblePins) override;
+	UE_API virtual void SetIncompatiblePinDrawState(const TSharedPtr<SGraphPin>& StartPin, const TSet< TSharedRef<SWidget> >& VisiblePins) override;
+	UE_API virtual void ResetIncompatiblePinDrawState(const TSet< TSharedRef<SWidget> >& VisiblePins) override;
 
 protected: 
 	/**
@@ -119,7 +121,7 @@ protected:
 	* @param  OutputNode	The node whose exec input should be coming from the InputNode.
 	* @return True if the two nodes are connected in the graph, otherwise false.
 	*/
-	bool AreNodesGraphicallySequential(UEdGraphNode* InputNode, UEdGraphNode* OutputNode) const;
+	UE_API bool AreNodesGraphicallySequential(UEdGraphNode* InputNode, UEdGraphNode* OutputNode) const;
 
 	/**
 	 * With the introduction of "reroute" (UK2Node_Knot) nodes, we have to 
@@ -135,10 +137,12 @@ protected:
 	 * @param  NodeExecutionList	A list of pins that feed the execution of a specific node.
 	 * @return Null if OutputPin did not cause the invocation of the node in question, otherwise a valid time pair denoting when the node was executed.
 	 */
-	FTimePair const* BackTraceExecPath(UEdGraphPin const* const OutputPin, FExecPairingMap const* const NodeExecutionList);
+	UE_API FTimePair const* BackTraceExecPath(UEdGraphPin const* const OutputPin, FExecPairingMap const* const NodeExecutionList);
 
-	bool ShouldChangeTangentForKnot(class UK2Node_Knot* Knot);
-	bool GetAverageConnectedPosition(class UK2Node_Knot* Knot, EEdGraphPinDirection Direction, FVector2f& OutPos) const;
-	bool FindPinCenter(UEdGraphPin* Pin, FVector2f& OutCenter) const;
-	static UObject* GetObjectBeingDebugged(UBlueprint* TargetBP);
+	UE_API bool ShouldChangeTangentForKnot(class UK2Node_Knot* Knot);
+	UE_API bool GetAverageConnectedPosition(class UK2Node_Knot* Knot, EEdGraphPinDirection Direction, FVector2f& OutPos) const;
+	UE_API bool FindPinCenter(UEdGraphPin* Pin, FVector2f& OutCenter) const;
+	static UE_API UObject* GetObjectBeingDebugged(UBlueprint* TargetBP);
 };
+
+#undef UE_API

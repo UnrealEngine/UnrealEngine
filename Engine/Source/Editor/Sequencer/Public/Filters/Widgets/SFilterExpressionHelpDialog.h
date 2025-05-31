@@ -1,18 +1,20 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Widgets/SWindow.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencerTextFilterExpressionContext;
 enum class ESequencerTextFilterValueType : uint8;
 
-struct SEQUENCER_API FFilterExpressionHelpDialogConfig
+struct FFilterExpressionHelpDialogConfig
 {
 	static constexpr float DefaultMaxDesiredWidth = 460.f;
 	static constexpr float DefaultMaxDesiredHeight = 560.f;
 
-	FFilterExpressionHelpDialogConfig();
+	UE_API FFilterExpressionHelpDialogConfig();
 
 	FName IdentifierName;
 
@@ -52,3 +54,5 @@ protected:
 
 	FFilterExpressionHelpDialogConfig Config;
 };
+
+#undef UE_API

@@ -57,8 +57,8 @@ struct IAnimationEditorsAssetFamilyInterface
 	}
 };
 
-UCLASS()
-class PERSONA_API UAnimationEditorsAssetFamilyExtension : public UObject
+UCLASS(MinimalAPI)
+class UAnimationEditorsAssetFamilyExtension : public UObject
 {
 	GENERATED_BODY()
 

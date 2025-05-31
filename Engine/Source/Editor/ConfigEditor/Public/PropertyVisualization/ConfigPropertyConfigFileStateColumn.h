@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CONFIGEDITOR_API
+
 class FProperty;
 class IPropertyHandle;
 class IPropertyTableCell;
@@ -53,17 +55,19 @@ protected:
 /**
 * A property table custom column used to display source control condition of files.
 */
-class CONFIGEDITOR_API FConfigPropertyConfigFileStateCustomColumn : public IPropertyTableCustomColumn
+class FConfigPropertyConfigFileStateCustomColumn : public IPropertyTableCustomColumn
 {
 public:
 	FConfigPropertyConfigFileStateCustomColumn(){}
 
 	/** Begin IPropertyTableCustomColumn interface */
-	virtual bool Supports(const TSharedRef< IPropertyTableColumn >& Column, const TSharedRef< IPropertyTableUtilities >& Utilities) const override;
-	virtual TSharedPtr< SWidget > CreateColumnLabel(const TSharedRef< IPropertyTableColumn >& Column, const TSharedRef< IPropertyTableUtilities >& Utilities, const FName& Style) const override;
-	virtual TSharedPtr< IPropertyTableCellPresenter > CreateCellPresenter(const TSharedRef< IPropertyTableCell >& Cell, const TSharedRef< IPropertyTableUtilities >& Utilities, const FName& Style) const override;
+	UE_API virtual bool Supports(const TSharedRef< IPropertyTableColumn >& Column, const TSharedRef< IPropertyTableUtilities >& Utilities) const override;
+	UE_API virtual TSharedPtr< SWidget > CreateColumnLabel(const TSharedRef< IPropertyTableColumn >& Column, const TSharedRef< IPropertyTableUtilities >& Utilities, const FName& Style) const override;
+	UE_API virtual TSharedPtr< IPropertyTableCellPresenter > CreateCellPresenter(const TSharedRef< IPropertyTableCell >& Cell, const TSharedRef< IPropertyTableUtilities >& Utilities, const FName& Style) const override;
 	/** End IPropertyTableCustomColumn interface */
 
 	/* The property type which can be displayed in this column */
 	FProperty* SupportedProperty;
 };
+
+#undef UE_API

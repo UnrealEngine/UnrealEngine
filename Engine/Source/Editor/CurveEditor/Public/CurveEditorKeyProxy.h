@@ -6,8 +6,8 @@
 #include "UObject/Interface.h"
 #include "CurveEditorKeyProxy.generated.h"
 
-UINTERFACE()
-class CURVEEDITOR_API UCurveEditorKeyProxy : public UInterface
+UINTERFACE(MinimalAPI)
+class UCurveEditorKeyProxy : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -17,7 +17,7 @@ class CURVEEDITOR_API UCurveEditorKeyProxy : public UInterface
  * When used, UpdateValuesFromRawData will be called every frame to optionally retrieve the current values
  * of the key for this proxy.
  */
-class CURVEEDITOR_API ICurveEditorKeyProxy
+class ICurveEditorKeyProxy
 {
 public:
 

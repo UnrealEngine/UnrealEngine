@@ -7,6 +7,8 @@
 #include "SequencerCustomizationManager.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+#define UE_API SEQUENCER_API
+
 struct FMovieSceneSequenceID;
 
 class ISequencer;
@@ -25,61 +27,61 @@ struct ITrackAreaHotspot;
 /**
  * Main view-model for the Sequencer editor.
  */
-class SEQUENCER_API FSequencerEditorViewModel : public FEditorViewModel
+class FSequencerEditorViewModel : public FEditorViewModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FSequencerEditorViewModel, FEditorViewModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FSequencerEditorViewModel, FEditorViewModel);
 
-	FSequencerEditorViewModel(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities);
-	~FSequencerEditorViewModel();
+	UE_API FSequencerEditorViewModel(TSharedRef<ISequencer> InSequencer, const FSequencerHostCapabilities& InHostCapabilities);
+	UE_API ~FSequencerEditorViewModel();
 
 	/** Retrieve this editor's selection class */
-	TSharedPtr<FSequencerSelection> GetSelection() const;
+	UE_API TSharedPtr<FSequencerSelection> GetSelection() const;
 
 	// @todo_sequencer_mvvm remove this later
-	TSharedPtr<ISequencer> GetSequencer() const;
+	UE_API TSharedPtr<ISequencer> GetSequencer() const;
 	// @todo_sequencer_mvvm remove this ASAP
-	TSharedPtr<FSequencer> GetSequencerImpl() const;
+	UE_API TSharedPtr<FSequencer> GetSequencerImpl() const;
 
 	// @todo_sequencer_mvvm move this to the root view-model
-	void SetSequence(UMovieSceneSequence* InRootSequence);
+	UE_API void SetSequence(UMovieSceneSequence* InRootSequence);
 
-	TViewModelPtr<FSequenceModel> GetRootSequenceModel() const;
+	UE_API TViewModelPtr<FSequenceModel> GetRootSequenceModel() const;
 
 public:
 
 	/** Adjust sequencer customizations based on the currently focused sequence */
-	bool UpdateSequencerCustomizations(const UMovieSceneSequence* PreviousFocusedSequence);
+	UE_API bool UpdateSequencerCustomizations(const UMovieSceneSequence* PreviousFocusedSequence);
 
 	/** Get the active customization infos */
-	TArrayView<const FSequencerCustomizationInfo> GetActiveCustomizationInfos() const;
+	UE_API TArrayView<const FSequencerCustomizationInfo> GetActiveCustomizationInfos() const;
 
 	/** Build a combined menu extender */
-	TSharedPtr<FExtender> GetSequencerMenuExtender(
+	UE_API TSharedPtr<FExtender> GetSequencerMenuExtender(
 			TSharedPtr<FExtensibilityManager> ExtensibilityManager, const TArray<UObject*>& ContextObjects,
 			TFunctionRef<const FOnGetSequencerMenuExtender&(const FSequencerCustomizationInfo&)> Endpoint, FViewModelPtr InViewModel) const;
 
 	/** Gets the pinned track area view-model. */
-	TSharedPtr<FTrackAreaViewModel> GetPinnedTrackArea() const;
+	UE_API TSharedPtr<FTrackAreaViewModel> GetPinnedTrackArea() const;
 
 	/** Gets the current hotspots across any of our track areas */
-	TSharedPtr<ITrackAreaHotspot> GetHotspot() const;
+	UE_API TSharedPtr<ITrackAreaHotspot> GetHotspot() const;
 
-	void HandleDataHierarchyChanged();
+	UE_API void HandleDataHierarchyChanged();
 
 protected:
 
-	virtual void PreInitializeEditorImpl() override;
-	virtual void InitializeEditorImpl() override;
-	virtual TSharedPtr<FViewModel> CreateRootModelImpl() override;
-	virtual TSharedPtr<FOutlinerViewModel> CreateOutlinerImpl() override;
-	virtual TSharedPtr<FTrackAreaViewModel> CreateTrackAreaImpl() override;
-	virtual TSharedPtr<FSequencerCoreSelection> CreateSelectionImpl() override;
-	virtual USequencerScriptingLayer* CreateScriptingLayerImpl() override;
-	virtual bool IsReadOnly() const override;
+	UE_API virtual void PreInitializeEditorImpl() override;
+	UE_API virtual void InitializeEditorImpl() override;
+	UE_API virtual TSharedPtr<FViewModel> CreateRootModelImpl() override;
+	UE_API virtual TSharedPtr<FOutlinerViewModel> CreateOutlinerImpl() override;
+	UE_API virtual TSharedPtr<FTrackAreaViewModel> CreateTrackAreaImpl() override;
+	UE_API virtual TSharedPtr<FSequencerCoreSelection> CreateSelectionImpl() override;
+	UE_API virtual USequencerScriptingLayer* CreateScriptingLayerImpl() override;
+	UE_API virtual bool IsReadOnly() const override;
 
-	void OnTrackAreaHotspotChanged(TSharedPtr<ITrackAreaHotspot> NewHotspot);
+	UE_API void OnTrackAreaHotspotChanged(TSharedPtr<ITrackAreaHotspot> NewHotspot);
 
 protected:
 
@@ -105,3 +107,4 @@ protected:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

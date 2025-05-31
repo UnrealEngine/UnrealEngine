@@ -8,6 +8,8 @@
 #include "Types/SlateVector2.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class FConvertDragDropOp;
 class SConvertInnerPin;
 class SGraphNodeMaterialConvert;
@@ -141,32 +143,32 @@ protected:
 // SGraphNodeMaterialConvert: Custom Slate widget for UMaterialExpressionConvert
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class MATERIALEDITOR_API SGraphNodeMaterialConvert : public SGraphNodeMaterialBase
+class SGraphNodeMaterialConvert : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialConvert){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
 
 	// Begin SGraphNode interface
-	virtual void CreatePinWidgets() override;
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
-	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
+	UE_API virtual void CreatePinWidgets() override;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	UE_API virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 
-	virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
-	virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
-	virtual EVisibility IsAddPinButtonVisible() const override;
+	UE_API virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
+	UE_API virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
+	UE_API virtual EVisibility IsAddPinButtonVisible() const override;
 	// End SGraphNode interface
 
-	FReply OnAddInputPinClicked();
-	FReply OnAddOutputPinClicked();
+	UE_API FReply OnAddInputPinClicked();
+	UE_API FReply OnAddOutputPinClicked();
 
-	TSharedRef<SWidget> CreateAddPinContextMenu(bool bInputPin);
-	void AddNewPin(bool bInputPin, EMaterialExpressionConvertType ConvertType);
+	UE_API TSharedRef<SWidget> CreateAddPinContextMenu(bool bInputPin);
+	UE_API void AddNewPin(bool bInputPin, EMaterialExpressionConvertType ConvertType);
 
 	// Begin SWidget Interface
-	virtual int32 OnPaint(
+	UE_API virtual int32 OnPaint(
 		const FPaintArgs& Args, 
 		const FGeometry& AllottedGeometry, 
 		const FSlateRect& MyCullingRect, 
@@ -177,18 +179,18 @@ public:
 	) const override;
 	// End SWidget Interface
 
-	void FormConnection(TSharedPtr<SConvertInnerPin> InnerPinA, TSharedPtr<SConvertInnerPin> InnerPinB);
-	void BreakConnections(TSharedPtr<SConvertInnerPin> InnerPin);
+	UE_API void FormConnection(TSharedPtr<SConvertInnerPin> InnerPinA, TSharedPtr<SConvertInnerPin> InnerPinB);
+	UE_API void BreakConnections(TSharedPtr<SConvertInnerPin> InnerPin);
 
-	TOptional<float> GetDefaultValue(TSharedPtr<const SConvertInnerPin> InnerPin) const;
-	void SetDefaultValue(TSharedPtr<SConvertInnerPin> InnerPin, const float InDefaultValue);
+	UE_API TOptional<float> GetDefaultValue(TSharedPtr<const SConvertInnerPin> InnerPin) const;
+	UE_API void SetDefaultValue(TSharedPtr<SConvertInnerPin> InnerPin, const float InDefaultValue);
 
 	void SetCurrentDragDropOp(TSharedPtr<FConvertDragDropOp> InDragDropOp) { CurrentDragDropOp = InDragDropOp; }
 	TSharedPtr<FConvertDragDropOp> GetCurrentDragDropOp() const { return CurrentDragDropOp; }
 
 protected:
-	TSharedPtr<SConvertInnerPin> GetInnerPin(bool bInputPin, const int32 InPinIndex, const int32 InComponentIndex) const;
-	void MakeConnectionCurve(
+	UE_API TSharedPtr<SConvertInnerPin> GetInnerPin(bool bInputPin, const int32 InPinIndex, const int32 InComponentIndex) const;
+	UE_API void MakeConnectionCurve(
 		const FGeometry& InAllottedGeometry,
 		FSlateWindowElementList& OutDrawElements,
 		int32& InOutLayerId, 
@@ -199,3 +201,5 @@ protected:
 private:
 	TSharedPtr<FConvertDragDropOp> CurrentDragDropOp;
 };
+
+#undef UE_API

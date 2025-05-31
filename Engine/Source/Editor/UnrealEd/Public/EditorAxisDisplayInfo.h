@@ -4,38 +4,42 @@
 
 #include "Misc/AxisDisplayInfo.h"
 
-class UNREALED_API FEditorAxisDisplayInfo : public IAxisDisplayInfo
+#define UE_API UNREALED_API
+
+class FEditorAxisDisplayInfo : public IAxisDisplayInfo
 {
 public:
 
-	FEditorAxisDisplayInfo();
+	UE_API FEditorAxisDisplayInfo();
 	virtual ~FEditorAxisDisplayInfo() = default;
 
-	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const override;
+	UE_API virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const override;
 	
-	virtual FText GetAxisToolTip(EAxisList::Type Axis) const override;
-	virtual FText GetAxisDisplayName(EAxisList::Type Axis) override;
-	virtual FText GetAxisDisplayNameShort(EAxisList::Type Axis) override;
+	UE_API virtual FText GetAxisToolTip(EAxisList::Type Axis) const override;
+	UE_API virtual FText GetAxisDisplayName(EAxisList::Type Axis) override;
+	UE_API virtual FText GetAxisDisplayNameShort(EAxisList::Type Axis) override;
 	
 
-	virtual FLinearColor GetAxisColor(EAxisList::Type Axis) override;
+	UE_API virtual FLinearColor GetAxisColor(EAxisList::Type Axis) override;
 
-	virtual bool UseForwardRightUpDisplayNames() override;
+	UE_API virtual bool UseForwardRightUpDisplayNames() override;
 
-	virtual FText GetRotationAxisToolTip(EAxisList::Type Axis) const override;
-	virtual FText GetRotationAxisName(EAxisList::Type Axis) override;
-	virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) override;
+	UE_API virtual FText GetRotationAxisToolTip(EAxisList::Type Axis) const override;
+	UE_API virtual FText GetRotationAxisName(EAxisList::Type Axis) override;
+	UE_API virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) override;
 	
-	virtual FIntVector4 DefaultAxisComponentDisplaySwizzle() const override;
+	UE_API virtual FIntVector4 DefaultAxisComponentDisplaySwizzle() const override;
 
 private:
 	// Maps the given axis from FLU -> XYZ if the AxisDisplayCoordinateSystem is XYZ
-	EAxisList::Type MapAxis(EAxisList::Type Axis) const;
+	UE_API EAxisList::Type MapAxis(EAxisList::Type Axis) const;
 
 	// Inits info stored in settings, like the axis colors
-	void InitSettingsInfo(double EditorStartupTime);
+	UE_API void InitSettingsInfo(double EditorStartupTime);
 
 	TOptional<bool> bUseForwardRightUpDisplayNames;
 	mutable TOptional<EAxisList::Type> AxisDisplayCoordinateSystem;
 
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Templates/Tuple.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API SEQUENCER_API
+
 class UMovieSceneTrack;
 
 namespace UE
@@ -21,21 +23,21 @@ class FSequenceModel;
 class FTrackRowModel;
 class FViewModel;
 
-class SEQUENCER_API FTrackRowModelStorageExtension
+class FTrackRowModelStorageExtension
 	: public IDynamicExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FTrackRowModelStorageExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FTrackRowModelStorageExtension)
 
-	FTrackRowModelStorageExtension();
+	UE_API FTrackRowModelStorageExtension();
 
-	virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
-	virtual void OnReinitialize() override;
+	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
+	UE_API virtual void OnReinitialize() override;
 
-	TSharedPtr<FTrackRowModel> CreateModelForTrackRow(UMovieSceneTrack* InTrack, int32 InRowIndex, TSharedPtr<FViewModel> DesiredParent = nullptr);
+	UE_API TSharedPtr<FTrackRowModel> CreateModelForTrackRow(UMovieSceneTrack* InTrack, int32 InRowIndex, TSharedPtr<FViewModel> DesiredParent = nullptr);
 
-	TSharedPtr<FTrackRowModel> FindModelForTrackRow(UMovieSceneTrack* InTrack, int32 InRowIndex) const;
+	UE_API TSharedPtr<FTrackRowModel> FindModelForTrackRow(UMovieSceneTrack* InTrack, int32 InRowIndex) const;
 
 private:
 
@@ -49,3 +51,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

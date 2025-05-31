@@ -7,6 +7,8 @@
 #include "MVVM/ViewModels/TrackModel.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class UMovieSceneCinematicShotTrack;
 class UMovieSceneTrack;
 namespace UE::Sequencer { template <typename T> struct TAutoRegisterViewModelTypeID; }
@@ -16,20 +18,21 @@ namespace UE
 namespace Sequencer
 {
 
-class MOVIESCENETOOLS_API FCinematicShotTrackModel
+class FCinematicShotTrackModel
 	: public FTrackModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FCinematicShotTrackModel, FTrackModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FCinematicShotTrackModel, FTrackModel);
 
-	static TSharedPtr<FTrackModel> CreateTrackModel(UMovieSceneTrack* Track);
+	static UE_API TSharedPtr<FTrackModel> CreateTrackModel(UMovieSceneTrack* Track);
 
-	explicit FCinematicShotTrackModel(UMovieSceneCinematicShotTrack* Track);
+	UE_API explicit FCinematicShotTrackModel(UMovieSceneCinematicShotTrack* Track);
 
-	FSortingKey GetSortingKey() const override;
+	UE_API FSortingKey GetSortingKey() const override;
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

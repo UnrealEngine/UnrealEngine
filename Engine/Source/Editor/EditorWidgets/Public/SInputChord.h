@@ -8,11 +8,13 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API EDITORWIDGETS_API
+
 /**
  * Displays a given input chord in a user-friendly way.
  * ie. "[Keyboard Icon] Ctrl + C | Copy"
  */
-class EDITORWIDGETS_API SInputChord : public SCompoundWidget
+class SInputChord : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SInputChord)
@@ -34,14 +36,16 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Create an SInputChord widget for the given InputChord and (optional) ActionLabel. The InputLabel (ie. "Ctrl + C") is derived from the InputChord. */
-	static TSharedRef<SInputChord> MakeForInputChord(const FInputChord& InInputChord, const FText& InActionLabel = { });
+	static UE_API TSharedRef<SInputChord> MakeForInputChord(const FInputChord& InInputChord, const FText& InActionLabel = { });
 
 	/** Create an SInputChord widget for the given CommandInfo. Optionally, provide a KeyBindingIndex for commands with multiple bindings. */
-	static TSharedRef<SInputChord> MakeForCommandInfo(const FUICommandInfo& InCommandInfo, const EMultipleKeyBindingIndex InKeyBindingIndex = EMultipleKeyBindingIndex::Primary);
+	static UE_API TSharedRef<SInputChord> MakeForCommandInfo(const FUICommandInfo& InCommandInfo, const EMultipleKeyBindingIndex InKeyBindingIndex = EMultipleKeyBindingIndex::Primary);
 
 private:
-	static const FSlateBrush* GetIconForInputChord(const FInputChord& InInputChord);
+	static UE_API const FSlateBrush* GetIconForInputChord(const FInputChord& InInputChord);
 };
+
+#undef UE_API

@@ -5,8 +5,10 @@
 #include "Templates/SharedPointer.h"
 #include "IDetailsView.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 // Splitter that allows you to provide an FAsyncDetailViewDiff to connect like-properties between two or more details panels
-class PROPERTYEDITOR_API SDetailsSplitter : public SCompoundWidget
+class SDetailsSplitter : public SCompoundWidget
 {
 public:
 	// Callback that's called before highlighting a row. If true, the row is skipped.
@@ -35,7 +37,7 @@ public:
 		TAttribute<TSharedPtr<FAsyncDetailViewDiff>> DiffRight;
 		FShouldIgnoreRow ShouldIgnoreRow;
 	};
-	static FSlot::FSlotArguments Slot();
+	static UE_API FSlot::FSlotArguments Slot();
 	
 	SLATE_BEGIN_ARGS(SDetailsSplitter)
 	{}
@@ -44,22 +46,22 @@ public:
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	                      FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle,
 	                      bool bParentEnabled) const override;
 
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	
-	void AddSlot(const FSlot::FSlotArguments& SlotArgs, int32 Index = INDEX_NONE);
-	FPanel& GetPanel(int32 Index);
+	UE_API void AddSlot(const FSlot::FSlotArguments& SlotArgs, int32 Index = INDEX_NONE);
+	UE_API FPanel& GetPanel(int32 Index);
 
-	void SetRowHighlightColorDelegate(const FRowHighlightColor& Delegate);
+	UE_API void SetRowHighlightColorDelegate(const FRowHighlightColor& Delegate);
 	// generate a highlight color delegate that utilizes the merge results to determine the color
-	void HighlightFromMergeResults(const TMap<FString, TMap<FPropertySoftPath, ETreeDiffResult>>& Highlights);
+	UE_API void HighlightFromMergeResults(const TMap<FString, TMap<FPropertySoftPath, ETreeDiffResult>>& Highlights);
 
 private:
 	
@@ -78,10 +80,10 @@ private:
 		EPropertyCopyDirection CopyDirection = EPropertyCopyDirection::Copy_None;
 	};
 	
-	void PaintPropertyConnector(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FSlateRect& LeftPropertyRect, 
+	UE_API void PaintPropertyConnector(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FSlateRect& LeftPropertyRect, 
 		const FSlateRect& RightPropertyRect, const FLinearColor& FillColor, const FLinearColor& OutlineColor) const;
 	
-	void PaintCopyPropertyButton(FSlateWindowElementList& OutDrawElements, int32 LayerId, const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode,
+	UE_API void PaintCopyPropertyButton(FSlateWindowElementList& OutDrawElements, int32 LayerId, const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode,
 		const FSlateRect& LeftPropertyRect, const FSlateRect& RightPropertyRect, EPropertyCopyDirection CopyDirection) const;
 	
 	TSharedPtr<SSplitter> Splitter;
@@ -90,3 +92,5 @@ private:
 	FRowHighlightColor GetRowHighlightColor;
 	FShouldHighlightRow GetShouldHighlightRow;
 };
+
+#undef UE_API

@@ -11,16 +11,20 @@
 
 #include "DefaultTemplateProjectDefs.generated.h"
 
+#define UE_API GAMEPROJECTGENERATION_API
+
 class UObject;
 
-UCLASS()
-class GAMEPROJECTGENERATION_API UDefaultTemplateProjectDefs : public UTemplateProjectDefs
+UCLASS(MinimalAPI)
+class UDefaultTemplateProjectDefs : public UTemplateProjectDefs
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool GeneratesCode(const FString& ProjectTemplatePath) const override;
+	UE_API virtual bool GeneratesCode(const FString& ProjectTemplatePath) const override;
 
-	virtual bool IsClassRename(const FString& DestFilename, const FString& SrcFilename, const FString& FileExtension) const override;
+	UE_API virtual bool IsClassRename(const FString& DestFilename, const FString& SrcFilename, const FString& FileExtension) const override;
 
-	virtual void AddConfigValues(TArray<FTemplateConfigValue>& ConfigValuesToSet, const FString& TemplateName, const FString& ProjectName, bool bShouldGenerateCode) const override;
+	UE_API virtual void AddConfigValues(TArray<FTemplateConfigValue>& ConfigValuesToSet, const FString& TemplateName, const FString& ProjectName, bool bShouldGenerateCode) const override;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 #include "SPersonaToolBox.h"
 #include "IBlendProfilePickerExtender.h"
 
+#define UE_API PERSONA_API
+
 class IMorphTargetViewer;
 class FBlueprintEditor;
 class IDetailsView;
@@ -36,10 +38,10 @@ struct FAnimAssetFindReplaceConfig;
 extern const FName PersonaAppName;
 
 // Editor mode constants
-struct PERSONA_API FPersonaEditModes
+struct FPersonaEditModes
 {
 	/** Selection/manipulation of bones & sockets */
-	const static FEditorModeID SkeletonSelection;
+	UE_API const static FEditorModeID SkeletonSelection;
 };
 
 DECLARE_DELEGATE_TwoParams(FIsRecordingActive, USkeletalMeshComponent* /*Component*/, bool& /* bIsRecording */);
@@ -657,3 +659,4 @@ private:
 	uint32 NotifyHostAssetVersion = 0;
 };
 
+#undef UE_API

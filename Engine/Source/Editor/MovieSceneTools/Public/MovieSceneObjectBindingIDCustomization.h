@@ -8,6 +8,8 @@
 #include "MovieSceneSequenceID.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FDetailWidgetRow;
 class FDragDropEvent;
 class FDragDropOperation;
@@ -27,7 +29,7 @@ namespace MovieScene
 
 
 
-class MOVIESCENETOOLS_API FMovieSceneObjectBindingIDCustomization
+class FMovieSceneObjectBindingIDCustomization
 	: public IPropertyTypeCustomization
 	, FMovieSceneObjectBindingIDPicker
 {
@@ -40,24 +42,26 @@ public:
 		: FMovieSceneObjectBindingIDPicker(InLocalSequenceID, InSequencer)
 	{}
 
-	static void BindTo(TSharedRef<ISequencer> InSequencer);
+	static UE_API void BindTo(TSharedRef<ISequencer> InSequencer);
 
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {}
 
 private:
 
-	virtual UMovieSceneSequence* GetSequence() const override;
+	UE_API virtual UMovieSceneSequence* GetSequence() const override;
 
-	virtual void SetCurrentValue(const FMovieSceneObjectBindingID& InBindingId) override;
+	UE_API virtual void SetCurrentValue(const FMovieSceneObjectBindingID& InBindingId) override;
 
-	virtual FMovieSceneObjectBindingID GetCurrentValue() const override;
+	UE_API virtual FMovieSceneObjectBindingID GetCurrentValue() const override;
 
-	virtual bool HasMultipleValues() const override;
+	UE_API virtual bool HasMultipleValues() const override;
 
-	FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
+	UE_API FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
-	void OnResetToDefault();
+	UE_API void OnResetToDefault();
 
 	TSharedPtr<IPropertyHandle> StructProperty;
 };
+
+#undef UE_API

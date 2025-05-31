@@ -8,23 +8,25 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class IDetailLayoutBuilder;
 class IPropertyHandle;
 class UObject;
 
-class DETAILCUSTOMIZATIONS_API FBodySetupDetails : public IDetailCustomization
+class FBodySetupDetails : public IDetailCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
+	UE_API virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
 
 	virtual void CustomizeCoMNudge(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> BodyInstanceHandler) {};
 
 private:
-	void AddPhysicalAnimation(IDetailLayoutBuilder& DetailBuilder);
+	UE_API void AddPhysicalAnimation(IDetailLayoutBuilder& DetailBuilder);
 
 private:
 	TSharedPtr<class FBodyInstanceCustomizationHelper> BodyInstanceCustomizationHelper;
@@ -47,3 +49,4 @@ private:
 	TArray< TWeakObjectPtr<UObject> > ObjectsCustomized;
 };
 
+#undef UE_API

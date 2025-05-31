@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API WORLDBROWSER_API
+
 class AActor;
 struct FAssetData;
 class FLevelCollectionModel;
@@ -27,7 +29,7 @@ struct FLevelModelVisitor
 /**
  * Interface for non-UI presentation logic for a level in a world
  */
-class WORLDBROWSER_API FLevelModel
+class FLevelModel
 	: public TSharedFromThis<FLevelModel>	
 {
 public:
@@ -36,36 +38,36 @@ public:
 	DECLARE_EVENT( FLevelModel, FSimpleEvent );
 	
 public:
-	FLevelModel(FLevelCollectionModel& InLevelCollectionModel);
+	UE_API FLevelModel(FLevelCollectionModel& InLevelCollectionModel);
 
-	virtual ~FLevelModel();
+	UE_API virtual ~FLevelModel();
 	
 	/** Traverses level model hierarchy */
-	void Accept(FLevelModelVisitor& Vistor);
+	UE_API void Accept(FLevelModelVisitor& Vistor);
 
 	/** Sets level selection flag */
-	void SetLevelSelectionFlag(bool bExpanded);
+	UE_API void SetLevelSelectionFlag(bool bExpanded);
 	
 	/** @return Level selection flag */
-	bool GetLevelSelectionFlag() const;
+	UE_API bool GetLevelSelectionFlag() const;
 		
 	/** Sets level child hierarchy expansion flag */
-	void SetLevelExpansionFlag(bool bExpanded);
+	UE_API void SetLevelExpansionFlag(bool bExpanded);
 	
 	/** @return Level child hierarchy expansion flag */
-	bool GetLevelExpansionFlag() const;
+	UE_API bool GetLevelExpansionFlag() const;
 
 	/** Sets level filtered out flag */
-	void SetLevelFilteredOutFlag(bool bFiltredOut);
+	UE_API void SetLevelFilteredOutFlag(bool bFiltredOut);
 	
 	/** @return Whether this level model was filtered out */
-	bool GetLevelFilteredOutFlag() const;
+	UE_API bool GetLevelFilteredOutFlag() const;
 
 	/**	@return	Level display name */
-	FString GetDisplayName() const;
+	UE_API FString GetDisplayName() const;
 	
 	/**	@return	Level package file name */
-	FString GetPackageFileName() const;
+	UE_API FString GetPackageFileName() const;
 
 	/**	@return	Whether level model has valid package file */
 	virtual bool HasValidPackage() const { return true; };
@@ -86,137 +88,137 @@ public:
 	virtual void UpdateAsset(const FAssetData& AssetData) = 0;
 	
 	/** Refreshes cached data */
-	virtual void Update();
+	UE_API virtual void Update();
 	
 	/** Refreshes visual information */
-	virtual void UpdateVisuals();
+	UE_API virtual void UpdateVisuals();
 
 	/**	@return	Whether level is in PIE/SIE mode */
-	bool IsSimulating() const;
+	UE_API bool IsSimulating() const;
 	
 	/** @return Whether level is CurrentLevel */
-	bool IsCurrent() const;
+	UE_API bool IsCurrent() const;
 
 	/** @return Whether level is PersistentLevel */
-	bool IsPersistent() const;
+	UE_API bool IsPersistent() const;
 
 	/** @return Whether level is editable */
-	bool IsEditable() const;
+	UE_API bool IsEditable() const;
 
 	/** @return Whether level is dirty */
-	bool IsDirty() const;
+	UE_API bool IsDirty() const;
 
 	/** @return Whether level is a lighting scenario */
-	bool IsLightingScenario() const;
+	UE_API bool IsLightingScenario() const;
 
-	void SetIsLightingScenario(bool bNew);
+	UE_API void SetIsLightingScenario(bool bNew);
 
 	/** @return Whether level has loaded content */
-	bool IsLoaded() const;
+	UE_API bool IsLoaded() const;
 
 	/** @return Whether level is in process of loading content */
-	bool IsLoading() const;
+	UE_API bool IsLoading() const;
 
 	/**	@return Whether level is visible in editor worlds */
-	bool IsVisibleInEditor() const;
+	UE_API bool IsVisibleInEditor() const;
 
 	/**	@return Whether level is visible in game worlds */
-	bool IsVisibleInGame() const;
+	UE_API bool IsVisibleInGame() const;
 
 	/**	@return Whether level is locked */
-	bool IsLocked() const;
+	UE_API bool IsLocked() const;
 
 	/** @return Whether level package file is read only */
-	bool IsFileReadOnly() const;
+	UE_API bool IsFileReadOnly() const;
 
 	/** @return Whether this level can be add/removed/unloaded by user */
-	bool IsUserManaged() const;
+	UE_API bool IsUserManaged() const;
 
 	/** @return Whether the streaming level object is transient */
 	virtual bool IsTransient() const { return false; }
 
 	/** Loads level into editor */
-	virtual void LoadLevel();
+	UE_API virtual void LoadLevel();
 
 	/** Sets the Level's visibility */
-	virtual void SetVisibleInEditor(bool bVisible);
+	UE_API virtual void SetVisibleInEditor(bool bVisible);
 
 	/** Static function analog to the non-static SetVisible but applied to an TArray of FLevelModel elements */
-	static void SetVisibleInEditor(TArray<FLevelModel*>& LevelModels, const TArray<bool>& bAreVisible);
+	static UE_API void SetVisibleInEditor(TArray<FLevelModel*>& LevelModels, const TArray<bool>& bAreVisible);
 
-	static void SetVisibleInGame(TArray<FLevelModel*>& LevelModels, const TArray<bool>& bAreVisible);
+	static UE_API void SetVisibleInGame(TArray<FLevelModel*>& LevelModels, const TArray<bool>& bAreVisible);
 
 	/** Sets the Level's locked/unlocked state */
-	void SetLocked(bool bLocked);
+	UE_API void SetLocked(bool bLocked);
 
 	/** Sets Level as current in the world */
-	void MakeLevelCurrent();
+	UE_API void MakeLevelCurrent();
 	
 	/** @return Whether specified point is hovering level */
-	virtual bool HitTest2D(const FVector2D& Point) const;
+	UE_API virtual bool HitTest2D(const FVector2D& Point) const;
 	
 	/** @return Level top left corner position */
-	virtual FVector2D GetLevelPosition2D() const;
+	UE_API virtual FVector2D GetLevelPosition2D() const;
 
 	/** @return XY size of level */
-	virtual FVector2D GetLevelSize2D() const;
+	UE_API virtual FVector2D GetLevelSize2D() const;
 
 	/** @return Level bounding box */
-	virtual FBox GetLevelBounds() const;
+	UE_API virtual FBox GetLevelBounds() const;
 	
 	/** @return level translation delta, when user moving level item */
-	FVector2D GetLevelTranslationDelta() const;
+	UE_API FVector2D GetLevelTranslationDelta() const;
 
 	/** Sets new translation delta to this model and all descendants*/
-	void SetLevelTranslationDelta(FVector2D InAbsoluteDelta);
+	UE_API void SetLevelTranslationDelta(FVector2D InAbsoluteDelta);
 
 	/** @return level color, used for visualization. (Show -> Advanced -> Level Coloration) */
-	virtual FLinearColor GetLevelColor() const;
+	UE_API virtual FLinearColor GetLevelColor() const;
 
 	/** Sets level color, used for visualization. (Show -> Advanced -> Level Coloration) */
-	virtual void SetLevelColor(FLinearColor InColor);
+	UE_API virtual void SetLevelColor(FLinearColor InColor);
 
 	/** Whether level should be drawn in world composition view */
-	virtual bool IsVisibleInCompositionView() const;
+	UE_API virtual bool IsVisibleInCompositionView() const;
 	
 	/**	@return Whether level has associated blueprint script */
-	bool HasKismet() const;
+	UE_API bool HasKismet() const;
 
 	/**	Opens level associated blueprint script */
-	void OpenKismet();
+	UE_API void OpenKismet();
 
 	/** 
 	 * Sets parent for this item
 	 * @return false in case attaching has failed
 	 */
-	bool AttachTo(TSharedPtr<FLevelModel> InParent);
+	UE_API bool AttachTo(TSharedPtr<FLevelModel> InParent);
 
 	/**	Notifies level model that filters has been changed */
-	void OnFilterChanged();
+	UE_API void OnFilterChanged();
 
 	/**	@return Level child hierarchy */
-	const FLevelModelList& GetChildren() const;
+	UE_API const FLevelModelList& GetChildren() const;
 	
 	/**	@return Parent level model */
-	TSharedPtr<FLevelModel> GetParent() const;
+	UE_API TSharedPtr<FLevelModel> GetParent() const;
 	
 	/**	Sets link to a parent model  */
-	void SetParent(TSharedPtr<FLevelModel>);
+	UE_API void SetParent(TSharedPtr<FLevelModel>);
 
 	/**	Removes all entries from children list*/
-	void RemoveAllChildren();
+	UE_API void RemoveAllChildren();
 
 	/**	Removes specific child */
-	void RemoveChild(TSharedPtr<FLevelModel> InChild);
+	UE_API void RemoveChild(TSharedPtr<FLevelModel> InChild);
 	
 	/**	Adds new entry to a children list */
-	void AddChild(TSharedPtr<FLevelModel> InChild);
+	UE_API void AddChild(TSharedPtr<FLevelModel> InChild);
 		
 	/**	@return Whether this model has in ancestors specified level model */
-	bool HasAncestor(const TSharedPtr<FLevelModel>& InLevel) const;
+	UE_API bool HasAncestor(const TSharedPtr<FLevelModel>& InLevel) const;
 
 	/**	@return Whether this model has in descendants specified level model */
-	bool HasDescendant(const TSharedPtr<FLevelModel>& InLevel) const;
+	UE_API bool HasDescendant(const TSharedPtr<FLevelModel>& InLevel) const;
 	
 	/** Returns the folder path that the level should use when displayed in the world hierarchy */
 	virtual FName GetFolderPath() const { return NAME_None; }
@@ -228,22 +230,22 @@ public:
 	virtual bool HasFolderSupport() const { return false; }
 
 	/**	@return Handles drop operation */
-	virtual void OnDrop(const TSharedPtr<FLevelDragDropOp>& Op);
+	UE_API virtual void OnDrop(const TSharedPtr<FLevelDragDropOp>& Op);
 	
 	/**	@return Whether it's possible to drop onto this level */
-	virtual bool IsGoodToDrop(const TSharedPtr<FLevelDragDropOp>& Op) const;
+	UE_API virtual bool IsGoodToDrop(const TSharedPtr<FLevelDragDropOp>& Op) const;
 
 	/** Notification when level was added(shown) to world */
-	virtual void OnLevelAddedToWorld(ULevel* InLevel);
+	UE_API virtual void OnLevelAddedToWorld(ULevel* InLevel);
 
 	/** Notification when level was removed(hidden) from world */
-	virtual void OnLevelRemovedFromWorld();
+	UE_API virtual void OnLevelRemovedFromWorld();
 
 	/** Notification on level reparenting */
 	virtual void OnParentChanged() {};
 
 	/** Event when level model has been changed */
-	void BroadcastLevelChanged();
+	UE_API void BroadcastLevelChanged();
 	
 	/*
 	 *
@@ -256,17 +258,17 @@ public:
 	};
 	
 	/** Updates this level simulation status  */
-	void UpdateSimulationStatus(ULevelStreaming* StreamingLevel);
+	UE_API void UpdateSimulationStatus(ULevelStreaming* StreamingLevel);
 
 	/**	Broadcasts whenever level has changed */
 	FSimpleEvent ChangedEvent;
-	void BroadcastChangedEvent();
+	UE_API void BroadcastChangedEvent();
 
 	/** Deselects all Actors in this level */
-	void DeselectAllActors();
+	UE_API void DeselectAllActors();
 
 	/** Deselects all BSP surfaces in this level */
-	void DeselectAllSurfaces();
+	UE_API void DeselectAllSurfaces();
 
 	/**
 	 *	Selects in the Editor all the Actors assigned to the Level, based on the specified conditions.
@@ -276,40 +278,40 @@ public:
 	 *	@param	bSelectEvenIfHidden		if true actors that are hidden will be selected; If false, they will be skipped
 	 *	@param	Filter					Only actors which pass the filters restrictions will be selected
 	 */
-	void SelectActors(bool bSelect, bool bNotify, bool bSelectEvenIfHidden, 
+	UE_API void SelectActors(bool bSelect, bool bNotify, bool bSelectEvenIfHidden, 
 						const TSharedPtr<ActorFilter>& Filter = TSharedPtr<ActorFilter>(NULL));
 	
 	/**
 	 * Set the level to use external actors and convert its actors to external packaging or vice versa
 	 * @param bUseExternal Convert to external if `bUseExternal` is true, convert to internal otherwise
 	 */
-	void ConvertLevelToExternalActors(bool bUseExternal);
+	UE_API void ConvertLevelToExternalActors(bool bUseExternal);
 
 	/**
 	 * Return if the level can be converted to the specified external packaging mode.
 	 * @param bToExternal The packaging mode we want to convert to. (i.e true: external, false: internal)
 	 * @return true if we can convert the level to the `bToExternal` packaging mode.
 	 */
-	bool CanConvertLevelToExternalActors(bool bToExternal);
+	UE_API bool CanConvertLevelToExternalActors(bool bToExternal);
 
 	/** Updates cached value of level actors count */
-	void UpdateLevelActorsCount();
+	UE_API void UpdateLevelActorsCount();
 
 	/** Updates cached value of level display name */
-	void UpdateDisplayName();
+	UE_API void UpdateDisplayName();
 
 	/** @return the Level's Lightmass Size as a FString */
-	FString GetLightmassSizeString() const;
+	UE_API FString GetLightmassSizeString() const;
 
 	/** @return the Level's File Size as a FString */
-	FString GetFileSizeString() const;
+	UE_API FString GetFileSizeString() const;
 	
 	/** @return Class used for streaming this level */
-	virtual UClass* GetStreamingClass() const;
+	UE_API virtual UClass* GetStreamingClass() const;
 
 protected:
 	/** Called when the map asset is renamed */
-	void OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
+	UE_API void OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
 
 protected:
 	/** Level model display name */
@@ -348,3 +350,5 @@ protected:
 	// Cached level actors count
 	int32								LevelActorsCount;
 };
+
+#undef UE_API

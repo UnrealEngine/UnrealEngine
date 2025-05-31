@@ -17,6 +17,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API PERSONA_API
+
 class SWidget;
 class UClass;
 struct FSlateBrush;
@@ -77,11 +79,11 @@ struct FPoseWatchManagerDragValidationInfo
 };
 
 /** A drag/drop operation that was started from the pose watch manager */
-struct PERSONA_API FPoseWatchManagerDragDropOp : public FCompositeDragDropOp
+struct FPoseWatchManagerDragDropOp : public FCompositeDragDropOp
 {
 	DRAG_DROP_OPERATOR_TYPE(FPoseWatchManagerDragDropOp, FCompositeDragDropOp);
 
-	FPoseWatchManagerDragDropOp();
+	UE_API FPoseWatchManagerDragDropOp();
 
 	using FDragDropOperation::Construct;
 
@@ -97,12 +99,12 @@ struct PERSONA_API FPoseWatchManagerDragDropOp : public FCompositeDragDropOp
 		OverrideIcon = InOverrideIcon;
 	}
 
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+	UE_API virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
 private:
 
-	EVisibility GetOverrideVisibility() const;
-	EVisibility GetDefaultVisibility() const;
+	UE_API EVisibility GetOverrideVisibility() const;
+	UE_API EVisibility GetDefaultVisibility() const;
 
 	FText OverrideText;
 	FText GetOverrideText() const { return OverrideText; }
@@ -152,3 +154,5 @@ public:
 		SetupDefaults();
 	}
 };
+
+#undef UE_API

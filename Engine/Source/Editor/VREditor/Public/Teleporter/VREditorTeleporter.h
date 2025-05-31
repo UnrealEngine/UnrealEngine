@@ -9,6 +9,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "VREditorTeleporter.generated.h"
 
+#define UE_API VREDITOR_API
+
 
 class UMaterialInstanceDynamic;
 class UVREditorInteractor;
@@ -18,58 +20,58 @@ class UVREditorMode;
 /**
  * VR Editor teleport manager and the visual representation of the teleport
  */
-UCLASS( Blueprintable, BlueprintType )
-class VREDITOR_API AVREditorTeleporter: public AActor
+UCLASS(MinimalAPI,  Blueprintable, BlueprintType )
+class AVREditorTeleporter: public AActor
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor that sets up CDO properties */
-	AVREditorTeleporter();
+	UE_API AVREditorTeleporter();
 
 	/** Initializes the teleporter */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "Teleporter" )
-	void Init( class UVREditorMode* InMode );
+	UE_API void Init( class UVREditorMode* InMode );
 
 	/** Shuts down the teleporter */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "Teleporter" )
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/** Whether we are currently aiming to teleport. */
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	bool IsAiming() const;
+	UE_API bool IsAiming() const;
 
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	bool IsTeleporting() const;
+	UE_API bool IsTeleporting() const;
 
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	class UVREditorMode* GetVRMode() const;
+	UE_API class UVREditorMode* GetVRMode() const;
 
 	/** Start teleporting, does a ray trace with the hand passed and calculates the locations for lerp movement in Teleport */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "Teleporter" )
-	void StartTeleport();
+	UE_API void StartTeleport();
 
 	/** Called when teleport is done for cleanup */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "Teleporter" )
-	void TeleportDone();
+	UE_API void TeleportDone();
 
 	/** Hide or show the teleporter visuals */
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	void SetVisibility( const bool bVisible );
+	UE_API void SetVisibility( const bool bVisible );
 
 	/** Sets the color for the teleporter visuals */
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	void SetColor( const FLinearColor& Color );
+	UE_API void SetColor( const FLinearColor& Color );
 
 	/** Get slide delta to push/pull or scale the teleporter */
 	UFUNCTION( BlueprintNativeEvent, Category = "Teleporter" )
-	float GetSlideDelta( UVREditorInteractor* Interactor, const bool Axis );
+	UE_API float GetSlideDelta( UVREditorInteractor* Interactor, const bool Axis );
 
 private:
 
 	//~ Begin AActor interface
-	virtual void Tick(const float DeltaTime) override;
+	UE_API virtual void Tick(const float DeltaTime) override;
 	virtual bool IsEditorOnly() const final
 	{
 		return true;
@@ -78,45 +80,45 @@ private:
 
 	/** Functions we call to handle teleporting in navigation mode */
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	void StartAiming( class UViewportInteractor* Interactor );
+	UE_API void StartAiming( class UViewportInteractor* Interactor );
 
 	/** Cancel teleport aiming mode without doing the teleport */
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	void StopAiming();
+	UE_API void StopAiming();
 
 	/** Do and finalize teleport.  	*/
 	UFUNCTION( BlueprintCallable, Category = "Teleporter" )
-	void DoTeleport();
+	UE_API void DoTeleport();
 
 	/** Get the actor we're currently trying to teleport with.
 	* Valid during aiming and teleporting.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Teleporter")
-	UViewportInteractor* GetInteractorTryingTeleport() const;
+	UE_API UViewportInteractor* GetInteractorTryingTeleport() const;
 
 	/** Called when the user presses a button on their motion controller device */
-	void OnPreviewInputAction(class FEditorViewportClient& ViewportClient, UViewportInteractor* Interactor,
+	UE_API void OnPreviewInputAction(class FEditorViewportClient& ViewportClient, UViewportInteractor* Interactor,
 		const struct FViewportActionKeyInput& Action, bool& bOutIsInputCaptured, bool& bWasHandled);
 
 	/** Move the roomspace using lerp towards the new location */
-	void Teleport(const float DeltaTime);
+	UE_API void Teleport(const float DeltaTime);
 
 	/** Updating aiming with teleport to end of laser and pulling and pushing */
-	void UpdateTeleportAim(const float DeltaTime);
+	UE_API void UpdateTeleportAim(const float DeltaTime);
 
 	/** Helper function to push and pull the teleporter along the laser */
-	FVector UpdatePushPullTeleporter(class UVREditorInteractor* VREditorInteractor, const FVector& LaserPointerStart, const FVector& LaserPointerEnd, const bool bEnablePushPull = true);
+	UE_API FVector UpdatePushPullTeleporter(class UVREditorInteractor* VREditorInteractor, const FVector& LaserPointerStart, const FVector& LaserPointerEnd, const bool bEnablePushPull = true);
 
 	/** Figures out the new transforms for all the visuals based on the new location and the transforms of the HMD and motioncontrollers */
-	void UpdateVisuals(const FVector& NewLocation);
+	UE_API void UpdateVisuals(const FVector& NewLocation);
 
 	/** If we want to start showing or hiding the meshes */
-	void Show(const bool bShow);
+	UE_API void Show(const bool bShow);
 
-	void UpdateFadingState(const float DeltaTime);
+	UE_API void UpdateFadingState(const float DeltaTime);
 
 	/** Calculated the scale for animation */
-	float CalculateAnimatedScaleFactor() const;
+	UE_API float CalculateAnimatedScaleFactor() const;
 
 	/** The owning VR mode */
 	UPROPERTY()
@@ -192,3 +194,5 @@ private:
 	/** Delay to start the actual moving to the end location */
 	uint32 TeleportTickDelay;
 };
+
+#undef UE_API

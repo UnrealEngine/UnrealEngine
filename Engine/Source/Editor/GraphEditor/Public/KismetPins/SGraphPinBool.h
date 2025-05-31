@@ -9,25 +9,29 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UEdGraphPin;
 
-class GRAPHEDITOR_API SGraphPinBool : public SGraphPin
+class SGraphPinBool : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinBool) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
 	/** Determine if the check box should be checked or not */
-	ECheckBoxState IsDefaultValueChecked() const;
+	UE_API ECheckBoxState IsDefaultValueChecked() const;
 
 	/** Called when check box is changed */
-	void OnDefaultValueCheckBoxChanged( ECheckBoxState InIsChecked );
+	UE_API void OnDefaultValueCheckBoxChanged( ECheckBoxState InIsChecked );
 };
+
+#undef UE_API

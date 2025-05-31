@@ -18,8 +18,8 @@ enum class EContentBrowserDataMenuContext_AddNewMenuDomain : uint8
 	PathView,
 };
 
-UCLASS()
-class CONTENTBROWSERDATA_API UContentBrowserDataMenuContext_AddNewMenu : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserDataMenuContext_AddNewMenu : public UObject
 {
 	GENERATED_BODY()
 
@@ -44,8 +44,8 @@ public:
 	const FContentBrowserInstanceConfig* OwningInstanceConfig;
 };
 
-UCLASS()
-class CONTENTBROWSERDATA_API UContentBrowserDataMenuContext_FolderMenu : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserDataMenuContext_FolderMenu : public UObject
 {
 	GENERATED_BODY()
 
@@ -59,8 +59,8 @@ public:
 	TWeakPtr<SWidget> ParentWidget;
 };
 
-UCLASS()
-class CONTENTBROWSERDATA_API UContentBrowserDataMenuContext_FileMenu : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserDataMenuContext_FileMenu : public UObject
 {
 	GENERATED_BODY()
 
@@ -96,8 +96,8 @@ public:
 	FOnRefreshView OnRefreshView;
 };
 
-UCLASS()
-class CONTENTBROWSERDATA_API UContentBrowserDataMenuContext_DragDropMenu : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserDataMenuContext_DragDropMenu : public UObject
 {
 	GENERATED_BODY()
 

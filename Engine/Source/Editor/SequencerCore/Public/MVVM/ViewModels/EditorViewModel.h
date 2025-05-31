@@ -14,6 +14,8 @@
 #include "TimeToPixel.h"
 #include "UObject/StrongObjectPtr.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class USequencerScriptingLayer;
 
 namespace UE::Sequencer
@@ -36,50 +38,50 @@ template <typename T> struct TAutoRegisterViewModelTypeID;
  * call the necessary code to refresh the entire view-model hierarchy.
  * Note that this root view-model is *not* parented under the editor view-model.
  */
-class SEQUENCERCORE_API FEditorViewModel
+class FEditorViewModel
 	: public FViewModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FEditorViewModel, FViewModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FEditorViewModel, FViewModel);
 
 	/** Children type for editor panels */
-	static EViewModelListType GetEditorPanelType();
+	static UE_API EViewModelListType GetEditorPanelType();
 
 	/** Builds a new editor view model. */
-	FEditorViewModel();
+	UE_API FEditorViewModel();
 	/** Destroys this editor view model. */
-	~FEditorViewModel();
+	UE_API ~FEditorViewModel();
 
 	/** Initializes the outliner and track-area for this editor. */
-	void InitializeEditor();
+	UE_API void InitializeEditor();
 
 	/** Gets the root view-model of the sequence being edited. */
-	FViewModelPtr GetRootModel() const;
+	UE_API FViewModelPtr GetRootModel() const;
 
 	/** Gets the editor panels' view models. */
-	FViewModelChildren GetEditorPanels();
+	UE_API FViewModelChildren GetEditorPanels();
 
 	/** Gets the outliner view-model. */
-	TSharedPtr<FOutlinerViewModel>  GetOutliner() const;
+	UE_API TSharedPtr<FOutlinerViewModel>  GetOutliner() const;
 
 	/** Gets the track area view-model. */
-	TSharedPtr<FTrackAreaViewModel> GetTrackArea() const;
+	UE_API TSharedPtr<FTrackAreaViewModel> GetTrackArea() const;
 
 	/** Gets the selection class */
-	TSharedPtr<FSequencerCoreSelection> GetSelection() const;
+	UE_API TSharedPtr<FSequencerCoreSelection> GetSelection() const;
 
 	/** Gets the scripting layer */
-	USequencerScriptingLayer* GetScriptingLayer() const;
+	UE_API USequencerScriptingLayer* GetScriptingLayer() const;
 
 	/** Returns the current view density for this editor */
-	FViewDensityInfo GetViewDensity() const;
+	UE_API FViewDensityInfo GetViewDensity() const;
 
 	/** Returns the current view density for this editor */
-	void SetViewDensity(const FViewDensityInfo& InViewDensity);
+	UE_API void SetViewDensity(const FViewDensityInfo& InViewDensity);
 
 	/** Returns whether this editor is currently read-only */
-	virtual bool IsReadOnly() const;
+	UE_API virtual bool IsReadOnly() const;
 
 	/** Returns the inverse of read-only - useful for direct bindings to IsEnabled for widgets */
 	bool IsEditable() const
@@ -92,15 +94,15 @@ protected:
 	/** Initializes this view model before panels and root models are created */
 	virtual void PreInitializeEditorImpl() {}
 	/** Creates the root data model for this editor. */
-	virtual TSharedPtr<FViewModel> CreateRootModelImpl();
+	UE_API virtual TSharedPtr<FViewModel> CreateRootModelImpl();
 	/** Creates the outliner for this editor. */
-	virtual TSharedPtr<FOutlinerViewModel> CreateOutlinerImpl();
+	UE_API virtual TSharedPtr<FOutlinerViewModel> CreateOutlinerImpl();
 	/** Creates the track-area for this editor. */
-	virtual TSharedPtr<FTrackAreaViewModel> CreateTrackAreaImpl();
+	UE_API virtual TSharedPtr<FTrackAreaViewModel> CreateTrackAreaImpl();
 	/** Creates the selection class for this editor. */
-	virtual TSharedPtr<FSequencerCoreSelection> CreateSelectionImpl();
+	UE_API virtual TSharedPtr<FSequencerCoreSelection> CreateSelectionImpl();
 	/** Creates the scripting layer class for this editor. */
-	virtual USequencerScriptingLayer* CreateScriptingLayerImpl();
+	UE_API virtual USequencerScriptingLayer* CreateScriptingLayerImpl();
 	/** Creates any other panels for this editor. */
 	virtual void InitializeEditorImpl() {}
 
@@ -129,3 +131,4 @@ private:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

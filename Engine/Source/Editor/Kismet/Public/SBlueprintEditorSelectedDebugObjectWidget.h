@@ -24,6 +24,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API KISMET_API
+
 class STextComboBox;
 class SWidget;
 class UBlueprint;
@@ -70,70 +72,70 @@ struct FBlueprintDebugObjectInstance
 	}
 };
 
-class KISMET_API SBlueprintEditorSelectedDebugObjectWidget : public SCompoundWidget
+class SBlueprintEditorSelectedDebugObjectWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SBlueprintEditorSelectedDebugObjectWidget){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FBlueprintEditor> InBlueprintEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FBlueprintEditor> InBlueprintEditor);
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	/** Adds an object to the list of debug choices */
-	void AddDebugObject(UObject* TestObject, const FString& TestObjectName = FString());
+	UE_API void AddDebugObject(UObject* TestObject, const FString& TestObjectName = FString());
 
 private:
 	UBlueprint* GetBlueprintObj() const { return BlueprintEditor.Pin()->GetBlueprintObj(); }
 
 	/** Creates a list of all debug objects **/
-	void GenerateDebugObjectInstances(bool bRestoreSelection);
+	UE_API void GenerateDebugObjectInstances(bool bRestoreSelection);
 
 	/** Generate list of active PIE worlds to debug **/
-	void GenerateDebugWorldNames(bool bRestoreSelection);
+	UE_API void GenerateDebugWorldNames(bool bRestoreSelection);
 
 	/** Refresh the widget. **/
-	void OnRefresh();
+	UE_API void OnRefresh();
 
 	/** Returns the entry for the current debug actor */
-	TSharedPtr<FBlueprintDebugObjectInstance> GetDebugObjectInstance() const;
+	UE_API TSharedPtr<FBlueprintDebugObjectInstance> GetDebugObjectInstance() const;
 
 	/** Returns the name of the current debug actor */
-	TSharedPtr<FString> GetDebugWorldName() const;
+	UE_API TSharedPtr<FString> GetDebugWorldName() const;
 
 	/** Handles the selection changed event for the debug actor combo box */
-	void DebugObjectSelectionChanged(TSharedPtr<FBlueprintDebugObjectInstance> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void DebugObjectSelectionChanged(TSharedPtr<FBlueprintDebugObjectInstance> NewSelection, ESelectInfo::Type SelectInfo);
 
-	void DebugWorldSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void DebugWorldSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
 
 	/** Called when user clicks button to select the current object being debugged */
-	void SelectedDebugObject_OnClicked();
+	UE_API void SelectedDebugObject_OnClicked();
 
 	/** Returns true if a debug actor is currently selected */
-	bool IsDebugObjectSelected() const;
+	UE_API bool IsDebugObjectSelected() const;
 
-	EVisibility IsDebugWorldComboVisible() const;
+	UE_API EVisibility IsDebugWorldComboVisible() const;
 
 	/* Returns the string to indicate no debug object is selected */
-	const FString& GetNoDebugString() const;
+	UE_API const FString& GetNoDebugString() const;
 
-	const FString& GetDebugAllWorldsString() const;
+	UE_API const FString& GetDebugAllWorldsString() const;
 
-	TSharedRef<SWidget> OnGetActiveDetailSlotContent(bool bChangedToHighDetail);
+	UE_API TSharedRef<SWidget> OnGetActiveDetailSlotContent(bool bChangedToHighDetail);
 
 	/** Helper method to construct a debug object label string */
-	FString MakeDebugObjectLabel(UObject* TestObject, bool bAddContextIfSelectedInEditor, bool bAddSpawnedContext) const;
+	UE_API FString MakeDebugObjectLabel(UObject* TestObject, bool bAddContextIfSelectedInEditor, bool bAddSpawnedContext) const;
 
 	/** Fills in data for a specific instance */
-	void FillDebugObjectInstance(TSharedPtr<FBlueprintDebugObjectInstance> Instance);
+	UE_API void FillDebugObjectInstance(TSharedPtr<FBlueprintDebugObjectInstance> Instance);
 
 	/** Called to create a widget for each debug object item */
-	TSharedRef<SWidget> CreateDebugObjectItemWidget(TSharedPtr<FBlueprintDebugObjectInstance> InItem);
+	UE_API TSharedRef<SWidget> CreateDebugObjectItemWidget(TSharedPtr<FBlueprintDebugObjectInstance> InItem);
 
 	/** Returns the combo button label to use for the currently-selected debug object item */
-	FText GetSelectedDebugObjectTextLabel() const;
+	UE_API FText GetSelectedDebugObjectTextLabel() const;
 
 private:
 	/** Pointer back to the blueprint editor tool that owns us */
@@ -153,3 +155,5 @@ private:
 
 	TWeakObjectPtr<UObject> LastObjectObserved;
 };
+
+#undef UE_API

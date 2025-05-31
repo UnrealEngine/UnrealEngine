@@ -7,9 +7,11 @@
 #include "SGraphNode.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class UEdGraphNode;
 
-class GRAPHEDITOR_API SGraphNodeDefault : public SGraphNode
+class SGraphNodeDefault : public SGraphNode
 {
 public:
 
@@ -20,5 +22,7 @@ public:
 		SLATE_ARGUMENT( UEdGraphNode*, GraphNodeObj )
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 };
+
+#undef UE_API

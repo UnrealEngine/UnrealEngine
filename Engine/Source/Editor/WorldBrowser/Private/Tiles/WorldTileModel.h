@@ -8,6 +8,8 @@
 #include "LevelModel.h"
 #include "LandscapeProxy.h"
 
+#define UE_API WORLDBROWSER_API
+
 struct FAssetData;
 class FLevelDragDropOp;
 class FWorldTileCollectionModel;
@@ -23,7 +25,7 @@ typedef TArray<TSharedPtr<class FWorldTileModel>> FWorldTileModelList;
 /**
  * The non-UI presentation logic for a single Level (Tile) in world composition
  */
-class WORLDBROWSER_API  FWorldTileModel
+class  FWorldTileModel
 	: public FLevelModel	
 {
 public:
@@ -71,145 +73,145 @@ public:
 	 *	@param	InWorldData		WorldBrowser world data
 	 *	@param	TileIdx			Tile index in world composition tiles list
 	 */
-	FWorldTileModel(FWorldTileCollectionModel& InWorldData, int32 TileIdx);
-	~FWorldTileModel();
+	UE_API FWorldTileModel(FWorldTileCollectionModel& InWorldData, int32 TileIdx);
+	UE_API ~FWorldTileModel();
 
 public:
 	// FLevelModel interface
-	virtual UObject* GetNodeObject() override;
-	virtual ULevel* GetLevelObject() const override;
-	virtual FName GetAssetName() const override;
-	virtual FName GetLongPackageName() const override;
-	virtual void Update() override;
-	virtual void UpdateAsset(const FAssetData& AssetData) override;
-	virtual void LoadLevel() override;
-	virtual void SetVisibleInEditor(bool bVisible) override;
-	virtual FVector2D GetLevelPosition2D() const override;
-	virtual FVector2D GetLevelSize2D() const override;
-	virtual void OnDrop(const TSharedPtr<FLevelDragDropOp>& Op) override;
-	virtual bool IsGoodToDrop(const TSharedPtr<FLevelDragDropOp>& Op) const override;
-	virtual void OnLevelAddedToWorld(ULevel* InLevel) override;
-	virtual void OnLevelRemovedFromWorld() override;
-	virtual void OnParentChanged() override;
-	virtual bool IsVisibleInCompositionView() const override;
-	virtual FLinearColor GetLevelColor() const override;
-	virtual void SetLevelColor(FLinearColor InColor) override;
+	UE_API virtual UObject* GetNodeObject() override;
+	UE_API virtual ULevel* GetLevelObject() const override;
+	UE_API virtual FName GetAssetName() const override;
+	UE_API virtual FName GetLongPackageName() const override;
+	UE_API virtual void Update() override;
+	UE_API virtual void UpdateAsset(const FAssetData& AssetData) override;
+	UE_API virtual void LoadLevel() override;
+	UE_API virtual void SetVisibleInEditor(bool bVisible) override;
+	UE_API virtual FVector2D GetLevelPosition2D() const override;
+	UE_API virtual FVector2D GetLevelSize2D() const override;
+	UE_API virtual void OnDrop(const TSharedPtr<FLevelDragDropOp>& Op) override;
+	UE_API virtual bool IsGoodToDrop(const TSharedPtr<FLevelDragDropOp>& Op) const override;
+	UE_API virtual void OnLevelAddedToWorld(ULevel* InLevel) override;
+	UE_API virtual void OnLevelRemovedFromWorld() override;
+	UE_API virtual void OnParentChanged() override;
+	UE_API virtual bool IsVisibleInCompositionView() const override;
+	UE_API virtual FLinearColor GetLevelColor() const override;
+	UE_API virtual void SetLevelColor(FLinearColor InColor) override;
 	// FLevelModel interface end
 	
 	/** Adds new streaming level*/
-	void AddStreamingLevel(UClass* InStreamingClass, const FName& InPackageName);
+	UE_API void AddStreamingLevel(UClass* InStreamingClass, const FName& InPackageName);
 
 	/** Assigns level to provided layer*/
-	void AssignToLayer(const FWorldTileLayer& InLayer);
+	UE_API void AssignToLayer(const FWorldTileLayer& InLayer);
 
 	/**	@return Whether tile is root of hierarchy */
-	bool IsRootTile() const;
+	UE_API bool IsRootTile() const;
 
 	/** Whether level should be visible in given area*/
-	bool ShouldBeVisible(FBox EditableArea) const;
+	UE_API bool ShouldBeVisible(FBox EditableArea) const;
 
 	/**	@return Whether level is shelved */
-	bool IsShelved() const;
+	UE_API bool IsShelved() const;
 
 	/** Hide a level from the editor */
-	void Shelve();
+	UE_API void Shelve();
 	
 	/** Show a level in the editor */
-	void Unshelve();
+	UE_API void Unshelve();
 
 	/** Whether this level landscape based or not */
-	bool IsLandscapeBased() const;
+	UE_API bool IsLandscapeBased() const;
 
 	UE_DEPRECATED(4.26, "No longer used; use CanReimportHeightmap instead.")
-	bool IsTiledLandscapeBased() const;
+	UE_API bool IsTiledLandscapeBased() const;
 
 	/** Whether this level has a heightmap that can be reimported or not */
-	bool CanReimportHeightmap() const;
+	UE_API bool CanReimportHeightmap() const;
 
 	UE_DEPRECATED(4.26, "No longer used; use IsLandscapeStreamingProxy instead.")
-	bool IsLandscapeProxy() const;
+	UE_API bool IsLandscapeProxy() const;
 
 	/** Whether this level has ALandscapeStreamingProxy or not */
-	bool IsLandscapeStreamingProxy() const;
+	UE_API bool IsLandscapeStreamingProxy() const;
 
 	/** @return The landscape actor in case this level is landscape based */
-	ALandscapeProxy* GetLandscape() const;
+	UE_API ALandscapeProxy* GetLandscape() const;
 	
 	/** Whether this level in provided layers list */
-	bool IsInLayersList(const TArray<FWorldTileLayer>& InLayerList) const;
+	UE_API bool IsInLayersList(const TArray<FWorldTileLayer>& InLayerList) const;
 	
 	/** @return Level position in shifted space */
-	FVector GetLevelCurrentPosition() const;
+	UE_API FVector GetLevelCurrentPosition() const;
 
 	/** @return Level relative position */
-	FIntVector GetRelativeLevelPosition() const;
+	UE_API FIntVector GetRelativeLevelPosition() const;
 	
 	/** @return Level absolute position in non shifted space */
-	FIntVector GetAbsoluteLevelPosition() const;
+	UE_API FIntVector GetAbsoluteLevelPosition() const;
 	
 	/** @return Calculates Level absolute position in non shifted space based on relative position */
-	FIntVector CalcAbsoluteLevelPosition() const;
+	UE_API FIntVector CalcAbsoluteLevelPosition() const;
 		
 	/** @return ULevel bounding box in shifted space*/
-	FBox GetLevelBounds() const override;
+	UE_API FBox GetLevelBounds() const override;
 	
 	/** Translate level center to new position */
-	void SetLevelPosition(const FIntVector& InPosition, const FIntPoint* InLandscapeSectionOffset = nullptr);
+	UE_API void SetLevelPosition(const FIntVector& InPosition, const FIntPoint* InLandscapeSectionOffset = nullptr);
 
 	/** Recursively sort all children by name */
-	void SortRecursive();
+	UE_API void SortRecursive();
 
 	/** 
 	 *	@return associated streaming level object for this tile
 	 *	Creates a new object in case it does not exists in a persistent world
 	 */
-	ULevelStreaming* GetAssociatedStreamingLevel();
+	UE_API ULevelStreaming* GetAssociatedStreamingLevel();
 
 	UE_DEPRECATED(4.20, "Call GetAssociatedStreamingLevel instead")
 	ULevelStreaming* GetAssosiatedStreamingLevel() { return GetAssociatedStreamingLevel(); }
 
 	/**  */
-	bool CreateAdjacentLandscapeProxy(ALandscapeProxy* SourceLandscape, FWorldTileModel::EWorldDirections InWhere);
+	UE_API bool CreateAdjacentLandscapeProxy(ALandscapeProxy* SourceLandscape, FWorldTileModel::EWorldDirections InWhere);
 
 	/**  */
-	ALandscapeProxy* ImportLandscapeTile(const FLandscapeImportSettings& Settings);
+	UE_API ALandscapeProxy* ImportLandscapeTile(const FLandscapeImportSettings& Settings);
 
 private:
 	/** Flush world info to package and level objects */
-	void OnLevelInfoUpdated();
+	UE_API void OnLevelInfoUpdated();
 
 	/** Fixup invalid streaming objects inside level */
-	void FixupStreamingObjects();
+	UE_API void FixupStreamingObjects();
 
 	/** When level with landscape is moved we need to update internal landscape coordinates to match landscape component grid  */
-	void UpdateLandscapeSectionsOffset(FIntPoint LevelOffset);
+	UE_API void UpdateLandscapeSectionsOffset(FIntPoint LevelOffset);
 	
 	/** Handler for LevelBoundsActorUpdated event */
-	void OnLevelBoundsActorUpdated();
+	UE_API void OnLevelBoundsActorUpdated();
 
 	/** Spawns AlevelBounds actor in the level in case it doesn't has one */
-	void EnsureLevelHasBoundsActor();
+	UE_API void EnsureLevelHasBoundsActor();
 
 	/** Handler for PostEditUndo  */
-	void OnPostUndoEvent();
+	UE_API void OnPostUndoEvent();
 	
 	/** Handler for PositionChanged event from Tile details object  */
-	void OnPositionPropertyChanged();
+	UE_API void OnPositionPropertyChanged();
 	
 	/** Handler for ParentPackageName event from Tile details object  */
-	void OnParentPackageNamePropertyChanged();
+	UE_API void OnParentPackageNamePropertyChanged();
 
 	/** Handler for LOD settings changes event from Tile details object  */
-	void OnLODSettingsPropertyChanged();
+	UE_API void OnLODSettingsPropertyChanged();
 	
 	/** Handler for ZOrder changes event from Tile details object  */
-	void OnZOrderPropertyChanged();
+	UE_API void OnZOrderPropertyChanged();
 
 	/** Handler for bHideInTileView changes event from Tile details object  */
-	void OnHideInTileViewChanged();
+	UE_API void OnHideInTileViewChanged();
 
 	/** Set the asset name based on the passed in package name */
-	void SetAssetName(const FName& PackageName);
+	UE_API void SetAssetName(const FName& PackageName);
 
 public:
 	/** This tile index in world composition tile list */
@@ -231,3 +233,5 @@ private:
 	/** Whether level has landscape components in it */
 	TWeakObjectPtr<ALandscapeProxy>			Landscape;
 };
+
+#undef UE_API

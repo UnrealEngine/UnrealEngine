@@ -15,6 +15,8 @@
 #include "UnrealClient.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class FDetailWidgetDecl;
 class FDetailWidgetRow;
 class FMenuBuilder;
@@ -52,7 +54,7 @@ struct FPerPlatformPropertyCustomNodeBuilderArgs
 	FName Name;
 };
 
-class DETAILCUSTOMIZATIONS_API FPerPlatformPropertyCustomNodeBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FPerPlatformPropertyCustomNodeBuilder>
+class FPerPlatformPropertyCustomNodeBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FPerPlatformPropertyCustomNodeBuilder>
 {
 public:
 	FPerPlatformPropertyCustomNodeBuilder(const FPerPlatformPropertyCustomNodeBuilderArgs& InArgs)
@@ -62,16 +64,16 @@ public:
 	virtual void Tick(float DeltaTime) override {}
 	virtual bool RequiresTick() const override { return false; }
 
-	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override;
-	virtual void SetOnToggleExpansion(FOnToggleNodeExpansion InOnRegenerateChildren) override;
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow);
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override;
+	UE_API virtual void SetOnToggleExpansion(FOnToggleNodeExpansion InOnRegenerateChildren) override;
+	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow);
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual bool InitiallyCollapsed() const override { return true; }
-	virtual FName GetName() const override;
+	UE_API virtual FName GetName() const override;
 private:
-	void OnAddPlatformOverride(FName PlatformName);
-	bool OnRemovePlatformOverride(FName PlatformName);
-	void AddPlatformToMenu(const FName PlatformName, const FTextFormat Format, FMenuBuilder& AddPlatformMenuBuilder);
+	UE_API void OnAddPlatformOverride(FName PlatformName);
+	UE_API bool OnRemovePlatformOverride(FName PlatformName);
+	UE_API void AddPlatformToMenu(const FName PlatformName, const FTextFormat Format, FMenuBuilder& AddPlatformMenuBuilder);
 private:
 	/** Handle to the default value */
 	FPerPlatformPropertyCustomNodeBuilderArgs Args;
@@ -110,3 +112,4 @@ private:
 	TWeakPtr<IPropertyUtilities> PropertyUtilities;
 };
 
+#undef UE_API

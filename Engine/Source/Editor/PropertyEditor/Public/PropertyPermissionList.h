@@ -8,6 +8,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/NamePermissionList.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class FDetailTreeNode;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPropertyEditorPermissionList, Log, All);
@@ -49,35 +51,35 @@ struct FPropertyPermissionListEntry
 	EPropertyPermissionListRules Rules = EPropertyPermissionListRules::UseExistingPermissionList;
 };
 
-class PROPERTYEDITOR_API FPropertyPermissionList
+class FPropertyPermissionList
 {
 public:
 	/** Add a set of rules for a specific base UStruct to determine which properties are visible in all details panels */
 	UE_DEPRECATED(5.5, "Call AddPermissionList with additional required arguments instead.")
-	void AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules = EPropertyPermissionListRules::UseExistingPermissionList);
+	UE_API void AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules = EPropertyPermissionListRules::UseExistingPermissionList);
 	/** Add a set of rules for a specific base UStruct to determine which properties are visible in all details panels */
-	void AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules, const TConstArrayView<FName> InAdditionalOwnerNames);
+	UE_API void AddPermissionList(TSoftObjectPtr<const UStruct> Struct, const FNamePermissionList& PermissionList, const EPropertyPermissionListRules Rules, const TConstArrayView<FName> InAdditionalOwnerNames);
 	/** Remove a set of rules for a specific base UStruct to determine which properties are visible in all details panels */
-	void RemovePermissionList(TSoftObjectPtr<const UStruct> Struct);
+	UE_API void RemovePermissionList(TSoftObjectPtr<const UStruct> Struct);
 	/** Remove all rules */
-	void ClearPermissionList();
+	UE_API void ClearPermissionList();
 
 	/** Unregister an owner from all permission lists currently stored */
-	void UnregisterOwner(const FName Owner);
+	UE_API void UnregisterOwner(const FName Owner);
 
 	/** Add a specific property to a UStruct's AllowList */
-	void AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
+	UE_API void AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
 	/** Add a list of properties to a UStruct's AllowList */
-	void AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const TArray<FName>& PropertyNames, const FName Owner);
+	UE_API void AddToAllowList(TSoftObjectPtr<const UStruct> Struct, const TArray<FName>& PropertyNames, const FName Owner);
 	/** Remove a specific property from a UStruct's AllowList */
-	void RemoveFromAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
+	UE_API void RemoveFromAllowList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
 	/** Add a specific property to a UStruct's DenyList */
-	void AddToDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
+	UE_API void AddToDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
 	/** Remove a specific property from a UStruct's DenyList */
-	void RemoveFromDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
+	UE_API void RemoveFromDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
 	/** Registers a delegate that is capable of handling more advanced use cases, such as details panel rows whose identifiers are created dynamically. */
-	void RegisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct, FCustomDetailTreeNodePermissionDelegate InDelegate);
-	void UnregisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct);
+	UE_API void RegisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct, FCustomDetailTreeNodePermissionDelegate InDelegate);
+	UE_API void UnregisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct);
 
 	/** When the PermissionList or DenyList for any struct was added to or removed from. */
 	FPermissionListUpdated PermissionListUpdatedDelegate;
@@ -92,45 +94,45 @@ public:
 	 * Optionally the change can be announced through a broadcast, which is typically recommended, but may not be needed
 	 * if the permission list is only temporary enabled, e.g. during saving.
 	 */
-	void SetEnabled(bool bEnable, bool bAnnounce = true);
+	UE_API void SetEnabled(bool bEnable, bool bAnnounce = true);
 
 	/** Checks if the provided struct has any entries in the allow, deny and deny all lists and returns true in that case. */
-	bool HasFiltering(const UStruct* ObjectStruct) const;
+	UE_API bool HasFiltering(const UStruct* ObjectStruct) const;
 
 	/**
 	 * Checks if a property passes the PermissionList/DenyList filtering specified by PropertyPermissionLists
 	 * This should be relatively fast as it maintains a flattened cache of all inherited PermissionLists for every UStruct (which is generated lazily).
 	 */
-	bool DoesPropertyPassFilter(const UStruct* ObjectStruct, FName PropertyName) const;
+	UE_API bool DoesPropertyPassFilter(const UStruct* ObjectStruct, FName PropertyName) const;
 	/** Checks if a given detail tree node passes the filters. This is more flexible than the above function but should only be considered for advanced use cases,
 	 * such as dynamically generated rows from customizations that don't fit the structure of simply checking against an FName. */
-	bool DoesDetailTreeNodePassFilter(const UStruct* ObjectStruct, TSharedRef<FDetailTreeNode> DetailTreeNode);
+	UE_API bool DoesDetailTreeNodePassFilter(const UStruct* ObjectStruct, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 	/** */
-	bool HasSpecificList(const UStruct* ObjectStruct) const;
+	UE_API bool HasSpecificList(const UStruct* ObjectStruct) const;
 
 	/** Check whether a property exists on the PermissionList for a specific Struct - this will return false if the property is AllowListed on a parent Struct */
-	bool IsSpecificPropertyAllowListed(const UStruct* ObjectStruct, FName PropertyName) const;
+	UE_API bool IsSpecificPropertyAllowListed(const UStruct* ObjectStruct, FName PropertyName) const;
 	/** Check whether a property exists on the DenyList for a specific Struct - this will return false if the property is DenyListed on a parent Struct */
-	bool IsSpecificPropertyDenyListed(const UStruct* ObjectStruct, FName PropertyName) const;
+	UE_API bool IsSpecificPropertyDenyListed(const UStruct* ObjectStruct, FName PropertyName) const;
 
 	/** Gets a read-only copy of the original, un-flattened PermissionList. */
 	const TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry>& GetRawPermissionList() const { return RawPropertyPermissionList; }
 
 	/** Clear CachedPropertyPermissionList to cause the PermissionListed property list to be regenerated next time it's queried */
-	void ClearCache();
+	UE_API void ClearCache();
 
 	/** If true, PermissionListUpdatedDelegate will not broadcast when modifying the permission lists */
 	bool bSuppressUpdateDelegate = false;
 
 protected:
-	FPropertyPermissionList();
-	~FPropertyPermissionList();
+	UE_API FPropertyPermissionList();
+	UE_API ~FPropertyPermissionList();
 
 private:
-	bool Tick(float DeltaTime);
-	void RegisterOnBlueprintCompiled();
-	void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+	UE_API bool Tick(float DeltaTime);
+	UE_API void RegisterOnBlueprintCompiled();
+	UE_API void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
 
 	/** Whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
 	bool bEnablePermissionList = false;
@@ -154,11 +156,11 @@ private:
 	mutable TMap<TWeakObjectPtr<const UStruct>, FPropertyPermissionListEntry> CachedPropertyPermissionList;
 
 	/** Get or create the cached PermissionList for a specific UStruct */
-	const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
-	const FNamePermissionList& GetCachedPermissionListForStructHelper(const UStruct* Struct, bool& bInOutShouldAllowListAllProperties) const;
+	UE_API const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
+	UE_API const FNamePermissionList& GetCachedPermissionListForStructHelper(const UStruct* Struct, bool& bInOutShouldAllowListAllProperties) const;
 };
 
-class PROPERTYEDITOR_API FPropertyEditorPermissionList : public FPropertyPermissionList
+class FPropertyEditorPermissionList : public FPropertyPermissionList
 {
 public:
 	static FPropertyEditorPermissionList& Get()
@@ -180,7 +182,7 @@ private:
 	bool bShouldShowMenuEntries = false;
 };
 
-class PROPERTYEDITOR_API FHiddenPropertyPermissionList : public FPropertyPermissionList
+class FHiddenPropertyPermissionList : public FPropertyPermissionList
 {
 public:
 	static FHiddenPropertyPermissionList& Get()
@@ -192,3 +194,5 @@ private:
 	FHiddenPropertyPermissionList() = default;
 	~FHiddenPropertyPermissionList() = default;
 };
+
+#undef UE_API

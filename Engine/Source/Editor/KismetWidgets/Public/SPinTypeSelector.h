@@ -37,6 +37,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "Algo/LevenshteinDistance.h"
 
+#define UE_API KISMETWIDGETS_API
+
 class ITableRow;
 class SComboButton;
 class SMenuOwner;
@@ -91,12 +93,12 @@ struct FObjectReferenceType;
 typedef TSharedPtr<struct FObjectReferenceType> FObjectReferenceListItem;
 
 /** Widget for modifying the type for a variable or pin */
-class KISMETWIDGETS_API SPinTypeSelector : public SCompoundWidget
+class SPinTypeSelector : public SCompoundWidget
 {
 public:
-	static TSharedRef<SWidget> ConstructPinTypeImage(const FSlateBrush* PrimaryIcon, const FSlateColor& PrimaryColor, const FSlateBrush* SecondaryIcon, const FSlateColor& SecondaryColor, TSharedPtr<SToolTip> InToolTip);
-	static TSharedRef<SWidget> ConstructPinTypeImage(TAttribute<const FSlateBrush*> PrimaryIcon, TAttribute<FSlateColor> PrimaryColor, TAttribute<const FSlateBrush*> SecondaryIcon, TAttribute<FSlateColor> SecondaryColor );
-	static TSharedRef<SWidget> ConstructPinTypeImage(UEdGraphPin* Pin);
+	static UE_API TSharedRef<SWidget> ConstructPinTypeImage(const FSlateBrush* PrimaryIcon, const FSlateColor& PrimaryColor, const FSlateBrush* SecondaryIcon, const FSlateColor& SecondaryColor, TSharedPtr<SToolTip> InToolTip);
+	static UE_API TSharedRef<SWidget> ConstructPinTypeImage(TAttribute<const FSlateBrush*> PrimaryIcon, TAttribute<FSlateColor> PrimaryColor, TAttribute<const FSlateBrush*> SecondaryIcon, TAttribute<FSlateColor> SecondaryColor );
+	static UE_API TSharedRef<SWidget> ConstructPinTypeImage(UEdGraphPin* Pin);
 
 	/** Which type of selector should be used: compact or full mode, or not a selector at all, but just the type image. */
 	enum class ESelectorType : uint8
@@ -138,35 +140,35 @@ public:
 		SLATE_ARGUMENT(TArray<TSharedPtr<class IPinTypeSelectorFilter>>, CustomFilters)
 	SLATE_END_ARGS()
 public:
-	void Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTypeTreeFunc);
+	UE_API void Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTypeTreeFunc);
 
 	// SWidget interface
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	// End of SWidget interface
 
 protected:
 	/** Gets the icon (value, array, set, or map) for the type being manipulated */
-	const FSlateBrush* GetTypeIconImage() const;
+	UE_API const FSlateBrush* GetTypeIconImage() const;
 
 	/** Gets the secondary icon (for maps, otherwise null) for the type being manipulated */
-	const FSlateBrush* GetSecondaryTypeIconImage() const;
+	UE_API const FSlateBrush* GetSecondaryTypeIconImage() const;
 
 	/** Gets the type-specific color for the type being manipulated */
-	FSlateColor GetTypeIconColor() const;
+	UE_API FSlateColor GetTypeIconColor() const;
 
 	/** Gets the secondary type-specific color for the type being manipulated */
-	FSlateColor GetSecondaryTypeIconColor() const;
+	UE_API FSlateColor GetSecondaryTypeIconColor() const;
 
 	/** Gets a succinct type description for the type being manipulated */
-	FText GetTypeDescription(bool bIncludeSubcategory = false) const;
+	UE_API FText GetTypeDescription(bool bIncludeSubcategory = false) const;
 
 	/** Gets the secondary type description. E.g. the value type for TMaps */
-	FText GetSecondaryTypeDescription(bool bIncludeSubcategory = false) const;
+	UE_API FText GetSecondaryTypeDescription(bool bIncludeSubcategory = false) const;
 
 	/** Gets a combined description of the primary, container, and secondary types. E.g. "Map of Strings to Floats" */
-	FText GetCombinedTypeDescription(bool bIncludeSubcategory = false) const;
+	UE_API FText GetCombinedTypeDescription(bool bIncludeSubcategory = false) const;
 
 	TSharedPtr<SComboButton>		TypeComboButton;
 	TSharedPtr<SComboButton>		SecondaryTypeComboButton;
@@ -228,14 +230,14 @@ protected:
 	TArray<TSharedPtr<class IPinTypeSelectorFilter>> CustomFilters;
 
 	/** Array checkbox support functions */
-	ECheckBoxState IsArrayChecked() const;
-	void OnArrayCheckStateChanged(ECheckBoxState NewState);
+	UE_API ECheckBoxState IsArrayChecked() const;
+	UE_API void OnArrayCheckStateChanged(ECheckBoxState NewState);
 
 	/** Toggles the variable type as an array */
-	void OnArrayStateToggled();
+	UE_API void OnArrayStateToggled();
 
 	/** Updates the variable container type: */
-	void OnContainerTypeSelectionChanged(EPinContainerType PinContainerType);
+	UE_API void OnContainerTypeSelectionChanged(EPinContainerType PinContainerType);
 
 	/** Array containing the unfiltered list of all supported types this pin could possibly have */
 	TArray<FPinTypeTreeItem>		TypeTreeRoot;
@@ -243,44 +245,44 @@ protected:
 	TArray<FPinTypeTreeItem>		FilteredTypeTreeRoot;
 
 	/** Treeview support functions */
-	virtual TSharedRef<ITableRow> GenerateTypeTreeRow(FPinTypeTreeItem InItem, const TSharedRef<STableViewBase>& OwnerTree, bool bForSecondaryType);
-	void OnTypeSelectionChanged(FPinTypeTreeItem Selection, ESelectInfo::Type SelectInfo, bool bForSecondaryType);
-	void GetTypeChildren(FPinTypeTreeItem InItem, TArray<FPinTypeTreeItem>& OutChildren);
+	UE_API virtual TSharedRef<ITableRow> GenerateTypeTreeRow(FPinTypeTreeItem InItem, const TSharedRef<STableViewBase>& OwnerTree, bool bForSecondaryType);
+	UE_API void OnTypeSelectionChanged(FPinTypeTreeItem Selection, ESelectInfo::Type SelectInfo, bool bForSecondaryType);
+	UE_API void GetTypeChildren(FPinTypeTreeItem InItem, TArray<FPinTypeTreeItem>& OutChildren);
 
 	/** Listview support functions for sub-menu */
-	TSharedRef<ITableRow> GenerateObjectReferenceTreeRow(FObjectReferenceListItem InItem, const TSharedRef<STableViewBase>& OwnerTree);
-	void OnObjectReferenceSelectionChanged(FObjectReferenceListItem InItem, ESelectInfo::Type SelectInfo, bool bForSecondaryType);
+	UE_API TSharedRef<ITableRow> GenerateObjectReferenceTreeRow(FObjectReferenceListItem InItem, const TSharedRef<STableViewBase>& OwnerTree);
+	UE_API void OnObjectReferenceSelectionChanged(FObjectReferenceListItem InItem, ESelectInfo::Type SelectInfo, bool bForSecondaryType);
 
 	/** Reference to the menu content that's displayed when the type button is clicked on */
 	TSharedPtr<SMenuOwner> MenuContent;
-	virtual TSharedRef<SWidget>	GetMenuContent(bool bForSecondaryType);
-	TSharedRef<SWidget> GetPinContainerTypeMenuContent();
+	UE_API virtual TSharedRef<SWidget>	GetMenuContent(bool bForSecondaryType);
+	UE_API TSharedRef<SWidget> GetPinContainerTypeMenuContent();
 
 	/** Type searching support */
 	FText SearchText;
-	void OnFilterTextChanged(const FText& NewText);
-	void OnFilterTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+	UE_API void OnFilterTextChanged(const FText& NewText);
+	UE_API void OnFilterTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
 
 	/** Helper to generate the filtered list of types, based on the supported types of the schema */
-	void FilterUnsupportedTypes(TArray<FPinTypeTreeItem>& UnfilteredList);
+	UE_API void FilterUnsupportedTypes(TArray<FPinTypeTreeItem>& UnfilteredList);
 
 	/** Helper to generate the filtered list of types, based on the search string matching */
-	bool GetChildrenMatchingSearch(const FText& SearchText, const TArray<FPinTypeTreeItem>& UnfilteredList, TArray<FPinTypeTreeItem>& OutFilteredList, FTopLevenshteinResult<FPinTypeTreeItem>& OutTopLevenshteinResult);
+	UE_API bool GetChildrenMatchingSearch(const FText& SearchText, const TArray<FPinTypeTreeItem>& UnfilteredList, TArray<FPinTypeTreeItem>& OutFilteredList, FTopLevenshteinResult<FPinTypeTreeItem>& OutTopLevenshteinResult);
 
 	/** Callback to get the tooltip text for the pin type combo box */
-	FText GetToolTipForComboBoxType() const;
+	UE_API FText GetToolTipForComboBoxType() const;
 
 	/** Callback to get the tooltip text for the secondary pin type combo box */
-	FText GetToolTipForComboBoxSecondaryType() const;
+	UE_API FText GetToolTipForComboBoxSecondaryType() const;
 
 	/** Callback to get the tooltip for the array button widget */
-	FText GetToolTipForArrayWidget() const;
+	UE_API FText GetToolTipForArrayWidget() const;
 
 	/** Callback to get the tooltip for the container type dropdown widget */
-	FText GetToolTipForContainerWidget() const;
+	UE_API FText GetToolTipForContainerWidget() const;
 
 	/** Callback to get the display text for the total pin type item count */
-	FText GetPinTypeItemCountText() const;
+	UE_API FText GetPinTypeItemCountText() const;
 
 	/**
 	 * Helper function to create widget for the sub-menu
@@ -290,13 +292,13 @@ protected:
 	 * @param InIconBrush			Brush icon to use for the menu entry item
 	 * @param InTooltip				The simple tooltip to use for the menu item, an advanced tooltip link will be auto-generated based on the PinCategory
 	 */
-	TSharedRef<SWidget> CreateObjectReferenceWidget(FPinTypeTreeItem InItem, FEdGraphPinType& InPinType, const FSlateBrush* InIconBrush, FText InSimpleTooltip) const;
+	UE_API TSharedRef<SWidget> CreateObjectReferenceWidget(FPinTypeTreeItem InItem, FEdGraphPinType& InPinType, const FSlateBrush* InIconBrush, FText InSimpleTooltip) const;
 
 	/** Gets the allowable object types for an tree item, used for building the sub-menu */
-	TSharedRef< SWidget > GetAllowedObjectTypes(FPinTypeTreeItem InItem, bool bForSecondaryType);
+	UE_API TSharedRef< SWidget > GetAllowedObjectTypes(FPinTypeTreeItem InItem, bool bForSecondaryType);
 
 	/** Fills the provided array with generated list items based on a pin type's allowed reference types, which could then be used as the item source for a list view */
-	void GenerateAllowedObjectTypesList(TArray<FObjectReferenceListItem>& OutList, FPinTypeTreeItem InItem, bool bForSecondaryType) const;
+	UE_API void GenerateAllowedObjectTypesList(TArray<FObjectReferenceListItem>& OutList, FPinTypeTreeItem InItem, bool bForSecondaryType) const;
 	
 	/**
 	 * When a pin type is selected, handle it
@@ -304,10 +306,10 @@ protected:
 	 * @param InItem				Item selected
 	 * @param InPinCategory			This is the PinType's category, must be provided separately as the PinType in the tree item is always Object Types for any object related type.
 	 */
-	void OnSelectPinType(FPinTypeTreeItem InItem, FName InPinCategory, bool bForSecondaryType);
+	UE_API void OnSelectPinType(FPinTypeTreeItem InItem, FName InPinCategory, bool bForSecondaryType);
 
 	/** Called whenever the custom filter options are changed. */
-	void OnCustomFilterChanged();
+	UE_API void OnCustomFilterChanged();
 };
 
 
@@ -315,7 +317,7 @@ protected:
 // IPinTypeSelectorFilter
 
 /** An interface for implementing a custom pin type filter for the selector widget. */
-class KISMETWIDGETS_API IPinTypeSelectorFilter
+class IPinTypeSelectorFilter
 {
 public:
 	virtual ~IPinTypeSelectorFilter() {}
@@ -332,3 +334,5 @@ public:
 	/** (Optional) - Override this method to return a widget that allows the user to toggle filter options on/off, etc. */
 	virtual TSharedPtr<SWidget> GetFilterOptionsWidget() { return TSharedPtr<SWidget>(); }
 };
+
+#undef UE_API

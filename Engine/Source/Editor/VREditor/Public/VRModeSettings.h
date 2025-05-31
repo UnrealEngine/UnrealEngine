@@ -8,6 +8,8 @@
 #include "VISettings.h"
 #include "VRModeSettings.generated.h"
 
+#define UE_API VREDITOR_API
+
 
 class AVREditorTeleporter;
 class UVREditorInteractor;
@@ -27,15 +29,15 @@ enum class EInteractorHand : uint8
 /**
 * Implements the settings for VR Mode.
 */
-UCLASS(config = EditorSettings)
-class VREDITOR_API UVRModeSettings : public UVISettings
+UCLASS(MinimalAPI, config = EditorSettings)
+class UVRModeSettings : public UVISettings
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor that sets up CDO properties */
-	UVRModeSettings();
+	UE_API UVRModeSettings();
 
 	/**If true, wearing a Vive or Oculus Rift headset will automatically enter VR Editing mode */
 	UPROPERTY(EditAnywhere, config, Category = "General", meta = (DisplayName = "Enable VR Mode Auto-Entry"))
@@ -94,6 +96,8 @@ public:
 	TSoftClassPtr<UVREditorModeBase> ModeClass;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };
+
+#undef UE_API

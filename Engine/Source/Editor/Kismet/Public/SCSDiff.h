@@ -8,6 +8,8 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API KISMET_API
+
 class FSCSEditorTreeNode;
 class FSubobjectEditorTreeNode;
 class SKismetInspector;
@@ -17,21 +19,21 @@ class SWidget;
 class UBlueprint;
 
 /** Struct to support diffing the component tree for a blueprint */
-class KISMET_API FSCSDiff
+class FSCSDiff
 {
 public:
-	FSCSDiff(const class UBlueprint* InBlueprint);
+	UE_API FSCSDiff(const class UBlueprint* InBlueprint);
 
-	void HighlightProperty(FName VarName, FPropertySoftPath Property);
-	TSharedRef< SWidget > TreeWidget();
+	UE_API void HighlightProperty(FName VarName, FPropertySoftPath Property);
+	UE_API TSharedRef< SWidget > TreeWidget();
 
-	TArray< FSCSResolvedIdentifier > GetDisplayedHierarchy() const;
+	UE_API TArray< FSCSResolvedIdentifier > GetDisplayedHierarchy() const;
 
 	const UBlueprint* GetBlueprint() const { return Blueprint; }
 
 protected:
-	void OnSCSEditorUpdateSelectionFromNodes(const TArray<TSharedPtr<FSubobjectEditorTreeNode>>& SelectedNodes);
-	void OnSCSEditorHighlightPropertyInDetailsView(const class FPropertyPath& InPropertyPath);
+	UE_API void OnSCSEditorUpdateSelectionFromNodes(const TArray<TSharedPtr<FSubobjectEditorTreeNode>>& SelectedNodes);
+	UE_API void OnSCSEditorHighlightPropertyInDetailsView(const class FPropertyPath& InPropertyPath);
 
 private:
 	TSharedPtr< class SWidget > ContainerWidget;
@@ -41,3 +43,5 @@ private:
 	/** Blueprint we are inspecting */
 	UBlueprint* Blueprint = nullptr;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 #include "MVVM/Extensions/ITrackLaneExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FPaintArgs;
 class FSlateWindowElementList;
 
@@ -26,47 +28,47 @@ class STrackAreaView;
 /**
  * A wrapper widget responsible for positioning a track lane within the section area
  */
-class SEQUENCERCORE_API STrackLane
+class STrackLane
 	: public SPanel
 {
 public:
 	SLATE_BEGIN_ARGS(STrackLane){}
 	SLATE_END_ARGS()
 
-	STrackLane();
-	~STrackLane();
+	UE_API STrackLane();
+	UE_API ~STrackLane();
 
 	/** Construct this widget */
-	void Construct(const FArguments& InArgs, TWeakPtr<STrackAreaView> InTrackAreaView, TWeakViewModelPtr<IOutlinerExtension> InWeakOutlinerItem, TSharedPtr<STrackLane> InParentLane, const FTrackAreaParameters& InTrackParams, const TSharedRef<SOutlinerView>& InTreeView);
+	UE_API void Construct(const FArguments& InArgs, TWeakPtr<STrackAreaView> InTrackAreaView, TWeakViewModelPtr<IOutlinerExtension> InWeakOutlinerItem, TSharedPtr<STrackLane> InParentLane, const FTrackAreaParameters& InTrackParams, const TSharedRef<SOutlinerView>& InTreeView);
 
 	/*~ SWidget Interface */
-	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	UE_API int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
 	/*~ SPanel Interface */
-	void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
-	FVector2D ComputeDesiredSize(float) const override;
+	UE_API void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
+	UE_API FVector2D ComputeDesiredSize(float) const override;
 	FChildren* GetChildren() override { return &Children; }
 
 	/** Gets the outliner view-model that created this track lane */
-	TViewModelPtr<IOutlinerExtension> GetOutlinerItem() const;
+	UE_API TViewModelPtr<IOutlinerExtension> GetOutlinerItem() const;
 
-	TSharedPtr<STrackAreaView> GetTrackAreaView() const;
-	TSharedPtr<STrackLane> GetParentLane() const;
-	TSharedPtr<FTimeToPixel> GetTimeToPixel() const;
+	UE_API TSharedPtr<STrackAreaView> GetTrackAreaView() const;
+	UE_API TSharedPtr<STrackLane> GetParentLane() const;
+	UE_API TSharedPtr<FTimeToPixel> GetTimeToPixel() const;
 
-	TArrayView<const TWeakPtr<STrackLane>> GetChildLanes() const;
+	UE_API TArrayView<const TWeakPtr<STrackLane>> GetChildLanes() const;
 
 	const TMap<FWeakViewModelPtr, TSharedPtr<ITrackLaneWidget>>& GetAllWidgets() const { return WidgetsByModel; }
 
 	/** Gets the vertical offset of this track lane */
-	float GetVerticalPosition() const;
+	UE_API float GetVerticalPosition() const;
 	/** Sets the vertical offset of this track lane */
-	void SetVerticalPosition(float InPosition);
+	UE_API void SetVerticalPosition(float InPosition);
 
 	/**
 	 * Sets the vertical offset of this track lane and all parent track lanes given the vertical offset of
@@ -74,19 +76,19 @@ public:
 	 * item that created this track lane)
 	 * Note that the given item *could* actually be the one that created this track lane.
 	 */
-	void PositionParentTrackLanes(TViewModelPtr<IOutlinerExtension> InItem, float InItemTop);
+	UE_API void PositionParentTrackLanes(TViewModelPtr<IOutlinerExtension> InItem, float InItemTop);
 
 	/** Returns whether the outliner item that created this track lane is pinned or not */
-	bool IsPinned() const;
+	UE_API bool IsPinned() const;
 
-	TSharedPtr<ITrackLaneWidget> FindWidgetForModel(const FWeakViewModelPtr& InModel) const;
+	UE_API TSharedPtr<ITrackLaneWidget> FindWidgetForModel(const FWeakViewModelPtr& InModel) const;
 
 protected:
 
-	int32 PaintLaneForeground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const;
+	UE_API int32 PaintLaneForeground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const;
 
-	void OnHierarchyUpdated();
-	void RecreateWidgets();
+	UE_API void OnHierarchyUpdated();
+	UE_API void RecreateWidgets();
 
 private:
 	TWeakPtr<STrackAreaView> WeakTrackAreaView;
@@ -139,3 +141,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

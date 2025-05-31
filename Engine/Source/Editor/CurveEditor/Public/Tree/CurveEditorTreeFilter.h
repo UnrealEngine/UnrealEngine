@@ -14,6 +14,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditorTree;
 struct FCurveEditorFilterStates;
 struct FCurveEditorTreeItem;
@@ -37,7 +39,7 @@ enum class ECurveEditorTreeFilterType : uint32
  * Filters are identifyable through their type (see GetType()), which is a pre-registered static value retrieved through RegisterFilterType(). Client types can inspect this for supported types, and static_cast<> for implementation details.
  * Filters also contain a pass, which is used to separate filters into separate passes. Filters applied within the same pass are matched as a boolean OR, filters in different passes are matched as a boolean AND.
  */
-struct CURVEEDITOR_API FCurveEditorTreeFilter
+struct FCurveEditorTreeFilter
 {
 	FCurveEditorTreeFilter(ECurveEditorTreeFilterType InFilterType, int32 InFilterPass)
 		: FilterType(InFilterType)
@@ -79,7 +81,7 @@ public:
 	 * @param InTreeItem The tree item to test
 	 * @return true if the item matches the filter, false otherwise
 	 */
-	static ECurveEditorTreeFilterType RegisterFilterType();
+	static UE_API ECurveEditorTreeFilterType RegisterFilterType();
 
 protected:
 
@@ -161,7 +163,7 @@ struct FCurveEditorTreeTextFilterTerm
 /**
  * Built-in text filter of type ECurveEditorTreeFilterType::Text. Filter terms are applied as a case-insensitive boolean OR substring match.
  */
-struct CURVEEDITOR_API FCurveEditorTreeTextFilter : FCurveEditorTreeFilter
+struct FCurveEditorTreeTextFilter : FCurveEditorTreeFilter
 {
 	/** Original input filter text. */
 	FText InputText;
@@ -179,7 +181,7 @@ struct CURVEEDITOR_API FCurveEditorTreeTextFilter : FCurveEditorTreeFilter
 	 *
 	 * @param FilterString   The new filter string that should be parsed into this filter
 	 */
-	void AssignFromText(const FString& FilterString);
+	UE_API void AssignFromText(const FString& FilterString);
 
 	/**
 	 * Check whether this filter is empty (ie, has no filter terms)
@@ -203,3 +205,5 @@ private:
 	/** Arrays of case-insensitive terms to find within tree items. Each term is an array of strings that must be matched from child to parent. */
 	TArray<FCurveEditorTreeTextFilterTerm, TInlineAllocator<4>> ChildToParentFilterTerms;
 };
+
+#undef UE_API

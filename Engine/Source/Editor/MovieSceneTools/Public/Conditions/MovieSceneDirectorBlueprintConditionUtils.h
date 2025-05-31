@@ -13,22 +13,24 @@
 
 #include "MovieSceneDirectorBlueprintConditionUtils.generated.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 /**
  * A utility class for managing director blueprint condition endpoints.
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintConditionUtils
+struct FMovieSceneDirectorBlueprintConditionUtils
 {
 	using FSharedPlaybackState = UE::MovieScene::FSharedPlaybackState;
 
 	/**
 	 * Set an endpoint on the given blueprint condition
 	 */
-	static void SetEndpoint(UMovieScene* MovieScene, FMovieSceneDirectorBlueprintConditionData* DirectorBlueprintConditionData, UK2Node* NewEndpoint);
+	static UE_API void SetEndpoint(UMovieScene* MovieScene, FMovieSceneDirectorBlueprintConditionData* DirectorBlueprintConditionData, UK2Node* NewEndpoint);
 
 	/**
 	 * Ensures that the condition blueprint extension has been added to the given sequence's director blueprint.
 	 */
-	static void EnsureBlueprintExtensionCreated(UMovieSceneSequence* MovieSceneSequence, UBlueprint* Blueprint);
+	static UE_API void EnsureBlueprintExtensionCreated(UMovieSceneSequence* MovieSceneSequence, UBlueprint* Blueprint);
 
 	/**
 	 * Utility function for iterating all blueprint conditions in a sequence.
@@ -99,8 +101,8 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintConditionUtils
 /**
  * Dummy class, used for easily getting a valid UFunction that helps prepare blueprint function graphs.
  */
-UCLASS()
-class MOVIESCENETOOLS_API UMovieSceneDirectorBlueprintConditionEndpointUtil : public UObject
+UCLASS(MinimalAPI)
+class UMovieSceneDirectorBlueprintConditionEndpointUtil : public UObject
 {
 	GENERATED_BODY()
 
@@ -108,3 +110,4 @@ class MOVIESCENETOOLS_API UMovieSceneDirectorBlueprintConditionEndpointUtil : pu
 	bool SampleDirectorBlueprintCondition(const FMovieSceneConditionContext& ConditionContext) const { return true; }
 };
 
+#undef UE_API

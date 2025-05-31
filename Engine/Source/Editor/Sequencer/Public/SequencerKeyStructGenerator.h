@@ -24,6 +24,8 @@
 
 #include "SequencerKeyStructGenerator.generated.h"
 
+#define UE_API SEQUENCER_API
+
 class FArrayProperty;
 class FProperty;
 class FSequencerKeyStructGenerator;
@@ -33,16 +35,16 @@ class UObject;
 /**
  * Struct type that is generated from an FMovieSceneChannel type to create a single edit interface for a key/value pair
  */
-UCLASS()
-class SEQUENCER_API UMovieSceneKeyStructType : public UScriptStruct
+UCLASS(MinimalAPI)
+class UMovieSceneKeyStructType : public UScriptStruct
 {
 public:
 	GENERATED_BODY()
 
-	UMovieSceneKeyStructType(const FObjectInitializer& ObjInit);
+	UE_API UMovieSceneKeyStructType(const FObjectInitializer& ObjInit);
 
-	void InitializeStruct(void* InDest, int32 ArrayDim) const override;
-	void DestroyStruct(void* Dest, int32 ArrayDim) const override;
+	UE_API void InitializeStruct(void* InDest, int32 ArrayDim) const override;
+	UE_API void DestroyStruct(void* Dest, int32 ArrayDim) const override;
 
 	/**
 	 * Check whether this generated struct is complete and ready to be used
@@ -75,38 +77,38 @@ private:
 /**
  * Singleton class that is used to create, store and instantiate generated structs for editing single keys on channels
  */
-class SEQUENCER_API FSequencerKeyStructGenerator : FGCObject
+class FSequencerKeyStructGenerator : FGCObject
 {
 public:
 
 	/**
 	 * Access the singlton instance of this class
 	 */
-	static FSequencerKeyStructGenerator& Get();
+	static UE_API FSequencerKeyStructGenerator& Get();
 
 
 	/**
 	 * Allocate a brand new, empty key struct type. Must be fully completed and finalized with FinalizeNewKeyStruct
 	 */
-	static UMovieSceneKeyStructType* AllocateNewKeyStruct();
+	static UE_API UMovieSceneKeyStructType* AllocateNewKeyStruct();
 
 
 	/**
 	 * Allocate a brand new, key struct type, automatically discovering time/value properties from property meta-data. Must be finalized with FinalizeNewKeyStruct
 	 */
-	static UMovieSceneKeyStructType* AllocateNewKeyStruct(UScriptStruct* ChannelType);
+	static UE_API UMovieSceneKeyStructType* AllocateNewKeyStruct(UScriptStruct* ChannelType);
 
 
 	/**
 	 * Finalize the specified struct type by prepending a time property and linking the struct
 	 */
-	static void FinalizeNewKeyStruct(UMovieSceneKeyStructType* InStruct);
+	static UE_API void FinalizeNewKeyStruct(UMovieSceneKeyStructType* InStruct);
 
 
 	/**
 	 * Helper function to locate an array property with the specified meta-data tag
 	 */
-	static FArrayProperty* FindArrayPropertyWithTag(UScriptStruct* ChannelStruct, FName MetaDataTag);
+	static UE_API FArrayProperty* FindArrayPropertyWithTag(UScriptStruct* ChannelStruct, FName MetaDataTag);
 
 public:
 
@@ -117,7 +119,7 @@ public:
 	 * @param InstancedStructName       A unique name to associate with this struct, potentially for later retrieval. May include a specific property postfix such as an object or enum type for dynamic channels.
 	 * @param GeneratedStruct           The generated struct to associate with the name
 	 */
-	void AddGeneratedStruct(FName InstancedStructName, UMovieSceneKeyStructType* Struct);
+	UE_API void AddGeneratedStruct(FName InstancedStructName, UMovieSceneKeyStructType* Struct);
 
 
 	/**
@@ -126,7 +128,7 @@ public:
 	 * @param InstancedStructName       The unique name to look for
 	 * @return A generated struct that was added with the specified name, or nullptr if one does not exist.
 	 */
-	UMovieSceneKeyStructType* FindGeneratedStruct(FName InstancedStructName);
+	UE_API UMovieSceneKeyStructType* FindGeneratedStruct(FName InstancedStructName);
 
 
 	/**
@@ -135,7 +137,7 @@ public:
 	 * @param ChannelType     The struct type of the channel (normally retrieved through ::StaticStruct())
 	 * @return A valid pointer to a UMovieSceneKeyStructType struct type, or nullptr if one could not be found or allocated
 	 */
-	UMovieSceneKeyStructType* DefaultInstanceGeneratedStruct(UScriptStruct* ChannelType);
+	UE_API UMovieSceneKeyStructType* DefaultInstanceGeneratedStruct(UScriptStruct* ChannelType);
 
 public:
 
@@ -161,12 +163,12 @@ private:
 	/**
 	 * Create a new struct instance populated with the time and value for the specified key index, but no OnPropertyChangedEvent initialized.
 	 */
-	TSharedPtr<FStructOnScope> CreateInitialStructInstance(const void* SourceChannel, UMovieSceneKeyStructType* GeneratedStructType, int32 InitialKeyIndex);
+	UE_API TSharedPtr<FStructOnScope> CreateInitialStructInstance(const void* SourceChannel, UMovieSceneKeyStructType* GeneratedStructType, int32 InitialKeyIndex);
 
 	/**
 	 * FGCObject Interface
 	 */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FSequencerKeyStructGenerator");
@@ -283,3 +285,5 @@ void FSequencerKeyStructGenerator::CopyInstanceToKey(const TMovieSceneChannelHan
 		}
 	}
 }
+
+#undef UE_API

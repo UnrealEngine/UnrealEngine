@@ -8,7 +8,7 @@ class FSceneOutlinerDelegates
 {
 public:
 	/** Return a single FSceneOutlinerDelegates object */
-	SCENEOUTLINER_API static FSceneOutlinerDelegates& Get()
+	static FSceneOutlinerDelegates& Get()
 	{
 		// return the singleton object
 		static FSceneOutlinerDelegates Singleton;

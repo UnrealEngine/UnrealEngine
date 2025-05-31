@@ -8,7 +8,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "UObject/SoftObjectPtr.h"
 
-struct GRAPHEDITOR_API FEdGraphNodeHandle
+struct FEdGraphNodeHandle
 {
 public:
 
@@ -51,7 +51,7 @@ private:
 	FName NodeName;
 };
 
-struct GRAPHEDITOR_API FEdGraphPinHandle : FEdGraphNodeHandle
+struct FEdGraphPinHandle : FEdGraphNodeHandle
 {
 public:
 

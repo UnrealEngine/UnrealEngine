@@ -5,7 +5,7 @@
 #include "AttenuatedComponentVisualizer.h"
 #include "Components/ForceFeedbackComponent.h"
 
-class COMPONENTVISUALIZERS_API FForceFeedbackComponentVisualizer : public TAttenuatedComponentVisualizer<UForceFeedbackComponent>
+class FForceFeedbackComponentVisualizer : public TAttenuatedComponentVisualizer<UForceFeedbackComponent>
 {
 private:
 	virtual bool IsVisualizerEnabled(const FEngineShowFlags& ShowFlags) const override

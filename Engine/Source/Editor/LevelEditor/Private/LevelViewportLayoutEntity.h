@@ -6,28 +6,32 @@
 #include "Widgets/SWidget.h"
 #include "LevelViewportLayout.h"
 
+#define UE_API LEVELEDITOR_API
+
 class FLevelEditorViewportClient;
 class SLevelViewport;
 
-class LEVELEDITOR_API FLevelViewportLayoutEntity : public ILevelViewportLayoutEntity
+class FLevelViewportLayoutEntity : public ILevelViewportLayoutEntity
 {
 public:
 
-	FLevelViewportLayoutEntity(TSharedPtr<SAssetEditorViewport> InLevelViewport);
-	virtual TSharedRef<SWidget> AsWidget() const override;
-	virtual TSharedPtr<SLevelViewport> AsLevelViewport() const override;
+	UE_API FLevelViewportLayoutEntity(TSharedPtr<SAssetEditorViewport> InLevelViewport);
+	UE_API virtual TSharedRef<SWidget> AsWidget() const override;
+	UE_API virtual TSharedPtr<SLevelViewport> AsLevelViewport() const override;
 
-	bool IsPlayInEditorViewportActive() const;
-	void RegisterGameViewportIfPIE();
-	void SetKeyboardFocus();
-	void OnLayoutDestroyed();
-	void SaveConfig(const FString& ConfigSection);
-	FLevelEditorViewportClient& GetLevelViewportClient() const;
-	FName GetType() const;
-	void TakeHighResScreenShot() const;
+	UE_API bool IsPlayInEditorViewportActive() const;
+	UE_API void RegisterGameViewportIfPIE();
+	UE_API void SetKeyboardFocus();
+	UE_API void OnLayoutDestroyed();
+	UE_API void SaveConfig(const FString& ConfigSection);
+	UE_API FLevelEditorViewportClient& GetLevelViewportClient() const;
+	UE_API FName GetType() const;
+	UE_API void TakeHighResScreenShot() const;
 
 protected:
 
 	/** This entity's level viewport */
 	TSharedRef<SLevelViewport> LevelViewport;
 };
+
+#undef UE_API

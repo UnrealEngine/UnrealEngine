@@ -13,9 +13,11 @@
 
 #include "PanelExtensionSubsystem.generated.h"
 
+#define UE_API UNREALED_API
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-struct UNREALED_API FPanelExtensionFactory
+struct FPanelExtensionFactory
 {
 public:
 	/** An identifier to allow removal later on. */
@@ -41,10 +43,10 @@ public:
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-class UNREALED_API SExtensionPanel : public SCompoundWidget
+class SExtensionPanel : public SCompoundWidget
 {
 public:
-	~SExtensionPanel();
+	UE_API ~SExtensionPanel();
 
 	SLATE_BEGIN_ARGS(SExtensionPanel)
 		: _ExtensionPanelID()
@@ -66,7 +68,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	UObject* GetExtensionContext() const
 	{
@@ -79,7 +81,7 @@ public:
 	}
 
 private:
-	void RebuildWidget();
+	UE_API void RebuildWidget();
 
 	FName ExtensionPanelID;
 	TSharedPtr<SWidget> DefaultWidget;
@@ -120,3 +122,5 @@ private:
 	TMap<FName, FPanelFactoryRegistryChanged> PanelFactoryRegistryChangedCallbackMap;
 	TMap<FName, FText> DeprecatedExtensions;
 };
+
+#undef UE_API

@@ -4,14 +4,16 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API MASSENTITYDEBUGGER_API
 
-class MASSENTITYDEBUGGER_API FMassDebuggerStyle
+
+class FMassDebuggerStyle
 {
 public:
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 	static ISlateStyle& Get() { return *StyleSet.Get(); }
-	static FName GetStyleSetName();
+	static UE_API FName GetStyleSetName();
 
 	static const FSlateBrush* GetBrush(FName PropertyName, const ANSICHAR* Specifier = NULL)
 	{
@@ -19,5 +21,7 @@ public:
 	}
 
 private:
-	static TSharedPtr<FSlateStyleSet> StyleSet;
+	static UE_API TSharedPtr<FSlateStyleSet> StyleSet;
 };
+
+#undef UE_API

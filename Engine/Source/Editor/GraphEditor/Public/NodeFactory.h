@@ -6,6 +6,8 @@
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FConnectionDrawingPolicy;
 class FSlateRect;
 class FSlateWindowElementList;
@@ -17,32 +19,34 @@ class UEdGraphPin;
 class UEdGraphSchema;
 
 /** Class that decides which widget type to create for a given data object */
-class GRAPHEDITOR_API FNodeFactory
+class FNodeFactory
 {
 public:
 	/** Create a widget for the supplied node */
-	static TSharedPtr<SGraphNode> CreateNodeWidget(UEdGraphNode* InNode);
+	static UE_API TSharedPtr<SGraphNode> CreateNodeWidget(UEdGraphNode* InNode);
 
 	/** Create a widget for the supplied pin */
-	static TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
+	static UE_API TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
 
 	/** Create a K2 schema default widget for the supplied pin */
-	static TSharedPtr<SGraphPin> CreateK2PinWidget(UEdGraphPin* InPin);
+	static UE_API TSharedPtr<SGraphPin> CreateK2PinWidget(UEdGraphPin* InPin);
 
     /** Create a pin connection factory for the supplied schema */
-    static FConnectionDrawingPolicy* CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
+    static UE_API FConnectionDrawingPolicy* CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
 };
 
 
-class GRAPHEDITOR_API FGraphNodeFactory
+class FGraphNodeFactory
 {
 public:
 	/** Create a widget for the supplied node */
-	virtual TSharedPtr<SGraphNode> CreateNodeWidget(UEdGraphNode* InNode);
+	UE_API virtual TSharedPtr<SGraphNode> CreateNodeWidget(UEdGraphNode* InNode);
 
 	/** Create a widget for the supplied pin */
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
 
 	/** Create a pin connection factory for the supplied schema */
-	virtual FConnectionDrawingPolicy* CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
+	UE_API virtual FConnectionDrawingPolicy* CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
 };
+
+#undef UE_API

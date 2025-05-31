@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FDelegateHandle;
 
 namespace UE
@@ -20,23 +22,23 @@ namespace Sequencer
 
 class FViewModel;
 
-class SEQUENCERCORE_API FSharedViewModelData
+class FSharedViewModelData
 	: public FViewModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FSharedViewModelData, FViewModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FSharedViewModelData, FViewModel);
 
-	void PreHierarchicalChange(const TSharedPtr<FViewModel>& InChangedModel);
-	void BroadcastHierarchicalChange(const TSharedPtr<FViewModel>& InChangedModel);
+	UE_API void PreHierarchicalChange(const TSharedPtr<FViewModel>& InChangedModel);
+	UE_API void BroadcastHierarchicalChange(const TSharedPtr<FViewModel>& InChangedModel);
 
-	void ReportLatentHierarchicalOperations();
+	UE_API void ReportLatentHierarchicalOperations();
 
-	FSimpleMulticastDelegate& SubscribeToHierarchyChanged(const TSharedPtr<FViewModel>& InModel);
-	void UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, FDelegateHandle InHandle);
-	void UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, FDelegateUserObjectConst InUserObject);
+	UE_API FSimpleMulticastDelegate& SubscribeToHierarchyChanged(const TSharedPtr<FViewModel>& InModel);
+	UE_API void UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, FDelegateHandle InHandle);
+	UE_API void UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, FDelegateUserObjectConst InUserObject);
 
-	void PurgeStaleHandlers();
+	UE_API void PurgeStaleHandlers();
 
 private:
 	friend FViewModelHierarchyOperation;
@@ -51,3 +53,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

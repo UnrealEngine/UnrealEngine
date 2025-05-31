@@ -10,6 +10,8 @@
 #include "SKeySelector.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class IPropertyHandle;
 class SWidget;
 struct FKey;
@@ -18,23 +20,23 @@ struct FKey;
  * Implements a details panel customization for FKey structures.
  * As  "Key"				<SKeySelector>
  */
-class DETAILCUSTOMIZATIONS_API FKeyStructCustomization
+class FKeyStructCustomization
 	: public IPropertyTypeCustomization
 {
 public:
-	FKeyStructCustomization();
+	UE_API FKeyStructCustomization();
 
 	UE_NONCOPYABLE(FKeyStructCustomization)
 
 	// IPropertyTypeCustomization interface
 
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override { };
 	virtual bool ShouldInlineKey() const override { return true; }
 
 	// Helper variant that generates the key struct in the header and appends a single button at the end
 	// TODO: Is there a better way?
-	void CustomizeHeaderOnlyWithButton(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils, TSharedRef<SWidget> Button);
+	UE_API void CustomizeHeaderOnlyWithButton(TSharedRef<class IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils, TSharedRef<SWidget> Button);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Sets a bool for whether the information Icon for a combo trigger is displayed or not */ 
@@ -50,7 +52,7 @@ public:
 	{
 		return bDisplayIcon;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** Sets a bool for whether the key selector should be enabled or not */
 	void SetEnableKeySelector(bool bKeySelectorEnabled);
@@ -86,7 +88,7 @@ public:
 		return DisabledKeySelectorToolTip;
 	}
 
-	void SetKey(const FString& KeyName);
+	UE_API void SetKey(const FString& KeyName);
 	
 public:
 
@@ -95,7 +97,7 @@ public:
 	 *
 	 * @return A new struct customization for Keys.
 	 */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance( );
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance( );
 
 protected:
 	/** Whether the information icon for combo triggers is displayed or not */
@@ -112,10 +114,10 @@ protected:
 	FString DefaultKeyName = TEXT("None");
 	
 	/** Gets the current Key being edited. */
-	TOptional<FKey> GetCurrentKey() const;
+	UE_API TOptional<FKey> GetCurrentKey() const;
 
 	/** Updates the property when a new key is selected. */
-	void OnKeyChanged(TSharedPtr<FKey> SelectedKey);
+	UE_API void OnKeyChanged(TSharedPtr<FKey> SelectedKey);
 
 	/** Holds a handle to the property being edited. */
 	TSharedPtr<IPropertyHandle> PropertyHandle;
@@ -123,3 +125,5 @@ protected:
 	/** shared pointer to the Key Selector. */
     TSharedPtr<SKeySelector> KeySelector = nullptr;
 };
+
+#undef UE_API

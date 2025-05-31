@@ -8,6 +8,8 @@
 #include "MRMeshBufferDefines.h"
 #include "ARComponent.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class USceneComponent;
 class UMRMeshComponent;
 class UARSessionConfig;
@@ -205,7 +207,7 @@ struct FARGeoAnchorUpdatePayload
 	FString AnchorName;
 };
 
-struct AUGMENTEDREALITY_API FAccumulatedNormal
+struct FAccumulatedNormal
 {
 	FVector Normal = FVector::ZeroVector;
 	uint32 NumFaces = 0;
@@ -227,31 +229,31 @@ struct AUGMENTEDREALITY_API FAccumulatedNormal
  * A MRMeshComponent will be created if mesh visualization is enabled (see UARSessionConfig::bGenerateMeshDataFromTrackedGeometry)
  * It can be accessed via 'GetMRMesh' or 'UARTrackedGeometry::GetUnderlyingMesh'
  */
-UCLASS(abstract, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARComponent : public USceneComponent
+UCLASS(MinimalAPI, abstract, BlueprintType, Category = "AR Gameplay")
+class UARComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
-	virtual void BeginPlay() override;
+	UE_API virtual void BeginPlay() override;
 
 public:
-	UARComponent();
+	UE_API UARComponent();
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay")
-	void SetNativeID(FGuid NativeID);
+	UE_API void SetNativeID(FGuid NativeID);
 	
 	UFUNCTION(BlueprintPure, Category = "AR Gameplay")
 	UMRMeshComponent* GetMRMesh() { return MRMeshComponent; }
 	
 	/** Event when native representation is removed, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Remove"))
-	void ReceiveRemove();
+	UE_API void ReceiveRemove();
 	
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, meta = (DisplayName = "Update Visualization"), Category = "AR Gameplay")
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 	
 	virtual void Update(UARTrackedGeometry* TrackedGeometry) {};
-	virtual void Remove(UARTrackedGeometry* TrackedGeometry);
+	UE_API virtual void Remove(UARTrackedGeometry* TrackedGeometry);
 
 	UPROPERTY(Replicated)
 	FGuid NativeID;
@@ -261,16 +263,16 @@ public:
 	FMRMeshDelegate OnMRMeshDestroyed;
 	
 protected:
-	virtual void OnUnregister() override;
+	UE_API virtual void OnUnregister() override;
 	
 	UFUNCTION()
-	virtual void OnRep_Payload();
+	UE_API virtual void OnRep_Payload();
 	
-	void RemoveMeshComponent(UARTrackedGeometry* TrackedGeometry);
+	UE_API void RemoveMeshComponent(UARTrackedGeometry* TrackedGeometry);
 	
-	void ManageMeshComponentForDebugMode(bool bDebugModeEnabled, const FARSessionPayload& SessionPayload);
+	UE_API void ManageMeshComponentForDebugMode(bool bDebugModeEnabled, const FARSessionPayload& SessionPayload);
 	
-	FLinearColor GetDebugColor() const;
+	UE_API FLinearColor GetDebugColor() const;
 	
 	/** If the default replication logic should be used for this component */
 	UPROPERTY(EditAnywhere, Category = "AR Gameplay")
@@ -321,71 +323,71 @@ enum class EPlaneComponentDebugMode : uint8
 	ShowClassification = 2,
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARPlaneComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARPlaneComponent : public UARComponent
 {
 	GENERATED_BODY()
 
 public:
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARPlaneUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARPlaneUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARPlaneUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARPlaneUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetPlaneComponentDebugMode(EPlaneComponentDebugMode NewDebugMode);
+	static UE_API void SetPlaneComponentDebugMode(EPlaneComponentDebugMode NewDebugMode);
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetObjectClassificationDebugColors(const TMap<EARObjectClassification, FLinearColor>& InColors);
+	static UE_API void SetObjectClassificationDebugColors(const TMap<EARObjectClassification, FLinearColor>& InColors);
 	
 	UFUNCTION(BlueprintPure, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static const TMap<EARObjectClassification, FLinearColor>& GetObjectClassificationDebugColors();
+	static UE_API const TMap<EARObjectClassification, FLinearColor>& GetObjectClassificationDebugColors();
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARPlaneUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARPlaneUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARPlaneUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	virtual void UpdateVisualization_Implementation() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	UE_API virtual void UpdateVisualization_Implementation() override;
+	static UE_API int32 GetDebugMode();
 };
 
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARPointComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARPointComponent : public UARComponent
 {
 	GENERATED_BODY()
 public:
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARPointUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARPointUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARPointUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARPointUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARPointUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARPointUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARPointUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
+	UE_API virtual void OnRep_Payload() override;
 };
 
 UENUM(BlueprintType)
@@ -417,27 +419,27 @@ enum class EARFaceTransformMixing : uint8
 	TrackingOnly
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARFaceComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARFaceComponent : public UARComponent
 {
 	GENERATED_BODY()
 
 public:
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARFaceUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARFaceUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARFaceUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARFaceUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetFaceComponentDebugMode(EFaceComponentDebugMode NewDebugMode);
+	static UE_API void SetFaceComponentDebugMode(EFaceComponentDebugMode NewDebugMode);
 	
 protected:
 	/**	Determines how the transform from tracking data and the component's transform are mixed together. */
@@ -453,14 +455,14 @@ protected:
 	bool bFaceOutOfScreen = true;
 	
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARFaceUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARFaceUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARFaceUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	virtual void UpdateVisualization_Implementation() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	UE_API virtual void UpdateVisualization_Implementation() override;
+	static UE_API int32 GetDebugMode();
 	
 private:
 	/** Temporary data used for calculating the normals from vertices */
@@ -479,38 +481,38 @@ enum class EImageComponentDebugMode : uint8
 	ShowDetectedImage = 1,
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARImageComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARImageComponent : public UARComponent
 {
 	GENERATED_BODY()
 	
 public:
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARImageUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARImageUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARImageUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARImageUpdatePayload& Payload);
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetImageComponentDebugMode(EImageComponentDebugMode NewDebugMode);
+	static UE_API void SetImageComponentDebugMode(EImageComponentDebugMode NewDebugMode);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARImageUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARImageUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARImageUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	virtual void UpdateVisualization_Implementation() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	UE_API virtual void UpdateVisualization_Implementation() override;
+	static UE_API int32 GetDebugMode();
 };
 
 UENUM(BlueprintType)
@@ -523,38 +525,38 @@ enum class EQRCodeComponentDebugMode : uint8
 	ShowQRCode = 1,
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARQRCodeComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARQRCodeComponent : public UARComponent
 {
 	GENERATED_BODY()
 
 public:
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARQRCodeUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARQRCodeUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARQRCodeUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARQRCodeUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetQRCodeComponentDebugMode(EQRCodeComponentDebugMode NewDebugMode);
+	static UE_API void SetQRCodeComponentDebugMode(EQRCodeComponentDebugMode NewDebugMode);
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARQRCodeUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARQRCodeUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARQRCodeUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	virtual void UpdateVisualization_Implementation() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	UE_API virtual void UpdateVisualization_Implementation() override;
+	static UE_API int32 GetDebugMode();
 };
 
 UENUM(BlueprintType)
@@ -567,119 +569,119 @@ enum class EPoseComponentDebugMode : uint8
 	ShowSkeleton = 1,
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARPoseComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARPoseComponent : public UARComponent
 {
 	GENERATED_BODY()
 
 public:
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARPoseUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARPoseUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARPoseUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARPoseUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetPoseComponentDebugMode(EPoseComponentDebugMode NewDebugMode);
+	static UE_API void SetPoseComponentDebugMode(EPoseComponentDebugMode NewDebugMode);
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARPoseUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARPoseUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARPoseUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	static UE_API int32 GetDebugMode();
 };
 
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UAREnvironmentProbeComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UAREnvironmentProbeComponent : public UARComponent
 {
 	GENERATED_BODY()
 public:
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FAREnvironmentProbeUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FAREnvironmentProbeUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FAREnvironmentProbeUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FAREnvironmentProbeUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FAREnvironmentProbeUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FAREnvironmentProbeUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FAREnvironmentProbeUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
+	UE_API virtual void OnRep_Payload() override;
 };
 
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARObjectComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARObjectComponent : public UARComponent
 {
 	GENERATED_BODY()
 public:
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARObjectUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARObjectUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARObjectUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARObjectUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARObjectUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARObjectUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARObjectUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
+	UE_API virtual void OnRep_Payload() override;
 };
 
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARMeshComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARMeshComponent : public UARComponent
 {
 	GENERATED_BODY()
 public:
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARMeshUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARMeshUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARMeshUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARMeshUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARMeshUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARMeshUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARMeshUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	virtual void UpdateVisualization_Implementation() override;
+	UE_API virtual void OnRep_Payload() override;
+	UE_API virtual void UpdateVisualization_Implementation() override;
 };
 
 
@@ -693,35 +695,37 @@ enum class EGeoAnchorComponentDebugMode : uint8
 	ShowGeoData = 1,
 };
 
-UCLASS(Blueprintable, BlueprintType, Category = "AR Gameplay")
-class AUGMENTEDREALITY_API UARGeoAnchorComponent : public UARComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Category = "AR Gameplay")
+class UARGeoAnchorComponent : public UARComponent
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "AR Gameplay | Debug", meta=(DevelopmentOnly))
-	static void SetGeoAnchorComponentDebugMode(EGeoAnchorComponentDebugMode NewDebugMode);
+	static UE_API void SetGeoAnchorComponentDebugMode(EGeoAnchorComponentDebugMode NewDebugMode);
 	
 	/** Event when native representation is first added, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Add"))
-	void ReceiveAdd(const FARGeoAnchorUpdatePayload& Payload);
+	UE_API void ReceiveAdd(const FARGeoAnchorUpdatePayload& Payload);
 	
 	/** Event when native representation is updated, called on server and clients. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Update"))
-	void ReceiveUpdate(const FARGeoAnchorUpdatePayload& Payload);
+	UE_API void ReceiveUpdate(const FARGeoAnchorUpdatePayload& Payload);
 	
 	/** Overridable native event for when native representation is updated. */
-	virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
+	UE_API virtual void Update(UARTrackedGeometry* TrackedGeometry) override;
 	
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 protected:
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerUpdatePayload(const FARGeoAnchorUpdatePayload& NewPayload);
+	UE_API void ServerUpdatePayload(const FARGeoAnchorUpdatePayload& NewPayload);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Payload, Category = "AR Gameplay")
 	FARGeoAnchorUpdatePayload ReplicatedPayload;
 	
-	virtual void OnRep_Payload() override;
-	static int32 GetDebugMode();
+	UE_API virtual void OnRep_Payload() override;
+	static UE_API int32 GetDebugMode();
 };
+
+#undef UE_API

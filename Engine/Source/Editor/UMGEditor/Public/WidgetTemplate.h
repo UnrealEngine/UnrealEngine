@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/IToolTip.h"
 
+#define UE_API UMGEDITOR_API
+
 class IToolTip;
 class UWidget;
 struct FSlateBrush;
@@ -20,11 +22,11 @@ struct FSlateBrush;
  * The widget template represents a widget or a set of widgets to create and spawn into the widget tree.
  * More complicated defaults could be created by deriving from this class and registering new templates with the module.
  */
-class UMGEDITOR_API FWidgetTemplate : public TSharedFromThis<FWidgetTemplate>
+class FWidgetTemplate : public TSharedFromThis<FWidgetTemplate>
 {
 public:
 	/** Constructor */
-	FWidgetTemplate();
+	UE_API FWidgetTemplate();
 	virtual ~FWidgetTemplate() { }
 
 	/** The category this template fits into. */
@@ -53,3 +55,5 @@ public:
 	/** The name of the widget template. */
 	FText Name;
 };
+
+#undef UE_API

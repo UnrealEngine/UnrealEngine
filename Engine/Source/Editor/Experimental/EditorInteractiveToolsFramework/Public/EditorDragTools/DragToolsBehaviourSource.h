@@ -29,7 +29,7 @@ public:
 	static FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolDeactivated();
 
 	//~ Begin IInputBehaviorSource
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
+	virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
 	//~ End IClickDragBehaviorTarget
 
 	/**

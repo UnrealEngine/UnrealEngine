@@ -20,6 +20,8 @@
 
 #include "InteractiveToolStack.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FText;
 class FUICommandInfo;
 class UEdMode;
@@ -37,7 +39,7 @@ struct FSlateIcon;
  * See: 'UWidgetEditorToolPaletteMode::Enter' as reference.
  */
 USTRUCT()
-struct EDITORINTERACTIVETOOLSFRAMEWORK_API FInteractiveToolStack
+struct FInteractiveToolStack
 {
 	GENERATED_BODY()
 
@@ -51,7 +53,7 @@ public:
 	 * @param UICommand				Command to map tool start / stop actions to
 	 * @param ToolStackIdentifier	Unique string identifier for the tool stack
 	 */
-	static void RegisterToolStack(UEdMode* EdMode, UEditorInteractiveToolsContext* UseToolsContext, TSharedPtr<FUICommandInfo> UICommand, FString ToolStackIdentifier);
+	static UE_API void RegisterToolStack(UEdMode* EdMode, UEditorInteractiveToolsContext* UseToolsContext, TSharedPtr<FUICommandInfo> UICommand, FString ToolStackIdentifier);
 
 	/**
 	 * Helper method to add tools to stacks
@@ -63,33 +65,33 @@ public:
 	 * @param ToolIdentifier		Unique string identifier for the tool, used to check if tool is active
 	 * @param Builder				Builder for tool to be used by actions
 	 */
-	static void AddToolToStack(UEdMode* EdMode, UEditorInteractiveToolsContext* UseToolsContext, TSharedPtr<FUICommandInfo> UICommand, FString ToolStackIdentifier, FString ToolIdentifier, UInteractiveToolBuilder* Builder);
+	static UE_API void AddToolToStack(UEdMode* EdMode, UEditorInteractiveToolsContext* UseToolsContext, TSharedPtr<FUICommandInfo> UICommand, FString ToolStackIdentifier, FString ToolIdentifier, UInteractiveToolBuilder* Builder);
 
 public:
 
 	/** Add the tool to our internal tool array */
-	int32 AddTool(const FString& InToolName, const TSharedPtr<FUICommandInfo>& InUICommand);
+	UE_API int32 AddTool(const FString& InToolName, const TSharedPtr<FUICommandInfo>& InUICommand);
 
 	/** Signal that a tool was activated increasing its priority in the toolstack for future chord inputs */
-	void NotifyToolActivated(const FString& InToolName);
+	UE_API void NotifyToolActivated(const FString& InToolName);
 
 	/** Get Tool that should be activated for the given input chord */
-	const FString GetLastActiveToolByChord(const FInputChord& InInputChord) const;
+	UE_API const FString GetLastActiveToolByChord(const FInputChord& InInputChord) const;
 
 	/** Get most recently activated tool within this stack */
-	const FString GetLastActiveTool() const;
+	UE_API const FString GetLastActiveTool() const;
 
 	/** Get most recently activated tool's icon within this stack */
-	const FSlateIcon& GetLastActiveToolIcon() const;
+	UE_API const FSlateIcon& GetLastActiveToolIcon() const;
 
 	/** Get most recently activated tool's label within this stack */
-	const FText& GetLastActiveToolLabel() const;
+	UE_API const FText& GetLastActiveToolLabel() const;
 
 	/** Get most recently activated tool's description within this stack */
-	const FText& GetLastActiveToolDescription() const;
+	UE_API const FText& GetLastActiveToolDescription() const;
 
 	/** Get the original tool stack */
-	const TArray<TPair<FString, TSharedPtr<FUICommandInfo>>>& GetStack() const;
+	UE_API const TArray<TPair<FString, TSharedPtr<FUICommandInfo>>>& GetStack() const;
 
 protected:
 
@@ -99,3 +101,5 @@ protected:
 	/** Original stack ordering */
 	TArray<TPair<FString, TSharedPtr<FUICommandInfo>>> OriginalStack;
 };
+
+#undef UE_API

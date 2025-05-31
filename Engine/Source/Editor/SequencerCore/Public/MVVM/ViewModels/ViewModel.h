@@ -15,6 +15,8 @@
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -32,7 +34,7 @@ struct FViewModelListIterator;
  * WARNING: most of the casting and hierarchy related methods are not safe to call from a sub-class'
  * constructor because they rely on shared-pointers to be available for `this`.
  */
-class SEQUENCERCORE_API FViewModel
+class FViewModel
 	: public ICastable
 	, public TSharedFromThis<FViewModel>
 	, public FDynamicExtensionContainer
@@ -40,16 +42,16 @@ class SEQUENCERCORE_API FViewModel
 public:
 
 	/** Builds a new data model */
-	FViewModel();
+	UE_API FViewModel();
 
 	FViewModel(const FViewModel&) = delete;
 	FViewModel& operator=(const FViewModel&) = delete;
 
-	virtual ~FViewModel();
+	UE_API virtual ~FViewModel();
 
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FViewModel, FDynamicExtensionContainer);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FViewModel, FDynamicExtensionContainer);
 
 	/** Adds a dynamic extension to this data model */
 	template<typename T, typename... InArgTypes>
@@ -122,7 +124,7 @@ public:
 	}
 
 	/** Gets the parent data model */
-	FViewModelPtr GetParent() const;
+	UE_API FViewModelPtr GetParent() const;
 
 	/** Gets the parent data model */
 	template<typename T>
@@ -133,7 +135,7 @@ public:
 	}
 
 	/** Returns the root model of the hierarchy, i.e. the parent model that has no parent */
-	FViewModelPtr GetRoot() const;
+	UE_API FViewModelPtr GetRoot() const;
 
 
 	/** Get this model's unique, non-persistent and non-deterministic ID */
@@ -144,37 +146,37 @@ public:
 
 public:
 
-	bool IsConstructed() const;
+	UE_API bool IsConstructed() const;
 
-	TSharedPtr<FSharedViewModelData> GetSharedData() const;
-	void SetSharedData(TSharedPtr<FSharedViewModelData> InSharedData);
+	UE_API TSharedPtr<FSharedViewModelData> GetSharedData() const;
+	UE_API void SetSharedData(TSharedPtr<FSharedViewModelData> InSharedData);
 
 	/** Retrieve the first child list that matches the specified type (if any) */
-	TOptional<FViewModelChildren> FindChildList(EViewModelListType InType);
+	UE_API TOptional<FViewModelChildren> FindChildList(EViewModelListType InType);
 	/** Retrieve the first child list that matches the specified type. Asserts on failure. */
-	FViewModelChildren GetChildList(EViewModelListType InType);
+	UE_API FViewModelChildren GetChildList(EViewModelListType InType);
 
 	/** Returns whether this model has any children in any of its child lists */
-	bool HasChildren() const;
+	UE_API bool HasChildren() const;
 
 	/** Gets the next sibling of this data model in the children list it belongs to */
-	TSharedPtr<FViewModel> GetPreviousSibling() const;
+	UE_API TSharedPtr<FViewModel> GetPreviousSibling() const;
 
 	/** Gets the next sibling of this data model in the children list it belongs to */
-	TSharedPtr<FViewModel> GetNextSibling() const;
+	UE_API TSharedPtr<FViewModel> GetNextSibling() const;
 
 public:
 
 	/** Remove this model from its parent */
-	void RemoveFromParent();
+	UE_API void RemoveFromParent();
 
 	/** Unlinks the head of the children list */
-	void DiscardAllChildren();
+	UE_API void DiscardAllChildren();
 
 public:
 
 	/** Gets an iterator for the data model's default children list */
-	FViewModelListIterator GetChildren(EViewModelListType InFilter = EViewModelListType::Everything) const;
+	UE_API FViewModelListIterator GetChildren(EViewModelListType InFilter = EViewModelListType::Everything) const;
 
 	/** Gets children of a given type from the view-model's children lists, or the specified list */
 	template<typename T>
@@ -186,12 +188,12 @@ public:
 	/**
 	 * Gets all children and their descendants in the hierarchy below this data model.
 	 */
-	FParentFirstChildIterator GetDescendants(bool bIncludeThis = false, EViewModelListType InFilter = EViewModelListType::Everything) const;
+	UE_API FParentFirstChildIterator GetDescendants(bool bIncludeThis = false, EViewModelListType InFilter = EViewModelListType::Everything) const;
 
 	/**
 	 * Gets all children and descendants of a given type in the hierarchy below this data model.
 	 */
-	void GetDescendantsOfType(FViewModelTypeID Type, TArray<TSharedPtr<FViewModel>>& OutChildren, EViewModelListType InFilter = EViewModelListType::Everything) const;
+	UE_API void GetDescendantsOfType(FViewModelTypeID Type, TArray<TSharedPtr<FViewModel>>& OutChildren, EViewModelListType InFilter = EViewModelListType::Everything) const;
 
 	/**
 	 * Gets all children and descendants of a given type in the hierarchy below this data model.
@@ -218,18 +220,18 @@ public:
 	/**
 	 * Finds a parent data model of a given type among the ancestry of this data model.
 	 */
-	FViewModelPtr FindAncestorOfType(FViewModelTypeID Type, bool bIncludeThis = false) const;
+	UE_API FViewModelPtr FindAncestorOfType(FViewModelTypeID Type, bool bIncludeThis = false) const;
 
 	/**
 	 * Finds a parent data model that supports all the given interface types among the ancestry
 	 * of this data model.
 	 */
-	FViewModelPtr FindAncestorOfTypes(TArrayView<const FViewModelTypeID> Types, bool bIncludeThis = false) const;
+	UE_API FViewModelPtr FindAncestorOfTypes(TArrayView<const FViewModelTypeID> Types, bool bIncludeThis = false) const;
 
 	/**
 	 * Iterates over the ancestry of this data model.
 	 */
-	FParentModelIterator GetAncestors(bool bIncludeThis = false) const;
+	UE_API FParentModelIterator GetAncestors(bool bIncludeThis = false) const;
 
 	/**
 	 * Iterates over all ancestors of a given time along the ancestry of this data model.
@@ -243,12 +245,12 @@ public:
 protected:
 
 	/** Chain a new children list to the existing children lists */
-	void RegisterChildList(FViewModelListHead* InChildren);
+	UE_API void RegisterChildList(FViewModelListHead* InChildren);
 
 	/** Retrieve the children for the specified child list head */
-	FViewModelChildren GetChildrenForList(FViewModelListHead* ListHead);
+	UE_API FViewModelChildren GetChildrenForList(FViewModelListHead* ListHead);
 
-	void SetSharedDataFromConstructor(TSharedPtr<FSharedViewModelData> InSharedData);
+	UE_API void SetSharedDataFromConstructor(TSharedPtr<FSharedViewModelData> InSharedData);
 
 private:
 
@@ -258,7 +260,7 @@ private:
 		ChangedParent,
 		ClearedParent,
 	};
-	ESetParentResult SetParentOnly(const TSharedPtr<FViewModel>& NewParent, bool bReportChanges = true);
+	UE_API ESetParentResult SetParentOnly(const TSharedPtr<FViewModel>& NewParent, bool bReportChanges = true);
 
 	/** Called once for this model when it is added to a parent that has valid shared data */
 	virtual void OnConstruct() {}
@@ -304,3 +306,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

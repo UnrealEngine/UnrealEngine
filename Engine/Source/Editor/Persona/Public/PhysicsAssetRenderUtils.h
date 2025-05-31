@@ -11,6 +11,8 @@
 #include "SceneManagement.h"
 #include "PhysicsAssetRenderUtils.generated.h"
 
+#define UE_API PERSONA_API
+
 enum class EPhysicsAssetEditorCenterOfMassViewMode : uint8;
 enum class EPhysicsAssetEditorConstraintViewMode : uint8;
 enum class EPhysicsAssetEditorCollisionViewMode : uint8;
@@ -31,48 +33,48 @@ class USkeletalMeshComponent;
 	physics assets whilst switching between editor modes.
 */
 USTRUCT()
-struct PERSONA_API FPhysicsAssetRenderSettings
+struct FPhysicsAssetRenderSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	FPhysicsAssetRenderSettings();
-	void InitPhysicsAssetRenderSettings(class UMaterialInterface* InBoneUnselectedMaterial, class UMaterialInterface* InBoneNoCollisionMaterial);
+	UE_API FPhysicsAssetRenderSettings();
+	UE_API void InitPhysicsAssetRenderSettings(class UMaterialInterface* InBoneUnselectedMaterial, class UMaterialInterface* InBoneNoCollisionMaterial);
 
 	/** Accessors/helper methods */
-	bool IsBodyHidden(const int32 BodyIndex) const;
-	bool IsConstraintHidden(const int32 ConstraintIndex) const;
-	bool AreAnyBodiesHidden() const;
-	bool AreAnyConstraintsHidden() const;
-	void HideBody(const int32 BodyIndex);
-	void ShowBody(const int32 BodyIndex);
-	void HideConstraint(const int32 ConstraintIndex);
-	void ShowConstraint(const int32 ConstraintIndex);
-	void ShowAllBodies();
-	void ShowAllConstraints();
-	void ShowAll();
-	void HideAllBodies(const UPhysicsAsset* const PhysicsAsset);
-	void HideAllConstraints(const UPhysicsAsset* const PhysicsAsset);
-	void HideAll(const UPhysicsAsset* const PhysicsAsset);
-	void ToggleShowBody(const int32 BodyIndex);
-	void ToggleShowConstraint(const int32 ConstraintIndex);
-	void ToggleShowAllBodies(const UPhysicsAsset* const PhysicsAsset);
-	void ToggleShowAllConstraints(const UPhysicsAsset* const PhysicsAsset);
+	UE_API bool IsBodyHidden(const int32 BodyIndex) const;
+	UE_API bool IsConstraintHidden(const int32 ConstraintIndex) const;
+	UE_API bool AreAnyBodiesHidden() const;
+	UE_API bool AreAnyConstraintsHidden() const;
+	UE_API void HideBody(const int32 BodyIndex);
+	UE_API void ShowBody(const int32 BodyIndex);
+	UE_API void HideConstraint(const int32 ConstraintIndex);
+	UE_API void ShowConstraint(const int32 ConstraintIndex);
+	UE_API void ShowAllBodies();
+	UE_API void ShowAllConstraints();
+	UE_API void ShowAll();
+	UE_API void HideAllBodies(const UPhysicsAsset* const PhysicsAsset);
+	UE_API void HideAllConstraints(const UPhysicsAsset* const PhysicsAsset);
+	UE_API void HideAll(const UPhysicsAsset* const PhysicsAsset);
+	UE_API void ToggleShowBody(const int32 BodyIndex);
+	UE_API void ToggleShowConstraint(const int32 ConstraintIndex);
+	UE_API void ToggleShowAllBodies(const UPhysicsAsset* const PhysicsAsset);
+	UE_API void ToggleShowAllConstraints(const UPhysicsAsset* const PhysicsAsset);
 
-	void SetHiddenBodies(const TArray<int32>& InHiddenBodies);
-	void SetHiddenConstraints(const TArray<int32>& InHiddenConstraints);
+	UE_API void SetHiddenBodies(const TArray<int32>& InHiddenBodies);
+	UE_API void SetHiddenConstraints(const TArray<int32>& InHiddenConstraints);
 
 	/** Returns a set of flags describing which components of the selected constraint's transforms are being manipulated in the view port. */
-	EConstraintTransformComponentFlags GetConstraintViewportManipulationFlags() const;
+	UE_API EConstraintTransformComponentFlags GetConstraintViewportManipulationFlags() const;
 
 	/** Returns true if all the constraint transform components specified by the flags should be displayed as an offset from the default (snapped) transforms. */
-	bool IsDisplayingConstraintTransformComponentRelativeToDefault(const EConstraintTransformComponentFlags ComponentFlags) const;
+	UE_API bool IsDisplayingConstraintTransformComponentRelativeToDefault(const EConstraintTransformComponentFlags ComponentFlags) const;
 
 	/** Set how the constraint transform components specified by the flags should be displayed, in the frame of their associated physics body (false) or as an offset from the default (snapped) transforms (true). */
-	void SetDisplayConstraintTransformComponentRelativeToDefault(const EConstraintTransformComponentFlags ComponentFlags, const bool bShouldDisplayRelativeToDefault);
+	UE_API void SetDisplayConstraintTransformComponentRelativeToDefault(const EConstraintTransformComponentFlags ComponentFlags, const bool bShouldDisplayRelativeToDefault);
 
-	void ResetEditorViewportOptions();
+	UE_API void ResetEditorViewportOptions();
 
 	// Physics Asset Editor Viewport Options
 	UPROPERTY()
@@ -166,33 +168,33 @@ public:
 // UPhysicsAssetRenderUtilities
 
 /** Factory class for FPhysicsAssetRenderSettings. */
-UCLASS(config=EditorPerProjectUserSettings)
-class PERSONA_API UPhysicsAssetRenderUtilities : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UPhysicsAssetRenderUtilities : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UPhysicsAssetRenderUtilities();
-	virtual ~UPhysicsAssetRenderUtilities();
+	UE_API UPhysicsAssetRenderUtilities();
+	UE_API virtual ~UPhysicsAssetRenderUtilities();
 
-	static void Initialise();
+	static UE_API void Initialise();
 
 	/** Returns an existing render settings object or creates and returns a new one if none exists. */
-	static FPhysicsAssetRenderSettings* GetSettings(const UPhysicsAsset* InPhysicsAsset);
-	static FPhysicsAssetRenderSettings* GetSettings(const FString& InPhysicsAssetPathName);
-	static FPhysicsAssetRenderSettings* GetSettings(const uint32 InPhysicsAssetPathNameHash);
+	static UE_API FPhysicsAssetRenderSettings* GetSettings(const UPhysicsAsset* InPhysicsAsset);
+	static UE_API FPhysicsAssetRenderSettings* GetSettings(const FString& InPhysicsAssetPathName);
+	static UE_API FPhysicsAssetRenderSettings* GetSettings(const uint32 InPhysicsAssetPathNameHash);
 	
-	static uint32 GetPathNameHash(const UPhysicsAsset* InPhysicsAsset);
-	static uint32 GetPathNameHash(const FString& InPhysicsAssetPathName);
+	static UE_API uint32 GetPathNameHash(const UPhysicsAsset* InPhysicsAsset);
+	static UE_API uint32 GetPathNameHash(const FString& InPhysicsAssetPathName);
 
-	void OnAssetRenamed(FAssetData const& AssetInfo, const FString& InOldPhysicsAssetPathName);
-	void OnAssetRemoved(UObject* Object);
+	UE_API void OnAssetRenamed(FAssetData const& AssetInfo, const FString& InOldPhysicsAssetPathName);
+	UE_API void OnAssetRemoved(UObject* Object);
 
 private:
 
-	void InitialiseImpl();
-	FPhysicsAssetRenderSettings* GetSettingsImpl(const uint32 InPhysicsAssetPathNameHash);
+	UE_API void InitialiseImpl();
+	UE_API FPhysicsAssetRenderSettings* GetSettingsImpl(const uint32 InPhysicsAssetPathNameHash);
 
 	UPROPERTY()
 	TMap< uint32, FPhysicsAssetRenderSettings > IdToSettingsMap;
@@ -265,3 +267,5 @@ public:
 };
 
 PERSONA_API bool IsBodyKinematic(const UPhysicsAsset* const PhysicsAsset, const int32 BodyIndex); // TODO - where is the best place for this fn to live ?
+
+#undef UE_API

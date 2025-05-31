@@ -17,8 +17,8 @@ class SSubobjectEditor;
 class SSubobjectInstanceEditor;
 class UE_DEPRECATED(5.0, "USCSEditorExtensionContext has been deprecated, use USubobjectEditorExtensionContext instead.") USCSEditorExtensionContext;
 
-UCLASS()
-class KISMET_API USCSEditorExtensionContext : public UObject
+UCLASS(MinimalAPI)
+class USCSEditorExtensionContext : public UObject
 {
 	GENERATED_BODY()
 

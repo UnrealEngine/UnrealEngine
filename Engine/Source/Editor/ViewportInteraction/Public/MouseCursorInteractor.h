@@ -7,29 +7,31 @@
 #include "ViewportInteractor.h"
 #include "MouseCursorInteractor.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 /**
  * Viewport interactor for a mouse cursor
  */
-UCLASS()
-class VIEWPORTINTERACTION_API UMouseCursorInteractor : public UViewportInteractor
+UCLASS(MinimalAPI)
+class UMouseCursorInteractor : public UViewportInteractor
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor. */
-	UMouseCursorInteractor();
+	UE_API UMouseCursorInteractor();
 
 	/** Initialize default values */
-	void Init();
+	UE_API void Init();
 
 	// ViewportInteractor overrides
-	virtual void PollInput() override;
-	virtual bool IsModifierPressed() const override;
+	UE_API virtual void PollInput() override;
+	UE_API virtual bool IsModifierPressed() const override;
 
 protected:
 
-	virtual bool AllowLaserSmoothing() const;
+	UE_API virtual bool AllowLaserSmoothing() const;
 
 private:
 
@@ -37,3 +39,5 @@ private:
 	bool bIsControlKeyPressed;
 
 };
+
+#undef UE_API

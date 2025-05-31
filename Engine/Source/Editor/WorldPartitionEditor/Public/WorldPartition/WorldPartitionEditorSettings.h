@@ -7,58 +7,60 @@
 #include "Commandlets/WorldPartitionConvertCommandlet.h"
 #include "WorldPartitionEditorSettings.generated.h"
 
-UCLASS(config = EditorSettings, meta = (DisplayName = "World Partition"))
-class WORLDPARTITIONEDITOR_API UWorldPartitionEditorSettings : public UDeveloperSettings
+#define UE_API WORLDPARTITIONEDITOR_API
+
+UCLASS(MinimalAPI, config = EditorSettings, meta = (DisplayName = "World Partition"))
+class UWorldPartitionEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UWorldPartitionEditorSettings();
+	UE_API UWorldPartitionEditorSettings();
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldPartitionEditorSettingsChanged, const FName&, const UWorldPartitionEditorSettings&);
-	static FOnWorldPartitionEditorSettingsChanged& OnSettingsChanged();
+	static UE_API FOnWorldPartitionEditorSettingsChanged& OnSettingsChanged();
 
-	static FName GetEnableLoadingInEditorPropertyName();
-	static FName GetEnableAdvancedHLODSettingsPropertyName();
+	static UE_API FName GetEnableLoadingInEditorPropertyName();
+	static UE_API FName GetEnableAdvancedHLODSettingsPropertyName();
 
-	TSubclassOf<UWorldPartitionConvertCommandlet> GetCommandletClass() const;
-	void SetCommandletClass(const TSubclassOf<UWorldPartitionConvertCommandlet>& InCommandletClass);
+	UE_API TSubclassOf<UWorldPartitionConvertCommandlet> GetCommandletClass() const;
+	UE_API void SetCommandletClass(const TSubclassOf<UWorldPartitionConvertCommandlet>& InCommandletClass);
 
-	int32 GetInstancedFoliageGridSize() const;
-	void SetInstancedFoliageGridSize(int32 InInstancedFoliageGridSize);
+	UE_API int32 GetInstancedFoliageGridSize() const;
+	UE_API void SetInstancedFoliageGridSize(int32 InInstancedFoliageGridSize);
 
-	int32 GetMinimapLowQualityWorldUnitsPerPixelThreshold() const;
-	void SetMinimapLowQualityWorldUnitsPerPixelThreshold(int32 InMinimapLowQualityWorldUnitsPerPixelThreshold);
+	UE_API int32 GetMinimapLowQualityWorldUnitsPerPixelThreshold() const;
+	UE_API void SetMinimapLowQualityWorldUnitsPerPixelThreshold(int32 InMinimapLowQualityWorldUnitsPerPixelThreshold);
 
-	bool GetEnableLoadingInEditor() const;
-	void SetEnableLoadingInEditor(bool bInEnableLoadingInEditor);
+	UE_API bool GetEnableLoadingInEditor() const;
+	UE_API void SetEnableLoadingInEditor(bool bInEnableLoadingInEditor);
 
-	bool GetEnableStreamingGenerationLogOnPIE() const;
-	void SetEnableStreamingGenerationLogOnPIE(bool bInEnableStreamingGenerationLogOnPIE);
+	UE_API bool GetEnableStreamingGenerationLogOnPIE() const;
+	UE_API void SetEnableStreamingGenerationLogOnPIE(bool bInEnableStreamingGenerationLogOnPIE);
 
-	bool GetShowHLODsInEditor() const;
-	void SetShowHLODsInEditor(bool bInShowHLODsInEditor);
+	UE_API bool GetShowHLODsInEditor() const;
+	UE_API void SetShowHLODsInEditor(bool bInShowHLODsInEditor);
 
-	bool GetShowHLODsOverLoadedRegions() const;
-	void SetShowHLODsOverLoadedRegions(bool bInShowHLODsOverLoadedRegions);
+	UE_API bool GetShowHLODsOverLoadedRegions() const;
+	UE_API void SetShowHLODsOverLoadedRegions(bool bInShowHLODsOverLoadedRegions);
 
-	bool GetEnableAdvancedHLODSettings() const;
-	void SetEnableAdvancedHLODSettings(bool bInEnableAdvancedHLODSettings);
+	UE_API bool GetEnableAdvancedHLODSettings() const;
+	UE_API void SetEnableAdvancedHLODSettings(bool bInEnableAdvancedHLODSettings);
 
-	double GetHLODMinDrawDistance() const;
-	void SetHLODMinDrawDistance(double bInHLODMinDrawDistance);
+	UE_API double GetHLODMinDrawDistance() const;
+	UE_API void SetHLODMinDrawDistance(double bInHLODMinDrawDistance);
 
-	double GetHLODMaxDrawDistance() const;
-	void SetHLODMaxDrawDistance(double bInHLODMaxDrawDistance);
+	UE_API double GetHLODMaxDrawDistance() const;
+	UE_API void SetHLODMaxDrawDistance(double bInHLODMaxDrawDistance);
 
-	bool GetDisableBugIt() const;
-	void SetDisableBugIt(bool bInEnableBugIt);
+	UE_API bool GetDisableBugIt() const;
+	UE_API void SetDisableBugIt(bool bInEnableBugIt);
 
-	bool GetDisablePIE() const;
-	void SetDisablePIE(bool bInEnablePIE);
+	UE_API bool GetDisablePIE() const;
+	UE_API void SetDisablePIE(bool bInEnablePIE);
 
-	bool GetAdvancedMode() const;
-	void SetAdvancedMode(bool bInAdvancedMode);
+	UE_API bool GetAdvancedMode() const;
+	UE_API void SetAdvancedMode(bool bInAdvancedMode);
 
 public:
 	UE_DEPRECATED(5.5, "Use Get/SetCommandletClass()")
@@ -113,7 +115,9 @@ public:
 protected:
 	FOnWorldPartitionEditorSettingsChanged SettingsChangedDelegate;
 
-	void TriggerPropertyChangeEvent(FName PropertyName);
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void TriggerPropertyChangeEvent(FName PropertyName);
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 };
+
+#undef UE_API

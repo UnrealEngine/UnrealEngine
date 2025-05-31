@@ -12,6 +12,8 @@
 
 #include "MovieSceneToolsUserSettings.generated.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 UENUM()
 enum class EThumbnailQuality : uint8
 {
@@ -20,11 +22,11 @@ enum class EThumbnailQuality : uint8
 	Best,
 };
 
-UCLASS(config=EditorSettings)
-class MOVIESCENETOOLS_API UMovieSceneUserThumbnailSettings : public UObject
+UCLASS(MinimalAPI, config=EditorSettings)
+class UMovieSceneUserThumbnailSettings : public UObject
 {
 public:
-	UMovieSceneUserThumbnailSettings(const FObjectInitializer& Initializer);
+	UE_API UMovieSceneUserThumbnailSettings(const FObjectInitializer& Initializer);
 	
 	GENERATED_BODY()
 
@@ -51,19 +53,19 @@ public:
 	FOnForceRedraw& OnForceRedraw() { return OnForceRedrawEvent; }
 	void BroadcastRedrawThumbnails() const { OnForceRedrawEvent.Broadcast(); }
 
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& InCollector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& InCollector);
 
 private:
 	FOnForceRedraw OnForceRedrawEvent;
 };
 
-UCLASS(config=EditorSettings, BlueprintType)
-class MOVIESCENETOOLS_API UMovieSceneUserImportFBXSettings : public UObject
+UCLASS(MinimalAPI, config=EditorSettings, BlueprintType)
+class UMovieSceneUserImportFBXSettings : public UObject
 {
 public:
-	UMovieSceneUserImportFBXSettings(const FObjectInitializer& Initializer);
+	UE_API UMovieSceneUserImportFBXSettings(const FObjectInitializer& Initializer);
 	
 	GENERATED_BODY()
 
@@ -180,7 +182,7 @@ struct FControlToTransformMappings
 };
 
 USTRUCT(BlueprintType)
-struct MOVIESCENETOOLS_API FControlFindReplaceString
+struct FControlFindReplaceString
 {
 	GENERATED_BODY()
 
@@ -196,11 +198,11 @@ struct MOVIESCENETOOLS_API FControlFindReplaceString
 	FString Replace;
 };
 
-UCLASS(BlueprintType,config = EditorSettings)
-class MOVIESCENETOOLS_API UMovieSceneUserImportFBXControlRigSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType,config = EditorSettings)
+class UMovieSceneUserImportFBXControlRigSettings : public UObject
 {
 public:
-	UMovieSceneUserImportFBXControlRigSettings(const FObjectInitializer& Initializer);
+	UE_API UMovieSceneUserImportFBXControlRigSettings(const FObjectInitializer& Initializer);
 
 	GENERATED_BODY()
 	/** Imported File Name */
@@ -274,14 +276,14 @@ public:
 public:
 	/** Load the default or metahuman preset into the current mappings */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	void LoadControlMappingsFromPreset(bool bMetaHumanPreset);
+	UE_API void LoadControlMappingsFromPreset(bool bMetaHumanPreset);
 };
 
-UCLASS(BlueprintType, config = EditorSettings)
-class MOVIESCENETOOLS_API UMovieSceneUserExportFBXControlRigSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType, config = EditorSettings)
+class UMovieSceneUserExportFBXControlRigSettings : public UObject
 {
 public:
-	UMovieSceneUserExportFBXControlRigSettings(const FObjectInitializer& Initializer);
+	UE_API UMovieSceneUserExportFBXControlRigSettings(const FObjectInitializer& Initializer);
 
 	GENERATED_BODY()
 	/** Imported File Name */
@@ -315,5 +317,7 @@ public:
 public:
 	/** Load the default or metahuman preset into the current mappings */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	void LoadControlMappingsFromPreset(bool bMetaHumanPreset);
+	UE_API void LoadControlMappingsFromPreset(bool bMetaHumanPreset);
 };
+
+#undef UE_API

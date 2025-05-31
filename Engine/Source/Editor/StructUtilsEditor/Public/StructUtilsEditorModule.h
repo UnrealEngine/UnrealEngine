@@ -5,6 +5,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Kismet2/StructureEditorUtils.h"
 
+#define UE_API STRUCTUTILSEDITOR_API
+
 class IStructUtilsEditor;
 struct FGraphPanelNodeFactory;
 class UUserDefinedStruct;
@@ -12,17 +14,19 @@ class UUserDefinedStruct;
 /**
 * The public interface to this module
 */
-class STRUCTUTILSEDITOR_API FStructUtilsEditorModule : public IModuleInterface, public FStructureEditorUtils::INotifyOnStructChanged
+class FStructUtilsEditorModule : public IModuleInterface, public FStructureEditorUtils::INotifyOnStructChanged
 {
 public:
 	// Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 protected:
 
 	// INotifyOnStructChanged
-	virtual void PreChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
-	virtual void PostChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+	UE_API virtual void PreChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+	UE_API virtual void PostChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
 	// ~INotifyOnStructChanged
 };
+
+#undef UE_API

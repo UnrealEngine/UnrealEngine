@@ -9,6 +9,8 @@
 
 #include "ARGeoTrackingSupport.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 
 class FCheckGeoTrackingAvailabilityAsyncTask;
 class FGetGeoLocationAsyncTask;
@@ -83,8 +85,8 @@ enum class EARGeoTrackingAccuracy : uint8
 /**
  * Interface class for Geo tracking related features.
  */
-UCLASS(BlueprintType, Abstract, Category="AR|Geo Tracking")
-class AUGMENTEDREALITY_API UARGeoTrackingSupport : public UObject, public IModularFeature
+UCLASS(MinimalAPI, BlueprintType, Abstract, Category="AR|Geo Tracking")
+class UARGeoTrackingSupport : public UObject, public IModularFeature
 {
 	GENERATED_BODY()
 	
@@ -97,25 +99,25 @@ public:
 	
 	/** @return the interface object to support Geo tracking, return null on platforms don't support the feature. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Geo Tracking")
-	static class UARGeoTrackingSupport* GetGeoTrackingSupport();
+	static UE_API class UARGeoTrackingSupport* GetGeoTrackingSupport();
 	
 	/**
 	 * @return the async task to check Geo tracking availability at the user's current location.
 	 * Can return null if the feature is not supported.
 	 */
-	virtual TSharedPtr<FCheckGeoTrackingAvailabilityAsyncTask, ESPMode::ThreadSafe> CheckGeoTrackingAvailability(FString& OutError);
+	UE_API virtual TSharedPtr<FCheckGeoTrackingAvailabilityAsyncTask, ESPMode::ThreadSafe> CheckGeoTrackingAvailability(FString& OutError);
 	
 	/**
 	 * @return the async task to check Geo tracking availability at a specific location.
 	 * Can return null if the feature is not supported.
 	 */
-	virtual TSharedPtr<FCheckGeoTrackingAvailabilityAsyncTask, ESPMode::ThreadSafe> CheckGeoTrackingAvailability(float Longitude, float Latitude, FString& OutError);
+	UE_API virtual TSharedPtr<FCheckGeoTrackingAvailabilityAsyncTask, ESPMode::ThreadSafe> CheckGeoTrackingAvailability(float Longitude, float Latitude, FString& OutError);
 	
 	/**
 	 * @return the async task to convert a UE4 world position into a Geo location.
 	 * Can return null if the feature is not supported.
 	 */
-	virtual TSharedPtr<FGetGeoLocationAsyncTask, ESPMode::ThreadSafe> GetGeoLocationAtWorldPosition(const FVector& WorldPosition, FString& OutError);
+	UE_API virtual TSharedPtr<FGetGeoLocationAsyncTask, ESPMode::ThreadSafe> GetGeoLocationAtWorldPosition(const FVector& WorldPosition, FString& OutError);
 	
 	/**
 	 * @return the current session's Geo tracking state.
@@ -152,7 +154,7 @@ public:
 /**
  * Async task to check Geo tracking availability.
  */
-class AUGMENTEDREALITY_API FCheckGeoTrackingAvailabilityAsyncTask : public FARAsyncTask
+class FCheckGeoTrackingAvailabilityAsyncTask : public FARAsyncTask
 {
 public:
 	bool IsAvailable() const { return bIsAvailable; }
@@ -160,12 +162,12 @@ public:
 	/**
 	 * Finish the task with the availability result.
 	 */
-	void FinishWithAvailability(bool bInIsAvailable);
+	UE_API void FinishWithAvailability(bool bInIsAvailable);
 	
 	/**
 	 * Finish the task with an error.
 	 */
-	void FinishWithError(const FString& InError);
+	UE_API void FinishWithError(const FString& InError);
 	
 private:
 	bool bIsAvailable = false;
@@ -175,8 +177,8 @@ private:
 /**
  * Blueprint async task to check Geo tracking availability.
  */
-UCLASS()
-class AUGMENTEDREALITY_API UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy : public UARBaseAsyncTaskBlueprintProxy
+UCLASS(MinimalAPI)
+class UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy : public UARBaseAsyncTaskBlueprintProxy
 {
 	GENERATED_BODY()
 	
@@ -193,19 +195,19 @@ public:
 	 * Check Geo tracking availability at the user's current location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Geo Tracking", meta=(BlueprintInternalUseOnly="true", WorldContext = "WorldContextObject"))
-	static UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy* CheckGeoTrackingAvailability(UObject* WorldContextObject);
+	static UE_API UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy* CheckGeoTrackingAvailability(UObject* WorldContextObject);
 	
 	/**
 	 * Check Geo tracking availability at a specific Geo location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Geo Tracking", meta=(BlueprintInternalUseOnly="true", WorldContext = "WorldContextObject"))
-	static UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy* CheckGeoTrackingAvailabilityAtLocation(UObject* WorldContextObject, float Longitude, float Latitude);
+	static UE_API UCheckGeoTrackingAvailabilityAsyncTaskBlueprintProxy* CheckGeoTrackingAvailabilityAtLocation(UObject* WorldContextObject, float Longitude, float Latitude);
 	
 private:
 	// UBlueprintAsyncActionBase interface
-	void Activate() override;
-	void ReportSuccess() override;
-	void ReportFailure() override;
+	UE_API void Activate() override;
+	UE_API void ReportSuccess() override;
+	UE_API void ReportFailure() override;
 	//~UBlueprintAsyncActionBase interface
 	
 	TOptional<float> Longitude;
@@ -221,18 +223,18 @@ private:
 /**
  * Async task to convert Geo location.
  */
-class AUGMENTEDREALITY_API FGetGeoLocationAsyncTask : public FARAsyncTask
+class FGetGeoLocationAsyncTask : public FARAsyncTask
 {
 public:
 	/**
 	 * Finish the task with a Geo location.
 	 */
-	void FinishWithGeoLocation(float InLongitude, float InLatitude, float InAltitude);
+	UE_API void FinishWithGeoLocation(float InLongitude, float InLatitude, float InAltitude);
 	
 	/**
 	 * Finish the task with an error.
 	 */
-	void FinishWithError(const FString& InError);
+	UE_API void FinishWithError(const FString& InError);
 	
 	/**
 	 * @return the longitude of the converted Geo location.
@@ -259,8 +261,8 @@ private:
 /**
  * Blueprint async task to convert Geo location.
  */
-UCLASS()
-class AUGMENTEDREALITY_API UGetGeoLocationAsyncTaskBlueprintProxy : public UARBaseAsyncTaskBlueprintProxy
+UCLASS(MinimalAPI)
+class UGetGeoLocationAsyncTaskBlueprintProxy : public UARBaseAsyncTaskBlueprintProxy
 {
 	GENERATED_BODY()
 	
@@ -277,13 +279,13 @@ public:
 	 * Convert a position in UE4 world space into a Geo location.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Geo Tracking", meta=(BlueprintInternalUseOnly="true", WorldContext = "WorldContextObject"))
-	static UGetGeoLocationAsyncTaskBlueprintProxy* GetGeoLocationAtWorldPosition(UObject* WorldContextObject, const FVector& WorldPosition);
+	static UE_API UGetGeoLocationAsyncTaskBlueprintProxy* GetGeoLocationAtWorldPosition(UObject* WorldContextObject, const FVector& WorldPosition);
 	
 private:
 	// UBlueprintAsyncActionBase interface
-	void Activate() override;
-	void ReportSuccess() override;
-	void ReportFailure() override;
+	UE_API void Activate() override;
+	UE_API void ReportSuccess() override;
+	UE_API void ReportFailure() override;
 	//~UBlueprintAsyncActionBase interface
 	
 	FVector WorldPosition = FVector::ZeroVector;
@@ -293,3 +295,5 @@ private:
 	
 	FString Error;
 };
+
+#undef UE_API

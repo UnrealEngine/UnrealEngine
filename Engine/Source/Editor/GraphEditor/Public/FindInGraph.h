@@ -14,11 +14,13 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FAssetEditorToolkit;
 class SSearchBox;
 
 /** Item that matched the search results */
-class GRAPHEDITOR_API FFindInGraphResult
+class FFindInGraphResult
 {
 public:
 	virtual ~FFindInGraphResult() = default;
@@ -34,25 +36,25 @@ public:
 	};
 
 	/** Create a root (or only text) result */
-	FFindInGraphResult(const FCreateParams& InCreateParams);
+	UE_API FFindInGraphResult(const FCreateParams& InCreateParams);
 
 	/** By default NoOp, implement this to make your result jump to a node or node owning pin on click*/
-	virtual void JumpToNode(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit, const UEdGraphNode* InNode) const;
+	UE_API virtual void JumpToNode(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit, const UEdGraphNode* InNode) const;
 
 	/** Called when user clicks on the search item */
-	virtual FReply OnClick(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit);
+	UE_API virtual FReply OnClick(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit);
 
 	/* Get Category for this search result */
-	virtual FText GetCategory() const;
+	UE_API virtual FText GetCategory() const;
 
 	/** Create an icon to represent the result */
-	virtual TSharedRef<SWidget>	CreateIcon() const;
+	UE_API virtual TSharedRef<SWidget>	CreateIcon() const;
 
 	/** Gets the comment on this node if any */
-	virtual FString GetCommentText() const;
+	UE_API virtual FString GetCommentText() const;
 
 	/** Gets the value of the pin if any */
-	virtual FString GetValueText() const;
+	UE_API virtual FString GetValueText() const;
 
 	/** Any children listed under this category */
 	TArray<TSharedPtr<FFindInGraphResult>> Children;
@@ -81,62 +83,62 @@ public:
 
 
 /** Widget for searching for items that are part of a UEdGraph */
-class GRAPHEDITOR_API SFindInGraph : public SCompoundWidget
+class SFindInGraph : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SFindInGraph){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit);
 
 	/** Focuses this widget's search box */
-	virtual void FocusForUse();
+	UE_API virtual void FocusForUse();
 
 protected:
 	typedef TSharedPtr<FFindInGraphResult> FSearchResult;
 	typedef STreeView<FSearchResult> STreeViewType;
 
 	/** Override this to create the search result of your type */
-	virtual TSharedPtr<FFindInGraphResult> MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams);
+	UE_API virtual TSharedPtr<FFindInGraphResult> MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams);
 
 	/** Called when user changes the text they are searching for */
-	virtual void OnSearchTextChanged(const FText& Text);
+	UE_API virtual void OnSearchTextChanged(const FText& Text);
 
 	/** Called when user changes commits text to the search box */
-	virtual void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	UE_API virtual void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	/** Get the children of a row */
-	virtual void OnGetChildren(FSearchResult InItem, TArray<FSearchResult>& OutChildren);
+	UE_API virtual void OnGetChildren(FSearchResult InItem, TArray<FSearchResult>& OutChildren);
 
 	/** Called when user clicks on a new result */
-	virtual void OnTreeSelectionChanged(FSearchResult Item, ESelectInfo::Type SelectInfo);
+	UE_API virtual void OnTreeSelectionChanged(FSearchResult Item, ESelectInfo::Type SelectInfo);
 
 	/** Called when user double clicks on a new result */
-	virtual void OnTreeSelectionDoubleClick(FSearchResult Item);
+	UE_API virtual void OnTreeSelectionDoubleClick(FSearchResult Item);
 
 	/** Called when a new row is being generated */
-	virtual TSharedRef<ITableRow> OnGenerateRow(FSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API virtual TSharedRef<ITableRow> OnGenerateRow(FSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Begins the search based on the SearchValue */
-	virtual void InitiateSearch();
+	UE_API virtual void InitiateSearch();
 
 	/** Get a graph corresponding to this editor, implement if you want to want to use the default graph node search */
-	virtual const UEdGraph* GetGraph();
+	UE_API virtual const UEdGraph* GetGraph();
 
 	/** Find any results that contain all of the tokens */
-	virtual void MatchTokens(const TArray<FString>& Tokens);
+	UE_API virtual void MatchTokens(const TArray<FString>& Tokens);
 
 	/** 
 	 * Implement this if you have node-specific search behavior. IE: Casting into child types to compare tokens. 
 	 * @return true if all tokens are valid for this node, false otherwisee
 	 */
-	virtual bool MatchTokensInNode(const UEdGraphNode* Node, const TArray<FString>& Tokens);
+	UE_API virtual bool MatchTokensInNode(const UEdGraphNode* Node, const TArray<FString>& Tokens);
 
 	/** Find any results that contain all of the tokens in provided graph and subgraphs */
-	virtual void MatchTokensInGraph(const UEdGraph* Graph, const TArray<FString>& Tokens);
+	UE_API virtual void MatchTokensInGraph(const UEdGraph* Graph, const TArray<FString>& Tokens);
 
 	/** Determines if a string matches the search tokens */
-	static bool StringMatchesSearchTokens(const TArray<FString>& Tokens, const FString& ComparisonString);
+	static UE_API bool StringMatchesSearchTokens(const TArray<FString>& Tokens, const FString& ComparisonString);
 
 protected:
 	/** Pointer back to the Material editor that owns us */
@@ -160,3 +162,5 @@ protected:
 	/** The string to search for */
 	FString	SearchValue;
 };
+
+#undef UE_API

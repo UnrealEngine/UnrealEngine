@@ -6,6 +6,8 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Delegates/IDelegateInstance.h"
 
+#define UE_API MASSENTITYEDITOR_API
+
 class IMassEntityEditor;
 struct FGraphPanelNodeFactory;
 struct FGraphNodeClassHelper;
@@ -14,11 +16,11 @@ class UWorld;
 /**
 * The public interface to this module
 */
-class MASSENTITYEDITOR_API FMassEntityEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility
+class FMassEntityEditorModule : public IModuleInterface, public IHasMenuExtensibility, public IHasToolBarExtensibility
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() override
 	{
@@ -37,7 +39,7 @@ public:
 
 protected:
 #if WITH_UNREAL_DEVELOPER_TOOLS
-	static void OnWorldCleanup(UWorld* /*World*/, bool /*bSessionEnded*/, bool /*bCleanupResources*/);
+	static UE_API void OnWorldCleanup(UWorld* /*World*/, bool /*bSessionEnded*/, bool /*bCleanupResources*/);
 	FDelegateHandle OnWorldCleanupHandle;
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
 
@@ -46,3 +48,5 @@ protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 };
+
+#undef UE_API

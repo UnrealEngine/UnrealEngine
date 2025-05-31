@@ -12,6 +12,8 @@
 #include "Misc/NamePermissionList.h"
 #include "UMGEditorProjectSettings.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class UWidgetCompilerRule;
 class UUserWidget;
 class UWidgetBlueprint;
@@ -21,23 +23,25 @@ class UPanelWidget;
 /**
  * Implements the settings for the UMG Editor Project Settings
  */
-UCLASS(config=Editor, defaultconfig)
-class UMGEDITOR_API UUMGEditorProjectSettings : public UWidgetEditingProjectSettings
+UCLASS(MinimalAPI, config=Editor, defaultconfig)
+class UUMGEditorProjectSettings : public UWidgetEditingProjectSettings
 {
 	GENERATED_BODY()
 
 public:
-	UUMGEditorProjectSettings();
+	UE_API UUMGEditorProjectSettings();
 
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 
 #if WITH_EDITOR
 	// Begin UObject Interface
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	// End UObject Interface
 #endif
 
 };
+
+#undef UE_API

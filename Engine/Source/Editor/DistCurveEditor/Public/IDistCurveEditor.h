@@ -11,7 +11,7 @@ class UInterpCurveEdSetup;
    FCurveEdNotifyInterface
 -----------------------------------------------------------------------------*/
 
-class DISTCURVEEDITOR_API FCurveEdNotifyInterface
+class FCurveEdNotifyInterface
 {
 public:
 	virtual void PreEditCurve(TArray<UObject*> CurvesAboutToChange) {}
@@ -35,7 +35,7 @@ public:
    IDistributionCurveEditor
 -----------------------------------------------------------------------------*/
 
-class DISTCURVEEDITOR_API IDistributionCurveEditor : public SCompoundWidget
+class IDistributionCurveEditor : public SCompoundWidget
 {
 public:
 	/** Refreshes the viewport */

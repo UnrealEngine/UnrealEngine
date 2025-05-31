@@ -3,6 +3,8 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ReviewComments.generated.h"
+
+#define UE_API KISMET_API
 class FJsonObject;
 
 UENUM()
@@ -31,7 +33,7 @@ enum class EReviewTopicType : uint8
 	Unrecognised
 };
 
-struct KISMET_API FReviewCommentContext
+struct FReviewCommentContext
 {
 public:
 	// file being commented on
@@ -51,21 +53,21 @@ public:
 	// category this comment will appear under in the diff results
 	TOptional<FString> Category;
 	
-	FString ToJson() const;
-	TSharedPtr<FJsonObject> ToJsonObject() const;
-	static FReviewCommentContext FromJson(const FString& Json);
-	static FReviewCommentContext FromJson(const TSharedPtr<FJsonObject>& JsonObject);
+	UE_API FString ToJson() const;
+	UE_API TSharedPtr<FJsonObject> ToJsonObject() const;
+	static UE_API FReviewCommentContext FromJson(const FString& Json);
+	static UE_API FReviewCommentContext FromJson(const TSharedPtr<FJsonObject>& JsonObject);
 };
 
-struct KISMET_API FReviewTopic
+struct FReviewTopic
 {
 public:
 	FString ChangelistNum;
 	EReviewTopicType TopicType;
 
 	// returns topic in format "TopicType/ChangelistNum"
-	FString ToString() const;
-	static FReviewTopic FromString(const FString& ReviewTopic);
+	UE_API FString ToString() const;
+	static UE_API FReviewTopic FromString(const FString& ReviewTopic);
 	bool operator==(const FReviewTopic& Other) const
 	{
 		return ChangelistNum == Other.ChangelistNum;
@@ -77,7 +79,7 @@ inline uint32 GetTypeHash(const FReviewTopic& Topic)
 	return GetTypeHash(Topic.ChangelistNum);
 }
 
-struct KISMET_API FReviewComment
+struct FReviewComment
 {
 public:	
 	// info about CL being commented on
@@ -108,13 +110,13 @@ public:
 	// flags
 	bool bIsClosed : 1 = false;
 
-	FString ToJson() const;
-	TSharedPtr<FJsonObject> ToJsonObject() const;
-	static FReviewComment FromJson(const FString& Json);
-	static FReviewComment FromJson(const TSharedPtr<FJsonObject>& JsonObject);
+	UE_API FString ToJson() const;
+	UE_API TSharedPtr<FJsonObject> ToJsonObject() const;
+	static UE_API FReviewComment FromJson(const FString& Json);
+	static UE_API FReviewComment FromJson(const TSharedPtr<FJsonObject>& JsonObject);
 };
 
-class KISMET_API IReviewCommentAPI : public TSharedFromThis<IReviewCommentAPI>
+class IReviewCommentAPI : public TSharedFromThis<IReviewCommentAPI>
 {
 public:
 	DECLARE_DELEGATE_TwoParams(OnGetCommentsComplete, const TArray<FReviewComment>&, const FString& /*ErrorMessage*/)
@@ -138,3 +140,5 @@ public:
 	// retrieves the review associated with a CL. If there is none, it creates a new review and returns that.
 	virtual void GetOrCreateReviewTopicForCL(const FString &ChangelistNum, const OnGetReviewTopicForCLComplete& OnComplete) const = 0;
 };
+
+#undef UE_API

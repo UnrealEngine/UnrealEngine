@@ -8,8 +8,8 @@
 
 class IMaterialEditor;
 
-UCLASS()
-class MATERIALEDITOR_API UMaterialEditorMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UMaterialEditorMenuContext : public UObject
 {
 	GENERATED_BODY()
 

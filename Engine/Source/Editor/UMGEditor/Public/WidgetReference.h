@@ -5,16 +5,18 @@
 #include "CoreMinimal.h"
 #include "Components/Widget.h"
 
+#define UE_API UMGEDITOR_API
+
 class FWidgetBlueprintEditor;
 struct FWidgetReference;
 
-struct UMGEDITOR_API FWidgetHandle
+struct FWidgetHandle
 {
 	friend FWidgetReference;
 	friend FWidgetBlueprintEditor;
 
 private:
-	FWidgetHandle(UWidget* Widget);
+	UE_API FWidgetHandle(UWidget* Widget);
 
 	TWeakObjectPtr<UWidget> Widget;
 };
@@ -23,21 +25,21 @@ private:
  * The Widget reference is a useful way to hold onto the selection in a way that allows for up to date access to the current preview object.
  * Because the designer could end up rebuilding the preview, it's best to hold onto an FWidgetReference.
  */
-struct UMGEDITOR_API FWidgetReference
+struct FWidgetReference
 {
 	friend FWidgetBlueprintEditor;
 
 public:
-	FWidgetReference();
+	UE_API FWidgetReference();
 
 	/** @returns true if both the template and the preview pointers are valid. */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** @returns The template widget.  This is the widget that is serialized to disk */
-	UWidget* GetTemplate() const;
+	UE_API UWidget* GetTemplate() const;
 
 	/** @returns the preview widget.  This is the transient representation of the template.  Constantly being destroyed and recreated.  Do not cache this pointer. */
-	UWidget* GetPreview() const;
+	UE_API UWidget* GetPreview() const;
 
 	/** @returns the preview slate widget.  This is the transient representation of the template.  Constantly being destroyed and recreated.  Do not cache this pointer. */
 	TSharedPtr<SWidget> GetPreviewSlate() const
@@ -70,9 +72,9 @@ public:
 	}
 
 private:
-	FWidgetReference(TSharedPtr<FWidgetBlueprintEditor> WidgetEditor, TSharedPtr< FWidgetHandle > TemplateHandle);
+	UE_API FWidgetReference(TSharedPtr<FWidgetBlueprintEditor> WidgetEditor, TSharedPtr< FWidgetHandle > TemplateHandle);
 
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 private:
 	TWeakPtr<FWidgetBlueprintEditor> WidgetEditor;
@@ -84,3 +86,5 @@ inline uint32 GetTypeHash(const struct FWidgetReference& WidgetRef)
 {
 	return ::GetTypeHash(reinterpret_cast<void*>( WidgetRef.GetTemplate() ));
 }
+
+#undef UE_API

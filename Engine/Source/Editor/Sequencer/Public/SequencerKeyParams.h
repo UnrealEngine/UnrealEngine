@@ -26,7 +26,7 @@ namespace UE
 namespace Sequencer
 {
 
-struct SEQUENCER_API FAddKeyResult
+struct FAddKeyResult
 {
 	TSharedPtr<IKeyArea> KeyArea;
 	FKeyHandle KeyHandle;

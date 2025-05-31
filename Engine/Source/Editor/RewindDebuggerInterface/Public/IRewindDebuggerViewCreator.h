@@ -6,16 +6,18 @@
 #include "IRewindDebuggerView.h"
 #include "Textures/SlateIcon.h"
 
+#define UE_API REWINDDEBUGGERINTERFACE_API
+
 namespace TraceServices
 {
 	class IAnalysisSession;
 }
 
 // Interface class which creates debug widgets
-class REWINDDEBUGGERINTERFACE_API IRewindDebuggerViewCreator : public IModularFeature
+class IRewindDebuggerViewCreator : public IModularFeature
 {
 public: 
-	static const FName ModularFeatureName;
+	static UE_API const FName ModularFeatureName;
 
 	// returns the name of a type of UObject for which this debug view will be created
 	virtual FName GetTargetTypeName() const = 0;
@@ -38,3 +40,5 @@ public:
 	// creates and returns a widget, which will be displayed in Rewind Debugger
 	virtual TSharedPtr<IRewindDebuggerView> CreateDebugView(uint64 ObjectId, double CurrentTime, const TraceServices::IAnalysisSession& InAnalysisSession) const = 0;
 };
+
+#undef UE_API

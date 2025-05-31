@@ -12,6 +12,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 struct FGeometry;
 
 /** 
@@ -24,7 +26,7 @@ DECLARE_DELEGATE_RetVal(FText, FOnGetResetToDefaultText);
  * Displays a reset to default menu for a set of properties
  * Will hide itself automatically when all of the properties being observed are already at their default values
  */
-class PROPERTYEDITOR_API SResetToDefaultMenu : public SCompoundWidget
+class SResetToDefaultMenu : public SCompoundWidget
 {
 public:
 
@@ -51,37 +53,37 @@ public:
 		SLATE_ARGUMENT(FOnGetResetToDefaultText, OnGetResetToDefaultText)
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/**
 	 * Adds a new property to the menu that is displayed when a user clicks the reset to default button
 	 *
 	 * @param InProperty	The property handle to display
 	 */
-	void AddProperty( TSharedRef<class IPropertyHandle> InProperty );
+	UE_API void AddProperty( TSharedRef<class IPropertyHandle> InProperty );
 
 private:
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
 	/**
 	 * @return The visibility of the reset to default widget
 	 */
-	EVisibility GetResetToDefaultVisibility() const;
+	UE_API EVisibility GetResetToDefaultVisibility() const;
 
 	/**
 	 * Called when the menu is open to regenerate the default menu content
 	 */
-	TSharedRef<class SWidget> OnGenerateResetToDefaultMenuContent();
+	UE_API TSharedRef<class SWidget> OnGenerateResetToDefaultMenuContent();
 
 	/**
 	 * Resets property to default, only used when our property handle is not valid.
 	 */
-	void ResetToDefault();
+	UE_API void ResetToDefault();
 
 	/**
 	 * Resets all properties to default
 	 */
-	void ResetAllToDefault();
+	UE_API void ResetAllToDefault();
 private:
 
 	/** Properties that should be displayed in the menu */
@@ -102,3 +104,5 @@ private:
 	/** Delegate used to get the text to display when resetting our value - only used when we don't have a property handle */
 	FOnGetResetToDefaultText OnGetResetToDefaultText;
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 
 #include "HLODEditorSubsystem.generated.h"
 
+#define UE_API WORLDPARTITIONEDITOR_API
+
 
 class AActor;
 class AWorldPartitionHLOD;
@@ -31,53 +33,53 @@ enum class EHLODSettingsVisibility : uint8
 /**
  * UWorldPartitionHLODEditorSubsystem
  */
-UCLASS()
-class WORLDPARTITIONEDITOR_API UWorldPartitionHLODEditorSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UWorldPartitionHLODEditorSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UWorldPartitionHLODEditorSubsystem();
-	virtual ~UWorldPartitionHLODEditorSubsystem();
+	UE_API UWorldPartitionHLODEditorSubsystem();
+	UE_API virtual ~UWorldPartitionHLODEditorSubsystem();
 
 	//~ Begin USubsystem Interface.
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem Interface.
 
 	//~ Begin UWorldSubsystem Interface.
-	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End UWorldSubsystem Interface.
 
 	//~ Begin FTickableGameObject Interface
 	virtual bool IsTickable() const override { return true; }
 	virtual bool IsTickableInEditor() const override { return true; }
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject Interface
 
-	virtual bool WriteHLODStats(const IWorldPartitionEditorModule::FWriteHLODStatsParams& Params) const;
+	UE_API virtual bool WriteHLODStats(const IWorldPartitionEditorModule::FWriteHLODStatsParams& Params) const;
 
-	static void AddHLODSettingsFilter(EHLODSettingsVisibility InSettingsVisibility, TSoftObjectPtr<UStruct> InStruct, FName InPropertyName);
+	static UE_API void AddHLODSettingsFilter(EHLODSettingsVisibility InSettingsVisibility, TSoftObjectPtr<UStruct> InStruct, FName InPropertyName);
 	
 private:
-	bool IsHLODInEditorEnabled();
-	void SetHLODInEditorEnabled(bool bInEnable);
+	UE_API bool IsHLODInEditorEnabled();
+	UE_API void SetHLODInEditorEnabled(bool bInEnable);
 
-	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
-	void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
+	UE_API void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
+	UE_API void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
 
-	void OnLoaderAdapterStateChanged(const IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter);
+	UE_API void OnLoaderAdapterStateChanged(const IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter);
 
-	void ForceHLODStateUpdate();
+	UE_API void ForceHLODStateUpdate();
 
-	bool WriteHLODStats(const FString& InFilename) const;
-	bool WriteHLODInputStats(const FString& InFilename) const;
+	UE_API bool WriteHLODStats(const FString& InFilename) const;
+	UE_API bool WriteHLODInputStats(const FString& InFilename) const;
 	
-	void OnWorldPartitionEditorSettingsChanged(const FName& PropertyName, const UWorldPartitionEditorSettings& WorldPartitionEditorSettings);
-	void ApplyHLODSettingsFiltering();
+	UE_API void OnWorldPartitionEditorSettingsChanged(const FName& PropertyName, const UWorldPartitionEditorSettings& WorldPartitionEditorSettings);
+	UE_API void ApplyHLODSettingsFiltering();
 
-	void OnColorHandlerPropertyChangedEvent(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void OnColorHandlerPropertyChangedEvent(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
 private:
 	FVector CachedCameraLocation;
@@ -89,7 +91,7 @@ private:
 	TMap<TObjectKey<UWorldPartition>, TPimplPtr<FWorldPartitionHLODEditorData>> WorldPartitionsHLODEditorData;
 
 	typedef TMap<TSoftObjectPtr<UStruct>, TSet<FName>> FStructsPropertiesMap;
-	static TMap<EHLODSettingsVisibility, FStructsPropertiesMap> StructsPropertiesVisibility;
+	static UE_API TMap<EHLODSettingsVisibility, FStructsPropertiesMap> StructsPropertiesVisibility;
 };
 
 
@@ -105,3 +107,5 @@ private:
 
 #define HLOD_ADD_STRUCT_SETTING_FILTER(SettingsLevel, TypeIdentifier, PropertyIdentifier) \
 	HLOD_ADD_STRUCT_SETTING_FILTER_NAME(SettingsLevel, TypeIdentifier, GET_MEMBER_NAME_CHECKED(TypeIdentifier, PropertyIdentifier))
+
+#undef UE_API

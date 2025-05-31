@@ -5,12 +5,16 @@
 #include "GameFramework/Actor.h"
 #include "AnimationEditorPreviewActor.generated.h"
 
-UCLASS()
-class PERSONA_API AAnimationEditorPreviewActor : public AActor
+#define UE_API PERSONA_API
+
+UCLASS(MinimalAPI)
+class AAnimationEditorPreviewActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
 	/** AActor interface */
-	virtual void K2_DestroyActor() override;
+	UE_API virtual void K2_DestroyActor() override;
 };
+
+#undef UE_API

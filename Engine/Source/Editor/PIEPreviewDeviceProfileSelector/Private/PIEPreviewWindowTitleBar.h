@@ -12,18 +12,18 @@
 /**
 * Implements a window PIE title bar widget.
 */
-class PIEPREVIEWDEVICEPROFILESELECTOR_API SPIEPreviewWindowTitleBar
+class SPIEPreviewWindowTitleBar
 	: public SWindowTitleBar
 {
 private:
 	/**
 	* Creates widgets for this window's title bar area.
 	*/
-	virtual void MakeTitleBarContentWidgets(TSharedPtr< SWidget >& OutLeftContent, TSharedPtr< SWidget >& OutRightContent) override;
+	PIEPREVIEWDEVICEPROFILESELECTOR_API virtual void MakeTitleBarContentWidgets(TSharedPtr< SWidget >& OutLeftContent, TSharedPtr< SWidget >& OutRightContent) override;
 
-	const FSlateBrush* GetScreenRotationButtonImage() const;
+	PIEPREVIEWDEVICEPROFILESELECTOR_API const FSlateBrush* GetScreenRotationButtonImage() const;
 
-	TSharedPtr<class SPIEPreviewWindow> GetOwnerWindow() const;
+	PIEPREVIEWDEVICEPROFILESELECTOR_API TSharedPtr<class SPIEPreviewWindow> GetOwnerWindow() const;
 
 private:
 	// Holds the screen rotation button.

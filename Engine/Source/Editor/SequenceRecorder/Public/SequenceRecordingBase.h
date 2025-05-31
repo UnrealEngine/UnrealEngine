@@ -11,8 +11,8 @@
 class ULevelSequence;
 class UMovieScene;
 
-UCLASS(abstract)
-class SEQUENCERECORDER_API USequenceRecordingBase : public UObject
+UCLASS(MinimalAPI, abstract)
+class USequenceRecordingBase : public UObject
 {
 	GENERATED_BODY()
 

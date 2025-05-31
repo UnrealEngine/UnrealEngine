@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API PINNEDCOMMANDLIST_API
+
 class FUICommandInfo;
 struct FUIAction;
 
@@ -18,10 +20,10 @@ struct FUIAction;
  * - Indexing when mapping to provide a sort key
  * - Optional grouping of actions
  */
-class PINNEDCOMMANDLIST_API FUICommandList_Pinnable : public FUICommandList
+class FUICommandList_Pinnable : public FUICommandList
 {
 public:
-	FUICommandList_Pinnable();
+	UE_API FUICommandList_Pinnable();
 
 	using FUICommandList::MapAction;
 
@@ -32,11 +34,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCustomWidgetInteraction, FName /*InCustomWidgetIdentifier*/, const TSharedRef<const FUICommandList_Pinnable>& /*InUICommandList*/);
 
 	/** FUICommandList interface */
-	virtual bool ExecuteAction(const TSharedRef< const FUICommandInfo > InUICommandInfo) const override;
-	virtual void MapAction( const TSharedPtr< const FUICommandInfo > InUICommandInfo, const FUIAction& InUIAction ) override;
+	UE_API virtual bool ExecuteAction(const TSharedRef< const FUICommandInfo > InUICommandInfo) const override;
+	UE_API virtual void MapAction( const TSharedPtr< const FUICommandInfo > InUICommandInfo, const FUIAction& InUIAction ) override;
 
 	/** Mark that a custom widget was interacted with */
-	void WidgetInteraction(FName InCustomWidgetIdentifier) const;
+	UE_API void WidgetInteraction(FName InCustomWidgetIdentifier) const;
 
 	/** Delegate called when an action is executed */
 	FOnExecuteAction& OnExecuteAction() { return OnExecuteActionDelegate; }
@@ -49,23 +51,23 @@ public:
 	 * @param	InCommandName		The command name to check
 	 * @return the mapped index, or INDEX_NONE if the command is not mapped to this command list
 	 */
-	int32 GetMappedCommandIndex( FName InCommandName ) const;
+	UE_API int32 GetMappedCommandIndex( FName InCommandName ) const;
 
 	/** 
 	 * Get the group this command was mapped into.
 	 * @param	InUICommandInfo		The command to check
 	 * @return the command's group, or NAME_None if the command is not grouped
 	 */
-	FName GetMappedCommandGroup( FName InCommandName ) const;
+	UE_API FName GetMappedCommandGroup( FName InCommandName ) const;
 
 	/** 
 	 * Start a group scope. All calls to MapAction will be grouped into the specified group.
 	 * Should be paired with EndGroup()
 	 */
-	void BeginGroup(FName InGroupName);
+	UE_API void BeginGroup(FName InGroupName);
 
 	/** End a group scope. Should be paired with BeginGroup(). */
-	void EndGroup();
+	UE_API void EndGroup();
 
 protected:
 	/** Index used to provide a sort key for actions when mapped */
@@ -86,3 +88,5 @@ protected:
 	/** Map providing a group for each command that was mapped via this command list */
 	TMap<FName, FName> CommandGroupMap;
 };
+
+#undef UE_API

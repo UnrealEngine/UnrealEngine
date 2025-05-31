@@ -15,6 +15,8 @@
 
 #include "WidgetDesignerSettings.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class UObject;
 class UWidgetPaletteFavorites;
 
@@ -30,17 +32,17 @@ enum EDisplayOnCompile : int
 /**
  * Implements the settings for the Widget Blueprint Designer.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class UMGEDITOR_API UWidgetDesignerSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UWidgetDesignerSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UWidgetDesignerSettings();
+	UE_API UWidgetDesignerSettings();
 
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 
 public:
@@ -100,3 +102,5 @@ public:
 	TObjectPtr<UWidgetPaletteFavorites> Favorites;
 
 };
+
+#undef UE_API

@@ -14,6 +14,8 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class UMovieScene;
 class UMovieSceneSequence;
 
@@ -48,7 +50,7 @@ struct FSequenceBindingNode
 };
 
 /** Data structure used internally to represent the bindings of a sequence recursively */
-struct MOVIESCENETOOLS_API FSequenceBindingTree
+struct FSequenceBindingTree
 {
 	/**
 	 * Conditionally reconstruct the tree structure from the specified sequence if any of the sequences have changed since the last population
@@ -58,7 +60,7 @@ struct MOVIESCENETOOLS_API FSequenceBindingTree
 	 * @param InActiveSequenceID	The sequence ID for the above sequence within the root context
 	 * @retrun True if this tree was rebuilt, false otherwise
 	 */
-	bool ConditionalRebuild(UMovieSceneSequence* InSequence, FObjectKey InActiveSequence, FMovieSceneSequenceID InActiveSequenceID);
+	UE_API bool ConditionalRebuild(UMovieSceneSequence* InSequence, FObjectKey InActiveSequence, FMovieSceneSequenceID InActiveSequenceID);
 
 	/**
 	 * Construct the tree structure from the specified sequence.
@@ -67,7 +69,7 @@ struct MOVIESCENETOOLS_API FSequenceBindingTree
 	 * @param InActiveSequence		A sequence at which point we can start to generate localally resolving IDs
 	 * @param InActiveSequenceID	The sequence ID for the above sequence within the root context
 	 */
-	void ForceRebuild(UMovieSceneSequence* InSequence, FObjectKey InActiveSequence, FMovieSceneSequenceID InActiveSequenceID);
+	UE_API void ForceRebuild(UMovieSceneSequence* InSequence, FObjectKey InActiveSequence, FMovieSceneSequenceID InActiveSequenceID);
 
 	/** Get the root of the tree */
 	TSharedRef<FSequenceBindingNode> GetRootNode() const
@@ -91,13 +93,13 @@ private:
 	struct FSequenceIDStack;
 
 	/** Recursive sort helper for a sequence binding node */
-	static void Sort(TSharedRef<FSequenceBindingNode> Node);
+	static UE_API void Sort(TSharedRef<FSequenceBindingNode> Node);
 
 	/** Recursive builder function that iterates into sub sequences */
-	void Build(UMovieSceneSequence* InSequence, FSequenceIDStack& SequenceIDStack);
+	UE_API void Build(UMovieSceneSequence* InSequence, FSequenceIDStack& SequenceIDStack);
 
 	/** Ensure that a parent node exists for the specified object */
-	TSharedRef<FSequenceBindingNode> EnsureParent(const FGuid& InParentGuid, UMovieScene* InMovieScene, FMovieSceneSequenceID SequenceID);
+	UE_API TSharedRef<FSequenceBindingNode> EnsureParent(const FGuid& InParentGuid, UMovieScene* InMovieScene, FMovieSceneSequenceID SequenceID);
 
 private:
 
@@ -116,3 +118,5 @@ private:
 	/** Whether the tree is considered empty */
 	bool bIsEmpty;
 };
+
+#undef UE_API

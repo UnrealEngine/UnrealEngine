@@ -16,6 +16,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Misc/EnumClassFlags.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FFrameNumber;
 
 namespace UE
@@ -39,7 +41,7 @@ ENUM_CLASS_FLAGS(EKeyNavigationButtons)
 /**
  * A widget for navigating between keys on a sequencer track
  */
-class SEQUENCERCORE_API SKeyNavigationButtons
+class SKeyNavigationButtons
 	: public SCompoundWidget
 {
 public:
@@ -64,11 +66,11 @@ public:
 		SLATE_EVENT(FOnGetNavigatableTimes, GetNavigatableTimes)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FViewModel>& InModel);
+	UE_API void Construct(const FArguments& InArgs, const TSharedPtr<FViewModel>& InModel);
 
-	FReply OnPreviousKeyClicked();
-	FReply OnNextKeyClicked();
-	FReply OnAddKeyClicked();
+	UE_API FReply OnPreviousKeyClicked();
+	UE_API FReply OnNextKeyClicked();
+	UE_API FReply OnAddKeyClicked();
 
 protected:
 
@@ -83,3 +85,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -15,6 +15,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencer;
 class ISequencerTrackEditor;
 class UMovieSceneTrack;
@@ -26,7 +28,7 @@ namespace Sequencer
 
 class FSectionModel;
 
-class SEQUENCER_API FTrackRowModel
+class FTrackRowModel
 	: public FEvaluableOutlinerItemModel
 	, public ITrackAreaExtension
 	, public ILockableExtension
@@ -38,7 +40,7 @@ class SEQUENCER_API FTrackRowModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FTrackRowModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FTrackRowModel
 		, FEvaluableOutlinerItemModel
 		, ITrackAreaExtension
 		, ILockableExtension
@@ -48,61 +50,61 @@ public:
 		, IDeletableExtension
 		, IConditionableExtension);
 
-	explicit FTrackRowModel(UMovieSceneTrack* InTrack, int32 InRowIndex);
-	~FTrackRowModel();
+	UE_API explicit FTrackRowModel(UMovieSceneTrack* InTrack, int32 InRowIndex);
+	UE_API ~FTrackRowModel();
 
-	void Initialize();
+	UE_API void Initialize();
 
-	FViewModelChildren GetTopLevelChannels();
+	UE_API FViewModelChildren GetTopLevelChannels();
 
 	/*~ FOutlinerItemModel */
-	void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
-	void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
-	void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
+	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
 
 	/*~ IOutlinerExtension */
-	FOutlinerSizing GetOutlinerSizing() const override;
-	TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
-	FText GetLabel() const override;
-	FSlateColor GetLabelColor() const override;
-	FSlateFontInfo GetLabelFont() const override;
-	const FSlateBrush* GetIconBrush() const override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API FText GetLabel() const override;
+	UE_API FSlateColor GetLabelColor() const override;
+	UE_API FSlateFontInfo GetLabelFont() const override;
+	UE_API const FSlateBrush* GetIconBrush() const override;
 
 	/*~ IRenameableExtension */
-	bool CanRename() const override;
-	void Rename(const FText& NewName) override;
-	bool IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const override;
+	UE_API bool CanRename() const override;
+	UE_API void Rename(const FText& NewName) override;
+	UE_API bool IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const override;
 
 	/*~ IResizableExtension */
-	bool IsResizable() const override;
-	void Resize(float NewSize) override;
+	UE_API bool IsResizable() const override;
+	UE_API void Resize(float NewSize) override;
 
 	/*~ ITrackExtension */
-	UMovieSceneTrack* GetTrack() const override;
-	int32 GetRowIndex() const override;
-	FViewModelChildren GetSectionModels() override;
+	UE_API UMovieSceneTrack* GetTrack() const override;
+	UE_API int32 GetRowIndex() const override;
+	UE_API FViewModelChildren GetSectionModels() override;
 	TSharedPtr<ISequencerTrackEditor> GetTrackEditor() const override { return TrackEditor; }
 
 	/*~ ITrackAreaExtension */
-	FTrackAreaParameters GetTrackAreaParameters() const override;
-	FViewModelVariantIterator GetTrackAreaModelList() const override;
-	FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
+	UE_API FTrackAreaParameters GetTrackAreaParameters() const override;
+	UE_API FViewModelVariantIterator GetTrackAreaModelList() const override;
+	UE_API FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
 
 	/*~ IDimmableExtension */
-	bool IsDimmed() const override;
+	UE_API bool IsDimmed() const override;
 
 	/*~ IDeletableExtension */
-	bool CanDelete(FText* OutErrorMessage) const override;
-	void Delete() override;
+	UE_API bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API void Delete() override;
 
 	/*~ ILockableExtension Interface */
-	ELockableLockState GetLockState() const override;
-	void SetIsLocked(bool bIsLocked) override;
+	UE_API ELockableLockState GetLockState() const override;
+	UE_API void SetIsLocked(bool bIsLocked) override;
 
 	/*~ IConditionableExtension Interface */
-	const UMovieSceneCondition* GetCondition() const override;
-	EConditionableConditionState GetConditionState() const override;
-	void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
+	UE_API const UMovieSceneCondition* GetCondition() const override;
+	UE_API EConditionableConditionState GetConditionState() const override;
+	UE_API void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
 
 private:
 
@@ -120,3 +122,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

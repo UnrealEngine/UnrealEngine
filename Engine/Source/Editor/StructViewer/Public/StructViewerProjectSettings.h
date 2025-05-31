@@ -19,8 +19,8 @@ class UScriptStruct;
 /**
  * Implements the settings for the Struct Viewer Project Settings
  */
-UCLASS(config=Engine, defaultconfig)
-class STRUCTVIEWER_API UStructViewerProjectSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UStructViewerProjectSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

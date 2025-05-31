@@ -7,6 +7,8 @@
 #include "IEditableSkeleton.h"
 #include "ISkeletonTreeItem.h"
 
+#define UE_API SKELETONEDITOR_API
+
 class IPersonaPreviewScene;
 class ISkeletonTree;
 class USkeletalMeshSocket;
@@ -56,49 +58,49 @@ enum class ESocketFilter : int32
 	Count
 };
 
-class SKELETONEDITOR_API FSkeletonTreeBuilder : public ISkeletonTreeBuilder
+class FSkeletonTreeBuilder : public ISkeletonTreeBuilder
 {
 public:
-	FSkeletonTreeBuilder(const FSkeletonTreeBuilderArgs& InBuilderArgs);
+	UE_API FSkeletonTreeBuilder(const FSkeletonTreeBuilderArgs& InBuilderArgs);
 
 	/** ISkeletonTreeBuilder interface */
-	virtual void Initialize(const TSharedRef<class ISkeletonTree>& InSkeletonTree, const TSharedPtr<class IPersonaPreviewScene>& InPreviewScene, FOnFilterSkeletonTreeItem InOnFilterSkeletonTreeItem) override;
-	virtual void Build(FSkeletonTreeBuilderOutput& Output) override;
-	virtual void Filter(const FSkeletonTreeFilterArgs& InArgs, const TArray<TSharedPtr<class ISkeletonTreeItem>>& InItems, TArray<TSharedPtr<class ISkeletonTreeItem>>& OutFilteredItems) override;
-	virtual ESkeletonTreeFilterResult FilterItem(const FSkeletonTreeFilterArgs& InArgs, const TSharedPtr<class ISkeletonTreeItem>& InItem) override;
-	virtual bool IsShowingBones() const override;
-	virtual bool IsShowingSockets() const override;
-	virtual bool IsShowingAttachedAssets() const override;
+	UE_API virtual void Initialize(const TSharedRef<class ISkeletonTree>& InSkeletonTree, const TSharedPtr<class IPersonaPreviewScene>& InPreviewScene, FOnFilterSkeletonTreeItem InOnFilterSkeletonTreeItem) override;
+	UE_API virtual void Build(FSkeletonTreeBuilderOutput& Output) override;
+	UE_API virtual void Filter(const FSkeletonTreeFilterArgs& InArgs, const TArray<TSharedPtr<class ISkeletonTreeItem>>& InItems, TArray<TSharedPtr<class ISkeletonTreeItem>>& OutFilteredItems) override;
+	UE_API virtual ESkeletonTreeFilterResult FilterItem(const FSkeletonTreeFilterArgs& InArgs, const TSharedPtr<class ISkeletonTreeItem>& InItem) override;
+	UE_API virtual bool IsShowingBones() const override;
+	UE_API virtual bool IsShowingSockets() const override;
+	UE_API virtual bool IsShowingAttachedAssets() const override;
 
 protected:
 	/** Add Bones */
-	void AddBones(FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddBones(FSkeletonTreeBuilderOutput& Output);
 
 	/** Add Sockets */
-	void AddSockets(FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddSockets(FSkeletonTreeBuilderOutput& Output);
 
-	void AddAttachedAssets(FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddAttachedAssets(FSkeletonTreeBuilderOutput& Output);
 
-	void AddSocketsFromData(const TArray< USkeletalMeshSocket* >& SocketArray, ESocketParentType ParentType, FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddSocketsFromData(const TArray< USkeletalMeshSocket* >& SocketArray, ESocketParentType ParentType, FSkeletonTreeBuilderOutput& Output);
 
-	void AddAttachedAssetContainer(const FPreviewAssetAttachContainer& AttachedObjects, FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddAttachedAssetContainer(const FPreviewAssetAttachContainer& AttachedObjects, FSkeletonTreeBuilderOutput& Output);
 
-	void AddVirtualBones(FSkeletonTreeBuilderOutput& Output);
+	UE_API void AddVirtualBones(FSkeletonTreeBuilderOutput& Output);
 
 	/** Create an item for a bone */
-	TSharedRef<class ISkeletonTreeItem> CreateBoneTreeItem(const FName& InBoneName);
+	UE_API TSharedRef<class ISkeletonTreeItem> CreateBoneTreeItem(const FName& InBoneName);
 
 	/** Create an item for a socket */
-	TSharedRef<class ISkeletonTreeItem> CreateSocketTreeItem(USkeletalMeshSocket* InSocket, ESocketParentType ParentType, bool bIsCustomized);
+	UE_API TSharedRef<class ISkeletonTreeItem> CreateSocketTreeItem(USkeletalMeshSocket* InSocket, ESocketParentType ParentType, bool bIsCustomized);
 
 	/** Create an item for an attached asset */
-	TSharedRef<class ISkeletonTreeItem> CreateAttachedAssetTreeItem(UObject* InAsset, const FName& InAttachedTo);
+	UE_API TSharedRef<class ISkeletonTreeItem> CreateAttachedAssetTreeItem(UObject* InAsset, const FName& InAttachedTo);
 
 	/** Create an item for a virtual bone */
-	TSharedRef<class ISkeletonTreeItem> CreateVirtualBoneTreeItem(const FName& InBoneName);
+	UE_API TSharedRef<class ISkeletonTreeItem> CreateVirtualBoneTreeItem(const FName& InBoneName);
 
 	/** Helper function for filtering */
-	ESkeletonTreeFilterResult FilterRecursive(const FSkeletonTreeFilterArgs& InArgs, const TSharedPtr<ISkeletonTreeItem>& InItem, TArray<TSharedPtr<ISkeletonTreeItem>>& OutFilteredItems);
+	UE_API ESkeletonTreeFilterResult FilterRecursive(const FSkeletonTreeFilterArgs& InArgs, const TSharedPtr<ISkeletonTreeItem>& InItem, TArray<TSharedPtr<ISkeletonTreeItem>>& OutFilteredItems);
 
 protected:
 	/** Options for building */
@@ -116,3 +118,5 @@ protected:
 	/** The (optional) preview scene we will build against */
 	TWeakPtr<class IPersonaPreviewScene> PreviewScenePtr;
 };
+
+#undef UE_API

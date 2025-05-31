@@ -8,8 +8,8 @@
 
 #define GET_MASSDEBUGGER_CONFIG_VALUE(a) (GetMutableDefault<UMassDebuggerSettings>()->a)
 
-UCLASS(config = EditorPerProjectUserSettings, DisplayName = "Mass Debugger")
-class MASSENTITYDEBUGGER_API UMassDebuggerSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, DisplayName = "Mass Debugger")
+class UMassDebuggerSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 

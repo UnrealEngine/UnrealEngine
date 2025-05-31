@@ -8,6 +8,8 @@
 #include "GlobalStatusBarExtension.h"
 #include "StatusBarSubsystem.generated.h"
 
+#define UE_API STATUSBAR_API
+
 class SStatusBar;
 class SWindow;
 class SWidget;
@@ -66,8 +68,8 @@ struct FStatusBarData
 	TSharedPtr<SWidget> ConsoleEditBox;
 };
 
-UCLASS()
-class STATUSBAR_API UStatusBarSubsystem : public UEditorSubsystem, public IProgressNotificationHandler
+UCLASS(MinimalAPI)
+class UStatusBarSubsystem : public UEditorSubsystem, public IProgressNotificationHandler
 {
 	GENERATED_BODY()
 
@@ -76,12 +78,12 @@ public:
 	/**
 	 *	Prepares for use
 	 */
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override final;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override final;
 
 	/**
 	 *	Internal cleanup
 	 */
-	virtual void Deinitialize() override final;
+	UE_API virtual void Deinitialize() override final;
 
 	/**
 	 * Focuses the debug console or opens the output log drawer on the status bar for status bar residing in the passed in parent window 
@@ -90,45 +92,45 @@ public:
 	 * @param bAlwaysToggleDrawer	If true, the output log drawer will be toggled without focusing the debug console first
 	 * @return true if a status bar debug console was found and focused 
 	 */
-	bool ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, bool bAlwaysToggleDrawer=false);
+	UE_API bool ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, bool bAlwaysToggleDrawer=false);
 
 	/**
 	 * Opens the output log drawer for a status bar residing in the active window
 	 *
 	 * @return true if the output log was opened
 	 */
-	bool OpenOutputLogDrawer();
+	UE_API bool OpenOutputLogDrawer();
 
 	/**
 	 * Opens the content browser drawer for a status bar residing in the active window 
 	 * 
 	 * @return true if the content browser was opened
 	 */
-	bool OpenContentBrowserDrawer();
+	UE_API bool OpenContentBrowserDrawer();
 
 	/**
 	 * Opens or closes the content browser drawer for a status bar residing in the active window 
 	 * 
 	 * @return true if the content browser was toggled or false if no status bar in the active window was found
 	 */
-	bool ToggleContentBrowserDrawer();
+	UE_API bool ToggleContentBrowserDrawer();
 
 	/**
 	 * Closes the content browser drawer for a status bar residing in the active window 
 	 * 
 	 * @return true if the content browser was dismissed
 	 */
-	bool DismissContentBrowserDrawer();
+	UE_API bool DismissContentBrowserDrawer();
 
 	/**
 	 * Tries to toggle the given drawer
 	 */
-	bool TryToggleDrawer(const FName DrawerId);
+	UE_API bool TryToggleDrawer(const FName DrawerId);
 
 	/**
 	 * Forces all drawers to dismiss. Usually it dismisses with focus. Only call this if there is some reason an open drawer would be invalid for the current state of the editor.
 	 */
-	bool ForceDismissDrawer();
+	UE_API bool ForceDismissDrawer();
 
 	/** 
 	 * Creates a new instance of a status bar widget
@@ -136,17 +138,17 @@ public:
 	 * @param StatusBarName	The name of the status bar for updating it later. This name must be unique. You can use the instance number of an fname to generate a unique fname for comparison but a non-unique one for serialization of status bar data. I.E all asset editors of a specific type will be saved the same but at runtime will be indentified uniquely. This is usally what you want.
 	 * @param ParentTab	Parent tab of the status bar.
 	 */
-	TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
+	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
 
 	/**
 	 * @return true if a status bar was found for the active window
 	 */
-	bool ActiveWindowHasStatusBar() const;
+	UE_API bool ActiveWindowHasStatusBar() const;
 
 	/**
 	 * @return true if a status bar was found for the active window immediately behind a Notification Window
 	*/
-	bool ActiveWindowBehindNotificationHasStatusBar();
+	UE_API bool ActiveWindowBehindNotificationHasStatusBar();
 
 	/**
 	 * Creates a new instance of a status bar widget
@@ -155,7 +157,7 @@ public:
 	 * @param Drawer		The drawer to add to the status bar
 	 * @param SlotIndex		The position at which to add the new drawer
 	 */
-	void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
+	UE_API void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
 
 	/**
 	 * Unregisters and destroys the drawer with the given DrawerId 
@@ -163,7 +165,7 @@ public:
 	 * @param StatusBarName	The name of the status bar to unregister the drawer from
 	 * @param DrawerId		the unique name id of the drawer to unregister
 	 */
-	void UnregisterDrawer(FName StatusBarName, FName DrawerId);
+	UE_API void UnregisterDrawer(FName StatusBarName, FName DrawerId);
 
 	/** 
 	 * Pushes a new status bar message
@@ -173,8 +175,8 @@ public:
 	 * @param InHintText	Optional hint text message.  This message will be highlighted to make it stand out
 	 * @return	A handle to the message for clearing it later
 	 */
-	FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText);
-	FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage);
+	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText);
+	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage);
 
 	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
@@ -182,14 +184,14 @@ public:
 	 * @param StatusBarName	The name of the status bar to remove from
 	 * @param InHandle		Handle to the status bar message to remove
 	 */
-	void PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle);
+	UE_API void PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle);
 
 	/**
 	 * Removes all messages from the status bar
 	 *
 	 * @param StatusBarName	The name of the status bar to remove from
 	 */
-	void ClearStatusBarMessages(FName StatusBarName);
+	UE_API void ClearStatusBarMessages(FName StatusBarName);
 
 	/**
 	 * Registers a new global status bar extension.
@@ -197,7 +199,7 @@ public:
 	 * @param Extension The extension to register
 	 * @return A reference to the extension interface, which can be later used to unregister the extension
 	 */
-	IGlobalStatusBarExtension& RegisterGlobalStatusBarExtension(TUniquePtr<IGlobalStatusBarExtension>&& Extension);
+	UE_API IGlobalStatusBarExtension& RegisterGlobalStatusBarExtension(TUniquePtr<IGlobalStatusBarExtension>&& Extension);
 
 	/**
 	 * Unregisters an existing status bar extension.
@@ -205,14 +207,14 @@ public:
 	 * @param Extension Reference returned by RegisterGlobalStatusBarExtension containing the extension to unregister
 	 * @return An owned instance of the extension that was registered, or null if the extension was not found
 	 */
-	TUniquePtr<IGlobalStatusBarExtension> UnregisterGlobalStatusBarExtension(IGlobalStatusBarExtension* Extension);
+	UE_API TUniquePtr<IGlobalStatusBarExtension> UnregisterGlobalStatusBarExtension(IGlobalStatusBarExtension* Extension);
 
 
 private:
 	/** IProgressNotificationHandler interface */
-	virtual void StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo) override;
-	virtual void UpdateProgressNotification(FProgressNotificationHandle Handle, int32 TotalWorkDone, int32 UpdatedTotalWorkToDo, FText UpdatedDisplayText) override;
-	virtual void CancelProgressNotification(FProgressNotificationHandle Handle) override;
+	UE_API virtual void StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo) override;
+	UE_API virtual void UpdateProgressNotification(FProgressNotificationHandle Handle, int32 TotalWorkDone, int32 UpdatedTotalWorkToDo, FText UpdatedDisplayText) override;
+	UE_API virtual void CancelProgressNotification(FProgressNotificationHandle Handle) override;
 
 	enum class EDrawerTriggerMode : uint8
 	{
@@ -225,33 +227,35 @@ private:
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EDrawerTriggerMode);
 
-	bool TriggerContentBrowser(EDrawerTriggerMode DrawerTriggerMode);
+	UE_API bool TriggerContentBrowser(EDrawerTriggerMode DrawerTriggerMode);
 
-	void OnDebugConsoleClosed(TWeakPtr<SStatusBar> OwningStatusBar);
-	void CreateContentBrowserIfNeeded();
-	void CreateAndShowNewUserTipIfNeeded(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
-	const FString GetNewUserTipState() const;
-	void CreateAndShowOneTimeIndustryQueryIfNeeded(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
-	static const FString GetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
-	static void SetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
+	UE_API void OnDebugConsoleClosed(TWeakPtr<SStatusBar> OwningStatusBar);
+	UE_API void CreateContentBrowserIfNeeded();
+	UE_API void CreateAndShowNewUserTipIfNeeded(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
+	UE_API const FString GetNewUserTipState() const;
+	UE_API void CreateAndShowOneTimeIndustryQueryIfNeeded(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
+	static UE_API const FString GetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
+	static UE_API void SetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
 
-	TSharedPtr<SStatusBar> GetStatusBar(FName StatusBarName) const;
-	TSharedRef<SWidget> OnGetContentBrowser();
-	void OnContentBrowserOpened(FName StatusBarWithDrawerName);
-	void OnContentBrowserDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
-	void HandleDeferredOpenContentBrowser(TSharedPtr<SWindow> ParentWindow);
+	UE_API TSharedPtr<SStatusBar> GetStatusBar(FName StatusBarName) const;
+	UE_API TSharedRef<SWidget> OnGetContentBrowser();
+	UE_API void OnContentBrowserOpened(FName StatusBarWithDrawerName);
+	UE_API void OnContentBrowserDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
+	UE_API void HandleDeferredOpenContentBrowser(TSharedPtr<SWindow> ParentWindow);
 
-	TSharedRef<SWidget> OnGetOutputLog();
-	void OnOutputLogOpened(FName StatusBarWithDrawerName);
-	void OnOutputLogDismised(const TSharedPtr<SWidget>& NewlyFocusedWidget);
+	UE_API TSharedRef<SWidget> OnGetOutputLog();
+	UE_API void OnOutputLogOpened(FName StatusBarWithDrawerName);
+	UE_API void OnOutputLogDismised(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 
-	void OnDebugConsoleDrawerClosed();
+	UE_API void OnDebugConsoleDrawerClosed();
 private:
 	TMap<FName, FStatusBarData> StatusBars;
 	TWeakPtr<SWidget> PreviousKeyboardFocusedWidget;
 	/** The floating content browser that is opened via the content browser button in the status bar */
 	TSharedPtr<SWidget> StatusBarContentBrowser;
 	TSharedPtr<SWidget> StatusBarOutputLog;
-	static int32 MessageHandleCounter;
+	static UE_API int32 MessageHandleCounter;
 	TArray<TUniquePtr<IGlobalStatusBarExtension>> GlobalStatusBarExtensions;
 };
+
+#undef UE_API

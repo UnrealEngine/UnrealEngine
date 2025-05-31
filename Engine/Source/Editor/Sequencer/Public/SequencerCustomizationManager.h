@@ -7,6 +7,8 @@
 #include "Misc/EnumClassFlags.h"
 #include "MVVM/ViewModelPtr.h"
 
+#define UE_API SEQUENCER_API
+
 class FAssetDragDropOp;
 class FClassDragDropOp;
 class FActorDragDropOp;
@@ -124,7 +126,7 @@ private:
 };
 
 /** Class that can figure out what customizations to apply to a given sequence. */
-class SEQUENCER_API ISequencerCustomization
+class ISequencerCustomization
 {
 public:
 	virtual ~ISequencerCustomization() {}
@@ -135,29 +137,29 @@ public:
 DECLARE_DELEGATE_RetVal(ISequencerCustomization*, FOnGetSequencerCustomizationInstance);
 
 /** Manager class for sequencer customizations. */
-class SEQUENCER_API FSequencerCustomizationManager
+class FSequencerCustomizationManager
 {
 public:
-	FSequencerCustomizationManager();
+	UE_API FSequencerCustomizationManager();
 
 	/**
 	 * Registers a sequencer customization against a specific type of sequence.
 	 */
-	void RegisterInstancedSequencerCustomization(const UClass* SequenceClass, FOnGetSequencerCustomizationInstance GetCustomizationDelegate);
+	UE_API void RegisterInstancedSequencerCustomization(const UClass* SequenceClass, FOnGetSequencerCustomizationInstance GetCustomizationDelegate);
 	/**
 	 * Unregisters a sequencer customization that was previously registered against a specific type of sequence.
 	 */
-	void UnregisterInstancedSequencerCustomization(const UClass* SequenceClass);
+	UE_API void UnregisterInstancedSequencerCustomization(const UClass* SequenceClass);
 
 	/**
 	 * Gets the sequencer customizations for the given sequence.
 	 */
-	void GetSequencerCustomizations(UMovieSceneSequence* FocusedSequence, TArray<TUniquePtr<ISequencerCustomization>>& OutCustomizations);
+	UE_API void GetSequencerCustomizations(UMovieSceneSequence* FocusedSequence, TArray<TUniquePtr<ISequencerCustomization>>& OutCustomizations);
 
 	/**
 	 * Determines whether the new edited sequence requires changing the customizations.
 	 */
-	bool NeedsCustomizationChange(const UMovieSceneSequence* OldFocusedSequence, const UMovieSceneSequence* NewFocusedSequence) const;
+	UE_API bool NeedsCustomizationChange(const UMovieSceneSequence* OldFocusedSequence, const UMovieSceneSequence* NewFocusedSequence) const;
 
 private:
 	FSequencerCustomizationManager(const FSequencerCustomizationManager&) = delete;
@@ -172,3 +174,4 @@ private:
 	TArray<FCustomizationRegistryEntry> CustomizationRegistryEntries;
 };
 
+#undef UE_API

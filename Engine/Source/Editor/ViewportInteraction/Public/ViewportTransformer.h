@@ -9,18 +9,20 @@
 #include "ViewportWorldInteraction.h"
 #include "ViewportTransformer.generated.h"
 
-UCLASS( abstract )
-class VIEWPORTINTERACTION_API UViewportTransformer : public UObject
+#define UE_API VIEWPORTINTERACTION_API
+
+UCLASS(MinimalAPI,  abstract )
+class UViewportTransformer : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION()
-	virtual void Init( UViewportWorldInteraction* InitViewportWorldInteraction );
+	UE_API virtual void Init( UViewportWorldInteraction* InitViewportWorldInteraction );
 
 	UFUNCTION()
-	virtual void Shutdown();
+	UE_API virtual void Shutdown();
 
 	/** @return If this transformer can be used to align its transformable to actors in the scene */
 	UFUNCTION()
@@ -52,3 +54,4 @@ protected:
 
 };
 
+#undef UE_API

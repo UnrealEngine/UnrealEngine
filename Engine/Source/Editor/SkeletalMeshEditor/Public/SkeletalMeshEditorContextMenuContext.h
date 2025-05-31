@@ -6,8 +6,8 @@
 #include "ToolMenuContext.h"
 #include "SkeletalMeshEditorContextMenuContext.generated.h"
 
-UCLASS()
-class SKELETALMESHEDITOR_API USkeletalMeshEditorContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USkeletalMeshEditorContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 

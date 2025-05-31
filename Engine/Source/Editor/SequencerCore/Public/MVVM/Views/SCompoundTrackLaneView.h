@@ -8,6 +8,8 @@
 #include "Widgets/SPanel.h"
 #include "Layout/Children.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGeometry;
 
 class FPaintArgs;
@@ -24,7 +26,7 @@ class ITrackLaneWidgetSpace;
 /**
  * 
  */
-class SEQUENCERCORE_API SCompoundTrackLaneView
+class SCompoundTrackLaneView
 	: public SPanel
 {
 public:
@@ -32,8 +34,8 @@ public:
 	SLATE_BEGIN_ARGS(SCompoundTrackLaneView){}
 	SLATE_END_ARGS()
 
-	SCompoundTrackLaneView();
-	~SCompoundTrackLaneView();
+	UE_API SCompoundTrackLaneView();
+	UE_API ~SCompoundTrackLaneView();
 
 	UE_DEPRECATED(5.6, "Please use the TSharedPtr<ITrackLaneWidgetSpace> overload")
 	void Construct(const FArguments& InArgs)
@@ -41,17 +43,17 @@ public:
 		Construct(InArgs, nullptr);
 	}
 
-	void Construct(const FArguments& InArgs, TSharedPtr<ITrackLaneWidgetSpace> InTrackLaneWidgetSpace);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<ITrackLaneWidgetSpace> InTrackLaneWidgetSpace);
 
-	void AddWeakWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
-	void AddStrongWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
+	UE_API void AddWeakWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
+	UE_API void AddStrongWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
 
 	/*~ SPanel Interface */
-	void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
-	FVector2D ComputeDesiredSize(float) const override;
-	FChildren* GetChildren() override;
+	UE_API void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
+	UE_API FVector2D ComputeDesiredSize(float) const override;
+	UE_API FChildren* GetChildren() override;
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
 
@@ -79,3 +81,4 @@ private:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCER_API
+
 class FSlateWindowElementList;
 class IKeyArea;
 class UMovieSceneSection;
@@ -37,30 +39,30 @@ struct FKeyAreaElement
 };
 
 /** Class that wraps up common section painting functionality */
-class SEQUENCER_API FSequencerSectionPainter
+class FSequencerSectionPainter
 {
 public:
 	UE_NONCOPYABLE(FSequencerSectionPainter)
 
 	/** Constructor */
-	FSequencerSectionPainter(FSlateWindowElementList& OutDrawElements, const FGeometry& InSectionGeometry, TSharedPtr<UE::Sequencer::FSectionModel> Section);
+	UE_API FSequencerSectionPainter(FSlateWindowElementList& OutDrawElements, const FGeometry& InSectionGeometry, TSharedPtr<UE::Sequencer::FSectionModel> Section);
 
 	/** Virtual destructor */
-	virtual ~FSequencerSectionPainter();
+	UE_API virtual ~FSequencerSectionPainter();
 
 	/** Paint the section background with the specified tint override */
 	virtual int32 PaintSectionBackground(const FLinearColor& Tint) = 0;
 
 	/** Paint the section background with the tint stored on the track */
-	int32 PaintSectionBackground();
+	UE_API int32 PaintSectionBackground();
 
 	/** Get the track that this painter is painting sections for */
-	UMovieSceneTrack* GetTrack() const;
+	UE_API UMovieSceneTrack* GetTrack() const;
 
-	FLinearColor GetSectionColor() const;
+	UE_API FLinearColor GetSectionColor() const;
 
 	/** Blend the specified color with the default track color */
-	static FLinearColor BlendColor(FLinearColor InColor);
+	static UE_API FLinearColor BlendColor(FLinearColor InColor);
 
 public:
 
@@ -100,3 +102,4 @@ public:
 	float GhostAlpha;
 };
 
+#undef UE_API

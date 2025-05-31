@@ -9,6 +9,8 @@
 
 #include "MVVM/ICastable.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FExtender;
 class FMenuBuilder;
 struct FGeometry;
@@ -23,10 +25,10 @@ class FTrackAreaViewModel;
 class ISequencerEditToolDragOperation;
 
 /** A sequencer hotspot is used to identify specific areas on the sequencer track area */ 
-struct SEQUENCERCORE_API ITrackAreaHotspot 
+struct ITrackAreaHotspot 
 	: public ICastable
 {
-	UE_SEQUENCER_DECLARE_CASTABLE(ITrackAreaHotspot);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, ITrackAreaHotspot);
 
 	virtual ~ITrackAreaHotspot() { }
 	virtual void UpdateOnHover(FTrackAreaViewModel& InTrackArea) const = 0;
@@ -58,3 +60,4 @@ FORCEINLINE TSharedPtr<T> HotspotCast(const TSharedPtr<ITrackAreaHotspot>& InHot
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

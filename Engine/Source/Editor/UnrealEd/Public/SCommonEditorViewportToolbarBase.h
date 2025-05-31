@@ -17,6 +17,8 @@
 
 #include "SCommonEditorViewportToolbarBase.generated.h"
 
+#define UE_API UNREALED_API
+
 class SComboButton;
 
 // This is the interface that the host of a SCommonEditorViewportToolbarBase must implement
@@ -71,18 +73,18 @@ namespace CommonEditorViewportUtils
 	}
 }
 
-UCLASS()
-class UNREALED_API UCommonViewportToolbarBaseMenuContext : public UUnrealEdViewportToolbarContext
+UCLASS(MinimalAPI)
+class UCommonViewportToolbarBaseMenuContext : public UUnrealEdViewportToolbarContext
 {
 	GENERATED_BODY()
 
 public:
 	TWeakPtr<const class SCommonEditorViewportToolbarBase> ToolbarWidget;
 	
-	virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const override;
+	UE_API virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const override;
 };
 
-class UNREALED_API SPreviewSceneProfileSelector : public SCompoundWidget
+class SPreviewSceneProfileSelector : public SCompoundWidget
 {
 public:
 	virtual ~SPreviewSceneProfileSelector() override
@@ -94,7 +96,7 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<IPreviewProfileController>, PreviewProfileController)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 protected:
 	UE_DEPRECATED(5.5, "Unused")
@@ -113,7 +115,7 @@ protected:
 	}
 
 	/** Creates and returns the asset viewer profile combo box.*/
-	TSharedRef<SWidget> MakeAssetViewerProfileComboBox();
+	UE_API TSharedRef<SWidget> MakeAssetViewerProfileComboBox();
 
 private:
 	/** Interface to set/get/list the preview profiles. */
@@ -123,7 +125,7 @@ private:
 	TSharedPtr<SComboButton> AssetViewerProfileComboButton;
 
 	/** Builds the drop-down list for selecting a viewer profile. */
-	TSharedRef<SWidget> BuildComboMenu();
+	UE_API TSharedRef<SWidget> BuildComboMenu();
 };
 
 /**
@@ -141,7 +143,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<IPreviewProfileController>, PreviewProfileController) // Should be null if the Preview doesn't require profile.
 	SLATE_END_ARGS()
 
-	UNREALED_API virtual ~SCommonEditorViewportToolbarBase(){};
+	virtual ~SCommonEditorViewportToolbarBase(){};
 
 	UNREALED_API void Construct(const FArguments& InArgs, TSharedPtr<class ICommonEditorViewportToolbarInfoProvider> InInfoProvider);
 
@@ -149,7 +151,7 @@ public:
 	static UNREALED_API void ConstructScreenPercentageMenu(FMenuBuilder& MenuBuilder, class FEditorViewportClient* ViewportClient);
 
 	/** Gets the preview profile controller explicitly set to this toolbar */
-	UNREALED_API const TSharedPtr<IPreviewProfileController>& GetPreviewProfileController() const { return PreviewProfileController; }
+	const TSharedPtr<IPreviewProfileController>& GetPreviewProfileController() const { return PreviewProfileController; }
 
 private:
 	/**
@@ -285,3 +287,4 @@ private:
 	bool ShouldCreateOptionsMenu() const;
 };
 
+#undef UE_API

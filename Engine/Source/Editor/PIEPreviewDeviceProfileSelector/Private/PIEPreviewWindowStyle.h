@@ -10,20 +10,20 @@
 * Represents the appearance of an SPIEWindow
 */
 USTRUCT()
-struct PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewWindowStyle : public FSlateWidgetStyle
+struct FPIEPreviewWindowStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FPIEPreviewWindowStyle();
+	PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewWindowStyle();
 
 	virtual ~FPIEPreviewWindowStyle() {}
 
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	PIEPREVIEWDEVICEPROFILESELECTOR_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FName TypeName;
+	static PIEPREVIEWDEVICEPROFILESELECTOR_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FPIEPreviewWindowStyle& GetDefault();
+	static PIEPREVIEWDEVICEPROFILESELECTOR_API const FPIEPreviewWindowStyle& GetDefault();
 	
 	/** Style used to draw the window ScreenRotationButton button */
 	UPROPERTY()

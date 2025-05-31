@@ -6,6 +6,8 @@
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityEditorSubsystem.generated.h"
 
+#define UE_API MASSENTITYEDITOR_API
+
 
 struct FMassEntityManager;
 namespace UE::Mass
@@ -13,8 +15,8 @@ namespace UE::Mass
 	struct FMassEditorTickFunction;
 }
 
-UCLASS()
-class MASSENTITYEDITOR_API UMassEntityEditorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UMassEntityEditorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
@@ -22,8 +24,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreTick, float /*DeltaTime*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostTick, float /*DeltaTime*/);
 
-	UMassEntityEditorSubsystem();
-	~UMassEntityEditorSubsystem();
+	UE_API UMassEntityEditorSubsystem();
+	UE_API ~UMassEntityEditorSubsystem();
 
 	TSharedRef<FMassEntityManager> GetMutableEntityManager() { return EntityManager; }
 	TSharedRef<FMassProcessingPhaseManager> GetMutablePhaseManager() { return PhaseManager; }
@@ -32,21 +34,21 @@ public:
 	FOnPostTick& GetOnPostTickDelegate() { return OnPostTickDelegate; }
 
 	/** Registers a dynamic processor. This needs to be a fully formed processor and will be slotted in during the next tick. */
-	void RegisterDynamicProcessor(UMassProcessor& Processor);
+	UE_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
-	void UnregisterDynamicProcessor(UMassProcessor& Processor);
+	UE_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
 
 protected:
 	// USubsystem interface begin
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// USubsystem interface end
 
-	void InitializeMassInternals();
-	void StopAndCleanUp();
+	UE_API void InitializeMassInternals();
+	UE_API void StopAndCleanUp();
 
 	friend UE::Mass::FMassEditorTickFunction;
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
 	UE::Mass::FMassEditorTickFunction* EditorTickFunction = nullptr;
 
@@ -64,3 +66,5 @@ protected:
 	bool IsProcessing{ false };
 	FDelegateHandle OnSettingsInitializedHandle;
 };
+
+#undef UE_API

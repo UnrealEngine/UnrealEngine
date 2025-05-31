@@ -7,11 +7,13 @@
 #include "GameFramework/Actor.h"
 #include "SequenceRecorderActorGroup.generated.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 // Forward Declares
 class UActorRecording;
 
-UCLASS()
-class SEQUENCERECORDER_API USequenceRecorderActorGroup : public UObject
+UCLASS(MinimalAPI)
+class USequenceRecorderActorGroup : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -55,14 +57,14 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Recording Groups")
 	TArray<TObjectPtr<UActorRecording>> RecordedActors;
 
-	void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 };
 
 /**
  * 
  */
-UCLASS(hidedropdown, NotBlueprintable)
-class SEQUENCERECORDER_API ASequenceRecorderGroup : public AActor
+UCLASS(MinimalAPI, hidedropdown, NotBlueprintable)
+class ASequenceRecorderGroup : public AActor
 {
 	GENERATED_BODY()
 public:
@@ -97,3 +99,5 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<USequenceRecorderActorGroup>> ActorGroups;
 };
+
+#undef UE_API

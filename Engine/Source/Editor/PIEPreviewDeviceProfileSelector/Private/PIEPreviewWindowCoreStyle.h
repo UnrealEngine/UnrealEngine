@@ -6,14 +6,14 @@
 
 #include "Styling/SlateStyle.h"
 
-class PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewWindowCoreStyle
+class FPIEPreviewWindowCoreStyle
 {
 
 public:
 
-	static TSharedRef<class ISlateStyle> Create(const FName& InStyleSetName = "FPIECoreStyle");
+	static PIEPREVIEWDEVICEPROFILESELECTOR_API TSharedRef<class ISlateStyle> Create(const FName& InStyleSetName = "FPIECoreStyle");
 	
-	static void InitializePIECoreStyle();
+	static PIEPREVIEWDEVICEPROFILESELECTOR_API void InitializePIECoreStyle();
 	
 	/** @return the singleton instance. */
 	static const ISlateStyle& Get()
@@ -23,6 +23,6 @@ public:
 
 private:
 		
-	static TSharedPtr< class ISlateStyle > Instance;
+	static PIEPREVIEWDEVICEPROFILESELECTOR_API TSharedPtr< class ISlateStyle > Instance;
 };
 #endif

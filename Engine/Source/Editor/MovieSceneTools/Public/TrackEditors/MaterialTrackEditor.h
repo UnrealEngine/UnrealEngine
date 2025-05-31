@@ -13,6 +13,8 @@
 #include "Materials/MaterialParameters.h"
 #include "MovieSceneTrackEditor.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class UMaterial;
 class UMaterialInterface;
 class UMovieSceneMaterialTrack;
@@ -22,13 +24,13 @@ struct FComponentMaterialInfo;
 /**
  * Track editor for material parameters.
  */
-class MOVIESCENETOOLS_API FMaterialTrackEditor
+class FMaterialTrackEditor
 	: public FMovieSceneTrackEditor
 {
 public:
 
 	/** Constructor. */
-	FMaterialTrackEditor( TSharedRef<ISequencer> InSequencer );
+	UE_API FMaterialTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
 	virtual ~FMaterialTrackEditor() { }
@@ -37,9 +39,9 @@ public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
-	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget( const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params ) override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface( UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding ) override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditWidget( const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params ) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface( UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding ) override;
 
 protected:
 
@@ -49,30 +51,30 @@ protected:
 private:
 
 	/** Provides the contents of the outliner edit widget */
-	TSharedRef<SWidget> OnGetAddMenuContent( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, int32 TrackInsertRowIndex );
+	UE_API TSharedRef<SWidget> OnGetAddMenuContent( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, int32 TrackInsertRowIndex );
 
 	/** Provides the contents of the add parameter menu. */
-	TSharedRef<SWidget> OnGetAddParameterMenuContent( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
+	UE_API TSharedRef<SWidget> OnGetAddParameterMenuContent( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
 
 	/** Provides the contents of the add parameter menu. */
-	void OnBuildAddParameterMenu( FMenuBuilder& MenuBuilder, FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
+	UE_API void OnBuildAddParameterMenu( FMenuBuilder& MenuBuilder, FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
 
 	/** Gets a material for a specific object binding and track */
-	UMaterial* GetMaterialForTrack( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
+	UE_API UMaterial* GetMaterialForTrack( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack );
 
 	/** Adds a scalar parameter and initial key to a material track.
 	 * @param ObjectBinding The object binding which owns the material track.
 	 * @param MaterialTrack The track in which to look for sections to add the parameter to.
 	 * @param ParameterName The name of the parameter to add an initial key for.
 	 */
-	void AddScalarParameter( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, FMaterialParameterInfo ParameterInfo, FString InLayerName, FString InAssetName );
+	UE_API void AddScalarParameter( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, FMaterialParameterInfo ParameterInfo, FString InLayerName, FString InAssetName );
 
 	/** Adds a color parameter and initial key to a material track.
 	* @param ObjectBinding The object binding which owns the material track.
 	 * @param MaterialTrack The track in which to look for sections to add the parameter to.
 	* @param ParameterName The name of the parameter to add an initial key for.
 	*/
-	void AddColorParameter( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, FMaterialParameterInfo ParameterInfo, FString InLayerName, FString InAssetName);
+	UE_API void AddColorParameter( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack, FMaterialParameterInfo ParameterInfo, FString InLayerName, FString InAssetName);
 };
 
 
@@ -111,3 +113,5 @@ private:
 	void FillRebindMaterialTrackMenu(FMenuBuilder& MenuBuilder, class UMovieSceneComponentMaterialTrack* MaterialTrack, class UPrimitiveComponent* Component, FGuid ObjectBinding);
 
 };
+
+#undef UE_API

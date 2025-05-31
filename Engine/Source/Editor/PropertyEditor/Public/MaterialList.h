@@ -7,6 +7,8 @@
 #include "DetailWidgetRow.h"
 #include "Materials/MaterialInterface.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class FMaterialItemView;
 class FMaterialListBuilder;
 class IDetailChildrenBuilder;
@@ -149,7 +151,7 @@ struct FMaterialListItem
 /**
  * A view of a single item in an FMaterialList
  */
-class PROPERTYEDITOR_API FMaterialItemView : public TSharedFromThis<FMaterialItemView>
+class FMaterialItemView : public TSharedFromThis<FMaterialItemView>
 {
 public:
 	/** Virtual destructor */
@@ -161,7 +163,7 @@ public:
 	* @param Material				The material to view
 	* @param InOnMaterialChanged	Delegate for when the material changes
 	*/
-	static TSharedRef<FMaterialItemView> Create(
+	static UE_API TSharedRef<FMaterialItemView> Create(
 		const FMaterialListItem& Material, 
 		FOnMaterialChanged InOnMaterialChanged,
 		FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial, 
@@ -174,12 +176,12 @@ public:
 	/**
 	 * Create a Name Content for Material Item Widget
 	 */
-	virtual TSharedRef<SWidget> CreateNameContent();
+	UE_API virtual TSharedRef<SWidget> CreateNameContent();
 
 	/**
 	 * Create a Value Content for Material Item Widget
 	 */
-	virtual TSharedRef<SWidget> CreateValueContent(IDetailLayoutBuilder& InDetailBuilder, const TArray<FAssetData>& OwnerAssetDataArray, UActorComponent* InActorComponent);
+	UE_API virtual TSharedRef<SWidget> CreateValueContent(IDetailLayoutBuilder& InDetailBuilder, const TArray<FAssetData>& OwnerAssetDataArray, UActorComponent* InActorComponent);
 
 	/**
 	 * Get Material item in a material list slot
@@ -192,20 +194,20 @@ public:
 	 * @param NewMaterial			The new material apply to slot
 	 * @param bReplaceAll			Whether it should be applied to all slots
 	 */
-	void ReplaceMaterial( UMaterialInterface* NewMaterial, bool bReplaceAll = false );
+	UE_API void ReplaceMaterial( UMaterialInterface* NewMaterial, bool bReplaceAll = false );
 
 	/**
 	 * Called to get the visibility of the reset to base button
 	 */
-	bool GetResetToBaseVisibility() const;
+	UE_API bool GetResetToBaseVisibility() const;
 
 	/**
 	 * Called when reset to base is clicked
 	 */
-	void OnResetToBaseClicked();
+	UE_API void OnResetToBaseClicked();
 
 private:
-	FMaterialItemView(const FMaterialListItem& InMaterial, 
+	UE_API FMaterialItemView(const FMaterialListItem& InMaterial, 
 					FOnMaterialChanged& InOnMaterialChanged, 
 					FOnGenerateWidgetsForMaterial& InOnGenerateNameWidgets, 
 					FOnGenerateWidgetsForMaterial& InOnGenerateMaterialWidgets, 
@@ -217,37 +219,37 @@ private:
 	/**
 	 * Handler when the material asset has been changed
 	 */
-	void OnSetObject( const FAssetData& AssetData );
+	UE_API void OnSetObject( const FAssetData& AssetData );
 
 	/**
 	 * @return Whether or not the textures menu is enabled
 	 */
-	bool IsTexturesMenuEnabled() const;
+	UE_API bool IsTexturesMenuEnabled() const;
 
 	/**
 	 * Generate list of the textures for material selection list
 	 */
-	TSharedRef<SWidget> OnGetTexturesMenuForMaterial();
+	UE_API TSharedRef<SWidget> OnGetTexturesMenuForMaterial();
 
 	/**
 	 * Create button for browse to nanite override material
 	 */
-	TSharedRef<SWidget> MakeBrowseNaniteOverrideMaterialButton() const;
+	UE_API TSharedRef<SWidget> MakeBrowseNaniteOverrideMaterialButton() const;
 
 	/**
 	 * @return The tool tip for the textures menuuuuu
 	 */
-	FText GetTexturesMenuToolTipText() const;
+	UE_API FText GetTexturesMenuToolTipText() const;
 
 	/**
 	 * On Get object path handler
 	 */
-	FString OnGetObjectPath() const;
+	UE_API FString OnGetObjectPath() const;
 
 	/**
 	 * Finds the asset in the content browser
 	 */
-	void GoToAssetInContentBrowser( TWeakObjectPtr<UObject> Object );
+	UE_API void GoToAssetInContentBrowser( TWeakObjectPtr<UObject> Object );
 
 	/**
 	 * Get Property Row Extenssion Arguments.
@@ -257,7 +259,7 @@ private:
 	 * @param InCurrentComponent The current component using the current material.
 	 * @return Generate Global Row Extension Args
 	 */
-	struct FOnGenerateGlobalRowExtensionArgs GetGlobalRowExtensionArgs(IDetailLayoutBuilder& InDetailBuilder, UActorComponent* InCurrentComponent) const;
+	UE_API struct FOnGenerateGlobalRowExtensionArgs GetGlobalRowExtensionArgs(IDetailLayoutBuilder& InDetailBuilder, UActorComponent* InCurrentComponent) const;
 
 	/**
 	 * Get row extension widget
@@ -266,7 +268,7 @@ private:
 	 * @param InCurrentComponent The current component using the current material.
 	 * @return Pointer to widget
 	 */
-	TSharedPtr<SWidget> GetGlobalRowExtensionWidget(IDetailLayoutBuilder& InDetailBuilder, UActorComponent* InCurrentComponent) const;
+	UE_API TSharedPtr<SWidget> GetGlobalRowExtensionWidget(IDetailLayoutBuilder& InDetailBuilder, UActorComponent* InCurrentComponent) const;
 
 private:
 	/** The Material item in a material list slot */
@@ -387,3 +389,5 @@ private:
 	/** The mesh asset that owns these materials */
 	TArray<FAssetData> OwnerAssetDataArray;
 };
+
+#undef UE_API

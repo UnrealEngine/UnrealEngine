@@ -8,6 +8,8 @@
 #include "UObject/WeakFieldPtr.h"
 #include "WidgetBlueprint.h"
 
+#define UE_API UMGEDITOR_API
+
 class IDetailLayoutBuilder;
 class IBlueprintEditor;
 class UWidgetBlueprint;
@@ -16,25 +18,25 @@ class UK2Node_FunctionEntry;
 namespace UE::FieldNotification
 {
 
-class UMGEDITOR_API FCustomizationHelper
+class FCustomizationHelper
 {
 public:
-	static const FName MetaData_FieldNotify;
+	static UE_API const FName MetaData_FieldNotify;
 
 	FCustomizationHelper(UWidgetBlueprint* InBlueprint)
 		: Blueprint(InBlueprint)
 	{}
 
-	void CustomizeVariableDetails(IDetailLayoutBuilder& DetailLayout);
-	void CustomizeFunctionDetails(IDetailLayoutBuilder& DetailLayout);
+	UE_API void CustomizeVariableDetails(IDetailLayoutBuilder& DetailLayout);
+	UE_API void CustomizeFunctionDetails(IDetailLayoutBuilder& DetailLayout);
 
 private:
-	ECheckBoxState IsPropertyFieldNotifyChecked() const;
-	void HandlePropertyFieldNotifyCheckStateChanged(ECheckBoxState CheckBoxState);
-	ECheckBoxState IsFunctionFieldNotifyChecked() const;
-	void HandleFunctionFieldNotifyCheckStateChanged(ECheckBoxState CheckBoxState);
+	UE_API ECheckBoxState IsPropertyFieldNotifyChecked() const;
+	UE_API void HandlePropertyFieldNotifyCheckStateChanged(ECheckBoxState CheckBoxState);
+	UE_API ECheckBoxState IsFunctionFieldNotifyChecked() const;
+	UE_API void HandleFunctionFieldNotifyCheckStateChanged(ECheckBoxState CheckBoxState);
 
-	UK2Node_FunctionEntry* FindFunctionEntry(UObject* Obj) const;
+	UE_API UK2Node_FunctionEntry* FindFunctionEntry(UObject* Obj) const;
 
 private:
 	/** The blueprint we are editing */
@@ -48,3 +50,5 @@ private:
 };
 
 } //namespace
+
+#undef UE_API

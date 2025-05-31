@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API MESHPAINT_API
+
 class FReferenceCollector;
 class UMeshComponent;
 class UTexture;
@@ -11,7 +13,7 @@ class UTexture;
 /**
  * Interface for a class to provide mesh painting support for a subclass of UMeshComponent
  */
-class MESHPAINT_API IMeshPaintGeometryAdapter
+class IMeshPaintGeometryAdapter
 {
 public:
 	/** Constructs the adapter for a specific LOD index using the mesh component */
@@ -78,10 +80,10 @@ public:
 	virtual void PostEdit() = 0;
 
 	/** Default functionality for applying or remove a texture override */
-	static void DefaultApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture);
+	static UE_API void DefaultApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture);
 
 	/** Default functionality for querying textures from a mesh component which are suitable for texture painting */
-	static void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
+	static UE_API void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
 
 	/** Returns the triangle indices which intersect with the given sphere */
 	virtual TArray<uint32> SphereIntersectTriangles(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const = 0;
@@ -95,3 +97,5 @@ public:
 	/** Returns the vertex positions which intersect the given sphere */
 	virtual TArray<FVector> SphereIntersectVertices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const = 0;
 };
+
+#undef UE_API

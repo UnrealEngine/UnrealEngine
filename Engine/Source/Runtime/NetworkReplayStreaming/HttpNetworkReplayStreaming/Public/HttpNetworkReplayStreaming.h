@@ -399,22 +399,22 @@ public:
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-class HTTPNETWORKREPLAYSTREAMING_API FHttpNetworkReplayStreamingFactory : public INetworkReplayStreamingFactory, public FTickableGameObject
+class FHttpNetworkReplayStreamingFactory : public INetworkReplayStreamingFactory, public FTickableGameObject
 {
 public:
 	/** INetworkReplayStreamingFactory */
-	virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer() override;
+	UE_API virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer() override;
 
 	/** FTickableGameObject */
-	virtual void Tick( float DeltaTime ) override;
+	UE_API virtual void Tick( float DeltaTime ) override;
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	virtual bool IsTickableWhenPaused() const override { return true; }
-	virtual void Flush() override;
+	UE_API virtual void Flush() override;
 
-	virtual void ShutdownModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	bool HasPendingHttpRequests() const;
+	UE_API bool HasPendingHttpRequests() const;
 
 	TArray< TSharedPtr< FHttpNetworkReplayStreamer > > HttpStreamers;
 };

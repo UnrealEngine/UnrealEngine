@@ -16,6 +16,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API SKELETONEDITOR_API
+
 class FDragDropEvent;
 class FText;
 class ITableRow;
@@ -26,7 +28,7 @@ struct FGeometry;
 struct FPointerEvent;
 
 /** Provides basic stub functionality for ISkeletonTreeItem-derived classes */
-class SKELETONEDITOR_API FSkeletonTreeItem : public ISkeletonTreeItem
+class FSkeletonTreeItem : public ISkeletonTreeItem
 {
 public:
 	SKELETON_TREE_ITEM_TYPE(FSkeletonTreeItem, ISkeletonTreeItem)
@@ -39,7 +41,7 @@ public:
 	{}
 
 	/** ISkeletonTreeItem interface */
-	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, const TAttribute<FText>& InFilterText) override;
+	UE_API virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, const TAttribute<FText>& InFilterText) override;
 	virtual TSharedRef< SWidget > GenerateWidgetForDataColumn(const FName& DataColumnName, FIsSelected InIsSelected) override { return SNullWidget::NullWidget; }
 	virtual TSharedRef< SWidget > GenerateInlineEditWidget(const TAttribute<FText>& FilterText, FIsSelected InIsSelected) override { return SNullWidget::NullWidget; }
 	virtual bool HasInlineEditor() const override { return false; }
@@ -80,3 +82,5 @@ protected:
 	/** The current filter result */
 	ESkeletonTreeFilterResult FilterResult;
 };
+
+#undef UE_API

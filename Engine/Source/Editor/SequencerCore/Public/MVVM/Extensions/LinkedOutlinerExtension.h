@@ -7,6 +7,8 @@
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -19,17 +21,17 @@ class FViewModel;
  * This is the case for example in Sequencer where the channels of the sections in the track area
  * are linked to the channel group items in the outliner.
  */
-class SEQUENCERCORE_API FLinkedOutlinerExtension
+class FLinkedOutlinerExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FLinkedOutlinerExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FLinkedOutlinerExtension);
 
-	FLinkedOutlinerExtension();
+	UE_API FLinkedOutlinerExtension();
 
-	TViewModelPtr<IOutlinerExtension> GetLinkedOutlinerItem() const;
+	UE_API TViewModelPtr<IOutlinerExtension> GetLinkedOutlinerItem() const;
 
-	void SetLinkedOutlinerItem(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem);
+	UE_API void SetLinkedOutlinerItem(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem);
 
 private:
 
@@ -41,7 +43,7 @@ private:
  * This is useful for instance when the outliner item is going to compute sizing info for
  * all of its linked items.
  */
-class SEQUENCERCORE_API FLinkedOutlinerComputedSizingShim
+class FLinkedOutlinerComputedSizingShim
 {
 public:
 
@@ -56,3 +58,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

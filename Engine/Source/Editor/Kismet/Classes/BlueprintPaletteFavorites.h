@@ -15,6 +15,8 @@
 
 #include "BlueprintPaletteFavorites.generated.h"
 
+#define UE_API KISMET_API
+
 class UBlueprintNodeSpawner;
 struct FBlueprintActionInfo;
 struct FEdGraphSchemaAction;
@@ -24,12 +26,12 @@ struct FEdGraphSchemaAction;
 *******************************************************************************/
 
 USTRUCT()
-struct KISMET_API FFavoritedBlueprintPaletteItem
+struct FFavoritedBlueprintPaletteItem
 {
 	GENERATED_USTRUCT_BODY()
 
 public:
-	FFavoritedBlueprintPaletteItem();
+	UE_API FFavoritedBlueprintPaletteItem();
 
 	/**
 	 * Sometime favorites can be coming from user edited .ini files, so this 
@@ -38,7 +40,7 @@ public:
 	 * 
 	 * @param  SerializedAction		A string representing a serialized favorite.
 	 */
-	FFavoritedBlueprintPaletteItem(FString const& SerializedAction);
+	UE_API FFavoritedBlueprintPaletteItem(FString const& SerializedAction);
 
 	/**
 	 * Constructs a favorite from the specified palette action (some palette actions
@@ -46,10 +48,10 @@ public:
 	 * 
 	 * @param  PaletteAction	The action you wish to favorite.
 	 */
-	FFavoritedBlueprintPaletteItem(const FEdGraphSchemaAction& InPaletteAction);
+	UE_API FFavoritedBlueprintPaletteItem(const FEdGraphSchemaAction& InPaletteAction);
 
 	UE_DEPRECATED(5.5, "Provide a dereferenced FEdGraphSchemaAction, after validating it in the caller")
-	FFavoritedBlueprintPaletteItem(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
+	UE_API FFavoritedBlueprintPaletteItem(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
 
 	/**
 	 * 
@@ -57,7 +59,7 @@ public:
 	 * @param  BlueprintAction	
 	 * @return 
 	 */
-	FFavoritedBlueprintPaletteItem(UBlueprintNodeSpawner const* BlueprintAction);
+	UE_API FFavoritedBlueprintPaletteItem(UBlueprintNodeSpawner const* BlueprintAction);
 
 	/**
 	 * Sometimes we're not able to construct favorites from specified actions, 
@@ -65,7 +67,7 @@ public:
 	 * 
 	 * @return True if this favorite is valid (refers to a specific node), false if not.
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Checks to see if this favorite matches the specified one.
@@ -73,7 +75,7 @@ public:
 	 * @param  Rhs	The other favorite you want to compare with.
 	 * @return True if this favorite matches the other one, false if not.
 	 */
-	bool operator==(FFavoritedBlueprintPaletteItem const& Rhs) const;
+	UE_API bool operator==(FFavoritedBlueprintPaletteItem const& Rhs) const;
 
 	/**
 	 * Checks to see if this favorite represents the supplied ed-graph action 
@@ -82,7 +84,7 @@ public:
 	 * @param  PaletteAction	The action you want to compare with.
 	 * @return True if this favorite represents the specified action, false if not.
 	 */
-	bool operator==(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
+	UE_API bool operator==(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
 
 	/**
 	 * We want to be able to specify some of these in .ini files, so let we have
@@ -90,7 +92,7 @@ public:
 	 * 
 	 * @return A string representation of this item.
 	 */
-	FString const& ToString() const;
+	UE_API FString const& ToString() const;
 
 private:
 	FBlueprintNodeSignature ActionSignature;
@@ -100,15 +102,15 @@ private:
 * FBlueprintPaletteFavorites
 *******************************************************************************/
 
-UCLASS(config=EditorPerProjectUserSettings)
-class KISMET_API UBlueprintPaletteFavorites : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UBlueprintPaletteFavorites : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	//~ Begin UObject Interface
-	virtual void PostInitProperties() override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
 	/**
@@ -118,7 +120,7 @@ public:
 	 * @param  PaletteAction	The action you wish to check.
 	 * @return True if the action can be turned into a favorite, false if not.
 	 */
-	bool CanBeFavorited(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
+	UE_API bool CanBeFavorited(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
 
 	/**
 	 * This method can be used to see if a specified action is already favorited 
@@ -127,8 +129,8 @@ public:
 	 * @param  PaletteAction	The action you wish to check.
 	 * @return True if this action is already favorited, false if it not.
 	 */
-	bool IsFavorited(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
-	bool IsFavorited(const FEdGraphSchemaAction& InCurrentAction) const;
+	UE_API bool IsFavorited(TSharedPtr<FEdGraphSchemaAction> PaletteAction) const;
+	UE_API bool IsFavorited(const FEdGraphSchemaAction& InCurrentAction) const;
 	
 	/**
 	 * 
@@ -136,7 +138,7 @@ public:
 	 * @param  BlueprintAction	
 	 * @return 
 	 */
-	bool IsFavorited(FBlueprintActionInfo& BlueprintAction) const;
+	UE_API bool IsFavorited(FBlueprintActionInfo& BlueprintAction) const;
 
 	/**
 	 * 
@@ -144,7 +146,7 @@ public:
 	 * @param  BlueprintAction	
 	 * @return 
 	 */
-	bool IsFavorited(UBlueprintNodeSpawner const* BlueprintAction) const;
+	UE_API bool IsFavorited(UBlueprintNodeSpawner const* BlueprintAction) const;
 
 	/**
 	 * Adds the specified action to the current favorites list (fails if the action
@@ -153,7 +155,7 @@ public:
 	 * 
 	 * @param  PaletteAction	The action you wish to add.
 	 */
-	void AddFavorite(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
+	UE_API void AddFavorite(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
 
 	/**
 	 * Adds the specified actions to the current favorites list. Will also 
@@ -161,7 +163,7 @@ public:
 	 * 
 	 * @param  PaletteActions	An array of action you wish to add.
 	 */
-	void AddFavorites(TArray< TSharedPtr<FEdGraphSchemaAction> > PaletteActions);
+	UE_API void AddFavorites(TArray< TSharedPtr<FEdGraphSchemaAction> > PaletteActions);
 
 	/**
 	 * Removes the specified action to the current favorites list (if it's 
@@ -170,7 +172,7 @@ public:
 	 * 
 	 * @param  PaletteAction	The action you wish to remove.
 	 */
-	void RemoveFavorite(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
+	UE_API void RemoveFavorite(TSharedPtr<FEdGraphSchemaAction> PaletteAction);
 
 	/**
 	 * Remove the specified actions from the current favorites list. Will also 
@@ -178,7 +180,7 @@ public:
 	 * 
 	 * @param  PaletteActions	An array of action you wish to remove.
 	 */
-	void RemoveFavorites(TArray< TSharedPtr<FEdGraphSchemaAction> > PaletteActions);
+	UE_API void RemoveFavorites(TArray< TSharedPtr<FEdGraphSchemaAction> > PaletteActions);
 
 	/**
 	 * Throws out all current favorites and loads in ones for the specified 
@@ -186,7 +188,7 @@ public:
 	 * 
 	 * @param  ProfileName	The name of the profile you wish to load.
 	 */
-	void LoadProfile(FString const& ProfileName);
+	UE_API void LoadProfile(FString const& ProfileName);
 
 	/**
 	 * Provides any easy way to see if the user is currently using their own
@@ -194,7 +196,7 @@ public:
 	 * 
 	 * @return True if the user is using their own profile, false if it is a predefined one.
 	 */
-	bool IsUsingCustomProfile() const;
+	UE_API bool IsUsingCustomProfile() const;
 
 	/**
 	 * Gets the user's currently set profile. If the user hasn't manually set 
@@ -202,13 +204,13 @@ public:
 	 * 
 	 * @return A string name, representing the currently set profile (defined in the editor .ini file)
 	 */
-	FString const& GetCurrentProfile() const;
+	UE_API FString const& GetCurrentProfile() const;
 
 	/**
 	 * Removes every single favorite and sets the user's profile to a custom one
 	 * (if it isn't already).
 	 */
-	void ClearAllFavorites();
+	UE_API void ClearAllFavorites();
 
 	/** 
 	 * A event for users to hook into (specifically the UI), so they can be 
@@ -224,19 +226,19 @@ private:
 	 * 
 	 * @return A string name, representing the default profile (defined in the editor .ini file)
 	 */
-	FString const& GetDefaultProfileId() const;
+	UE_API FString const& GetDefaultProfileId() const;
 
 	/**
 	 * Throws out all current favorites and loads in ones for specified by 
 	 * CurrentProfile.
 	 */
-	void LoadSetProfile();
+	UE_API void LoadSetProfile();
 
 	/**
 	 * Fills the CurrentFavorites array with items that have been loaded into 
 	 * the CustomFavorites array.
 	 */
-	void LoadCustomFavorites();
+	UE_API void LoadCustomFavorites();
 
 	/**
 	 * Modifies the CurrentProfile member, but flags the property as edited so 
@@ -244,7 +246,7 @@ private:
 	 * 
 	 * @param  NewProfileName	The new profile that you want favorites saved with.
 	 */
-	void SetProfile(FString const& NewProfileName);
+	UE_API void SetProfile(FString const& NewProfileName);
 
 public:
 	/** 
@@ -272,3 +274,4 @@ public:
 	FString CurrentProfile;
 };
 
+#undef UE_API

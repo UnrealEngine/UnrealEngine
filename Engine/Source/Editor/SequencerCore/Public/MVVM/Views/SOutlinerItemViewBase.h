@@ -15,6 +15,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class ISequencer;
 struct FGeometry;
 struct FOptionalSize;
@@ -42,7 +44,7 @@ enum class EOutlinerItemViewBaseStyle
 /**
  * A widget for displaying a sequencer tree node in the animation outliner.
  */
-class SEQUENCERCORE_API SOutlinerItemViewBase
+class SOutlinerItemViewBase
 	: public SCompoundWidget
 {
 public:
@@ -55,7 +57,7 @@ public:
 		SLATE_NAMED_SLOT(FArguments, RightGutterContent)
 	SLATE_END_ARGS()
 
-	void Construct( 
+	UE_API void Construct( 
 			const FArguments& InArgs, 
 			TWeakViewModelPtr<IOutlinerExtension> InWeakExtension,
 			TWeakPtr<FEditorViewModel> InWeakEditor,
@@ -66,85 +68,85 @@ protected:
 	/**
 	 * @return The color used to draw the display name.
 	 */
-	virtual FText GetLabel() const;
+	UE_API virtual FText GetLabel() const;
 
 	/**
 	 * @return The color used to draw the display name.
 	 */
-	virtual FSlateColor GetLabelColor() const;
+	UE_API virtual FSlateColor GetLabelColor() const;
 
 	/**
 	*@return The font used to draw the display name.
 	*/
-	virtual FSlateFontInfo GetLabelFont() const;
+	UE_API virtual FSlateFontInfo GetLabelFont() const;
 
 	/**
 	 * @return The text displayed for the tool tip for the diplay name label. 
 	 */
-	virtual FText GetLabelToolTipText() const;
+	UE_API virtual FText GetLabelToolTipText() const;
 
 	/**
 	 * Returns whether a requested rename is valid.
 	 */
-	bool IsRenameValid(const FText& NewName, FText& OutErrorMessage) const;
+	UE_API bool IsRenameValid(const FText& NewName, FText& OutErrorMessage) const;
 
 	/**
 	 * Called when a new name has been committed in the text box.
 	 */
-	void OnNodeLabelTextCommitted(const FText& NewLabel, ETextCommit::Type CommitType);
+	UE_API void OnNodeLabelTextCommitted(const FText& NewLabel, ETextCommit::Type CommitType);
 
 	/**
 	 * @return The icon to use on the view
 	 */
-	virtual const FSlateBrush* GetIconBrush() const;
+	UE_API virtual const FSlateBrush* GetIconBrush() const;
 
 	/**
 	 * @return A color tint to apply to the icon
 	 */
-	virtual FSlateColor GetIconTint() const;
+	UE_API virtual FSlateColor GetIconTint() const;
 
 	/**
 	 * @return The icon overlay (eg a spawnable badge) to use on the view
 	 */
-	virtual const FSlateBrush* GetIconOverlayBrush() const;
+	UE_API virtual const FSlateBrush* GetIconOverlayBrush() const;
 
 	/**
 	 * @return Tooltip text to apply to the icon
 	 */
-	virtual FText GetIconToolTipText() const;
+	UE_API virtual FText GetIconToolTipText() const;
 
 	/**
 	 * Callback for checking whether the node label can be edited.
 	 */
-	virtual bool IsNodeLabelReadOnly() const;
+	UE_API virtual bool IsNodeLabelReadOnly() const;
 
 	/**
 	 * Whether this node should be drawn dimmed or not
 	 */
-	virtual bool IsDimmed() const;
+	UE_API virtual bool IsDimmed() const;
 
-	FOptionalSize GetHeight() const;
+	UE_API FOptionalSize GetHeight() const;
 
 private:
 
 	// SWidget interface
 
-	FSlateColor GetForegroundBasedOnSelection() const;
+	UE_API FSlateColor GetForegroundBasedOnSelection() const;
 
 	/**
 	 * @return The border image to show in the tree node.
 	 */
-	const FSlateBrush* GetNodeBorderImage() const;
+	UE_API const FSlateBrush* GetNodeBorderImage() const;
 
 	/**
 	* @return The tint to apply to the border image for the inner portion of the node.
 	*/
-	FSlateColor GetNodeInnerBackgroundTint() const;
+	UE_API FSlateColor GetNodeInnerBackgroundTint() const;
 
 	/**
 	 * @return The expander visibility of this node.
 	 */
-	EVisibility GetExpanderVisibility() const;
+	UE_API EVisibility GetExpanderVisibility() const;
 
 protected:
 
@@ -178,3 +180,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

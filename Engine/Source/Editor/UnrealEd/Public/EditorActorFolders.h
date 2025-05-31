@@ -103,10 +103,10 @@ struct FActorFolders : public FGCObject, public IActorEditorContextClient
 	UNREALED_API bool RenameFolderInWorld(UWorld& World, FName OldPath, FName NewPath);
 
 	UE_DEPRECATED(5.4, "Please use ForEachActorDescInstanceInFolders")
-	static UNREALED_API void ForEachActorDescInFolders(UWorld& InWorld, const TSet<FName>& InPaths, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Operation, const FFolder::FRootObject& InFolderRootObject = FFolder::GetInvalidRootObject()) {}
+	static void ForEachActorDescInFolders(UWorld& InWorld, const TSet<FName>& InPaths, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Operation, const FFolder::FRootObject& InFolderRootObject = FFolder::GetInvalidRootObject()) {}
 	
 	UE_DEPRECATED(5.4, "Please use GetActorDescInstanceFolder")
-	static UNREALED_API FFolder GetActorDescFolder(UWorld& InWorld, const FWorldPartitionActorDesc* InActorDesc) { return FFolder::GetInvalidFolder(); }
+	static FFolder GetActorDescFolder(UWorld& InWorld, const FWorldPartitionActorDesc* InActorDesc) { return FFolder::GetInvalidFolder(); }
 	//~ End Deprecated
 	
 	static UNREALED_API FFolder GetActorDescInstanceFolder(UWorld& InWorld, const FWorldPartitionActorDescInstance* InActorDescInstance);

@@ -6,25 +6,29 @@
 #include "Customizations/MathStructCustomizations.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class IPropertyHandle;
 class IPropertyTypeCustomization;
 
 /**
  * Customizes FVector structs.
  */
-class DETAILCUSTOMIZATIONS_API FVectorStructCustomization
+class FVectorStructCustomization
 	: public FMathStructCustomization
 {
 public:
 
 	/** @return A new instance of this class */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 private:
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 	/** FMathStructCustomization interface */
-	virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray<TSharedRef<IPropertyHandle>>& OutChildren) override;
+	UE_API virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray<TSharedRef<IPropertyHandle>>& OutChildren) override;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 
+#define UE_API KISMET_API
+
 class FCompilerResultsLog;
 class FProperty;
 class FString;
@@ -33,10 +35,10 @@ struct FBPCompileRequest
 	FCompilerResultsLog* ClientResultsLog;
 };
 
-struct KISMET_API FBlueprintCompilationManager
+struct FBlueprintCompilationManager
 {
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 
 	/**
 	 * Compiles all blueprints that have been placed in the compilation queue. 
@@ -45,46 +47,46 @@ struct KISMET_API FBlueprintCompilationManager
 	 * of objects the compilation manager has loaded. The compilation manager
 	 * will not load data while processing the compilation queue)
 	 */
-	static void FlushCompilationQueue(FUObjectSerializeContext* InLoadContext);
+	static UE_API void FlushCompilationQueue(FUObjectSerializeContext* InLoadContext);
 	
 	/**
 	 * Flushes the compilation queue and finishes reinstancing
 	 */
-	static void FlushCompilationQueueAndReinstance(const bool bFindAndReplaceCDOReferences = false);
+	static UE_API void FlushCompilationQueueAndReinstance(const bool bFindAndReplaceCDOReferences = false);
 
 	/**
 	 * Immediately compiles the blueprint, no expectation that related blueprints be subsequently compiled.
 	 * It will be significantly more efficient to queue blueprints and then flush the compilation queue
 	 * if there are several blueprints that require compilation (e.g. typical case on PIE):
 	 */
-	static void CompileSynchronously(const FBPCompileRequest& Request);
+	static UE_API void CompileSynchronously(const FBPCompileRequest& Request);
 
 	/**
 	 * Adds a newly loaded blueprint to the compilation queue
 	 */
-	static void NotifyBlueprintLoaded(UBlueprint* BPLoaded);
+	static UE_API void NotifyBlueprintLoaded(UBlueprint* BPLoaded);
 
 	/**
 	 * Adds a blueprint to the compilation queue - useful for batch compilation
 	 */
-	static void QueueForCompilation(UBlueprint* BP);
+	static UE_API void QueueForCompilation(UBlueprint* BP);
 
 	/** Returns true when UBlueprint::GeneratedClass members are up to date */
-	static bool IsGeneratedClassLayoutReady();
+	static UE_API bool IsGeneratedClassLayoutReady();
 	
 	/** 
 	 * Returns the Default Value associated with ForClass::Property, if ForClass is currently 
 	 * being compiled this function can look at the old version of the CDO and read the default
 	 * value from there
 	 */
-	static bool GetDefaultValue(const UClass* ForClass, const FProperty* Property, FString& OutDefaultValueAsString);
+	static UE_API bool GetDefaultValue(const UClass* ForClass, const FProperty* Property, FString& OutDefaultValueAsString);
 
 	/**
 	 * Safely reparents all child classes of every Key in OldClassToNewClass to the class in 
 	 * the corresponding Value. Typically this means every child type will be reinstanced - although
 	 * reinstancing could be avoided when layouts match.
 	 */
-	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass);
+	static UE_API void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass);
 
 	/** 
 	 * Registers a blueprint compiler extension - anytime a blueprint of the provided type is compiled
@@ -92,8 +94,9 @@ struct KISMET_API FBlueprintCompilationManager
 	 * compilation there may be blueprints compiled before the extension is registed unless special
 	 * care has been taken.
 	 */
-	static void RegisterCompilerExtension(TSubclassOf<UBlueprint> BlueprintType, UBlueprintCompilerExtension* Extension);
+	static UE_API void RegisterCompilerExtension(TSubclassOf<UBlueprint> BlueprintType, UBlueprintCompilerExtension* Extension);
 private:
-	FBlueprintCompilationManager();
+	UE_API FBlueprintCompilationManager();
 };
 
+#undef UE_API

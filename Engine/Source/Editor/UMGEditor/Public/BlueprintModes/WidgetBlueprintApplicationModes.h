@@ -6,25 +6,29 @@
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API UMGEDITOR_API
+
 /////////////////////////////////////////////////////
 // FWidgetBlueprintApplicationModes
 
 // This is the list of IDs for widget blueprint editor modes
-struct UMGEDITOR_API FWidgetBlueprintApplicationModes
+struct FWidgetBlueprintApplicationModes
 {
 	// Mode constants
-	static const FName DesignerMode;
-	static const FName GraphMode;
+	static UE_API const FName DesignerMode;
+	static UE_API const FName GraphMode;
 	UE_DEPRECATED(5.3, "DebugMode is deprecated. Use PreviewMode instead.")
-	static const FName DebugMode;
-	static const FName PreviewMode;
+	static UE_API const FName DebugMode;
+	static UE_API const FName PreviewMode;
 
-	static FText GetLocalizedMode(const FName InMode);
+	static UE_API FText GetLocalizedMode(const FName InMode);
 
 	UE_DEPRECATED(5.3, "IsDebugModeEnabled is deprecated. Use IsPreviewModeEnabled instead.")
-	static bool IsDebugModeEnabled();
-	static bool IsPreviewModeEnabled();	
+	static UE_API bool IsDebugModeEnabled();
+	static UE_API bool IsPreviewModeEnabled();	
 
 private:
 	FWidgetBlueprintApplicationModes() = delete;
 };
+
+#undef UE_API

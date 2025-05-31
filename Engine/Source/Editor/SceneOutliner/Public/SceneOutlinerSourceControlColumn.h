@@ -9,10 +9,12 @@
 #include "SceneOutlinerPublicTypes.h"
 #include "ISceneOutlinerColumn.h"
 
+#define UE_API SCENEOUTLINER_API
+
 template<typename ItemType> class STableRow;
 
 /** A column for the SceneOutliner that displays the SCC Information */
-class SCENEOUTLINER_API FSceneOutlinerSourceControlColumn : public ISceneOutlinerColumn
+class FSceneOutlinerSourceControlColumn : public ISceneOutlinerColumn
 {
 
 public:
@@ -27,18 +29,20 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Begin ISceneOutlinerColumn Implementation
 
-	virtual FName GetColumnID() override;
+	UE_API virtual FName GetColumnID() override;
 
-	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
+	UE_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
 
-	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
+	UE_API virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 
 	virtual bool SupportsSorting() const override { return false; }
 
 	// End ISceneOutlinerColumn Implementation
 	//////////////////////////////////////////////////////////////////////////
 private:
-	const FSlateBrush* GetHeaderIconBadge() const;
+	UE_API const FSlateBrush* GetHeaderIconBadge() const;
 
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
 };
+
+#undef UE_API

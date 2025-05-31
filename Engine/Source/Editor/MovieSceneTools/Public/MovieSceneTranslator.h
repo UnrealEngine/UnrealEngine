@@ -15,10 +15,12 @@
 #include "Sound/SoundBase.h"
 #include "MovieSceneExportMetadata.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 /**
 * MovieSceneTranslator context class.
 */
-class MOVIESCENETOOLS_API FMovieSceneTranslatorContext : public TSharedFromThis<FMovieSceneTranslatorContext>
+class FMovieSceneTranslatorContext : public TSharedFromThis<FMovieSceneTranslatorContext>
 {
 public:
 	/** Constructor */
@@ -27,19 +29,19 @@ public:
 	virtual ~FMovieSceneTranslatorContext() {}
 
 	/** Initialize the context */
-	void Init();
+	UE_API void Init();
 
 	/** Add message. */
-	void AddMessage(EMessageSeverity::Type MessageSeverity, FText ErrorMessage);
+	UE_API void AddMessage(EMessageSeverity::Type MessageSeverity, FText ErrorMessage);
 
 	/** Reset all messages. */
-	void ClearMessages();
+	UE_API void ClearMessages();
 
 	/** Returns true if specified type of message */
-	bool ContainsMessageType(EMessageSeverity::Type InSeverity) const;
+	UE_API bool ContainsMessageType(EMessageSeverity::Type InSeverity) const;
 
 	/** Get error messages. */
-	const TArray<TSharedRef<FTokenizedMessage>>& GetMessages() const;
+	UE_API const TArray<TSharedRef<FTokenizedMessage>>& GetMessages() const;
 
 private:
 
@@ -137,67 +139,67 @@ enum class EMovieSceneTranslatorSectionType : int32
 /** 
  * The FMovieSceneExportData class aggregates intermediate data from Sequencer classes to be used for timeline exports 
  */
-class MOVIESCENETOOLS_API FMovieSceneExportData : public TSharedFromThis<FMovieSceneExportData>
+class FMovieSceneExportData : public TSharedFromThis<FMovieSceneExportData>
 {
 public:
 	/** Constructor */
-	FMovieSceneExportData(const UMovieScene* InMovieScene, FFrameRate InFrameRate, uint32 InResX, uint32 InResY, int32 InHandleFrames, FString InSaveFilename, TSharedPtr<FMovieSceneTranslatorContext> InContext, FString InMovieExtension);
+	UE_API FMovieSceneExportData(const UMovieScene* InMovieScene, FFrameRate InFrameRate, uint32 InResX, uint32 InResY, int32 InHandleFrames, FString InSaveFilename, TSharedPtr<FMovieSceneTranslatorContext> InContext, FString InMovieExtension);
 	/** Default constructor, necessary for shared ref - should not be used */
-	FMovieSceneExportData();
+	UE_API FMovieSceneExportData();
 	/** Destructor */
-	~FMovieSceneExportData();
+	UE_API ~FMovieSceneExportData();
 
 	/** Gets export filename */
-	FString GetFilename() const;
+	UE_API FString GetFilename() const;
 	/** Gets export filename with full path */
-	FString GetFilenamePath() const;
+	UE_API FString GetFilenamePath() const;
 	/** Gets the shot movie extension */
-	FString GetMovieExtension() const;
+	UE_API FString GetMovieExtension() const;
 
 	/** Gets export frame rate */
-	FFrameRate GetFrameRate() const;
+	UE_API FFrameRate GetFrameRate() const;
 	/** Gets x resolution */
-	uint32 GetResX() const;
+	UE_API uint32 GetResX() const;
 	/** Gets y resolution */
-	uint32 GetResY() const;
+	UE_API uint32 GetResY() const;
 	/** Returns true if frame rate is a non-integral frame rate */
-	bool GetFrameRateIsNTSC() const;
+	UE_API bool GetFrameRateIsNTSC() const;
 	/** Returns the nearest integral frame rate */
-	uint32 GetNearestWholeFrameRate() const;
+	UE_API uint32 GetNearestWholeFrameRate() const;
 
 	/** Gets the frame handle */
-	int32 GetHandleFrames() const;
+	UE_API int32 GetHandleFrames() const;
 	/** Gets default audio sample rate */
-	int32 GetDefaultAudioSampleRate() const;
+	UE_API int32 GetDefaultAudioSampleRate() const;
 	/** Gets default audio depth */
-	int32 GetDefaultAudioDepth() const;
+	UE_API int32 GetDefaultAudioDepth() const;
 
 	/** True when the export data was successfully constructed. */
-	bool IsExportDataValid() const;
+	UE_API bool IsExportDataValid() const;
 
 	/** Find audio sections */
-	bool FindAudioSections(const FString& InSoundPathName, TArray<TSharedPtr<FMovieSceneExportAudioSectionData>>& OutFoundSections) const;
+	UE_API bool FindAudioSections(const FString& InSoundPathName, TArray<TSharedPtr<FMovieSceneExportAudioSectionData>>& OutFoundSections) const;
 
 private:
 
 	/** Entry point for creating the intermediate data to use when exporting. */
-	bool ConstructData(const UMovieScene* InMovieScene);
+	UE_API bool ConstructData(const UMovieScene* InMovieScene);
 	/** Loads intermediate movie scene data from Sequencer. */
-	bool ConstructMovieSceneData(const UMovieScene* InMovieScene);
+	UE_API bool ConstructMovieSceneData(const UMovieScene* InMovieScene);
 	/** Loads intermediate cinematic data from Sequencer. */
-	bool ConstructCinematicData(const UMovieScene* InMovieScene, const UMovieSceneCinematicShotTrack* InCinematicTrack);
+	UE_API bool ConstructCinematicData(const UMovieScene* InMovieScene, const UMovieSceneCinematicShotTrack* InCinematicTrack);
 	/** Loads intermediate cinematic data from Sequencer. */
-	bool ConstructCinematicTrackData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportCinematicData> InCinematicData, int32 InRowIndex);
+	UE_API bool ConstructCinematicTrackData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportCinematicData> InCinematicData, int32 InRowIndex);
 	/** Loads intermediate audio data from Sequencer. */
-	bool ConstructAudioData(const UMovieScene* InMovieScene, const UMovieSceneAudioTrack* InAudioTrack, TMap<int32, TSharedPtr<FMovieSceneExportAudioData>>& InAudioDataMap);
+	UE_API bool ConstructAudioData(const UMovieScene* InMovieScene, const UMovieSceneAudioTrack* InAudioTrack, TMap<int32, TSharedPtr<FMovieSceneExportAudioData>>& InAudioDataMap);
 	/** Loads intermediate audio data from Sequencer. */
-	bool ConstructAudioData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportAudioData> InAudioData, int32 InRowIndex);
+	UE_API bool ConstructAudioData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportAudioData> InAudioData, int32 InRowIndex);
 	/** Loads intermediate cinematic section data from Sequencer. */
-	bool ConstructCinematicSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportCinematicData> InCinematicData, const UMovieSceneCinematicShotSection* InCinematicSection);
+	UE_API bool ConstructCinematicSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportCinematicData> InCinematicData, const UMovieSceneCinematicShotSection* InCinematicSection);
 	/** Loads intermediate audio section data from Sequencer. */
-	bool ConstructAudioSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportAudioData> InAudioData, const UMovieSceneAudioSection* InAudioSection);
+	UE_API bool ConstructAudioSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportAudioData> InAudioData, const UMovieSceneAudioSection* InAudioSection);
 	/** Loads intermediate common section data from Sequencer. */
-	bool ConstructSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportSectionData> InSectionData, const UMovieSceneSection* InSection, EMovieSceneTranslatorSectionType InSectionType, const FString& InSectionDisplayName);
+	UE_API bool ConstructSectionData(const UMovieScene* InMovieScene, TSharedPtr<FMovieSceneExportSectionData> InSectionData, const UMovieSceneSection* InSection, EMovieSceneTranslatorSectionType InSectionType, const FString& InSectionDisplayName);
 
 	/** Context for messages */
 	TSharedPtr<FMovieSceneTranslatorContext> ExportContext;
@@ -343,7 +345,7 @@ public:
 };
 
 /** Abstract base class for importer/exporter */
-class MOVIESCENETOOLS_API FMovieSceneTranslator
+class FMovieSceneTranslator
 {
 public:
 	FMovieSceneTranslator() {}
@@ -356,7 +358,7 @@ public:
 };
 
 /** Abstract base class for movie scene importers */
-class MOVIESCENETOOLS_API FMovieSceneImporter : public FMovieSceneTranslator
+class FMovieSceneImporter : public FMovieSceneTranslator
 {
 public:
 	FMovieSceneImporter() : FMovieSceneTranslator() {}
@@ -384,7 +386,7 @@ public:
 };
 
 /** Abstract base class for movie scene exporters */
-class MOVIESCENETOOLS_API FMovieSceneExporter : public FMovieSceneTranslator
+class FMovieSceneExporter : public FMovieSceneTranslator
 {
 public:
 	FMovieSceneExporter() : FMovieSceneTranslator() {}
@@ -422,3 +424,4 @@ public:
 	virtual bool Export(const UMovieScene* InMovieScene, FString InFilenameFormat, FFrameRate InFrameRate, uint32 InResX, uint32 InResY, int32 InHandleFrames, FString InSaveFilename, TSharedRef<FMovieSceneTranslatorContext> InContext, FString InMovieExtension, const FMovieSceneExportMetadata* InMetadata=nullptr) = 0;
 };
 
+#undef UE_API

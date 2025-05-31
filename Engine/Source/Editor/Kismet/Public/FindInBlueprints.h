@@ -37,6 +37,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "FindInBlueprints.generated.h"
 
+#define UE_API KISMET_API
+
 class FBlueprintEditor;
 class FImaginaryFiBData;
 class FJsonValue;
@@ -275,7 +277,7 @@ enum class EFiBIndexAllPermission
 };
 
 /*Widget for searching for (functions/events) across all blueprints or just a single blueprint */
-class KISMET_API SFindInBlueprints: public SCompoundWidget
+class SFindInBlueprints: public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SFindInBlueprints )
@@ -290,11 +292,11 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SDockTab>, ContainingTab)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<class FBlueprintEditor> InBlueprintEditor = nullptr);
-	~SFindInBlueprints();
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<class FBlueprintEditor> InBlueprintEditor = nullptr);
+	UE_API ~SFindInBlueprints();
 
 	/** Focuses this widget's search box, and changes the mode as well, and optionally the search terms */
-	void FocusForUse(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false);
+	UE_API void FocusForUse(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false);
 
 	/**
 	 * Submits a search query
@@ -304,26 +306,26 @@ public:
 	 * @param InSearchOptions						Optional search parameters.
 	 * @param InOnSearchComplete					Callback when the search is complete, passing the filtered imaginary data (if any).
 	 */
-	void MakeSearchQuery(FString InSearchString, bool bInIsFindWithinBlueprint, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions(), FOnSearchComplete InOnSearchComplete = FOnSearchComplete());
+	UE_API void MakeSearchQuery(FString InSearchString, bool bInIsFindWithinBlueprint, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions(), FOnSearchComplete InOnSearchComplete = FOnSearchComplete());
 
 	/** Called when caching Blueprints is started */
-	void OnCacheStarted(EFiBCacheOpType InOpType, EFiBCacheOpFlags InOpFlags);
+	UE_API void OnCacheStarted(EFiBCacheOpType InOpType, EFiBCacheOpFlags InOpFlags);
 	
 	/** Called when caching Blueprints is complete */
-	void OnCacheComplete(EFiBCacheOpType InOpType, EFiBCacheOpFlags InOpFlags);
+	UE_API void OnCacheComplete(EFiBCacheOpType InOpType, EFiBCacheOpFlags InOpFlags);
 
 	/**
 	 * Asynchronously caches all Blueprints below a specified version.
 	 *
 	 * @param InOptions								Options to configure the caching task
 	 */
-	void CacheAllBlueprints(const FFindInBlueprintCachingOptions& InOptions);
+	UE_API void CacheAllBlueprints(const FFindInBlueprintCachingOptions& InOptions);
 
 	/** If this is a global find results widget, returns the host tab's unique ID. Otherwise, returns NAME_None. */
-	FName GetHostTabId() const;
+	UE_API FName GetHostTabId() const;
 
 	/** If this is a global find results widget, ask the host tab to close */
-	void CloseHostTab();
+	UE_API void CloseHostTab();
 
 	/** Determines if this context does not accept syncing from an external source */
 	bool IsLocked() const
@@ -332,113 +334,113 @@ public:
 	}
 
 	/** Determines whether a search query is actively in progress */
-	bool IsSearchInProgress() const;
+	UE_API bool IsSearchInProgress() const;
 
 	/** SWidget overrides */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** Clears the currently visible results */
-	void ClearResults();
+	UE_API void ClearResults();
 
 private:
 	/** Processes results of the ongoing async stream search */
-	EActiveTimerReturnType UpdateSearchResults( double InCurrentTime, float InDeltaTime );
+	UE_API EActiveTimerReturnType UpdateSearchResults( double InCurrentTime, float InDeltaTime );
 
 	/** Register any Find-in-Blueprint commands */
-	void RegisterCommands();
+	UE_API void RegisterCommands();
 
 	/*Called when user changes the text they are searching for */
-	void OnSearchTextChanged(const FText& Text);
+	UE_API void OnSearchTextChanged(const FText& Text);
 
 	/*Called when user changes commits text to the search box */
-	void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	UE_API void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	/* Get the children of a row */
-	void OnGetChildren( FSearchResult InItem, TArray< FSearchResult >& OutChildren );
+	UE_API void OnGetChildren( FSearchResult InItem, TArray< FSearchResult >& OutChildren );
 
 	/* Called when user double clicks on a new result */
-	void OnTreeSelectionDoubleClicked( FSearchResult Item );
+	UE_API void OnTreeSelectionDoubleClicked( FSearchResult Item );
 
 	/* Called when a new row is being generated */
-	TSharedRef<ITableRow> OnGenerateRow(FSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(FSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
 	
 	/** Launches a thread for streaming more content into the results widget */
-	void LaunchStreamThread(const FString& InSearchValue, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions(), FOnSearchComplete InOnSearchComplete = FOnSearchComplete());
+	UE_API void LaunchStreamThread(const FString& InSearchValue, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions(), FOnSearchComplete InOnSearchComplete = FOnSearchComplete());
 
 	/** Returns the percent complete on the search for the progress bar */
-	TOptional<float> GetPercentCompleteSearch() const;
+	UE_API TOptional<float> GetPercentCompleteSearch() const;
 
 	/** Returns the search bar visiblity for the given widget */
-	EVisibility GetSearchBarWidgetVisiblity(EFiBSearchBarWidget InSearchBarWidget) const;
+	UE_API EVisibility GetSearchBarWidgetVisiblity(EFiBSearchBarWidget InSearchBarWidget) const;
 
 	/** Adds the "cache" bar at the bottom of the Find-in-Blueprints widget, to notify the user that the search is incomplete */
-	void ConditionallyAddCacheBar();
+	UE_API void ConditionallyAddCacheBar();
 
 	/** Callback to remove the "cache" bar when a button is pressed */
-	FReply OnRemoveCacheBar();
+	UE_API FReply OnRemoveCacheBar();
 
 	/** Callback to return the cache bar's display text, informing the user of the situation */
-	FText GetCacheBarStatusText() const;
+	UE_API FText GetCacheBarStatusText() const;
 
 	/** Callback to return the current asset name during a cache operation */
-	FText GetCacheBarCurrentAssetName() const;
+	UE_API FText GetCacheBarCurrentAssetName() const;
 
 	/** Whether user is allowed to initiate loading and indexing all blueprints with out-of-date metadata */
-	bool CanCacheAllUnindexedBlueprints() const;
+	UE_API bool CanCacheAllUnindexedBlueprints() const;
 
 	/** Callback to cache all unindexed Blueprints */
-	FReply OnCacheAllUnindexedBlueprints();
+	UE_API FReply OnCacheAllUnindexedBlueprints();
 
 	/** Callback to export a list of all blueprints that need reindexing */
-	FReply OnExportUnindexedAssetList();
+	UE_API FReply OnExportUnindexedAssetList();
 
 	/** Callback to cache all Blueprints according to the given options */
-	FReply OnCacheAllBlueprints(const FFindInBlueprintCachingOptions& InOptions);
+	UE_API FReply OnCacheAllBlueprints(const FFindInBlueprintCachingOptions& InOptions);
 
 	/** Callback to cancel the caching process */
-	FReply OnCancelCacheAll();
+	UE_API FReply OnCancelCacheAll();
 
 	/** Retrieves the current index of the Blueprint caching process */
-	int32 GetCurrentCacheIndex() const;
+	UE_API int32 GetCurrentCacheIndex() const;
 
 	/** Gets the percent complete of the caching process */
-	TOptional<float> GetPercentCompleteCache() const;
+	UE_API TOptional<float> GetPercentCompleteCache() const;
 
 	/** Returns the caching bar's visibility, it goes invisible when there is nothing to be cached. The next search will remove this bar or make it visible again */
-	EVisibility GetCacheBarVisibility() const;
+	UE_API EVisibility GetCacheBarVisibility() const;
 
 	/** Returns the cache bar visibility for the given widget */
-	EVisibility GetCacheBarWidgetVisibility(EFiBCacheBarWidget InCacheBarWidget) const;
+	UE_API EVisibility GetCacheBarWidgetVisibility(EFiBCacheBarWidget InCacheBarWidget) const;
 
 	/** Returns TRUE if Blueprint caching is in progress */
-	bool IsCacheInProgress() const;
+	UE_API bool IsCacheInProgress() const;
 
 	/** Returns the BG image used for the cache bar */
-	const FSlateBrush* GetCacheBarImage() const;
+	UE_API const FSlateBrush* GetCacheBarImage() const;
 
 	/** Callback to build the context menu when right clicking in the tree */
-	TSharedPtr<SWidget> OnContextMenuOpening();
+	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Helper function to select all items */
-	void SelectAllItemsHelper(FSearchResult InItemToSelect);
+	UE_API void SelectAllItemsHelper(FSearchResult InItemToSelect);
 
 	/** Callback when user attempts to select all items in the search results */
-	void OnSelectAllAction();
+	UE_API void OnSelectAllAction();
 
 	/** Callback when user attempts to copy their selection in the Find-in-Blueprints */
-	void OnCopyAction();
+	UE_API void OnCopyAction();
 
 	/** Called when the user clicks the global find results button */
-	FReply OnOpenGlobalFindResults();
+	UE_API FReply OnOpenGlobalFindResults();
 
 	/** Called when the host tab is closed (if valid) */
-	void OnHostTabClosed(TSharedRef<SDockTab> DockTab);
+	UE_API void OnHostTabClosed(TSharedRef<SDockTab> DockTab);
 
 	/** Called when the lock button is clicked in a global find results tab */
-	FReply OnLockButtonClicked();
+	UE_API FReply OnLockButtonClicked();
 
 	/** Returns the image used for the lock button in a global find results tab */
-	const FSlateBrush* OnGetLockButtonImage() const;
+	UE_API const FSlateBrush* OnGetLockButtonImage() const;
 
 private:
 	/** Pointer back to the blueprint editor that owns us */
@@ -510,3 +512,5 @@ private:
 	/** True if cache bar should remain visible after a caching operation has ended */
 	bool bKeepCacheBarProgressVisible;
 };
+
+#undef UE_API

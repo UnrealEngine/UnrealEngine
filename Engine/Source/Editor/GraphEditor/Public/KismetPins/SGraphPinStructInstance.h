@@ -15,6 +15,8 @@
 
 #include "SGraphPinStructInstance.generated.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FStructOnScope;
 class IStructureDetailsView;
 class SComboButton;
@@ -29,7 +31,7 @@ struct FPropertyChangedEvent;
  * Then, pass in StructName::StaticStruct() when creating SGraphPinStructInstance from a pin factory
  */
 USTRUCT()
-struct GRAPHEDITOR_API FPinStructEditWrapper
+struct FPinStructEditWrapper
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ struct FDataTypeEditWrapper : public FPinStructEditWrapper
  * It can be used directly by passing in a StructEditWrapper parameter when creating from a pin factory
  * Or, it can be subclassed for other types of struct display
  */
-class GRAPHEDITOR_API SGraphPinStructInstance : public SGraphPin
+class SGraphPinStructInstance : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinStructInstance) 
@@ -78,37 +80,37 @@ public:
 		SLATE_ARGUMENT(const UScriptStruct*, StructEditWrapper)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
 	/** Parses the struct ata from the pin to fill in the struct instance */
-	virtual void ParseDefaultValueData();
+	UE_API virtual void ParseDefaultValueData();
 
 	/** Call to push changes from edit instance to pin */
-	virtual void SaveDefaultValueData();
+	UE_API virtual void SaveDefaultValueData();
 
 	/** Refreshes cached description and edit data after an edit change */
-	virtual void RefreshCachedData();
+	UE_API virtual void RefreshCachedData();
 
 	/** Creates widget used to edit the struct instance */
-	virtual TSharedRef<SWidget> GetEditContent();
+	UE_API virtual TSharedRef<SWidget> GetEditContent();
 
 	/** Creates widget for displaying preview on the pin */
-	virtual TSharedRef<SWidget> GetDescriptionContent();
+	UE_API virtual TSharedRef<SWidget> GetDescriptionContent();
 
 	/** Slate accessor to shows cached description value */
-	virtual FText GetCachedDescriptionText() const;
+	UE_API virtual FText GetCachedDescriptionText() const;
 
 	/** Returns the base instance inside EditStruct, if null this is assumed to be a subclass that overrides other functions */
-	virtual FPinStructEditWrapper* GetEditWrapper() const;
+	UE_API virtual FPinStructEditWrapper* GetEditWrapper() const;
 
 	/** Called when struct is modified by the details view */
-	virtual void PropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API virtual void PropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 
 
 	/** Combo Button widget used to show edit content */
@@ -123,3 +125,5 @@ protected:
 	/** Cached description text */
 	FText CachedDescription;
 };
+
+#undef UE_API

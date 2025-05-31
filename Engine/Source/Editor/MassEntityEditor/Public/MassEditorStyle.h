@@ -4,23 +4,27 @@
 
 #include "Styling/SlateStyle.h"
 
-class MASSENTITYEDITOR_API FMassEntityEditorStyle
+#define UE_API MASSENTITYEDITOR_API
+
+class FMassEntityEditorStyle
 {
 public:
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 	static TSharedPtr<ISlateStyle> Get() { return StyleSet; }
-	static FName GetStyleSetName();
+	static UE_API FName GetStyleSetName();
 
 	static const FSlateBrush* GetBrush(FName PropertyName, const ANSICHAR* Specifier = NULL)
 	{
 		return StyleSet->GetBrush(PropertyName, Specifier);
 	}
 
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
 
 
 private:
 
-	static TSharedPtr<FSlateStyleSet> StyleSet;
+	static UE_API TSharedPtr<FSlateStyleSet> StyleSet;
 };
+
+#undef UE_API

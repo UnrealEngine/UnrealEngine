@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,15 +6,17 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/SBoxPanel.h"
 
+#define UE_API SEQUENCER_API
+
 class SComboButton;
 
 /**
  * Specialized widget for handling horizontal clipping of filter widgets that go beyond the filter bar widget width.
  */
-class SEQUENCER_API SFilterBarClippingHorizontalBox : public SHorizontalBox
+class SFilterBarClippingHorizontalBox : public SHorizontalBox
 {
 public:
-	static TSharedRef<SWidget> WrapVerticalListWithHeading(const TSharedRef<SWidget>& InWidget, const FPointerEventHandler InMouseButtonUpEvent);
+	static UE_API TSharedRef<SWidget> WrapVerticalListWithHeading(const TSharedRef<SWidget>& InWidget, const FPointerEventHandler InMouseButtonUpEvent);
 
 	SLATE_BEGIN_ARGS(SFilterBarClippingHorizontalBox) 
 		: _IsFocusable(true)
@@ -23,16 +25,16 @@ public:
 		SLATE_ARGUMENT(bool, IsFocusable)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	TSharedRef<SComboButton> CreateWrapButton();
+	UE_API TSharedRef<SComboButton> CreateWrapButton();
 
 	/** Returns to index of the first clipped child */
 	int32 GetClippedIndex() const { return ClippedIndex; }
 
 protected:
 	//~ Begin SPanel
-	virtual void OnArrangeChildren(const FGeometry& InAllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	UE_API virtual void OnArrangeChildren(const FGeometry& InAllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 	//~ End SPanel
 
 	/** The button that is displayed when a toolbar or menubar is clipped */
@@ -53,3 +55,5 @@ protected:
 
 	bool bIsFocusable = true;
 };
+
+#undef UE_API

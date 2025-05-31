@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "BaseGizmos/TransformProxy.h"
 #include "EditorGizmos/TransformGizmo.h"
+
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class FLevelEditorViewportClient;
 class UEditorTransformGizmo;
@@ -14,37 +16,37 @@ class UTransformProxy;
  * Listens for key press of a specified modifier key, and if Level Viewport Gizmo is dragging, it duplicates current selection.
  * Currently used with Shift (see UDragToolsBehaviorSource)
  */
-class EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorMoveCameraWithObject
+class FEditorMoveCameraWithObject
 	: public IModifierToggleBehaviorTarget
 	, public FGCObject
 {
 public:
-	FEditorMoveCameraWithObject(UInteractiveToolManager* InToolManager);
+	UE_API FEditorMoveCameraWithObject(UInteractiveToolManager* InToolManager);
 
-	virtual ~FEditorMoveCameraWithObject() override;
+	UE_API virtual ~FEditorMoveCameraWithObject() override;
 
 protected:
 	//~Begin IModifierToggleBehaviorTarget
-	virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
 	//~End IModifierToggleBehaviorTarget
 
 	//~Begin FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FEditorMoveCameraWithObject");
 	}
 	//~End FGCObject
 
-	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
-	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
-	void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
+	UE_API void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
+	UE_API void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
+	UE_API void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
 
-	void Initialize();
-	void Reset();
+	UE_API void Initialize();
+	UE_API void Reset();
 
-	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
-	void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
+	UE_API void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
+	UE_API void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
 
 private:
 	TObjectPtr<UInteractiveToolManager> ToolManager;
@@ -57,3 +59,5 @@ private:
 	FDelegateHandle OnEndPivotEditDelegate;
 	FDelegateHandle OnTransformChangedDelegate;
 };
+
+#undef UE_API

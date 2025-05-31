@@ -8,7 +8,7 @@
 /**
  * Factory that creates a unique DesignerExtension when a UMG designer is created.
  */
-class UMGEDITOR_API IDesignerExtensionFactory
+class IDesignerExtensionFactory
 {
 public:
 	virtual ~IDesignerExtensionFactory() { }
@@ -28,7 +28,7 @@ public:
 /**
  * Designer Extensibility Manager keep a series of Designer Extensions. See FDesignerExtension class for more information.
  */
-class UMGEDITOR_API FDesignerExtensibilityManager
+class FDesignerExtensibilityManager
 {
 public:
 	UE_DEPRECATED(4.26, "AddDesignerExtension is deprecated, use the IDesignerExtensibilityFactory instead.")

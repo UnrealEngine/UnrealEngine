@@ -27,6 +27,8 @@
 #include "Widgets/SWidget.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+#define UE_API KISMET_API
+
 class FBlueprintEditor;
 class FMenuBuilder;
 class FUICommandInfo;
@@ -82,59 +84,59 @@ public:
 	virtual void RegisterCommands() override;
 };
 
-class KISMET_API SMyBlueprint : public SCompoundWidget
+class SMyBlueprint : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SMyBlueprint ) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FBlueprintEditor> InBlueprintEditor, const UBlueprint* InBlueprint = nullptr);
-	~SMyBlueprint();
+	UE_API void Construct(const FArguments& InArgs, TWeakPtr<FBlueprintEditor> InBlueprintEditor, const UBlueprint* InBlueprint = nullptr);
+	UE_API ~SMyBlueprint();
 
 	void SetInspector( TSharedPtr<SKismetInspector> InInspector ) { Inspector = InInspector ; }
 
 	/* SWidget interface */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/* Reset the last pin type settings to default. */
-	void ResetLastPinType();
+	UE_API void ResetLastPinType();
 
 	/** Refreshes the graph action menu */
-	void Refresh();
+	UE_API void Refresh();
 	void SetFocusedGraph(UEdGraph* InEdGraph) { EdGraph = InEdGraph; }
 	
 	/** Accessor for getting the current selection as a K2 graph */
-	FEdGraphSchemaAction_K2Graph* SelectionAsGraph() const;
+	UE_API FEdGraphSchemaAction_K2Graph* SelectionAsGraph() const;
 
 	/** Accessor for getting the current selection as a K2 enum */
-	FEdGraphSchemaAction_K2Enum* SelectionAsEnum() const;
+	UE_API FEdGraphSchemaAction_K2Enum* SelectionAsEnum() const;
 
 	/** Accessor for getting the current selection as a K2 enum */
-	FEdGraphSchemaAction_K2Struct* SelectionAsStruct() const;
+	UE_API FEdGraphSchemaAction_K2Struct* SelectionAsStruct() const;
 
 	/** Accessor for getting the current selection as a K2 var */
-	FEdGraphSchemaAction_K2Var* SelectionAsVar() const;
+	UE_API FEdGraphSchemaAction_K2Var* SelectionAsVar() const;
 	
 	/** Accessor for getting the current selection as a K2 delegate */
-	FEdGraphSchemaAction_K2Delegate* SelectionAsDelegate() const;
+	UE_API FEdGraphSchemaAction_K2Delegate* SelectionAsDelegate() const;
 
 	/** Accessor for getting the current selection as a K2 event */
-	FEdGraphSchemaAction_K2Event* SelectionAsEvent() const;
+	UE_API FEdGraphSchemaAction_K2Event* SelectionAsEvent() const;
 	
 	/** Accessor for getting the current selection as a K2 Input Action */
-	FEdGraphSchemaAction_K2InputAction* SelectionAsInputAction() const;
+	UE_API FEdGraphSchemaAction_K2InputAction* SelectionAsInputAction() const;
 
 	/** Accessor for getting the current selection as a K2 local var */
-	FEdGraphSchemaAction_K2LocalVar* SelectionAsLocalVar() const;
+	UE_API FEdGraphSchemaAction_K2LocalVar* SelectionAsLocalVar() const;
 
 	/** Accessor for getting the current selection as a K2 blueprint base variable */
-	FEdGraphSchemaAction_BlueprintVariableBase* SelectionAsBlueprintVariable() const;
+	UE_API FEdGraphSchemaAction_BlueprintVariableBase* SelectionAsBlueprintVariable() const;
 
 	/** Accessor for determining if the current selection is a category*/
-	bool SelectionIsCategory() const;
+	UE_API bool SelectionIsCategory() const;
 	
-	void EnsureLastPinTypeValid();
+	UE_API void EnsureLastPinTypeValid();
 
 	/** Gets the last pin type selected by this widget, or by the function editor */
 	FEdGraphPinType& GetLastPinTypeUsed() {EnsureLastPinTypeValid(); return LastPinType;}
@@ -153,96 +155,96 @@ public:
 	 * Fills the supplied array with the currently selected objects
 	 * @param OutSelectedItems The array to fill.
 	 */
-	void GetSelectedItemsForContextMenu(TArray<FComponentEventConstructionData>& OutSelectedItems) const;
+	UE_API void GetSelectedItemsForContextMenu(TArray<FComponentEventConstructionData>& OutSelectedItems) const;
 
 	/** Called to reset the search filter */
-	void OnResetItemFilter();
+	UE_API void OnResetItemFilter();
 
 	/** Selects an item by name in either the main graph action menu or the local one */
-	void SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo = ESelectInfo::Direct, int32 SectionId = INDEX_NONE, bool bIsCategory = false);
+	UE_API void SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo = ESelectInfo::Direct, int32 SectionId = INDEX_NONE, bool bIsCategory = false);
 
 	/** Clears the selection in the graph action menus */
-	void ClearGraphActionMenuSelection();
+	UE_API void ClearGraphActionMenuSelection();
 
 	/** Initiates a rename on the selected action node, if possible */
-	void OnRequestRenameOnActionNode();
+	UE_API void OnRequestRenameOnActionNode();
 
 	/** Expands any category with the associated name */
-	void ExpandCategory(const FText& CategoryName);
+	UE_API void ExpandCategory(const FText& CategoryName);
 
 	/** Move the category before the target category */
-	bool MoveCategoryBeforeCategory( const FText& CategoryToMove, const FText& TargetCategory );
+	UE_API bool MoveCategoryBeforeCategory( const FText& CategoryToMove, const FText& TargetCategory );
 	
 	/** Callbacks for Paste Commands */
-	void OnPasteGeneric();
-	bool CanPasteGeneric();
+	UE_API void OnPasteGeneric();
+	UE_API bool CanPasteGeneric();
 private:
 	/** Creates widgets for the graph schema actions */
-	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
+	UE_API TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
 
 	/** Callback used to populate all actions list in SGraphActionMenu */
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
-	void CollectStaticSections(TArray<int32>& StaticSectionIDs);
-	void AddEventForFunctionGraph(UEdGraph* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty(), bool bAddChildGraphs = true) const;
-	void GetChildGraphs(UEdGraph* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty()) const;
-	void GetChildEvents(UEdGraph const* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty(), bool bInAddChildGraphs = true) const;
-	void GetLocalVariables(FGraphActionSort& SortList) const;
+	UE_API void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
+	UE_API void CollectStaticSections(TArray<int32>& StaticSectionIDs);
+	UE_API void AddEventForFunctionGraph(UEdGraph* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty(), bool bAddChildGraphs = true) const;
+	UE_API void GetChildGraphs(UEdGraph* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty()) const;
+	UE_API void GetChildEvents(UEdGraph const* EdGraph, int32 const SectionId, FGraphActionSort& SortList, const FText& ParentCategory = FText::GetEmpty(), bool bInAddChildGraphs = true) const;
+	UE_API void GetLocalVariables(FGraphActionSort& SortList) const;
 	
 	/** Handles the visibility of the local action list */
-	EVisibility GetLocalActionsListVisibility() const;
+	UE_API EVisibility GetLocalActionsListVisibility() const;
 
 	/** Callbacks for the graph action menu */
-	FReply OnActionDragged(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, const FPointerEvent& MouseEvent);
-	FReply OnCategoryDragged(const FText& InCategory, const FPointerEvent& MouseEvent);
-	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions);
-	void OnActionSelectedHelper(TSharedPtr<FEdGraphSchemaAction> InAction, TWeakPtr< FBlueprintEditor > InBlueprintEditor, UBlueprint* Blueprint, TSharedRef<SKismetInspector> Inspector);
-	void OnGlobalActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, ESelectInfo::Type InSelectionType);
-	void OnActionDoubleClicked(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions);
-	void ExecuteAction(TSharedPtr<FEdGraphSchemaAction> InAction);
-	TSharedPtr<SWidget> OnContextMenuOpening();
+	UE_API FReply OnActionDragged(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, const FPointerEvent& MouseEvent);
+	UE_API FReply OnCategoryDragged(const FText& InCategory, const FPointerEvent& MouseEvent);
+	UE_API void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions);
+	UE_API void OnActionSelectedHelper(TSharedPtr<FEdGraphSchemaAction> InAction, TWeakPtr< FBlueprintEditor > InBlueprintEditor, UBlueprint* Blueprint, TSharedRef<SKismetInspector> Inspector);
+	UE_API void OnGlobalActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, ESelectInfo::Type InSelectionType);
+	UE_API void OnActionDoubleClicked(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions);
+	UE_API void ExecuteAction(TSharedPtr<FEdGraphSchemaAction> InAction);
+	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 
-	TSharedRef<SWidget> CreateAddNewMenuWidget();
-	void BuildAddNewMenu(FMenuBuilder& MenuBuilder);
-	TSharedRef<SWidget> CreateAddToSectionButton(int32 InSectionID, TWeakPtr<SWidget> WeakRowWidget, FText AddNewText, FName MetaDataTag);
+	UE_API TSharedRef<SWidget> CreateAddNewMenuWidget();
+	UE_API void BuildAddNewMenu(FMenuBuilder& MenuBuilder);
+	UE_API TSharedRef<SWidget> CreateAddToSectionButton(int32 InSectionID, TWeakPtr<SWidget> WeakRowWidget, FText AddNewText, FName MetaDataTag);
 
-	void OnCategoryNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, TWeakPtr< struct FGraphActionNode > InAction );
-	bool CanRequestRenameOnActionNode(TWeakPtr<struct FGraphActionNode> InSelectedNode) const;
-	FText OnGetSectionTitle( int32 InSectionID );
-	TSharedRef<SWidget> OnGetSectionWidget( TSharedRef<SWidget> RowWidget, int32 InSectionID );
-	EVisibility OnGetSectionTextVisibility(TWeakPtr<SWidget> RowWidget, int32 InSectionID) const;
-	TSharedRef<SWidget> OnGetFunctionListMenu();
-	void BuildOverridableFunctionsMenu(FMenuBuilder& MenuBuilder);
-	FReply OnAddButtonClickedOnSection(int32 InSectionID);
-	bool CanAddNewElementToSection(int32 InSectionID) const;
+	UE_API void OnCategoryNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, TWeakPtr< struct FGraphActionNode > InAction );
+	UE_API bool CanRequestRenameOnActionNode(TWeakPtr<struct FGraphActionNode> InSelectedNode) const;
+	UE_API FText OnGetSectionTitle( int32 InSectionID );
+	UE_API TSharedRef<SWidget> OnGetSectionWidget( TSharedRef<SWidget> RowWidget, int32 InSectionID );
+	UE_API EVisibility OnGetSectionTextVisibility(TWeakPtr<SWidget> RowWidget, int32 InSectionID) const;
+	UE_API TSharedRef<SWidget> OnGetFunctionListMenu();
+	UE_API void BuildOverridableFunctionsMenu(FMenuBuilder& MenuBuilder);
+	UE_API FReply OnAddButtonClickedOnSection(int32 InSectionID);
+	UE_API bool CanAddNewElementToSection(int32 InSectionID) const;
 
-	bool HandleActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const;
+	UE_API bool HandleActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const;
 
 	/** Support functions for checkbox to manage displaying user variables only */
-	bool IsShowingInheritedVariables() const;
-	void OnToggleShowInheritedVariables();
+	UE_API bool IsShowingInheritedVariables() const;
+	UE_API void OnToggleShowInheritedVariables();
 
 	/** Support functions for view options for Show Empty Sections */
-	void OnToggleShowEmptySections();
-	bool IsShowingEmptySections() const;
+	UE_API void OnToggleShowEmptySections();
+	UE_API bool IsShowingEmptySections() const;
 	
 	/** Support functions for view options for Show Replicated Variables only */
-	void OnToggleShowReplicatedVariablesOnly();
-	bool IsShowingReplicatedVariablesOnly() const;
+	UE_API void OnToggleShowReplicatedVariablesOnly();
+	UE_API bool IsShowingReplicatedVariablesOnly() const;
 
 	/** Support functions for view options for bAlwaysShowInterfacesInOverrides blueprint editor setting */
-	void OnToggleAlwaysShowInterfacesInOverrides();
-	bool GetAlwaysShowInterfacesInOverrides() const;
+	UE_API void OnToggleAlwaysShowInterfacesInOverrides();
+	UE_API bool GetAlwaysShowInterfacesInOverrides() const;
 
 	/** Support functions for view options for bShowParentClassInOverrides blueprint editor setting */
-	void OnToggleShowParentClassInOverrides();
-	bool GetShowParentClassInOverrides() const;
+	UE_API void OnToggleShowParentClassInOverrides();
+	UE_API bool GetShowParentClassInOverrides() const;
 
 	/** Support functions for view options for bShowAccessSpecifier blueprint editor setting */
-	void OnToggleShowAccessSpecifier();
-	bool GetShowAccessSpecifier() const;
+	UE_API void OnToggleShowAccessSpecifier();
+	UE_API bool GetShowAccessSpecifier() const;
 
 	/** Helper function to open the selected graph */
-	void OpenGraph(FDocumentTracker::EOpenDocumentCause InCause, bool bOpenExternalGraphInNewEditor = false);
+	UE_API void OpenGraph(FDocumentTracker::EOpenDocumentCause InCause, bool bOpenExternalGraphInNewEditor = false);
 
 	/**
 	* Check if the override of a given function is most likely desired as a blueprint function 
@@ -252,84 +254,84 @@ private:
 	* 
 	* @return	True if the function is desired as a function, false if desired as an event
 	*/
-	bool IsImplementationDesiredAsFunction(const UFunction* OverrideFunc) const;
+	UE_API bool IsImplementationDesiredAsFunction(const UFunction* OverrideFunc) const;
 
 	/** Callbacks for commands */
-	void OnOpenGraph();
-	void OnOpenGraphInNewTab();
-	void OnOpenExternalGraph();
-	bool CanOpenGraph() const;
-	bool CanOpenExternalGraph() const;
-	bool CanFocusOnNode() const;
-	void OnFocusNode();
-	void OnFocusNodeInNewTab();
-	void OnImplementFunction();
-	void ImplementFunction(TSharedPtr<FEdGraphSchemaAction_K2Graph> GraphAction);
-	void ImplementFunction(FEdGraphSchemaAction_K2Graph* GraphAction);
-	bool CanImplementFunction() const;
-	void OnFindReference(bool bSearchAllBlueprints, const EGetFindReferenceSearchStringFlags Flags);
-	bool CanFindReference() const;
-	void OnFindAndReplaceReference();
-	bool CanFindAndReplaceReference() const;
-	void OnDeleteEntry();
-	bool CanDeleteEntry() const;
-	FReply OnAddNewLocalVariable();
-	bool CanRequestRenameOnActionNode() const;
-	bool IsDuplicateActionVisible() const;
-	bool CanDuplicateAction() const;
-	void OnDuplicateAction();
-	void GotoNativeCodeVarDefinition();
-	bool IsNativeVariable() const;
-	void OnMoveToParent();
-	bool CanMoveVariableToParent() const;
-	bool CanMoveFunctionToParent() const;
-	void OnCopy();
-	bool CanCopy() const;
-	void OnCut();
-	bool CanCut() const;
-	void OnPasteVariable();
-	void OnPasteLocalVariable();
-	bool CanPasteVariable() const;
-	bool CanPasteLocalVariable() const;
-	void OnPasteFunction();
-	bool CanPasteFunction() const;
-	void OnPasteMacro();
-	bool CanPasteMacro() const;
+	UE_API void OnOpenGraph();
+	UE_API void OnOpenGraphInNewTab();
+	UE_API void OnOpenExternalGraph();
+	UE_API bool CanOpenGraph() const;
+	UE_API bool CanOpenExternalGraph() const;
+	UE_API bool CanFocusOnNode() const;
+	UE_API void OnFocusNode();
+	UE_API void OnFocusNodeInNewTab();
+	UE_API void OnImplementFunction();
+	UE_API void ImplementFunction(TSharedPtr<FEdGraphSchemaAction_K2Graph> GraphAction);
+	UE_API void ImplementFunction(FEdGraphSchemaAction_K2Graph* GraphAction);
+	UE_API bool CanImplementFunction() const;
+	UE_API void OnFindReference(bool bSearchAllBlueprints, const EGetFindReferenceSearchStringFlags Flags);
+	UE_API bool CanFindReference() const;
+	UE_API void OnFindAndReplaceReference();
+	UE_API bool CanFindAndReplaceReference() const;
+	UE_API void OnDeleteEntry();
+	UE_API bool CanDeleteEntry() const;
+	UE_API FReply OnAddNewLocalVariable();
+	UE_API bool CanRequestRenameOnActionNode() const;
+	UE_API bool IsDuplicateActionVisible() const;
+	UE_API bool CanDuplicateAction() const;
+	UE_API void OnDuplicateAction();
+	UE_API void GotoNativeCodeVarDefinition();
+	UE_API bool IsNativeVariable() const;
+	UE_API void OnMoveToParent();
+	UE_API bool CanMoveVariableToParent() const;
+	UE_API bool CanMoveFunctionToParent() const;
+	UE_API void OnCopy();
+	UE_API bool CanCopy() const;
+	UE_API void OnCut();
+	UE_API bool CanCut() const;
+	UE_API void OnPasteVariable();
+	UE_API void OnPasteLocalVariable();
+	UE_API bool CanPasteVariable() const;
+	UE_API bool CanPasteLocalVariable() const;
+	UE_API void OnPasteFunction();
+	UE_API bool CanPasteFunction() const;
+	UE_API void OnPasteMacro();
+	UE_API bool CanPasteMacro() const;
 
 	/** Gets the currently selected Category or returns default category name */
-	FText GetPasteCategory() const;
+	UE_API FText GetPasteCategory() const;
 
 	/** Callback when the filter is changed, forces the action tree(s) to filter */
-	void OnFilterTextChanged( const FText& InFilterText );
+	UE_API void OnFilterTextChanged( const FText& InFilterText );
 
 	/** Callback for the action trees to get the filter text */
-	FText GetFilterText() const;
+	UE_API FText GetFilterText() const;
 
 	/** Checks if the selected action has context menu */
-	bool SelectionHasContextMenu() const;
+	UE_API bool SelectionHasContextMenu() const;
 
 	/** Update Node Create Analytic */
-	void UpdateNodeCreation();
+	UE_API void UpdateNodeCreation();
 
 	/** Returns the displayed category, if any, of a graph */
-	FText GetGraphCategory(UEdGraph* InGraph) const;
+	UE_API FText GetGraphCategory(UEdGraph* InGraph) const;
 
 	/** Helper function to delete a graph in the MyBlueprint window */
-	void OnDeleteGraph(UEdGraph* InGraph, EEdGraphSchemaAction_K2Graph::Type);
+	UE_API void OnDeleteGraph(UEdGraph* InGraph, EEdGraphSchemaAction_K2Graph::Type);
 
 	/** Helper function to delete a delegate in the MyBlueprint window */
-	void OnDeleteDelegate(FEdGraphSchemaAction_K2Delegate* InDelegateAction);
+	UE_API void OnDeleteDelegate(FEdGraphSchemaAction_K2Delegate* InDelegateAction);
 
-	UEdGraph* GetFocusedGraph() const;
+	UE_API UEdGraph* GetFocusedGraph() const;
 
 	/** Delegate to hook us into non-structural Blueprint object post-change events */
-	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
 	/** Helper function indicating whehter we're in editing mode, and can modify the target blueprint */
-	bool IsEditingMode() const;
+	UE_API bool IsEditingMode() const;
 
 	/** Determine whether an FEdGraphSchemaAction is associated with an event */
-	static bool IsAnInterfaceEvent(FEdGraphSchemaAction_K2Graph* InAction);
+	static UE_API bool IsAnInterfaceEvent(FEdGraphSchemaAction_K2Graph* InAction);
 
 private:
 	/** List of UI Commands for this scope */
@@ -378,3 +380,5 @@ private:
 	/** If set we'll show only replicated variables (local to a particular blueprint view). */
 	bool bShowReplicatedVariablesOnly;
 };
+
+#undef UE_API

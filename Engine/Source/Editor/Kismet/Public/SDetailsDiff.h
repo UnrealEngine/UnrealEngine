@@ -21,7 +21,7 @@ class FDetailsDiffControl;
 enum class EAssetEditorCloseReason : uint8;
 
 /** Panel used to display the details */
-struct KISMET_API FDetailsDiffPanel
+struct FDetailsDiffPanel
 {
 	/** The asset that owns the details view we are showing */
 	const UObject*				Object = nullptr;
@@ -40,7 +40,7 @@ private:
 };
 
 /* Visual Diff between two Assets */
-class  KISMET_API SDetailsDiff: public SCompoundWidget
+class  SDetailsDiff: public SCompoundWidget
 {
 public:
 
@@ -67,54 +67,54 @@ public:
 		SLATE_EVENT(FRowHighlightColor, RowHighlightColor)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SDetailsDiff();
+	KISMET_API void Construct(const FArguments& InArgs);
+	KISMET_API virtual ~SDetailsDiff();
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	KISMET_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Called when user clicks on an entry in the listview of differences */
-	void OnDiffListSelectionChanged(TSharedPtr<struct FDiffResultItem> TheDiff);
+	KISMET_API void OnDiffListSelectionChanged(TSharedPtr<struct FDiffResultItem> TheDiff);
 
 	/** Helper function for generating an empty widget */
-	static TSharedRef<SWidget> DefaultEmptyPanel();
+	static KISMET_API TSharedRef<SWidget> DefaultEmptyPanel();
 
 	/** Helper function to create a window that holds a diff widget */
-	static TSharedRef<SDetailsDiff> CreateDiffWindow(FText WindowTitle, const UObject* OldObject, const UObject* NewObject, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision);
+	static KISMET_API TSharedRef<SDetailsDiff> CreateDiffWindow(FText WindowTitle, const UObject* OldObject, const UObject* NewObject, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision);
 
 	/** Helper function to create a window that holds a diff widget (default window title) */
-	static TSharedRef<SDetailsDiff> CreateDiffWindow(const UObject* OldObject, const UObject* NewObject, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
+	static KISMET_API TSharedRef<SDetailsDiff> CreateDiffWindow(const UObject* OldObject, const UObject* NewObject, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
 
 	/** Enables actions like "Choose Left" and "Choose Right" which will modify the OutputObject */
-	void SetOutputObject(UObject* OutputObject);
+	KISMET_API void SetOutputObject(UObject* OutputObject);
 	
 	/** Return a serialized buffer of change requests made by the user */
-	UObject* GetOutputObject() const;
+	KISMET_API UObject* GetOutputObject() const;
 
 	/** Returns whether SetOutputObject was called with a valid object */
-	bool IsOutputEnabled() const;
+	KISMET_API bool IsOutputEnabled() const;
 
-	void ReportMergeConflicts(const TMap<FString, TMap<FPropertySoftPath, ETreeDiffResult>>& Conflicts);
+	KISMET_API void ReportMergeConflicts(const TMap<FString, TMap<FPropertySoftPath, ETreeDiffResult>>& Conflicts);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWindowClosedEvent, TSharedRef<SDetailsDiff>)
 	FOnWindowClosedEvent OnWindowClosedEvent;
 protected:
 	/** Called when user clicks button to go to next difference */
-	void NextDiff();
+	KISMET_API void NextDiff();
 
 	/** Called when user clicks button to go to prev difference */
-	void PrevDiff();
+	KISMET_API void PrevDiff();
 
 	/** Called to determine whether we have a list of differences to cycle through */
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	KISMET_API bool HasNextDiff() const;
+	KISMET_API bool HasPrevDiff() const;
 	
 	/** Function used to generate the list of differences and the widgets needed to calculate that list */
-	void GenerateDifferencesList();
+	KISMET_API void GenerateDifferencesList();
 
 	/** Called when editor may need to be closed */
-	void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
+	KISMET_API void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
 
-	void OnObjectReplaced(const FCoreUObjectDelegates::FReplacementObjectMap& Replacements);
+	KISMET_API void OnObjectReplaced(const FCoreUObjectDelegates::FReplacementObjectMap& Replacements);
 
 	struct FDiffControl
 	{
@@ -128,17 +128,17 @@ protected:
 		TSharedPtr< class IDiffControl > DiffControl;
 	};
 
-	FDiffControl GenerateDetailsPanel(const TFunction<const UObject*(const UObject*)>& Redirector = nullptr);
+	KISMET_API FDiffControl GenerateDetailsPanel(const TFunction<const UObject*(const UObject*)>& Redirector = nullptr);
 
-	TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget,const FText& InRevisionText) const;
+	KISMET_API TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget,const FText& InRevisionText) const;
 
 	/** Accessor and event handler for toggling between diff view modes (defaults, components, graph view, interface, macro): */
-	void SetCurrentMode(FName NewMode);
-	void RefreshCurrentModePanel();
+	KISMET_API void SetCurrentMode(FName NewMode);
+	KISMET_API void RefreshCurrentModePanel();
 	FName GetCurrentMode() const { return CurrentMode; }
-	void OnModeChanged(const FName& InNewViewMode) const;
+	KISMET_API void OnModeChanged(const FName& InNewViewMode) const;
 
-	void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
+	KISMET_API void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
 
 	FName CurrentMode;
 

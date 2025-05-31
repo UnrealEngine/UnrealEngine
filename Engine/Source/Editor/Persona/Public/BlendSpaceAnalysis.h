@@ -10,6 +10,8 @@
 
 #include "BlendSpaceAnalysis.generated.h"
 
+#define UE_API PERSONA_API
+
 #define LOCTEXT_NAMESPACE "BlendSpaceAnalysis"
 //#define ANALYSIS_VERBOSE_LOG
 
@@ -83,12 +85,12 @@ enum class EAnalysisEulerAxis : uint8
  * the parameters used by the engine functions. User defined can inherit from this and add their own - then the
  * user-defined MakeCache function should replace any base class cache that is passed in with their own.
 */
-UCLASS()
-class PERSONA_API UCachedAnalysisProperties : public UObject
+UCLASS(MinimalAPI)
+class UCachedAnalysisProperties : public UObject
 {
 	GENERATED_BODY()
 public:
-	void CopyFrom(const UCachedAnalysisProperties& Other);
+	UE_API void CopyFrom(const UCachedAnalysisProperties& Other);
 	EAnalysisLinearAxis     LinearFunctionAxis = EAnalysisLinearAxis::PlusX;
 	EAnalysisEulerAxis      EulerFunctionAxis = EAnalysisEulerAxis::Pitch;
 	FBoneSocketTarget       BoneSocket1;
@@ -103,8 +105,8 @@ public:
 	float                   EndTimeFraction = 1.0f;
 };
 
-UCLASS(Abstract)
-class PERSONA_API ULinearAnalysisPropertiesBase : public UAnalysisProperties
+UCLASS(MinimalAPI, Abstract)
+class ULinearAnalysisPropertiesBase : public UAnalysisProperties
 {
 	GENERATED_BODY()
 public:
@@ -135,13 +137,13 @@ public:
 	float EndTimeFraction = 1.0f;
 };
 
-UCLASS()
-class PERSONA_API ULinearAnalysisProperties : public ULinearAnalysisPropertiesBase
+UCLASS(MinimalAPI)
+class ULinearAnalysisProperties : public ULinearAnalysisPropertiesBase
 {
 	GENERATED_BODY()
 public:
-	void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
-	void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
+	UE_API void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
+	UE_API void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
 
 	/** Axis for the analysis function */
 	UPROPERTY(EditAnywhere, DisplayName = "Axis", Category = AnalysisProperties)
@@ -149,13 +151,13 @@ public:
 };
 
 
-UCLASS()
-class PERSONA_API UEulerAnalysisProperties : public UAnalysisProperties
+UCLASS(MinimalAPI)
+class UEulerAnalysisProperties : public UAnalysisProperties
 {
 	GENERATED_BODY()
 public:
-	void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
-	void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
+	UE_API void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
+	UE_API void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
 
 	/** Axis for the analysis function */
 	UPROPERTY(EditAnywhere, DisplayName = "Axis", Category = AnalysisProperties)
@@ -961,3 +963,4 @@ static bool CalculateOrientationRate(
 
 #undef LOCTEXT_NAMESPACE
 
+#undef UE_API

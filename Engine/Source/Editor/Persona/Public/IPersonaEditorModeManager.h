@@ -7,6 +7,8 @@
 
 #include "IPersonaEditorModeManager.generated.h"
 
+#define UE_API PERSONA_API
+
 UINTERFACE(MinimalAPI)
 class UPersonaManagerContext : public UInterface
 {
@@ -34,16 +36,16 @@ public:
 
 class IPersonaEditorModeManager;
 
-UCLASS()
-class PERSONA_API UPersonaEditorModeManagerContext : public UObject, public IPersonaManagerContext
+UCLASS(MinimalAPI)
+class UPersonaEditorModeManagerContext : public UObject, public IPersonaManagerContext
 {
 	GENERATED_BODY()
 public:
 	// Only for use by FAnimationViewportClient::GetPersonaModeManager for compatibility
-	IPersonaEditorModeManager* GetPersonaEditorModeManager() const;
-	virtual bool GetCameraTarget(FSphere& OutTarget) const override;
-	virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugText) const override;
-	virtual void SetFocusInViewport();
+	UE_API IPersonaEditorModeManager* GetPersonaEditorModeManager() const;
+	UE_API virtual bool GetCameraTarget(FSphere& OutTarget) const override;
+	UE_API virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugText) const override;
+	UE_API virtual void SetFocusInViewport();
 private:
 	IPersonaEditorModeManager* ModeManager = nullptr;
 	static UPersonaEditorModeManagerContext* CreateFor(IPersonaEditorModeManager* InModeManager)
@@ -64,3 +66,5 @@ public:
 private:
 	TObjectPtr<UPersonaEditorModeManagerContext> PersonaModeManagerContext{UPersonaEditorModeManagerContext::CreateFor(this)};
 };
+
+#undef UE_API

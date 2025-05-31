@@ -26,6 +26,8 @@
 #include "Designer/SDesignSurface.h"
 #include "UMGEditorProjectSettings.h"
 
+#define UE_API UMGEDITOR_API
+
 class FMenuBuilder;
 class FScopedTransaction;
 class SBox;
@@ -43,60 +45,60 @@ class UWidgetEditingProjectSettings;
 /**
  * The designer for widgets.  Allows for laying out widgets in a drag and drop environment.
  */
-class UMGEDITOR_API SDesignerView : public SDesignSurface, public FGCObject, public IUMGDesigner
+class SDesignerView : public SDesignSurface, public FGCObject, public IUMGDesigner
 {
 public:
 
 	SLATE_BEGIN_ARGS( SDesignerView ) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<class FWidgetBlueprintEditor> InBlueprintEditor);
-	virtual ~SDesignerView();
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<class FWidgetBlueprintEditor> InBlueprintEditor);
+	UE_API virtual ~SDesignerView();
 
-	EActiveTimerReturnType EnsureTick(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType EnsureTick(double InCurrentTime, float InDeltaTime);
 
-	TSharedRef<SWidget> CreateOverlayUI();
+	UE_API TSharedRef<SWidget> CreateOverlayUI();
 
 	// SWidget interface
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	// End of SWidget interface
 
-	void Register(TSharedRef<FDesignerExtension> Extension);
-	void Unregister(TSharedRef<FDesignerExtension> Extension);
+	UE_API void Register(TSharedRef<FDesignerExtension> Extension);
+	UE_API void Unregister(TSharedRef<FDesignerExtension> Extension);
 
 	// IUMGDesigner interface
-	virtual float GetPreviewScale() const override;
-	virtual const TSet<FWidgetReference>& GetSelectedWidgets() const override;
-	virtual FWidgetReference GetSelectedWidget() const override;
-	virtual ETransformMode::Type GetTransformMode() const override;
-	virtual FGeometry GetDesignerGeometry() const override;
-	virtual FVector2D GetWidgetOriginAbsolute() const;
-	virtual bool GetWidgetGeometry(const FWidgetReference& Widget, FGeometry& Geometry) const override;
-	virtual bool GetWidgetGeometry(const UWidget* PreviewWidget, FGeometry& Geometry) const override;
-	virtual bool GetWidgetParentGeometry(const FWidgetReference& Widget, FGeometry& Geometry) const override;
-	virtual FGeometry MakeGeometryWindowLocal(const FGeometry& WidgetGeometry) const override;
-	virtual void MarkDesignModifed(bool bRequiresRecompile) override;
-	virtual void PushDesignerMessage(const FText& Message) override;
-	virtual void PopDesignerMessage() override;
+	UE_API virtual float GetPreviewScale() const override;
+	UE_API virtual const TSet<FWidgetReference>& GetSelectedWidgets() const override;
+	UE_API virtual FWidgetReference GetSelectedWidget() const override;
+	UE_API virtual ETransformMode::Type GetTransformMode() const override;
+	UE_API virtual FGeometry GetDesignerGeometry() const override;
+	UE_API virtual FVector2D GetWidgetOriginAbsolute() const;
+	UE_API virtual bool GetWidgetGeometry(const FWidgetReference& Widget, FGeometry& Geometry) const override;
+	UE_API virtual bool GetWidgetGeometry(const UWidget* PreviewWidget, FGeometry& Geometry) const override;
+	UE_API virtual bool GetWidgetParentGeometry(const FWidgetReference& Widget, FGeometry& Geometry) const override;
+	UE_API virtual FGeometry MakeGeometryWindowLocal(const FGeometry& WidgetGeometry) const override;
+	UE_API virtual void MarkDesignModifed(bool bRequiresRecompile) override;
+	UE_API virtual void PushDesignerMessage(const FText& Message) override;
+	UE_API virtual void PopDesignerMessage() override;
 	// End of IUMGDesigner interface
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("SDesignerView");
@@ -106,143 +108,143 @@ public:
 public:
 
 	/** The width of the preview screen for the UI */
-	FOptionalSize GetPreviewAreaWidth() const;
+	UE_API FOptionalSize GetPreviewAreaWidth() const;
 
 	/** The height of the preview screen for the UI */
-	FOptionalSize GetPreviewAreaHeight() const;
+	UE_API FOptionalSize GetPreviewAreaHeight() const;
 
 	/** The width of the preview widget for the UI */
-	FOptionalSize GetPreviewSizeWidth() const;
+	UE_API FOptionalSize GetPreviewSizeWidth() const;
 
 	/** The height of the preview widget for the UI */
-	FOptionalSize GetPreviewSizeHeight() const;
+	UE_API FOptionalSize GetPreviewSizeHeight() const;
 
 	/** Gets the DPI scale that would be applied given the current preview width and height */
-	float GetPreviewDPIScale() const;
+	UE_API float GetPreviewDPIScale() const;
 
 	/** Set the size of the preview screen for the UI */
-	void SetPreviewAreaSize(int32 Width, int32 Height);
+	UE_API void SetPreviewAreaSize(int32 Width, int32 Height);
 
-	void BeginResizingArea();
-	void EndResizingArea();
+	UE_API void BeginResizingArea();
+	UE_API void EndResizingArea();
 	
-	const UWidgetEditingProjectSettings* GetRelevantSettings() const;
+	UE_API const UWidgetEditingProjectSettings* GetRelevantSettings() const;
 
 protected:
-	virtual void OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
-	void DrawResolution(const FDebugResolution& Resolution, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+	UE_API virtual void OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
+	UE_API void DrawResolution(const FDebugResolution& Resolution, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
-	virtual FSlateRect ComputeAreaBounds() const override;
-	virtual int32 GetGraphRulePeriod() const override;
-	virtual float GetGridScaleAmount() const override;
-	virtual int32 GetSnapGridSize() const override;
+	UE_API virtual FSlateRect ComputeAreaBounds() const override;
+	UE_API virtual int32 GetGraphRulePeriod() const override;
+	UE_API virtual float GetGridScaleAmount() const override;
+	UE_API virtual int32 GetSnapGridSize() const override;
 
 private:
-	void RegisterExtensions();
+	UE_API void RegisterExtensions();
 
 	/** Establishes the resolution and aspect ratio to use on construction from config settings */
-	void SetStartupResolution();
+	UE_API void SetStartupResolution();
 
-	FVector2D GetAreaResizeHandlePosition() const;
-	EVisibility GetAreaResizeHandleVisibility() const;
+	UE_API FVector2D GetAreaResizeHandlePosition() const;
+	UE_API EVisibility GetAreaResizeHandleVisibility() const;
 
-	const FSlateBrush* GetPreviewBackground() const;
+	UE_API const FSlateBrush* GetPreviewBackground() const;
 
 	/** Adds any pending selected widgets to the selection set */
-	void ResolvePendingSelectedWidgets();
+	UE_API void ResolvePendingSelectedWidgets();
 
 	/** Updates the designer to display the latest preview widget */
-	void UpdatePreviewWidget(bool bForceUpdate);
+	UE_API void UpdatePreviewWidget(bool bForceUpdate);
 
-	void BroadcastDesignerChanged();
+	UE_API void BroadcastDesignerChanged();
 
-	void ClearExtensionWidgets();
-	void CreateExtensionWidgetsForSelection();
+	UE_API void ClearExtensionWidgets();
+	UE_API void CreateExtensionWidgetsForSelection();
 
-	EVisibility GetInfoBarVisibility() const;
-	FText GetInfoBarText() const;
+	UE_API EVisibility GetInfoBarVisibility() const;
+	UE_API FText GetInfoBarText() const;
 
 	/** Displays the context menu when you right click */
-	void ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API void ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	void OnEditorSelectionChanged();
+	UE_API void OnEditorSelectionChanged();
 
 	/** Called when a new widget is being hovered */
-	void OnHoveredWidgetSet(const FWidgetReference& InHoveredWidget);
+	UE_API void OnHoveredWidgetSet(const FWidgetReference& InHoveredWidget);
 
 	/** Called when a widget is no longer being hovered */
-	void OnHoveredWidgetCleared();
+	UE_API void OnHoveredWidgetCleared();
 
 	/** Gets the blueprint being edited by the designer */
-	UWidgetBlueprint* GetBlueprint() const;
+	UE_API UWidgetBlueprint* GetBlueprint() const;
 
 	/** Called whenever the blueprint is recompiled or the preview is updated */
-	void OnPreviewNeedsRecreation();
+	UE_API void OnPreviewNeedsRecreation();
 
-	void PopulateWidgetGeometryCache(FArrangedWidget& Root);
-	void PopulateWidgetGeometryCache_Loop(FArrangedWidget& Parent);
+	UE_API void PopulateWidgetGeometryCache(FArrangedWidget& Root);
+	UE_API void PopulateWidgetGeometryCache_Loop(FArrangedWidget& Parent);
 
 	/** @return Formatted text for the given resolution params */
-	FText GetResolutionText(int32 Width, int32 Height, const FString& AspectRatio) const;
+	UE_API FText GetResolutionText(int32 Width, int32 Height, const FString& AspectRatio) const;
 
 	/** Move the selected widget by the nudge amount. */
-	FReply NudgeSelectedWidget(FVector2D Nudge);
+	UE_API FReply NudgeSelectedWidget(FVector2D Nudge);
 
-	FText GetCurrentResolutionText() const;
-	FText GetCurrentDPIScaleText() const;
-	FSlateColor GetCurrentDPIScaleColor() const;
-	FText GetCurrentScaleFactorText() const;
-	FText GetCurrentSafeZoneText() const;
-	FSlateColor GetResolutionTextColorAndOpacity() const;
-	EVisibility GetResolutionTextVisibility() const;
+	UE_API FText GetCurrentResolutionText() const;
+	UE_API FText GetCurrentDPIScaleText() const;
+	UE_API FSlateColor GetCurrentDPIScaleColor() const;
+	UE_API FText GetCurrentScaleFactorText() const;
+	UE_API FText GetCurrentSafeZoneText() const;
+	UE_API FSlateColor GetResolutionTextColorAndOpacity() const;
+	UE_API EVisibility GetResolutionTextVisibility() const;
 
-	TOptional<int32> GetCustomResolutionWidth() const;
-	TOptional<int32> GetCustomResolutionHeight() const;
-	void OnCustomResolutionWidthChanged(int32 InValue);
-	void OnCustomResolutionHeightChanged(int32 InValue);
-	EVisibility GetCustomResolutionEntryVisibility() const;
+	UE_API TOptional<int32> GetCustomResolutionWidth() const;
+	UE_API TOptional<int32> GetCustomResolutionHeight() const;
+	UE_API void OnCustomResolutionWidthChanged(int32 InValue);
+	UE_API void OnCustomResolutionHeightChanged(int32 InValue);
+	UE_API EVisibility GetCustomResolutionEntryVisibility() const;
 	
 	// Handles selecting a common screen resolution.
-	void HandleOnCommonResolutionSelected(const FPlayScreenResolution InResolution);
-	bool HandleIsCommonResolutionSelected(const FPlayScreenResolution InResolution) const;
-	FUIAction GetResolutionMenuAction( const FPlayScreenResolution& ScreenResolution );
-	TSharedRef<SWidget> GetResolutionsMenu();
+	UE_API void HandleOnCommonResolutionSelected(const FPlayScreenResolution InResolution);
+	UE_API bool HandleIsCommonResolutionSelected(const FPlayScreenResolution InResolution) const;
+	UE_API FUIAction GetResolutionMenuAction( const FPlayScreenResolution& ScreenResolution );
+	UE_API TSharedRef<SWidget> GetResolutionsMenu();
 
-	TSharedRef<SWidget> GetScreenSizingFillMenu();
-	void CreateScreenFillEntry(FMenuBuilder& MenuBuilder, EDesignPreviewSizeMode SizeMode);
-	FText GetScreenSizingFillText() const;
-	bool GetIsScreenFillRuleSelected(EDesignPreviewSizeMode SizeMode) const;
-	void OnScreenFillRuleSelected(EDesignPreviewSizeMode SizeMode);
+	UE_API TSharedRef<SWidget> GetScreenSizingFillMenu();
+	UE_API void CreateScreenFillEntry(FMenuBuilder& MenuBuilder, EDesignPreviewSizeMode SizeMode);
+	UE_API FText GetScreenSizingFillText() const;
+	UE_API bool GetIsScreenFillRuleSelected(EDesignPreviewSizeMode SizeMode) const;
+	UE_API void OnScreenFillRuleSelected(EDesignPreviewSizeMode SizeMode);
 
-	const FSlateBrush* GetAspectRatioSwitchImage() const;
-	bool GetAspectRatioSwitchEnabled() const;
-	bool GetFlipDeviceEnabled() const;
-	EVisibility GetDesignerOutlineVisibility() const;
-	FSlateColor GetDesignerOutlineColor() const;
-	FText GetDesignerOutlineText() const;
+	UE_API const FSlateBrush* GetAspectRatioSwitchImage() const;
+	UE_API bool GetAspectRatioSwitchEnabled() const;
+	UE_API bool GetFlipDeviceEnabled() const;
+	UE_API EVisibility GetDesignerOutlineVisibility() const;
+	UE_API FSlateColor GetDesignerOutlineColor() const;
+	UE_API FText GetDesignerOutlineText() const;
 
-	FText GetCursorPositionText() const;
-	EVisibility GetCursorPositionTextVisibility() const;
+	UE_API FText GetCursorPositionText() const;
+	UE_API EVisibility GetCursorPositionTextVisibility() const;
 	
-	FText GetSelectedWidgetDimensionsText() const;
-	EVisibility GetSelectedWidgetDimensionsVisibility() const;
+	UE_API FText GetSelectedWidgetDimensionsText() const;
+	UE_API EVisibility GetSelectedWidgetDimensionsVisibility() const;
 
 	// Handles drawing selection and other effects a SPaintSurface widget injected into the hierarchy.
-	int32 HandleEffectsPainting(const FOnPaintHandlerParams& PaintArgs);
-	void DrawSelectionAndHoverOutline(const FOnPaintHandlerParams& PaintArgs);
-	void DrawSafeZone(const FOnPaintHandlerParams& PaintArgs);
+	UE_API int32 HandleEffectsPainting(const FOnPaintHandlerParams& PaintArgs);
+	UE_API void DrawSelectionAndHoverOutline(const FOnPaintHandlerParams& PaintArgs);
+	UE_API void DrawSafeZone(const FOnPaintHandlerParams& PaintArgs);
 
-	FReply HandleDPISettingsClicked();
+	UE_API FReply HandleDPISettingsClicked();
 
-	UUserWidget* GetDefaultWidget() const;
+	UE_API UUserWidget* GetDefaultWidget() const;
 
-	void BeginTransaction(const FText& SessionName);
-	bool InTransaction() const;
-	void EndTransaction(bool bCancel);
+	UE_API void BeginTransaction(const FText& SessionName);
+	UE_API bool InTransaction() const;
+	UE_API void EndTransaction(bool bCancel);
 
-	UWidget* GetWidgetInDesignScopeFromSlateWidget(TSharedRef<SWidget>& InWidget);
+	UE_API UWidget* GetWidgetInDesignScopeFromSlateWidget(TSharedRef<SWidget>& InWidget);
 
-	EVisibility GetExtensionCanvasVisibility() const;
+	UE_API EVisibility GetExtensionCanvasVisibility() const;
 
 private:
 	struct FWidgetHitResult
@@ -258,56 +260,56 @@ private:
 	};
 
 	/** @returns Gets the widget under the cursor based on a mouse pointer event. */
-	bool FindWidgetUnderCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSubclassOf<UWidget> FindType, FWidgetHitResult& HitResult);
+	UE_API bool FindWidgetUnderCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSubclassOf<UWidget> FindType, FWidgetHitResult& HitResult);
 
 private:
-	FReply HandleZoomToFitClicked();
-	FReply HandleSwapAspectRatioClicked();
-	FReply HandleFlipSafeZonesClicked();
-	EVisibility GetRulerVisibility() const;
+	UE_API FReply HandleZoomToFitClicked();
+	UE_API FReply HandleSwapAspectRatioClicked();
+	UE_API FReply HandleFlipSafeZonesClicked();
+	UE_API EVisibility GetRulerVisibility() const;
 
 private:
-	static const FString ConfigSectionName;
-	static const FString DefaultPreviewOverrideName;
+	static UE_API const FString ConfigSectionName;
+	static UE_API const FString DefaultPreviewOverrideName;
 
 	/** Extensions for the designer to allow for custom widgets to be inserted onto the design surface as selection changes. */
 	TArray< TSharedRef<FDesignerExtension> > DesignerExtensions;
 
 private:
-	void BindCommands();
+	UE_API void BindCommands();
 
-	void SetTransformMode(ETransformMode::Type InTransformMode);
-	bool CanSetTransformMode(ETransformMode::Type InTransformMode) const;
-	bool IsTransformModeActive(ETransformMode::Type InTransformMode) const;
+	UE_API void SetTransformMode(ETransformMode::Type InTransformMode);
+	UE_API bool CanSetTransformMode(ETransformMode::Type InTransformMode) const;
+	UE_API bool IsTransformModeActive(ETransformMode::Type InTransformMode) const;
 
-	void ToggleShowingOutlines();
-	bool IsShowingOutlines() const;
+	UE_API void ToggleShowingOutlines();
+	UE_API bool IsShowingOutlines() const;
 
-	void ToggleRespectingLocks();
-	bool IsRespectingLocks() const;
+	UE_API void ToggleRespectingLocks();
+	UE_API bool IsRespectingLocks() const;
 
-	void ProcessDropAndAddWidget(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, const bool bIsPreview);
-	void MoveWidgets(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, const bool bIsPreview, UWidget* Target, const bool bAnyWidgetChangingParent);
+	UE_API void ProcessDropAndAddWidget(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, const bool bIsPreview);
+	UE_API void MoveWidgets(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, const bool bIsPreview, UWidget* Target, const bool bAnyWidgetChangingParent);
 
-	FVector2D GetExtensionPosition(TSharedRef<FDesignerSurfaceElement> ExtensionElement) const;
+	UE_API FVector2D GetExtensionPosition(TSharedRef<FDesignerSurfaceElement> ExtensionElement) const;
 
-	FVector2D GetExtensionSize(TSharedRef<FDesignerSurfaceElement> ExtensionElement) const;
+	UE_API FVector2D GetExtensionSize(TSharedRef<FDesignerSurfaceElement> ExtensionElement) const;
 	
-	void ClearDropPreviews();
+	UE_API void ClearDropPreviews();
 
-	void DetermineDragDropPreviewWidgets(TArray<UWidget*>& OutWidgets, const FDragDropEvent& DragDropEvent, UWidgetTree* RootWidgetTree);
+	UE_API void DetermineDragDropPreviewWidgets(TArray<UWidget*>& OutWidgets, const FDragDropEvent& DragDropEvent, UWidgetTree* RootWidgetTree);
 
-	void SwapSafeZoneTypes();
+	UE_API void SwapSafeZoneTypes();
 
-	bool IsSelectableInSequencer(UWidget* const InWidget) const;
+	UE_API bool IsSelectableInSequencer(UWidget* const InWidget) const;
 
-	void OnSelectedAnimationChanged();
+	UE_API void OnSelectedAnimationChanged();
 
-	void OnSelectionLimitedChanged(const bool bInEnabled);
+	UE_API void OnSelectionLimitedChanged(const bool bInEnabled);
 
-	void DeselectNonSequencerWidgets();
+	UE_API void DeselectNonSequencerWidgets();
 
-	EVisibility GetSelectionLimitedTextVisibility() const;
+	UE_API EVisibility GetSelectionLimitedTextVisibility() const;
 
 private:
 	/** A reference to the BP Editor that owns this designer */
@@ -437,3 +439,5 @@ private:
 
 	FMargin DesignerSafeZoneOverride;
 };
+
+#undef UE_API

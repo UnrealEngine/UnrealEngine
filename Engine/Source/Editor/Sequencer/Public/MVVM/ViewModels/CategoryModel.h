@@ -23,6 +23,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API SEQUENCER_API
+
 class FSequencerSectionCategoryNode;
 class SWidget;
 class UMovieSceneSection;
@@ -38,7 +40,7 @@ namespace Sequencer
  * For instance, this represents the "Location" category of a single transform section, which would
  * contain the X, Y, and Z translation channels.
  */
-class SEQUENCER_API FCategoryModel
+class FCategoryModel
 	: public FViewModel
 	, public FLinkedOutlinerExtension
 	, public FGeometryExtensionShim
@@ -46,26 +48,26 @@ class SEQUENCER_API FCategoryModel
 	, public FLinkedOutlinerComputedSizingShim
 {
 public:
-	UE_SEQUENCER_DECLARE_CASTABLE(FCategoryModel, FViewModel, FLinkedOutlinerExtension, IGeometryExtension, ITrackLaneExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FCategoryModel, FViewModel, FLinkedOutlinerExtension, IGeometryExtension, ITrackLaneExtension);
 
-	explicit FCategoryModel(FName InCategoryName);
+	UE_API explicit FCategoryModel(FName InCategoryName);
 
 	/** Whether any of the channels within this category are animated.  */
-	bool IsAnimated() const;
+	UE_API bool IsAnimated() const;
 
 	/** Returns the category's name */
 	FName GetCategoryName() const { return CategoryName; }
 
 	/** Returns the desired sizing for the track area row */
-	virtual FOutlinerSizing GetDesiredSizing() const;
+	UE_API virtual FOutlinerSizing GetDesiredSizing() const;
 
 	/*~ ITrackLaneExtension */
-	TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
-	FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
+	UE_API TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
+	UE_API FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
 
 private:
 
-	FLinearColor GetKeyBarColor() const;
+	UE_API FLinearColor GetKeyBarColor() const;
 
 private:
 
@@ -78,7 +80,7 @@ private:
  * For instance, this represents the "Location" category entry in the Sequence outliner, which would contain
  * the X, Y, and Z translation channels of all the corresponding sections in the track area.
  */
-class SEQUENCER_API FCategoryGroupModel
+class FCategoryGroupModel
 	: public FOutlinerItemModel
 	, public ITrackAreaExtension
 	, public ICompoundOutlinerExtension
@@ -86,16 +88,16 @@ class SEQUENCER_API FCategoryGroupModel
 	, public IRecyclableExtension
 {
 public:
-	UE_SEQUENCER_DECLARE_CASTABLE(FCategoryGroupModel, FOutlinerItemModel, ITrackAreaExtension, ICompoundOutlinerExtension, IDeletableExtension, IRecyclableExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FCategoryGroupModel, FOutlinerItemModel, ITrackAreaExtension, ICompoundOutlinerExtension, IDeletableExtension, IRecyclableExtension);
 
-	explicit FCategoryGroupModel(FName InCategoryName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetGroupTooltipTextDelegate);
+	UE_API explicit FCategoryGroupModel(FName InCategoryName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetGroupTooltipTextDelegate);
 
-	~FCategoryGroupModel();
+	UE_API ~FCategoryGroupModel();
 
 	/**
 	 * @return Whether any of the channels within this category group have any keyframes on them
 	 */
-	bool IsAnimated() const;
+	UE_API bool IsAnimated() const;
 
 	FName GetCategoryName() const
 	{
@@ -107,35 +109,35 @@ public:
 		return DisplayText;
 	}
 
-	void AddCategory(TWeakViewModelPtr<FCategoryModel> InCategory);
+	UE_API void AddCategory(TWeakViewModelPtr<FCategoryModel> InCategory);
 
-	TArrayView<const TWeakViewModelPtr<FCategoryModel>> GetCategories() const;
+	UE_API TArrayView<const TWeakViewModelPtr<FCategoryModel>> GetCategories() const;
 
 public:
 
 	/*~ ICompoundOutlinerExtension */
-	FOutlinerSizing RecomputeSizing() override;
+	UE_API FOutlinerSizing RecomputeSizing() override;
 
 	/*~ IOutlinerExtension */
-	FOutlinerSizing GetOutlinerSizing() const override;
-	FText GetLabel() const override;
-	FSlateFontInfo GetLabelFont() const override;
-	FText GetLabelToolTipText() const override;
-	TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API FText GetLabel() const override;
+	UE_API FSlateFontInfo GetLabelFont() const override;
+	UE_API FText GetLabelToolTipText() const override;
+	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 
 	/*~ ITrackAreaExtension */
-	FTrackAreaParameters GetTrackAreaParameters() const override;
-	FViewModelVariantIterator GetTrackAreaModelList() const override;
+	UE_API FTrackAreaParameters GetTrackAreaParameters() const override;
+	UE_API FViewModelVariantIterator GetTrackAreaModelList() const override;
 
 	/*~ IDeletableExtension */
-	bool CanDelete(FText* OutErrorMessage) const override;
-	void Delete() override;
+	UE_API bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API void Delete() override;
 
 	/*~ IRecyclableExtension */
-	void OnRecycle() override;
+	UE_API void OnRecycle() override;
 
 	/*~ FOutlinerItemModelMixin */
-	virtual void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
 
 private:
 
@@ -149,3 +151,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

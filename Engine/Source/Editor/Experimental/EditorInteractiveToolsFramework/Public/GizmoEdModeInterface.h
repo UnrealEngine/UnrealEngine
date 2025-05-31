@@ -24,7 +24,7 @@ class UGizmoEdModeInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class EDITORINTERACTIVETOOLSFRAMEWORK_API IGizmoEdModeInterface
+class IGizmoEdModeInterface
 {
 	GENERATED_BODY()
 

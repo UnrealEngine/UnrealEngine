@@ -13,6 +13,8 @@
 
 #include "DetailsView.generated.h"
 
+#define UE_API SCRIPTABLEEDITORWIDGETS_API
+
 class FProperty;
 class IDetailsView;
 class UObject;
@@ -22,8 +24,8 @@ struct FPropertyChangedEvent;
 /**
  * The details view allows you to display the value of an object properties.
  */
-UCLASS()
-class SCRIPTABLEEDITORWIDGETS_API UDetailsView : public UPropertyViewBase, public FNotifyHook
+UCLASS(MinimalAPI)
+class UDetailsView : public UPropertyViewBase, public FNotifyHook
 {
 	GENERATED_BODY()
 
@@ -74,28 +76,28 @@ public:
 
 	//~ UPropertyViewBase interface
 protected:
-	virtual void BuildContentWidget() override;
-	virtual void OnObjectChanged() override;
+	UE_API virtual void BuildContentWidget() override;
+	UE_API virtual void OnObjectChanged() override;
 	//~ End of UPropertyViewBase interface
 
 public:
 	//~ UWidget interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UWidget interface
 
 	//~ FNotifyHook interface
-	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 	//~ End of FNotifyHook interface
 
 	//~ UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End of UObject interface
 
 protected:
-	void ToggleShowingOnlyAllowedProperties();
-	virtual bool IsRowVisibilityFiltered() const;
-	virtual bool GetIsPropertyVisible(const FPropertyAndParent& PropertyAndParent) const;
-	virtual bool GetIsRowVisible(FName InRowName, FName InParentName) const;
+	UE_API void ToggleShowingOnlyAllowedProperties();
+	UE_API virtual bool IsRowVisibilityFiltered() const;
+	UE_API virtual bool GetIsPropertyVisible(const FPropertyAndParent& PropertyAndParent) const;
+	UE_API virtual bool GetIsRowVisible(FName InRowName, FName InParentName) const;
 
 private:
 	TSharedPtr<IDetailsView> DetailViewWidget;
@@ -104,3 +106,5 @@ private:
 	UPROPERTY()
 	bool bShowOnlyAllowed = true;
 };
+
+#undef UE_API

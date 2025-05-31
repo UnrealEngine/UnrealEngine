@@ -10,37 +10,39 @@
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SGraphNode;
 class SGraphPanel;
 class SWidget;
 class UEdGraph;
 class UEdGraphNode;
 
-class GRAPHEDITOR_API FDragNode : public FGraphEditorDragDropAction
+class FDragNode : public FGraphEditorDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FDragNode, FGraphEditorDragDropAction)
 
-	static TSharedRef<FDragNode> New(const TSharedRef<SGraphPanel>& InGraphPanel, const TSharedRef<SGraphNode>& InDraggedNode);
+	static UE_API TSharedRef<FDragNode> New(const TSharedRef<SGraphPanel>& InGraphPanel, const TSharedRef<SGraphNode>& InDraggedNode);
 
-	static TSharedRef<FDragNode> New(const TSharedRef<SGraphPanel>& InGraphPanel, const TArray< TSharedRef<SGraphNode> >& InDraggedNodes);
+	static UE_API TSharedRef<FDragNode> New(const TSharedRef<SGraphPanel>& InGraphPanel, const TArray< TSharedRef<SGraphNode> >& InDraggedNodes);
 	
 	// FGraphEditorDragDropAction interface
-	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
-	virtual FReply DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual void HoverTargetChanged() override;
+	UE_API virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	UE_API virtual FReply DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	//virtual void OnDragBegin( const TSharedRef<class SGraphPin>& InPin) override;
-	virtual void OnDragged (const class FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragged (const class FDragDropEvent& DragDropEvent ) override;
 	// End of FGraphEditorDragDropAction interface
 	
-	const TArray< TSharedRef<SGraphNode> > & GetNodes() const;
+	UE_API const TArray< TSharedRef<SGraphNode> > & GetNodes() const;
 
-	virtual bool IsValidOperation() const;
+	UE_API virtual bool IsValidOperation() const;
 
 protected:
 	typedef FGraphEditorDragDropAction Super;
 
-	UEdGraphNode* GetGraphNodeForSGraphNode(TSharedRef<SGraphNode>& SNode);
+	UE_API UEdGraphNode* GetGraphNodeForSGraphNode(TSharedRef<SGraphNode>& SNode);
 
 protected:
 
@@ -56,3 +58,5 @@ protected:
 	/** if we can drop our node here*/
 	bool bValidOperation;
 };
+
+#undef UE_API

@@ -7,8 +7,10 @@
 #include "GameFramework/GameState.h"
 #include "ARSharedWorldGameState.generated.h"
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API AARSharedWorldGameState :
+#define UE_API AUGMENTEDREALITY_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class AARSharedWorldGameState :
 	public AGameState
 {
 	GENERATED_UCLASS_BODY()
@@ -45,7 +47,7 @@ public:
 	 * @param PreviewImageSize the total size in bytes of the image data that will be sent
 	 * @param ARWorldDataSize the total size in bytes of the AR world data that will be sent
 	 */
-	void InitSharedWorld(int32 PreviewImageSize, int32 ARWorldDataSize);
+	UE_API void InitSharedWorld(int32 PreviewImageSize, int32 ARWorldDataSize);
 	
 	/**
 	 * Copies the buffer into the image data (client)
@@ -54,7 +56,7 @@ public:
 	 * @param Buffer the chunk of data to copy
 	 * @param BufferSize the amount of data to copy
 	 */
-	void UpdatePreviewImageData(int32 Offset, const uint8* Buffer, int32 Size);
+	UE_API void UpdatePreviewImageData(int32 Offset, const uint8* Buffer, int32 Size);
 
 	/**
 	 * Copies the buffer into the AR world data (client)
@@ -63,13 +65,15 @@ public:
 	 * @param Buffer the chunk of data to copy
 	 * @param BufferSize the amount of data to copy
 	 */
-	void UpdateARWorldData(int32 Offset, const uint8* Buffer, int32 Size);
+	UE_API void UpdateARWorldData(int32 Offset, const uint8* Buffer, int32 Size);
 
 	UFUNCTION(BlueprintImplementableEvent, Category="AR Shared World", meta = (DisplayName = "OnARWorldMapIsReady", ScriptName = "OnARWorldMapIsReady"))
-	void K2_OnARWorldMapIsReady();
+	UE_API void K2_OnARWorldMapIsReady();
 
 private:
-	void TriggerCompletionIfDone();
+	UE_API void TriggerCompletionIfDone();
 	
 	bool bFiredCompletionEvent;
 };
+
+#undef UE_API

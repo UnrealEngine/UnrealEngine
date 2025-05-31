@@ -16,6 +16,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FDragDropEvent;
 class SBorder;
 class SCommentBubble;
@@ -25,35 +27,35 @@ struct FGeometry;
 struct FPointerEvent;
 struct FSlateBrush;
 
-class GRAPHEDITOR_API SGraphNodeComment : public SGraphNodeResizable
+class SGraphNodeComment : public SGraphNodeResizable
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeComment){}
 	SLATE_END_ARGS()
 
 	//~ Begin SWidget Interface
-	virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	//~ End SWidget Interface
 
 	//~ Begin SNodePanel::SNode Interface
-	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
-	virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
+	UE_API virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
+	UE_API virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
 	virtual bool ShouldAllowCulling() const override { return true; }
-	virtual int32 GetSortDepth() const override;
-	virtual void EndUserInteraction() const override;
-	virtual FString GetNodeComment() const override;
+	UE_API virtual int32 GetSortDepth() const override;
+	UE_API virtual void EndUserInteraction() const override;
+	UE_API virtual FString GetNodeComment() const override;
 	//~ End SNodePanel::SNode Interface
 
 	//~ Begin SPanel Interface
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	//~ End SPanel Interface
 
 	//~ Begin SGraphNode Interface
-	virtual bool IsNameReadOnly() const override;
+	UE_API virtual bool IsNameReadOnly() const override;
 	virtual FSlateColor GetCommentColor() const override { return GetCommentBodyColor(); }
 	/** Requests a rename when the node was initially spawned */
 	virtual void RequestRenameOnSpawn() 
@@ -63,54 +65,54 @@ public:
 	}
 	//~ End SGraphNode Interface
 
-	void Construct( const FArguments& InArgs, UEdGraphNode_Comment* InNode );
+	UE_API void Construct( const FArguments& InArgs, UEdGraphNode_Comment* InNode );
 
 	/** return if the node can be selected, by pointing given location */
-	virtual bool CanBeSelected( const FVector2f& MousePositionInNode ) const override;
+	UE_API virtual bool CanBeSelected( const FVector2f& MousePositionInNode ) const override;
 
 	/** return size of the title bar */
-	virtual FVector2f GetDesiredSizeForMarquee2f() const override;
+	UE_API virtual FVector2f GetDesiredSizeForMarquee2f() const override;
 
 	/** return rect of the title bar */
-	virtual FSlateRect GetTitleRect() const override;
+	UE_API virtual FSlateRect GetTitleRect() const override;
 
 protected:
 	//~ Begin SGraphNode Interface
-	virtual void UpdateGraphNode() override;
-	virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const override;
+	UE_API virtual void UpdateGraphNode() override;
+	UE_API virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const override;
 
 	/**
 	 * Helper method to update selection state of comment and any nodes 'contained' within it
 	 * @param bSelected	If true comment is being selected, false otherwise
 	 * @param bUpdateNodesUnderComment If true then force the rebuild of the list of nodes under the comment
 	 */
-	void HandleSelection(bool bIsSelected, bool bUpdateNodesUnderComment = false) const;
+	UE_API void HandleSelection(bool bIsSelected, bool bUpdateNodesUnderComment = false) const;
 
 	/** Helper function to determine if a node is under this comment widget or not */
-	virtual bool IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const;
+	UE_API virtual bool IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const;
 
 	/** called when user is moving the comment node */
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 
 	//~ Begin SGraphNodeResizable Interface
-	virtual float GetTitleBarHeight() const override;
-	virtual FSlateRect GetHitTestingBorder() const override;
-	virtual FVector2f GetNodeMaximumSize2f() const override;
+	UE_API virtual float GetTitleBarHeight() const override;
+	UE_API virtual FSlateRect GetHitTestingBorder() const override;
+	UE_API virtual FVector2f GetNodeMaximumSize2f() const override;
 	//~ Begin SGraphNodeResizable Interface
 
 	/** @return the color to tint the comment body */
-	FSlateColor GetCommentBodyColor() const;
+	UE_API FSlateColor GetCommentBodyColor() const;
 
 	/** @return the color to tint the title bar */
-	FSlateColor GetCommentTitleBarColor() const;
+	UE_API FSlateColor GetCommentTitleBarColor() const;
 
 	/** @return the color to tint the comment bubble */
-	FSlateColor GetCommentBubbleColor() const;
+	UE_API FSlateColor GetCommentBubbleColor() const;
 
 private:
 	
 	/** Returns the width to wrap the text of the comment at */
-	float GetWrapAt() const;
+	UE_API float GetWrapAt() const;
 
 	/** The comment bubble widget (used when zoomed out) */
 	TSharedPtr<SCommentBubble> CommentBubble;
@@ -138,3 +140,5 @@ private:
 	/** Local copy of the comment style */
 	FInlineEditableTextBlockStyle CommentStyle;
 };
+
+#undef UE_API

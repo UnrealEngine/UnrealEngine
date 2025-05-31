@@ -4,6 +4,8 @@
 
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FText;
 
 namespace UE
@@ -16,11 +18,11 @@ class IDragOperation;
 /**
  * Extension for models that can be dragged
  */
-class SEQUENCERCORE_API IDroppableExtension
+class IDroppableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDroppableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDroppableExtension)
 
 	virtual ~IDroppableExtension(){}
 
@@ -34,3 +36,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

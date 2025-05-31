@@ -7,6 +7,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+#define UE_API STRINGTABLEEDITOR_API
+
 class IStringTableEditor;
 class UStringTable;
 
@@ -16,13 +18,13 @@ namespace UE::AssetTools
 }
 
 /** String Table Editor module */
-class STRINGTABLEEDITOR_API FStringTableEditorModule : public IModuleInterface,
+class FStringTableEditorModule : public IModuleInterface,
 	public IHasMenuExtensibility, public IHasToolBarExtensibility
 {
 public:
 	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	/**
 	 * Creates an instance of string table editor object.
@@ -33,7 +35,7 @@ public:
 	 *
 	 * @return	Interface to the new string table editor
 	 */
-	TSharedRef<IStringTableEditor> CreateStringTableEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UStringTable* StringTable);
+	UE_API TSharedRef<IStringTableEditor> CreateStringTableEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UStringTable* StringTable);
 
 	/** Gets the extensibility managers for outside entities to extend static mesh editor's menus and toolbars */
 	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() override { return MenuExtensibilityManager; }
@@ -41,11 +43,13 @@ public:
 	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
 	/** StringTable Editor app identifier string */
-	static const FName StringTableEditorAppIdentifier;
+	static UE_API const FName StringTableEditorAppIdentifier;
 
 private:
-	void OnPackageMigration(UE::AssetTools::FPackageMigrationContext& MigrationContext);
+	UE_API void OnPackageMigration(UE::AssetTools::FPackageMigrationContext& MigrationContext);
 
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 };
+
+#undef UE_API

@@ -9,12 +9,14 @@
 #include "DetailCategoryBuilder.h"
 #include "PersonaPreviewSceneController.generated.h"
 
+#define UE_API PERSONA_API
+
 class UPersonaPreviewSceneDescription;
 class IPersonaPreviewScene;
 
 // Base class for preview scene controller (controls what the preview scene in persona does) 
-UCLASS(Abstract)
-class PERSONA_API UPersonaPreviewSceneController : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UPersonaPreviewSceneController : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -25,5 +27,7 @@ public:
 	virtual void UninitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const PURE_VIRTUAL(UPersonaPreviewSceneController::UninitializeView, );
 
 	//Called when populating the preview scene settings details panel to allow customization of the controllers properties
-	virtual IDetailPropertyRow* AddPreviewControllerPropertyToDetails(const TSharedRef<class IPersonaToolkit>& PersonaToolkit, IDetailLayoutBuilder& DetailBuilder, IDetailCategoryBuilder& Category, const FProperty* Property, const EPropertyLocation::Type PropertyLocation);
+	UE_API virtual IDetailPropertyRow* AddPreviewControllerPropertyToDetails(const TSharedRef<class IPersonaToolkit>& PersonaToolkit, IDetailLayoutBuilder& DetailBuilder, IDetailCategoryBuilder& Category, const FProperty* Property, const EPropertyLocation::Type PropertyLocation);
 };
+
+#undef UE_API

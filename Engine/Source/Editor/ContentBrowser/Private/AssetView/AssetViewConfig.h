@@ -10,6 +10,8 @@
 
 #include "AssetViewConfig.generated.h"
 
+#define UE_API CONTENTBROWSER_API
+
 USTRUCT()
 struct FAssetViewInstanceConfig
 {
@@ -34,20 +36,22 @@ struct FAssetViewInstanceConfig
 	TArray<FName> ListHiddenColumns;
 };
 
-UCLASS(EditorConfig="AssetView")
-class CONTENTBROWSER_API UAssetViewConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="AssetView")
+class UAssetViewConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 
 public:
-	static void Initialize();
+	static UE_API void Initialize();
 	static UAssetViewConfig* Get() { return Instance; }
 
-	FAssetViewInstanceConfig& GetInstanceConfig(FName ViewName);
+	UE_API FAssetViewInstanceConfig& GetInstanceConfig(FName ViewName);
 	
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FName, FAssetViewInstanceConfig> Instances;
 	
 private:
-	static TObjectPtr<UAssetViewConfig> Instance;
+	static UE_API TObjectPtr<UAssetViewConfig> Instance;
 };
+
+#undef UE_API

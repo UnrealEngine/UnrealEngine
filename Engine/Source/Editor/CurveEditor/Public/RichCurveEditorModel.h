@@ -17,6 +17,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class IBufferedCurveModel;
 class UObject;
@@ -28,41 +30,41 @@ struct FKeyHandle;
 struct FKeyPosition;
 struct FRichCurve;
 
-class CURVEEDITOR_API FRichCurveEditorModel : public FCurveModel
+class FRichCurveEditorModel : public FCurveModel
 {
 public:
-	FRichCurveEditorModel(UObject* InOwner);
+	UE_API FRichCurveEditorModel(UObject* InOwner);
 
-	virtual const void* GetCurve() const override;
+	UE_API virtual const void* GetCurve() const override;
 
-	virtual void Modify() override;
+	UE_API virtual void Modify() override;
 
-	virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const override;
-	virtual void GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const override;
-	virtual void GetKeyDrawInfo(ECurvePointType PointType, const FKeyHandle InKeyHandle, FKeyDrawInfo& OutDrawInfo) const override;
+	UE_API virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const override;
+	UE_API virtual void GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const override;
+	UE_API virtual void GetKeyDrawInfo(ECurvePointType PointType, const FKeyHandle InKeyHandle, FKeyDrawInfo& OutDrawInfo) const override;
 
-	virtual void GetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyPosition> OutKeyPositions) const override;
-	virtual void SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType) override;
+	UE_API virtual void GetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyPosition> OutKeyPositions) const override;
+	UE_API virtual void SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType) override;
 
-	virtual void GetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const override;
-	virtual void GetKeyAttributesExcludingAutoComputed(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const override;
-	virtual void SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyAttributes> InAttributes, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified) override;
+	UE_API virtual void GetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const override;
+	UE_API virtual void GetKeyAttributesExcludingAutoComputed(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const override;
+	UE_API virtual void SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyAttributes> InAttributes, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified) override;
 
-	virtual void GetCurveAttributes(FCurveAttributes& OutCurveAttributes) const override;
-	virtual void SetCurveAttributes(const FCurveAttributes& InCurveAttributes) override;
-	virtual void GetTimeRange(double& MinTime, double& MaxTime) const override;
-	virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
-	virtual int32 GetNumKeys() const override;
-	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override;
-	virtual TPair<ERichCurveInterpMode, ERichCurveTangentMode> GetInterpolationMode(const double& InTime, ERichCurveInterpMode DefaultInterpolationMode, ERichCurveTangentMode DefaultTangentMode) const override;
+	UE_API virtual void GetCurveAttributes(FCurveAttributes& OutCurveAttributes) const override;
+	UE_API virtual void SetCurveAttributes(const FCurveAttributes& InCurveAttributes) override;
+	UE_API virtual void GetTimeRange(double& MinTime, double& MaxTime) const override;
+	UE_API virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
+	UE_API virtual int32 GetNumKeys() const override;
+	UE_API virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override;
+	UE_API virtual TPair<ERichCurveInterpMode, ERichCurveTangentMode> GetInterpolationMode(const double& InTime, ERichCurveInterpMode DefaultInterpolationMode, ERichCurveTangentMode DefaultTangentMode) const override;
 
-	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
-	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
-	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
+	UE_API virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
+	UE_API virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
+	UE_API virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 
-	virtual void CreateKeyProxies(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects) override;
+	UE_API virtual void CreateKeyProxies(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects) override;
 
-	virtual TUniquePtr<IBufferedCurveModel> CreateBufferedCurveCopy() const override;
+	UE_API virtual TUniquePtr<IBufferedCurveModel> CreateBufferedCurveCopy() const override;
 
 	// Set a range to clamp key input values
 	void SetClampInputRange(TAttribute<TRange<double>> InClampInputRange) { ClampInputRange = InClampInputRange; }
@@ -83,21 +85,23 @@ private:
 };
 
 // Rich curve model operating on a raw curve ptr
-class CURVEEDITOR_API FRichCurveEditorModelRaw : public FRichCurveEditorModel
+class FRichCurveEditorModelRaw : public FRichCurveEditorModel
 {
 public:
-	FRichCurveEditorModelRaw(FRichCurve* InRichCurve, UObject* InOwner);
+	UE_API FRichCurveEditorModelRaw(FRichCurve* InRichCurve, UObject* InOwner);
 
-	virtual bool IsReadOnly() const override;
+	UE_API virtual bool IsReadOnly() const override;
 
-	void SetIsReadOnly(TAttribute<bool> InReadOnlyAttribute);
+	UE_API void SetIsReadOnly(TAttribute<bool> InReadOnlyAttribute);
 
 	// FRichCurveEditorModel interface
 	virtual bool IsValid() const override { return RichCurve != nullptr; }
-	virtual FRichCurve& GetRichCurve() override;
-	virtual const FRichCurve& GetReadOnlyRichCurve() const override;
+	UE_API virtual FRichCurve& GetRichCurve() override;
+	UE_API virtual const FRichCurve& GetReadOnlyRichCurve() const override;
 
 private:
 	FRichCurve* RichCurve;
 	TAttribute<bool> ReadOnlyAttribute;
 };
+
+#undef UE_API

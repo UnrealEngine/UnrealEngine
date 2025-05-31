@@ -32,6 +32,8 @@
 #include "RHIShaderPlatform.h"
 #include "EditorEngine.generated.h"
 
+#define UE_API UNREALED_API
+
 class APlayerStart;
 class Error;
 class FEditorViewportClient;
@@ -283,7 +285,7 @@ struct FPreviewPlatformInfo
 	}
 
 	/** Return the Constrained Aspect Ratio of the preview platform */
-	UNREALED_API float GetConstrainedAspectRatio()
+	float GetConstrainedAspectRatio()
 	{
 		return ConstrainedAspectRatio;
 	}
@@ -298,7 +300,7 @@ struct FPreviewPlatformInfo
 	UNREALED_API ERHIFeatureLevel::Type GetEffectivePreviewFeatureLevel() const;
 	
 	/** Returns the Friendly Name of the Preview*/
-	UNREALED_API FText GetFriendlyName() const { return PreviewShaderPlatformFriendlyName; }
+	FText GetFriendlyName() const { return PreviewShaderPlatformFriendlyName; }
 	
 	/** Returns the Shader Platform of the Preview*/
 	UNREALED_API EShaderPlatform GetShaderPlatform() const;
@@ -3333,7 +3335,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // FActorLabelUtilities
 
-struct UNREALED_API FActorLabelUtilities
+struct FActorLabelUtilities
 {
 public:
 	/**
@@ -3344,7 +3346,7 @@ public:
 	 *
 	 * @return	true if the label ends with a number.
 	 */
-	static bool SplitActorLabel(FString& InOutLabel, int32& OutIdx);
+	static UE_API bool SplitActorLabel(FString& InOutLabel, int32& OutIdx);
 
 	/**
 	 * Assigns a new label to an actor. If the name exists it will be appended with a number to make it unique. Actor labels are only available in development builds.
@@ -3353,7 +3355,7 @@ public:
 	 * @param	NewActorLabel			The new label string to assign to the actor.  If empty, the actor will have a default label.
 	 * @param	InExistingActorLabels	(optional) Pointer to a set of actor labels that are currently in use
 	 */
-	static void SetActorLabelUnique(AActor* Actor, const FString& NewActorLabel, const FCachedActorLabels* InExistingActorLabels = nullptr);
+	static UE_API void SetActorLabelUnique(AActor* Actor, const FString& NewActorLabel, const FCachedActorLabels* InExistingActorLabels = nullptr);
 
 	/** 
 	 * Does an explicit actor rename. In addition to changing the label this will also fix any soft references pointing to it 
@@ -3362,8 +3364,10 @@ public:
 	 * @param	NewActorLabel			The new label string to assign to the actor.  If empty, the actor will have a default label.
 	 * @param	bMakeUnique				If true, it will call SetActorLabelUnique, if false it will use the exact label specified
 	 */
-	static void RenameExistingActor(AActor* Actor, const FString& NewActorLabel, bool bMakeUnique = false);
+	static UE_API void RenameExistingActor(AActor* Actor, const FString& NewActorLabel, bool bMakeUnique = false);
 
 private:
 	FActorLabelUtilities() {}
 };
+
+#undef UE_API

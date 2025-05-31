@@ -7,8 +7,10 @@
 #include "ActorBaseTreeItem.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API SCENEOUTLINER_API
+
 /** A tree item that represents an actor in the world */
-struct SCENEOUTLINER_API FActorTreeItem : IActorBaseTreeItem
+struct FActorTreeItem : IActorBaseTreeItem
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const AActor*);
@@ -31,32 +33,32 @@ public:
 	const FObjectKey ID;
 
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	/** Construct this item from an actor */
-	FActorTreeItem(AActor* InActor);
+	UE_API FActorTreeItem(AActor* InActor);
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return Actor.IsValid(); }
-	virtual FSceneOutlinerTreeItemID GetID() const override;
-	virtual FFolder::FRootObject GetRootObject() const override;
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
-	virtual void OnVisibilityChanged(const bool bNewVisibility) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	UE_API virtual FFolder::FRootObject GetRootObject() const override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual void OnVisibilityChanged(const bool bNewVisibility) override;
 	virtual bool HasVisibilityInfo() const override { return true; }
-	virtual bool GetVisibility() const override;
-	virtual bool ShouldShowPinnedState() const override;
-	virtual bool ShouldShowVisibilityState() const override;
+	UE_API virtual bool GetVisibility() const override;
+	UE_API virtual bool ShouldShowPinnedState() const override;
+	UE_API virtual bool ShouldShowVisibilityState() const override;
 	virtual bool HasPinnedStateInfo() const override { return true; };
-	virtual bool GetPinnedState() const override;
-	virtual void OnLabelChanged() override;
-	virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
-	virtual FString GetPackageName() const override;
+	UE_API virtual bool GetPinnedState() const override;
+	UE_API virtual void OnLabelChanged() override;
+	UE_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
+	UE_API virtual FString GetPackageName() const override;
 	/* End ISceneOutlinerTreeItem Implementation */
 
 	/* Begin IActorBaseTreeItem Implementation */
-	virtual const FGuid& GetGuid() const override;
+	UE_API virtual const FGuid& GetGuid() const override;
 	/* End IActorBaseTreeItem Implementation */
 
 	/** true if this item exists in both the current world and PIE. */
@@ -64,13 +66,15 @@ public:
 
 protected:
 	/** For use by derived classes, as it allows for passing down their own type. */
-	FActorTreeItem(FSceneOutlinerTreeItemType TypeIn, AActor* InActor);
+	UE_API FActorTreeItem(FSceneOutlinerTreeItemType TypeIn, AActor* InActor);
 
-	virtual void UpdateDisplayString();
+	UE_API virtual void UpdateDisplayString();
 
 	/** Cached display string */
 	FString DisplayString;
 
 private:
-	void UpdateDisplayStringInternal();
+	UE_API void UpdateDisplayStringInternal();
 };
+
+#undef UE_API

@@ -28,6 +28,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API KISMET_API
+
 class FAsyncDetailViewDiff;
 class SLinkableScrollBar;
 class FBlueprintDifferenceTreeEntry;
@@ -73,37 +75,37 @@ namespace DiffWidgetUtils
 }
 
 /** Panel used to display the blueprint */
-struct KISMET_API FDiffPanel
+struct FDiffPanel
 {
-	FDiffPanel();
+	UE_API FDiffPanel();
 
 	/** Initializes the panel, can be moved into constructor if diff and merge clients are made more uniform: */
-	void InitializeDiffPanel();
+	UE_API void InitializeDiffPanel();
 
 	/** Generate a panel for NewGraph diffed against OldGraph */
-	void GeneratePanel(UEdGraph* NewGraph, UEdGraph* OldGraph);
+	UE_API void GeneratePanel(UEdGraph* NewGraph, UEdGraph* OldGraph);
 	
 	/** Generate a panel that displays the Graph and reflects the items in the DiffResults */
-	void GeneratePanel(UEdGraph* Graph, TSharedPtr<TArray<FDiffSingleResult>> DiffResults, TAttribute<int32> FocusedDiffResult);
+	UE_API void GeneratePanel(UEdGraph* Graph, TSharedPtr<TArray<FDiffSingleResult>> DiffResults, TAttribute<int32> FocusedDiffResult);
 
 	/** Generate the 'MyBlueprint' widget, which is private to this module */
-	TSharedRef<class SWidget> GenerateMyBlueprintWidget();
+	UE_API TSharedRef<class SWidget> GenerateMyBlueprintWidget();
 
 	/** Called when user hits keyboard shortcut to copy nodes */
-	void CopySelectedNodes();
+	UE_API void CopySelectedNodes();
 
 	/** Gets whatever nodes are selected in the Graph Editor */
-	FGraphPanelSelectionSet GetSelectedNodes() const;
+	UE_API FGraphPanelSelectionSet GetSelectedNodes() const;
 
 	/** Can user copy any of the selected nodes? */
-	bool CanCopyNodes() const;
+	UE_API bool CanCopyNodes() const;
 
 	/** Functions used to focus/find a particular change in a diff result */
-	void FocusDiff(UEdGraphPin& Pin);
-	void FocusDiff(UEdGraphNode& Node);
+	UE_API void FocusDiff(UEdGraphPin& Pin);
+	UE_API void FocusDiff(UEdGraphNode& Node);
 
-	TSharedRef<SWidget> GetMyBlueprintWidget() const;
-	TSharedRef<SWidget> GetDetailsWidget() const;
+	UE_API TSharedRef<SWidget> GetMyBlueprintWidget() const;
+	UE_API TSharedRef<SWidget> GetDetailsWidget() const;
 
 	/** The blueprint that owns the graph we are showing */
 	const UBlueprint*				Blueprint;
@@ -136,7 +138,7 @@ private:
 };
 
 /* Visual Diff between two Blueprints*/
-class  KISMET_API SBlueprintDiff: public SCompoundWidget
+class  SBlueprintDiff: public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_TwoParams( FOpenInDefaults, const class UBlueprint* , const class UBlueprint* );
@@ -150,87 +152,87 @@ public:
 			SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SBlueprintDiff();
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SBlueprintDiff();
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Called when a new Graph is clicked on by user */
-	void OnGraphChanged(FGraphToDiff* Diff);
+	UE_API void OnGraphChanged(FGraphToDiff* Diff);
 
 	/** Called when blueprint is modified */
-	void OnBlueprintChanged(UBlueprint* InBlueprint);
+	UE_API void OnBlueprintChanged(UBlueprint* InBlueprint);
 
 	/** Called when user clicks on a new graph list item */
-	void OnGraphSelectionChanged(TSharedPtr<FGraphToDiff> Item, ESelectInfo::Type SelectionType);
+	UE_API void OnGraphSelectionChanged(TSharedPtr<FGraphToDiff> Item, ESelectInfo::Type SelectionType);
 
 	/** Called when user clicks on an entry in the listview of differences */
-	void OnDiffListSelectionChanged(TSharedPtr<struct FDiffResultItem> TheDiff);
+	UE_API void OnDiffListSelectionChanged(TSharedPtr<struct FDiffResultItem> TheDiff);
 
 	/** Helper function for generating an empty widget */
-	static TSharedRef<SWidget> DefaultEmptyPanel();
+	static UE_API TSharedRef<SWidget> DefaultEmptyPanel();
 
 	/** Helper function to create a window that holds a diff widget */
-	static TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, const UBlueprint* OldBlueprint, const UBlueprint* NewBlueprint, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, const UBlueprint* OldBlueprint, const UBlueprint* NewBlueprint, const struct FRevisionInfo& OldRevision, const struct FRevisionInfo& NewRevision);
 
 	/** Helper function to create a window that holds a diff widget that defaults a window title*/
-	static TSharedPtr<SWindow> CreateDiffWindow(const UBlueprint* OldBlueprint, const UBlueprint* NewBlueprint, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* BlueprintClass);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(const UBlueprint* OldBlueprint, const UBlueprint* NewBlueprint, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* BlueprintClass);
 
 protected:
 	/** Called when user clicks button to go to next difference */
-	void NextDiff();
+	UE_API void NextDiff();
 
 	/** Called when user clicks button to go to prev difference */
-	void PrevDiff();
+	UE_API void PrevDiff();
 
 	/** Called to determine whether we have a list of differences to cycle through */
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	UE_API bool HasNextDiff() const;
+	UE_API bool HasPrevDiff() const;
 
 	/** Find the FGraphToDiff that displays the graph with GraphPath relative path */
-	FGraphToDiff* FindGraphToDiffEntry(const FString& GraphPath);
+	UE_API FGraphToDiff* FindGraphToDiffEntry(const FString& GraphPath);
 
 	/** Bring these revisions of graph into focus on main display*/
-	void FocusOnGraphRevisions(FGraphToDiff* Diff);
+	UE_API void FocusOnGraphRevisions(FGraphToDiff* Diff);
 
 	/** Create a list item entry graph that exists in at least one of the blueprints */
-	void CreateGraphEntry(class UEdGraph* GraphOld, class UEdGraph* GraphNew);
+	UE_API void CreateGraphEntry(class UEdGraph* GraphOld, class UEdGraph* GraphNew);
 		
 	/** Disable the focus on a particular pin */
-	void DisablePinDiffFocus();
+	UE_API void DisablePinDiffFocus();
 
 	/** User toggles the option to lock the views between the two blueprints */
-	void OnToggleLockView();
+	UE_API void OnToggleLockView();
 	
 	/** User toggles the option to change the split view mode betwwen vertical and horizontal */
-	void OnToggleSplitViewMode();
+	UE_API void OnToggleSplitViewMode();
 
 	/** Reset the graph editor, called when user switches graphs to display*/
-	void ResetGraphEditors();
+	UE_API void ResetGraphEditors();
 
 	/** Get the image to show for the toggle lock option*/
-	FSlateIcon GetLockViewImage() const;
+	UE_API FSlateIcon GetLockViewImage() const;
 	
 	/** Get the image to show for the toggle split view mode option*/
-	FSlateIcon GetSplitViewModeImage() const;
+	UE_API FSlateIcon GetSplitViewModeImage() const;
 
 	/** List of graphs to diff, are added to panel last */
 	TArray<TSharedPtr<FGraphToDiff>> Graphs;
 
 	/** Get Graph editor associated with this Graph */
-	FDiffPanel& GetDiffPanelForNode(UEdGraphNode& Node);
+	UE_API FDiffPanel& GetDiffPanelForNode(UEdGraphNode& Node);
 
 	/** Event handler that updates the graph view when user selects a new graph */
-	void HandleGraphChanged(FGraphToDiff* Diff);
+	UE_API void HandleGraphChanged(FGraphToDiff* Diff);
 	
 	/** Function used to generate the list of differences and the widgets needed to calculate that list */
-	void GenerateDifferencesList();
+	UE_API void GenerateDifferencesList();
 
 	/** Checks if a graph is valid for diffing */
-	bool IsGraphDiffNeeded(class UEdGraph* InGraph) const;
+	UE_API bool IsGraphDiffNeeded(class UEdGraph* InGraph) const;
 
 	/** Called when editor may need to be closed */
-	void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
+	UE_API void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
 
 	struct FDiffControl
 	{
@@ -244,23 +246,23 @@ protected:
 		TSharedPtr< class IDiffControl > DiffControl;
 	};
 
-	FDiffControl GenerateBlueprintTypePanel();
-	FDiffControl GenerateMyBlueprintPanel();
-	FDiffControl GenerateGraphPanel();
-	FDiffControl GenerateDefaultsPanel();
-	FDiffControl GenerateClassSettingsPanel();
-	FDiffControl GenerateComponentsPanel();
-	FDiffControl GenerateGeneralFileCommentEntries();
+	UE_API FDiffControl GenerateBlueprintTypePanel();
+	UE_API FDiffControl GenerateMyBlueprintPanel();
+	UE_API FDiffControl GenerateGraphPanel();
+	UE_API FDiffControl GenerateDefaultsPanel();
+	UE_API FDiffControl GenerateClassSettingsPanel();
+	UE_API FDiffControl GenerateComponentsPanel();
+	UE_API FDiffControl GenerateGeneralFileCommentEntries();
 
-	TSharedRef<SOverlay> GenerateGraphWidgetForPanel(FDiffPanel& OutDiffPanel) const;
-	TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget,const FText& InRevisionText) const;
+	UE_API TSharedRef<SOverlay> GenerateGraphWidgetForPanel(FDiffPanel& OutDiffPanel) const;
+	UE_API TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget,const FText& InRevisionText) const;
 
 	/** Accessor and event handler for toggling between diff view modes (defaults, components, graph view, interface, macro): */
-	void SetCurrentMode(FName NewMode);
+	UE_API void SetCurrentMode(FName NewMode);
 	FName GetCurrentMode() const { return CurrentMode; }
-	void OnModeChanged(const FName& InNewViewMode) const;
+	UE_API void OnModeChanged(const FName& InNewViewMode) const;
 
-	void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
+	UE_API void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
 
 	FName CurrentMode;
 
@@ -321,3 +323,4 @@ protected:
 };
 
 
+#undef UE_API

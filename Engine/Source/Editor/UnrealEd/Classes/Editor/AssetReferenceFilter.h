@@ -25,7 +25,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnIsCrossPluginReferenceAllowed, const FAssetData& /*ReferencingAssetData*/, const FAssetData& /*ReferencedAssetData*/);
 
 	/** Used to register a custom delegate implementation that returns if a plugin asset can reference another plugin asset. */
-	UNREALED_API static FOnIsCrossPluginReferenceAllowed& OnIsCrossPluginReferenceAllowed() { return OnIsCrossPluginReferenceAllowedDelegate; }
+	static FOnIsCrossPluginReferenceAllowed& OnIsCrossPluginReferenceAllowed() { return OnIsCrossPluginReferenceAllowedDelegate; }
 	
 protected:
 	UNREALED_API static bool IsCrossPluginReferenceAllowed(const FAssetData& ReferencingAssetData, const FAssetData& ReferencedAssetData);

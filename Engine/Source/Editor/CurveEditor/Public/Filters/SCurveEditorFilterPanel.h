@@ -9,6 +9,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FTabManager;
 class IDetailsView;
@@ -16,7 +18,7 @@ class SWindow;
 class UClass;
 class UCurveEditorFilterBase;
 
-class CURVEEDITOR_API SCurveEditorFilterPanel : public SCompoundWidget
+class SCurveEditorFilterPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCurveEditorFilterPanel)
@@ -24,15 +26,15 @@ public:
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor, UClass* DefaultFilterClass);
-	void SetFilterClass(UClass* InClass);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor, UClass* DefaultFilterClass);
+	UE_API void SetFilterClass(UClass* InClass);
 
 public:
 	/** Call this to request opening a window containing this panel. */
-	static TSharedPtr<SCurveEditorFilterPanel> OpenDialog(TSharedPtr<SWindow> RootWindow, TSharedRef<FCurveEditor> InHostCurveEditor, TSubclassOf<UCurveEditorFilterBase> DefaultFilterClass);
+	static UE_API TSharedPtr<SCurveEditorFilterPanel> OpenDialog(TSharedPtr<SWindow> RootWindow, TSharedRef<FCurveEditor> InHostCurveEditor, TSubclassOf<UCurveEditorFilterBase> DefaultFilterClass);
 	
 	/** Closes the dialog if there is one open. */
-	static void CloseDialog();
+	static UE_API void CloseDialog();
 
 	/** The details view for filter class properties */
 	TSharedPtr<class IDetailsView> GetDetailsView() const { return DetailsView; }
@@ -41,9 +43,9 @@ public:
 	FSimpleDelegate OnFilterClassChanged;
 
 protected:
-	FReply OnApplyClicked();
-	bool CanApplyFilter() const;
-	FText GetCurrentFilterText() const;
+	UE_API FReply OnApplyClicked();
+	UE_API bool CanApplyFilter() const;
+	UE_API FText GetCurrentFilterText() const;
 private:
 	/** Weak pointer to the curve editor which created this filter. */
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
@@ -52,5 +54,7 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 
 	/** Singleton for the pop-up window. */
-	static TWeakPtr<SWindow> ExistingFilterWindow;
+	static UE_API TWeakPtr<SWindow> ExistingFilterWindow;
 };
+
+#undef UE_API

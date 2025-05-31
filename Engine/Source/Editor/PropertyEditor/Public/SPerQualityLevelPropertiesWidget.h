@@ -8,9 +8,11 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/SlateDelegates.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class FMenuBuilder;
 
-class PROPERTYEDITOR_API SOverridePropertiesWidget : public SCompoundWidget
+class SOverridePropertiesWidget : public SCompoundWidget
 {
 public:
 	typedef typename TSlateDelegates<FName>::FOnGenerateWidget FOnGenerateWidget;
@@ -34,18 +36,18 @@ public:
 	*
 	* @param	InArgs	The declaration data for this widget
 	*/
-	virtual void Construct(const typename SOverridePropertiesWidget::FArguments& InArgs);
+	UE_API virtual void Construct(const typename SOverridePropertiesWidget::FArguments& InArgs);
 
 protected:
 	virtual void ConstructChildren() = 0;
 
-	TSharedRef<SWidget> MakeOverrideWidget(FName InName, FText InDisplayText, const TArray<FName>& InEntries, FMenuBuilder& InAddMenuBuilder);
+	UE_API TSharedRef<SWidget> MakeOverrideWidget(FName InName, FText InDisplayText, const TArray<FName>& InEntries, FMenuBuilder& InAddMenuBuilder);
 
-	void AddEntry(FName EntryName);
+	UE_API void AddEntry(FName EntryName);
 
-	FReply RemoveEntry(FName EntryName);
+	UE_API FReply RemoveEntry(FName EntryName);
 
-	void AddEntryToMenu(const FName& EntryName, const FTextFormat Format, FMenuBuilder& AddEntryMenuBuilder);
+	UE_API void AddEntryToMenu(const FName& EntryName, const FTextFormat Format, FMenuBuilder& AddEntryMenuBuilder);
 
 	FOnGenerateWidget OnGenerateWidget;
 	FOnOverrideAction OnAddEntry;
@@ -60,17 +62,18 @@ protected:
 /**
 * SPerQualityLevelPropertiesWidget
 */
-class PROPERTYEDITOR_API SPerQualityLevelPropertiesWidget : public SOverridePropertiesWidget
+class SPerQualityLevelPropertiesWidget : public SOverridePropertiesWidget
 {
 public:
 
-	virtual void Construct(const typename SPerQualityLevelPropertiesWidget::FArguments& InArgs);
+	UE_API virtual void Construct(const typename SPerQualityLevelPropertiesWidget::FArguments& InArgs);
 
 protected:
-	virtual void ConstructChildren() override;
+	UE_API virtual void ConstructChildren() override;
 
 };
 
 
 
 
+#undef UE_API

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -11,8 +11,8 @@ class ISequencerTrackFilters;
 /**
  * Derive from this class to make additional track filters available in Sequencer.
  */
-UCLASS(Abstract)
-class SEQUENCER_API USequencerTrackFilterExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USequencerTrackFilterExtension : public UObject
 {
 	GENERATED_BODY()
 

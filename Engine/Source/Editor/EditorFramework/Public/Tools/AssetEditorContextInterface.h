@@ -19,7 +19,7 @@ class UAssetEditorContextInterface : public UInterface
 /**
  * An interface for a context object that exposes common functionality of an asset editor.
  */
-class EDITORFRAMEWORK_API IAssetEditorContextInterface
+class IAssetEditorContextInterface
 {	
 	GENERATED_BODY()
 

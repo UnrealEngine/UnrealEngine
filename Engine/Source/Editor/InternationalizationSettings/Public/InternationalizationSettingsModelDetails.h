@@ -6,14 +6,18 @@
 #include "IDetailCustomization.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API INTERNATIONALIZATIONSETTINGS_API
+
 class IDetailLayoutBuilder;
 
-class INTERNATIONALIZATIONSETTINGS_API FInternationalizationSettingsModelDetails : public IDetailCustomization
+class FInternationalizationSettingsModelDetails : public IDetailCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailLayout ) override;
+	UE_API virtual void CustomizeDetails( IDetailLayoutBuilder& DetailLayout ) override;
 };
+
+#undef UE_API

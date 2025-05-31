@@ -10,6 +10,8 @@
 
 #include "ARLightEstimate.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 struct FFrame;
 
 
@@ -19,26 +21,26 @@ class UARLightEstimate : public UObject
 	GENERATED_BODY()
 };
 
-UCLASS(BlueprintType, Category = "AR AugmentedReality|Light Estimation")
-class AUGMENTEDREALITY_API UARBasicLightEstimate : public UARLightEstimate
+UCLASS(MinimalAPI, BlueprintType, Category = "AR AugmentedReality|Light Estimation")
+class UARBasicLightEstimate : public UARLightEstimate
 {
 	GENERATED_BODY()
 	
 public:
-	void SetLightEstimate(float InAmbientIntensityLumens, float InColorTemperatureKelvin);
+	UE_API void SetLightEstimate(float InAmbientIntensityLumens, float InColorTemperatureKelvin);
 	
-	void SetLightEstimate(FVector InRGBScaleFactor, float InPixelIntensity);
+	UE_API void SetLightEstimate(FVector InRGBScaleFactor, float InPixelIntensity);
 
-	void SetLightEstimate(float InColorTemperatureKelvin, FLinearColor InAmbientColor);
+	UE_API void SetLightEstimate(float InColorTemperatureKelvin, FLinearColor InAmbientColor);
 
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Light Estimation")
-	float GetAmbientIntensityLumens() const;
+	UE_API float GetAmbientIntensityLumens() const;
 	
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Light Estimation")
-	float GetAmbientColorTemperatureKelvin() const;
+	UE_API float GetAmbientColorTemperatureKelvin() const;
 	
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Light Estimation")
-	FLinearColor GetAmbientColor() const;
+	UE_API FLinearColor GetAmbientColor() const;
 	
 private:
 	UPROPERTY()
@@ -50,3 +52,5 @@ private:
 	UPROPERTY()
 	FLinearColor AmbientColor;
 };
+
+#undef UE_API

@@ -10,7 +10,9 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class STORAGESERVERWIDGETS_API SZenServiceStatus : public SCompoundWidget
+#define UE_API STORAGESERVERWIDGETS_API
+
+class SZenServiceStatus : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SZenServiceStatus)
 		: _ZenServiceInstance(nullptr)
@@ -20,7 +22,7 @@ class STORAGESERVERWIDGETS_API SZenServiceStatus : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 	struct FState
@@ -40,13 +42,15 @@ private:
 	std::atomic<uint32> ActiveStateIndex = 0;
 
 
-	const FState& GetCurrentState() const;
-	TSharedRef<SWidget> GetGridPanel();
-	FReply ExploreDataPath_OnClicked();
-	FReply ExploreExecutablePath_OnClicked();
+	UE_API const FState& GetCurrentState() const;
+	UE_API TSharedRef<SWidget> GetGridPanel();
+	UE_API FReply ExploreDataPath_OnClicked();
+	UE_API FReply ExploreExecutablePath_OnClicked();
 
-	EActiveTimerReturnType UpdateState(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType UpdateState(double InCurrentTime, float InDeltaTime);
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 };
+
+#undef UE_API

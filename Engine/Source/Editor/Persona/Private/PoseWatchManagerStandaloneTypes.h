@@ -7,6 +7,8 @@
 #include "UObject/ObjectKey.h"
 #include "Templates/MaxSizeof.h"
 
+#define UE_API PERSONA_API
+
 struct IPoseWatchManagerTreeItem;
 class IPoseWatchManager;
 
@@ -22,14 +24,14 @@ enum EPoseWatchTreeItemType
 	Element
 };
 
-struct PERSONA_API FPoseWatchManagerCommonLabelData
+struct FPoseWatchManagerCommonLabelData
 {
 	TWeakPtr<IPoseWatchManager> WeakPoseWatchManager;
-	static const FLinearColor DisabledColor;
+	static UE_API const FLinearColor DisabledColor;
 
-	TOptional<FLinearColor> GetForegroundColor(const IPoseWatchManagerTreeItem& TreeItem) const;
+	UE_API TOptional<FLinearColor> GetForegroundColor(const IPoseWatchManagerTreeItem& TreeItem) const;
 
-	bool CanExecuteRenameRequest(const IPoseWatchManagerTreeItem& Item) const;
+	UE_API bool CanExecuteRenameRequest(const IPoseWatchManagerTreeItem& Item) const;
 };
 
 
@@ -47,3 +49,5 @@ struct FPoseWatchManagerHierarchyChangedData
 	/** Actions to apply to items */
 	uint8 ItemActions = 0;
 };
+
+#undef UE_API

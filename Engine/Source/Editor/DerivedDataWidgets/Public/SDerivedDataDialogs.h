@@ -8,52 +8,56 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API DERIVEDDATAWIDGETS_API
+
 class SWidget;
 
-class DERIVEDDATAWIDGETS_API SDerivedDataRemoteStoreDialog : public SCompoundWidget
+class SDerivedDataRemoteStoreDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataRemoteStoreDialog) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
-	TSharedRef<SWidget> GetGridPanel();
+	UE_API TSharedRef<SWidget> GetGridPanel();
 
-	EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 };
 
-class DERIVEDDATAWIDGETS_API SDerivedDataCacheStatisticsDialog : public SCompoundWidget
+class SDerivedDataCacheStatisticsDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataCacheStatisticsDialog) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
-	TSharedRef<SWidget> GetGridPanel();
+	UE_API TSharedRef<SWidget> GetGridPanel();
 	
-	EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 };
 
-class DERIVEDDATAWIDGETS_API SDerivedDataResourceUsageDialog : public SCompoundWidget
+class SDerivedDataResourceUsageDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataResourceUsageDialog) {}
 	SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 private:
 
-	TSharedRef<SWidget> GetGridPanel();
+	UE_API TSharedRef<SWidget> GetGridPanel();
 	
-	EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
 
 	SVerticalBox::FSlot* GridSlot = nullptr;
 };
+
+#undef UE_API

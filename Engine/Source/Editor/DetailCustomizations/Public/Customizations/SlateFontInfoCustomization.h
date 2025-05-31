@@ -21,73 +21,75 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class IPropertyHandle;
 class SWidget;
 struct FAssetData;
 struct FSlateFontInfo;
 
 /** Customize the appearance of an FSlateFontInfo */
-class DETAILCUSTOMIZATIONS_API FSlateFontInfoStructCustomization : public IPropertyTypeCustomization
+class FSlateFontInfoStructCustomization : public IPropertyTypeCustomization
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils) override;
 
 protected:
-	void AddFontSizeProperty(IDetailChildrenBuilder& InStructBuilder);
-	bool IsFontSizeEnabled() const;
+	UE_API void AddFontSizeProperty(IDetailChildrenBuilder& InStructBuilder);
+	UE_API bool IsFontSizeEnabled() const;
 
 	/** @return The value or unset if properties with multiple values are viewed */
-	TOptional<float> OnFontSizeGetValue() const;
-	void OnFontSizeValueChanged(float NewDisplayValue);
-	void OnFontSizeValueCommitted(float NewDisplayValue, ETextCommit::Type CommitInfo);
+	UE_API TOptional<float> OnFontSizeGetValue() const;
+	UE_API void OnFontSizeValueChanged(float NewDisplayValue);
+	UE_API void OnFontSizeValueCommitted(float NewDisplayValue, ETextCommit::Type CommitInfo);
 
 	/**
 	 * Called when the slider begins to move.  We create a transaction here to undo the property
 	 */
-	void OnFontSizeBeginSliderMovement();
+	UE_API void OnFontSizeBeginSliderMovement();
 
 	/**
 	 * Called when the slider stops moving.  We end the previously created transaction
 	 */
-	void OnFontSizeEndSliderMovement(float NewDisplayValue);
+	UE_API void OnFontSizeEndSliderMovement(float NewDisplayValue);
 
 	/** @return a dynamic text explaining what the size does and showing the current Font DPI setting */
-	FText GetFontSizeTooltipText() const;
+	UE_API FText GetFontSizeTooltipText() const;
 
-	static float ConvertFontSizeFromNativeToDisplay(float FontSize);
-	static float ConvertFontSizeFromDisplayToNative(float FontSize);
+	static UE_API float ConvertFontSizeFromNativeToDisplay(float FontSize);
+	static UE_API float ConvertFontSizeFromDisplayToNative(float FontSize);
 
 	/** Called to filter out invalid font assets */
-	static bool OnFilterFontAsset(const FAssetData& InAssetData);
+	static UE_API bool OnFilterFontAsset(const FAssetData& InAssetData);
 
 	/** Called when the font object used by this FSlateFontInfo has been changed */
-	void OnFontChanged(const FAssetData& InAssetData);
+	UE_API void OnFontChanged(const FAssetData& InAssetData);
 
 	/** Called to see whether the font entry combo should be enabled */
-	bool IsFontEntryComboEnabled() const;
+	UE_API bool IsFontEntryComboEnabled() const;
 
 	/** Called before the font entry combo is opened - used to update the list of available font entries */
-	void OnFontEntryComboOpening();
+	UE_API void OnFontEntryComboOpening();
 
 	/** Called when the selection of the font entry combo is changed */
-	void OnFontEntrySelectionChanged(TSharedPtr<FName> InNewSelection, ESelectInfo::Type);
+	UE_API void OnFontEntrySelectionChanged(TSharedPtr<FName> InNewSelection, ESelectInfo::Type);
 
 	/** Make the widget for an entry in the font entry combo */
-	TSharedRef<SWidget> MakeFontEntryWidget(TSharedPtr<FName> InFontEntry);
+	UE_API TSharedRef<SWidget> MakeFontEntryWidget(TSharedPtr<FName> InFontEntry);
 
 	/** Get the text to use for the font entry combo button */
-	FText GetFontEntryComboText() const;
+	UE_API FText GetFontEntryComboText() const;
 
 	/** Get the name of the currently active font entry (may not be the selected entry if the entry is set to use "None") */
-	FName GetActiveFontEntry() const;
+	UE_API FName GetActiveFontEntry() const;
 
 	/** Get the array of FSlateFontInfo instances this customization is currently editing */
-	TArray<FSlateFontInfo*> GetFontInfoBeingEdited();
-	TArray<const FSlateFontInfo*> GetFontInfoBeingEdited() const;
+	UE_API TArray<FSlateFontInfo*> GetFontInfoBeingEdited();
+	UE_API TArray<const FSlateFontInfo*> GetFontInfoBeingEdited() const;
 
 	/** Handle to the struct property being edited */
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
@@ -114,3 +116,5 @@ protected:
 	float LastSliderFontSizeCommittedValue = 0.0f;
 
 };
+
+#undef UE_API

@@ -74,7 +74,7 @@ public:
  * \endverbatim
  *
  */
-class AUGMENTEDREALITY_API IARSystemSupport
+class IARSystemSupport
 {
 public:
 	/** Invoked after the base AR system has been initialized. */

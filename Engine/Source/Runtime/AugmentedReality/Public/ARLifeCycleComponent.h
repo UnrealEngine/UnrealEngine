@@ -9,25 +9,27 @@
 #include "ARActor.h"
 #include "ARLifeCycleComponent.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class USceneComponent;
 
-UCLASS(BlueprintType, Experimental, meta = (BlueprintSpawnableComponent), ClassGroup = "AR Gameplay")
-class AUGMENTEDREALITY_API UARLifeCycleComponent : public USceneComponent
+UCLASS(MinimalAPI, BlueprintType, Experimental, meta = (BlueprintSpawnableComponent), ClassGroup = "AR Gameplay")
+class UARLifeCycleComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
-	virtual void OnComponentCreated() override;
-	virtual void DestroyComponent(bool bPromoteChildren = false) override;
+	UE_API virtual void OnComponentCreated() override;
+	UE_API virtual void DestroyComponent(bool bPromoteChildren = false) override;
 
 public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FRequestSpawnARActorDelegate, UClass*, FGuid);
-	static FRequestSpawnARActorDelegate RequestSpawnARActorDelegate;
+	static UE_API FRequestSpawnARActorDelegate RequestSpawnARActorDelegate;
 	
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnSpawnARActorDelegate, AARActor*, UARComponent*, FGuid);
-	static FOnSpawnARActorDelegate OnSpawnARActorDelegate;
+	static UE_API FOnSpawnARActorDelegate OnSpawnARActorDelegate;
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FRequestDestroyARActorDelegate, AARActor*);
-	static FRequestDestroyARActorDelegate RequestDestroyARActorDelegate;
+	static UE_API FRequestDestroyARActorDelegate RequestDestroyARActorDelegate;
 	
 	/** Called when an AR actor is spawned on the server */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FInstanceARActorSpawnedDelegate, UClass*, ComponentClass, FGuid, NativeID, AARActor*, SpawnedActor);
@@ -40,18 +42,20 @@ public:
 	FInstanceARActorToBeDestroyedDelegate OnARActorToBeDestroyedDelegate;
 	
 protected:
-	virtual void OnUnregister() override;
+	UE_API virtual void OnUnregister() override;
 	
 private:
-	void CallInstanceRequestSpawnARActorDelegate(UClass* Class, FGuid NativeID);
-	void CallInstanceRequestDestroyARActorDelegate(AARActor* Actor);
+	UE_API void CallInstanceRequestSpawnARActorDelegate(UClass* Class, FGuid NativeID);
+	UE_API void CallInstanceRequestDestroyARActorDelegate(AARActor* Actor);
 	
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerSpawnARActor(UClass* ComponentClass, FGuid NativeID);
+	UE_API void ServerSpawnARActor(UClass* ComponentClass, FGuid NativeID);
 	
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerDestroyARActor(AARActor* Actor);
+	UE_API void ServerDestroyARActor(AARActor* Actor);
 	
 	FDelegateHandle SpawnDelegateHandle;
 	FDelegateHandle DestroyDelegateHandle;
 };
+
+#undef UE_API

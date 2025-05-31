@@ -10,13 +10,15 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FText;
 class SGraphPanel;
 class SWidget;
 class UEdGraph;
 
 // This widget provides a fully-zoomed-out preview of a specified graph
-class GRAPHEDITOR_API SGraphPreviewer : public SCompoundWidget
+class SGraphPreviewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPreviewer)
@@ -28,15 +30,15 @@ public:
 		SLATE_ARGUMENT( TSharedPtr<SWidget>, TitleBar )
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraph* InGraphObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraph* InGraphObj);
 
 protected:
 	/** Delegate handler for graph panel updates */
-	void OnUpdateGraphPanel();
+	UE_API void OnUpdateGraphPanel();
 
 private:
 	/** Helper function used to refresh the graph */
-	EActiveTimerReturnType RefreshGraphTimer(const double InCurrentTime, const float InDeltaTime);
+	UE_API EActiveTimerReturnType RefreshGraphTimer(const double InCurrentTime, const float InDeltaTime);
 
 protected:
 	/// The Graph we are currently viewing
@@ -48,3 +50,5 @@ protected:
 	// The underlying graph panel
 	TSharedPtr<SGraphPanel> GraphPanel;
 };
+
+#undef UE_API

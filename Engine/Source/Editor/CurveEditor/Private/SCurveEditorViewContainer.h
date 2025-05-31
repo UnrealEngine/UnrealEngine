@@ -15,6 +15,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FPaintArgs;
 class FSlateRect;
@@ -32,7 +34,7 @@ struct FPointerEvent;
 /**
  * Curve editor widget that reflects the state of an FCurveEditor
  */
-class CURVEEDITOR_API SCurveEditorViewContainer : public SVerticalBox
+class SCurveEditorViewContainer : public SVerticalBox
 {
 	SLATE_BEGIN_ARGS(SCurveEditorViewContainer)
 		: _MinimumPanelHeight(300.0f)
@@ -48,46 +50,46 @@ class CURVEEDITOR_API SCurveEditorViewContainer : public SVerticalBox
 	/**
 	 * Construct a new curve editor panel widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
 
 	TArrayView<const TSharedPtr<SCurveEditorView>> GetViews() const { return Views; }
 
-	void AddView(TSharedRef<SCurveEditorView> ViewToAdd);
+	UE_API void AddView(TSharedRef<SCurveEditorView> ViewToAdd);
 
-	void Clear();
+	UE_API void Clear();
 
 private:
 
 	// SWidget Interface
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FVector2D ComputeDesiredSize(float) const;
-	virtual bool ComputeVolatility() const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const;
+	UE_API virtual bool ComputeVolatility() const override;
 	// ~SWidget Interface
 
 	/*~ Mouse interaction */
-	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnFinishedPointerInput() override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	UE_API virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnFinishedPointerInput() override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	UE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 
-	FMargin GetSlotPadding(int32 SlotIndex) const;
+	UE_API FMargin GetSlotPadding(int32 SlotIndex) const;
 
-	void OnCurveEditorToolChanged(FCurveEditorToolID InToolId);
+	UE_API void OnCurveEditorToolChanged(FCurveEditorToolID InToolId);
 
-	void ExpandInputBounds(float NewWidth);
+	UE_API void ExpandInputBounds(float NewWidth);
 
-	bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent);
+	UE_API bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent);
 
 private:
 
@@ -120,3 +122,5 @@ private:
 	/** Whether or not we are scrubbing time*/
 	bool bIsScrubbingTime = false;
 };
+
+#undef UE_API

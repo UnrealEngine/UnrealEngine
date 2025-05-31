@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "Math/Transform.h"
 
+#define UE_API COMPONENTVISUALIZERS_API
+
 class FPrimitiveDrawInterface;
 class FSceneView;
 class UActorComponent;
@@ -26,13 +28,15 @@ private:
 	TArray< float > IntensitiesCache;
 };
 
-class COMPONENTVISUALIZERS_API FPointLightComponentVisualizer : public FComponentVisualizer
+class FPointLightComponentVisualizer : public FComponentVisualizer
 {
 public:
 	//~ Begin FComponentVisualizer Interface
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	//~ End FComponentVisualizer Interface
 
 private:
 	FTextureLightProfileVisualizer LightProfileVisualizer;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
@@ -22,7 +24,7 @@ class FSequencerEditorViewModel;
  * Column Toggle widgets have 4 States: Active, Inactive, Active Child, and Implicitly Active.
  * Column Toggle widgets will change its brush based on its state.
  */
-class SEQUENCERCORE_API SColumnToggleWidget
+class SColumnToggleWidget
 	: public SImage
 {
 public:
@@ -30,7 +32,7 @@ public:
 	SLATE_BEGIN_ARGS(SColumnToggleWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(
+	UE_API void Construct(
 		const FArguments& InArgs,
 		const TWeakPtr<IOutlinerColumn> InOutlinerColumn,
 		const FCreateOutlinerColumnParams& InParams);
@@ -41,7 +43,7 @@ public:
 	virtual void OnToggleOperationComplete() {}
 
 	/** Get the color and opacity of the column toggle widget. */
-	virtual FSlateColor GetImageColorAndOpacity() const;
+	UE_API virtual FSlateColor GetImageColorAndOpacity() const;
 
 protected:
 
@@ -72,44 +74,44 @@ protected:
 	
 
 	/** Get the image this widget displays. */
-	virtual const FSlateBrush* GetBrush() const;
+	UE_API virtual const FSlateBrush* GetBrush() const;
 
 protected:
 
 	/** Start a new drag/drop operation for this widget. */
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** If a matching column drag drop operation has entered this widget, set its item to the specified active state. */
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/** Handles left click-type inputs and potentially begins drag and drop operation. */
-	FReply HandleClick();
+	UE_API FReply HandleClick();
 
 	/** Called when the mouse button is double clicked on this widget. */
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	/** Called when the mouse button is pressed down on this widget. */
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/** Process a mouse up message. */
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Tick this widget to update its cached state */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Called when mouse enters the column widget. */
-	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Called when mouse leaves the column widget. */
-	void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 protected:
 
 	/** Refreshes the Sequencer Tree. Can be used after toggle operation is complete if operation affects other items. */
-	void RefreshSequencerTree();
+	UE_API void RefreshSequencerTree();
 
 protected:
 	/** Editor view-model for this view. */
@@ -152,3 +154,5 @@ private:
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

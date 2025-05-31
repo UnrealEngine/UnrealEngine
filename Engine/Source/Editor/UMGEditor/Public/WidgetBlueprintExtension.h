@@ -13,9 +13,11 @@ class UWidgetBlueprintGeneratedClass;
 
 #include "WidgetBlueprintExtension.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 /** Extension that allows per-system data to be held on the widget blueprint, and per-system logic to be executed during compilation */
-UCLASS(Within=WidgetBlueprint)
-class UMGEDITOR_API UWidgetBlueprintExtension : public UBlueprintExtension
+UCLASS(MinimalAPI, Within=WidgetBlueprint)
+class UWidgetBlueprintExtension : public UBlueprintExtension
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ public:
 	 * Request an WidgetBlueprintExtension for an WidgetBlueprint.
 	 * @note It is illegal to perform this operation once compilation has commenced, use GetExtension instead.
 	 */
-	static UWidgetBlueprintExtension* RequestExtension(UWidgetBlueprint* InWidgetBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType);
+	static UE_API UWidgetBlueprintExtension* RequestExtension(UWidgetBlueprint* InWidgetBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType);
 
 	/** Get an already-requested extension for an WidgetBlueprint. */
 	template<typename ExtensionType>
@@ -44,10 +46,10 @@ public:
 	}
 
 	/** Get an already-requested extension for an WidgetBlueprint. */
-	static UWidgetBlueprintExtension* GetExtension(const UWidgetBlueprint* InWidgetBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType);
+	static UE_API UWidgetBlueprintExtension* GetExtension(const UWidgetBlueprint* InWidgetBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType);
 
 	/** Get all subsystems currently present on an WidgetBlueprint */
-	static TArray<UWidgetBlueprintExtension*> GetExtensions(const UWidgetBlueprint* InWidgetBlueprint);
+	static UE_API TArray<UWidgetBlueprintExtension*> GetExtensions(const UWidgetBlueprint* InWidgetBlueprint);
 
 	/** Iterate over all registered WidgetBlueprintExtensions in an WidgetBlueprint */
 	template<typename Predicate>
@@ -63,7 +65,7 @@ public:
 	}
 
 	/** Get the WidgetBlueprint that hosts this extension */
-	UWidgetBlueprint* GetWidgetBlueprint() const;
+	UE_API UWidgetBlueprint* GetWidgetBlueprint() const;
 
 #if WITH_EDITOR
 	virtual void FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const {}
@@ -145,3 +147,5 @@ private:
 		HandleEndCompilation();
 	}
 };
+
+#undef UE_API

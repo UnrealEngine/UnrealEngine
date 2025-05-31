@@ -14,6 +14,8 @@
 #include "Animation/AnimTypes.h"
 #include "AnimationRecorder.generated.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 class UAnimBoneCompressionSettings;
 class UAnimNotify;
 class UAnimNotifyState;
@@ -48,7 +50,7 @@ struct FTimecodeBoneMethod
 	FName BoneName;
 };
 
-struct SEQUENCERECORDER_API FProcessRecordedTimeParams
+struct FProcessRecordedTimeParams
 {
 	FString HoursName;
 	FString MinutesName;
@@ -66,7 +68,7 @@ struct SEQUENCERECORDER_API FProcessRecordedTimeParams
 // FAnimationRecorder
 
 // records the mesh pose to animation input
-struct SEQUENCERECORDER_API FAnimationRecorder : public FGCObject
+struct FAnimationRecorder : public FGCObject
 {
 private:
 	/** Frame count used to signal an unbounded animation */
@@ -124,17 +126,17 @@ private:
 	/** Currently recording notify events that have duration */
 	TArray<FRecordedAnimNotify> RecordingAnimNotifies;
 
-	static float DefaultSampleRate;
+	static UE_API float DefaultSampleRate;
 
 	/** Array of times recorded */
 	TArray<FQualifiedFrameTime> RecordedTimes;
 
 public:
-	FAnimationRecorder();
-	~FAnimationRecorder();
+	UE_API FAnimationRecorder();
+	UE_API ~FAnimationRecorder();
 
 	// FGCObject interface start
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FAnimationRecorder");
@@ -142,31 +144,31 @@ public:
 	// FGCObject interface end
 
 	/** Starts recording an animation. Prompts for asset path and name via dialog if none provided */
-	bool TriggerRecordAnimation(USkeletalMeshComponent* Component);
-	bool TriggerRecordAnimation(USkeletalMeshComponent* Component, const FString& AssetPath, const FString& AssetName);
+	UE_API bool TriggerRecordAnimation(USkeletalMeshComponent* Component);
+	UE_API bool TriggerRecordAnimation(USkeletalMeshComponent* Component, const FString& AssetPath, const FString& AssetName);
 
-	void StartRecord(USkeletalMeshComponent* Component, UAnimSequence* InAnimationObject);
-	UAnimSequence* StopRecord(bool bShowMessage);
-	void UpdateRecord(USkeletalMeshComponent* Component, float DeltaTime);
+	UE_API void StartRecord(USkeletalMeshComponent* Component, UAnimSequence* InAnimationObject);
+	UE_API UAnimSequence* StopRecord(bool bShowMessage);
+	UE_API void UpdateRecord(USkeletalMeshComponent* Component, float DeltaTime);
 	UAnimSequence* GetAnimationObject() const { return AnimationObject; }
 	bool InRecording() const { return AnimationObject != nullptr; }
 	double GetTimeRecorded() const { return TimePassed; }
 
 	/** Sets a new sample rate & max length for this recorder. Don't call while recording. */
-	void SetSampleRateAndLength(FFrameRate SampleFrameRate, float LengthInSeconds);
+	UE_API void SetSampleRateAndLength(FFrameRate SampleFrameRate, float LengthInSeconds);
 
-	bool SetAnimCompressionScheme(UAnimBoneCompressionSettings* Settings);
+	UE_API bool SetAnimCompressionScheme(UAnimBoneCompressionSettings* Settings);
 
 	/** Sets the function that should be used to get the current timecode for the current frame. */
-	void SetCurrentFrameTimeGetter(TFunction<TOptional<FQualifiedFrameTime>()> InGetCurrentTimeFunction);
+	UE_API void SetCurrentFrameTimeGetter(TFunction<TOptional<FQualifiedFrameTime>()> InGetCurrentTimeFunction);
 
 	const FTransform& GetInitialRootTransform() const { return InitialRootTransform; }
 
 	UE_DEPRECATED(5.5, "Use the ProcessRecordedTimes method that takes a FProcessRecordedTimeParams struct.")
-	void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FString& HoursName, const FString& MinutesName, const FString& SecondsName, const FString& FramesName, const FString& SubFramesName, const FString& SlateName, const FString& Slate, const FTimecodeBoneMethod& TimecodeBoneMethod);
+	UE_API void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FString& HoursName, const FString& MinutesName, const FString& SecondsName, const FString& FramesName, const FString& SubFramesName, const FString& SlateName, const FString& Slate, const FTimecodeBoneMethod& TimecodeBoneMethod);
 
 	/** Process any time data captured and apply it to the bones on the given SkeletalMeshComponent. */
-	void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FTimecodeBoneMethod& TimecodeBoneMethod, const FProcessRecordedTimeParams& TimecodeInfo);
+	UE_API void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FTimecodeBoneMethod& TimecodeBoneMethod, const FProcessRecordedTimeParams& TimecodeInfo);
 
 	/** If true, it will record root to include LocalToWorld */
 	uint8 bRecordLocalToWorld :1;
@@ -200,16 +202,16 @@ public:
 	bool bTransactRecording;
 public:
 	/** Helper function to get space bases depending on leader pose component */
-	static void GetBoneTransforms(USkeletalMeshComponent* Component, TArray<FTransform>& BoneTransforms);
+	static UE_API void GetBoneTransforms(USkeletalMeshComponent* Component, TArray<FTransform>& BoneTransforms);
 
 private:
-	bool Record(USkeletalMeshComponent* Component, FTransform const& ComponentToWorld, const TArray<FTransform>& SpacesBases, const FBlendedHeapCurve& AnimationCurves, int32 FrameToAdd);
+	UE_API bool Record(USkeletalMeshComponent* Component, FTransform const& ComponentToWorld, const TArray<FTransform>& SpacesBases, const FBlendedHeapCurve& AnimationCurves, int32 FrameToAdd);
 
-	void RecordNotifies(USkeletalMeshComponent* Component, const TArray<FAnimNotifyEventReference>& AnimNotifies, float DeltaTime, float RecordTime);
+	UE_API void RecordNotifies(USkeletalMeshComponent* Component, const TArray<FAnimNotifyEventReference>& AnimNotifies, float DeltaTime, float RecordTime);
 
-	void ProcessNotifies();
+	UE_API void ProcessNotifies();
 
-	bool ShouldSkipName(const FName& InName) const;
+	UE_API bool ShouldSkipName(const FName& InName) const;
 
 	TArray<FBlendedHeapCurve> RecordedCurves;
 	TArray<FRawAnimSequenceTrack> RawTracks;
@@ -218,28 +220,28 @@ private:
 //////////////////////////////////////////////////////////////////////////
 // FAnimRecorderInstance
 
-struct SEQUENCERECORDER_API FAnimRecorderInstance
+struct FAnimRecorderInstance
 {
 public:
-	FAnimRecorderInstance();
-	~FAnimRecorderInstance();
+	UE_API FAnimRecorderInstance();
+	UE_API ~FAnimRecorderInstance();
 
-	void Init(USkeletalMeshComponent* InComponent, const FString& InAssetPath, const FString& InAssetName, const FAnimationRecordingSettings& InSettings);
+	UE_API void Init(USkeletalMeshComponent* InComponent, const FString& InAssetPath, const FString& InAssetName, const FAnimationRecordingSettings& InSettings);
 
-	void Init(USkeletalMeshComponent* InComponent, UAnimSequence* InSequence, FAnimationSerializer *InAnimationSerializer, const FAnimationRecordingSettings& InSettings);
+	UE_API void Init(USkeletalMeshComponent* InComponent, UAnimSequence* InSequence, FAnimationSerializer *InAnimationSerializer, const FAnimationRecordingSettings& InSettings);
 
-	bool BeginRecording();
-	void Update(float DeltaTime);
-	void FinishRecording(bool bShowMessage = true);
+	UE_API bool BeginRecording();
+	UE_API void Update(float DeltaTime);
+	UE_API void FinishRecording(bool bShowMessage = true);
 
 	UE_DEPRECATED(5.5, "Use the ProcessRecordedTimes method that takes a FProcessRecordedTimeParams struct.")
-	void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FString& HoursName, const FString& MinutesName, const FString& SecondsName, const FString& FramesName, const FString& SubFramesName, const FString& SlateName, const FString& Slate, const FTimecodeBoneMethod& TimecodeBoneMethod);
+	UE_API void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FString& HoursName, const FString& MinutesName, const FString& SecondsName, const FString& FramesName, const FString& SubFramesName, const FString& SlateName, const FString& Slate, const FTimecodeBoneMethod& TimecodeBoneMethod);
 
 	/** Process any time data captured and apply it to the bones on the given SkeletalMeshComponent. */
-	void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FTimecodeBoneMethod& TimecodeBoneMethod, const FProcessRecordedTimeParams& TimecodeInfo);
+	UE_API void ProcessRecordedTimes(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkeletalMeshComponent, const FTimecodeBoneMethod& TimecodeBoneMethod, const FProcessRecordedTimeParams& TimecodeInfo);
 
 private:
-	void InitInternal(USkeletalMeshComponent* InComponent, const FAnimationRecordingSettings& Settings, FAnimationSerializer *InAnimationSerializer = nullptr);
+	UE_API void InitInternal(USkeletalMeshComponent* InComponent, const FAnimationRecordingSettings& Settings, FAnimationSerializer *InAnimationSerializer = nullptr);
 
 public:
 	TWeakObjectPtr<USkeletalMeshComponent> SkelComp;
@@ -263,44 +265,45 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // FAnimationRecorderManager
 
-struct SEQUENCERECORDER_API FAnimationRecorderManager
+struct FAnimationRecorderManager
 {
 public:
 	/** Singleton accessor */
-	static FAnimationRecorderManager& Get();
+	static UE_API FAnimationRecorderManager& Get();
 
 	/** Destructor */
-	virtual ~FAnimationRecorderManager();
+	UE_API virtual ~FAnimationRecorderManager();
 
 	/** Starts recording an animation. */
-	bool RecordAnimation(USkeletalMeshComponent* Component, const FString& AssetPath = FString(), const FString& AssetName = FString(), const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
+	UE_API bool RecordAnimation(USkeletalMeshComponent* Component, const FString& AssetPath = FString(), const FString& AssetName = FString(), const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
 
-	bool RecordAnimation(USkeletalMeshComponent* Component, UAnimSequence* Sequence, const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
+	UE_API bool RecordAnimation(USkeletalMeshComponent* Component, UAnimSequence* Sequence, const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
 	
-	bool RecordAnimation(USkeletalMeshComponent* Component, UAnimSequence* Sequence, FAnimationSerializer *InAnimationSerializer,  const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
+	UE_API bool RecordAnimation(USkeletalMeshComponent* Component, UAnimSequence* Sequence, FAnimationSerializer *InAnimationSerializer,  const FAnimationRecordingSettings& Settings = FAnimationRecordingSettings());
 
-	bool IsRecording(USkeletalMeshComponent* Component);
+	UE_API bool IsRecording(USkeletalMeshComponent* Component);
 
-	bool IsRecording();
+	UE_API bool IsRecording();
 
-	UAnimSequence* GetCurrentlyRecordingSequence(USkeletalMeshComponent* Component);
-	float GetCurrentRecordingTime(USkeletalMeshComponent* Component);
-	void StopRecordingAnimation(USkeletalMeshComponent* Component, bool bShowMessage = true);
-	void StopRecordingAllAnimations();
-	const FTransform& GetInitialRootTransform(USkeletalMeshComponent* Component) const;
+	UE_API UAnimSequence* GetCurrentlyRecordingSequence(USkeletalMeshComponent* Component);
+	UE_API float GetCurrentRecordingTime(USkeletalMeshComponent* Component);
+	UE_API void StopRecordingAnimation(USkeletalMeshComponent* Component, bool bShowMessage = true);
+	UE_API void StopRecordingAllAnimations();
+	UE_API const FTransform& GetInitialRootTransform(USkeletalMeshComponent* Component) const;
 
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
-	void Tick(USkeletalMeshComponent* Component, float DeltaTime);
+	UE_API void Tick(USkeletalMeshComponent* Component, float DeltaTime);
 
-	void StopRecordingDeadAnimations(bool bShowMessage = true);
+	UE_API void StopRecordingDeadAnimations(bool bShowMessage = true);
 
 private:
 	/** Constructor, private - use Get() function */
-	FAnimationRecorderManager();
+	UE_API FAnimationRecorderManager();
 
 	TArray<FAnimRecorderInstance> RecorderInstances;
 
-	void HandleEndPIE(bool bSimulating);
+	UE_API void HandleEndPIE(bool bSimulating);
 };
 
+#undef UE_API

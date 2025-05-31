@@ -8,6 +8,8 @@
 #include "EditorUndoClient.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FPropertyChangedEvent;
 
 class ISequencer;
@@ -24,46 +26,48 @@ struct FKeyEditData
 /**
  * Widget that represents a details panel that refreshes on undo, and handles modification of the section on edit
  */
-class MOVIESCENETOOLS_API SKeyEditInterface : public SCompoundWidget, public FEditorUndoClient, public FNotifyHook
+class SKeyEditInterface : public SCompoundWidget, public FEditorUndoClient, public FNotifyHook
 {
 public:
 	SLATE_BEGIN_ARGS(SKeyEditInterface){}
 		SLATE_ATTRIBUTE(FKeyEditData, EditData)
 	SLATE_END_ARGS()
 
-	~SKeyEditInterface();
+	UE_API ~SKeyEditInterface();
 
-	void Construct(const FArguments& InArgs, TSharedRef<ISequencer> InSequencer);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<ISequencer> InSequencer);
 
 	/**
 	 * (Re)Initialize this widget's details panel
 	 */
-	void Initialize();
+	UE_API void Initialize();
 
 private:
 
 	/**
 	 * Create a binding ID customization for the details panel
 	 */
-	TSharedRef<IPropertyTypeCustomization> CreateBindingIDCustomization();
-	TSharedRef<IPropertyTypeCustomization> CreateFrameNumberCustomization();
-	TSharedRef<IPropertyTypeCustomization> CreateEventCustomization();
+	UE_API TSharedRef<IPropertyTypeCustomization> CreateBindingIDCustomization();
+	UE_API TSharedRef<IPropertyTypeCustomization> CreateFrameNumberCustomization();
+	UE_API TSharedRef<IPropertyTypeCustomization> CreateEventCustomization();
 
 	/**
 	 * Called when a property has been changed on the UI
 	 */
-	void OnFinishedChangingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> KeyStruct);
+	UE_API void OnFinishedChangingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> KeyStruct);
 
 private:
 
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
-	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 
 private:
 	TAttribute<FKeyEditData> EditDataAttribute;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakPtr<ISequencer> WeakSequencer;
 };
+
+#undef UE_API

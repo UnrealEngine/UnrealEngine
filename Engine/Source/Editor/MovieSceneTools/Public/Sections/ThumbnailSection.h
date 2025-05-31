@@ -9,6 +9,8 @@
 #include "ISequencerSection.h"
 #include "TrackEditorThumbnail/TrackEditorThumbnail.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FLevelEditorViewportClient;
 class FMenuBuilder;
 class FSceneViewport;
@@ -26,18 +28,18 @@ struct FThumbnailCameraSettings
 /**
  * Thumbnail section, which paints and ticks the appropriate section.
  */
-class MOVIESCENETOOLS_API FThumbnailSection
+class FThumbnailSection
 	: public ISequencerSection
 	, public TSharedFromThis<FThumbnailSection>
 {
 public:
 
 	/** Create and initialize a new instance. */
-	FThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, IViewportThumbnailClient* InViewportThumbanilClient, UMovieSceneSection& InSection);
-	FThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, ICustomThumbnailClient* InCustomThumbnailClient, UMovieSceneSection& InSection);
+	UE_API FThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, IViewportThumbnailClient* InViewportThumbanilClient, UMovieSceneSection& InSection);
+	UE_API FThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, ICustomThumbnailClient* InCustomThumbnailClient, UMovieSceneSection& InSection);
 
 	/** Destructor. */
-	~FThumbnailSection();
+	UE_API ~FThumbnailSection();
 
 public:
 
@@ -48,7 +50,7 @@ public:
 	}
 
 	/** Enter rename mode for the section */
-	void EnterRename();
+	UE_API void EnterRename();
 
 	/** Get whether the text is renameable */
 	virtual bool CanRename() const { return false; }
@@ -68,31 +70,31 @@ public:
 
 	//~ ISequencerSection interface
 
-	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
-	virtual void BuildSectionSidebarMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
-	virtual TSharedRef<SWidget> GenerateSectionWidget() override;
-	virtual float GetSectionGripSize() const override;
-	virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
-	virtual UMovieSceneSection* GetSectionObject() override;
-	virtual FText GetSectionTitle() const override;
-	virtual int32 OnPaintSection( FSequencerSectionPainter& InPainter ) const override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const FGeometry& ParentGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
+	UE_API virtual void BuildSectionSidebarMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
+	UE_API virtual TSharedRef<SWidget> GenerateSectionWidget() override;
+	UE_API virtual float GetSectionGripSize() const override;
+	UE_API virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
+	UE_API virtual UMovieSceneSection* GetSectionObject() override;
+	UE_API virtual FText GetSectionTitle() const override;
+	UE_API virtual int32 OnPaintSection( FSequencerSectionPainter& InPainter ) const override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const FGeometry& ParentGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
 protected:
 
 	/** Called to force a redraw of this section's thumbnails */
-	void RedrawThumbnails();
+	UE_API void RedrawThumbnails();
 
 	/** Get the range that is currently visible in the section's time space */
-	TRange<double> GetVisibleRange() const;
+	UE_API TRange<double> GetVisibleRange() const;
 
 	/** Get the total range that thumbnails are to be generated for in the section's time space */
-	TRange<double> GetTotalRange() const;
+	UE_API TRange<double> GetTotalRange() const;
 
 	/** Get rename visibility */
-	EVisibility GetRenameVisibility() const;
+	UE_API EVisibility GetRenameVisibility() const;
 
-	void BuildThumbnailsMenu(FMenuBuilder& InMenuBuilder);
+	UE_API void BuildThumbnailsMenu(FMenuBuilder& InMenuBuilder);
 
 protected:
 
@@ -132,16 +134,18 @@ protected:
 /**
  * Thumbnail section, which paints and ticks the appropriate section.
  */
-class MOVIESCENETOOLS_API FViewportThumbnailSection
+class FViewportThumbnailSection
 	: public FThumbnailSection
 	, public IViewportThumbnailClient
 {
 public:
 
 	/** Create and initialize a new instance. */
-	FViewportThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, UMovieSceneSection& InSection);
+	UE_API FViewportThumbnailSection(TSharedPtr<ISequencer> InSequencer, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, UMovieSceneSection& InSection);
 
 	//~ IViewportThumbnailClient interface
-	virtual void PreDraw(FTrackEditorThumbnail& Thumbnail) override;
-	virtual void PostDraw(FTrackEditorThumbnail& Thumbnail) override;
+	UE_API virtual void PreDraw(FTrackEditorThumbnail& Thumbnail) override;
+	UE_API virtual void PostDraw(FTrackEditorThumbnail& Thumbnail) override;
 };
+
+#undef UE_API

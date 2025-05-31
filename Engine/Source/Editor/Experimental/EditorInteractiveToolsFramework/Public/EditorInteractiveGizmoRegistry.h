@@ -17,6 +17,8 @@
 
 #include "EditorInteractiveGizmoRegistry.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UInteractiveGizmoBuilder;
 struct FToolBuilderState;
 template <typename T> struct TObjectPtr;
@@ -99,17 +101,17 @@ public:
  * the subystem is global to the Editor, the manager is local to the Interactive
  * Tools Context.
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorInteractiveGizmoRegistry : public UObject
+UCLASS(MinimalAPI)
+class UEditorInteractiveGizmoRegistry : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UEditorInteractiveGizmoRegistry();
+	UE_API UEditorInteractiveGizmoRegistry();
 
 	/** Shutdown the registry, called by the gizmo subsystem and gizmo manager when they are shutdown/deinitialized. */
-	virtual void Shutdown();
+	UE_API virtual void Shutdown();
 
 	/**
 	 * Register a new Editor gizmo type.
@@ -118,19 +120,19 @@ public:
 	 * - Accessory and Primary gizmo builders must derive from UInteractiveGizmoBuilder (of from a builder derived from it)
 	 *   and must implement the IEditorInteractiveConditionalGizmoBuilder and IEditorInteractiveSelectionGizmoBuilder interfaces.
 	 */
-	void RegisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
+	UE_API void RegisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
 
 	/**
 	* Remove an Editor gizmo type from the set of known Editor gizmo types
 	* @param InGizmoBuilder same object pointer that was passed to RegisterEditorGizmoType()
 	* @return true if gizmo type was found and deregistered
 	*/
-	void DeregisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
+	UE_API void DeregisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
 
 	/**
 	 * Clear all registered gizmo types
 	 */
-	void ClearEditorGizmoTypes();
+	UE_API void ClearEditorGizmoTypes();
 
 	/**
 	 * Get all qualified Editor gizmo builders for the specified category, based on the current state. Qualification is determined by the gizmo builder
@@ -142,7 +144,7 @@ public:
 	 *                      builders which may add to or replace the input found builders.
 	 * @return array of qualified Gizmo selection builders based on current state
 	 */
-	void GetQualifiedEditorGizmoBuilders(EEditorGizmoCategory InGizmoCategory, const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders);
+	UE_API void GetQualifiedEditorGizmoBuilders(EEditorGizmoCategory InGizmoCategory, const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders);
 
 private:
 
@@ -150,3 +152,5 @@ private:
 	UPROPERTY()
 	TMap<EEditorGizmoCategory, TObjectPtr<UEditorGizmoRegistryCategoryEntry>> GizmoCategoryMap;
 };
+
+#undef UE_API

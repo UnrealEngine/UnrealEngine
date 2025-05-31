@@ -15,6 +15,8 @@
 
 #include "EditorTransformGizmoSource.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UEditorTransformGizmoContextObject;
 class FEditorModeTools;
 class FEditorViewportClient;
@@ -33,8 +35,8 @@ namespace FEditorTransformGizmoUtil
  * UEditorTransformGizmoSource is an ITransformGizmoSource implementation that provides
  * current state information used to configure the Editor transform gizmo.
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorTransformGizmoSource : public UObject, public ITransformGizmoSource
+UCLASS(MinimalAPI)
+class UEditorTransformGizmoSource : public UObject, public ITransformGizmoSource
 {
 	GENERATED_BODY()
 public:
@@ -42,52 +44,53 @@ public:
 	/**
 	 * @return The current display mode for the Editor transform gizmo
 	 */
-	virtual EGizmoTransformMode GetGizmoMode() const override;
+	UE_API virtual EGizmoTransformMode GetGizmoMode() const override;
 
 	/**
 	 * @return The current axes to draw for the specified mode
 	 */
-	virtual EAxisList::Type GetGizmoAxisToDraw(EGizmoTransformMode InWidgetMode) const override;
+	UE_API virtual EAxisList::Type GetGizmoAxisToDraw(EGizmoTransformMode InWidgetMode) const override;
 
 	/**
 	 * @return The coordinate system space (world or local) to display the widget in
 	 */
-	virtual EToolContextCoordinateSystem GetGizmoCoordSystemSpace() const override;
+	UE_API virtual EToolContextCoordinateSystem GetGizmoCoordSystemSpace() const override;
 
 	/**
 	 * Returns a scale factor for the gizmo
 	 */
-	virtual float GetGizmoScale() const override;
+	UE_API virtual float GetGizmoScale() const override;
 
 	/**
 	 * Whether the gizmo is visible
 	 */
-	virtual bool GetVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
+	UE_API virtual bool GetVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
 
 	/* 
 	 * Returns whether the gizmo can interact.
 	 * Note that this can be true even if the gizmo is hidden to support indirect manipulation in game mode.
 	 */
-	virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
+	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
 
 	/**
  	 * Get current scale type
 	 */
-	virtual EGizmoTransformScaleType GetScaleType() const override;
+	UE_API virtual EGizmoTransformScaleType GetScaleType() const override;
 
 	/** Get rotation context */
-	virtual const FRotationContext& GetRotationContext() const override;
+	UE_API virtual const FRotationContext& GetRotationContext() const override;
 	
-	static UEditorTransformGizmoSource* CreateNew(
+	static UE_API UEditorTransformGizmoSource* CreateNew(
 		UObject* Outer = (UObject*)GetTransientPackage(),
 		const UEditorTransformGizmoContextObject* InContext = nullptr);
 
 protected:
 
-	const FEditorModeTools& GetModeTools() const;
+	UE_API const FEditorModeTools& GetModeTools() const;
 
-	const FEditorViewportClient* GetViewportClient(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API const FEditorViewportClient* GetViewportClient(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 	
 	TWeakObjectPtr<const UEditorTransformGizmoContextObject> WeakContext = nullptr;
 };
 
+#undef UE_API

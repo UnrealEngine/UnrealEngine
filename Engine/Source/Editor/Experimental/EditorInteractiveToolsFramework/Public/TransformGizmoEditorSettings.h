@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,17 +7,19 @@
 
 #include "TransformGizmoEditorSettings.generated.h"
 
-UCLASS(BlueprintType, Config = EditorPerProjectUserSettings, meta = (DisplayName = "Transform Gizmo"))
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmoEditorSettings : public UDeveloperSettings
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
+UCLASS(MinimalAPI, BlueprintType, Config = EditorPerProjectUserSettings, meta = (DisplayName = "Transform Gizmo"))
+class UTransformGizmoEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UTransformGizmoEditorSettings(const FObjectInitializer& ObjectInitializer);
+	UE_API UTransformGizmoEditorSettings(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
 	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0", EditCondition = "!bUseExperimentalGizmo"))
@@ -61,16 +63,18 @@ public:
 	FGizmosParameters GizmosParameters;
 	//~ End Experimental Gizmo Category
 
-	void SetUseExperimentalGizmo(bool bInUseExperimentalGizmo);
-	bool UsesLegacyGizmo() const;
-	bool UsesNewTRSGizmo() const;
+	UE_API void SetUseExperimentalGizmo(bool bInUseExperimentalGizmo);
+	UE_API bool UsesLegacyGizmo() const;
+	UE_API bool UsesNewTRSGizmo() const;
 
-	void SetGizmosParameters(const FGizmosParameters& InGizmosParameters);
-	void SetTransformGizmoSize(float InTransformGizmoSize);
+	UE_API void SetGizmosParameters(const FGizmosParameters& InGizmosParameters);
+	UE_API void SetTransformGizmoSize(float InTransformGizmoSize);
 
 private:
-	void BroadcastNewTRSGizmoChange() const;
-	void BroadcastGizmosParametersChange() const;
+	UE_API void BroadcastNewTRSGizmoChange() const;
+	UE_API void BroadcastGizmosParametersChange() const;
 
-	void OnLegacySettingChanged(FName InPropertyName);
+	UE_API void OnLegacySettingChanged(FName InPropertyName);
 };
+
+#undef UE_API

@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FFrameRate;
 struct FFrameNumber;
 class UMovieScene;
 
-class MOVIESCENETOOLS_API MovieSceneTranslatorEDL
+class MovieSceneTranslatorEDL
 {
 public:
 
@@ -20,7 +22,7 @@ public:
 	 * @param InFilename The filename to import
 	 * @return Whether the import was successful
 	 */
-	static bool ImportEDL(UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InFilename);
+	static UE_API bool ImportEDL(UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InFilename);
 
 	/**
 	 * Export EDL
@@ -32,5 +34,7 @@ public:
 	 * @param MovieExtension The movie extension for the shot filenames (ie. .avi, .mov, .mp4)
 	 * @return Whether the export was successful
 	 */
-	static bool ExportEDL(const UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InSaveFilename, int32 InHandleFrames, FString InMovieExtension);
+	static UE_API bool ExportEDL(const UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InSaveFilename, int32 InHandleFrames, FString InMovieExtension);
 };
+
+#undef UE_API

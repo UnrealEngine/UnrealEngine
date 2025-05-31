@@ -16,12 +16,14 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API KISMET_API
+
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
 class SWidget;
 
 /** Blueprint managed list details */
-class KISMET_API FBlueprintManagedListDetails : public IDetailCustomNodeBuilder
+class FBlueprintManagedListDetails : public IDetailCustomNodeBuilder
 {
 protected:
 	/** List item node type */
@@ -54,8 +56,8 @@ protected:
 	FDisplayOptions DisplayOptions;
 
 	/** IDetailCustomNodeBuilder interface */
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow) override;
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual FName GetName() const override { return *DisplayOptions.TitleText.ToString(); }
 	virtual bool InitiallyCollapsed() const override { return false; }
 	virtual void Tick(float DeltaTime) override {}
@@ -69,9 +71,11 @@ protected:
 	virtual void OnRemoveItem(const FManagedListItem& Item) {}
 
 	/** Helper function to regenerate the details customization */
-	void RegenerateChildContent();
+	UE_API void RegenerateChildContent();
 
 private:
 	/** A delegate to regenerate this list of children */
 	FSimpleDelegate RegenerateChildrenDelegate;
 };
+
+#undef UE_API

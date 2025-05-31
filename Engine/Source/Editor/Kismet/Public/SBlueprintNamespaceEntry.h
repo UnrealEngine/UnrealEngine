@@ -28,6 +28,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API KISMET_API
+
 class ITableRow;
 class SComboButton;
 class SSearchBox;
@@ -35,7 +37,7 @@ class SSuggestionTextBox;
 class SWidget;
 
 /** A custom widget class that provides support for Blueprint namespace entry and/or selection. */
-class KISMET_API SBlueprintNamespaceEntry : public SCompoundWidget
+class SBlueprintNamespaceEntry : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnNamespaceSelected, const FString&);
@@ -80,14 +82,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/**
 	 * Set the current namespace to the given identifier.
 	 * 
 	 * @param InNamespace	New namespace identifier. May be an empty string.
 	 */
-	void SetCurrentNamespace(const FString& InNamespace);
+	UE_API void SetCurrentNamespace(const FString& InNamespace);
 
 protected:
 	struct FPathTreeNodeItem
@@ -97,22 +99,22 @@ protected:
 		bool bIsSelectable = true;
 	};
 	
-	void OnTextChanged(const FText& InText);
-	void OnTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
-	void OnShowingSuggestions(const FString& InputText, TArray<FString>& OutSuggestions);
-	TSharedRef<SWidget> OnGetNamespaceTreeMenuContent();
-	TSharedRef<ITableRow> OnGenerateRowForNamespaceTreeItem(TSharedPtr<FPathTreeNodeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
-	void OnGetChildrenForNamespaceTreeItem(TSharedPtr<FPathTreeNodeItem> Item, TArray<TSharedPtr<FPathTreeNodeItem>>& OutChildren);
-	void OnNamespaceTreeFilterTextChanged(const FText& InText);
-	void OnNamespaceTreeSelectionChanged(TSharedPtr<FPathTreeNodeItem> Item, ESelectInfo::Type SelectInfo);
-	bool OnIsNamespaceTreeItemSelectable(TSharedPtr<FPathTreeNodeItem> Item) const;
-	FText GetCurrentNamespaceText() const;
+	UE_API void OnTextChanged(const FText& InText);
+	UE_API void OnTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
+	UE_API void OnShowingSuggestions(const FString& InputText, TArray<FString>& OutSuggestions);
+	UE_API TSharedRef<SWidget> OnGetNamespaceTreeMenuContent();
+	UE_API TSharedRef<ITableRow> OnGenerateRowForNamespaceTreeItem(TSharedPtr<FPathTreeNodeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API void OnGetChildrenForNamespaceTreeItem(TSharedPtr<FPathTreeNodeItem> Item, TArray<TSharedPtr<FPathTreeNodeItem>>& OutChildren);
+	UE_API void OnNamespaceTreeFilterTextChanged(const FText& InText);
+	UE_API void OnNamespaceTreeSelectionChanged(TSharedPtr<FPathTreeNodeItem> Item, ESelectInfo::Type SelectInfo);
+	UE_API bool OnIsNamespaceTreeItemSelectable(TSharedPtr<FPathTreeNodeItem> Item) const;
+	UE_API FText GetCurrentNamespaceText() const;
 
-	void PopulateNamespaceTree();
-	void SelectNamespace(const FString& InNamespace);
-	void ExpandAllTreeViewItems(const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr);
-	const TSharedPtr<FPathTreeNodeItem>* FindTreeViewNode(const FString& NodePath, const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr) const;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API void PopulateNamespaceTree();
+	UE_API void SelectNamespace(const FString& InNamespace);
+	UE_API void ExpandAllTreeViewItems(const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr);
+	UE_API const TSharedPtr<FPathTreeNodeItem>* FindTreeViewNode(const FString& NodePath, const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr) const;
+UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static void HandleLegacyOnFilterNamespaceList(TSet<FString>& OutNamespacesToExclude, FOnFilterNamespaceList LegacyDelegate);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -131,6 +133,8 @@ private:
 	FOnGetNamespacesToExclude OnGetNamespacesToExclude;
 	TAttribute<FText> ExcludedNamespaceTooltipText;
 
-	static float NamespaceListBorderPadding;
-	static float NamespaceListMinDesiredWidth;
+	static UE_API float NamespaceListBorderPadding;
+	static UE_API float NamespaceListMinDesiredWidth;
 };
+
+#undef UE_API

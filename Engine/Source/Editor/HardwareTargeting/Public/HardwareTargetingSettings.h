@@ -11,6 +11,8 @@
 
 #include "HardwareTargetingSettings.generated.h"
 
+#define UE_API HARDWARETARGETING_API
+
 /** Enum specifying a class of hardware */
 UENUM()
 enum class EHardwareClass : uint8
@@ -40,8 +42,8 @@ enum class EGraphicsPreset : uint8
 };
 
 /** Hardware targeting settings, stored in default config, per-project */
-UCLASS(config=Engine, defaultconfig)
-class HARDWARETARGETING_API UHardwareTargetingSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UHardwareTargetingSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -62,7 +64,7 @@ class HARDWARETARGETING_API UHardwareTargetingSettings : public UObject
 	EGraphicsPreset AppliedDefaultGraphicsPerformance;
 
 	/** Check if these settings have any pending changes that require action */
-	bool HasPendingChanges() const;
+	UE_API bool HasPendingChanges() const;
 
 #if WITH_EDITOR
 public:
@@ -72,10 +74,12 @@ public:
 
 protected:
 	/** Called when a property on this object is changed */
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
+	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
 
 private:
 	/** Holds an event delegate that is executed when a setting has changed. */
 	FSettingChangedEvent SettingChangedEvent;
 #endif
 };
+
+#undef UE_API

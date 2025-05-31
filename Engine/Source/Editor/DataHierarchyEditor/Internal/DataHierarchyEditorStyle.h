@@ -4,26 +4,30 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API DATAHIERARCHYEDITOR_API
+
 /** Manages the style which provides resources for Hierarchy Editor widgets. */
-class DATAHIERARCHYEDITOR_API FDataHierarchyEditorStyle : public FSlateStyleSet
+class FDataHierarchyEditorStyle : public FSlateStyleSet
 {
 public:
-	static void Register();
-	static void Unregister();
-	static void Shutdown();
+	static UE_API void Register();
+	static UE_API void Unregister();
+	static UE_API void Shutdown();
 
 	/** reloads textures used by slate renderer */
-	static void ReloadTextures();
+	static UE_API void ReloadTextures();
 
 	/** @return The Slate style set for Hierarchy Editor widgets */
-	static const FDataHierarchyEditorStyle& Get();
+	static UE_API const FDataHierarchyEditorStyle& Get();
 
-	static void ReinitializeStyle();
+	static UE_API void ReinitializeStyle();
 
 private:	
-	FDataHierarchyEditorStyle();
+	UE_API FDataHierarchyEditorStyle();
 
-	void InitDataHierarchyEditor();
+	UE_API void InitDataHierarchyEditor();
 
-	static TSharedPtr<FDataHierarchyEditorStyle> DataHierarchyEditorStyle;
+	static UE_API TSharedPtr<FDataHierarchyEditorStyle> DataHierarchyEditorStyle;
 };
+
+#undef UE_API

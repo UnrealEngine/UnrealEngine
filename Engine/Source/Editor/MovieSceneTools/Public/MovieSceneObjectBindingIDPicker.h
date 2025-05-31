@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FMenuBuilder;
 class FReply;
 class ISequencer;
@@ -34,7 +36,7 @@ struct FRelativeObjectBindingID;
 /**
  * Helper class that is used to pick object bindings for movie scene data
  */
-class MOVIESCENETOOLS_API FMovieSceneObjectBindingIDPicker
+class FMovieSceneObjectBindingIDPicker
 {
 public:
 
@@ -57,7 +59,7 @@ public:
 	/**
 	 * Check whether this picker actually has anything to pick
 	 */
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
 protected:
 	virtual ~FMovieSceneObjectBindingIDPicker() { }
@@ -77,35 +79,35 @@ protected:
 protected:
 
 	/** Initialize this class - rebuilds sequence hierarchy data and available IDs from the source sequence */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Access the text that relates to the currently selected binding ID */
-	FText GetCurrentText() const;
+	UE_API FText GetCurrentText() const;
 
 	/** Access the tooltip text that relates to the currently selected binding ID */
-	FText GetToolTipText() const;
+	UE_API FText GetToolTipText() const;
 
 	/** Get the icon that represents the currently assigned binding */
-	FSlateIcon GetCurrentIcon() const;
-	const FSlateBrush* GetCurrentIconBrush() const;
+	UE_API FSlateIcon GetCurrentIcon() const;
+	UE_API const FSlateBrush* GetCurrentIconBrush() const;
 
 	/** Get the visibility for the spawnable icon overlap */ 
-	EVisibility GetSpawnableIconOverlayVisibility() const;
+	UE_API EVisibility GetSpawnableIconOverlayVisibility() const;
 
 	/** Assign a new binding ID in response to user-input */
-	void SetBindingId(UE::MovieScene::FFixedObjectBindingID InBindingId);
+	UE_API void SetBindingId(UE::MovieScene::FFixedObjectBindingID InBindingId);
 
 	/** Build menu content that allows the user to choose a binding from inside the source sequence */
-	TSharedRef<SWidget> GetPickerMenu();
+	UE_API TSharedRef<SWidget> GetPickerMenu();
 
 	/** Build menu content that allows the user to choose a binding from inside the source sequence */
-	void GetPickerMenu(FMenuBuilder& MenuBuilder);
+	UE_API void GetPickerMenu(FMenuBuilder& MenuBuilder);
 
 	/** Get a widget that represents the currently chosen item */
-	TSharedRef<SWidget> GetCurrentItemWidget(TSharedRef<STextBlock> TextContent);
+	UE_API TSharedRef<SWidget> GetCurrentItemWidget(TSharedRef<STextBlock> TextContent);
 
 	/** Get a widget that represents a warning/fixup button for this binding */
-	TSharedRef<SWidget> GetWarningWidget();
+	UE_API TSharedRef<SWidget> GetWarningWidget();
 
 	/** Optional sequencer ptr */
 	TWeakPtr<ISequencer> WeakSequencer;
@@ -114,27 +116,27 @@ protected:
 	FMovieSceneSequenceID LocalSequenceID;
 
 	/** Update the cached text, tooltip and icon */
-	void UpdateCachedData();
+	UE_API void UpdateCachedData();
 
 private:
 
 	/** Get the currently set binding ID as a fixed binding ID from the root sequence */
-	UE::MovieScene::FFixedObjectBindingID GetCurrentValueAsFixed() const;
+	UE_API UE::MovieScene::FFixedObjectBindingID GetCurrentValueAsFixed() const;
 
 	/** Set the binding ID */
-	void SetCurrentValueFromFixed(UE::MovieScene::FFixedObjectBindingID InValue);
+	UE_API void SetCurrentValueFromFixed(UE::MovieScene::FFixedObjectBindingID InValue);
 
 	/** Called when the combo box has been clicked to populate its menu content */
-	void OnGetMenuContent(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceBindingNode> Node);
+	UE_API void OnGetMenuContent(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceBindingNode> Node);
 
 	/** Get the visibility for the warning/fixup button */
-	EVisibility GetFixedWarningVisibility() const;
+	UE_API EVisibility GetFixedWarningVisibility() const;
 
 	/** Get the visibility for the warning/fixup button */
-	FReply AttemptBindingFixup();
+	UE_API FReply AttemptBindingFixup();
 
 	/** Checks if a class is allowed by this binding */
-	bool IsClassAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const;
+	UE_API bool IsClassAllowed(const TSharedPtr<FSequenceBindingNode>& Node) const;
 
 	/** Cached current text and tooltips */
 	FText CurrentText, ToolTipText;
@@ -164,3 +166,5 @@ protected:
 	/** Classes that can't be picked */
 	TArray<const UClass*> DisallowedClassFilters;
 };
+
+#undef UE_API

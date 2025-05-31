@@ -9,6 +9,8 @@
 #include "UObject/SoftObjectPtr.h"
 #include "PropertyViewBase.generated.h"
 
+#define UE_API SCRIPTABLEEDITORWIDGETS_API
+
 class SBorder;
 
 /** Sets a delegate called when the property value changes */
@@ -18,8 +20,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPropertyValueChanged, FName, Prop
 /**
  * Base of property view allows you to display the value of an object properties.
  */
-UCLASS(Abstract)
-class SCRIPTABLEEDITORWIDGETS_API UPropertyViewBase : public UWidget
+UCLASS(MinimalAPI, Abstract)
+class UPropertyViewBase : public UWidget
 {
 	GENERATED_BODY()
 
@@ -42,32 +44,34 @@ protected:
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "View")
-	UObject* GetObject() const;
+	UE_API UObject* GetObject() const;
 
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void SetObject(UObject* NewObject);
+	UE_API void SetObject(UObject* NewObject);
 
 protected:
 	virtual void BuildContentWidget() PURE_VIRTUAL(UPropertyViewBase::BuildContentWidget, );
 	virtual void OnObjectChanged() { }
 	TSharedPtr<SBorder> GetDisplayWidget() const { return DisplayedWidget; }
-	void OnPropertyChangedBroadcast(FName PropertyName);
+	UE_API void OnPropertyChangedBroadcast(FName PropertyName);
 
 	//~ UWidget interface
 public:
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual const FText GetPaletteCategory() override;
 
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	//~ End of UWidget interface
 
 	//~ UObject interface
 public:
-	virtual void PostLoad() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End of UObject interface
 
 private:
 	TSharedPtr<SBorder> DisplayedWidget;
 };
+
+#undef UE_API

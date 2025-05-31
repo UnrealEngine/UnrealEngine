@@ -13,19 +13,23 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UEdGraphPin;
 
-class GRAPHEDITOR_API SGraphPinIntegerSlider : public SGraphPinNumSlider<int32>
+class SGraphPinIntegerSlider : public SGraphPinNumSlider<int32>
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinIntegerSlider) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj, FProperty* InProperty);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj, FProperty* InProperty);
 
 protected:
 	//~ Begin SGraphPinString Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPinString Interface
 };
+
+#undef UE_API

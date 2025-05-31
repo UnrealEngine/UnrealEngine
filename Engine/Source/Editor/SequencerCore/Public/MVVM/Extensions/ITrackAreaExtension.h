@@ -6,6 +6,8 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -33,11 +35,11 @@ struct FTrackAreaParameters
 /**
  * This extension can be added to any model in order to provide a list of models that are relevent to the track area
  */
-class SEQUENCERCORE_API ITrackAreaExtension
+class ITrackAreaExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ITrackAreaExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackAreaExtension)
 
 	virtual ~ITrackAreaExtension(){}
 
@@ -55,3 +57,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

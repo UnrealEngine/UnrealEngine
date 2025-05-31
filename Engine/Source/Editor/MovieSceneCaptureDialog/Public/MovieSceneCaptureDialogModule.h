@@ -8,6 +8,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 
+#define UE_API MOVIESCENECAPTUREDIALOG_API
+
 // Forward Declare
 class UMovieSceneCapture;
 class SNotificationItem;
@@ -57,14 +59,14 @@ struct FCaptureState
 	int32 Code;
 };
 
-struct MOVIESCENECAPTUREDIALOG_API FMovieSceneCaptureBase : TSharedFromThis<FMovieSceneCaptureBase>
+struct FMovieSceneCaptureBase : TSharedFromThis<FMovieSceneCaptureBase>
 {
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FCaptureStateStopped, bool);
 
 	virtual ~FMovieSceneCaptureBase() {}
 	virtual void OnCaptureStarted() {}
-	virtual void OnCaptureFinished(bool bSuccess);
+	UE_API virtual void OnCaptureFinished(bool bSuccess);
 	virtual UWorld* GetWorld() const { return nullptr; }
 	virtual void Start() {}
 	virtual void Cancel() {}
@@ -88,7 +90,7 @@ protected:
 	TFunction<void(bool)> OnFinishedCallback;
 };
 
-struct MOVIESCENECAPTUREDIALOG_API FInEditorCapture : FMovieSceneCaptureBase
+struct FInEditorCapture : FMovieSceneCaptureBase
 {
 	FInEditorCapture(UMovieSceneCapture* InCaptureObject, const TFunction<void(bool)>& InOnFinishedCallback)
 	{
@@ -103,23 +105,23 @@ struct MOVIESCENECAPTUREDIALOG_API FInEditorCapture : FMovieSceneCaptureBase
 		// Return a reference to the PIE world.
 		return CapturingFromWorld;
 	}
-	virtual void OnCaptureStarted() override;
-	virtual void Start() override;
-	virtual void Cancel() override;
-	virtual FCaptureState GetCaptureState() const override;
+	UE_API virtual void OnCaptureStarted() override;
+	UE_API virtual void Start() override;
+	UE_API virtual void Cancel() override;
+	UE_API virtual FCaptureState GetCaptureState() const override;
 	// ~FMovieSceneCaptureBase interface
 
 private:
 	/** Overrides the Level Editor Play settings to specifically disable some things (such as audio playback) */
-	void OverridePlaySettings(class ULevelEditorPlaySettings* PlayInEditorSettings);
+	UE_API void OverridePlaySettings(class ULevelEditorPlaySettings* PlayInEditorSettings);
 	/** Called when the PIE Viewport is created. */
-	void OnPIEViewportStarted();
+	UE_API void OnPIEViewportStarted();
 	/** Shuts down the capture setup , called when PIE is closed by the user or the sequence finishes playing. */
-	void Shutdown();
+	UE_API void Shutdown();
 	/** Called when the user closes the PIE instance window. */
-	void OnEndPIE(bool bIsSimulating);
+	UE_API void OnEndPIE(bool bIsSimulating);
 	/** Called when the Sequence finishes playing to the end. */
-	void OnLevelSequenceFinished();
+	UE_API void OnLevelSequenceFinished();
 
 private:
 	UWorld* CapturingFromWorld;
@@ -136,7 +138,7 @@ private:
 	TSubclassOf<AGameModeBase> CachedGameMode;
 };
 
-struct MOVIESCENECAPTUREDIALOG_API FNewProcessCapture : FMovieSceneCaptureBase
+struct FNewProcessCapture : FMovieSceneCaptureBase
 {
 
 	FNewProcessCapture(UMovieSceneCapture* InCaptureObject, const FString& InMapNameToLoad, const TFunction<void(bool)>& InOnFinishedCallback)
@@ -149,13 +151,15 @@ struct MOVIESCENECAPTUREDIALOG_API FNewProcessCapture : FMovieSceneCaptureBase
 	}
 
 	// FMovieSceneCaptureBase
-	virtual void Start() override;
-	virtual void Cancel() override;
-	virtual void OnCaptureStarted() override;
-	virtual FCaptureState GetCaptureState() const override;
+	UE_API virtual void Start() override;
+	UE_API virtual void Cancel() override;
+	UE_API virtual void OnCaptureStarted() override;
+	UE_API virtual FCaptureState GetCaptureState() const override;
 	// ~FMovieSceneCaptureBase
 
 protected:
 	TSharedPtr<FProcHandle> SharedProcHandle;
 	FString MapNameToLoad;
 };
+
+#undef UE_API

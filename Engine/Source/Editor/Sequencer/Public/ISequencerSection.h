@@ -318,13 +318,13 @@ public:
 	/**
 	Dilation starts with a drag operation
 	*/
-	SEQUENCER_API virtual void BeginDilateSection() {};
+	virtual void BeginDilateSection() {};
 	/**
 	New Range that's set as we Dilate
 	@param NewRange The NewRange.
 	@param DilationFactor The factor we have dilated from the beginning of the drag
 	*/
-	SEQUENCER_API virtual void DilateSection(const TRange<FFrameNumber>& NewRange, float DilationFactor) {};
+	virtual void DilateSection(const TRange<FFrameNumber>& NewRange, float DilationFactor) {};
 
 
 

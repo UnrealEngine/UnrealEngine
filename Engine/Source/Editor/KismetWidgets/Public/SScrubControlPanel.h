@@ -16,7 +16,9 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class KISMETWIDGETS_API SScrubControlPanel : public SCompoundWidget
+#define UE_API KISMETWIDGETS_API
+
+class SScrubControlPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SScrubControlPanel )
@@ -104,12 +106,12 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	virtual ~SScrubControlPanel() {}
 
 protected:
-	EVisibility GetRealtimeControlVisibility(bool bIsControlForRealtimeStreamingMode) const;
+	UE_API EVisibility GetRealtimeControlVisibility(bool bIsControlForRealtimeStreamingMode) const;
 
 protected:
 	TSharedPtr<class SScrubWidget>	ScrubWidget;
@@ -117,3 +119,4 @@ protected:
 	TAttribute<bool> IsRealtimeStreamingMode;
 };
 
+#undef UE_API

@@ -14,7 +14,7 @@
  * from SatsifiesCondition(), the gizmo builder with highest priority will be used. If 
  * there are multiple builders the highest priority, multiple gizmos will be built.
  */
-struct EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorGizmoTypePriority
+struct FEditorGizmoTypePriority
 {
 	static constexpr int DEFAULT_GIZMO_TYPE_PRIORITY = 50;
 
@@ -59,13 +59,13 @@ struct EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorGizmoTypePriority
  * on selection. The builder's priority should be specified such that when more than one builder
  * is discovered, the builder with highest priority will be built.
  */
-UINTERFACE()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorInteractiveGizmoConditionalBuilder : public UInterface
+UINTERFACE(MinimalAPI)
+class UEditorInteractiveGizmoConditionalBuilder : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractiveGizmoConditionalBuilder
+class IEditorInteractiveGizmoConditionalBuilder
 {
 	GENERATED_BODY()
 

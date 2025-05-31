@@ -15,6 +15,8 @@
 #include "Math/Range.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCER_API
+
 namespace UE::Sequencer { class ILayerBarExtension; }
 namespace UE::Sequencer { template <typename T> struct TAutoRegisterViewModelTypeID; }
 struct FFrameNumber;
@@ -26,7 +28,7 @@ namespace Sequencer
 
 class FSequenceModel;
 
-class SEQUENCER_API FLayerBarModel
+class FLayerBarModel
 	: public FViewModel
 	, public FLinkedOutlinerExtension
 	, public ITrackLaneExtension
@@ -38,7 +40,7 @@ class SEQUENCER_API FLayerBarModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FLayerBarModel, FViewModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FLayerBarModel, FViewModel
 		, FLinkedOutlinerExtension
 		, ITrackLaneExtension
 		, ISelectableExtension
@@ -47,43 +49,44 @@ public:
 		, IStretchableExtension
 	);
 
-	FLayerBarModel(TWeakPtr<FViewModel> LayerRoot);
-	~FLayerBarModel();
+	UE_API FLayerBarModel(TWeakPtr<FViewModel> LayerRoot);
+	UE_API ~FLayerBarModel();
 
 	/*~ ITrackLaneExtension Interface */
-	TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
-	FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
+	UE_API TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
+	UE_API FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
 
 	/*~ ISelectableExtension Interface */
-	ESelectionIntent IsSelectable() const override;
+	UE_API ESelectionIntent IsSelectable() const override;
 
 	/*~ ISnappableExtension Interface */
-	void AddToSnapField(const ISnapCandidate& Candidate, ISnapField& SnapField) const override;
+	UE_API void AddToSnapField(const ISnapCandidate& Candidate, ISnapField& SnapField) const override;
 
 	/*~ IDraggableTrackAreaExtension Interface */
-	bool CanDrag() const override;
-	void OnBeginDrag(IDragOperation& DragOperation) override;
-	void OnEndDrag(IDragOperation& DragOperation) override;
+	UE_API bool CanDrag() const override;
+	UE_API void OnBeginDrag(IDragOperation& DragOperation) override;
+	UE_API void OnEndDrag(IDragOperation& DragOperation) override;
 
 	/*~ IStretchableExtension Interface */
-	void OnInitiateStretch(IStretchOperation& StretchOperation, EStretchConstraint Constraint, FStretchParameters* InOutGlobalParameters) override;
+	UE_API void OnInitiateStretch(IStretchOperation& StretchOperation, EStretchConstraint Constraint, FStretchParameters* InOutGlobalParameters) override;
 
 public:
 
-	TRange<FFrameNumber> ComputeRange() const;
+	UE_API TRange<FFrameNumber> ComputeRange() const;
 
-	void Offset(FFrameNumber Offset);
+	UE_API void Offset(FFrameNumber Offset);
 
 private:
 
 	/*~ FViewModel interface */
-	void OnConstruct() override;
-	void OnDestruct() override;
+	UE_API void OnConstruct() override;
+	UE_API void OnDestruct() override;
 
 	/*~ TViewModelExtensionCollection Interface */
-	void OnExtensionsDirtied() override;
+	UE_API void OnExtensionsDirtied() override;
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

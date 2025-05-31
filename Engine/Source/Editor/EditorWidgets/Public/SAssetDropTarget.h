@@ -14,6 +14,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class FDragDropEvent;
 class FDragDropOperation;
 class SWidget;
@@ -23,7 +25,7 @@ struct FGeometry;
 /**
  * A widget that displays a hover cue and handles dropping assets of allowed types onto this widget
  */
-class EDITORWIDGETS_API SAssetDropTarget : public SDropTarget
+class SAssetDropTarget : public SDropTarget
 {
 public:
 	/** Called when a valid asset is dropped */
@@ -102,16 +104,16 @@ public:
 		SLATE_EVENT_DEPRECATED(5.0, "Use FAreAssetsAcceptableForDropWithReason instead.", FIsAssetAcceptableForDropWithReason, OnIsAssetAcceptableForDropWithReason, OnAreAssetsAcceptableForDropWithReason, ConvertObjectAcceptableDropWithReasonDelegate)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs );
+	UE_API void Construct(const FArguments& InArgs );
 
 protected:
-	FReply OnDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
-	virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const override;
-	virtual bool OnIsRecognized(TSharedPtr<FDragDropOperation> DragDropOperation) const override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API FReply OnDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
+	UE_API virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const override;
+	UE_API virtual bool OnIsRecognized(TSharedPtr<FDragDropOperation> DragDropOperation) const override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 
 private:
-	TArray<FAssetData> GetDroppedAssets(TSharedPtr<FDragDropOperation> DragDropOperation, bool& bOutRecognizedEvent) const;
+	UE_API TArray<FAssetData> GetDroppedAssets(TSharedPtr<FDragDropOperation> DragDropOperation, bool& bOutRecognizedEvent) const;
 
 private:
 	/** Delegate to call when an asset is dropped */
@@ -123,3 +125,5 @@ private:
 	/** Boolean to determine if this drop target can support multiple assets dropped, or only supports a single asset dropped at a time. False by default for legacy behavior. */
 	bool bSupportsMultiDrop;
 };
+
+#undef UE_API

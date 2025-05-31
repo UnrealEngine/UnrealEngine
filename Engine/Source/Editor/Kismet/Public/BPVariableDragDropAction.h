@@ -20,6 +20,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API KISMET_API
+
 class UBlueprint;
 class UEdGraph;
 class UEdGraphNode;
@@ -28,16 +30,16 @@ struct FSlateBrush;
 struct FSlateColor;
 
 /** DragDropAction class for dropping a Variable onto a graph */
-class KISMET_API FKismetVariableDragDropAction : public FMyBlueprintItemDragDropAction
+class FKismetVariableDragDropAction : public FMyBlueprintItemDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FKismetVariableDragDropAction, FMyBlueprintItemDragDropAction)
 
 	// FGraphEditorDragDropAction interface
-	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
-	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
-	virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual void HoverTargetChanged() override;
+	UE_API virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	UE_API virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	UE_API virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphEditorDragDropAction
 
 	static TSharedRef<FKismetVariableDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InAction, FName InVariableName, UStruct* InVariableSource, FNodeCreationAnalytic AnalyticCallback)
@@ -62,7 +64,7 @@ public:
 
 protected:
 	 /** Construct a FKismetVariableDragDropAction */
-	FKismetVariableDragDropAction();
+	UE_API FKismetVariableDragDropAction();
 
 	/** Structure for required node construction parameters */
 	struct FNodeConstructionParams
@@ -74,19 +76,19 @@ protected:
 	};
 
 	// FGraphSchemaActionDragDropAction interface
-	virtual void GetDefaultStatusSymbol(const FSlateBrush*& PrimaryBrushOut, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut) const override;
+	UE_API virtual void GetDefaultStatusSymbol(const FSlateBrush*& PrimaryBrushOut, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut) const override;
 	// End of FGraphSchemaActionDragDropAction interface
 
 	// FMyBlueprintItemDragDropAction interface
-	virtual UBlueprint* GetSourceBlueprint() const override;
+	UE_API virtual UBlueprint* GetSourceBlueprint() const override;
 	// End of FMyBlueprintItemDragDropAction interface
 
 	/** Called when user selects to create a Getter for the variable */
-	static void MakeGetter(FNodeConstructionParams InParams);
+	static UE_API void MakeGetter(FNodeConstructionParams InParams);
 	/** Called when user selects to create a Setter for the variable */
-	static void MakeSetter(FNodeConstructionParams InParams);
+	static UE_API void MakeSetter(FNodeConstructionParams InParams);
 	/** Called too check if we can execute a setter on a given property */
-	static bool CanExecuteMakeSetter(FNodeConstructionParams InParams, FProperty* InVariableProperty);
+	static UE_API bool CanExecuteMakeSetter(FNodeConstructionParams InParams, FProperty* InVariableProperty);
 
 	/**
 	 * Test new variable type against existing links for node and get any links that will break
@@ -95,7 +97,7 @@ protected:
 	 * @param	NewVariableProperty			the property for the new variable type 
 	 * @param	OutBroken						All of the links which are NOT compatible with the new type
 	 */
-	void GetLinksThatWillBreak(UEdGraphNode* Node, FProperty* NewVariableProperty, TArray<class UEdGraphPin*>& OutBroken);
+	UE_API void GetLinksThatWillBreak(UEdGraphNode* Node, FProperty* NewVariableProperty, TArray<class UEdGraphPin*>& OutBroken);
 
 	/** Indicates if replacing the variable node, with the new property will require any links to be broken*/
 	bool WillBreakLinks( UEdGraphNode* Node, FProperty* NewVariableProperty ) 
@@ -111,11 +113,11 @@ protected:
 	 * @param InVariableProperty		The variable property to check with
 	 * @param InGraph					The graph to check against placing the variable
 	 */
-	bool CanVariableBeDropped(const FProperty* InVariableProperty, const UEdGraph& InGraph) const;
+	UE_API bool CanVariableBeDropped(const FProperty* InVariableProperty, const UEdGraph& InGraph) const;
 
 
 	/** Returns the local variable's scope, if any */
-	UStruct* GetLocalVariableScope() const;
+	UE_API UStruct* GetLocalVariableScope() const;
 
 protected:
 	/** Name of variable being dragged */
@@ -123,3 +125,5 @@ protected:
 	/** Scope this variable belongs to */
 	TWeakObjectPtr<UStruct> VariableSource;
 };
+
+#undef UE_API

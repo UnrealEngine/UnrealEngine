@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define UE_API SEQUENCERCORE_API
+
 template<typename, typename> class TArrayView;
 
 namespace UE
@@ -25,22 +27,22 @@ struct TViewModelExtensionCollection;
  * Utility class for maintaining a list of view-models that implement a given extension
  * in a given hierarchy. The list is kept up to date when the hierarchy changes.
  */
-struct SEQUENCERCORE_API FViewModelExtensionCollection : FNoncopyable
+struct FViewModelExtensionCollection : FNoncopyable
 {
 private:
 
-	FViewModelExtensionCollection(FViewModelTypeID InExtensionType);
-	explicit FViewModelExtensionCollection(FViewModelTypeID InExtensionType, TWeakPtr<FViewModel> InWeakModel, int32 InDesiredRecursionDepth = -1);
+	UE_API FViewModelExtensionCollection(FViewModelTypeID InExtensionType);
+	UE_API explicit FViewModelExtensionCollection(FViewModelTypeID InExtensionType, TWeakPtr<FViewModel> InWeakModel, int32 InDesiredRecursionDepth = -1);
 
-	virtual ~FViewModelExtensionCollection();
+	UE_API virtual ~FViewModelExtensionCollection();
 
 protected:
 
 	virtual void OnExtensionsDirtied() {}
 
-	void Initialize();
-	void Reinitialize(TWeakPtr<FViewModel> InWeakModel, int32 InDesiredRecursionDepth = -1);
-	void Destroy();
+	UE_API void Initialize();
+	UE_API void Reinitialize(TWeakPtr<FViewModel> InWeakModel, int32 InDesiredRecursionDepth = -1);
+	UE_API void Destroy();
 
 	TSharedPtr<FViewModel> GetObservedModel() const
 	{
@@ -49,13 +51,13 @@ protected:
 
 private:
 
-	void Update() const;
+	UE_API void Update() const;
 
-	void OnHierarchyUpdated();
+	UE_API void OnHierarchyUpdated();
 
-	void ConditionalUpdate() const;
+	UE_API void ConditionalUpdate() const;
 
-	void DestroyImpl();
+	UE_API void DestroyImpl();
 
 	template<typename T>
 	TArrayView<T* const> GetExtensions() const
@@ -119,3 +121,4 @@ struct TViewModelExtensionCollection : FViewModelExtensionCollection
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

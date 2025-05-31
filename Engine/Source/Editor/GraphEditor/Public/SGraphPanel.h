@@ -32,6 +32,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FActiveTimerHandle;
 class FArrangedChildren;
 class FDragDropEvent;
@@ -72,7 +74,7 @@ struct FGraphContextMenuArguments
 };
 
 
-class GRAPHEDITOR_API SGraphPanel : public SNodePanel, public FGCObject
+class SGraphPanel : public SNodePanel, public FGCObject
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(FActionMenuContent, FOnGetContextMenuFor, const FGraphContextMenuArguments& /*SpawnInfo*/)
@@ -172,81 +174,81 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @param InArgs    The declaration describing how the widgets should be constructed.
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	// Destructor
-	~SGraphPanel();
+	UE_API ~SGraphPanel();
 public:
 	// SWidget interface
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
-	virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
+	UE_API virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
 	// End of SWidget interface
 
 	// SNodePanel interface
-	virtual TSharedPtr<SWidget> OnSummonContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual bool OnHandleLeftMouseRelease(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void AddGraphNode(const TSharedRef<SNode>& NodeToAdd) override;
-	virtual void RemoveAllNodes() override;
+	UE_API virtual TSharedPtr<SWidget> OnSummonContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual bool OnHandleLeftMouseRelease(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void AddGraphNode(const TSharedRef<SNode>& NodeToAdd) override;
+	UE_API virtual void RemoveAllNodes() override;
 	// End of SNodePanel interface
 
 	// FGCObject interface.
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual FString GetReferencerName() const override;
 	// End of FGCObject interface.
 
-	void ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
-	TSharedPtr<SWidget> SummonContextMenu(const UE::Slate::FDeprecateVector2DParameter& WhereToSummon, const UE::Slate::FDeprecateVector2DParameter& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
-	void SummonCreateNodeMenuFromUICommand(uint32 NumNodesAdded);
-	void DismissContextMenu();
+	UE_API void ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
+	UE_API TSharedPtr<SWidget> SummonContextMenu(const UE::Slate::FDeprecateVector2DParameter& WhereToSummon, const UE::Slate::FDeprecateVector2DParameter& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
+	UE_API void SummonCreateNodeMenuFromUICommand(uint32 NumNodesAdded);
+	UE_API void DismissContextMenu();
 
-	void OnBeginMakingConnection(UEdGraphPin* InOriginatingPin);
-	void OnBeginMakingConnection(FGraphPinHandle PinHandle);
-	void OnStopMakingConnection(bool bForceStop = false);
-	void PreservePinPreviewUntilForced();
+	UE_API void OnBeginMakingConnection(UEdGraphPin* InOriginatingPin);
+	UE_API void OnBeginMakingConnection(FGraphPinHandle PinHandle);
+	UE_API void OnStopMakingConnection(bool bForceStop = false);
+	UE_API void PreservePinPreviewUntilForced();
 
 	/** Indicate that the connection from the given start to the given end pins is being relinked. A preview connection is being drawn for the relinked connection. */
-	void OnBeginRelinkConnection(const FGraphPinHandle& InSourcePinHandle, const FGraphPinHandle& InTargetPinHandle);
+	UE_API void OnBeginRelinkConnection(const FGraphPinHandle& InSourcePinHandle, const FGraphPinHandle& InTargetPinHandle);
 
 	/** The relink connection operation either got cancelled or has successfully been executed. Preview connection won't be drawn anymore. */
-	void OnEndRelinkConnection(bool bForceStop = false);
+	UE_API void OnEndRelinkConnection(bool bForceStop = false);
 
 	/** True in case a connection is currently being relinked, false if not. */
-	bool IsRelinkingConnection() const;
+	UE_API bool IsRelinkingConnection() const;
 
 	/** Update this GraphPanel to match the data that it is observing. Expected to be called during ticking. */
-	void Update();
+	UE_API void Update();
 
 	/** Purges the existing visual representation (typically followed by an Update call in the next tick) */
-	void PurgeVisualRepresentation();
+	UE_API void PurgeVisualRepresentation();
 
 	/** Use to determine if a comment title is currently visible */
-	bool IsNodeTitleVisible(const class UEdGraphNode* Node, bool bRequestRename);
+	UE_API bool IsNodeTitleVisible(const class UEdGraphNode* Node, bool bRequestRename);
 
 	/** Use to determine if a rectangle is currently visible */
-	bool IsRectVisible(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight);
+	UE_API bool IsRectVisible(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight);
 
 	/** Focuses the view on rectangle, zooming if neccesary */
-	bool JumpToRect(const UE::Slate::FDeprecateVector2DParameter &BottomLeft, const UE::Slate::FDeprecateVector2DParameter &TopRight);
+	UE_API bool JumpToRect(const UE::Slate::FDeprecateVector2DParameter &BottomLeft, const UE::Slate::FDeprecateVector2DParameter &TopRight);
 
-	void JumpToNode(const class UEdGraphNode* JumpToMe, bool bRequestRename, bool bSelectNode);
+	UE_API void JumpToNode(const class UEdGraphNode* JumpToMe, bool bRequestRename, bool bSelectNode);
 
-	void JumpToPin(const class UEdGraphPin* JumptToMe);
+	UE_API void JumpToPin(const class UEdGraphPin* JumptToMe);
 
-	void GetAllPins(TSet< TSharedRef<SWidget> >& AllPins);
+	UE_API void GetAllPins(TSet< TSharedRef<SWidget> >& AllPins);
 
-	void AddPinToHoverSet(UEdGraphPin* HoveredPin);
-	void RemovePinFromHoverSet(UEdGraphPin* UnhoveredPin);
+	UE_API void AddPinToHoverSet(UEdGraphPin* HoveredPin);
+	UE_API void RemovePinFromHoverSet(UEdGraphPin* UnhoveredPin);
 
 	SGraphEditor::EPinVisibility GetPinVisibility() const { return PinVisibility; }
 	void SetPinVisibility(SGraphEditor::EPinVisibility InVisibility) { PinVisibility = InVisibility; }
@@ -254,36 +256,36 @@ public:
 	UEdGraph* GetGraphObj() const { return GraphObj; }
 
 	/** helper to attach graph events to sub node, which won't be placed directly on the graph */
-	void AttachGraphEvents(TSharedPtr<SGraphNode> CreatedSubNode);
+	UE_API void AttachGraphEvents(TSharedPtr<SGraphNode> CreatedSubNode);
 
 	/** Returns if this graph is editable */
 	bool IsGraphEditable() const { return IsEditable.Get(); }
 
 	/** Attempt to retrieve the bounds for the specified node */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	bool GetBoundsForNode(const UObject* InNode, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding = 0.0f) const;
-	bool GetBoundsForNode(const UObject* InNode, FVector2f& MinCorner, FVector2f& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNode(const UObject* InNode, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNode(const UObject* InNode, FVector2f& MinCorner, FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/** Straighten all connections between the selected nodes */
-	void StraightenConnections();
+	UE_API void StraightenConnections();
 	
 	/** Straighten any connections attached to the specified pin, optionally limiting to the specified pin to align */
-	void StraightenConnections(UEdGraphPin* SourcePin, UEdGraphPin* PinToAlign = nullptr);
+	UE_API void StraightenConnections(UEdGraphPin* SourcePin, UEdGraphPin* PinToAlign = nullptr);
 
 	/** Refresh the visual state of a single node */
-	void RefreshNode(UEdGraphNode& Node);
+	UE_API void RefreshNode(UEdGraphNode& Node);
 
 	/** When the graph panel needs to be dynamically refreshing for animations, this function is registered to tick and invalidate the UI. */
-	EActiveTimerReturnType InvalidatePerTick(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType InvalidatePerTick(double InCurrentTime, float InDeltaTime);
 
 	/** Sets the current widget factory. */
-	void SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewNodeFactory);
+	UE_API void SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewNodeFactory);
 
 protected:
 
-	void NotifyGraphChanged ( const struct FEdGraphEditAction& InAction);
+	UE_API void NotifyGraphChanged ( const struct FEdGraphEditAction& InAction);
 
-	const TSharedRef<SGraphNode> GetChild(int32 ChildIndex);
+	UE_API const TSharedRef<SGraphNode> GetChild(int32 ChildIndex);
 
 	/** Flag to control AddNode, more readable than a bool:*/
 	enum AddNodeBehavior
@@ -294,22 +296,22 @@ protected:
 	};
 
 	/** Helper method to add a new node to the panel */
-	void AddNode(class UEdGraphNode* Node, AddNodeBehavior Behavior);
+	UE_API void AddNode(class UEdGraphNode* Node, AddNodeBehavior Behavior);
 
 	/** Helper method to remove a node from the panel */
-	void RemoveNode(const UEdGraphNode* Node);
+	UE_API void RemoveNode(const UEdGraphNode* Node);
 
 	/** Helper method to remove all nodes from the panel holding garbage / invalid pointers */
-	void RemoveAllNodesWithInvalidPointers();
+	UE_API void RemoveAllNodesWithInvalidPointers();
 public:
 	/** Pin marked via shift-clicking */
 	TWeakPtr<SGraphPin> MarkedPin;
 
 	/** Get a graph node widget from the specified GUID, if it applies to any nodes in this graph */
-	TSharedPtr<SGraphNode> GetNodeWidgetFromGuid(FGuid Guid) const;
+	UE_API TSharedPtr<SGraphNode> GetNodeWidgetFromGuid(FGuid Guid) const;
 
 	/** Get a list of selected editor graph nodes from the selection manager. */
-	TArray<UEdGraphNode*> GetSelectedGraphNodes() const;
+	UE_API TArray<UEdGraphNode*> GetSelectedGraphNodes() const;
 
 	const FGraphSplineOverlapResult& GetPreviousFrameSplineOverlap() const { return PreviousFrameSplineOverlap; }
 
@@ -414,40 +416,40 @@ private:
 	FDelegateHandle            MyRegisteredGraphChangedDelegateHandle;
 private:
 	/** Called when PIE begins */
-	void OnBeginPIE( const bool bIsSimulating );
+	UE_API void OnBeginPIE( const bool bIsSimulating );
 
 	/** Called when PIE ends */
-	void OnEndPIE( const bool bIsSimulating );
+	UE_API void OnEndPIE( const bool bIsSimulating );
 
 	/** Called when watched graph changes */
-	void OnGraphChanged( const FEdGraphEditAction& InAction );
+	UE_API void OnGraphChanged( const FEdGraphEditAction& InAction );
 
 	/** Update all selected nodes position by provided vector2d */
-	void UpdateSelectedNodesPositions(const FVector2f& PositionIncrement);
+	UE_API void UpdateSelectedNodesPositions(const FVector2f& PositionIncrement);
 
 	/** Handle updating the spline hover state */
-	bool OnSplineHoverStateChanged(const FGraphSplineOverlapResult& NewSplineHoverState);
+	UE_API bool OnSplineHoverStateChanged(const FGraphSplineOverlapResult& NewSplineHoverState);
 
 	/** Returns the pin that we're considering as hovered if we are hovering over a spline; may be null */
-	class SGraphPin* GetBestPinFromHoveredSpline() const;
+	UE_API class SGraphPin* GetBestPinFromHoveredSpline() const;
 
 	/** Returns true if all assets in the ReferencedAssets array are allowed to be referenced by this graph according to the AssetReferenceFilter. OutFailureReason if supplied if it is not.  */
-	bool PassesAssetReferenceFilter(const TArray<FAssetData>& ReferencedAssets, FText* OutFailureReason = nullptr) const;
+	UE_API bool PassesAssetReferenceFilter(const TArray<FAssetData>& ReferencedAssets, FText* OutFailureReason = nullptr) const;
 
 	/** Returns the top most graph node under the mouse pointer. Returns nullptr if no node found */
-	TSharedPtr<SGraphNode> GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API TSharedPtr<SGraphNode> GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/** Returns a pin that is under the mouse, given a specified node. Returns nullptr if no valid node is given or no pin found */
-	UEdGraphPin* GetPinUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<SGraphNode> GraphNode) const;
+	UE_API UEdGraphPin* GetPinUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<SGraphNode> GraphNode) const;
 
 	/** If the spawned nodes were auto-wired from any of the dragged pins, then this will try to make the newly connected pin end up at SpawnGraphPosition */
-	void AdjustNewlySpawnedNodePositions(TArrayView<UEdGraphNode* const> SpawnedNodes, TArrayView<UEdGraphPin*> DraggedFromPins, FVector2f SpawnGraphPosition);
+	UE_API void AdjustNewlySpawnedNodePositions(TArrayView<UEdGraphNode* const> SpawnedNodes, TArrayView<UEdGraphPin*> DraggedFromPins, FVector2f SpawnGraphPosition);
 
 	/** Will move a group of nodes by the amount needed for an anchor pin to be at a certain position */
-	void MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* const> NodesToMove, FGraphPinHandle PinToAnchor, FVector2f DesiredPinGraphPosition);
+	UE_API void MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* const> NodesToMove, FGraphPinHandle PinToAnchor, FVector2f DesiredPinGraphPosition);
 
 	/** Begins a drag operation that disconnects the pin at ClosestPin, but only from the ConnectedPin, rather than all connections */
-	FReply OnMouseDownDisconnectClosestPinFromWire(TSharedRef<class SGraphPin> ClosestPin, TSharedRef<class SGraphPin> ConnectedPin);
+	UE_API FReply OnMouseDownDisconnectClosestPinFromWire(TSharedRef<class SGraphPin> ClosestPin, TSharedRef<class SGraphPin> ConnectedPin);
 
 	/** Handle to timer callback that allows the UI to refresh it's arrangement each tick, allows animations to occur within the UI */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandleInvalidatePerTick;
@@ -464,3 +466,5 @@ private:
 	/** A flag indicating that we need to check if we have any nodes which use invalid pointers */
 	bool bCheckNodeGraphObjValidity;
 };
+
+#undef UE_API

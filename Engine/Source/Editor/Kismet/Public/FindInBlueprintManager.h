@@ -38,6 +38,8 @@
 
 #include "FindInBlueprintManager.generated.h"
 
+#define UE_API KISMET_API
+
 class FArchive;
 class SDockTab;
 class SWidget;
@@ -67,83 +69,83 @@ typedef TSharedPtr<FImaginaryFiBData, ESPMode::ThreadSafe> FImaginaryFiBDataShar
 /**
  *Const values for Find-in-Blueprints to tag searchable data
  */
-struct KISMET_API FFindInBlueprintSearchTags
+struct FFindInBlueprintSearchTags
 {
 	/** Properties tag, for Blueprint variables */
-	static const FText FiB_Properties;
+	static UE_API const FText FiB_Properties;
 
 	/** Components tags */
-	static const FText FiB_Components;
-	static const FText FiB_IsSCSComponent;
+	static UE_API const FText FiB_Components;
+	static UE_API const FText FiB_IsSCSComponent;
 	/** End Components tags */
 
 	/** Nodes tag */
-	static const FText FiB_Nodes;
+	static UE_API const FText FiB_Nodes;
 
 	/** Schema Name tag, to identify the schema that a graph uses */
-	static const FText FiB_SchemaName;
+	static UE_API const FText FiB_SchemaName;
 	/** Uber graphs tag */
-	static const FText FiB_UberGraphs;
+	static UE_API const FText FiB_UberGraphs;
 	/** Function graph tag */
-	static const FText FiB_Functions;
+	static UE_API const FText FiB_Functions;
 	/** Macro graph tag */
-	static const FText FiB_Macros;
+	static UE_API const FText FiB_Macros;
 	/** Sub graph tag, for any sub-graphs in a Blueprint */
-	static const FText FiB_SubGraphs;
+	static UE_API const FText FiB_SubGraphs;
 	/** Extension graph tag, for any graphs in a Blueprint Extension */
-	static const FText FiB_ExtensionGraphs;
+	static UE_API const FText FiB_ExtensionGraphs;
 	/** Blueprint extension tag. */
-	static const FText FiB_Extensions;
+	static UE_API const FText FiB_Extensions;
 
 	/** Name tag */
-	static const FText FiB_Name;
+	static UE_API const FText FiB_Name;
 	/** Native Name tag */
-	static const FText FiB_NativeName;
+	static UE_API const FText FiB_NativeName;
 	/** Class Name tag */
-	static const FText FiB_ClassName;
+	static UE_API const FText FiB_ClassName;
 	/** NodeGuid tag */
-	static const FText FiB_NodeGuid;
+	static UE_API const FText FiB_NodeGuid;
 	/** Default value */
-	static const FText FiB_DefaultValue;
+	static UE_API const FText FiB_DefaultValue;
 	/** Tooltip tag */
-	static const FText FiB_Tooltip;
+	static UE_API const FText FiB_Tooltip;
 	/** Description tag */
-	static const FText FiB_Description;
+	static UE_API const FText FiB_Description;
 	/** Comment tag */
-	static const FText FiB_Comment;
+	static UE_API const FText FiB_Comment;
 	/** Path tag */
-	static const FText FiB_Path;
+	static UE_API const FText FiB_Path;
 	/** Parent Class tag */
-	static const FText FiB_ParentClass;
+	static UE_API const FText FiB_ParentClass;
 	/** Interfaces tag */
-	static const FText FiB_Interfaces;
+	static UE_API const FText FiB_Interfaces;
 	/** Class that originally defined the function tag */
-	static const FText FiB_FuncOriginClass;
+	static UE_API const FText FiB_FuncOriginClass;
 
 	/** Pin type tags */
 
 	/** Pins tag */
-	static const FText FiB_Pins;
+	static UE_API const FText FiB_Pins;
 
 	/** Pin Category tag */
-	static const FText FiB_PinCategory;
+	static UE_API const FText FiB_PinCategory;
 	/** Pin Sub-Category tag */
-	static const FText FiB_PinSubCategory;
+	static UE_API const FText FiB_PinSubCategory;
 	/** Pin object class tag */
-	static const FText FiB_ObjectClass;
+	static UE_API const FText FiB_ObjectClass;
 	/** Pin IsArray tag */
-	static const FText FiB_IsArray;
+	static UE_API const FText FiB_IsArray;
 	/** Pin IsReference tag */
-	static const FText FiB_IsReference;
+	static UE_API const FText FiB_IsReference;
 	/** Glyph icon tag */
-	static const FText FiB_Glyph;
+	static UE_API const FText FiB_Glyph;
 	/** Style set the glyph belongs to */
-	static const FText FiB_GlyphStyleSet;
+	static UE_API const FText FiB_GlyphStyleSet;
 	/** Glyph icon color tag */
-	static const FText FiB_GlyphColor;
+	static UE_API const FText FiB_GlyphColor;
 
 	// Identifier for metadata storage, completely unsearchable tag
-	static const FText FiBMetaDataTag;
+	static UE_API const FText FiBMetaDataTag;
 	/** End const values for Find-in-Blueprint */
 };
 
@@ -282,13 +284,13 @@ struct FSearchTagDataPair
 	FText Value;
 };
 
-struct KISMET_API FFiBMD
+struct FFiBMD
 {
-	static const FString FiBSearchableMD;
-	static const FString FiBSearchableShallowMD;
-	static const FString FiBSearchableExplicitMD;
-	static const FString FiBSearchableHiddenExplicitMD;
-	static const FString FiBSearchableFormatVersionMD;
+	static UE_API const FString FiBSearchableMD;
+	static UE_API const FString FiBSearchableShallowMD;
+	static UE_API const FString FiBSearchableExplicitMD;
+	static UE_API const FString FiBSearchableHiddenExplicitMD;
+	static UE_API const FString FiBSearchableFormatVersionMD;
 };
 
 /** Which assets to index for caching */
@@ -329,7 +331,7 @@ enum class EFiBCacheOpFlags
 ENUM_CLASS_FLAGS(EFiBCacheOpFlags);
 
 /** Options to configure the bulk caching task */
-struct KISMET_API FFindInBlueprintCachingOptions
+struct FFindInBlueprintCachingOptions
 {
 	/** Type of caching operation */
 	EFiBCacheOpType OpType = EFiBCacheOpType::CachePendingAssets;
@@ -360,32 +362,32 @@ ENUM_CLASS_FLAGS(EAddOrUpdateBlueprintSearchMetadataFlags);
 // FFindInBlueprintsResult
 
 /* Item that matched the search results */
-class KISMET_API FFindInBlueprintsResult : public TSharedFromThis< FFindInBlueprintsResult >
+class FFindInBlueprintsResult : public TSharedFromThis< FFindInBlueprintsResult >
 {
 public:
 	FFindInBlueprintsResult() = default;
 	virtual ~FFindInBlueprintsResult() = default;
 
 	/* Create a root */
-	explicit FFindInBlueprintsResult(const FText& InDisplayText);
+	UE_API explicit FFindInBlueprintsResult(const FText& InDisplayText);
 
 	/* Called when user clicks on the search item */
-	virtual FReply OnClick();
+	UE_API virtual FReply OnClick();
 
 	/* Get Category for this search result */
-	virtual FText GetCategory() const;
+	UE_API virtual FText GetCategory() const;
 
 	/* Create an icon to represent the result */
-	virtual TSharedRef<SWidget>	CreateIcon() const;
+	UE_API virtual TSharedRef<SWidget>	CreateIcon() const;
 
 	/** Finalizes any content for the search data that was unsafe to do on a separate thread */
 	virtual void FinalizeSearchData() {};
 
 	/* Gets the comment on this node if any */
-	FString GetCommentText() const;
+	UE_API FString GetCommentText() const;
 
 	/** gets the blueprint housing all these search results */
-	UBlueprint* GetParentBlueprint() const;
+	UE_API UBlueprint* GetParentBlueprint() const;
 
 	/**
 	* Parses search info for specific data important for displaying the search result in an easy to understand format
@@ -398,10 +400,10 @@ public:
 	virtual void ParseSearchInfo(FText InKey, FText InValue) {};
 
 	/** Returns the Object represented by this search information give the Blueprint it can be found in */
-	virtual UObject* GetObject(UBlueprint* InBlueprint) const;
+	UE_API virtual UObject* GetObject(UBlueprint* InBlueprint) const;
 
 	/** Returns the display string for the row */
-	FText GetDisplayString() const;
+	UE_API FText GetDisplayString() const;
 
 public:
 	/*Any children listed under this category */
@@ -422,7 +424,7 @@ typedef TSharedPtr<FFindInBlueprintsResult> FSearchResult;
 ////////////////////////////////////
 // FStreamSearch
 
-struct KISMET_API FStreamSearchOptions
+struct FStreamSearchOptions
 {
 	/** Filter to limit the FilteredImaginaryResults to */
 	enum ESearchQueryFilter ImaginaryDataFilter;
@@ -441,40 +443,40 @@ struct KISMET_API FStreamSearchOptions
 /**
  * Async task for searching Blueprints
  */
-class KISMET_API FStreamSearch : public FRunnable
+class FStreamSearch : public FRunnable
 {
 public:
 	/** Constructor */
-	FStreamSearch(const FString& InSearchValue, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions());
+	UE_API FStreamSearch(const FString& InSearchValue, const FStreamSearchOptions& InSearchOptions = FStreamSearchOptions());
 
 	/** Begin FRunnable Interface */
-	virtual bool Init() override;
+	UE_API virtual bool Init() override;
 
-	virtual uint32 Run() override;
+	UE_API virtual uint32 Run() override;
 
-	virtual void Stop() override;
+	UE_API virtual void Stop() override;
 
-	virtual void Exit() override;
+	UE_API virtual void Exit() override;
 	/** End FRunnable Interface */
 
 	/** Brings the thread to a safe stop before continuing. */
-	void EnsureCompletion();
+	UE_API void EnsureCompletion();
 
 	/** Returns TRUE if the thread is done with it's work. */
-	bool IsComplete() const;
+	UE_API bool IsComplete() const;
 
 	/** Returns TRUE if Stop() was called while work is still pending. */
-	bool WasStopped() const;
+	UE_API bool WasStopped() const;
 
 	/**
 	 * Appends the items filtered through the search filter to the passed array
 	 *
 	 * @param OutItemsFound		All the items found since last queried
 	 */
-	void GetFilteredItems(TArray<TSharedPtr<class FFindInBlueprintsResult>>& OutItemsFound);
+	UE_API void GetFilteredItems(TArray<TSharedPtr<class FFindInBlueprintsResult>>& OutItemsFound);
 
 	/** Helper function to query the percent complete this search is */
-	float GetPercentComplete() const;
+	UE_API float GetPercentComplete() const;
 
 	/** Returns the Out-of-Date Blueprint count */
 	int32 GetOutOfDateCount() const
@@ -483,7 +485,7 @@ public:
 	}
 
 	/** Returns the FilteredImaginaryResults from the search query, these results have been filtered by the ImaginaryDataFilter. */
-	void GetFilteredImaginaryResults(TArray<FImaginaryFiBDataSharedPtr>& OutFilteredImaginaryResults);
+	UE_API void GetFilteredImaginaryResults(TArray<FImaginaryFiBDataSharedPtr>& OutFilteredImaginaryResults);
 
 public:
 	/** Thread to run the cleanup FRunnable on */
@@ -522,19 +524,19 @@ private:
 // FFindInBlueprintSearchManager
 
 /** Singleton manager for handling all Blueprint searches, helps to manage the going progress of Blueprints, and is thread-safe. */
-class KISMET_API FFindInBlueprintSearchManager : public FTickableEditorObject
+class FFindInBlueprintSearchManager : public FTickableEditorObject
 {
 public:
-	static FFindInBlueprintSearchManager* Instance;
-	static FFindInBlueprintSearchManager& Get();
+	static UE_API FFindInBlueprintSearchManager* Instance;
+	static UE_API FFindInBlueprintSearchManager& Get();
 
-	FFindInBlueprintSearchManager();
-	~FFindInBlueprintSearchManager();
+	UE_API FFindInBlueprintSearchManager();
+	UE_API ~FFindInBlueprintSearchManager();
 
 	//~ Begin FTickableObject Interface
-	virtual void Tick(float DeltaTime) override;
-	virtual bool IsTickable() const override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableObject Interface
 
 	/**
@@ -543,7 +545,7 @@ public:
 	 * @param InSearchData		Search data to be applied
 	 * @param bAllowNewEntry	Whether to allow a new entry to be added if a match is not found
 	 */
-	void ApplySearchDataToDatabase(FSearchData InSearchData, bool bAllowNewEntry = false);
+	UE_API void ApplySearchDataToDatabase(FSearchData InSearchData, bool bAllowNewEntry = false);
 
 	/**
 	 * Given an asset path, locate and return a copy of its matching search data in the index cache.
@@ -551,7 +553,7 @@ public:
 	 * @param InAssetPath				Asset path (search index key).
 	 * @return							Matching search data from the index cache. Will return invalid (empty) search data if a matching entry was not found.
 	 */
-	FSearchData GetSearchDataForAssetPath(const FSoftObjectPath& InAssetPath);
+	UE_API FSearchData GetSearchDataForAssetPath(const FSoftObjectPath& InAssetPath);
 
 	/**
 	 * Gathers the Blueprint's search metadata and adds or updates it in the cache
@@ -560,14 +562,14 @@ public:
 	 * @param InFlags			Flags to assist with controlling this function's behavior
 	 * @param InVersion			Allows the caller to override the format version to use for caching
 	 */
-	void AddOrUpdateBlueprintSearchMetadata(UBlueprint* InBlueprint, EAddOrUpdateBlueprintSearchMetadataFlags InFlags = EAddOrUpdateBlueprintSearchMetadataFlags::None, EFiBVersion InVersion = EFiBVersion::FIB_VER_NONE);
+	UE_API void AddOrUpdateBlueprintSearchMetadata(UBlueprint* InBlueprint, EAddOrUpdateBlueprintSearchMetadataFlags InFlags = EAddOrUpdateBlueprintSearchMetadataFlags::None, EFiBVersion InVersion = EFiBVersion::FIB_VER_NONE);
 
 	/**
 	 * Starts a search query, the FiB manager handles where the thread is at in the search query at all times so that post-save of the cache to disk it can correct the index
 	 *
 	 * @param InSearchOriginator		Pointer to the thread object that the query originates from
 	 */
-	void BeginSearchQuery(const class FStreamSearch* InSearchOriginator);
+	UE_API void BeginSearchQuery(const class FStreamSearch* InSearchOriginator);
 
 	/**
 	 * Continues a search query, returning a single piece of search data
@@ -576,7 +578,7 @@ public:
 	 * @param OutSearchData				Result of the search, if there is any Blueprint search data still available to query
 	 * @return							TRUE if the search was successful, FALSE if the search is complete
 	 */
-	bool ContinueSearchQuery(const class FStreamSearch* InSearchOriginator, FSearchData& OutSearchData);
+	UE_API bool ContinueSearchQuery(const class FStreamSearch* InSearchOriginator, FSearchData& OutSearchData);
 
 	/**
 	 * This function ensures that the passed in search query ends in a safe manner. The search will no longer be valid to this manager, though it does not destroy any objects.
@@ -584,7 +586,7 @@ public:
 	 *
 	 * @param InSearchOriginator	Identifying search stream to be stopped
 	 */
-	void EnsureSearchQueryEnds(const class FStreamSearch* InSearchOriginator);
+	UE_API void EnsureSearchQueryEnds(const class FStreamSearch* InSearchOriginator);
 
 	/**
 	 * Query how far along a search thread is
@@ -592,7 +594,7 @@ public:
 	 * @param OutSearchData				Result of the search, if there is any Blueprint search data still available to query
 	 * @return							Percent along the search thread is
 	 */
-	float GetPercentComplete(const class FStreamSearch* InSearchOriginator) const;
+	UE_API float GetPercentComplete(const class FStreamSearch* InSearchOriginator) const;
 
 	/**
 	 * Query for a single, specific Blueprint's search data.
@@ -601,16 +603,16 @@ public:
 	 * @param bInRebuildSearchData		When TRUE the search data will be freshly collected
 	 * @return							The search data, or invalid (empty) search data if not found
 	 */
-	FSearchData QuerySingleBlueprint(UBlueprint* InBlueprint, bool bInRebuildSearchData);
+	UE_API FSearchData QuerySingleBlueprint(UBlueprint* InBlueprint, bool bInRebuildSearchData);
 
 	/** Processes the encoded string value in the SearchData into the intermediate format, return true if string and version were valid */
-	bool ProcessEncodedValueForUnloadedBlueprint(FSearchData& SearchData);
+	UE_API bool ProcessEncodedValueForUnloadedBlueprint(FSearchData& SearchData);
 
 	/** Returns the number of unindexed Blueprints, either due to not having been indexed before, or AR data being out-of-date */
-	int32 GetNumberUnindexedAssets() const;
+	UE_API int32 GetNumberUnindexedAssets() const;
 
 	/** Returns the number of uncached assets during an active indexing operation */
-	int32 GetNumberUncachedAssets() const;
+	UE_API int32 GetNumberUncachedAssets() const;
 
 	/**
 	 * Starts a task to cache Blueprints at a rate of 1 per tick
@@ -618,12 +620,12 @@ public:
 	 * @param InSourceWidget				The source FindInBlueprints widget, this widget will be informed when caching is complete
 	 * @param InCachingOptions				Options to configure the caching task
 	 */
-	void CacheAllAssets(TWeakPtr< class SFindInBlueprints > InSourceWidget, const FFindInBlueprintCachingOptions& InCachingOptions);
+	UE_API void CacheAllAssets(TWeakPtr< class SFindInBlueprints > InSourceWidget, const FFindInBlueprintCachingOptions& InCachingOptions);
 
 	/**
 	 * Exports a list of all unindexed assets to Saved/FindInBlueprints_OutdatedAssetList.txt
 	 */
-	void ExportOutdatedAssetList();
+	UE_API void ExportOutdatedAssetList();
 
 	/**
 	 * Starts the actual caching process
@@ -631,19 +633,19 @@ public:
 	 * @param bInSourceControlActive		TRUE if source control is active
 	 * @param bInCheckoutAndSave			TRUE if the system should checkout and save all assets that need to be reindexed
 	 */
-	void OnCacheAllUnindexedAssets(bool bInSourceControlActive, bool bInCheckoutAndSave);
+	UE_API void OnCacheAllUnindexedAssets(bool bInSourceControlActive, bool bInCheckoutAndSave);
 
 	/** Stops the caching process where it currently is at, the rest can be continued later */
-	void CancelCacheAll(SFindInBlueprints* InFindInBlueprintWidget);
+	UE_API void CancelCacheAll(SFindInBlueprints* InFindInBlueprintWidget);
 
 	/** Returns the current index in the caching */
-	int32 GetCurrentCacheIndex() const;
+	UE_API int32 GetCurrentCacheIndex() const;
 
 	/** Returns the path of the current Blueprint being cached */
-	FSoftObjectPath GetCurrentCacheBlueprintPath() const;
+	UE_API FSoftObjectPath GetCurrentCacheBlueprintPath() const;
 
 	/** Returns the progress complete on the caching */
-	float GetCacheProgress() const;
+	UE_API float GetCacheProgress() const;
 
 	/** Returns the list of Blueprint paths that failed to cache */
 	TSet<FSoftObjectPath> GetFailedToCachePathList() const { return FailedToCachePaths; }
@@ -655,26 +657,26 @@ public:
 	bool HasCachingFailed() const { return FailedToCachePaths.Num() > 0; };
 
 	/** Callback to note that Blueprint caching is started */
-	void StartedCachingBlueprints(EFiBCacheOpType InCacheOpType, EFiBCacheOpFlags InCacheOpFlags);
+	UE_API void StartedCachingBlueprints(EFiBCacheOpType InCacheOpType, EFiBCacheOpFlags InCacheOpFlags);
 
 	/**
 	 * Callback to note that Blueprint caching is complete
 	 *
 	 * @param InNumberCached		The number of Blueprints cached, to be chopped off the existing array so the rest (if any) can be finished later
 	 */
-	void FinishedCachingBlueprints(EFiBCacheOpType InCacheOpType, EFiBCacheOpFlags InCacheOpFlags, int32 InNumberCached, TSet<FSoftObjectPath>& InFailedToCacheList);
+	UE_API void FinishedCachingBlueprints(EFiBCacheOpType InCacheOpType, EFiBCacheOpFlags InCacheOpFlags, int32 InNumberCached, TSet<FSoftObjectPath>& InFailedToCacheList);
 
 	/** Returns TRUE if Blueprints are being cached. */
-	bool IsCacheInProgress() const;
+	UE_API bool IsCacheInProgress() const;
 
 	/** Returns TRUE if unindexed Blueprints are being cached (since this can block the UI) */
-	bool IsUnindexedCacheInProgress() const;
+	UE_API bool IsUnindexedCacheInProgress() const;
 
 	/** Returns TRUE if we're still inside the initial asset discovery and registration stage */
-	bool IsAssetDiscoveryInProgress() const;
+	UE_API bool IsAssetDiscoveryInProgress() const;
 
 	/** Returns TRUE if there are one or more active asynchronous search queries */
-	bool IsAsyncSearchQueryInProgress() const;
+	UE_API bool IsAsyncSearchQueryInProgress() const;
 
 	/** Returns a weak reference to the widget that initiated the current caching operation */
 	TWeakPtr<SFindInBlueprints> GetSourceCachingWidget() const { return SourceCachingWidget; }
@@ -690,77 +692,77 @@ public:
 	bool ShouldEnableSearchResultTemplates() const { return !bDisableSearchResultTemplates; }
 
 	/** Find or create the global find results widget */
-	TSharedPtr<SFindInBlueprints> GetGlobalFindResults();
+	UE_API TSharedPtr<SFindInBlueprints> GetGlobalFindResults();
 
 	/** Enable or disable the global find results tab feature */
-	void EnableGlobalFindResults(bool bEnable);
+	UE_API void EnableGlobalFindResults(bool bEnable);
 
 	/** Close any orphaned global find results tabs for a particular tab manager */
-	void CloseOrphanedGlobalFindResultsTabs(TSharedPtr<class FTabManager> TabManager);
+	UE_API void CloseOrphanedGlobalFindResultsTabs(TSharedPtr<class FTabManager> TabManager);
 
 	/** Returns true if a global find results tab is currently open */
 	bool IsGlobalFindResultsOpen() const { return GlobalFindResults.Num() > 0; }
 
-	void GlobalFindResultsClosed(const TSharedRef<SFindInBlueprints>& FindResults);
+	UE_API void GlobalFindResultsClosed(const TSharedRef<SFindInBlueprints>& FindResults);
 
 	/** Dumps the full index cache to the given stream (for debugging purposes) */
-	void DumpCache(FArchive& Ar);
+	UE_API void DumpCache(FArchive& Ar);
 
 	/** Randomly initiates a partial rebuild of the index cache (for debugging purposes) */
-	void DoRandomIndexCacheRebuild();
+	UE_API void DoRandomIndexCacheRebuild();
 
 public:
 	/** Converts a string of hex characters, previously converted by ConvertFTextToHexString, to an FText. */
-	static FText ConvertHexStringToFText(FString InHexString);
+	static UE_API FText ConvertHexStringToFText(FString InHexString);
 
 	/** Serializes an FText to memory and converts the memory into a string of hex characters */
-	static FString ConvertFTextToHexString(FText InValue);
+	static UE_API FString ConvertFTextToHexString(FText InValue);
 
 	/** Given a fully constructed Find-in-Blueprint FString of searchable data, will parse and construct a JsonObject */
-	static TSharedPtr< class FJsonObject > ConvertJsonStringToObject(FSearchDataVersionInfo InVersionInfo, const FString& InJsonString, TMap<int32, FText>& OutFTextLookupTable);
+	static UE_API TSharedPtr< class FJsonObject > ConvertJsonStringToObject(FSearchDataVersionInfo InVersionInfo, const FString& InJsonString, TMap<int32, FText>& OutFTextLookupTable);
 
 	/** Generates a human-readable search index for the given Blueprint (for debugging purposes) */
-	static FString GenerateSearchIndexForDebugging(UBlueprint* InBlueprint);
+	static UE_API FString GenerateSearchIndexForDebugging(UBlueprint* InBlueprint);
 
 private:
 	/** Initializes the FiB manager */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Callback hook during pre-garbage collection, pauses all processing searches so that the GC can do it's job */ 
-	void PauseFindInBlueprintSearch();
+	UE_API void PauseFindInBlueprintSearch();
 
 	/** Callback hook during post-garbage collection, saves the cache to disk and unpauses all processing searches */
-	void UnpauseFindInBlueprintSearch();
+	UE_API void UnpauseFindInBlueprintSearch();
 
 	/** Callback hook from the Asset Registry when an asset is added */
-	void OnAssetAdded(const struct FAssetData& InAssetData);
+	UE_API void OnAssetAdded(const struct FAssetData& InAssetData);
 
 	/** Callback hook from the Asset Registry, marks the asset for deletion from the cache */
-	void OnAssetRemoved(const struct FAssetData& InAssetData);
+	UE_API void OnAssetRemoved(const struct FAssetData& InAssetData);
 
 	/** Callback hook from the Asset Registry, marks the asset for deletion from the cache */
-	void OnAssetRenamed(const struct FAssetData& InAssetData, const FString& InOldName);
+	UE_API void OnAssetRenamed(const struct FAssetData& InAssetData, const FString& InOldName);
 
 	/** Callback hook from the Asset Registry, signals that the initial asset discovery stage has been completed */
-	void OnAssetRegistryFilesLoaded();
+	UE_API void OnAssetRegistryFilesLoaded();
 
 	/** Callback hook from the Asset Registry when an asset is loaded */
-	void OnAssetLoaded(class UObject* InAsset);
+	UE_API void OnAssetLoaded(class UObject* InAsset);
 
 	/** Callback from Kismet when a Blueprint is unloaded */
-	void OnBlueprintUnloaded(class UBlueprint* InBlueprint);
+	UE_API void OnBlueprintUnloaded(class UBlueprint* InBlueprint);
 
 	/** Callback hook from the Reload manager that indicates that a module has been reloaded */
-	void OnReloadComplete(EReloadCompleteReason Reason);
+	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 
 	/** Returns a copy of the search data that's cached at the given index. Will return invalid (empty) search data if the index is out of range */
-	FSearchData GetSearchDataForIndex(int32 CacheIndex);
+	UE_API FSearchData GetSearchDataForIndex(int32 CacheIndex);
 
 	/** Cleans the cache of any excess data from Blueprints that have been moved, renamed, or deleted. Occurs during post-garbage collection */
-	void CleanCache();
+	UE_API void CleanCache();
 
 	/** Builds the cache from all available Blueprint assets that the asset registry has discovered at the time of this function. Occurs on startup */
-	void BuildCache();
+	UE_API void BuildCache();
 
 	/**
 	 * Helper to properly add a Blueprint's SearchData to the database
@@ -768,25 +770,25 @@ private:
 	 * @param InSearchData		Data to add to the database
 	 * @return					Index into the SearchArray for looking up the added item
 	 */
-	int32 AddSearchDataToDatabase(FSearchData InSearchData);
+	UE_API int32 AddSearchDataToDatabase(FSearchData InSearchData);
 
 	/** Removes a Blueprint from being managed by the FiB system by passing in the UBlueprint's path */
-	void RemoveBlueprintByPath(const FSoftObjectPath& InPath);
+	UE_API void RemoveBlueprintByPath(const FSoftObjectPath& InPath);
 
 	/** Adds a new search database entry for unloaded asset data */
-	void AddUnloadedBlueprintSearchMetadata(const FAssetData& InAssetData);
+	UE_API void AddUnloadedBlueprintSearchMetadata(const FAssetData& InAssetData);
 
 	/** Begins the process of extracting FiB data from an unloaded asset */
-	void ExtractUnloadedFiBData(const FAssetData& InAssetData, FString* InFiBData, FName InKeyForFiBData, EFiBVersion InFiBDataVersion);
+	UE_API void ExtractUnloadedFiBData(const FAssetData& InAssetData, FString* InFiBData, FName InKeyForFiBData, EFiBVersion InFiBDataVersion);
 
 	/** Determines the global find results tab label */
-	FText GetGlobalFindResultsTabLabel(int32 TabIdx);
+	UE_API FText GetGlobalFindResultsTabLabel(int32 TabIdx);
 
 	/** Handler for a request to spawn a new global find results tab */
-	TSharedRef<SDockTab> SpawnGlobalFindResultsTab(const FSpawnTabArgs& SpawnTabArgs, int32 TabIdx);
+	UE_API TSharedRef<SDockTab> SpawnGlobalFindResultsTab(const FSpawnTabArgs& SpawnTabArgs, int32 TabIdx);
 
 	/** Creates and opens a new global find results tab */
-	TSharedPtr<SFindInBlueprints> OpenGlobalFindResultsTab();
+	UE_API TSharedPtr<SFindInBlueprints> OpenGlobalFindResultsTab();
 
 protected:
 	/** Contains info about an active search query */
@@ -809,13 +811,13 @@ protected:
 	typedef TSharedPtr<FActiveSearchQuery, ESPMode::ThreadSafe> FActiveSearchQueryPtr;
 
 	/** Thread-safe access to the active search query that's mapped to the given stream search */
-	FActiveSearchQueryPtr FindSearchQuery(const class FStreamSearch* InSearchOriginator) const;
+	UE_API FActiveSearchQueryPtr FindSearchQuery(const class FStreamSearch* InSearchOriginator) const;
 
 	/** Returns the next pending search data for the given query and advances the index to the next entry */
-	FSearchData GetNextSearchDataForQuery(const FStreamSearch* InSearchOriginator, FActiveSearchQueryPtr InSearchQueryPtr, bool bCheckDeferredList);
+	UE_API FSearchData GetNextSearchDataForQuery(const FStreamSearch* InSearchOriginator, FActiveSearchQueryPtr InSearchQueryPtr, bool bCheckDeferredList);
 
 	/** If searches are paused, blocks the calling thread until searching is resumed */
-	void BlockSearchQueryIfPaused();
+	UE_API void BlockSearchQueryIfPaused();
 
 private:
 	/** Maps the Blueprint paths to their index in the SearchArray */
@@ -907,7 +909,7 @@ private:
 	bool bDisableImmediateAssetDiscovery;
 };
 
-struct KISMET_API FDisableGatheringDataOnScope
+struct FDisableGatheringDataOnScope
 {
 	bool bOriginallyEnabled;
 	FDisableGatheringDataOnScope() : bOriginallyEnabled(FFindInBlueprintSearchManager::Get().IsGatheringDataEnabled())
@@ -919,3 +921,5 @@ struct KISMET_API FDisableGatheringDataOnScope
 		FFindInBlueprintSearchManager::Get().EnableGatheringData(bOriginallyEnabled);
 	}
 };
+
+#undef UE_API

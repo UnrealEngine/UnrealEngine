@@ -17,6 +17,8 @@
 #include "CurveEditorTypes.h"
 #include "Tree/ICurveEditorTreeItem.h"
 
+#define UE_API SEQUENCER_API
+
 class UMovieSceneSection;
 class UMovieSceneSequence;
 class UMovieSceneTrack;
@@ -31,7 +33,7 @@ namespace Sequencer
 
 class FSequencerEditorViewModel;
 
-class SEQUENCER_API FOutlinerItemModelMixin
+class FOutlinerItemModelMixin
 	: public FOutlinerExtensionShim
 	, public FGeometryExtensionShim
 	, public FPinnableExtensionShim
@@ -44,55 +46,55 @@ public:
 
 	using Implements = TImplements<IOutlinerExtension, IGeometryExtension, IPinnableExtension, IHoveredExtension, IDimmableExtension, ICurveEditorTreeItemExtension>;
 
-	FOutlinerItemModelMixin();
+	UE_API FOutlinerItemModelMixin();
 
-	TSharedPtr<FSequencerEditorViewModel> GetEditor() const;
+	UE_API TSharedPtr<FSequencerEditorViewModel> GetEditor() const;
 	
 	/*~ IOutlinerExtension */
-	FName GetIdentifier() const override;
-	bool IsExpanded() const override;
-	void SetExpansion(bool bInIsExpanded) override;
-	bool IsFilteredOut() const override;
-	TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) override;
-	FSlateColor GetLabelColor() const override;
+	UE_API FName GetIdentifier() const override;
+	UE_API bool IsExpanded() const override;
+	UE_API void SetExpansion(bool bInIsExpanded) override;
+	UE_API bool IsFilteredOut() const override;
+	UE_API TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) override;
+	UE_API FSlateColor GetLabelColor() const override;
 
 	/*~ ICurveEditorTreeItemExtension */
-	virtual bool HasCurves() const override;
-	virtual TSharedPtr<ICurveEditorTreeItem> GetCurveEditorTreeItem() const override;
-	virtual TOptional<FString> GetUniquePathName() const override;
+	UE_API virtual bool HasCurves() const override;
+	UE_API virtual TSharedPtr<ICurveEditorTreeItem> GetCurveEditorTreeItem() const override;
+	UE_API virtual TOptional<FString> GetUniquePathName() const override;
 
 	/*~ ICurveEditorTreeItem */
-	virtual TSharedPtr<SWidget> GenerateCurveEditorTreeWidget(const FName& InColumnName, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow) override;
-	virtual void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
-	virtual bool PassesFilter(const FCurveEditorTreeFilter* InFilter) const override;
+	UE_API virtual TSharedPtr<SWidget> GenerateCurveEditorTreeWidget(const FName& InColumnName, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow) override;
+	UE_API virtual void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
+	UE_API virtual bool PassesFilter(const FCurveEditorTreeFilter* InFilter) const override;
 
 	/*~ IPinnableExtension */
-	bool IsPinned() const override;
+	UE_API bool IsPinned() const override;
 
 	/*~ IDimmableExtension */
-	bool IsDimmed() const override;
+	UE_API bool IsDimmed() const override;
 
 	/** Get context menu contents. */
-	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildContextMenu(FMenuBuilder& MenuBuilder);
 
-	virtual void BuildSidebarMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildSidebarMenu(FMenuBuilder& MenuBuilder);
 
 protected:
 
 	/** Set identifier for computing node paths */
-	void SetIdentifier(FName InNewIdentifier);
+	UE_API void SetIdentifier(FName InNewIdentifier);
 
 	/** Get the default expansion state if it wasn't saved in the movie-scene data */
-	virtual bool GetDefaultExpansionState() const;
+	UE_API virtual bool GetDefaultExpansionState() const;
 
 	/** Set expansion state without saving it in the movie-scene data */
-	void SetExpansionWithoutSaving(bool bInIsExpanded);
+	UE_API void SetExpansionWithoutSaving(bool bInIsExpanded);
 
-	virtual void BuildSectionColorTintsMenu(FMenuBuilder& MenuBuilder);
-	virtual void BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder);
-	virtual void BuildDisplayOptionsMenu(FMenuBuilder& MenuBuilder);
-	virtual void BuildTrackOptionsMenu(FMenuBuilder& MenuBuilder, const TArray<UMovieSceneTrack*>& InTracks);
-	virtual void BuildTrackRowOptionsMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildSectionColorTintsMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildDisplayOptionsMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void BuildTrackOptionsMenu(FMenuBuilder& MenuBuilder, const TArray<UMovieSceneTrack*>& InTracks);
+	UE_API virtual void BuildTrackRowOptionsMenu(FMenuBuilder& MenuBuilder);
 
 private:
 
@@ -104,21 +106,21 @@ protected:
 
 private:
 
-	bool IsRootModelPinned() const;
-	void ToggleRootModelPinned();
+	UE_API bool IsRootModelPinned() const;
+	UE_API void ToggleRootModelPinned();
 
-	ECheckBoxState SelectedModelsSoloState() const;
-	void ToggleSelectedModelsSolo();
+	UE_API ECheckBoxState SelectedModelsSoloState() const;
+	UE_API void ToggleSelectedModelsSolo();
 
-	ECheckBoxState SelectedModelsMuteState() const;
-	void ToggleSelectedModelsMuted();
+	UE_API ECheckBoxState SelectedModelsMuteState() const;
+	UE_API void ToggleSelectedModelsMuted();
 
-	TArray<UMovieSceneSection*> GetSelectedSections() const;
-	TArray<UMovieSceneTrack*> GetSelectedTracks() const;
-	TArray<TPair<UMovieSceneTrack*, int32>> GetSelectedTrackRows() const;
+	UE_API TArray<UMovieSceneSection*> GetSelectedSections() const;
+	UE_API TArray<UMovieSceneTrack*> GetSelectedTracks() const;
+	UE_API TArray<TPair<UMovieSceneTrack*, int32>> GetSelectedTrackRows() const;
 
-	void AddEvalOptionsPropertyMenuItem(FMenuBuilder& InMenuBuilder, const FBoolProperty* InProperty, TFunction<bool(UMovieSceneTrack*)> InValidator = nullptr);
-	void AddDisplayOptionsPropertyMenuItem(FMenuBuilder& InMenuBuilder, const FBoolProperty* InProperty, TFunction<bool(UMovieSceneTrack*)> InValidator = nullptr);
+	UE_API void AddEvalOptionsPropertyMenuItem(FMenuBuilder& InMenuBuilder, const FBoolProperty* InProperty, TFunction<bool(UMovieSceneTrack*)> InValidator = nullptr);
+	UE_API void AddDisplayOptionsPropertyMenuItem(FMenuBuilder& InMenuBuilder, const FBoolProperty* InProperty, TFunction<bool(UMovieSceneTrack*)> InValidator = nullptr);
 
 private:
 
@@ -154,13 +156,13 @@ public:
 	virtual const FViewModel* AsViewModel() const { return this; }
 };
 
-class SEQUENCER_API FOutlinerItemModel : public TOutlinerModelMixin<FViewModel>
+class FOutlinerItemModel : public TOutlinerModelMixin<FViewModel>
 {
 public:
-	UE_SEQUENCER_DECLARE_CASTABLE(FOutlinerItemModel, FViewModel, FOutlinerItemModelMixin);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FOutlinerItemModel, FViewModel, FOutlinerItemModelMixin);
 };
 
-class SEQUENCER_API FEvaluableOutlinerItemModel
+class FEvaluableOutlinerItemModel
 	: public FOutlinerItemModel
 	, public IMutableExtension
 	, public ISoloableExtension
@@ -168,31 +170,31 @@ class SEQUENCER_API FEvaluableOutlinerItemModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FEvaluableOutlinerItemModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FEvaluableOutlinerItemModel
 		, FOutlinerItemModel
 		, IMutableExtension
 		, ISoloableExtension
 		, IDeactivatableExtension);
 
 	/*~ ISoloableExtension */
-	bool IsSolo() const override;
-	void SetIsSoloed(bool bIsSoloed) override;
+	UE_API bool IsSolo() const override;
+	UE_API void SetIsSoloed(bool bIsSoloed) override;
 
 	/*~ IMutableExtension */
-	bool IsMuted() const override;
-	void SetIsMuted(bool bIsMuted) override;
+	UE_API bool IsMuted() const override;
+	UE_API void SetIsMuted(bool bIsMuted) override;
 
 	/*~ IDeactivatableExtension */
-	virtual bool IsDeactivated() const override;
-	virtual void SetIsDeactivated(const bool bInIsDeactivated) override;
+	UE_API virtual bool IsDeactivated() const override;
+	UE_API virtual void SetIsDeactivated(const bool bInIsDeactivated) override;
 };
 
-class SEQUENCER_API FOutlinerCacheExtension
+class FOutlinerCacheExtension
 	: public FHierarchicalCacheExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FOutlinerCacheExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FOutlinerCacheExtension);
 
 	FOutlinerCacheExtension()
 	{
@@ -204,3 +206,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

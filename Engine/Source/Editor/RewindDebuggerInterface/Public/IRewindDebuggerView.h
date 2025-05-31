@@ -6,7 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 // Interface class for views of recorded debug data
-class REWINDDEBUGGERINTERFACE_API IRewindDebuggerView : public SCompoundWidget
+class IRewindDebuggerView : public SCompoundWidget
 {
 	public:
 		// unique name for widget

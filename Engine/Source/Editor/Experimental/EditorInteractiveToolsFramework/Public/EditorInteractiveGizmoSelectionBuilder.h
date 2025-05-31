@@ -11,27 +11,29 @@
 
 #include "EditorInteractiveGizmoSelectionBuilder.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UInteractiveGizmo;
 class UObject;
 class UTransformProxy;
 struct FToolBuilderState;
 
-class EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorGizmoSelectionBuilderHelper
+class FEditorGizmoSelectionBuilderHelper
 {
 public:
 	/**
 	 * Utility method that creates a transform proxy based on the current selection.
 	 */
-	static UTransformProxy* CreateTransformProxyForSelection(const FToolBuilderState& SceneState);
+	static UE_API UTransformProxy* CreateTransformProxyForSelection(const FToolBuilderState& SceneState);
 };
 
-UINTERFACE()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorInteractiveGizmoSelectionBuilder : public UInterface
+UINTERFACE(MinimalAPI)
+class UEditorInteractiveGizmoSelectionBuilder : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractiveGizmoSelectionBuilder
+class IEditorInteractiveGizmoSelectionBuilder
 {
 	GENERATED_BODY()
 
@@ -46,3 +48,5 @@ public:
 	virtual void UpdateGizmoForSelection(UInteractiveGizmo* Gizmo, const FToolBuilderState& SceneState) = 0;
 
 };
+
+#undef UE_API

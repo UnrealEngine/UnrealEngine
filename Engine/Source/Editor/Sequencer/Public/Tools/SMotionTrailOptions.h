@@ -11,9 +11,11 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API SEQUENCER_API
+
 class IDetailsView;
 
-class SEQUENCER_API SMotionTrailOptions : public SCompoundWidget
+class SMotionTrailOptions : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SMotionTrailOptions) {}
 
@@ -22,8 +24,9 @@ class SEQUENCER_API SMotionTrailOptions : public SCompoundWidget
 	{
 	}
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	TSharedPtr<IDetailsView> DetailsView;
 };
 
+#undef UE_API

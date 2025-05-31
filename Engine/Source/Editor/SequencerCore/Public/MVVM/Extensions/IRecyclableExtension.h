@@ -6,18 +6,20 @@
 #include "SequencerCoreFwd.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API IRecyclableExtension
+class IRecyclableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IRecyclableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IRecyclableExtension)
 
-	static void CallOnRecycle(const TViewModelPtr<IRecyclableExtension>& RecyclableItem);
+	static UE_API void CallOnRecycle(const TViewModelPtr<IRecyclableExtension>& RecyclableItem);
 
 	virtual ~IRecyclableExtension(){}
 
@@ -27,3 +29,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

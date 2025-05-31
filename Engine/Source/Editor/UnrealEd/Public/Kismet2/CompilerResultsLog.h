@@ -339,7 +339,7 @@ public:
 	static UNREALED_API TSharedRef<IMessageLogListing> GetBlueprintMessageLog(UBlueprint* InBlueprint);
 
 	/** ICompilerResultsLog implementation */
-	UNREALED_API void SetSilentMode(bool bValue) { bSilentMode = bValue; };
+	void SetSilentMode(bool bValue) { bSilentMode = bValue; };
 
 protected:
 	/** Helper method to add a child event to the given parent event scope */

@@ -25,7 +25,7 @@ class UViewportInteractableInterface : public UInterface
 /**
  * Interface for custom objects that can be interacted with by a interactor
  */
-class VIEWPORTINTERACTION_API IViewportInteractableInterface
+class IViewportInteractableInterface
 {
 	GENERATED_IINTERFACE_BODY()
 

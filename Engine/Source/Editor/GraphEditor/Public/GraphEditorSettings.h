@@ -16,6 +16,8 @@
 
 #include "GraphEditorSettings.generated.h"
 
+#define UE_API GRAPHEDITOR_API
+
 UENUM()
 enum class EGraphPanningMouseButton : uint8
 {
@@ -29,8 +31,8 @@ struct FPropertyChangedEvent;
 /**
  * Implements settings for the graph editor.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class GRAPHEDITOR_API UGraphEditorSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UGraphEditorSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -38,7 +40,7 @@ public:
 
 #if WITH_EDITOR
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
 #endif
 
@@ -81,16 +83,16 @@ public:
 	float PaddingTowardsNodeEdge;
 
 	/** Returns the padding to use for an input pin on a graph node */
-	FMargin GetInputPinPadding() const;
+	UE_API FMargin GetInputPinPadding() const;
 
 	/** Returns the padding to use for an output pin on a graph node */
-	FMargin GetOutputPinPadding() const;
+	UE_API FMargin GetOutputPinPadding() const;
 
 	/** Returns the padding to use for a node region that won't contain a pin */
-	FMargin GetNonPinNodeBodyPadding() const;
+	UE_API FMargin GetNonPinNodeBodyPadding() const;
 
 	/** Returns the size adjustment from node render geometry to shadow render geometry */
-	UE::Slate::FDeprecateVector2DResult GetShadowDeltaSize() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetShadowDeltaSize() const;
 
 public:
 
@@ -139,7 +141,7 @@ public:
 	FDeprecateSlateVector2D BackwardSplineTangentFromVerticalDelta;
 
 	/** Compute a tangent given the start and end points of the spline */
-	UE::Slate::FDeprecateVector2DResult ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
+	UE_API UE::Slate::FDeprecateVector2DResult ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
 
 public:
 
@@ -357,3 +359,5 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = CommentNodes)
 	bool bShowCommentBubbleWhenZoomedOut;
 };
+
+#undef UE_API

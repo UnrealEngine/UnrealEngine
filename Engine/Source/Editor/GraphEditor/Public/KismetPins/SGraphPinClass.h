@@ -12,6 +12,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UClass;
 class UEdGraphPin;
@@ -19,26 +21,26 @@ class UEdGraphPin;
 /////////////////////////////////////////////////////
 // SGraphPinClass
 
-class GRAPHEDITOR_API SGraphPinClass : public SGraphPinObject
+class SGraphPinClass : public SGraphPinObject
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinClass) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 	void SetAllowAbstractClasses(bool bAllow) { bAllowAbstractClasses = bAllow; }
 protected:
 
 	// Called when a new class was picked via the asset picker
-	void OnPickedNewClass(UClass* ChosenClass);
+	UE_API void OnPickedNewClass(UClass* ChosenClass);
 
 	//~ Begin SGraphPinObject Interface
-	virtual FReply OnClickUse() override;
+	UE_API virtual FReply OnClickUse() override;
 	virtual bool AllowSelfPinWidget() const override { return false; }
-	virtual TSharedRef<SWidget> GenerateAssetPicker() override;
-	virtual FText GetDefaultComboText() const override;
-	virtual FOnClicked GetOnUseButtonDelegate() override;
-	virtual const FAssetData& GetAssetData(bool bRuntimePath) const override;
+	UE_API virtual TSharedRef<SWidget> GenerateAssetPicker() override;
+	UE_API virtual FText GetDefaultComboText() const override;
+	UE_API virtual FOnClicked GetOnUseButtonDelegate() override;
+	UE_API virtual const FAssetData& GetAssetData(bool bRuntimePath) const override;
 	//~ End SGraphPinObject Interface
 
 	/** Cached AssetData without the _C */
@@ -47,3 +49,5 @@ protected:
 	/** Whether abstract classes should be filtered out in the class viewer */
 	bool bAllowAbstractClasses;
 };
+
+#undef UE_API

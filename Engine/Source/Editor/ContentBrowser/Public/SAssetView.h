@@ -48,6 +48,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API CONTENTBROWSER_API
+
 class FAssetContextMenu;
 class FAssetTextFilter;
 class FAssetThumbnail;
@@ -108,7 +110,7 @@ enum class EAssetViewCopyType
 /**
  * A widget to display a list of filtered assets
  */
-class CONTENTBROWSER_API SAssetView
+class SAssetView
 	: public SCompoundWidget
 {
 public:
@@ -330,26 +332,26 @@ public:
 	friend FAssetContextMenu;
 	friend class UContentBrowserAssetViewContextMenuContext;
 
-	SAssetView();
-	virtual ~SAssetView() override;
+	UE_API SAssetView();
+	UE_API virtual ~SAssetView() override;
 
 	/** Constructs this widget with InArgs */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/** Changes the base sources for this view */
-	void SetContentSources(const FAssetViewContentSources& InContentSources);
+	UE_API void SetContentSources(const FAssetViewContentSources& InContentSources);
 
 	UE_DEPRECATED(5.6, "Use SetContentSources() instead.")
-	void SetSourcesData(const FSourcesData& InSourcesData);
+	UE_API void SetSourcesData(const FSourcesData& InSourcesData);
 
 	/** Returns the sources filter applied to this asset view */
-	const FAssetViewContentSources& GetContentSources() const;
+	UE_API const FAssetViewContentSources& GetContentSources() const;
 
 	UE_DEPRECATED(5.6, "Use GetContentSources() instead.")
-	FSourcesData GetSourcesData() const;
+	UE_API FSourcesData GetSourcesData() const;
 
 	/** Returns true if a real asset path is selected (i.e \Engine\* or \Game\*) */
-	bool IsAssetPathSelected() const;
+	UE_API bool IsAssetPathSelected() const;
 
 	/**
 	 * @brief Provide a backend filter for the asset view and invalidate current source items.
@@ -358,583 +360,583 @@ public:
 	 * @param InCustomPermissionLists Optional permission lists to allow/deny specific folders.
 	 * 	All folders will be allowed by default, so only denials will have any effect.
 	 */
-	void SetBackendFilter(const FARFilter& InBackendFilter, TArray<TSharedRef<const FPathPermissionList>>* InCustomPermissionLists = nullptr);
+	UE_API void SetBackendFilter(const FARFilter& InBackendFilter, TArray<TSharedRef<const FPathPermissionList>>* InCustomPermissionLists = nullptr);
 
 	/** Get the current backend filter */
 	const FARFilter& GetBackendFilter() const { return BackendFilter; }
 	
 	/** Handler for when a data source requests folder item creation */
-	void NewFolderItemRequested(const FContentBrowserItemTemporaryContext& NewItemContext);
+	UE_API void NewFolderItemRequested(const FContentBrowserItemTemporaryContext& NewItemContext);
 
 	/** Handler for when a data source requests file item creation */
-	void NewFileItemRequested(const FContentBrowserItemDataTemporaryContext& NewItemContext);
+	UE_API void NewFileItemRequested(const FContentBrowserItemDataTemporaryContext& NewItemContext);
 
 	/** Creates a new asset item designed to allocate a new object once it is named. Uses the supplied factory to create the asset */
-	void CreateNewAsset(const FString& DefaultAssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory);
+	UE_API void CreateNewAsset(const FString& DefaultAssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory);
 
 	/** Sets up an inline rename for the specified item */
-	void RenameItem(const FContentBrowserItem& ItemToRename);
+	UE_API void RenameItem(const FContentBrowserItem& ItemToRename);
 
 	/** Selects the specified items. */
-	void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bFocusOnSync = true );
+	UE_API void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified virtual paths. */
-	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bFocusOnSync = true );
+	UE_API void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified assets and paths. */
-	void SyncToLegacy( TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bFocusOnSync = true );
+	UE_API void SyncToLegacy( TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bFocusOnSync = true );
 
 	/** Setup Deferred Pending Sync for recently added PendingSyncItems. */
-	void InitDeferredPendingSyncItems();
+	UE_API void InitDeferredPendingSyncItems();
 
 	/** Sets the state of the asset view to the one described by the history data */
-	void ApplyHistoryData( const FHistoryData& History );
+	UE_API void ApplyHistoryData( const FHistoryData& History );
 
 	/** Returns all the items currently selected in the view */
-	TArray<TSharedPtr<FAssetViewItem>> GetSelectedViewItems() const;
+	UE_API TArray<TSharedPtr<FAssetViewItem>> GetSelectedViewItems() const;
 
 	/** Returns all the items currently selected in the view */
-	TArray<FContentBrowserItem> GetSelectedItems() const;
+	UE_API TArray<FContentBrowserItem> GetSelectedItems() const;
 
 	/** Returns all the folder items currently selected in the view */
-	TArray<FContentBrowserItem> GetSelectedFolderItems() const;
+	UE_API TArray<FContentBrowserItem> GetSelectedFolderItems() const;
 
 	/** Returns all the file items currently selected in the view */
-	TArray<FContentBrowserItem> GetSelectedFileItems() const;
+	UE_API TArray<FContentBrowserItem> GetSelectedFileItems() const;
 
 	/** Returns all the asset data objects in items currently selected in the view */
-	TArray<FAssetData> GetSelectedAssets() const;
+	UE_API TArray<FAssetData> GetSelectedAssets() const;
 
 	/** Returns all the folders currently selected in the view */
-	TArray<FString> GetSelectedFolders() const;
+	UE_API TArray<FString> GetSelectedFolders() const;
 
 	/** Requests that the asset view refreshes all it's source items. This is slow and should only be used if the source items change. */
-	void RequestSlowFullListRefresh();
+	UE_API void RequestSlowFullListRefresh();
 
 	/** Requests that the asset view refreshes only items that are filtered through frontend sources. This should be used when possible. */
-	void RequestQuickFrontendListRefresh();
+	UE_API void RequestQuickFrontendListRefresh();
 
 	/** Saves any settings to config that should be persistent between editor sessions */
-	void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const;
+	UE_API void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const;
 
 	/** Loads any settings to config that should be persistent between editor sessions */
-	void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString);
+	UE_API void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString);
 
 	/** Adjusts the selected asset by the selection delta, which should be +1 or -1) */
-	void AdjustActiveSelection(int32 SelectionDelta);
+	UE_API void AdjustActiveSelection(int32 SelectionDelta);
 
 	/** Returns true if an asset is currently in the process of being renamed */
-	bool IsRenamingAsset() const;
+	UE_API bool IsRenamingAsset() const;
 
 	// SWidget inherited
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnKeyChar( const FGeometry& MyGeometry,const FCharacterEvent& InCharacterEvent ) override;
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnKeyChar( const FGeometry& MyGeometry,const FCharacterEvent& InCharacterEvent ) override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
 
 	/** Opens the selected assets or folders, depending on the selection */
-	void OnOpenAssetsOrFolders();
+	UE_API void OnOpenAssetsOrFolders();
 
 	/** Loads the selected assets and previews them if possible */
-	void OnPreviewAssets();
+	UE_API void OnPreviewAssets();
 
 	/** Clears the selection of all the lists in the view */
-	void ClearSelection(bool bForceSilent = false);
+	UE_API void ClearSelection(bool bForceSilent = false);
 
 	/** Returns true if the asset view is in thumbnail editing mode */
-	bool IsThumbnailEditMode() const;
+	UE_API bool IsThumbnailEditMode() const;
 
 	/** Delegate called when an editor setting is changed */
-	void HandleSettingChanged(FName PropertyName);
+	UE_API void HandleSettingChanged(FName PropertyName);
 
 	/** Set whether the user is currently searching or not */
-	void SetUserSearching(bool bInSearching);
+	UE_API void SetUserSearching(bool bInSearching);
 
 	/**
 	 * Forces the plugin content folder to be shown.
 	 *
 	 * @param bEnginePlugin		If true, also forces the engine folder to be shown.
 	 */
-	void ForceShowPluginFolder( bool bEnginePlugin );
+	UE_API void ForceShowPluginFolder( bool bEnginePlugin );
 
 	/** Enables the Show Engine Content setting for the active Content Browser. The user can still toggle the setting manually. */
-	void OverrideShowEngineContent();
+	UE_API void OverrideShowEngineContent();
 
 	/** Enables the Show Developer Content setting for the active Content Browser. The user can still toggle the setting manually. */
-	void OverrideShowDeveloperContent();
+	UE_API void OverrideShowDeveloperContent();
 
 	/** Enables the Show Plugin Content setting for the active Content Browser. The user can still toggle the setting manually. */
-	void OverrideShowPluginContent();
+	UE_API void OverrideShowPluginContent();
 
 	/** Enables the Show Localized Content setting for the active Content Browser. The user can still toggle the setting manually. */
-	void OverrideShowLocalizedContent();
+	UE_API void OverrideShowLocalizedContent();
 
 	/** @return true when we are including class names in search criteria */
-	bool IsIncludingClassNames() const;
+	UE_API bool IsIncludingClassNames() const;
 
 	/** @return true when we are including the entire asset path in search criteria */
-	bool IsIncludingAssetPaths() const;
+	UE_API bool IsIncludingAssetPaths() const;
 
 	/** @return true when we are including collection names in search criteria */
-	bool IsIncludingCollectionNames() const;
+	UE_API bool IsIncludingCollectionNames() const;
 
 	/** Handler for when the view combo button is clicked */
-	TSharedRef<SWidget> GetViewButtonContent();
+	UE_API TSharedRef<SWidget> GetViewButtonContent();
 
 	/** Sets the view type and updates lists accordingly */
-	void SetCurrentViewType(EAssetViewType::Type NewType);
+	UE_API void SetCurrentViewType(EAssetViewType::Type NewType);
 
 	/** Sets the thumbnail size and updates lists accordingly */
-	void SetCurrentThumbnailSize(EThumbnailSize NewThumbnailSize);
+	UE_API void SetCurrentThumbnailSize(EThumbnailSize NewThumbnailSize);
 
 	/** Gets the text for the asset count label */
-	FText GetAssetCountText() const;
+	UE_API FText GetAssetCountText() const;
 
 	/** Gets text name for given thumbnail */
-	static FText ThumbnailSizeToDisplayName(EThumbnailSize InSize);
+	static UE_API FText ThumbnailSizeToDisplayName(EThumbnailSize InSize);
 
 	/** Set the filter list attached to this asset view - allows toggling of the the filter bar layout from the view options */
-	void SetFilterBar(TSharedPtr<SFilterList> InFilterBar);
+	UE_API void SetFilterBar(TSharedPtr<SFilterList> InFilterBar);
 
 	/** Change the delegate bound via the widget argument OnShouldFilterAsset after construction. */
-	void SetShouldFilterItem(FOnShouldFilterItem InCallback);
+	UE_API void SetShouldFilterItem(FOnShouldFilterItem InCallback);
 
 	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
-	bool HasItemsPendingFilter() const;
+	UE_API bool HasItemsPendingFilter() const;
 
 	/** True if we have thumbnails that are pending update */
-	bool HasThumbnailsPendingUpdate() const;
+	UE_API bool HasThumbnailsPendingUpdate() const;
 
 	/** True if we have deferred item to create */
-	bool HasDeferredItemToCreate() const;
+	UE_API bool HasDeferredItemToCreate() const;
 
 	/** Get the underlying sort manager */
-	TWeakPtr<FAssetViewSortManager> GetSortManager() const;
+	UE_API TWeakPtr<FAssetViewSortManager> GetSortManager() const;
 
 	/** Set's sorting based on the given parameters, using the current value if not specified */
-	void SetSortParameters(
+	UE_API void SetSortParameters(
 		const TOptional<const EColumnSortPriority::Type>& InSortPriority,
 		const TOptional<const FName>& InColumnId,
 		const TOptional<const EColumnSortMode::Type>& InNewSortMode);
 
 private:
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
-	void SyncToSelection( const bool bFocusOnSync = true );
+	UE_API void SyncToSelection( const bool bFocusOnSync = true );
 
 	/** @return the thumbnail scale setting path to use when looking up the setting in an ini. */
-	FString GetThumbnailScaleSettingPath(const FString& SettingsString, const FString& InViewTypeString) const;
+	UE_API FString GetThumbnailScaleSettingPath(const FString& SettingsString, const FString& InViewTypeString) const;
 
 	/** Load the config for each AssetViewType size into their own container */
-	void LoadScaleSetting(const FString& IniFilename, const FString& IniSection, const FString& SettingsString, const FString& InViewTypeString, EThumbnailSize& OutThumbnailSize);
+	UE_API void LoadScaleSetting(const FString& IniFilename, const FString& IniSection, const FString& SettingsString, const FString& InViewTypeString, EThumbnailSize& OutThumbnailSize);
 
 	/** @return the view type setting path to use when looking up the setting in an ini. */
-	FString GetCurrentViewTypeSettingPath(const FString& SettingsString) const;
+	UE_API FString GetCurrentViewTypeSettingPath(const FString& SettingsString) const;
 
 	/** Calculates a new filler scale used to adjust the thumbnails to fill empty space. */
-	void CalculateFillScale( const FGeometry& AllottedGeometry );
+	UE_API void CalculateFillScale( const FGeometry& AllottedGeometry );
 
 	/** Calculates the latest color and opacity for the hint on thumbnails */
-	void CalculateThumbnailHintColorAndOpacity();
+	UE_API void CalculateThumbnailHintColorAndOpacity();
 
 	/** Handles amortizing the additional filters */
-	void ProcessItemsPendingFilter(const double TickStartTime);
+	UE_API void ProcessItemsPendingFilter(const double TickStartTime);
 
 	/** Creates a new tile view */
-	TSharedRef<SAssetTileView> CreateTileView();
+	UE_API TSharedRef<SAssetTileView> CreateTileView();
 
 	/** Creates a new list view */
-	TSharedRef<SAssetListView> CreateListView();
+	UE_API TSharedRef<SAssetListView> CreateListView();
 
 	/** Creates a new column view */
-	TSharedRef<SAssetColumnView> CreateColumnView();
+	UE_API TSharedRef<SAssetColumnView> CreateColumnView();
 	
 	/** Creates a custom view (if specified to the content browser module) */
-	TSharedRef<SWidget> CreateCustomView();
+	UE_API TSharedRef<SWidget> CreateCustomView();
 
-	const FSlateBrush* GetRevisionControlColumnIconBadge() const;
+	UE_API const FSlateBrush* GetRevisionControlColumnIconBadge() const;
 
 	/** Returns true if the specified search token is allowed */
-	bool IsValidSearchToken(const FString& Token) const;
+	UE_API bool IsValidSearchToken(const FString& Token) const;
 
 	/** Regenerates the AssetItems list from the AssetRegistry */
-	void RefreshSourceItems();
+	UE_API void RefreshSourceItems();
 
 	/** Regenerates the FilteredAssetItems list from the AssetItems list */
-	void RefreshFilteredItems();
+	UE_API void RefreshFilteredItems();
 
 	/** Sets the asset type that represents the majority of the assets in view */
-	void SetMajorityAssetType(FName NewMajorityAssetType);
+	UE_API void SetMajorityAssetType(FName NewMajorityAssetType);
 
 	/** Handler for when an asset is added to a collection */
-	void OnAssetsAddedToCollection( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
+	UE_API void OnAssetsAddedToCollection( ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
 
 	/** Handler for when an asset is removed from a collection */
-	void OnAssetsRemovedFromCollection(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
+	UE_API void OnAssetsRemovedFromCollection(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection, TConstArrayView<FSoftObjectPath> ObjectPaths );
 
 	/** Handler for when a collection is renamed */
-	void OnCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection );
+	UE_API void OnCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection );
 
 	/** Handler for when a collection is updated */
-	void OnCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection );
+	UE_API void OnCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection );
 
 	/** Handler for when any frontend filters have been changed */
-	void OnFrontendFiltersChanged();
+	UE_API void OnFrontendFiltersChanged();
 
 	/** Returns true if there is any frontend filter active */
-	bool IsFrontendFilterActive() const;
+	UE_API bool IsFrontendFilterActive() const;
 
 	/** Returns true if the specified Content Browser item passes all applied frontend (non asset registry) filters */
-	bool PassesCurrentFrontendFilter(const FContentBrowserItem& Item) const;
+	UE_API bool PassesCurrentFrontendFilter(const FContentBrowserItem& Item) const;
 
 	/** Returns true if the current filters deem that the asset view should be filtered recursively (overriding folder view) */
-	bool ShouldFilterRecursively() const;
+	UE_API bool ShouldFilterRecursively() const;
 
 	/** Sorts the contents of the asset view alphabetically */
-	void SortList(bool bSyncToSelection = true);
+	UE_API void SortList(bool bSyncToSelection = true);
 
 	/** Returns the thumbnails hint color and opacity */
-	FLinearColor GetThumbnailHintColorAndOpacity() const;
+	UE_API FLinearColor GetThumbnailHintColorAndOpacity() const;
 
 	/** Populate the given params for this AssetView */
-	void PopulateFilterAdditionalParams(FFiltersAdditionalParams& OutParams);
+	UE_API void PopulateFilterAdditionalParams(FFiltersAdditionalParams& OutParams);
 
 	/** Registers the menu used by the settings button */
-	static FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
+	static UE_API FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
 
 	/** Extend the top toolbar */
-	static FDelayedAutoRegisterHelper ToolBarMenuExtensionRegistration;
+	static UE_API FDelayedAutoRegisterHelper ToolBarMenuExtensionRegistration;
 
 	/** Extend the bottom navigation bar */
-	static FDelayedAutoRegisterHelper NavigationBarMenuExtensionRegistration;
+	static UE_API FDelayedAutoRegisterHelper NavigationBarMenuExtensionRegistration;
 
-	void OnSetSortParameters(const FToolMenuContext& InMenuContext,
+	UE_API void OnSetSortParameters(const FToolMenuContext& InMenuContext,
 		const TOptional<const EColumnSortPriority::Type> InSortPriority,
 		const TOptional<const FName> InColumnId,
 		const TOptional<const EColumnSortMode::Type> InNewSortMode);
 
 	/** Fill in menu content for when the sorting combo button is clicked */
-	void PopulateSortingButtonMenu(UToolMenu* Menu);
+	UE_API void PopulateSortingButtonMenu(UToolMenu* Menu);
 
 	/** Toggle whether folders should be shown or not */
-	void ToggleShowFolders();
+	UE_API void ToggleShowFolders();
 
 	/** Whether or not it's possible to show folders */
-	bool IsToggleShowFoldersAllowed() const;
+	UE_API bool IsToggleShowFoldersAllowed() const;
 
 	/** @return true when we are showing folders */
-	bool IsShowingFolders() const;
+	UE_API bool IsShowingFolders() const;
 
 	/** @return true when we are showing read-only folders */
-	bool IsShowingReadOnlyFolders() const;
+	UE_API bool IsShowingReadOnlyFolders() const;
 
 	/** Toggle whether empty folders should be shown or not */
-	void ToggleShowEmptyFolders();
+	UE_API void ToggleShowEmptyFolders();
 
 	/** Whether or not it's possible to show empty folders */
-	bool IsToggleShowEmptyFoldersAllowed() const;
+	UE_API bool IsToggleShowEmptyFoldersAllowed() const;
 
 	/** @return true when we are showing empty folders */
-	bool IsShowingEmptyFolders() const;
+	UE_API bool IsShowingEmptyFolders() const;
 
 	/** @return true when the asset view is showing object redirectors */
-	bool IsShowingRedirectors() const;
+	UE_API bool IsShowingRedirectors() const;
 
 	/** Toggle whether localized content should be shown or not */
-	void ToggleShowLocalizedContent();
+	UE_API void ToggleShowLocalizedContent();
 
 	/** Whether or not it's possible to show localized content */
-	bool IsToggleShowLocalizedContentAllowed() const;
+	UE_API bool IsToggleShowLocalizedContentAllowed() const;
 
 	/** @return true when we are showing folders */
-	bool IsShowingLocalizedContent() const;
+	UE_API bool IsShowingLocalizedContent() const;
 
 	/** Toggle whether to show real-time thumbnails */
-	void ToggleRealTimeThumbnails();
+	UE_API void ToggleRealTimeThumbnails();
 
 	/** Whether it is possible to show real-time thumbnails */
-	bool CanShowRealTimeThumbnails() const;
+	UE_API bool CanShowRealTimeThumbnails() const;
 
 	/** @return true if we are showing real-time thumbnails */
-	bool IsShowingRealTimeThumbnails() const;
+	UE_API bool IsShowingRealTimeThumbnails() const;
 
 	/** Toggle whether plugin content should be shown or not */
-	void ToggleShowPluginContent();
+	UE_API void ToggleShowPluginContent();
 
 	/** @return true when we are showing plugin content */
-	bool IsShowingPluginContent() const;
+	UE_API bool IsShowingPluginContent() const;
 
 	/** Toggle whether engine content should be shown or not */
-	void ToggleShowEngineContent();
+	UE_API void ToggleShowEngineContent();
 
 	/** @return true when we are showing engine content */
-	bool IsShowingEngineContent() const;
+	UE_API bool IsShowingEngineContent() const;
 
 	/** Toggle whether developers content should be shown or not */
-	void ToggleShowDevelopersContent();
+	UE_API void ToggleShowDevelopersContent();
 
 	/** Whether or not it's possible to toggle developers content */
-	bool IsToggleShowDevelopersContentAllowed() const;
+	UE_API bool IsToggleShowDevelopersContentAllowed() const;
 
 	/** Whether or not it's possible to toggle engine content */
-	bool IsToggleShowEngineContentAllowed() const;
+	UE_API bool IsToggleShowEngineContentAllowed() const;
 
 	/** Whether or not it's possible to toggle plugin content */
-	bool IsToggleShowPluginContentAllowed() const;
+	UE_API bool IsToggleShowPluginContentAllowed() const;
 	
 	/** @return true when we are showing the developers content */
-	bool IsShowingDevelopersContent() const;
+	UE_API bool IsShowingDevelopersContent() const;
 
 	/** Toggle whether favorites should be shown or not */
-	void ToggleShowFavorites();
+	UE_API void ToggleShowFavorites();
 
 	/** Whether or not it's possible to toggle favorites */
-	bool IsToggleShowFavoritesAllowed() const;
+	UE_API bool IsToggleShowFavoritesAllowed() const;
 
 	/** @return true when we are showing favorites */
-	bool IsShowingFavorites() const;
+	UE_API bool IsShowingFavorites() const;
 
 	/** Whether or not it's possible to show C++ content */
-	bool IsToggleShowCppContentAllowed() const;
+	UE_API bool IsToggleShowCppContentAllowed() const;
 
 	/** @return true when we are showing C++ content */
-	bool IsShowingCppContent() const;
+	UE_API bool IsShowingCppContent() const;
 
 	/** Toggle whether class names should be included in search criteria */
-	void ToggleIncludeClassNames();
+	UE_API void ToggleIncludeClassNames();
 
 	/** Whether or not it's possible to include class names in search criteria */
-	bool IsToggleIncludeClassNamesAllowed() const;
+	UE_API bool IsToggleIncludeClassNamesAllowed() const;
 
 	/** Toggle whether the entire asset path should be included in search criteria */
-	void ToggleIncludeAssetPaths();
+	UE_API void ToggleIncludeAssetPaths();
 
 	/** Whether or not it's possible to include the entire asset path in search criteria */
-	bool IsToggleIncludeAssetPathsAllowed() const;
+	UE_API bool IsToggleIncludeAssetPathsAllowed() const;
 
 	/** Toggle whether collection names should be included in search criteria */
-	void ToggleIncludeCollectionNames();
+	UE_API void ToggleIncludeCollectionNames();
 
 	/** Whether or not it's possible to include collection names in search criteria */
-	bool IsToggleIncludeCollectionNamesAllowed() const;
+	UE_API bool IsToggleIncludeCollectionNamesAllowed() const;
 
 	/** @return true when we are filtering recursively when we have an asset path */
-	bool IsFilteringRecursively() const;
+	UE_API bool IsFilteringRecursively() const;
 
 	/** Whether or not it's possible to toggle how to filtering recursively */
-	bool IsToggleFilteringRecursivelyAllowed() const;
+	UE_API bool IsToggleFilteringRecursivelyAllowed() const;
 
 	/** Toggle whether we're filtering recursively */
-	void ToggleFilteringRecursively();
+	UE_API void ToggleFilteringRecursively();
 
 	/** Toggle whether we are showing the all virtual folder */
-	void ToggleShowAllFolder();
+	UE_API void ToggleShowAllFolder();
 
 	/** @return true when we are showing the all virtual folder */
-	bool IsShowingAllFolder() const;
+	UE_API bool IsShowingAllFolder() const;
 
 	/** Toggle whether we are re-organizing folders into virtual locations */
-	void ToggleOrganizeFolders();
+	UE_API void ToggleOrganizeFolders();
 
 	/** @return true when we are organizing folders into virtual locations */
-	bool IsOrganizingFolders() const;
+	UE_API bool IsOrganizingFolders() const;
 
 	/** Sets the view type and forcibly dismisses all currently open context menus */
-	void SetCurrentViewTypeFromMenu(EAssetViewType::Type NewType);
+	UE_API void SetCurrentViewTypeFromMenu(EAssetViewType::Type NewType);
 
 	/** Clears the reference to the current view and creates a new one, based on CurrentViewType */
-	void CreateCurrentView();
+	UE_API void CreateCurrentView();
 
 	/** Gets the current view type (list or tile) */
-	EAssetViewType::Type GetCurrentViewType() const;
+	UE_API EAssetViewType::Type GetCurrentViewType() const;
 
-	TSharedRef<SWidget> CreateShadowOverlay( TSharedRef<STableViewBase> Table );
+	UE_API TSharedRef<SWidget> CreateShadowOverlay( TSharedRef<STableViewBase> Table );
 
 	/** Returns true if ViewType is the current view type */
-	bool IsCurrentViewType(EAssetViewType::Type ViewType) const;
+	UE_API bool IsCurrentViewType(EAssetViewType::Type ViewType) const;
 
 	/** Set the keyboard focus to the correct list view that should be active */
-	void FocusList() const;
+	UE_API void FocusList() const;
 
 	/** Refreshes the list view to display any changes made to the non-filtered assets */
-	void RefreshList();
+	UE_API void RefreshList();
 
 	/** Sets the sole selection for all lists in the view */
-	void SetSelection(const TSharedPtr<FAssetViewItem>& Item);
+	UE_API void SetSelection(const TSharedPtr<FAssetViewItem>& Item);
 
 	/** Sets selection for an item in all lists in the view */
-	void SetItemSelection(const TSharedPtr<FAssetViewItem>& Item, bool bSelected, const ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
+	UE_API void SetItemSelection(const TSharedPtr<FAssetViewItem>& Item, bool bSelected, const ESelectInfo::Type SelectInfo = ESelectInfo::Direct);
 
 	/** Scrolls the selected item into view for all lists in the view */
-	void RequestScrollIntoView(const TSharedPtr<FAssetViewItem>& Item);
+	UE_API void RequestScrollIntoView(const TSharedPtr<FAssetViewItem>& Item);
 
 	/** Handler for list view widget creation */
-	TSharedRef<ITableRow> MakeListViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeListViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Handler for tile view widget creation */
-	TSharedRef<ITableRow> MakeTileViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTileViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Handler for column view widget creation */
-	TSharedRef<ITableRow> MakeColumnViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeColumnViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Handler for when any asset item widget gets destroyed */
-	void AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item);
+	UE_API void AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item);
 	
 	/** Creates new thumbnails that are near the view area and deletes old thumbnails that are no longer relevant. */
-	void UpdateThumbnails();
+	UE_API void UpdateThumbnails();
 
 	/**  Helper function for UpdateThumbnails. Adds the specified item to the new thumbnail relevancy map and creates any thumbnails for new items. Returns the thumbnail. */
-	TSharedPtr<FAssetThumbnail> AddItemToNewThumbnailRelevancyMap(const TSharedPtr<FAssetViewItem>& Item, TMap< TSharedPtr<FAssetViewItem>, TSharedPtr<FAssetThumbnail> >& NewRelevantThumbnails);
+	UE_API TSharedPtr<FAssetThumbnail> AddItemToNewThumbnailRelevancyMap(const TSharedPtr<FAssetViewItem>& Item, TMap< TSharedPtr<FAssetViewItem>, TSharedPtr<FAssetThumbnail> >& NewRelevantThumbnails);
 
 	/** Handler for tree view selection changes */
-	void AssetSelectionChanged( TSharedPtr<FAssetViewItem > AssetItem, ESelectInfo::Type SelectInfo );
+	UE_API void AssetSelectionChanged( TSharedPtr<FAssetViewItem > AssetItem, ESelectInfo::Type SelectInfo );
 
 	/** Handler for when an item has scrolled into view after having been requested to do so */
-	void ItemScrolledIntoView(TSharedPtr<FAssetViewItem> AssetItem, const TSharedPtr<ITableRow>& Widget);
+	UE_API void ItemScrolledIntoView(TSharedPtr<FAssetViewItem> AssetItem, const TSharedPtr<ITableRow>& Widget);
 
 	/** Handler for context menus */
-	TSharedPtr<SWidget> OnGetContextMenuContent();
+	UE_API TSharedPtr<SWidget> OnGetContextMenuContent();
 
 	/** Handler called when an asset context menu is about to open */
-	bool CanOpenContextMenu() const;
+	UE_API bool CanOpenContextMenu() const;
 
 	/** Handler for double clicking an item */
-	void OnListMouseButtonDoubleClick(TSharedPtr<FAssetViewItem> AssetItem);
+	UE_API void OnListMouseButtonDoubleClick(TSharedPtr<FAssetViewItem> AssetItem);
 
 	/** Handle dragging an asset */
-	FReply OnDraggingAssetItem(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply OnDraggingAssetItem(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/** Checks if the asset name being committed is valid */
-	bool AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const FText& NewName, const FSlateRect& MessageAnchor, FText& OutErrorMessage);
+	UE_API bool AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const FText& NewName, const FSlateRect& MessageAnchor, FText& OutErrorMessage);
 
 	/** An asset item has started to be renamed */
-	void AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor);
+	UE_API void AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor);
 
 	/** An asset item that was prompting the user for a new name was committed. Return false to indicate that the user should enter a new name */
-	void AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor, const ETextCommit::Type CommitType);
+	UE_API void AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor, const ETextCommit::Type CommitType);
 
 	/** Gets the color and opacity for all names of assets in the asset view */
-	FLinearColor GetAssetNameColorAndOpacity() const;
+	UE_API FLinearColor GetAssetNameColorAndOpacity() const;
 
 	/** Returns true if tooltips should be allowed right now. Tooltips are typically disabled while right click scrolling. */
-	bool ShouldAllowToolTips() const;
+	UE_API bool ShouldAllowToolTips() const;
 
 	/** Returns true if the asset view is currently allowing the user to edit thumbnails */
-	bool IsThumbnailEditModeAllowed() const;
+	UE_API bool IsThumbnailEditModeAllowed() const;
 
 	/** The "Done Editing" button was pressed in the thumbnail edit mode strip */
-	FReply EndThumbnailEditModeClicked();
+	UE_API FReply EndThumbnailEditModeClicked();
 
 	/** Gets the visibility of the Thumbnail Edit Mode label */
-	EVisibility GetEditModeLabelVisibility() const;
+	UE_API EVisibility GetEditModeLabelVisibility() const;
 
 	/** Gets the visibility of the list view */
-	EVisibility GetListViewVisibility() const;
+	UE_API EVisibility GetListViewVisibility() const;
 
 	/** Gets the visibility of the tile view */
-	EVisibility GetTileViewVisibility() const;
+	UE_API EVisibility GetTileViewVisibility() const;
 
 	/** Gets the visibility of the column view */
-	EVisibility GetColumnViewVisibility() const;
+	UE_API EVisibility GetColumnViewVisibility() const;
 
 	/** Toggles tooltip expanded default state */
-	void ToggleTooltipExpandedState();
+	UE_API void ToggleTooltipExpandedState();
 
 	/** True if the default state of tooltip is expanded */
-	bool IsTooltipExpandedByDefault();
+	UE_API bool IsTooltipExpandedByDefault();
 
 	/** Toggles thumbnail editing mode */
-	void ToggleThumbnailEditMode();
+	UE_API void ToggleThumbnailEditMode();
 
 	/** Called when  thumbnail size is changed */
-	void OnThumbnailSizeChanged(EThumbnailSize NewThumbnailSize);
+	UE_API void OnThumbnailSizeChanged(EThumbnailSize NewThumbnailSize);
 
 	/** Is the current thumbnail size menu option checked */
-	bool IsThumbnailSizeChecked(EThumbnailSize InThumbnailSize) const;
+	UE_API bool IsThumbnailSizeChecked(EThumbnailSize InThumbnailSize) const;
 
 	/** Are thumbnails allowed to be scaled by the user */
-	bool IsThumbnailScalingAllowed() const;
+	UE_API bool IsThumbnailScalingAllowed() const;
 
 	/** Gets the current thumbnail scale */
-	float GetThumbnailScale() const;
+	UE_API float GetThumbnailScale() const;
 
 	/** Gets the current thumbnail size */
-	float GetThumbnailSizeValue() const;
+	UE_API float GetThumbnailSizeValue() const;
 
 	/** Set the Min/Max Thumbnail size based on the EThumbnailSize chosen */
-	void UpdateThumbnailSizeValue();
+	UE_API void UpdateThumbnailSizeValue();
 
 	/** Gets the current thumbnail size enum */
 	EThumbnailSize GetThumbnailSize() const { return ThumbnailSizes.Contains(CurrentViewType) ? ThumbnailSizes[CurrentViewType] : EThumbnailSize::Medium; }
 
 	/** Gets the spacing dedicated to support type names */
-	float GetTileViewTypeNameHeight() const;
+	UE_API float GetTileViewTypeNameHeight() const;
 
 	/** Gets the spacing needed to support source control icons. No scaling is required for this since the icon itself is not scaled by the thumbnail size. */
-	float GetSourceControlIconHeight() const;
+	UE_API float GetSourceControlIconHeight() const;
 
 	/** Gets the scaled item height for the list view */
-	float GetListViewItemHeight() const;
+	UE_API float GetListViewItemHeight() const;
 
 	/** Gets the padding for the list view rows */
-	FMargin GetListViewItemPadding() const;
+	UE_API FMargin GetListViewItemPadding() const;
 
 	/** Gets the final scaled item height for the tile view */
-	float GetTileViewItemHeight() const;
+	UE_API float GetTileViewItemHeight() const;
 
 	/** Get the TileView Thumbnail dimension height and width are the same for the thumbnail itself */
-	float GetTileViewThumbnailDimension() const;
+	UE_API float GetTileViewThumbnailDimension() const;
 
 	/** Gets the scaled item height for the tile view before the filler scale is applied */
-	float GetTileViewItemBaseHeight() const;
+	UE_API float GetTileViewItemBaseHeight() const;
 
 	/** Gets the final scaled item width for the tile view */
-	float GetTileViewItemWidth() const;
+	UE_API float GetTileViewItemWidth() const;
 
 	/** Gets the scaled item width for the tile view before the filler scale is applied */
-	float GetTileViewItemBaseWidth() const;
+	UE_API float GetTileViewItemBaseWidth() const;
 
 	/** Gets the sort mode for the supplied ColumnId */
-	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	UE_API EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 
 	/** Gets the sort order for the supplied ColumnId */
-	EColumnSortPriority::Type GetColumnSortPriority(const FName ColumnId) const;
+	UE_API EColumnSortPriority::Type GetColumnSortPriority(const FName ColumnId) const;
 
 	/** Handler for when a column header is clicked */
-	void OnSortColumnHeader(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type NewSortMode);
+	UE_API void OnSortColumnHeader(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type NewSortMode);
 
 	/** @return The state of the is working progress bar */
-	TOptional< float > GetIsWorkingProgressBarState() const;
+	UE_API TOptional< float > GetIsWorkingProgressBarState() const;
 
 	/** Is the no assets to show warning visible? */
-	EVisibility IsAssetShowWarningTextVisible() const;
+	UE_API EVisibility IsAssetShowWarningTextVisible() const;
 
 	/** Gets the text for displaying no assets to show warning */
-	FText GetAssetShowWarningText() const;
+	UE_API FText GetAssetShowWarningText() const;
 
 	/** Whether we have a single source collection selected */
-	bool HasSingleCollectionSource() const;
+	UE_API bool HasSingleCollectionSource() const;
 
 	/** Starts the async flow of creating a file or folder item from deferred data */
-	void BeginCreateDeferredItem();
+	UE_API void BeginCreateDeferredItem();
 
 	/** Finishes the async flow of creating a file or folder item from deferred data */
-	FContentBrowserItem EndCreateDeferredItem(const TSharedPtr<FAssetViewItem>& InItem, const FString& InName, const bool bFinalize, FText& OutErrorText);
+	UE_API FContentBrowserItem EndCreateDeferredItem(const TSharedPtr<FAssetViewItem>& InItem, const FString& InName, const bool bFinalize, FText& OutErrorText);
 
 	/** @return The current quick-jump term */
-	FText GetQuickJumpTerm() const;
+	UE_API FText GetQuickJumpTerm() const;
 
 	/** @return Whether the quick-jump term is currently visible? */
-	EVisibility IsQuickJumpVisible() const;
+	UE_API EVisibility IsQuickJumpVisible() const;
 
 	/** @return The color that should be used for the quick-jump term */
-	FSlateColor GetQuickJumpColor() const;
+	UE_API FSlateColor GetQuickJumpColor() const;
 
 	/** Reset the quick-jump to its empty state */
-	void ResetQuickJump();
+	UE_API void ResetQuickJump();
 
 	/**
 	 * Called from OnKeyChar and OnKeyDown to handle quick-jump key presses
@@ -944,62 +946,62 @@ private:
 	 * @param bTestOnly			True if we only want to test whether the key press would be handled, but not actually update the quick-jump term
 	 * @return FReply::Handled or FReply::Unhandled
 	 */
-	FReply HandleQuickJumpKeyDown(const TCHAR InCharacter, const bool bIsControlDown, const bool bIsAltDown, const bool bTestOnly);
+	UE_API FReply HandleQuickJumpKeyDown(const TCHAR InCharacter, const bool bIsControlDown, const bool bIsAltDown, const bool bTestOnly);
 
 	/**
 	 * Perform a quick-jump to the next available asset in FilteredAssetItems that matches the current term
 	 * @param bWasJumping		True if we were performing an ongoing quick-jump last Tick
 	 * @return True if the quick-jump found a valid match, false otherwise
 	 */
-	bool PerformQuickJump(const bool bWasJumping);
+	UE_API bool PerformQuickJump(const bool bWasJumping);
 	
 	/** Resets the column filtering state to make them all visible */
-	void ResetColumns();
+	UE_API void ResetColumns();
 
 	/** Export columns to CSV */
-	void ExportColumns();
+	UE_API void ExportColumns();
 
 	/** Called when a column is shown/hidden in the column view */
-	void OnHiddenColumnsChanged();
+	UE_API void OnHiddenColumnsChanged();
 
 	/** Will compute the max row size from all its children for the specified column id*/
-	FVector2D GetMaxRowSizeForColumn(const FName& ColumnId);
+	UE_API FVector2D GetMaxRowSizeForColumn(const FName& ColumnId);
 
 	/** Append the current effective backend filter (intersection of BackendFilter and SupportedFilter) to the given filter. */
-	void AppendBackendFilter(FARFilter& FilterToAppendTo) const;
+	UE_API void AppendBackendFilter(FARFilter& FilterToAppendTo) const;
 
-	EContentBrowserItemCategoryFilter DetermineItemCategoryFilter() const;
-	FContentBrowserDataFilter CreateBackendDataFilter(bool bInvalidateCache) const;
+	UE_API EContentBrowserItemCategoryFilter DetermineItemCategoryFilter() const;
+	UE_API FContentBrowserDataFilter CreateBackendDataFilter(bool bInvalidateCache) const;
 
 	/** Handles updating the view when content items are changed */
-	void HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUpdate> InUpdatedItems);
+	UE_API void HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUpdate> InUpdatedItems);
 
 	/** Notification for when the content browser has completed it's initial search */
-	void HandleItemDataDiscoveryComplete();
+	UE_API void HandleItemDataDiscoveryComplete();
 
 	/** Get the config struct for the owning Content Browser, if one exists. */
-	FContentBrowserInstanceConfig* GetContentBrowserConfig() const;
+	UE_API FContentBrowserInstanceConfig* GetContentBrowserConfig() const;
 
 	/** Get the config struct for this asset view, if one exists. */
-	FAssetViewInstanceConfig* GetAssetViewConfig() const;
+	UE_API FAssetViewInstanceConfig* GetAssetViewConfig() const;
 
 	/** Bind our UI commands */
-	void BindCommands();
+	UE_API void BindCommands();
 
 	/** Populate the given parameters based on the current selection */
-	void PopulateSelectedFilesAndFolders(TArray<FContentBrowserItem>& OutSelectedFolders, TArray<FContentBrowserItem>& OutSelectedFiles) const;
+	UE_API void PopulateSelectedFilesAndFolders(TArray<FContentBrowserItem>& OutSelectedFolders, TArray<FContentBrowserItem>& OutSelectedFiles) const;
 
 	/** Handler for the CopyReference CopyObjectPath and CopyPackageName */
-	void ExecuteCopy(EAssetViewCopyType InCopyType) const;
+	UE_API void ExecuteCopy(EAssetViewCopyType InCopyType) const;
 
 	/** Append folders path to the given ClipboardText */
-	void ExecuteCopyFolders(const TArray<FContentBrowserItem>& InSelectedFolders, FString& OutClipboardText) const;
+	UE_API void ExecuteCopyFolders(const TArray<FContentBrowserItem>& InSelectedFolders, FString& OutClipboardText) const;
 
 	/** Handler for Paste */
-	void ExecutePaste();
+	UE_API void ExecutePaste();
 
 	/** Check if the custom view view is available */
-	bool IsCustomViewSet() const;
+	UE_API bool IsCustomViewSet() const;
 
 private:
 	friend class FAssetViewFrontendFilterHelper;
@@ -1384,12 +1386,14 @@ private:
 	UE::Telemetry::ContentBrowser::FFrontendFilterTelemetry CurrentFrontendFilterTelemetry;
 	
 	// If there is in-progress filter telemetry, mark it as complete and send pending data 
-	void OnCompleteFiltering(double InAmortizeDuration);
+	UE_API void OnCompleteFiltering(double InAmortizeDuration);
 	// If there is in-progress filter telemetry, mark it as incomplete and send pending data 
-	void OnInterruptFiltering();
+	UE_API void OnInterruptFiltering();
 	// Update telemetry for user interaction during an incomplete filtering
-	void OnInteractDuringFiltering();
+	UE_API void OnInteractDuringFiltering();
 
 public:
-	bool ShouldColumnGenerateWidget(const FString ColumnName) const;
+	UE_API bool ShouldColumnGenerateWidget(const FString ColumnName) const;
 };
+
+#undef UE_API

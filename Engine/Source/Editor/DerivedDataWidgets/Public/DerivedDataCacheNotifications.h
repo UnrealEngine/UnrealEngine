@@ -6,21 +6,23 @@
 #include "IDerivedDataCacheNotifications.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DERIVEDDATAWIDGETS_API
+
 class SNotificationItem;
 
-class DERIVEDDATAWIDGETS_API FDerivedDataCacheNotifications : public IDerivedDataCacheNotifications
+class FDerivedDataCacheNotifications : public IDerivedDataCacheNotifications
 {
 public:
-	FDerivedDataCacheNotifications();
-	virtual ~FDerivedDataCacheNotifications();
+	UE_API FDerivedDataCacheNotifications();
+	UE_API virtual ~FDerivedDataCacheNotifications();
 
 private: 
 
 	/** DDC data put notification handler */
-	void OnDDCNotificationEvent(FDerivedDataCacheInterface::EDDCNotification DDCNotification);
+	UE_API void OnDDCNotificationEvent(FDerivedDataCacheInterface::EDDCNotification DDCNotification);
 	
 	/** Subscribe to the notifications */
-	void Subscribe(bool bSubscribe);
+	UE_API void Subscribe(bool bSubscribe);
 
 	/** Whether we are subscribed or not **/
 	bool bSubscribed;
@@ -29,3 +31,4 @@ private:
 	TSharedPtr<SNotificationItem> SharedDDCNotification;
 };
 
+#undef UE_API

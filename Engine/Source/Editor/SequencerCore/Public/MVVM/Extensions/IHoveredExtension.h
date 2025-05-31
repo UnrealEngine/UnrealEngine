@@ -5,16 +5,18 @@
 #include "Templates/SharedPointer.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API IHoveredExtension
+class IHoveredExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IHoveredExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IHoveredExtension)
 
 	virtual ~IHoveredExtension() {}
 
@@ -24,7 +26,7 @@ public:
 	virtual void OnUnhovered() = 0;
 };
 
-class SEQUENCERCORE_API FHoveredExtensionShim : public IHoveredExtension
+class FHoveredExtensionShim : public IHoveredExtension
 {
 public:
 
@@ -41,3 +43,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

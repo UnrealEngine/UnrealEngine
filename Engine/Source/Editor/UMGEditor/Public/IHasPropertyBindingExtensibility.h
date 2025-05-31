@@ -13,7 +13,7 @@ class UWidget;
 class UWidgetBlueprint;
 struct FSlateBrush;
 
-class UMGEDITOR_API IPropertyBindingExtension
+class IPropertyBindingExtension
 {
 public:
 	enum class EDropResult
@@ -49,7 +49,7 @@ public:
 /**
  * Bindings menu extensibility manager holds a list of registered bindings menu extensions.
  */
-class UMGEDITOR_API FPropertyBindingExtensibilityManager
+class FPropertyBindingExtensibilityManager
 {
 public:
 	void AddExtension(const TSharedRef<IPropertyBindingExtension>& Extension)

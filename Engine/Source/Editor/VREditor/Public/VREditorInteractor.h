@@ -9,6 +9,8 @@
 #include "UObject/ObjectMacros.h"
 #include "VREditorInteractor.generated.h"
 
+#define UE_API VREDITOR_API
+
 class AActor;
 class UWidgetComponent;
 class UStaticMeshSocket;
@@ -38,15 +40,15 @@ enum class ETouchSwipeDirection : uint8
 /**
  * VREditor default interactor
  */
-UCLASS( Blueprintable, BlueprintType )
-class VREDITOR_API UVREditorInteractor : public UViewportInteractor
+UCLASS(MinimalAPI,  Blueprintable, BlueprintType )
+class UVREditorInteractor : public UViewportInteractor
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor */
-	UVREditorInteractor();
+	UE_API UVREditorInteractor();
 
 	/** Gets the owner of this system */
 	class UVREditorMode& GetVRMode()
@@ -66,67 +68,67 @@ public:
 		return KeyToActionMap;
 	}
 
-	virtual TMap<FViewportActionKeyInput, TArray<FKey>> GetKnownActionMappings(EControllerHand InHand = EControllerHand::AnyHand, FName InHMDDeviceType = NAME_None) const;
+	UE_API virtual TMap<FViewportActionKeyInput, TArray<FKey>> GetKnownActionMappings(EControllerHand InHand = EControllerHand::AnyHand, FName InHMDDeviceType = NAME_None) const;
 
 	/** Initialize default values */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "UVREditorInteractor" )
-	void Init( class UVREditorMode* InVRMode );
+	UE_API void Init( class UVREditorMode* InVRMode );
 
 	/** Sets up all components */
 	UFUNCTION( BlueprintNativeEvent, CallInEditor, Category = "UVREditorInteractor" )
-	void SetupComponent( AActor* OwningActor );
+	UE_API void SetupComponent( AActor* OwningActor );
 
 
 	// ViewportInteractorInterface overrides
-	virtual void Shutdown_Implementation() override;
-	virtual void Tick_Implementation( const float DeltaTime ) override;
-	virtual void CalculateDragRay( double& InOutDragRayLength, double& InOutDragRayVelocity ) override;
+	UE_API virtual void Shutdown_Implementation() override;
+	UE_API virtual void Tick_Implementation( const float DeltaTime ) override;
+	UE_API virtual void CalculateDragRay( double& InOutDragRayLength, double& InOutDragRayVelocity ) override;
 
 	/** @return Returns the type of HMD we're dealing with */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	FName GetHMDDeviceType() const;
+	UE_API FName GetHMDDeviceType() const;
 
-	virtual FHitResult GetHitResultFromLaserPointer( TArray<AActor*>* OptionalListOfIgnoredActors = nullptr, const EHitResultGizmoFilterMode GizmoFilerMode = EHitResultGizmoFilterMode::All,
+	UE_API virtual FHitResult GetHitResultFromLaserPointer( TArray<AActor*>* OptionalListOfIgnoredActors = nullptr, const EHitResultGizmoFilterMode GizmoFilerMode = EHitResultGizmoFilterMode::All,
 	TArray<UClass*>* ObjectsInFrontOfGizmo = nullptr, const bool bEvenIfBlocked = false, const float LaserLengthOverride = 0.0f ) override;
-	virtual void ResetHoverState() override;
-	virtual bool IsModifierPressed() const override;
-	virtual void PreviewInputKey( class FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled ) override;
-	virtual void HandleInputKey( class FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled ) override;
-	virtual bool GetTransformAndForwardVector( FTransform& OutHandTransform, FVector& OutForwardVector ) const override;
-	virtual void HandleInputAxis( FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const float Delta, const float DeltaTime, bool& bOutWasHandled ) override;
+	UE_API virtual void ResetHoverState() override;
+	UE_API virtual bool IsModifierPressed() const override;
+	UE_API virtual void PreviewInputKey( class FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled ) override;
+	UE_API virtual void HandleInputKey( class FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled ) override;
+	UE_API virtual bool GetTransformAndForwardVector( FTransform& OutHandTransform, FVector& OutForwardVector ) const override;
+	UE_API virtual void HandleInputAxis( FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const float Delta, const float DeltaTime, bool& bOutWasHandled ) override;
 
 	/** Toggles whether or not this controller is being used to scrub sequencer */
-	void ToggleSequencerScrubbingMode();
+	UE_API void ToggleSequencerScrubbingMode();
 
 	/** Returns whether or not this controller is being used to scrub sequencer */
-	bool IsScrubbingSequencer() const;
+	UE_API bool IsScrubbingSequencer() const;
 
 	/** Get the motioncontroller component of this interactor */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	class UMotionControllerComponent* GetMotionControllerComponent() const;
+	UE_API class UMotionControllerComponent* GetMotionControllerComponent() const;
 
 
 	/** Sets the EControllerHand for this motioncontroller */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	void SetControllerHandSide( const FName InControllerHandSide );
+	UE_API void SetControllerHandSide( const FName InControllerHandSide );
 
 	/** Sets the EControllerHand for this motioncontroller */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	FName GetControllerHandSide() const;
+	UE_API FName GetControllerHandSide() const;
 
 	/** Returns the slide delta for pushing and pulling objects. Needs to be implemented by derived classes (e.g. touchpad for vive controller or scrollweel for mouse ) */
 	UFUNCTION( CallInEditor, BlueprintNativeEvent, Category = "UVREditorInteractor" )
-	float GetSlideDelta() const;
+	UE_API float GetSlideDelta() const;
 
 	/** Starts haptic feedback for physical motion controller */
-	virtual void PlayHapticEffect( const float Strength ) override;
+	UE_API virtual void PlayHapticEffect( const float Strength ) override;
 
 	/** Set if we want to force to show the laser*/
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	void SetForceShowLaser( const bool bInForceShow );
+	UE_API void SetForceShowLaser( const bool bInForceShow );
 
 	// Tells us if thie interator is carrying a "carryable" actor, like a camera, which matches the interactor motions instead of using manipulators.
-	bool IsCarrying() const;
+	UE_API bool IsCarrying() const;
 
 	//
 	// Trackpad
@@ -137,60 +139,60 @@ public:
 	 *
 	 * @param Axis	The axis of which we want the slide delta. 0 is X axis and 1 is Y axis.Default is axis Y
 	 */
-	float GetTrackpadSlideDelta( const bool Axis = 1 ) const;
+	UE_API float GetTrackpadSlideDelta( const bool Axis = 1 ) const;
 
 	/** Resets all the trackpad related values to default. */
-	void ResetTrackpad();
+	UE_API void ResetTrackpad();
 
 	/** Check if the touchpad is currently touched */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	bool IsTouchingTrackpad() const;
+	UE_API bool IsTouchingTrackpad() const;
 
 	/** Get the current position of the trackpad or analog stick */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	FVector2D GetTrackpadPosition() const;
+	UE_API FVector2D GetTrackpadPosition() const;
 
 	/** Get the last position of the trackpad or analog stick */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	FVector2D GetLastTrackpadPosition() const;
+	UE_API FVector2D GetLastTrackpadPosition() const;
 
 	/** If the trackpad values are valid */
-	bool IsTrackpadPositionValid( const int32 AxisIndex ) const;
+	UE_API bool IsTrackpadPositionValid( const int32 AxisIndex ) const;
 
 	/** Get when the last time the trackpad position was updated */
-	FTimespan& GetLastTrackpadPositionUpdateTime();
+	UE_API FTimespan& GetLastTrackpadPositionUpdateTime();
 
 	/** Get when the last time the trackpad position was updated */
-	FTimespan& GetLastActiveTrackpadUpdateTime();
+	UE_API FTimespan& GetLastActiveTrackpadUpdateTime();
 
 
 	//
 	// Getters and setters
 	//
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	const FVector& GetLaserStart() const;
+	UE_API const FVector& GetLaserStart() const;
 
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	const FVector& GetLaserEnd() const;
+	UE_API const FVector& GetLaserEnd() const;
 
 	/** Next frame this will be used as color for the laser */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	void SetForceLaserColor( const FLinearColor& InColor );
+	UE_API void SetForceLaserColor( const FLinearColor& InColor );
 
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	AVREditorTeleporter* GetTeleportActor();
+	UE_API AVREditorTeleporter* GetTeleportActor();
 
 	/** Get the side of the controller */
 	UFUNCTION( BlueprintCallable, Category = "UVREditorInteractor" )
-	EControllerHand GetControllerSide() const;
+	UE_API EControllerHand GetControllerSide() const;
 
 	/** Returns what controller type this is for asymmetric control schemes */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	EControllerType GetControllerType() const;
+	UE_API EControllerType GetControllerType() const;
 
 	/** Set what controller type this is for asymmetric control schemes */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	void SetControllerType( const EControllerType InControllerType );
+	UE_API void SetControllerType( const EControllerType InControllerType );
 
 	/**
 	 * Temporary set what controller type this is for asymmetric control schemes.
@@ -199,69 +201,69 @@ public:
 	 * @return true if the controller type was changed
 	 */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	bool TryOverrideControllerType( const EControllerType InControllerType );
+	UE_API bool TryOverrideControllerType( const EControllerType InControllerType );
 
 	/** Gets if this interactor is hovering over UI */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	bool IsHoveringOverUI() const;
+	UE_API bool IsHoveringOverUI() const;
 
 	/** Sets if the quick menu is on this interactor */
-	void SetHasUIOnForearm( const bool bInHasUIOnForearm );
+	UE_API void SetHasUIOnForearm( const bool bInHasUIOnForearm );
 
 	/** Check if the quick menu is on this interactor */
-	bool HasUIOnForearm() const;
+	UE_API bool HasUIOnForearm() const;
 
 	/** Gets the current hovered widget component if any */
-	UWidgetComponent* GetLastHoveredWidgetComponent() const;
+	UE_API UWidgetComponent* GetLastHoveredWidgetComponent() const;
 
 	/** Sets the current hovered widget component */
-	void SetLastHoveredWidgetComponent( UWidgetComponent* NewHoveringOverWidgetComponent );
+	UE_API void SetLastHoveredWidgetComponent( UWidgetComponent* NewHoveringOverWidgetComponent );
 
 	/** Sets if the interactor is clicking on any UI */
-	void SetIsClickingOnUI( const bool bInIsClickingOnUI );
+	UE_API void SetIsClickingOnUI( const bool bInIsClickingOnUI );
 
 	/** Gets if the interactor is clicking on any UI */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	bool IsClickingOnUI() const;
+	UE_API bool IsClickingOnUI() const;
 
 	/** Sets if the interactor is hovering over any UI */
-	void SetIsHoveringOverUI( const bool bInIsHoveringOverUI );
+	UE_API void SetIsHoveringOverUI( const bool bInIsHoveringOverUI );
 
 	/** Sets if the interactor is right  hover over any UI */
-	void SetIsRightClickingOnUI( const bool bInIsRightClickingOnUI );
+	UE_API void SetIsRightClickingOnUI( const bool bInIsRightClickingOnUI );
 
 	/** Gets if the interactor is right clicking on UI */
-	bool IsRightClickingOnUI() const;
+	UE_API bool IsRightClickingOnUI() const;
 
 	/** Sets the time the interactor last pressed on UI */
-	void SetLastUIPressTime( const double InLastUIPressTime );
+	UE_API void SetLastUIPressTime( const double InLastUIPressTime );
 
 	/** Gets last time the interactor pressed on UI */
-	double GetLastUIPressTime() const;
+	UE_API double GetLastUIPressTime() const;
 
 	/** Sets the UI scroll velocity */
-	void SetUIScrollVelocity( const float InUIScrollVelocity );
+	UE_API void SetUIScrollVelocity( const float InUIScrollVelocity );
 
 	/** Gets the UI scroll velocity */
-	float GetUIScrollVelocity() const;
+	UE_API float GetUIScrollVelocity() const;
 
 	/** Gets the trigger value */
 	UFUNCTION( BlueprintCallable, Category = "VREditorInteractor" )
-	float GetSelectAndMoveTriggerValue() const;
+	UE_API float GetSelectAndMoveTriggerValue() const;
 
 	/* ViewportInteractor overrides, checks if the laser is blocked by UI */
-	virtual bool GetIsLaserBlocked() const override;
+	UE_API virtual bool GetIsLaserBlocked() const override;
 
 	/** Replace the default VR controller mesh with a custom one. */
 	UFUNCTION(BlueprintCallable, Category = "VREditorInteractor")
-	void ReplaceHandMeshComponent(UStaticMesh* NewMesh, FVector MeshScale = FVector(1.f, 1.f, 1.f));
+	UE_API void ReplaceHandMeshComponent(UStaticMesh* NewMesh, FVector MeshScale = FVector(1.f, 1.f, 1.f));
 
-	bool IsActionKeyPressed(FName ActionName) const;
+	UE_API bool IsActionKeyPressed(FName ActionName) const;
 
 protected:
 
 	/** Polls input for the motion controllers transforms */
-	virtual void PollInput() override;
+	UE_API virtual void PollInput() override;
 
 	/** Whether swiping left/right on touchpad/joystick triggers undo/redo  */
 	UPROPERTY(EditDefaultsOnly, Category = "VREditorInteractor")
@@ -284,7 +286,7 @@ protected:
 	TObjectPtr<class UStaticMeshComponent> HandMeshComponent;
 
 	UFUNCTION(BlueprintNativeEvent)
-	void UpdateHandMeshRelativeTransform();
+	UE_API void UpdateHandMeshRelativeTransform();
 
 	FVector3d HandMeshBaseScale;
 	FTransform HandMeshGripTransform;
@@ -328,13 +330,13 @@ private:
 	bool bHaveMotionController;
 
 	// Special key action names for motion controllers
-	static const FName TrackpadPositionX;
-	static const FName TrackpadPositionY;
-	static const FName TriggerAxis;
-	static const FName MotionController_Left_FullyPressedTriggerAxis;
-	static const FName MotionController_Right_FullyPressedTriggerAxis;
-	static const FName MotionController_Left_PressedTriggerAxis;
-	static const FName MotionController_Right_PressedTriggerAxis;
+	static UE_API const FName TrackpadPositionX;
+	static UE_API const FName TrackpadPositionY;
+	static UE_API const FName TriggerAxis;
+	static UE_API const FName MotionController_Left_FullyPressedTriggerAxis;
+	static UE_API const FName MotionController_Right_FullyPressedTriggerAxis;
+	static UE_API const FName MotionController_Left_PressedTriggerAxis;
+	static UE_API const FName MotionController_Right_PressedTriggerAxis;
 
 	/** Is the button for the specified action currently held down? */
 	TMap<FName, bool> ActionKeysPressed;
@@ -353,37 +355,37 @@ private:
 private:
 
 	/** Changes the color of the buttons on the handmesh */
-	void ApplyButtonPressColors( const FViewportActionKeyInput& Action );
+	UE_API void ApplyButtonPressColors( const FViewportActionKeyInput& Action );
 
 	/** Set the visuals for a button on the motion controller */
-	void SetMotionControllerButtonPressedVisuals( const EInputEvent Event, const FName& ParameterName, const float PressStrength );
+	UE_API void SetMotionControllerButtonPressedVisuals( const EInputEvent Event, const FName& ParameterName, const float PressStrength );
 
 	/** Pops up some help text labels for the controller in the specified hand, or hides it, if requested */
-	void ShowHelpForHand( const bool bShowIt );
+	UE_API void ShowHelpForHand( const bool bShowIt );
 
 	/** Called every frame to update the position of any floating help labels */
-	void UpdateHelpLabels();
+	UE_API void UpdateHelpLabels();
 
 	/** Given a mesh and a key name, tries to find a socket on the mesh that matches a supported key */
-	UStaticMeshSocket* FindMeshSocketForKey( UStaticMesh* StaticMesh, const FKey Key );
+	UE_API UStaticMeshSocket* FindMeshSocketForKey( UStaticMesh* StaticMesh, const FKey Key );
 
 	/** Updates all the segments of the curved laser */
-	void UpdateSplineLaser( const FVector& InStartLocation, const FVector& InEndLocation, const FVector& InForward );
+	UE_API void UpdateSplineLaser( const FVector& InStartLocation, const FVector& InEndLocation, const FVector& InForward );
 
 	/** Sets the visibility on all curved laser segments */
-	void SetLaserVisibility( const bool bVisible );
+	UE_API void SetLaserVisibility( const bool bVisible );
 
 	/** Sets the visuals of the LaserPointer */
-	void SetLaserVisuals( const FLinearColor& NewColor, const float CrawlFade, const float CrawlSpeed );
+	UE_API void SetLaserVisuals( const FLinearColor& NewColor, const float CrawlFade, const float CrawlSpeed );
 
 	/** Updates the radial menu */
-	void UpdateRadialMenuInput( const float DeltaTime );
+	UE_API void UpdateRadialMenuInput( const float DeltaTime );
 
 	/** Initialize shared HandMeshComponent settings */
-	void SetHandMeshComponentProperties();
+	UE_API void SetHandMeshComponentProperties();
 
 	/** Start undo or redo from swipe for the Vive */
-	void UndoRedoFromSwipe( const ETouchSwipeDirection InSwipeDirection );
+	UE_API void UndoRedoFromSwipe( const ETouchSwipeDirection InSwipeDirection );
 
 	//
 	// General input @todo: VREditor: Should this be general (non-UI) in interactordata ?
@@ -508,3 +510,5 @@ protected:
 	UPROPERTY()
 	TObjectPtr<class UVREditorMode> VRMode;
 };
+
+#undef UE_API

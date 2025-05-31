@@ -11,30 +11,32 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class ITableRow;
 struct FSlateBrush;
 
-class CURVEEDITOR_API SCurveEditorTreePin : public SCompoundWidget
+class SCurveEditorTreePin : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCurveEditorTreePin){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow);
+	UE_API void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow);
 
 private:
 
-	FReply TogglePinned();
-	const FSlateBrush* GetPinBrush() const;
+	UE_API FReply TogglePinned();
+	UE_API const FSlateBrush* GetPinBrush() const;
 
-	bool IsPinnedRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor) const;
+	UE_API bool IsPinnedRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor) const;
 
-	void PinRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor) const;
+	UE_API void PinRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor) const;
 
-	void UnpinRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor, TArray<FCurveEditorTreeItemID>& OutUnpinnedItems) const;
+	UE_API void UnpinRecursive(FCurveEditorTreeItemID InTreeItem, FCurveEditor* CurveEditor, TArray<FCurveEditorTreeItemID>& OutUnpinnedItems) const;
 
-	EVisibility GetPinVisibility() const;
+	UE_API EVisibility GetPinVisibility() const;
 
 private:
 
@@ -42,3 +44,5 @@ private:
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
 	FCurveEditorTreeItemID TreeItemID;
 };
+
+#undef UE_API

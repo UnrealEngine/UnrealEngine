@@ -4,7 +4,7 @@
 
 #include "ContentBrowserItemData.h"
 
-class CONTENTBROWSERDATA_API FContentBrowserVirtualFolderItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserVirtualFolderItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	explicit FContentBrowserVirtualFolderItemDataPayload (bool InIsCustomVirtual)

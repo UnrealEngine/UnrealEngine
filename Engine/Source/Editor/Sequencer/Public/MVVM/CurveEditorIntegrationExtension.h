@@ -9,6 +9,8 @@
 #include "CurveEditorTypes.h"
 #include "Tree/ICurveEditorTreeItem.h"
 
+#define UE_API SEQUENCER_API
+
 namespace UE
 {
 namespace Sequencer
@@ -28,37 +30,37 @@ class FCurveEditorExtension;
  * - Outliner items implementing ICurveEditorTreeItemExtension (or its default shim) if they 
  *   want to show up in the curve editor.
  */
-class SEQUENCER_API FCurveEditorIntegrationExtension : public IDynamicExtension
+class FCurveEditorIntegrationExtension : public IDynamicExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FCurveEditorIntegrationExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FCurveEditorIntegrationExtension)
 
-	FCurveEditorIntegrationExtension();
+	UE_API FCurveEditorIntegrationExtension();
 
-	virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
+	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
 	/** 
 	 * Keeps the curve editor items up-to-date with the sequencer outliner by adding/removing 
 	 * entries as needed.
 	 */
-	void UpdateCurveEditor();
+	UE_API void UpdateCurveEditor();
 
 	/**
 	 * Clears the curve editor of all contents.
 	 */
-	void ResetCurveEditor();
+	UE_API void ResetCurveEditor();
 
 private:
 
 	/** Update curve editor items when sequencer outliner items change */
-	void OnHierarchyChanged();
+	UE_API void OnHierarchyChanged();
 
 	/** Adds the given view-model to the curve editor */
-	FCurveEditorTreeItemID AddToCurveEditor(TViewModelPtr<ICurveEditorTreeItemExtension> InViewModel, TSharedPtr<FCurveEditor> InCurveEditor);
+	UE_API FCurveEditorTreeItemID AddToCurveEditor(TViewModelPtr<ICurveEditorTreeItemExtension> InViewModel, TSharedPtr<FCurveEditor> InCurveEditor);
 
 	/** Finds the curve editor extension on the top-level sequencer editor view-model */
-	FCurveEditorExtension* GetCurveEditorExtension();
+	UE_API FCurveEditorExtension* GetCurveEditorExtension();
 
 private:
 
@@ -69,3 +71,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

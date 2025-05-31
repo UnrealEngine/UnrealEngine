@@ -12,6 +12,8 @@
 #include "SubTrackEditor.h"
 #include "ISequencerTrackEditor.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class AActor;
 class FMenuBuilder;
 class FTrackEditorThumbnailPool;
@@ -22,7 +24,7 @@ class UMovieSceneSubSection;
 /**
  * Tools for cinematic shots.
  */
-class MOVIESCENETOOLS_API FCinematicShotTrackEditor : public FSubTrackEditor
+class FCinematicShotTrackEditor : public FSubTrackEditor
 {
 public:
 
@@ -31,7 +33,7 @@ public:
 	 *
 	 * @param InSequencer The sequencer instance to be used by this tool.
 	 */
-	FCinematicShotTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FCinematicShotTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
 	virtual ~FCinematicShotTrackEditor() { }
@@ -42,69 +44,71 @@ public:
 	 * @param OwningSequencer The sequencer instance to be used by this tool.
 	 * @return The new instance of this class.
 	 */
-	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
+	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 
 	UE_DEPRECATED(5.5, "Use FCameraCutPlaybackCapability::LastViewTargetCamera instead.")
-	TWeakObjectPtr<AActor> GetCinematicShotCamera() const;
+	UE_API TWeakObjectPtr<AActor> GetCinematicShotCamera() const;
 
 public:
 
 	// ISequencerTrackEditor interface
-	virtual FText GetDisplayName() const override;
-	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
-	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
-	virtual void Tick(float DeltaTime) override;
-	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
 
 	/*
 	 * Render shots. 
 	 *
 	 * @param Sections The sections to render
 	 */
-	void RenderShots(const TArray<UMovieSceneCinematicShotSection*>& Sections);
+	UE_API void RenderShots(const TArray<UMovieSceneCinematicShotSection*>& Sections);
 
 public:
 
 	// FSubTrackEditor interface
-	virtual FText GetSubTrackName() const override;
-	virtual FText GetSubTrackToolTip() const override;
-	virtual FName GetSubTrackBrushName() const override;
-	virtual FString GetSubSectionDisplayName(const UMovieSceneSubSection* Section) const override;
-	virtual FString GetDefaultSubsequenceName() const override;
-	virtual FString GetDefaultSubsequenceDirectory() const override;
-	virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const;
+	UE_API virtual FText GetSubTrackName() const override;
+	UE_API virtual FText GetSubTrackToolTip() const override;
+	UE_API virtual FName GetSubTrackBrushName() const override;
+	UE_API virtual FString GetSubSectionDisplayName(const UMovieSceneSubSection* Section) const override;
+	UE_API virtual FString GetDefaultSubsequenceName() const override;
+	UE_API virtual FString GetDefaultSubsequenceDirectory() const override;
+	UE_API virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const;
 
 protected:
 
-	virtual bool HandleAddSubTrackMenuEntryCanExecute() const override;
-	virtual bool CanHandleAssetAdded(UMovieSceneSequence* Sequence) const override;
+	UE_API virtual bool HandleAddSubTrackMenuEntryCanExecute() const override;
+	UE_API virtual bool CanHandleAssetAdded(UMovieSceneSequence* Sequence) const override;
 
 private:
 
 	/** Delegate for shots button lock state */
-	ECheckBoxState AreShotsLocked() const;
+	UE_API ECheckBoxState AreShotsLocked() const;
 
 	/** Delegate for locked shots button */
-	void OnLockShotsClicked(ECheckBoxState CheckBoxState);
+	UE_API void OnLockShotsClicked(ECheckBoxState CheckBoxState);
 	
 	/** Delegate for shots button lock tooltip */
-	FText GetLockShotsToolTip() const;
+	UE_API FText GetLockShotsToolTip() const;
 
 	/** Callback for ImportEDL. */
-	void ImportEDL();
+	UE_API void ImportEDL();
 	
 	/** Callback for ExportEDL. */
-	void ExportEDL();
+	UE_API void ExportEDL();
 
 	/** Callback for ImportFCPXML. */
-	void ImportFCPXML();
+	UE_API void ImportFCPXML();
 
 	/** Callback for ExportFCPXML. */
-	void ExportFCPXML();
+	UE_API void ExportFCPXML();
 
 private:
 
 	/** The Thumbnail pool which draws all the viewport thumbnails for the shot track. */
 	TSharedPtr<FTrackEditorThumbnailPool> ThumbnailPool;
 };
+
+#undef UE_API

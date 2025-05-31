@@ -17,17 +17,19 @@
 #include "Misc/NotifyHook.h"
 #include "UObject/GCObject.h"
 
+#define UE_API DATAHIERARCHYEDITOR_API
+
 class UDataHierarchyViewModelBase;
 class UHierarchySection;
 struct FHierarchyElementViewModel;
 struct FHierarchySectionViewModel;
 
-class DATAHIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
+class SHierarchySection : public SCompoundWidget
 {
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
 
-	static const FSlateBrush LeftDropBrush;
-	static const FSlateBrush RightDropBrush;
+	static UE_API const FSlateBrush LeftDropBrush;
+	static UE_API const FSlateBrush RightDropBrush;
 	
 	SLATE_BEGIN_ARGS(SHierarchySection)
 		{}
@@ -36,51 +38,51 @@ class DATAHIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection);
-	virtual ~SHierarchySection() override;
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection);
+	UE_API virtual ~SHierarchySection() override;
 
-	void TryEnterEditingMode() const;
+	UE_API void TryEnterEditingMode() const;
 
-	TSharedPtr<struct FHierarchySectionViewModel> GetSectionViewModel();
+	UE_API TSharedPtr<struct FHierarchySectionViewModel> GetSectionViewModel();
 private:
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	int32 PaintDropIndicator(const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 INT32, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
-	int32 OnPaintDropIndicator(EItemDropZone ItemDropZone, const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API int32 PaintDropIndicator(const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 INT32, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
+	UE_API int32 OnPaintDropIndicator(EItemDropZone ItemDropZone, const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
 
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	
-	bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
-	FReply OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const;
+	UE_API bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
+	UE_API FReply OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const;
 	
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
-	UHierarchySection* TryGetSectionData() const;
+	UE_API UHierarchySection* TryGetSectionData() const;
 
-	FText GetText() const;
-	FText GetTooltipText() const;
-	void OnRenameSection(const FText& Text, ETextCommit::Type CommitType) const;
-	bool OnVerifySectionRename(const FText& NewName, FText& OutTooltip) const;
+	UE_API FText GetText() const;
+	UE_API FText GetTooltipText() const;
+	UE_API void OnRenameSection(const FText& Text, ETextCommit::Type CommitType) const;
+	UE_API bool OnVerifySectionRename(const FText& NewName, FText& OutTooltip) const;
 
-	bool IsSectionSelected() const;
-	bool IsSectionReadOnly() const;
-	ECheckBoxState GetSectionCheckState() const;
-	void OnSectionCheckChanged(ECheckBoxState NewState);
-	EActiveTimerReturnType ActivateSectionIfDragging(double CurrentTime, float DeltaTime) const;
+	UE_API bool IsSectionSelected() const;
+	UE_API bool IsSectionReadOnly() const;
+	UE_API ECheckBoxState GetSectionCheckState() const;
+	UE_API void OnSectionCheckChanged(ECheckBoxState NewState);
+	UE_API EActiveTimerReturnType ActivateSectionIfDragging(double CurrentTime, float DeltaTime) const;
 
-	const FSlateBrush* GetDropIndicatorBrush(EItemDropZone ItemDropZone) const;
+	UE_API const FSlateBrush* GetDropIndicatorBrush(EItemDropZone ItemDropZone) const;
 
 	/** @return the zone (above, onto, below) based on where the user is hovering over within the row */
-	EItemDropZone ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize);
+	UE_API EItemDropZone ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize);
 
 private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;
@@ -97,7 +99,7 @@ private:
 	mutable TOptional<EItemDropZone> CurrentItemDropZone;
 };
 
-class DATAHIERARCHYEDITOR_API SDataHierarchyEditor : public SCompoundWidget, public FNotifyHook
+class SDataHierarchyEditor : public SCompoundWidget, public FNotifyHook
 {
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateRowContentWidget, TSharedRef<FHierarchyElementViewModel> HierarchyElement);
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateCustomDetailsPanelNameWidget, TSharedPtr<FHierarchyElementViewModel> HierarchyElement);
@@ -115,82 +117,82 @@ class DATAHIERARCHYEDITOR_API SDataHierarchyEditor : public SCompoundWidget, pub
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
-	virtual ~SDataHierarchyEditor() override;
+	UE_API void Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
+	UE_API virtual ~SDataHierarchyEditor() override;
 
-	void RefreshSourceItems();
-	void RefreshAllViews(bool bFullRefresh = false);
-	void RequestRefreshAllViewsNextFrame(bool bFullRefresh = false);
-	void RefreshSourceView(bool bFullRefresh = false) const;
-	void RequestRefreshSourceViewNextFrame(bool bFullRefresh = false);
-	void RefreshHierarchyView(bool bFullRefresh = false) const;
-	void RequestRefreshHierarchyViewNextFrame(bool bFullRefresh = false);
-	void RefreshSectionsView();
-	void RequestRefreshSectionsViewNextFrame();
+	UE_API void RefreshSourceItems();
+	UE_API void RefreshAllViews(bool bFullRefresh = false);
+	UE_API void RequestRefreshAllViewsNextFrame(bool bFullRefresh = false);
+	UE_API void RefreshSourceView(bool bFullRefresh = false) const;
+	UE_API void RequestRefreshSourceViewNextFrame(bool bFullRefresh = false);
+	UE_API void RefreshHierarchyView(bool bFullRefresh = false) const;
+	UE_API void RequestRefreshHierarchyViewNextFrame(bool bFullRefresh = false);
+	UE_API void RefreshSectionsView();
+	UE_API void RequestRefreshSectionsViewNextFrame();
 
-	void NavigateToHierarchyElement(FHierarchyElementIdentity Identity) const;
-	void NavigateToHierarchyElement(TSharedPtr<FHierarchyElementViewModel> Item) const;
-	bool IsItemSelected(TSharedPtr<FHierarchyElementViewModel> Item) const;
+	UE_API void NavigateToHierarchyElement(FHierarchyElementIdentity Identity) const;
+	UE_API void NavigateToHierarchyElement(TSharedPtr<FHierarchyElementViewModel> Item) const;
+	UE_API bool IsItemSelected(TSharedPtr<FHierarchyElementViewModel> Item) const;
 	
 private:
 	// need to do this to enable focus so we can handle shortcuts
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	
-	TSharedRef<ITableRow> GenerateSourceItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
-	TSharedRef<ITableRow> GenerateHierarchyItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
+	UE_API TSharedRef<ITableRow> GenerateSourceItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
+	UE_API TSharedRef<ITableRow> GenerateHierarchyItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
 
-	bool FilterForSourceSection(TSharedPtr<const FHierarchyElementViewModel> ItemViewModel) const;
+	UE_API bool FilterForSourceSection(TSharedPtr<const FHierarchyElementViewModel> ItemViewModel) const;
 private:
-	void Reinitialize();
+	UE_API void Reinitialize();
 
-	void BindToHierarchyRootViewModel();
-	void UnbindFromHierarchyRootViewModel() const;
+	UE_API void BindToHierarchyRootViewModel();
+	UE_API void UnbindFromHierarchyRootViewModel() const;
 	
 	/** Source items reflect the base, unedited status of items to edit into a hierarchy */
-	const TArray<TSharedPtr<FHierarchyElementViewModel>>& GetSourceItems() const;
+	UE_API const TArray<TSharedPtr<FHierarchyElementViewModel>>& GetSourceItems() const;
 	
-	bool IsDetailsPanelEditingAllowed() const;
+	UE_API bool IsDetailsPanelEditingAllowed() const;
 	
-	void ClearSourceItems() const;
+	UE_API void ClearSourceItems() const;
 	
-	void RequestRenameSelectedItem();
-	bool CanRequestRenameSelectedItem() const;
+	UE_API void RequestRenameSelectedItem();
+	UE_API bool CanRequestRenameSelectedItem() const;
 
-	void DeleteItems(TArray<TSharedPtr<FHierarchyElementViewModel>> ItemsToDelete) const;
-	void DeleteSelectedHierarchyItems() const;
-	bool CanDeleteSelectedElements() const;
+	UE_API void DeleteItems(TArray<TSharedPtr<FHierarchyElementViewModel>> ItemsToDelete) const;
+	UE_API void DeleteSelectedHierarchyItems() const;
+	UE_API bool CanDeleteSelectedElements() const;
 
-	void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
-	bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
+	UE_API void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
+	UE_API bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 
-	void DeleteActiveSection() const;
-	bool CanDeleteActiveSection() const;
+	UE_API void DeleteActiveSection() const;
+	UE_API bool CanDeleteActiveSection() const;
 
-	void OnElementAdded(TSharedPtr<FHierarchyElementViewModel> AddedItem);
-	void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
-	void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
-	void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
-	void OnHierarchySectionDeleted(TSharedPtr<FHierarchySectionViewModel> DeletedSection);
+	UE_API void OnElementAdded(TSharedPtr<FHierarchyElementViewModel> AddedItem);
+	UE_API void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
+	UE_API void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
+	UE_API void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
+	UE_API void OnHierarchySectionDeleted(TSharedPtr<FHierarchySectionViewModel> DeletedSection);
 
-	void SetActiveSourceSection(TSharedPtr<struct FHierarchySectionViewModel>);
-	TSharedPtr<FHierarchySectionViewModel> GetActiveSourceSection() const;
-	UHierarchySection* GetActiveSourceSectionData() const;
+	UE_API void SetActiveSourceSection(TSharedPtr<struct FHierarchySectionViewModel>);
+	UE_API TSharedPtr<FHierarchySectionViewModel> GetActiveSourceSection() const;
+	UE_API UHierarchySection* GetActiveSourceSectionData() const;
 	
-	void OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, ESelectInfo::Type Type, bool bFromHierarchy) const;
+	UE_API void OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, ESelectInfo::Type Type, bool bFromHierarchy) const;
 
-	void RunSourceSearch();
-	void OnSourceSearchTextChanged(const FText& Text);
-	void OnSourceSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
-	void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
+	UE_API void RunSourceSearch();
+	UE_API void OnSourceSearchTextChanged(const FText& Text);
+	UE_API void OnSourceSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	UE_API void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	FReply OnAddCategoryClicked() const;
-	FReply OnAddSectionClicked() const;
+	UE_API FReply OnAddCategoryClicked() const;
+	UE_API FReply OnAddSectionClicked() const;
 
-	TSharedPtr<SWidget> SummonContextMenuForSelectedRows(bool bFromHierarchy) const;
+	UE_API TSharedPtr<SWidget> SummonContextMenuForSelectedRows(bool bFromHierarchy) const;
 
 	struct FSearchItem
 	{
@@ -210,22 +212,22 @@ private:
 	};
 
 	/** This will recursively generated parent chain paths for all items within the given root. Used for expansion purposes. */
-	void GenerateSearchItems(TSharedRef<FHierarchyElementViewModel> Root, TArray<TSharedPtr<FHierarchyElementViewModel>> ParentChain, TArray<FSearchItem>& OutSearchItems);
-	void ExpandSourceSearchResults();
-	void SelectNextSourceSearchResult();
-	void SelectPreviousSourceSearchResult();
-	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+	UE_API void GenerateSearchItems(TSharedRef<FHierarchyElementViewModel> Root, TArray<TSharedPtr<FHierarchyElementViewModel>> ParentChain, TArray<FSearchItem>& OutSearchItems);
+	UE_API void ExpandSourceSearchResults();
+	UE_API void SelectNextSourceSearchResult();
+	UE_API void SelectPreviousSourceSearchResult();
+	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 	
-	FHierarchyElementViewModel::FCanPerformActionResults CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
+	UE_API FHierarchyElementViewModel::FCanPerformActionResults CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 
 	/** Callback functions for the root widget */
-	FReply HandleHierarchyRootDrop(const FGeometry&, const FDragDropEvent& DragDropEvent) const;
-	bool OnCanDropOnRoot(TSharedPtr<FDragDropOperation> DragDropOperation) const;
-	void OnRootDragEnter(const FDragDropEvent& DragDropEvent) const;
-	void OnRootDragLeave(const FDragDropEvent& DragDropEvent) const;
-	FSlateColor GetRootIconColor() const;
+	UE_API FReply HandleHierarchyRootDrop(const FGeometry&, const FDragDropEvent& DragDropEvent) const;
+	UE_API bool OnCanDropOnRoot(TSharedPtr<FDragDropOperation> DragDropOperation) const;
+	UE_API void OnRootDragEnter(const FDragDropEvent& DragDropEvent) const;
+	UE_API void OnRootDragLeave(const FDragDropEvent& DragDropEvent) const;
+	UE_API FSlateColor GetRootIconColor() const;
 
-	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 private:
 	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
 	
@@ -256,7 +258,7 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
 };
 
-class DATAHIERARCHYEDITOR_API SHierarchyCategory : public SCompoundWidget
+class SHierarchyCategory : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SHierarchyCategory)
 	{}
@@ -264,15 +266,17 @@ class DATAHIERARCHYEDITOR_API SHierarchyCategory : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyCategoryViewModel> InCategoryViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyCategoryViewModel> InCategoryViewModel);
 
-	void EnterEditingMode() const;
-	bool OnVerifyCategoryRename(const FText& NewName, FText& OutTooltip) const;
+	UE_API void EnterEditingMode() const;
+	UE_API bool OnVerifyCategoryRename(const FText& NewName, FText& OutTooltip) const;
 	
-	FText GetCategoryText() const;
-	void OnRenameCategory(const FText& NewText, ETextCommit::Type) const;
+	UE_API FText GetCategoryText() const;
+	UE_API void OnRenameCategory(const FText& NewText, ETextCommit::Type) const;
 	
 private:
 	TWeakPtr<struct FHierarchyCategoryViewModel> CategoryViewModelWeak;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Templates/Function.h"
 #include "Delegates/IDelegateInstance.h"
 
+#define UE_API SEQUENCERWIDGETS_API
+
 class SWidget;
 struct FKeyEvent;
 struct FPointerEvent;
@@ -17,28 +19,28 @@ struct FPointerEvent;
  * If the mouse leave event is called without any key down event having been called, the function is reset and the focus is not modified at all.
  */
 
-class SEQUENCERWIDGETS_API FPendingWidgetFocus : public TSharedFromThis<FPendingWidgetFocus>
+class FPendingWidgetFocus : public TSharedFromThis<FPendingWidgetFocus>
 {
 public:
 
 	FPendingWidgetFocus() = default;
-	FPendingWidgetFocus(const TArray<FName>& InTypesKeepingFocus);
+	UE_API FPendingWidgetFocus(const TArray<FName>& InTypesKeepingFocus);
 
-	static FPendingWidgetFocus MakeNoTextEdit();
+	static UE_API FPendingWidgetFocus MakeNoTextEdit();
 	
-	~FPendingWidgetFocus();
+	UE_API ~FPendingWidgetFocus();
 
-	void Enable(const bool InEnabled);
-	bool IsEnabled() const;
+	UE_API void Enable(const bool InEnabled);
+	UE_API bool IsEnabled() const;
 
-	void SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWidget);
-	void ResetPendingFocus();
+	UE_API void SetPendingFocusIfNeeded(const TWeakPtr<SWidget>& InWidget);
+	UE_API void ResetPendingFocus();
 
 private:
 	
-	void OnPreInputKeyDown(const FKeyEvent&);
-	void OnPreInputButtonDown(const FPointerEvent&);
-	bool CanFocusBeStolen() const;
+	UE_API void OnPreInputKeyDown(const FKeyEvent&);
+	UE_API void OnPreInputButtonDown(const FPointerEvent&);
+	UE_API bool CanFocusBeStolen() const;
 
 	TFunction<void()> PendingFocusFunction;
 	FDelegateHandle PreInputKeyDownHandle;
@@ -46,3 +48,5 @@ private:
 
 	TArray<FName> KeepingFocus;
 };
+
+#undef UE_API

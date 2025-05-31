@@ -16,6 +16,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API GAMEPROJECTGENERATION_API
+
 class FText;
 class SNotificationItem;
 class UClass;
@@ -54,7 +56,7 @@ struct FProjectInformation
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FProjectDescriptorModifier, FProjectDescriptor&);
 
-class GAMEPROJECTGENERATION_API GameProjectUtils
+class GameProjectUtils
 {
 public:
 	/** Where is this class located within the Source folder? */
@@ -113,28 +115,28 @@ public:
 	};
 
 	/** Returns true if the project filename is properly formed and does not conflict with another project */
-	static bool IsValidProjectFileForCreation(const FString& ProjectFile, FText& OutFailReason);
+	static UE_API bool IsValidProjectFileForCreation(const FString& ProjectFile, FText& OutFailReason);
 
 	/** Opens the specified project, if it exists. Returns true if the project file is valid. On failure, OutFailReason will be populated. */
-	static bool OpenProject(const FString& ProjectFile, FText& OutFailReason);
+	static UE_API bool OpenProject(const FString& ProjectFile, FText& OutFailReason);
 
 	/** Opens the code editing IDE for the specified project, if it exists. Returns true if the IDE could be opened. On failure, OutFailReason will be populated. */
-	static bool OpenCodeIDE(const FString& ProjectFile, FText& OutFailReason);
+	static UE_API bool OpenCodeIDE(const FString& ProjectFile, FText& OutFailReason);
 
 	/** Creates the specified project file and all required folders. If TemplateFile is non-empty, it will be used as the template for creation. On failure, OutFailReason will be populated. */
-	static bool CreateProject(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles = nullptr);
+	static UE_API bool CreateProject(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles = nullptr);
 
 	/** Prompts the user to update their project file, if necessary. */
-	static void CheckForOutOfDateGameProjectFile();
+	static UE_API void CheckForOutOfDateGameProjectFile();
 
 	/** Warn the user if the project filename is invalid in case they renamed it outside the editor */
-	static void CheckAndWarnProjectFilenameValid();
+	static UE_API void CheckAndWarnProjectFilenameValid();
 
 	/** Checks out the current project file (or prompts to make writable) */
-	static void TryMakeProjectFileWriteable(const FString& ProjectFile);
+	static UE_API void TryMakeProjectFileWriteable(const FString& ProjectFile);
 
 	/** Updates the given project file to an engine identifier. Returns true if the project was updated successfully or if no update was needed */
-	static bool UpdateGameProject(const FString& ProjectFile, const FString& EngineIdentifier, FText& OutFailReason);
+	static UE_API bool UpdateGameProject(const FString& ProjectFile, const FString& EngineIdentifier, FText& OutFailReason);
 
 	/**
 	 * Opens a dialog to add code files or blueprints to the current project.
@@ -142,50 +144,50 @@ public:
 	 * @param	Config			Configuration options for the dialog
 	 * @param	InDomain		The domain of the class we're creating (native or blueprint)
 	 */
-	static void OpenAddToProjectDialog(const FAddToProjectConfig& Config, EClassDomain InDomain);
+	static UE_API void OpenAddToProjectDialog(const FAddToProjectConfig& Config, EClassDomain InDomain);
 
 	/** Returns true if the specified class name is properly formed and does not conflict with another class */
-	static bool IsValidClassNameForCreation(const FString& NewClassName, FText& OutFailReason);
+	static UE_API bool IsValidClassNameForCreation(const FString& NewClassName, FText& OutFailReason);
 
 	/** Returns true if the specified class name is properly formed and does not conflict with another class, including source/header files */
-	static bool IsValidClassNameForCreation(const FString& NewClassName, const FModuleContextInfo& ModuleInfo, const TSet<FString>& DisallowedHeaderNames, FText& OutFailReason);
+	static UE_API bool IsValidClassNameForCreation(const FString& NewClassName, const FModuleContextInfo& ModuleInfo, const TSet<FString>& DisallowedHeaderNames, FText& OutFailReason);
 
 	/** Returns true if the specified class is a valid base class for the given module */
-	static bool IsValidBaseClassForCreation(const UClass* InClass, const FModuleContextInfo& InModuleInfo);
+	static UE_API bool IsValidBaseClassForCreation(const UClass* InClass, const FModuleContextInfo& InModuleInfo);
 
 	/** Returns true if the specified class is a valid base class for any of the given modules */
-	static bool IsValidBaseClassForCreation(const UClass* InClass, const TArray<FModuleContextInfo>& InModuleInfoArray);
+	static UE_API bool IsValidBaseClassForCreation(const UClass* InClass, const TArray<FModuleContextInfo>& InModuleInfoArray);
 
 	/** Adds new source code to the project. When returning Succeeded or FailedToHotReload, OutSyncFileAndLineNumber will be the the preferred target file to sync in the users code editing IDE, formatted for use with GenericApplication::GotoLineInSource */
-	static EAddCodeToProjectResult AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason);
+	static UE_API EAddCodeToProjectResult AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason);
 
 	/** Adds new source code to the project. When returning Succeeded or FailedToHotReload, OutSyncFileAndLineNumber will be the the preferred target file to sync in the users code editing IDE, formatted for use with GenericApplication::GotoLineInSource */
-	static EAddCodeToProjectResult AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason, EReloadStatus& OutReloadStatus);
+	static UE_API EAddCodeToProjectResult AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason, EReloadStatus& OutReloadStatus);
 
 	/** Loads a list of template categories defined in the TemplateCategories.ini file in the specified folder */
-	static UTemplateCategories* LoadTemplateCategories(const FString& RootDir);
+	static UE_API UTemplateCategories* LoadTemplateCategories(const FString& RootDir);
 
 	/** Loads a template project definitions object from the TemplateDefs.ini file in the specified project */
-	static UTemplateProjectDefs* LoadTemplateDefs(const FString& ProjectDirectory);
+	static UE_API UTemplateProjectDefs* LoadTemplateDefs(const FString& ProjectDirectory);
 
 	/** @return The number of code files in the currently loaded project */
-	static int32 GetProjectCodeFileCount();
+	static UE_API int32 GetProjectCodeFileCount();
 
 	/**
 	* Retrieves file and size info about the project's source directory
 	* @param OutNumFiles Contains the number of files within the source directory
 	* @param OutDirectorySize Contains the combined size of all files in the directory
 	*/
-	static void GetProjectSourceDirectoryInfo(int32& OutNumFiles, int64& OutDirectorySize);
+	static UE_API void GetProjectSourceDirectoryInfo(int32& OutNumFiles, int64& OutDirectorySize);
 
 	/** Returns the uproject template filename for the default project template. */
-	static FString GetDefaultProjectTemplateFilename();
+	static UE_API FString GetDefaultProjectTemplateFilename();
 
 	/** Compiles a project while showing a progress bar, and offers to open the IDE if it fails. */
-	static bool BuildCodeProject(const FString& ProjectFilename);
+	static UE_API bool BuildCodeProject(const FString& ProjectFilename);
 
 	/** Creates code project files for a new game project. On failure, OutFailReason and OutFailLog will be populated. */
-	static bool GenerateCodeProjectFiles(const FString& ProjectFilename, FText& OutFailReason, FText& OutFailLog);
+	static UE_API bool GenerateCodeProjectFiles(const FString& ProjectFilename, FText& OutFailReason, FText& OutFailLog);
 
 	/** Returns true if there are engine starter content files available for instancing into new projects. */
 	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
@@ -202,17 +204,17 @@ public:
 	/**
 	 * Get the information about any modules referenced in the .uproject file of the currently loaded project
 	 */
-	static const TArray<FModuleContextInfo>& GetCurrentProjectModules();
+	static UE_API const TArray<FModuleContextInfo>& GetCurrentProjectModules();
 
 	/**
 	* Get the information about any modules in any of the plugins in the currently loaded project (Ignores Engine Plugins)
 	*/
-	static TArray<FModuleContextInfo> GetCurrentProjectPluginModules();
+	static UE_API TArray<FModuleContextInfo> GetCurrentProjectPluginModules();
 
 	/**
 	 * Reset the cached result of information about any modules referenced in the .uproject file of the currently loaded project
 	 */
-	static void ResetCurrentProjectModulesCache();
+	static UE_API void ResetCurrentProjectModulesCache();
 
 	/**
 	 * Check to see if the given path is a valid place to put source code for this project (exists within the source root path)
@@ -223,7 +225,7 @@ public:
 	 *
 	 * @return	true if the path is valid, false otherwise
 	 */
-	static bool IsValidSourcePath(const FString& InPath, const FModuleContextInfo& ModuleInfo, FText* const OutFailReason = nullptr);
+	static UE_API bool IsValidSourcePath(const FString& InPath, const FModuleContextInfo& ModuleInfo, FText* const OutFailReason = nullptr);
 
 	/**
 	 * Given the path provided, work out where generated .h and .cpp files would be placed
@@ -236,7 +238,7 @@ public:
 	 *
 	 * @return	false if the paths are invalid
 	 */
-	static bool CalculateSourcePaths(const FString& InPath, const FModuleContextInfo& ModuleInfo, FString& OutHeaderPath, FString& OutSourcePath, FText* const OutFailReason = nullptr);
+	static UE_API bool CalculateSourcePaths(const FString& InPath, const FModuleContextInfo& ModuleInfo, FString& OutHeaderPath, FString& OutSourcePath, FText* const OutFailReason = nullptr);
 
 	/**
 	 * Given the path provided, work out where it's located within the Source folder
@@ -248,10 +250,10 @@ public:
 	 *
 	 * @return	false if the paths are invalid
 	 */
-	static bool GetClassLocation(const FString& InPath, const FModuleContextInfo& ModuleInfo, EClassLocation& OutClassLocation, FText* const OutFailReason = nullptr);
+	static UE_API bool GetClassLocation(const FString& InPath, const FModuleContextInfo& ModuleInfo, EClassLocation& OutClassLocation, FText* const OutFailReason = nullptr);
 
 	/** Creates a copy of a project directory in order to upgrade it. */
-	static EProjectDuplicateResult DuplicateProjectForUpgrade( const FString& InProjectFile, FString& OutNewProjectFile );
+	static UE_API EProjectDuplicateResult DuplicateProjectForUpgrade( const FString& InProjectFile, FString& OutNewProjectFile );
 
 	/**
 	 * Update the list of supported target platforms based upon the parameters provided
@@ -260,52 +262,52 @@ public:
 	 * @param	InPlatformName		Name of the platform to target (eg, WindowsClient)
 	 * @param	bIsSupported		true if the platform should be supported by this project, false if it should not
 	 */
-	static void UpdateSupportedTargetPlatforms(const FName& InPlatformName, const bool bIsSupported);
+	static UE_API void UpdateSupportedTargetPlatforms(const FName& InPlatformName, const bool bIsSupported);
 
 	/** Clear the list of supported target platforms */
-	static void ClearSupportedTargetPlatforms();
+	static UE_API void ClearSupportedTargetPlatforms();
 
 	/** Returns the path to the module's include header */
-	static FString DetermineModuleIncludePath(const FModuleContextInfo& ModuleInfo, const FString& FileRelativeTo);
+	static UE_API FString DetermineModuleIncludePath(const FModuleContextInfo& ModuleInfo, const FString& FileRelativeTo);
 
 	/** Creates the basic source code for a new project. On failure, OutFailReason will be populated. */
-	static bool GenerateBasicSourceCode(TArray<FString>& OutCreatedFiles, FText& OutFailReason);
+	static UE_API bool GenerateBasicSourceCode(TArray<FString>& OutCreatedFiles, FText& OutFailReason);
 
 	/** Generates a Build.cs file for a game module */
-	static bool GenerateGameModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason);
+	static UE_API bool GenerateGameModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason);
 
 	/** Generates a Build.cs file for a plugin module. Set 'bUseExplicitOrSharedPCHs' to false to disable IWYU conventions. */
-	static bool GeneratePluginModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason, bool bUseExplicitOrSharedPCHs = true);
+	static UE_API bool GeneratePluginModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason, bool bUseExplicitOrSharedPCHs = true);
 
 	/** Generates a module .cpp file, intended for plugin use */
-	static bool GeneratePluginModuleCPPFile(const FString& CPPFileName, const FString& ModuleName, const FString& StartupSourceCode, FText& OutFailReason);
+	static UE_API bool GeneratePluginModuleCPPFile(const FString& CPPFileName, const FString& ModuleName, const FString& StartupSourceCode, FText& OutFailReason);
 
 	/** Generates a module .h file, intended for plugin use */
-	static bool GeneratePluginModuleHeaderFile(const FString& HeaderFileName, const TArray<FString>& PublicHeaderIncludes, FText& OutFailReason);
+	static UE_API bool GeneratePluginModuleHeaderFile(const FString& HeaderFileName, const TArray<FString>& PublicHeaderIncludes, FText& OutFailReason);
 
 	/** Returns true if the currently loaded project has code files */
-	static bool ProjectHasCodeFiles();
+	static UE_API bool ProjectHasCodeFiles();
 
 	/** Returns the contents of the specified template file */
-	static bool ReadTemplateFile(const FString& TemplateFileName, FString& OutFileContents, FText& OutFailReason);
+	static UE_API bool ReadTemplateFile(const FString& TemplateFileName, FString& OutFileContents, FText& OutFailReason);
 
 	/** Writes an output file. OutputFilename includes a path */
-	static bool WriteOutputFile(const FString& OutputFilename, const FString& OutputFileContents, FText& OutFailReason);
+	static UE_API bool WriteOutputFile(const FString& OutputFilename, const FString& OutputFileContents, FText& OutFailReason);
 
 	/** Returns a comma delimited string comprised of all the elements in InList. If bPlaceQuotesAroundEveryElement, every element is within quotes. */
-	static FString MakeCommaDelimitedList(const TArray<FString>& InList, bool bPlaceQuotesAroundEveryElement = true);
+	static UE_API FString MakeCommaDelimitedList(const TArray<FString>& InList, bool bPlaceQuotesAroundEveryElement = true);
 
 	/** Checks the name for illegal characters */
-	static bool NameContainsOnlyLegalCharacters(const FString& TestName, FString& OutIllegalCharacters);
+	static UE_API bool NameContainsOnlyLegalCharacters(const FString& TestName, FString& OutIllegalCharacters);
 
 	/** Checks the name to see if it matches platform module names */
-	static bool NameMatchesPlatformModuleName(const FString& TestName);
+	static UE_API bool NameMatchesPlatformModuleName(const FString& TestName);
 
 	/** Returns a list of #include lines formed from InList */
-	static FString MakeIncludeList(const TArray<FString>& InList);
+	static UE_API FString MakeIncludeList(const TArray<FString>& InList);
 
 	/** Deletes the specified list of files that were created during file creation */
-	static void DeleteCreatedFiles(const FString& RootFolder, const TArray<FString>& CreatedFiles);
+	static UE_API void DeleteCreatedFiles(const FString& RootFolder, const TArray<FString>& CreatedFiles);
 
 	/**
 	 * Update the list of plugin directories to scan
@@ -315,32 +317,32 @@ public:
 	 * @param	bAddOrRemove true if the directory should be added to this project, false if it should not
 	 * @return Whether the plugin directory list was changed
 	 */
-	static bool UpdateAdditionalPluginDirectory(const FString& InDir, const bool bAddOrRemove);
+	static UE_API bool UpdateAdditionalPluginDirectory(const FString& InDir, const bool bAddOrRemove);
 
 	/** Gets the default build settings version for UBT */
-	static const TCHAR* GetDefaultBuildSettingsVersion();
+	static UE_API const TCHAR* GetDefaultBuildSettingsVersion();
 
 private:
 	
 	/** Add hardware-specific config values such as the target platform and RHI. */
-	static void AddHardwareConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues);
+	static UE_API void AddHardwareConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues);
 	
 	/** Get the name of the starter content pack to use for the given project. */
 	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
 	static FString GetStarterContentName(const FProjectInformation& InProjectInfo) { return FString{}; }
 
 	/** Generates a new project without using a template project */
-	static TOptional<FGuid> GenerateProjectFromScratch(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog);
+	static UE_API TOptional<FGuid> GenerateProjectFromScratch(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog);
 
 	/** Generates a new project using a template project */
-	static TOptional<FGuid> CreateProjectFromTemplate(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles = nullptr);
+	static UE_API TOptional<FGuid> CreateProjectFromTemplate(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles = nullptr);
 
 	/** Sets the engine association for a new project. Handles foreign and non-foreign projects. */
-	static bool SetEngineAssociationForForeignProject(const FString& ProjectFileName, FText& OutFailReason);
+	static UE_API bool SetEngineAssociationForForeignProject(const FString& ProjectFileName, FText& OutFailReason);
 
 	/** Insert any required feature packs into the DefaultGame.ini file */
 	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
-	static bool InsertFeaturePacksIntoINIFile(const FProjectInformation& InProjectInfo, FText& OutFailReason);
+	static UE_API bool InsertFeaturePacksIntoINIFile(const FProjectInformation& InProjectInfo, FText& OutFailReason);
 
 	/*
 	 * Insert the addition files from any feature packs specified in the temapalte defs file
@@ -350,67 +352,67 @@ private:
 	 *
 	 * @returns true if no errors
 	 */
-	static bool AddSharedContentToProject(const FProjectInformation &InProjectInfo, TArray<FString> &CreatedFiles, FText& OutFailReason);
+	static UE_API bool AddSharedContentToProject(const FProjectInformation &InProjectInfo, TArray<FString> &CreatedFiles, FText& OutFailReason);
 
 	/** Returns the template defs ini filename */
-	static FString GetTemplateDefsFilename();
+	static UE_API FString GetTemplateDefsFilename();
 
 	/** Returns the include header path for a given fully specified, normalized file path */
-	static FString GetIncludePathForFile(const FString& InFullFilePath, const FString& ModuleRootPath);
+	static UE_API FString GetIncludePathForFile(const FString& InFullFilePath, const FString& ModuleRootPath);
 
 	/** Returns true if the project file exists on disk */
-	static bool ProjectFileExists(const FString& ProjectFile);
+	static UE_API bool ProjectFileExists(const FString& ProjectFile);
 
 	/** Returns true if any project files exist in the given folder */
-	static bool AnyProjectFilesExistInFolder(const FString& Path);
+	static UE_API bool AnyProjectFilesExistInFolder(const FString& Path);
 
 	/** Returns true if file cleanup on failure is enabled, false if not */
-	static bool CleanupIsEnabled();
+	static UE_API bool CleanupIsEnabled();
 
 	/** Creates ini files for a new project. On failure, OutFailReason will be populated. */
-	static bool GenerateConfigFiles(const FProjectInformation& InProjectInfo, TArray<FString>& OutCreatedFiles, FText& OutFailReason, FGuid& OutProjectID);
+	static UE_API bool GenerateConfigFiles(const FProjectInformation& InProjectInfo, TArray<FString>& OutCreatedFiles, FText& OutFailReason, FGuid& OutProjectID);
 
 	/* Creates new ini files for a specific project's platform configurations. */
-	static bool GeneratePlatformConfigFiles(const FProjectInformation& InProjectInfo, FText& OutFailReason);
+	static UE_API bool GeneratePlatformConfigFiles(const FProjectInformation& InProjectInfo, FText& OutFailReason);
 
 	/** Creates the basic source code for a new project. On failure, OutFailReason will be populated. */
-	static bool GenerateBasicSourceCode(const FString& NewProjectSourcePath, const FString& NewProjectName, const FString& NewProjectRoot, TArray<FString>& OutGeneratedStartupModuleNames, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
+	static UE_API bool GenerateBasicSourceCode(const FString& NewProjectSourcePath, const FString& NewProjectName, const FString& NewProjectRoot, TArray<FString>& OutGeneratedStartupModuleNames, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
 
 	/** Creates the game framework source code for a new project (Pawn, GameMode, PlayerControlleR). On failure, OutFailReason will be populated. */
-	static bool GenerateGameFrameworkSourceCode(const FString& NewProjectSourcePath, const FString& NewProjectName, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
+	static UE_API bool GenerateGameFrameworkSourceCode(const FString& NewProjectSourcePath, const FString& NewProjectName, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
 
 	/** Creates the batch file to regenerate code projects. */
-	static bool GenerateCodeProjectGenerationBatchFile(const FString& ProjectFolder, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
+	static UE_API bool GenerateCodeProjectGenerationBatchFile(const FString& ProjectFolder, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
 
 	/** Creates the batch file for launching the editor or game */
-	static bool GenerateLaunchBatchFile(const FString& ProjectName, const FString& ProjectFolder, bool bLaunchEditor, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
+	static UE_API bool GenerateLaunchBatchFile(const FString& ProjectName, const FString& ProjectFolder, bool bLaunchEditor, TArray<FString>& OutCreatedFiles, FText& OutFailReason);
 
 	/** Returns the copyright line used at the top of all files */
-	static FString MakeCopyrightLine();
+	static UE_API FString MakeCopyrightLine();
 
 	/** Generates a header file for a UObject class. OutSyncLocation is a string representing the preferred cursor sync location for this file after creation. */
-	static bool GenerateClassHeaderFile(const FString& NewHeaderFileName, const FString UnPrefixedClassName, const FNewClassInfo ParentClassInfo, const TArray<FString>& ClassSpecifierList, const FString& ClassProperties, const FString& ClassFunctionDeclarations, FString& OutSyncLocation, const FModuleContextInfo& ModuleInfo, bool bDeclareConstructor, FText& OutFailReason);
+	static UE_API bool GenerateClassHeaderFile(const FString& NewHeaderFileName, const FString UnPrefixedClassName, const FNewClassInfo ParentClassInfo, const TArray<FString>& ClassSpecifierList, const FString& ClassProperties, const FString& ClassFunctionDeclarations, FString& OutSyncLocation, const FModuleContextInfo& ModuleInfo, bool bDeclareConstructor, FText& OutFailReason);
 
 	/** Finds the cursor sync location in the source file and reports it back as a string */
-	static void HarvestCursorSyncLocation( FString& FinalOutput, FString& OutSyncLocation );
+	static UE_API void HarvestCursorSyncLocation( FString& FinalOutput, FString& OutSyncLocation );
 
 	/** Generates a cpp file for a UObject class */
-	static bool GenerateClassCPPFile(const FString& NewCPPFileName, const FString UnPrefixedClassName, const FNewClassInfo ParentClassInfo, const TArray<FString>& AdditionalIncludes, const TArray<FString>& PropertyOverrides, const FString& AdditionalMemberDefinitions, FString& OutSyncLocation, const FModuleContextInfo& ModuleInfo, FText& OutFailReason);
+	static UE_API bool GenerateClassCPPFile(const FString& NewCPPFileName, const FString UnPrefixedClassName, const FNewClassInfo ParentClassInfo, const TArray<FString>& AdditionalIncludes, const TArray<FString>& PropertyOverrides, const FString& AdditionalMemberDefinitions, FString& OutSyncLocation, const FModuleContextInfo& ModuleInfo, FText& OutFailReason);
 
 	/** Generates a Target.cs file for a game module */
-	static bool GenerateGameModuleTargetFile(const FString& NewTargetFileName, const FString& ModuleName, const TArray<FString>& ExtraModuleNames, FText& OutFailReason);
+	static UE_API bool GenerateGameModuleTargetFile(const FString& NewTargetFileName, const FString& ModuleName, const TArray<FString>& ExtraModuleNames, FText& OutFailReason);
 
 	/** Generates a Build.cs file for a Editor module */
-	static bool GenerateEditorModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason);
+	static UE_API bool GenerateEditorModuleBuildFile(const FString& NewBuildFileName, const FString& ModuleName, const TArray<FString>& PublicDependencyModuleNames, const TArray<FString>& PrivateDependencyModuleNames, FText& OutFailReason);
 
 	/** Generates a Target.cs file for a Editor module */
-	static bool GenerateEditorModuleTargetFile(const FString& NewTargetFileName, const FString& ModuleName, const TArray<FString>& ExtraModuleNames, FText& OutFailReason);
+	static UE_API bool GenerateEditorModuleTargetFile(const FString& NewTargetFileName, const FString& ModuleName, const TArray<FString>& ExtraModuleNames, FText& OutFailReason);
 
 	/** Generates a main game module cpp file */
-	static bool GenerateGameModuleCPPFile(const FString& NewGameModuleCPPFileName, const FString& ModuleName, const FString& GameName, FText& OutFailReason);
+	static UE_API bool GenerateGameModuleCPPFile(const FString& NewGameModuleCPPFileName, const FString& ModuleName, const FString& GameName, FText& OutFailReason);
 
 	/** Generates a main game module header file */
-	static bool GenerateGameModuleHeaderFile(const FString& NewGameModuleHeaderFileName, const TArray<FString>& PublicHeaderIncludes, FText& OutFailReason);
+	static UE_API bool GenerateGameModuleHeaderFile(const FString& NewGameModuleHeaderFileName, const TArray<FString>& PublicHeaderIncludes, FText& OutFailReason);
 
 	/**
 	* Replace a wildcard with another string
@@ -423,35 +425,35 @@ private:
 
 	* @return the input string after replacement of the wildcard
 	*/
-	static FString ReplaceWildcard(const FString& Input, const FString& From, const FString& To, bool bLeadingTab = false, bool bTrailingNewLine = false);
+	static UE_API FString ReplaceWildcard(const FString& Input, const FString& From, const FString& To, bool bLeadingTab = false, bool bTrailingNewLine = false);
 
 	/** Handler for when the user confirms a project update */
-	static void OnUpdateProjectConfirm();
+	static UE_API void OnUpdateProjectConfirm();
 
 	/** @param OutProjectCodeFilenames Contains the filenames of the project source code files */
-	static void GetProjectCodeFilenames(TArray<FString>& OutProjectCodeFilenames);
+	static UE_API void GetProjectCodeFilenames(TArray<FString>& OutProjectCodeFilenames);
 
 	/**
 	 * Updates the projects and modifies FProjectDescriptor accordingly to given modifier.
 	 *
 	 * @param Modifier	Callback delegate that will modify the project descriptor accordingly.
 	 */
-	static void UpdateProject(const FProjectDescriptorModifier& Modifier);
+	static UE_API void UpdateProject(const FProjectDescriptorModifier& Modifier);
 
 	/**
 	 * Updates the project file.
 	 */
-	static void UpdateProject();
+	static UE_API void UpdateProject();
 
 	/**
 	 * Updates the projects, and optionally the modules names
 	 *
 	 * @param StartupModuleNames	if specified, replaces the existing module names with this version
 	 */
-	static void UpdateProject(const TArray<FString>* StartupModuleNames);
+	static UE_API void UpdateProject(const TArray<FString>* StartupModuleNames);
 
 	/** Handler for when the user opts out of a project update */
-	static void OnUpdateProjectCancel();
+	static UE_API void OnUpdateProjectCancel();
 
 	/**
 	 * Updates the loaded game project file to the current version and to use the given modules
@@ -463,7 +465,7 @@ private:
 
 	 * @return true, if successful
 	 */
-	static bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, const TArray<FString>* StartupModuleNames, FText& OutFailReason);
+	static UE_API bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, const TArray<FString>* StartupModuleNames, FText& OutFailReason);
 
 	/**
 	 * Updates the loaded game project file to the current version and modifies FProjectDescriptor accordingly to given modifier.
@@ -475,7 +477,7 @@ private:
 
 	 * @return true, if successful
 	 */
-	static bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, const FProjectDescriptorModifier& Modifier, FText& OutFailReason);
+	static UE_API bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, const FProjectDescriptorModifier& Modifier, FText& OutFailReason);
 
 	/**
 	 * Updates the loaded game project file to the current version.
@@ -486,23 +488,23 @@ private:
 
 	 * @return true, if successful
 	 */
-	static bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, FText& OutFailReason);
+	static UE_API bool UpdateGameProjectFile(const FString& ProjectFilename, const FString& EngineIdentifier, FText& OutFailReason);
 
 	/** Checks the specified game project file out from source control */
-	static bool CheckoutGameProjectFile(const FString& ProjectFilename, FText& OutFailReason);
+	static UE_API bool CheckoutGameProjectFile(const FString& ProjectFilename, FText& OutFailReason);
 
 	/** Internal handler for AddCodeToProject*/
-	static EAddCodeToProjectResult AddCodeToProject_Internal(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason, EReloadStatus& OutReloadStatus);
+	static UE_API EAddCodeToProjectResult AddCodeToProject_Internal(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason, EReloadStatus& OutReloadStatus);
 
 	/** Internal handler for IsValidBaseClassForCreation */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FDoesClassNeedAPIExportCallback, const FString& /*ClassModuleName*/);
-	static bool IsValidBaseClassForCreation_Internal(const UClass* InClass, const FDoesClassNeedAPIExportCallback& InDoesClassNeedAPIExport);
+	static UE_API bool IsValidBaseClassForCreation_Internal(const UClass* InClass, const FDoesClassNeedAPIExportCallback& InDoesClassNeedAPIExport);
 
 	/** Handler for the user confirming they've read the name legnth warning */
-	static void OnWarningReasonOk();
+	static UE_API void OnWarningReasonOk();
 
 	/** Given a source file name, find its location within the project */
-	static bool FindSourceFileInProject(const FString& InFilename, const FString& InSearchPath, FString& OutPath);
+	static UE_API bool FindSourceFileInProject(const FString& InFilename, const FString& InSearchPath, FString& OutPath);
 
 	/**
 	 * Gets required additional dependencies for fresh project for given class info.
@@ -511,7 +513,7 @@ private:
 	 *
 	 * @returns Array of required dependencies.
 	 */
-	static TArray<FString> GetRequiredAdditionalDependencies(const FNewClassInfo& ClassInfo);
+	static UE_API TArray<FString> GetRequiredAdditionalDependencies(const FNewClassInfo& ClassInfo);
 
 	/**
 	 * Updates startup module names in project descriptor.
@@ -521,7 +523,7 @@ private:
 	 *
 	 * @returns True if descriptor has been modified. False otherwise.
 	 */
-	static bool UpdateStartupModuleNames(FProjectDescriptor& Descriptor, const TArray<FString>* StartupModuleNames);
+	static UE_API bool UpdateStartupModuleNames(FProjectDescriptor& Descriptor, const TArray<FString>* StartupModuleNames);
 
 	/**
 	 * Updates additional dependencies in project descriptor.
@@ -532,14 +534,14 @@ private:
 	 *
 	 * @returns True if descriptor has been modified. False otherwise.
 	 */
-	static bool UpdateRequiredAdditionalDependencies(FProjectDescriptor& Descriptor, TArray<FString>& RequiredDependencies, const FString& ModuleName);
+	static UE_API bool UpdateRequiredAdditionalDependencies(FProjectDescriptor& Descriptor, TArray<FString>& RequiredDependencies, const FString& ModuleName);
 
 	/**
 	 * Updates the projects and modifies FProjectDescriptor accordingly to given modifier.
 	 *
 	 * @param Modifier	Callback delegate that will modify the project descriptor accordingly.
 	 */
-	static void UpdateProject_Impl(const FProjectDescriptorModifier* Modifier);
+	static UE_API void UpdateProject_Impl(const FProjectDescriptorModifier* Modifier);
 
 	/**
 	 * Updates the loaded game project file to the current version and modifies FProjectDescriptor accordingly to given modifier.
@@ -551,15 +553,17 @@ private:
 
 	 * @return true, if successful
 	 */
-	static bool UpdateGameProjectFile_Impl(const FString& ProjectFilename, const FString& EngineIdentifier, const FProjectDescriptorModifier* Modifier, FText& OutFailReason);
+	static UE_API bool UpdateGameProjectFile_Impl(const FString& ProjectFilename, const FString& EngineIdentifier, const FProjectDescriptorModifier* Modifier, FText& OutFailReason);
 
 private:
 
-	static TWeakPtr<SNotificationItem> UpdateGameProjectNotification;
-	static TWeakPtr<SNotificationItem> WarningProjectNameNotification;
+	static UE_API TWeakPtr<SNotificationItem> UpdateGameProjectNotification;
+	static UE_API TWeakPtr<SNotificationItem> WarningProjectNameNotification;
 
 	// Whether we should use AudioMixer for all platforms:
-	static bool bUseAudioMixerForAllPlatforms;
+	static UE_API bool bUseAudioMixerForAllPlatforms;
 
 	constexpr static const TCHAR IncludePathFormatString[] = TEXT("#include \"%s\"");
 };
+
+#undef UE_API

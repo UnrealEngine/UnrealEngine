@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -10,7 +10,7 @@ class IPropertyHandle;
 namespace UE::UniversalObjectLocator
 {
 
-class UNIVERSALOBJECTLOCATOREDITOR_API ILocatorFragmentEditorContext : public TSharedFromThis<ILocatorFragmentEditorContext>
+class ILocatorFragmentEditorContext : public TSharedFromThis<ILocatorFragmentEditorContext>
 {
 public:
 	virtual ~ILocatorFragmentEditorContext() = default;

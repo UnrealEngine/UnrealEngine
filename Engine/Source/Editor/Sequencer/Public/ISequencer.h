@@ -34,9 +34,6 @@
 #include "Widgets/SWidget.h"
 #include "ISequencerNumericTypeInterface.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "ITimeSlider.h"
-#endif
 #include "Bindings/MovieSceneCustomBinding.h"
 
 #include "ISequencer.generated.h"
@@ -331,7 +328,7 @@ public:
 	/**
 	* Create a new binding for the specified object
 	*/
-	SEQUENCER_API virtual FGuid CreateBinding(UObject& InObject, const UE::Sequencer::FCreateBindingParams& InParams) = 0;
+	virtual FGuid CreateBinding(UObject& InObject, const UE::Sequencer::FCreateBindingParams& InParams) = 0;
 
 	// Override from IMovieScenePlayer
 	FGuid CreateBinding(UMovieSceneSequence* InSequence, UObject* InObject) override;
@@ -894,7 +891,7 @@ public:
 	virtual TArray<FText> GetTrackFilterNames() const = 0;
 
 	/** Gets the Sequencer filter interface used to manage filters */
-	SEQUENCER_API virtual TSharedRef<ISequencerTrackFilters> GetFilterInterface() const = 0;
+	virtual TSharedRef<ISequencerTrackFilters> GetFilterInterface() const = 0;
 
 public:
 

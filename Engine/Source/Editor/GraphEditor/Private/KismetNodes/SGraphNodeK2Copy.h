@@ -6,25 +6,29 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SGraphPin;
 class SWidget;
 class UEdGraphPin;
 class UK2Node;
 struct FSlateBrush;
 
-class GRAPHEDITOR_API SGraphNodeK2Copy : public SGraphNodeK2Base
+class SGraphNodeK2Copy : public SGraphNodeK2Base
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeK2Copy) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UK2Node* InNode);
+	UE_API void Construct(const FArguments& InArgs, UK2Node* InNode);
 
 	//~ Begin SGraphNode Interface
-	virtual void UpdateGraphNode() override;
-	virtual TSharedRef<SWidget> CreateNodeContentArea() override;
-	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
-	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	UE_API virtual void UpdateGraphNode() override;
+	UE_API virtual TSharedRef<SWidget> CreateNodeContentArea() override;
+	UE_API virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
+	UE_API virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	//~ End SGraphNode Interface
 };
+
+#undef UE_API

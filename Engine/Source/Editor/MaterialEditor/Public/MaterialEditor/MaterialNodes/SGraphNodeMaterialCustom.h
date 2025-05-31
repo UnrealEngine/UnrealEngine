@@ -6,34 +6,38 @@
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 
-class MATERIALEDITOR_API SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
+#define UE_API MATERIALEDITOR_API
+
+class SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialCustom){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
 
 	UMaterialGraphNode* GetMaterialGraphNode() const {return MaterialNode;}
 
-	FText GetHlslText() const;
-	void OnCustomHlslTextCommited(const FText& InText, ETextCommit::Type InType);
+	UE_API FText GetHlslText() const;
+	UE_API void OnCustomHlslTextCommited(const FText& InText, ETextCommit::Type InType);
 
 protected:
 	// SGraphNode interface
-	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
-	virtual void CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox) override;
-	virtual EVisibility AdvancedViewArrowVisibility() const override;
-	virtual void OnAdvancedViewChanged( const ECheckBoxState NewCheckedState ) override;
-	virtual ECheckBoxState IsAdvancedViewChecked() const override;
-	virtual const FSlateBrush* GetAdvancedViewArrow() const override;
+	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual void CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual EVisibility AdvancedViewArrowVisibility() const override;
+	UE_API virtual void OnAdvancedViewChanged( const ECheckBoxState NewCheckedState ) override;
+	UE_API virtual ECheckBoxState IsAdvancedViewChecked() const override;
+	UE_API virtual const FSlateBrush* GetAdvancedViewArrow() const override;
 	// End of SGraphNode interface
 
 private:
-	EVisibility CodeVisibility() const;
+	UE_API EVisibility CodeVisibility() const;
 
 protected:
 	/** Shader text box */
 	TSharedPtr<FHLSLSyntaxHighlighterMarshaller> SyntaxHighlighter;
 	TSharedPtr<SMultiLineEditableTextBox> ShaderTextBox;
 };
+
+#undef UE_API

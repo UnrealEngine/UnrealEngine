@@ -10,25 +10,27 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class ITableRow;
 struct FSlateBrush;
 
-class CURVEEDITOR_API SCurveEditorTreeSelect : public SCompoundWidget
+class SCurveEditorTreeSelect : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCurveEditorTreeSelect){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow);
+	UE_API void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow);
 
 private:
 
-	FReply SelectAll();
+	UE_API FReply SelectAll();
 
-	const FSlateBrush* GetSelectBrush() const;
+	UE_API const FSlateBrush* GetSelectBrush() const;
 
-	EVisibility GetSelectVisibility() const;
+	UE_API EVisibility GetSelectVisibility() const;
 
 private:
 
@@ -36,3 +38,5 @@ private:
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
 	FCurveEditorTreeItemID TreeItemID;
 };
+
+#undef UE_API

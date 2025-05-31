@@ -12,6 +12,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "LevelEditorSequencerIntegration.generated.h"
 
+#define UE_API SEQUENCER_API
+
 class AActor;
 class FExtender;
 class FMenuBuilder;
@@ -112,124 +114,124 @@ struct TStructOpsTypeTraits<FLevelEditorSequencerUpdateGizmoTickFunction> : publ
 };
 
 
-class SEQUENCER_API FLevelEditorSequencerIntegration
+class FLevelEditorSequencerIntegration
 {
 public:
 
-	static FLevelEditorSequencerIntegration& Get();
+	static UE_API FLevelEditorSequencerIntegration& Get();
 
-	void Initialize(const FLevelEditorSequencerIntegrationOptions& Options);
+	UE_API void Initialize(const FLevelEditorSequencerIntegrationOptions& Options);
 
-	void AddSequencer(TSharedRef<ISequencer> InSequencer, const FLevelEditorSequencerIntegrationOptions& Options);
+	UE_API void AddSequencer(TSharedRef<ISequencer> InSequencer, const FLevelEditorSequencerIntegrationOptions& Options);
 
-	void OnSequencerReceivedFocus(TSharedRef<ISequencer> InSequencer);
+	UE_API void OnSequencerReceivedFocus(TSharedRef<ISequencer> InSequencer);
 
-	void RemoveSequencer(TSharedRef<ISequencer> InSequencer);
+	UE_API void RemoveSequencer(TSharedRef<ISequencer> InSequencer);
 
-	TArray<TWeakPtr<ISequencer>> GetSequencers();
+	UE_API TArray<TWeakPtr<ISequencer>> GetSequencers();
 	DECLARE_MULTICAST_DELEGATE(FOnSequencersChanged);
 	FOnSequencersChanged& GetOnSequencersChanged() { return OnSequencersChanged; };
 
 private:
 
 	/** Called before the world is going to be saved. The sequencer puts everything back to its initial state. */
-	void OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext);
+	UE_API void OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext);
 
 	/** Called after the world has been saved. The sequencer updates to the animated state. */
-	void OnPostSaveWorld(UWorld* World, FObjectPostSaveContext ObjectSaveContext);
+	UE_API void OnPostSaveWorld(UWorld* World, FObjectPostSaveContext ObjectSaveContext);
 
 	/** Called before any number of external actors are going to be saved. The sequencer puts everything back to its initial state. */
-	void OnPreSaveExternalActors(UWorld* World);
+	UE_API void OnPreSaveExternalActors(UWorld* World);
 
 	/** Called after any number of external actors has been saved. The sequencer puts everything back to its initial state. */
-	void OnPostSaveExternalActors(UWorld* World);
+	UE_API void OnPostSaveExternalActors(UWorld* World);
 
 	/** Called before asset validation is run on assets. The sequencer puts everything back to its initial state. */
-	void OnPreAssetValidation();
+	UE_API void OnPreAssetValidation();
 	
 	/** Called after asset validation has finished. The sequencer re-evaluates to hide the fact we did this from users. */
-	void OnPostAssetValidation();
+	UE_API void OnPostAssetValidation();
 
 	/** Called after a level has been added */
-	void OnLevelAdded(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelAdded(ULevel* InLevel, UWorld* InWorld);
 
 	/** Called after a level has been removed */
-	void OnLevelRemoved(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelRemoved(ULevel* InLevel, UWorld* InWorld);
 
 	/** Called after a new level has been created. The sequencer editor mode needs to be enabled. */
-	void OnNewCurrentLevel();
+	UE_API void OnNewCurrentLevel();
 
 	/** Called after a map has been opened. The sequencer editor mode needs to be enabled. */
-	void OnMapOpened(const FString& Filename, bool bLoadAsTemplate);
+	UE_API void OnMapOpened(const FString& Filename, bool bLoadAsTemplate);
 
 	/** Called when new actors are dropped in the viewport. */
-	void OnNewActorsDropped(const TArray<UObject*>& DroppedObjects, const TArray<AActor*>& DroppedActors);
+	UE_API void OnNewActorsDropped(const TArray<UObject*>& DroppedObjects, const TArray<AActor*>& DroppedActors);
 
 	/** Called when viewport tab content changes. */
-	void OnTabContentChanged();
+	UE_API void OnTabContentChanged();
 
 	/** Called when the map is changed. */
-	void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
+	UE_API void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
 
 	/** Called before a PIE session begins. */
-	void OnPreBeginPIE(bool bIsSimulating);
+	UE_API void OnPreBeginPIE(bool bIsSimulating);
 
 	/** Called after a PIE session ends. */
-	void OnEndPIE(bool bIsSimulating);
+	UE_API void OnEndPIE(bool bIsSimulating);
 
 	/** Called after PIE session ends and maps have been cleaned up */
-	void OnEndPlayMap();
+	UE_API void OnEndPlayMap();
 
 	/** Handles the actor selection changing externally .*/
-	void OnActorSelectionChanged( UObject* );
+	UE_API void OnActorSelectionChanged( UObject* );
 
 	/** Called when an actor label has changed */
-	void OnActorLabelChanged(AActor* ChangedActor);
+	UE_API void OnActorLabelChanged(AActor* ChangedActor);
 
 	/** Called when sequencer has been evaluated */
-	void OnSequencerEvaluated();
+	UE_API void OnSequencerEvaluated();
 
 	/** Called when bindings have changed */
-	void OnMovieSceneBindingsChanged();
+	UE_API void OnMovieSceneBindingsChanged();
 
 	/** Called when data has changed */
-	void OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType);
+	UE_API void OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType);
 
 	/** Called when allow edits mode has changed */
-	void OnAllowEditsModeChanged(EAllowEditsMode AllowEditsMode);
+	UE_API void OnAllowEditsModeChanged(EAllowEditsMode AllowEditsMode);
 
 	/** Called when the user begins playing/scrubbing */
-	void OnBeginDeferUpdates();
+	UE_API void OnBeginDeferUpdates();
 
 	/** Called when the user stops playing/scrubbing */
-	void OnEndDeferUpdates();
+	UE_API void OnEndDeferUpdates();
 
 	/** Called to determine whether a binding is visible in the tree view */
-	bool IsBindingVisible(const FMovieSceneBinding& InBinding);
+	UE_API bool IsBindingVisible(const FMovieSceneBinding& InBinding);
 
-	void RegisterMenus();
+	UE_API void RegisterMenus();
 
-	void MakeBrowseToSelectedActorSubMenu(UToolMenu* Menu);
-	void BrowseToSelectedActor(AActor* Actor, FSequencer* Sequencer, FMovieSceneSequenceID SequenceId);
+	UE_API void MakeBrowseToSelectedActorSubMenu(UToolMenu* Menu);
+	UE_API void BrowseToSelectedActor(AActor* Actor, FSequencer* Sequencer, FMovieSceneSequenceID SequenceId);
 
-	bool IsPropertyReadOnly(const FPropertyAndParent& InPropertyAndParent);
+	UE_API bool IsPropertyReadOnly(const FPropertyAndParent& InPropertyAndParent);
 
 private:
 
-	void ActivateSequencerEditorMode();
-	void DeactivateSequencerEditorMode();
-	void AddLevelViewportMenuExtender();
-	void BindDetailHandler(const FLevelEditorSequencerIntegrationOptions& Options);
-	void ActivateDetailHandler();
-	void AttachOutlinerColumn();
-	void DetachOutlinerColumn();
-	void ActivateRealtimeViewports();
-	void RestoreRealtimeViewports();
-	void RestoreToSavedState(UWorld* World);
-	void ResetToAnimatedState(UWorld* World);
+	UE_API void ActivateSequencerEditorMode();
+	UE_API void DeactivateSequencerEditorMode();
+	UE_API void AddLevelViewportMenuExtender();
+	UE_API void BindDetailHandler(const FLevelEditorSequencerIntegrationOptions& Options);
+	UE_API void ActivateDetailHandler();
+	UE_API void AttachOutlinerColumn();
+	UE_API void DetachOutlinerColumn();
+	UE_API void ActivateRealtimeViewports();
+	UE_API void RestoreRealtimeViewports();
+	UE_API void RestoreToSavedState(UWorld* World);
+	UE_API void ResetToAnimatedState(UWorld* World);
 
-	void BackupSpawnablePilotData();
-	void RestoreSpawnablePilotData();
+	UE_API void BackupSpawnablePilotData();
+	UE_API void RestoreSpawnablePilotData();
 
 	struct FSequencerAndOptions
 	{
@@ -242,16 +244,16 @@ private:
 
 public:
 	
-	TSharedRef< ISceneOutlinerColumn > CreateSequencerInfoColumn( ISceneOutliner& SceneOutliner ) const;
-	TSharedRef< ISceneOutlinerColumn > CreateSequencerSpawnableColumn( ISceneOutliner& SceneOutliner ) const;
+	UE_API TSharedRef< ISceneOutlinerColumn > CreateSequencerInfoColumn( ISceneOutliner& SceneOutliner ) const;
+	UE_API TSharedRef< ISceneOutlinerColumn > CreateSequencerSpawnableColumn( ISceneOutliner& SceneOutliner ) const;
 
 private:
 
-	void IterateAllSequencers(TFunctionRef<void(FSequencer&, const FLevelEditorSequencerIntegrationOptions& Options)>) const;
-	void UpdateDetails(bool bForceRefresh = false);
+	UE_API void IterateAllSequencers(TFunctionRef<void(FSequencer&, const FLevelEditorSequencerIntegrationOptions& Options)>) const;
+	UE_API void UpdateDetails(bool bForceRefresh = false);
 
-	FLevelEditorSequencerIntegration();
-	~FLevelEditorSequencerIntegration();
+	UE_API FLevelEditorSequencerIntegration();
+	UE_API ~FLevelEditorSequencerIntegration();
 
 private:
 	FAcquiredResources AcquiredResources;
@@ -267,3 +269,5 @@ private:
 	FLevelEditorSequencerUpdateGizmoTickFunction UpdateGizmoTickFunction;
 
 };
+
+#undef UE_API

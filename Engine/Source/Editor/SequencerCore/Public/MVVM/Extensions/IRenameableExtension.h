@@ -5,6 +5,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Delegates/Delegate.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FText;
 
 namespace UE
@@ -12,11 +14,11 @@ namespace UE
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API IRenameableExtension
+class IRenameableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IRenameableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IRenameableExtension)
 
 	virtual ~IRenameableExtension(){}
 
@@ -25,7 +27,7 @@ public:
 	virtual bool CanRename() const = 0;
 	virtual void Rename(const FText& NewName) = 0;
 
-	bool IsRenameValid(const FText& NewName, FText& OutErrorMessage) const;
+	UE_API bool IsRenameValid(const FText& NewName, FText& OutErrorMessage) const;
 
 private:
 
@@ -39,3 +41,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "SGraphPin.h"
 
+#define UE_API GRAPHEDITOR_API
+
 /////////////////////////////////////////////////////
 // FGraphSplineOverlapResult
 
-struct GRAPHEDITOR_API FGraphSplineOverlapResult
+struct FGraphSplineOverlapResult
 {
 public:
 	FGraphSplineOverlapResult(bool InCloseToSpline = false)
@@ -42,7 +44,7 @@ public:
 		return DistanceSquared < FLT_MAX;
 	}
 
-	void ComputeBestPin();
+	UE_API void ComputeBestPin();
 
 	float GetDistanceSquared() const
 	{
@@ -77,8 +79,8 @@ public:
 	FGraphPinHandle GetPin1Handle() const { return Pin1Handle; }
 	FGraphPinHandle GetPin2Handle() const { return Pin2Handle; }
 
-	bool GetPins(const class SGraphPanel& InGraphPanel, UEdGraphPin*& OutPin1, UEdGraphPin*& OutPin2) const;
-	void GetPinWidgets(const class SGraphPanel& InGraphPanel, TSharedPtr<class SGraphPin>& OutPin1, TSharedPtr<class SGraphPin>& OutPin2) const;
+	UE_API bool GetPins(const class SGraphPanel& InGraphPanel, UEdGraphPin*& OutPin1, UEdGraphPin*& OutPin2) const;
+	UE_API void GetPinWidgets(const class SGraphPanel& InGraphPanel, TSharedPtr<class SGraphPin>& OutPin1, TSharedPtr<class SGraphPin>& OutPin2) const;
 
 protected:
 	FGraphPinHandle Pin1Handle;
@@ -91,3 +93,5 @@ protected:
 	float DistanceSquaredToPin2;
 	bool  bCloseToSpline;
 };
+
+#undef UE_API

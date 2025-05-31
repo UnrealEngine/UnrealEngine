@@ -23,8 +23,8 @@ class IDetailsView;
 class ISequencer;
 
 // Helper UObject for editing optional track row metadata not in-place. A UObject instead of a UStruct because we need to support instanced sub objects (conditions)
-UCLASS(CollapseCategories)
-class MOVIESCENETOOLS_API UMovieSceneTrackRowMetadataHelper : public UObject
+UCLASS(MinimalAPI, CollapseCategories)
+class UMovieSceneTrackRowMetadataHelper : public UObject
 {
 	GENERATED_BODY()
 

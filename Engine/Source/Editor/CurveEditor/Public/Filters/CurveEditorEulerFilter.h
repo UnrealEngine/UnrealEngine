@@ -11,16 +11,18 @@
 
 #include "CurveEditorEulerFilter.generated.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class UObject;
 struct FCurveModelID;
 struct FKeyHandleSet;
 
-UCLASS(DisplayName = "Euler", meta = (
+UCLASS(MinimalAPI, DisplayName = "Euler", meta = (
 	CurveEditorLabel = "Euler Filter",
 	CurveEditorDescription = "Uses the Euler filter to correct jumps in rotation caused by angle wrapping or gimbal lock. For example, instead of wrapping around with a large jump from 178° to -178°, it smoothly interpolates a 4° transition, ensuring natural and continuous movement.")
 	)
-class CURVEEDITOR_API UCurveEditorEulerFilter : public UCurveEditorFilterBase
+class UCurveEditorEulerFilter : public UCurveEditorFilterBase
 {
 	GENERATED_BODY()
 public:
@@ -28,7 +30,9 @@ public:
 protected:
 
 	//~ Begin UCurveEditorFilterBase Interface
-	virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
-	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
+	UE_API virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
+	UE_API virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 	//~ End UCurveEditorFilterBase Interface
 };
+
+#undef UE_API

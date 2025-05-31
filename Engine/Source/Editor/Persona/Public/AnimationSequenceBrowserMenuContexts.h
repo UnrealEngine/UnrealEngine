@@ -10,8 +10,8 @@
 
 class SAnimationSequenceBrowser;
 
-UCLASS(BlueprintType)
-class PERSONA_API UAnimationSequenceBrowserContextMenuContext : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimationSequenceBrowserContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 

@@ -6,6 +6,8 @@
 #include "IPropertyTypeCustomization.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class FAssetThumbnailPool;
 class FDetailCategoryImpl;
 
@@ -14,7 +16,7 @@ class FDetailCategoryImpl;
  * This widget is generally used in the property editor to display a struct as a single row, like with an FColor.
  * Properties passed in that do not have a header customization will return a null widget.
  */
-class PROPERTYEDITOR_API SStandaloneCustomizedValueWidget : public SCompoundWidget, public IPropertyTypeCustomizationUtils
+class SStandaloneCustomizedValueWidget : public SCompoundWidget, public IPropertyTypeCustomizationUtils
 {
 public:
 	SLATE_BEGIN_ARGS( SStandaloneCustomizedValueWidget )
@@ -23,10 +25,10 @@ public:
 		SLATE_ARGUMENT( TSharedPtr<FDetailCategoryImpl>, ParentCategory)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs,
+	UE_API void Construct(const FArguments& InArgs,
 		TSharedPtr<IPropertyTypeCustomization> InCustomizationInterface, TSharedRef<IPropertyHandle> InPropertyHandle);
 
-	virtual TSharedPtr<FAssetThumbnailPool> GetThumbnailPool() const override;
+	UE_API virtual TSharedPtr<FAssetThumbnailPool> GetThumbnailPool() const override;
 
 private:
 	TWeakPtr<FDetailCategoryImpl> ParentCategory;
@@ -34,3 +36,5 @@ private:
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TSharedPtr<FDetailWidgetRow> CustomPropertyWidget;
 };
+
+#undef UE_API

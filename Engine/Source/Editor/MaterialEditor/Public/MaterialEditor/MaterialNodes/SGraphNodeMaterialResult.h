@@ -7,26 +7,30 @@
 #include "SNodePanel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class FGraphNodeMetaData;
 class UMaterialGraphNode_Root;
 
-class MATERIALEDITOR_API SGraphNodeMaterialResult : public SGraphNode
+class SGraphNodeMaterialResult : public SGraphNode
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialResult){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode_Root* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode_Root* InNode);
 
 	// SGraphNode interface
-	virtual void CreatePinWidgets() override;
-	virtual void PopulateMetaTag(FGraphNodeMetaData* TagMeta) const override;
+	UE_API virtual void CreatePinWidgets() override;
+	UE_API virtual void PopulateMetaTag(FGraphNodeMetaData* TagMeta) const override;
 	// End of SGraphNode interface
 
 	// SNodePanel::SNode interface
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 	// End of SNodePanel::SNode interface
 
 private:
 	UMaterialGraphNode_Root* RootNode;
 };
+
+#undef UE_API

@@ -21,13 +21,13 @@ DECLARE_LOG_CATEGORY_EXTERN(LogStaticMeshEditorSubsystem, Log, All);
 * UStaticMeshEditorSubsystem
 * Subsystem for exposing static mesh functionality to scripts
 */
-UCLASS()
-class STATICMESHEDITOR_API UStaticMeshEditorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UStaticMeshEditorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UStaticMeshEditorSubsystem();
+	STATICMESHEDITOR_API UStaticMeshEditorSubsystem();
 
 	/**
 	 * Remove then add LODs on a static mesh.
@@ -42,7 +42,7 @@ public:
 	 * No action will be performed if ReductionOptions.ReductionSettings is empty
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 SetLodsWithNotification(UStaticMesh* StaticMesh, const FStaticMeshReductionOptions& ReductionOptions, bool bApplyChanges);
+	STATICMESHEDITOR_API int32 SetLodsWithNotification(UStaticMesh* StaticMesh, const FStaticMeshReductionOptions& ReductionOptions, bool bApplyChanges);
 
 	/**
 	 * Same as SetLodsWithNotification but changes are applied.
@@ -60,7 +60,7 @@ public:
 	 * @param OutReductionOptions - The reduction settings where we copy the reduction options.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	void GetLodReductionSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshReductionSettings& OutReductionOptions);
+	STATICMESHEDITOR_API void GetLodReductionSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshReductionSettings& OutReductionOptions);
 
 	/**
 	 * Set the LOD reduction for the specified LOD index.
@@ -69,7 +69,7 @@ public:
 	 * @param ReductionOptions - The reduction settings we want to apply to the LOD.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	void SetLodReductionSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshReductionSettings& ReductionOptions);
+	STATICMESHEDITOR_API void SetLodReductionSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshReductionSettings& ReductionOptions);
 
 	/**
 	 * Copy the build options with the specified LOD build settings.
@@ -78,7 +78,7 @@ public:
 	 * @param OutBuildOptions - The build settings where we copy the build options.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	void GetLodBuildSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshBuildSettings& OutBuildOptions);
+	STATICMESHEDITOR_API void GetLodBuildSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshBuildSettings& OutBuildOptions);
 
 	/**
 	 * Set the LOD build options for the specified LOD index.
@@ -87,7 +87,7 @@ public:
 	 * @param BuildOptions - The build settings we want to apply to the LOD.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	void SetLodBuildSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshBuildSettings& BuildOptions);
+	STATICMESHEDITOR_API void SetLodBuildSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshBuildSettings& BuildOptions);
 
 	/**
 	 * Get the LODGroup for the specified static mesh
@@ -95,7 +95,7 @@ public:
 	 * @return LODGroup
 	 */
 	UFUNCTION(BlueprintCallable,Category = "Editor Scripting | StaticMesh")
-	FName GetLODGroup(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API FName GetLODGroup(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Set the LODGroup for the specified static mesh
@@ -105,7 +105,7 @@ public:
 	 * @return Success
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	bool SetLODGroup(UStaticMesh* StaticMesh, FName LODGroup, bool bRebuildImmediately=true);
+	STATICMESHEDITOR_API bool SetLODGroup(UStaticMesh* StaticMesh, FName LODGroup, bool bRebuildImmediately=true);
 	
 	/**
 	 * Import or re-import a LOD into the specified base mesh. If the LOD do not exist it will import it and add it to the base static mesh. If the LOD already exist it will re-import the specified LOD.
@@ -117,7 +117,7 @@ public:
 	 * @return the index of the LOD that was imported or re-imported. Will return INDEX_NONE if anything goes bad.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	int32 ImportLOD(UStaticMesh* BaseStaticMesh, const int32 LODIndex, const FString& SourceFilename);
+	STATICMESHEDITOR_API int32 ImportLOD(UStaticMesh* BaseStaticMesh, const int32 LODIndex, const FString& SourceFilename);
 
 	/**
 	 * Re-import all the custom LODs present in the specified static mesh.
@@ -127,7 +127,7 @@ public:
 	 * @return true if re-import all LODs works, false otherwise see log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh", meta=(ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs"))
-	bool ReimportAllCustomLODs(UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API bool ReimportAllCustomLODs(UStaticMesh* StaticMesh);
 	/**
 	 * Adds or create a LOD at DestinationLodIndex using the geometry from SourceStaticMesh SourceLodIndex
 	 * @param	DestinationStaticMesh		The static mesh to set the LOD in.
@@ -140,7 +140,7 @@ public:
 	 *			A negative value indicates that the LOD was not set. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 SetLodFromStaticMesh(UStaticMesh* DestinationStaticMesh, int32 DestinationLodIndex, UStaticMesh* SourceStaticMesh, int32 SourceLodIndex, bool bReuseExistingMaterialSlots);
+	STATICMESHEDITOR_API int32 SetLodFromStaticMesh(UStaticMesh* DestinationStaticMesh, int32 DestinationLodIndex, UStaticMesh* SourceStaticMesh, int32 SourceLodIndex, bool bReuseExistingMaterialSlots);
 
 	/**
 	 * Get number of LODs present on a static mesh.
@@ -149,7 +149,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetLodCount(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API int32 GetLodCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Remove LODs on a static mesh except LOD 0.
@@ -157,7 +157,7 @@ public:
 	 * @return A boolean indicating if the removal was successful, true, or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool RemoveLods(UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API bool RemoveLods(UStaticMesh* StaticMesh);
 
 	/**
 	 * Get an array of LOD screen sizes for evaluation.
@@ -165,7 +165,7 @@ public:
 	 * @return array of LOD screen sizes.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	TArray<float> GetLodScreenSizes(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API TArray<float> GetLodScreenSizes(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Set LOD screen sizes.
@@ -174,7 +174,7 @@ public:
 	 * @return A boolean indicating if setting the screen sizes was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool SetLodScreenSizes(UStaticMesh* StaticMesh, const TArray<float>& ScreenSizes);
+	STATICMESHEDITOR_API bool SetLodScreenSizes(UStaticMesh* StaticMesh, const TArray<float>& ScreenSizes);
 
 public:
 
@@ -189,7 +189,7 @@ public:
 	 * @return true if the nanite hi-res mesh import/re-import is successful, false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	bool ImportNaniteHiResMesh(UStaticMesh* StaticMesh, const FString& SourceFilename, bool bShowDialogWhenFileMissing);
+	STATICMESHEDITOR_API bool ImportNaniteHiResMesh(UStaticMesh* StaticMesh, const FString& SourceFilename, bool bShowDialogWhenFileMissing);
 
 	/**
 	* Get the Nanite hi-res source filename
@@ -197,7 +197,7 @@ public:
 	* @return the source filename use by the static mesh nanite hi-res.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	FString GetNaniteSourceFilename(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API FString GetNaniteSourceFilename(const UStaticMesh* StaticMesh);
 
 	/**
 	* Update the Nanite hi-res source filename.
@@ -206,7 +206,7 @@ public:
 	* @return true if the source filename was updated (cleared or replace by an existing filename), false otherwise.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
-	bool UpdateNaniteSourceFilename(UStaticMesh* StaticMesh, const FString& NewSourceFilename);
+	STATICMESHEDITOR_API bool UpdateNaniteSourceFilename(UStaticMesh* StaticMesh, const FString& NewSourceFilename);
 
 	/**
 	* Get the Nanite Settings for the mesh
@@ -214,7 +214,7 @@ public:
 	* @return FMeshNaniteSettings struct for the given static mesh
 	*/
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	FMeshNaniteSettings GetNaniteSettings(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API FMeshNaniteSettings GetNaniteSettings(const UStaticMesh* StaticMesh);
 
 	/**
 	* Get the Nanite Settings for the mesh
@@ -223,7 +223,7 @@ public:
 	* @param bApplyChanges     Indicates if changes must be applied or not.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void SetNaniteSettings(UStaticMesh* StaticMesh, FMeshNaniteSettings NaniteSettings, bool bApplyChanges=true);
+	STATICMESHEDITOR_API void SetNaniteSettings(UStaticMesh* StaticMesh, FMeshNaniteSettings NaniteSettings, bool bApplyChanges=true);
 
 
 	
@@ -238,7 +238,7 @@ public:
 	 * A negative value indicates the addition failed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 AddSimpleCollisionsWithNotification(UStaticMesh* StaticMesh, const EScriptCollisionShapeType ShapeType, bool bApplyChanges);
+	STATICMESHEDITOR_API int32 AddSimpleCollisionsWithNotification(UStaticMesh* StaticMesh, const EScriptCollisionShapeType ShapeType, bool bApplyChanges);
 
 	/**
 	 * Same as AddSimpleCollisionsWithNotification but changes are automatically applied.
@@ -256,7 +256,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetSimpleCollisionCount(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API int32 GetSimpleCollisionCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Get the Collision Trace behavior of a static mesh
@@ -264,7 +264,7 @@ public:
 	 * @return the Collision Trace behavior.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Get number of convex collisions present on a static mesh.
@@ -273,7 +273,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetConvexCollisionCount(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API int32 GetConvexCollisionCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Add a convex collision to a static mesh.
@@ -287,7 +287,7 @@ public:
 	 * @return A boolean indicating if the addition was successful or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool SetConvexDecompositionCollisionsWithNotification(UStaticMesh* StaticMesh, int32 HullCount, int32 MaxHullVerts, int32 HullPrecision, bool bApplyChanges);
+	STATICMESHEDITOR_API bool SetConvexDecompositionCollisionsWithNotification(UStaticMesh* StaticMesh, int32 HullCount, int32 MaxHullVerts, int32 HullPrecision, bool bApplyChanges);
 
 	/**
 	 * Compute convex collisions for a set of static meshes.
@@ -301,7 +301,7 @@ public:
 	 * @return A boolean indicating if the addition was successful or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool BulkSetConvexDecompositionCollisionsWithNotification(const TArray<UStaticMesh*>& StaticMeshes, int32 HullCount, int32 MaxHullVerts, int32 HullPrecision, bool bApplyChanges);
+	STATICMESHEDITOR_API bool BulkSetConvexDecompositionCollisionsWithNotification(const TArray<UStaticMesh*>& StaticMeshes, int32 HullCount, int32 MaxHullVerts, int32 HullPrecision, bool bApplyChanges);
 
 	/**
 	 * Same as SetConvexDecompositionCollisionsWithNotification but changes are automatically applied.
@@ -329,7 +329,7 @@ public:
 	 * @return A boolean indicating if the removal was successful or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool RemoveCollisionsWithNotification(UStaticMesh* StaticMesh, bool bApplyChanges);
+	STATICMESHEDITOR_API bool RemoveCollisionsWithNotification(UStaticMesh* StaticMesh, bool bApplyChanges);
 
 	/**
 	 * Same as RemoveCollisionsWithNotification but changes are applied.
@@ -344,7 +344,7 @@ private:
 	/**
 	* Checks if section and lod indices are valid indices.
 	*/
-	static bool CanModifyStaticMeshSection(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex, const FString& LogFunctionName);
+	static STATICMESHEDITOR_API bool CanModifyStaticMeshSection(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex, const FString& LogFunctionName);
 
 public:
 	/**
@@ -355,7 +355,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Checks if a specific LOD mesh section can cast shadows.
@@ -364,7 +364,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool IsSectionCastShadowEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API bool IsSectionCastShadowEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Enables/disables mesh section collision for a specific LOD.
@@ -374,7 +374,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionCollision(UStaticMesh* StaticMesh, bool bCollisionEnabled, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void EnableSectionCollision(UStaticMesh* StaticMesh, bool bCollisionEnabled, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Checks if a specific LOD mesh section has collision.
@@ -384,7 +384,7 @@ public:
 	 * @return True if the collision is enabled for the specified LOD of the StaticMesh section.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool IsSectionCollisionEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API bool IsSectionCollisionEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Enables/disables mesh section's visibility in ray tracing for a specific LOD.
@@ -394,7 +394,7 @@ public:
 	 * @param	SectionIndex			Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionVisibleInRayTracing(UStaticMesh* StaticMesh, bool bVisibleInRayTracing, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void EnableSectionVisibleInRayTracing(UStaticMesh* StaticMesh, bool bVisibleInRayTracing, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Checks if a specific LOD mesh section is visible in ray tracing.
@@ -403,7 +403,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool IsSectionVisibleInRayTracingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API bool IsSectionVisibleInRayTracingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Enables/disables mesh section affects distance field lighting for a specific LOD.
@@ -413,7 +413,7 @@ public:
 	 * @param	SectionIndex					Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionAffectDistanceFieldLighting(UStaticMesh* StaticMesh, bool bAffectDistanceFieldLighting, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void EnableSectionAffectDistanceFieldLighting(UStaticMesh* StaticMesh, bool bAffectDistanceFieldLighting, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Checks if a specific LOD mesh section affects distance field lighting.
@@ -422,7 +422,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool IsSectionAffectDistanceFieldLightingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API bool IsSectionAffectDistanceFieldLightingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 
 	/**
@@ -433,7 +433,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionForceOpaque(UStaticMesh* StaticMesh, bool bForceOpaque, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void EnableSectionForceOpaque(UStaticMesh* StaticMesh, bool bForceOpaque, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Checks if a specific LOD mesh section is forced to be opaque.
@@ -442,7 +442,7 @@ public:
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool IsSectionForceOpaqueEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API bool IsSectionForceOpaqueEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 public:
 	/**
@@ -453,7 +453,7 @@ public:
 	* @param	SectionIndex		Index of the StaticMesh Section.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void SetLODMaterialSlot(UStaticMesh* StaticMesh, int32 MaterialSlotIndex, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API void SetLODMaterialSlot(UStaticMesh* StaticMesh, int32 MaterialSlotIndex, int32 LODIndex, int32 SectionIndex);
 
 	/**
 	 * Gets the material slot used for a specific LOD section.
@@ -463,31 +463,31 @@ public:
 	 * @return  MaterialSlotIndex	Index of the material slot used by the section or INDEX_NONE in case of error.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetLODMaterialSlot(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	STATICMESHEDITOR_API int32 GetLODMaterialSlot(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/** Check whether a static mesh has vertex colors */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool HasVertexColors(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API bool HasVertexColors(const UStaticMesh* StaticMesh);
 
 	/** Check whether a static mesh component has vertex colors */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool HasInstanceVertexColors(const UStaticMeshComponent* StaticMeshComponent);
+	STATICMESHEDITOR_API bool HasInstanceVertexColors(const UStaticMeshComponent* StaticMeshComponent);
 
 	/** Set Generate Lightmap UVs for StaticMesh */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities", meta = (ScriptName = "SetGenerateLightmapUv"))
-	bool SetGenerateLightmapUVs(UStaticMesh* StaticMesh, bool bGenerateLightmapUVs);
+	STATICMESHEDITOR_API bool SetGenerateLightmapUVs(UStaticMesh* StaticMesh, bool bGenerateLightmapUVs);
 
 	/** Get number of StaticMesh verts for an LOD */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	int32 GetNumberVerts(const UStaticMesh* StaticMesh, int32 LODIndex);
+	STATICMESHEDITOR_API int32 GetNumberVerts(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/** Get number of Materials for a StaticMesh */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	int32 GetNumberMaterials(const UStaticMesh* StaticMesh);
+	STATICMESHEDITOR_API int32 GetNumberMaterials(const UStaticMesh* StaticMesh);
 
 	/** Sets StaticMeshFlag bAllowCPUAccess  */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void SetAllowCPUAccess(UStaticMesh* StaticMesh, bool bAllowCPUAccess);
+	STATICMESHEDITOR_API void SetAllowCPUAccess(UStaticMesh* StaticMesh, bool bAllowCPUAccess);
 
 public:
 
@@ -498,7 +498,7 @@ public:
 	 * @return the number of UV channels.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetNumUVChannels(const UStaticMesh* StaticMesh, int32 LODIndex);
+	STATICMESHEDITOR_API int32 GetNumUVChannels(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/**
 	 * Adds an empty UV channel at the end of the existing channels on the given LOD of a StaticMesh.
@@ -507,7 +507,7 @@ public:
 	 * @return true if a UV channel was added.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool AddUVChannel(UStaticMesh* StaticMesh, int32 LODIndex);
+	STATICMESHEDITOR_API bool AddUVChannel(UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/**
 	 * Inserts an empty UV channel at the specified channel index on the given LOD of a StaticMesh.
@@ -517,7 +517,7 @@ public:
 	 * @return true if a UV channel was added.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool InsertUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex);
+	STATICMESHEDITOR_API bool InsertUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex);
 
 	/**
 	 * Removes the UV channel at the specified channel index on the given LOD of a StaticMesh.
@@ -527,7 +527,7 @@ public:
 	 * @return true if the UV channel was removed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool RemoveUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex);
+	STATICMESHEDITOR_API bool RemoveUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex);
 
 	/**
 	 * Generates planar UV mapping in the specified UV channel on the given LOD of a StaticMesh.
@@ -540,7 +540,7 @@ public:
 	 * @return true if the UV mapping was generated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool GeneratePlanarUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling);
+	STATICMESHEDITOR_API bool GeneratePlanarUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling);
 
 	/**
 	 * Generates cylindrical UV mapping in the specified UV channel on the given LOD of a StaticMesh.
@@ -553,7 +553,7 @@ public:
 	 * @return true if the UV mapping was generated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool GenerateCylindricalUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling);
+	STATICMESHEDITOR_API bool GenerateCylindricalUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling);
 
 	/**
 	 * Generates box UV mapping in the specified UV channel on the given LOD of a StaticMesh.
@@ -566,7 +566,7 @@ public:
 	 * @return true if the UV mapping was generated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	bool GenerateBoxUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector& Size);
+	STATICMESHEDITOR_API bool GenerateBoxUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector& Size);
 
 	/**
 	 * Find the references of the material MaterialToReplaced on all the MeshComponents provided and replace it by NewMaterial.
@@ -575,7 +575,7 @@ public:
 	 * @param	NewMaterial				Material to replace MaterialToBeReplaced by.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void ReplaceMeshComponentsMaterials(const TArray<class UMeshComponent*>& MeshComponents, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
+	STATICMESHEDITOR_API void ReplaceMeshComponentsMaterials(const TArray<class UMeshComponent*>& MeshComponents, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
 
 	/**
 	 * Find the references of the material MaterialToReplaced on all the MeshComponents of all the Actors provided and replace it by NewMaterial.
@@ -584,7 +584,7 @@ public:
 	 * @param	NewMaterial				Material to replace MaterialToBeReplaced by.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void ReplaceMeshComponentsMaterialsOnActors(const TArray<class AActor*>& Actors, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
+	STATICMESHEDITOR_API void ReplaceMeshComponentsMaterialsOnActors(const TArray<class AActor*>& Actors, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
 
 	/**
 	 * Find the references of the mesh MeshToBeReplaced on all the MeshComponents provided and replace it by NewMesh.
@@ -594,7 +594,7 @@ public:
 	 * @param	NewMesh					Mesh to replace MeshToBeReplaced by.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void ReplaceMeshComponentsMeshes(const TArray<class UStaticMeshComponent*>& MeshComponents, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
+	STATICMESHEDITOR_API void ReplaceMeshComponentsMeshes(const TArray<class UStaticMeshComponent*>& MeshComponents, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
 
 	/**
 	 * Find the references of the mesh MeshToBeReplaced on all the MeshComponents of all the Actors provided and replace it by NewMesh.
@@ -603,7 +603,7 @@ public:
 	 * @param	NewMesh					Mesh to replace MeshToBeReplaced by.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void ReplaceMeshComponentsMeshesOnActors(const TArray<class AActor*>& Actors, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
+	STATICMESHEDITOR_API void ReplaceMeshComponentsMeshesOnActors(const TArray<class AActor*>& Actors, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
 
 		/**
 	 * Create a new Actor in the level that contains a duplicate of all the Actors Static Meshes Component.
@@ -614,7 +614,7 @@ public:
 	 * @return The new created actor.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep")
-	class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FJoinStaticMeshActorsOptions& JoinOptions);
+	STATICMESHEDITOR_API class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FJoinStaticMeshActorsOptions& JoinOptions);
 
 	/**
 	 * Merge the meshes into a unique mesh with the provided StaticMeshActors. There are multiple options on how to merge the meshes and their materials.
@@ -626,7 +626,7 @@ public:
 	 * @return	if the operation is successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep")
-	bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FMergeStaticMeshActorsOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	STATICMESHEDITOR_API bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FMergeStaticMeshActorsOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 
 	/**
 	 * Build a proxy mesh actor that can replace a set of mesh actors.
@@ -636,7 +636,7 @@ public:
 	 * @return  Success of the proxy creation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep")
-	bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	STATICMESHEDITOR_API bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5

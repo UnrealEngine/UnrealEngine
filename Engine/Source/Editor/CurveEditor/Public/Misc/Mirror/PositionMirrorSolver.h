@@ -7,6 +7,8 @@
 #include "CurveEditorTypes.h"
 #include "UniformMirrorSolver.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 template<typename OptionalType> struct TOptional;
 
@@ -29,7 +31,7 @@ namespace UE::CurveEditor
  * 
  * @note This class only recalculates key positions. To adjust the tangents of the keys use e.g. FTangentMirrorSolver.
  */
-class CURVEEDITOR_API FPositionMirrorSolver
+class FPositionMirrorSolver
 {
 public:
 	
@@ -41,7 +43,7 @@ public:
 	 * @param InStartY The height of the line that is moved. It determines how the tangents are interpolated.
 	 * @param InMiddlePointY The height of the line on which the points are moved.
 	 */
-	explicit FPositionMirrorSolver(
+	UE_API explicit FPositionMirrorSolver(
 		FCurveEditor& InCurveEditor UE_LIFETIMEBOUND,
 		double InStartY, double InMiddlePointY
 		);
@@ -57,10 +59,10 @@ public:
 	 * @param InPositions The positions of the keys, if you have them already (optimization). If not, pass in empty and the key positions are determined.
 	 * @return Whether any of the keys can be interpolated (only user specified tangents can be interpolated).
 	 */
-	bool AddKeyPositions(const FCurveModelID& InCurveId, TArray<FKeyHandle> InKeys, TArray<FKeyPosition> InPositions = {});
+	UE_API bool AddKeyPositions(const FCurveModelID& InCurveId, TArray<FKeyHandle> InKeys, TArray<FKeyPosition> InPositions = {});
 	
 	/** Recomputes the tangents angles and updates the key attributes. */
-	void OnMoveEdge(double InDraggedEdgeHeight);
+	UE_API void OnMoveEdge(double InDraggedEdgeHeight);
 	
 private:
 	
@@ -90,3 +92,4 @@ private:
 };
 }
 
+#undef UE_API

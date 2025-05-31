@@ -25,6 +25,8 @@
 
 #include "EdModeInteractiveToolsContext.generated.h"
 
+#define UE_API UNREALED_API
+
 class FCanvas;
 class FEdMode;
 class FEditorModeTools;
@@ -59,34 +61,34 @@ struct FToolBuilderState;
  * called from the FEdMode functions of the same name. These will handle the data type
  * conversions and forwarding calls necessary to operate the ToolsContext
  */
-UCLASS(Transient)
-class UNREALED_API UEditorInteractiveToolsContext : public UInteractiveToolsContext
+UCLASS(MinimalAPI, Transient)
+class UEditorInteractiveToolsContext : public UInteractiveToolsContext
 {
 	GENERATED_BODY()
 
 public:
-	UEditorInteractiveToolsContext();
+	UE_API UEditorInteractiveToolsContext();
 
 	/**
 	 * Initialize a new ToolsContext for an EdMode owned by the given InEditorModeManager
 	 * @param 
 	 */
-	void InitializeContextWithEditorModeManager(FEditorModeTools* InEditorModeManager, UInputRouter* UseInputRouter = nullptr);
+	UE_API void InitializeContextWithEditorModeManager(FEditorModeTools* InEditorModeManager, UInputRouter* UseInputRouter = nullptr);
 
 	/** Shutdown ToolsContext and clean up any connections/etc */
-	virtual void ShutdownContext();
+	UE_API virtual void ShutdownContext();
 
 	// default behavior is to accept active tool
-	virtual void TerminateActiveToolsOnPIEStart();
+	UE_API virtual void TerminateActiveToolsOnPIEStart();
 
 	// default behavior is to accept active tool
-	virtual void TerminateActiveToolsOnSaveWorld();
+	UE_API virtual void TerminateActiveToolsOnSaveWorld();
 
 	// default behavior is to cancel active tool
-	virtual void TerminateActiveToolsOnWorldTearDown();
+	UE_API virtual void TerminateActiveToolsOnWorldTearDown();
 
 	// default behavior is to cancel active tool
-	virtual void TerminateActiveToolsOnLevelChange();
+	UE_API virtual void TerminateActiveToolsOnLevelChange();
 
 	FEditorModeTools* GetParentEditorModeManager() const { return EditorModeManager; }
 
@@ -94,15 +96,15 @@ public:
 	IToolsContextTransactionsAPI* GetTransactionAPI() const { return TransactionAPI; }
 
 	/** Call this to notify the Editor that the viewports this ToolsContext is related to may need a repaint, ie during interactive tool usage */
-	virtual void PostInvalidation();
+	UE_API virtual void PostInvalidation();
 
 	// UObject Interface
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	// call functions of the same name on the ToolManager and GizmoManager
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
-	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
-	virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas);
+	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
+	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
+	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas);
 
 	// These delegates can be used to hook into the Render() / DrawHUD() / Tick() calls above. In particular, non-legacy UEdMode's
 	// don't normally receive Render() and DrawHUD() calls from the mode manager, but can attach to these.
@@ -114,23 +116,23 @@ public:
 	FOnTick OnTick;
 
 	/** @return true if selected actors/components can be deleted */
-	virtual bool ProcessEditDelete();
+	UE_API virtual bool ProcessEditDelete();
 
 	//
 	// Utility functions useful for hooking up to UICommand/etc
 	//
 
-	virtual bool CanStartTool(const FString ToolTypeIdentifier) const;
-	virtual bool HasActiveTool() const;
-	virtual FString GetActiveToolName() const;
-	virtual bool ActiveToolHasAccept() const;
-	virtual bool CanAcceptActiveTool() const;
-	virtual bool CanCancelActiveTool() const;
-	virtual bool CanCompleteActiveTool() const;
-	virtual void StartTool(const FString ToolTypeIdentifier);
-	virtual void EndTool(EToolShutdownType ShutdownType);
-	void Activate();
-	void Deactivate();
+	UE_API virtual bool CanStartTool(const FString ToolTypeIdentifier) const;
+	UE_API virtual bool HasActiveTool() const;
+	UE_API virtual FString GetActiveToolName() const;
+	UE_API virtual bool ActiveToolHasAccept() const;
+	UE_API virtual bool CanAcceptActiveTool() const;
+	UE_API virtual bool CanCancelActiveTool() const;
+	UE_API virtual bool CanCompleteActiveTool() const;
+	UE_API virtual void StartTool(const FString ToolTypeIdentifier);
+	UE_API virtual void EndTool(EToolShutdownType ShutdownType);
+	UE_API void Activate();
+	UE_API void Deactivate();
 
 
 	/** @return Ray into 3D scene at last mouse event */
@@ -148,7 +150,7 @@ public:
 	 * Configure whether ::Render() should early-out for HitProxy rendering passes.
 	 * If the Mode does not use HitProxy, and the Tools/Gizmos have expensive Render() calls, this can help with interactive performance.
 	 */
-	void SetEnableRenderingDuringHitProxyPass(bool bEnabled);
+	UE_API void SetEnableRenderingDuringHitProxyPass(bool bEnabled);
 
 	/** @return true if HitProxy rendering will be allowed in ::Render() */
 	bool GetEnableRenderingDuringHitProxyPass() const { return bEnableRenderingDuringHitProxyPass; }
@@ -158,7 +160,7 @@ public:
 	 * Configure whether Transform Gizmos created by the ITF (eg CombinedTransformGizmo) should prefer to show in 'Combined' mode.
 	 * If this is disabled, the Gizmo should respect the active Editor Gizmo setting (eg in the Level Viewport)
 	 */
-	void SetForceCombinedGizmoMode(bool bEnabled);
+	UE_API void SetForceCombinedGizmoMode(bool bEnabled);
 
 	/** @return true if Force Combined Gizmo mode is Enabled */
 	bool GetForceCombinedGizmoModeEnabled() const { return bForceCombinedGizmoMode; }
@@ -169,7 +171,7 @@ public:
 	 * snap to an Absolute world-aligned grid, or snap Relative to the initial position of any particular gizmo transform.
 	 * Relative is the default and is also the behavior of the standard UE Gizmo.
 	 */
-	void SetAbsoluteWorldSnappingEnabled(bool bEnabled);
+	UE_API void SetAbsoluteWorldSnappingEnabled(bool bEnabled);
 
 	/** @return true if Absolute World Snapping mode is Enabled */
 	bool GetAbsoluteWorldSnappingEnabled() const { return bEnableAbsoluteWorldSnapping; }
@@ -180,7 +182,7 @@ public:
 	 * Setting this to true will prevent this, but the system makes no promises about whether tools work properly across PIE start/run/shutdown.
 	 * Therefore, do not use this if you do not know for certain that it is safe to persist tools across PIE start in your situation.
 	 */
-	void SetDeactivateToolsOnPIEStart(bool bDeactivateTools);
+	UE_API void SetDeactivateToolsOnPIEStart(bool bDeactivateTools);
 
 	/** @return true if tools should be deactivated when PIE is started */
 	bool GetDeactivateToolsOnPIEStart() const { return bDeactivateOnPIEStart; }
@@ -191,7 +193,7 @@ public:
 	 * Setting this to true will prevent this, but the system makes no promises about whether tools work properly across a save.
 	 * Therefore, do not use this if you do not know for certain that it is safe to persist tools across a save in your situation.
 	 */
-	void SetDeactivateToolsOnSaveWorld(bool bDeactivateTools);
+	UE_API void SetDeactivateToolsOnSaveWorld(bool bDeactivateTools);
 
 	/** @return true if tools should be deactivated when save is started */
 	bool GetDeactivateToolsOnSaveWorld() const { return bDeactivateOnSaveWorld; }
@@ -199,11 +201,11 @@ public:
 protected:
 
 	// we hide these 
-	virtual void Initialize(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI) override;
-	virtual void Shutdown() override;
+	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI) override;
+	UE_API virtual void Shutdown() override;
 
-	virtual void DeactivateActiveTool(EToolSide WhichSide, EToolShutdownType ShutdownType);
-	virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType);
+	UE_API virtual void DeactivateActiveTool(EToolSide WhichSide, EToolShutdownType ShutdownType);
+	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType);
 
 public:
 	UPROPERTY()
@@ -230,15 +232,15 @@ protected:
 
 	// Utility function to convert viewport x/y from mouse events (and others?) into scene ray.
 	// Copy-pasted from other Editor code, seems kind of expensive?
-	static FRay GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY);
+	static UE_API FRay GetRayFromMousePos(FEditorViewportClient* ViewportClient, FViewport* Viewport, int MouseX, int MouseY);
 
 	// editor UI state that we set before starting tool and when exiting tool
 	// Currently disabling anti-aliasing during active Tools because it causes PDI flickering
-	void SetEditorStateForTool();
-	void RestoreEditorState();
+	UE_API void SetEditorStateForTool();
+	UE_API void RestoreEditorState();
 
-	void OnToolEnded(UInteractiveToolManager* InToolManager, UInteractiveTool* InEndedTool);
-	void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
+	UE_API void OnToolEnded(UInteractiveToolManager* InToolManager, UInteractiveTool* InEndedTool);
+	UE_API void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
 
 	TOptional<FString> PendingToolToStart = {};
 	TOptional<EToolShutdownType> PendingToolShutdownType = {};
@@ -263,8 +265,8 @@ private:
  * UModeManagerInteractiveToolsContext extends UEditorInteractiveToolsContext with various functions for handling 
  * device (mouse) input. These functions are currently called by the EdMode Manager (FEditorModeTools).
  */
-UCLASS(Transient)
-class UNREALED_API UModeManagerInteractiveToolsContext : public UEditorInteractiveToolsContext
+UCLASS(MinimalAPI, Transient)
+class UModeManagerInteractiveToolsContext : public UEditorInteractiveToolsContext
 {
 	GENERATED_BODY()
 
@@ -272,43 +274,43 @@ class UNREALED_API UModeManagerInteractiveToolsContext : public UEditorInteracti
 	// UEditorInteractiveToolsContext API implementations that also forward calls to any child EdMode ToolsContexts
 	//
 public:
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
+	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas) override;
 
-	virtual bool ProcessEditDelete() override;
+	UE_API virtual bool ProcessEditDelete() override;
 
 	//
 	// Input handling, these functions forward ViewportClient events to the UInputRouter
 	//
 public:
-	bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event);
+	UE_API bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event);
 	/**
 	 * This updates internal state like InputKey, but doesn't route the results to the input router. 
 	 * Use this if the input is captured by some higher system, to avoid this class from having an
 	 * incorrect view of e.g. the mouse state because it did not receive a mouse release event.
 	 */
-	void UpdateStateWithoutRoutingInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event);
+	UE_API void UpdateStateWithoutRoutingInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event);
 
-	bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
-	bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport);
-	bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
-	bool LostFocus(FEditorViewportClient* InViewportClient, FViewport* Viewport) const;
+	UE_API bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
+	UE_API bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	UE_API bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
+	UE_API bool LostFocus(FEditorViewportClient* InViewportClient, FViewport* Viewport) const;
 
-	bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
-	bool CapturedMouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InMouseX, int32 InMouseY);
-	bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
+	UE_API bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
+	UE_API bool CapturedMouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InMouseX, int32 InMouseY);
+	UE_API bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
 
 	/** @return True if the context has overriden the cursor style, false if not. */
-	bool GetCursor(EMouseCursor::Type& OutCursor) const;
+	UE_API bool GetCursor(EMouseCursor::Type& OutCursor) const;
 
 	/** @return Ray into 3D scene at last mouse event */
-	virtual FRay GetLastWorldRay() const override;
+	UE_API virtual FRay GetLastWorldRay() const override;
 
 protected:
-	virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
-	virtual void Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn) override;
-	virtual void Shutdown() override;
+	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn) override;
+	UE_API virtual void Shutdown() override;
 
 	/** Input event instance used to keep track of various button states, etc, that we cannot directly query on-demand */
 	FInputDeviceState CurrentMouseState;
@@ -339,19 +341,19 @@ public:
 	* When the child ToolsContext is shut down, OnChildEdModeToolsContextShutdown() must be called to clean up
 	* @return new ToolsContext
 	*/
-	UEdModeInteractiveToolsContext* CreateNewChildEdModeToolsContext();
+	UE_API UEdModeInteractiveToolsContext* CreateNewChildEdModeToolsContext();
 
 	/**
 	 * Call to add a child EdMode ToolsContext created using the above function
 	 * @return true if child was added
 	 */
-	bool OnChildEdModeActivated(UEdModeInteractiveToolsContext* ChildToolsContext);
+	UE_API bool OnChildEdModeActivated(UEdModeInteractiveToolsContext* ChildToolsContext);
 
 	/**
 	 * Call to release a child EdMode ToolsContext created using the above function
 	 * @return true if child was found and removed
 	 */
-	bool OnChildEdModeDeactivated(UEdModeInteractiveToolsContext* ChildToolsContext);
+	UE_API bool OnChildEdModeDeactivated(UEdModeInteractiveToolsContext* ChildToolsContext);
 
 	
 	/**
@@ -375,17 +377,17 @@ protected:
 	/**
 	 * Activating Drag Tools if current Mode Manager requires them
 	 */
-	void RegisterDragTools();
+	UE_API void RegisterDragTools();
 
 	/**
 	 * Deactivating Drag Tools
 	 */
-	void UnregisterDragTools();
+	UE_API void UnregisterDragTools();
 
 	/**
 	 * Responding to Mode Changes in order to deactivate/activate Drag Tools accordingly
 	 */
-	void OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode);
+	UE_API void OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode);
 
 	//~Begin ITF Alt processing Bypass
 
@@ -395,7 +397,7 @@ protected:
 	 */
 
 	/** Enable/Disable Alt modifier bypass */
-	void SetBypassAltModifier(bool bInBypassAltModifier);
+	UE_API void SetBypassAltModifier(bool bInBypassAltModifier);
 
 	/** Is this Interactive Tools Context skipping Alt processing? */
 	bool BypassAltModifier() const { return bBypassAltModifier; }
@@ -419,8 +421,8 @@ protected:
  * UEdModeInteractiveToolsContext is an UEditorInteractiveToolsContext intended for use/lifetime in the context of a UEdMode.
  * This ITC subclass is dependent on a UModeManagerInteractiveToolsContext to provide an InputRouter.
  */
-UCLASS(Transient)
-class UNREALED_API UEdModeInteractiveToolsContext : public UEditorInteractiveToolsContext
+UCLASS(MinimalAPI, Transient)
+class UEdModeInteractiveToolsContext : public UEditorInteractiveToolsContext
 {
 	friend class UModeManagerInteractiveToolsContext;
 
@@ -430,12 +432,14 @@ public:
 	 * Initialize a new EdModeToolsContext that is derived from a ModeManagerToolsContext.
 	 * This new ToolsContext will not have it's own InputRouter, it will share the InputRouter with the ModeManagerToolsContext
 	 */
-	void InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext);
+	UE_API void InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext);
 
 	/** @return Ray into 3D scene at last mouse event */
-	virtual FRay GetLastWorldRay() const override;
+	UE_API virtual FRay GetLastWorldRay() const override;
 
 protected:
 	UPROPERTY()
 	TObjectPtr<UModeManagerInteractiveToolsContext> ParentModeManagerToolsContext = nullptr;
 };
+
+#undef UE_API

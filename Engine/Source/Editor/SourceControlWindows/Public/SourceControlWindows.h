@@ -10,11 +10,13 @@
 #include "UObject/ObjectMacros.h"
 #include "SourceControlWindows.generated.h"
 
+#define UE_API SOURCECONTROLWINDOWS_API
+
 class SSourceControlHistoryWidget;
 
 /** Context object for SSourceControlHistoryWidget's right-click context menu to get info about which history widget is trying to generate the menu */
-UCLASS()
-class SOURCECONTROLWINDOWS_API USourceControlHistoryWidgetContext : public UObject
+UCLASS(MinimalAPI)
+class USourceControlHistoryWidgetContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -38,10 +40,10 @@ private:
 
 
 /** Info supplied as argument to delegate FSourceControlWindowsOnCheckInComplete called by FSourceControlWindows::ChoosePackagesToCheckIn() and optional argument to PromptForCheckin(). */
-struct SOURCECONTROLWINDOWS_API FCheckinResultInfo
+struct FCheckinResultInfo
 {
 	/** Default Constructor */
-	FCheckinResultInfo();
+	UE_API FCheckinResultInfo();
 
 	/** Succeeded - if packages were selected and successfully checked in, Cancelled - if the user aborted the process, Failed - if an issue was encountered during the process */
 	ECommandResult::Type Result;
@@ -62,7 +64,7 @@ struct SOURCECONTROLWINDOWS_API FCheckinResultInfo
 /** Optional delegate called when FSourceControlWindows::ChoosePackagesToCheckIn() completes. */
 DECLARE_DELEGATE_OneParam(FSourceControlWindowsOnCheckInComplete, const FCheckinResultInfo&);
 
-class SOURCECONTROLWINDOWS_API FSourceControlWindows
+class FSourceControlWindows
 {
 public:
 	/**
@@ -71,10 +73,10 @@ public:
 	 * @param	OnCompleteDelegate	Delegate to call when this user-based operation is complete. Also see FCheckinResultInfo.
 	 * @return	true - if command successfully in progress and OnCompleteDelegate will be called when complete, false - if immediately unable to comply (such as source control not enabled)
 	 */
-	static bool ChoosePackagesToCheckIn(const FSourceControlWindowsOnCheckInComplete& OnCompleteDelegate = FSourceControlWindowsOnCheckInComplete());
+	static UE_API bool ChoosePackagesToCheckIn(const FSourceControlWindowsOnCheckInComplete& OnCompleteDelegate = FSourceControlWindowsOnCheckInComplete());
 
 	/** Determines whether we can choose packages to check in (we can't if an operation is already in progress) */
-	static bool CanChoosePackagesToCheckIn();
+	static UE_API bool CanChoosePackagesToCheckIn();
 
 	/** Determines if the Submit Content action should be visible or not */
 	UE_DEPRECATED(5.6, "ShouldChoosePackagesToCheckBeVisible is deprecated and will be removed")
@@ -85,17 +87,17 @@ public:
 	 * 
 	 * @return	true - if command completed successfully.
 	 */
-	static bool SyncLatest();
+	static UE_API bool SyncLatest();
 
 	/**
 	 * Saves all unsaved levels and assets and then - conditionally - performs an FSync operation to get the specified revision, and reloads the world
 	 *
 	 * @return	true - if command completed successfully.
 	 */
-	static bool SyncRevision(const FString& InRevision);
+	static UE_API bool SyncRevision(const FString& InRevision);
 
 	/** Determines whether we can sync to latest */
-	static bool CanSyncLatest();
+	static UE_API bool CanSyncLatest();
 
 	/**
 	 * Display check in dialog for the specified packages and get additional result information
@@ -108,7 +110,7 @@ public:
 	 * 
 	 * @return	true - if completed successfully in progress and OnCompleteDelegate will be called when complete, false - if immediately unable to comply (such as source control not enabled)
 	 */
-	static bool PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>(), bool bUseSourceControlStateCache = false);
+	static UE_API bool PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>(), bool bUseSourceControlStateCache = false);
 
 	/**
 	 * Display check in dialog for the specified packages
@@ -120,7 +122,7 @@ public:
 	 * 
 	 * @return	true - if completed successfully in progress and OnCompleteDelegate will be called when complete, false - if immediately unable to comply (such as source control not enabled)
 	 */
-	static bool PromptForCheckin(bool bUseSourceControlStateCache, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>());
+	static UE_API bool PromptForCheckin(bool bUseSourceControlStateCache, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>());
 
 	/**
 	 * Display checked out dialog for the specified filenames
@@ -142,14 +144,14 @@ public:
 		bool bShowColumnUserName = true;
 	};
 
-	static bool PromptForCheckedOut(bool bUseSourceControlStateCache, TArray<FString>& InFileNames, FCheckedOutSetupInfo& InSetupInfo);
+	static UE_API bool PromptForCheckedOut(bool bUseSourceControlStateCache, TArray<FString>& InFileNames, FCheckedOutSetupInfo& InSetupInfo);
 
 	/**
 	 * Display file revision history for the provided packages
 	 *
 	 * @param	InPackageNames	Names of packages to display file revision history for
 	 */
-	static void DisplayRevisionHistory( const TArray<FString>& InPackagesNames );
+	static UE_API void DisplayRevisionHistory( const TArray<FString>& InPackagesNames );
 
 	/**
 	 * Prompt the user with a revert files dialog, allowing them to specify which packages, if any, should be reverted.
@@ -159,12 +161,12 @@ public:
 	 *
 	 * @return	true if the files were reverted; false if the user canceled out of the dialog
 	 */
-	static bool PromptForRevert(const TArray<FString>& InPackageNames, bool bInReloadWorld = false );
+	static UE_API bool PromptForRevert(const TArray<FString>& InPackageNames, bool bInReloadWorld = false );
 
 	/**
 	 * Revert all locally modified files, and reload the world
 	 */
-	static bool RevertAllChangesAndReloadWorld();
+	static UE_API bool RevertAllChangesAndReloadWorld();
 
 	/**
 	 * Displays file diff against workspace version
@@ -173,7 +175,7 @@ public:
 	 * 
 	 * @return true if the diff could be performed
 	 */
-	static bool DiffAgainstWorkspace(const FString& InFileName);
+	static UE_API bool DiffAgainstWorkspace(const FString& InFileName);
 
 	/**
 	 * Displays file diff against shelved file
@@ -182,20 +184,21 @@ public:
 	 * 
 	 * @return true if the diff could be performed
 	 */
-	static bool DiffAgainstShelvedFile(const FSourceControlStateRef& InFileState);
+	static UE_API bool DiffAgainstShelvedFile(const FSourceControlStateRef& InFileState);
 
 protected:
 	/** Callback for ChoosePackagesToCheckIn(), continues to bring up UI once source control operations are complete */
-	static void ChoosePackagesToCheckInCallback(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FSourceControlWindowsOnCheckInComplete OnCompleteDelegate);
+	static UE_API void ChoosePackagesToCheckInCallback(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FSourceControlWindowsOnCheckInComplete OnCompleteDelegate);
 
 	/** Called when the user selection process has completed and we have packages to check in. */
-	static void ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& PackageNames, const TArray<FString>& ConfigFiles, FCheckinResultInfo& OutResultInfo);
+	static UE_API void ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& PackageNames, const TArray<FString>& ConfigFiles, FCheckinResultInfo& OutResultInfo);
 
 	/** Delegate called when the user has decided to cancel the check in process */
-	static void ChoosePackagesToCheckInCancelled(FSourceControlOperationRef InOperation);
+	static UE_API void ChoosePackagesToCheckInCancelled(FSourceControlOperationRef InOperation);
 
 private:
 	/** The notification in place while we choose packages to check in */
-	static TWeakPtr<class SNotificationItem> ChoosePackagesToCheckInNotification;
+	static UE_API TWeakPtr<class SNotificationItem> ChoosePackagesToCheckInNotification;
 };
 
+#undef UE_API

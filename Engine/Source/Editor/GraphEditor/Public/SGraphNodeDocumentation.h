@@ -15,57 +15,59 @@
 #include "Types/SlateStructs.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UEdGraphNode;
 struct FGeometry;
 struct FPointerEvent;
 
-class GRAPHEDITOR_API SGraphNodeDocumentation : public SGraphNodeResizable
+class SGraphNodeDocumentation : public SGraphNodeResizable
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeDocumentation){}
 	SLATE_END_ARGS()
 
 	//~ Begin SPanel Interface
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	//~ End SPanel Interface
 
 	//~ Begin SWidget Interface
-	void Construct( const FArguments& InArgs, UEdGraphNode* InNode );
-	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API void Construct( const FArguments& InArgs, UEdGraphNode* InNode );
+	UE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	//~ End SWidget Interface
 
 	//~ Begin SGraphNodeResizable Interface
-	virtual FVector2f GetNodeMinimumSize2f() const override;
-	virtual FVector2f GetNodeMaximumSize2f() const override;
-	virtual float GetTitleBarHeight() const override;
-	virtual FSlateRect GetHitTestingBorder() const override;
+	UE_API virtual FVector2f GetNodeMinimumSize2f() const override;
+	UE_API virtual FVector2f GetNodeMaximumSize2f() const override;
+	UE_API virtual float GetTitleBarHeight() const override;
+	UE_API virtual FSlateRect GetHitTestingBorder() const override;
 	//~ End SGraphNodeResizable Interface
 
 protected:
 
 	//~ Begin SGraphNode Interface
-	virtual void UpdateGraphNode() override;
+	UE_API virtual void UpdateGraphNode() override;
 	virtual bool IsNameReadOnly () const override { return false; }
 	//~ End SGraphNode Interface
 
 	/** Retrieves the current documentation title based on the chosen excerpt */
-	FText GetDocumentationTitle() const;
+	UE_API FText GetDocumentationTitle() const;
 	/** Create documentation page from link and excerpt */
-	TSharedPtr<SWidget> CreateDocumentationPage();
+	UE_API TSharedPtr<SWidget> CreateDocumentationPage();
 	/** Returns the width the documentation content must adhere to, used as a delegate in child widgets */
-	FOptionalSize GetContentWidth() const;
+	UE_API FOptionalSize GetContentWidth() const;
 	/** Returns the height the documentation content must adhere to, used as a delegate in child widgets */
-	FOptionalSize GetContentHeight() const;
+	UE_API FOptionalSize GetContentHeight() const;
 	/** Returns the child widget text wrapat size, used as a delegate during creation of documentation page */
-	float GetDocumentationWrapWidth() const;
+	UE_API float GetDocumentationWrapWidth() const;
 	/** Returns the current child widgets visibility for hit testing */
-	EVisibility GetWidgetVisibility() const;
+	UE_API EVisibility GetWidgetVisibility() const;
 	/** Color of the page gradient start */
-	FLinearColor GetPageGradientStartColor() const;
+	UE_API FLinearColor GetPageGradientStartColor() const;
 	/** Color of the page gradient end */
-	FLinearColor GetPageGradientEndColor() const;
+	UE_API FLinearColor GetPageGradientEndColor() const;
 
 private:
 
@@ -83,3 +85,5 @@ private:
 	FString CachedDocumentationExcerpt;
 
 };
+
+#undef UE_API

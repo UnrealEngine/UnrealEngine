@@ -8,18 +8,20 @@
 #include "Containers/Map.h"
 #include "Templates/Tuple.h"
 
+#define UE_API WORLDPARTITIONEDITOR_API
+
 class SSceneOutliner;
 
-class WORLDPARTITIONEDITOR_API FWorldPartitionActorFilterMode : public ISceneOutlinerMode
+class FWorldPartitionActorFilterMode : public ISceneOutlinerMode
 {
 public:
 	// struct holding multi selection values that might be null if they differ between actors
-	class WORLDPARTITIONEDITOR_API FFilter
+	class FFilter
 	{
 	public:
-		FFilter(TSharedPtr<FWorldPartitionActorFilter> LevelFilter, const TArray<const FWorldPartitionActorFilter*>& SelectedFilters);
+		UE_API FFilter(TSharedPtr<FWorldPartitionActorFilter> LevelFilter, const TArray<const FWorldPartitionActorFilter*>& SelectedFilters);
 		
-		void Apply(FWorldPartitionActorFilter* Result) const;
+		UE_API void Apply(FWorldPartitionActorFilter* Result) const;
 				
 		struct FDataLayerFilter
 		{
@@ -32,9 +34,9 @@ public:
 
 		using FDataLayerFilters = TMap<FSoftObjectPath, FDataLayerFilter>;
 	private:
-		void Initialize(const FWorldPartitionActorFilter* Filter);
-		void Override(const FWorldPartitionActorFilter* Other);
-		void Merge(const FWorldPartitionActorFilter* Other);
+		UE_API void Initialize(const FWorldPartitionActorFilter* Filter);
+		UE_API void Override(const FWorldPartitionActorFilter* Other);
+		UE_API void Merge(const FWorldPartitionActorFilter* Other);
 				
 		// Unmodified Reference Level Filter
 		TSharedPtr<FWorldPartitionActorFilter> LevelFilter;
@@ -44,14 +46,14 @@ public:
 		friend class FWorldPartitionActorFilterMode;
 	};
 
-	FWorldPartitionActorFilterMode(SSceneOutliner* InSceneOutliner, TSharedPtr<FFilter> InFilter);
+	UE_API FWorldPartitionActorFilterMode(SSceneOutliner* InSceneOutliner, TSharedPtr<FFilter> InFilter);
 	
 	//~ Begin ISceneOutlinerMode interface
-	virtual void Rebuild() override;
-	virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual void Rebuild() override;
+	UE_API virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 	//~ Begin ISceneOutlinerMode interface
 		
-	void Apply(FWorldPartitionActorFilter& InOutResult) const;
+	UE_API void Apply(FWorldPartitionActorFilter& InOutResult) const;
 	
 	FFilter::FDataLayerFilters& FindChecked(const FWorldPartitionActorFilter* InFilter) const
 	{
@@ -65,9 +67,11 @@ public:
 
 protected:
 	//~ Begin ISceneOutlinerMode interface
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
+	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	//~ End ISceneOutlinerMode interface
 		
 private:
 	TSharedPtr<FFilter> Filter;
 };
+
+#undef UE_API

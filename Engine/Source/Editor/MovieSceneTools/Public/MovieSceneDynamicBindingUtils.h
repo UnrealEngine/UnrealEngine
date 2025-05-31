@@ -15,22 +15,24 @@
 
 #include "MovieSceneDynamicBindingUtils.generated.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 /**
  * A utility class for managing dynamic binding endpoints.
  */
-struct MOVIESCENETOOLS_API FMovieSceneDynamicBindingUtils
+struct FMovieSceneDynamicBindingUtils
 {
 	using FSharedPlaybackState = UE::MovieScene::FSharedPlaybackState;
 
 	/**
 	 * Set an endpoint on the given dynamic binding.
 	 */
-	static void SetEndpoint(UMovieScene* MovieScene, FMovieSceneDynamicBinding* DynamicBinding, UK2Node* NewEndpoint);
+	static UE_API void SetEndpoint(UMovieScene* MovieScene, FMovieSceneDynamicBinding* DynamicBinding, UK2Node* NewEndpoint);
 
 	/**
 	 * Ensures that the dynamic binding blueprint extension has been added to the given sequence's director blueprint.
 	 */
-	static void EnsureBlueprintExtensionCreated(UMovieSceneSequence* MovieSceneSequence, UBlueprint* Blueprint);
+	static UE_API void EnsureBlueprintExtensionCreated(UMovieSceneSequence* MovieSceneSequence, UBlueprint* Blueprint);
 
 	/**
 	 * Utility function for iterating all dynamic bindings in a sequence.
@@ -58,8 +60,8 @@ struct MOVIESCENETOOLS_API FMovieSceneDynamicBindingUtils
 /**
  * Dummy class, used for easily getting a valid UFunction that helps prepare blueprint function graphs.
  */
-UCLASS()
-class MOVIESCENETOOLS_API UMovieSceneDynamicBindingEndpointUtil : public UObject
+UCLASS(MinimalAPI)
+class UMovieSceneDynamicBindingEndpointUtil : public UObject
 {
 	GENERATED_BODY()
 
@@ -67,3 +69,4 @@ class MOVIESCENETOOLS_API UMovieSceneDynamicBindingEndpointUtil : public UObject
 	FMovieSceneDynamicBindingResolveResult SampleResolveBinding() { return FMovieSceneDynamicBindingResolveResult(); }
 };
 
+#undef UE_API

@@ -6,12 +6,14 @@
 #include "Containers/ArrayView.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 
+#define UE_API SKELETONEDITOR_API
+
 class ISkeletonTreeItem;
 enum class ESkeletonTreeFilterResult : int32;
 class FTextFilterExpressionEvaluator;
 
 /** Output struct for builders to use */
-struct SKELETONEDITOR_API FSkeletonTreeBuilderOutput
+struct FSkeletonTreeBuilderOutput
 {
 	FSkeletonTreeBuilderOutput(TArray<TSharedPtr<class ISkeletonTreeItem>>& InItems, TArray<TSharedPtr<class ISkeletonTreeItem>>& InLinearItems)
 		: Items(InItems)
@@ -25,7 +27,7 @@ struct SKELETONEDITOR_API FSkeletonTreeBuilderOutput
 	 * @param	InParentTypes	The types of items to search. If this is empty all items will be searched.
 	 * @param	bAddToHead		Whether to add the item to the start or end of the parent's children array
 	 */
-	void Add(const TSharedPtr<class ISkeletonTreeItem>& InItem, const FName& InParentName, TArrayView<const FName> InParentTypes, bool bAddToHead = false);
+	UE_API void Add(const TSharedPtr<class ISkeletonTreeItem>& InItem, const FName& InParentName, TArrayView<const FName> InParentTypes, bool bAddToHead = false);
 
 	/** 
 	 * Add an item to the output
@@ -46,7 +48,7 @@ struct SKELETONEDITOR_API FSkeletonTreeBuilderOutput
 	 * @param	InParentType	The type of items to search. If this is NAME_None all items will be searched.
 	 * @param	bAddToHead		Whether to add the item to the start or end of the parent's children array
 	 */
-	void Add(const TSharedPtr<class ISkeletonTreeItem>& InItem, const FName& InParentName, const FName& InParentType, bool bAddToHead = false);
+	UE_API void Add(const TSharedPtr<class ISkeletonTreeItem>& InItem, const FName& InParentName, const FName& InParentType, bool bAddToHead = false);
 
 	/** 
 	 * Find the item with the specified name
@@ -54,7 +56,7 @@ struct SKELETONEDITOR_API FSkeletonTreeBuilderOutput
 	 * @param	InTypes	The types of items to search. If this is empty all items will be searched.
 	 * @return the item found, or an invalid ptr if it was not found.
 	 */
-	TSharedPtr<class ISkeletonTreeItem> Find(const FName& InName, TArrayView<const FName> InTypes) const;
+	UE_API TSharedPtr<class ISkeletonTreeItem> Find(const FName& InName, TArrayView<const FName> InTypes) const;
 
 	/** 
 	 * Find the item with the specified name
@@ -73,7 +75,7 @@ struct SKELETONEDITOR_API FSkeletonTreeBuilderOutput
 	 * @param	InType	The type of items to search. If this is NAME_None all items will be searched.
 	 * @return the item found, or an invalid ptr if it was not found.
 	 */
-	TSharedPtr<class ISkeletonTreeItem> Find(const FName& InName, const FName& InType) const;
+	UE_API TSharedPtr<class ISkeletonTreeItem> Find(const FName& InName, const FName& InType) const;
 
 private:
 	/** The items that are built by this builder */
@@ -132,3 +134,5 @@ public:
 	/** Get whether this builder is showing bones */
 	virtual bool IsShowingAttachedAssets() const = 0;
 };
+
+#undef UE_API

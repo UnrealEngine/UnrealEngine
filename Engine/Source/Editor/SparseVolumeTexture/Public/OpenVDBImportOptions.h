@@ -81,8 +81,8 @@ struct FOpenVDBPreviewData
 	FOpenVDBImportOptions DefaultImportOptions;
 };
 
-UCLASS()
-class SPARSEVOLUMETEXTURE_API UOpenVDBImportOptionsObject : public UObject
+UCLASS(MinimalAPI)
+class UOpenVDBImportOptionsObject : public UObject
 {
 	GENERATED_BODY()
 

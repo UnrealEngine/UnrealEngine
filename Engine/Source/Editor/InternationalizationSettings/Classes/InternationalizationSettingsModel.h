@@ -10,6 +10,8 @@
 
 #include "InternationalizationSettingsModel.generated.h"
 
+#define UE_API INTERNATIONALIZATIONSETTINGS_API
+
 UENUM()
 enum class ETimezoneSetting : uint8
 {
@@ -119,28 +121,28 @@ enum class ETimezoneSetting : uint8
 /**
  * Implements loading and saving of internationalization settings.
  */
-UCLASS(config=EditorSettings)
-class INTERNATIONALIZATIONSETTINGS_API UInternationalizationSettingsModel
+UCLASS(MinimalAPI, config=EditorSettings)
+class UInternationalizationSettingsModel
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	void ResetToDefault();
-	bool GetEditorLanguage(FString& OutEditorLanguage) const;
-	void SetEditorLanguage(const FString& InEditorLanguage);
-	bool GetEditorLocale(FString& OutEditorLocale) const;
-	void SetEditorLocale(const FString& InEditorLocale);
-	bool GetPreviewGameLanguage(FString& OutPreviewGameLanguage) const;
-	void SetPreviewGameLanguage(const FString& InPreviewGameLanguage);
-	bool ShouldUseLocalizedNumericInput() const;
-	void SetShouldUseLocalizedNumericInput(const bool Value);
-	bool ShouldUseLocalizedPropertyNames() const;
-	void SetShouldUseLocalizedPropertyNames(const bool Value);
-	bool ShouldUseLocalizedNodeAndPinNames() const;
-	void SetShouldUseLocalizedNodeAndPinNames(const bool Value);
+	UE_API void ResetToDefault();
+	UE_API bool GetEditorLanguage(FString& OutEditorLanguage) const;
+	UE_API void SetEditorLanguage(const FString& InEditorLanguage);
+	UE_API bool GetEditorLocale(FString& OutEditorLocale) const;
+	UE_API void SetEditorLocale(const FString& InEditorLocale);
+	UE_API bool GetPreviewGameLanguage(FString& OutPreviewGameLanguage) const;
+	UE_API void SetPreviewGameLanguage(const FString& InPreviewGameLanguage);
+	UE_API bool ShouldUseLocalizedNumericInput() const;
+	UE_API void SetShouldUseLocalizedNumericInput(const bool Value);
+	UE_API bool ShouldUseLocalizedPropertyNames() const;
+	UE_API void SetShouldUseLocalizedPropertyNames(const bool Value);
+	UE_API bool ShouldUseLocalizedNodeAndPinNames() const;
+	UE_API void SetShouldUseLocalizedNodeAndPinNames(const bool Value);
 
-	int32 GetTimezoneValue() const;
+	UE_API int32 GetTimezoneValue() const;
 
 public:
 	/**
@@ -150,3 +152,5 @@ public:
 	ETimezoneSetting DisplayTimezone;
 
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FUICommandInfo;
 class FUICommandList;
@@ -18,7 +20,7 @@ class FPromotedFilterContainer;
  * Binds and unbinds commands that are created by FPromotedFilterContainer.
  * When a filter is added to FPromotedFilterContainer, it creates a command to invoke that filter. This class is responsible to bind / unbind it.
  */
-class CURVEEDITOR_API FPromotedFilterCommandBinder : public FNoncopyable
+class FPromotedFilterCommandBinder : public FNoncopyable
 {
 public:
 	
@@ -27,12 +29,12 @@ public:
 	 * @param InCommandList The command list to bind commands to.
 	 * @param InCurveEditor The curve editor on which the filters will be applied.
 	 */
-	explicit FPromotedFilterCommandBinder(
+	UE_API explicit FPromotedFilterCommandBinder(
 		const TSharedRef<FPromotedFilterContainer>& InContainer,
 		const TSharedRef<FUICommandList>& InCommandList,
 		const TSharedRef<FCurveEditor>& InCurveEditor
 		);
-	~FPromotedFilterCommandBinder();
+	UE_API ~FPromotedFilterCommandBinder();
 
 private:
 
@@ -43,13 +45,14 @@ private:
 	/** Passed to filter as argument. */
 	const TWeakPtr<FCurveEditor> CurveEditor;
 	
-	void OnFilterAdded(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand) const;
-	void OnFilterRemoved(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand) const;
+	UE_API void OnFilterAdded(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand) const;
+	UE_API void OnFilterRemoved(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand) const;
 
-	void MapAction(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand, FUICommandList& CommandListPin) const;
+	UE_API void MapAction(UCurveEditorFilterBase& InFilter, const TSharedRef<FUICommandInfo>& InCommand, FUICommandList& CommandListPin) const;
 	
-	void ApplyFilter(UCurveEditorFilterBase* InFilter, TWeakPtr<FUICommandInfo> Command) const;
-	bool CanApplyFilter(UCurveEditorFilterBase* InFilter, TWeakPtr<FUICommandInfo> Command) const;
+	UE_API void ApplyFilter(UCurveEditorFilterBase* InFilter, TWeakPtr<FUICommandInfo> Command) const;
+	UE_API bool CanApplyFilter(UCurveEditorFilterBase* InFilter, TWeakPtr<FUICommandInfo> Command) const;
 };
 }
 
+#undef UE_API

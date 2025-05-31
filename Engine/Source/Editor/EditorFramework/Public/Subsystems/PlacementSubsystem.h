@@ -21,6 +21,8 @@
 
 #include "PlacementSubsystem.generated.h"
 
+#define UE_API EDITORFRAMEWORK_API
+
 class FSubsystemCollectionBase;
 class IAssetFactoryInterface;
 class UAssetFactoryInterface;
@@ -31,7 +33,7 @@ class UObject;
 struct FTypedElementHandle;
 
 USTRUCT()
-struct EDITORFRAMEWORK_API FAssetPlacementInfo
+struct FAssetPlacementInfo
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct EDITORFRAMEWORK_API FAssetPlacementInfo
 };
 
 USTRUCT()
-struct EDITORFRAMEWORK_API FPlacementOptions
+struct FPlacementOptions
 {
 	GENERATED_BODY()
 	
@@ -88,55 +90,55 @@ struct EDITORFRAMEWORK_API FPlacementOptions
 	bool bIsCreatingPreviewElements = false;
 };
 
-UCLASS(Transient)
-class EDITORFRAMEWORK_API UPlacementSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI, Transient)
+class UPlacementSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	// USubsystem Interface
-	void Initialize(FSubsystemCollectionBase& Collection) override;
-	void Deinitialize() override;
+	UE_API void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API void Deinitialize() override;
 	// End USubsystem Interface
 
 	/**
 	 * Places a single asset based on the given FAssetPlacementInfo and FPlacementOptions.
 	 * @returns an array of FTypedElementHandles corresponding to any successfully placed elements.
 	 */
-	TArray<FTypedElementHandle> PlaceAsset(const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions);
+	UE_API TArray<FTypedElementHandle> PlaceAsset(const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions);
 
 	/**
 	 * Places multiple assets based on the given FAssetPlacementInfos and FPlacementOptions.
 	 * @returns an array of FTypedElementHandles corresponding to any successfully placed elements.
 	 */
-	TArray<FTypedElementHandle> PlaceAssets(TArrayView<const FAssetPlacementInfo> InPlacementInfos, const FPlacementOptions& InPlacementOptions);
+	UE_API TArray<FTypedElementHandle> PlaceAssets(TArrayView<const FAssetPlacementInfo> InPlacementInfos, const FPlacementOptions& InPlacementOptions);
 
 	/**
 	 * Finds a registered AssetFactory for the given FAssetData.
 	 * @returns the first found factory, or nullptr if no valid factory is found.
 	 */
-	TScriptInterface<IAssetFactoryInterface> FindAssetFactoryFromAssetData(const FAssetData& InAssetData);
+	UE_API TScriptInterface<IAssetFactoryInterface> FindAssetFactoryFromAssetData(const FAssetData& InAssetData);
 
 	/**
 	 * Determines if the placement system is currently placing preview elements.
 	 * @returns true if the current PlaceAssets call is creating preview elements.
 	 */
-	bool IsCreatingPreviewElements() const;
+	UE_API bool IsCreatingPreviewElements() const;
 
-	FSimpleMulticastDelegate& OnPlacementFactoriesRegistered();
+	UE_API FSimpleMulticastDelegate& OnPlacementFactoriesRegistered();
 
-	TScriptInterface<IAssetFactoryInterface> GetAssetFactoryFromFactoryClass(UClass* InFactoryInterfaceClass) const;
+	UE_API TScriptInterface<IAssetFactoryInterface> GetAssetFactoryFromFactoryClass(UClass* InFactoryInterfaceClass) const;
 
 	UE_DEPRECATED(5.4, "This overload never worked as intended. Use the UClass* overload instead.")
-	TScriptInterface<IAssetFactoryInterface> GetAssetFactoryFromFactoryClass(TSubclassOf<UClass> InFactoryInterfaceClass) const;
+	UE_API TScriptInterface<IAssetFactoryInterface> GetAssetFactoryFromFactoryClass(TSubclassOf<UClass> InFactoryInterfaceClass) const;
 	
-	void RegisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
+	UE_API void RegisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
 
-	void UnregisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
+	UE_API void UnregisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
 	
 private:
-	void RegisterPlacementFactories();
-	void UnregisterPlacementFactories();
+	UE_API void RegisterPlacementFactories();
+	UE_API void UnregisterPlacementFactories();
 
 	UPROPERTY()
 	TArray<TScriptInterface<IAssetFactoryInterface>> AssetFactories;
@@ -145,3 +147,5 @@ private:
 
 	bool bIsCreatingPreviewElements = false;
 };
+
+#undef UE_API

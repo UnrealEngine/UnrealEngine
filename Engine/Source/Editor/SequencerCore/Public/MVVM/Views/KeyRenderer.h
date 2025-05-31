@@ -15,6 +15,8 @@
 #include "TimeToPixel.h"
 #include "MVVM/ViewModelPtr.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FSlateBrush;
 class FWidgetStyle;
 class FSlateWindowElementList;
@@ -136,7 +138,7 @@ struct FKeyBatchParameters
 /**
  * Utility class for efficiently drawing large numbers of keys on a track lane.
  */
-struct SEQUENCERCORE_API FKeyRenderer
+struct FKeyRenderer
 {
 	/** Flag enum signifying states for a particular key or group of keys */
 	enum class EKeyRenderingFlags
@@ -180,37 +182,37 @@ struct SEQUENCERCORE_API FKeyRenderer
 	/**
 	 * Initialize this renderer with a generic model
 	 */
-	void Initialize(const FViewModelPtr& InViewModel);
+	UE_API void Initialize(const FViewModelPtr& InViewModel);
 
 	/**
 	 * Update any invalidated data required for drawing keys
 	 */
-	void Update(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
+	UE_API void Update(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
 
 	/**
 	 * Draw this batch's curve
 	 */
-	int32 DrawCurve(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, const FKeyRendererPaintArgs& Args, int32 LayerId) const;
+	UE_API int32 DrawCurve(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, const FKeyRendererPaintArgs& Args, int32 LayerId) const;
 
 	/**
 	 * Draw this batch
 	 */
-	int32 Draw(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, const FKeyRendererPaintArgs& Args, int32 LayerId) const;
+	UE_API int32 Draw(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, const FKeyRendererPaintArgs& Args, int32 LayerId) const;
 
 	/**
 	 * Retrieve keys at the specified position
 	 */
-	void HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys) const;
+	UE_API void HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys) const;
 
 	/**
 	 * Retrieve keys at the specified position
 	 */
-	bool HitTestKeyBar(const FFrameTime& Time, FKeyBar& OutKeyBar) const;
+	UE_API bool HitTestKeyBar(const FFrameTime& Time, FKeyBar& OutKeyBar) const;
 
 	/**
 	 * Returns true if this renderer has a curve, false otherwise
 	 */
-	bool HasCurve() const;
+	UE_API bool HasCurve() const;
 
 private:
 
@@ -310,19 +312,19 @@ private:
 	/**
 	 * Cache all the key extensions from our model
 	 */
-	void CacheKeyExtensions(const FKeyBatchParameters& Params) const;
+	UE_API void CacheKeyExtensions(const FKeyBatchParameters& Params) const;
 
 	/**
 	 * Attempt to update data that is not dependent upon the current view
 	 * @return EViewDependentCacheFlags::DataChanged if view-indipendent data was updated, EViewDependentCacheFlags::None otherwise
 	 */
-	EViewDependentCacheFlags UpdateViewIndependentData() const;
+	UE_API EViewDependentCacheFlags UpdateViewIndependentData() const;
 
 
 	/**
 	 * Ensure that view-dependent data (such as which keys need drawing and how) is up to date
 	 */
-	void UpdateViewDependentData(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
+	UE_API void UpdateViewDependentData(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
 
 private:
 
@@ -350,3 +352,4 @@ ENUM_CLASS_FLAGS(FKeyRenderer::EKeyRenderingFlags);
 
 } // namespace UE::Sequencer
 
+#undef UE_API

@@ -25,7 +25,7 @@ DECLARE_DELEGATE_FiveParams(FOnCreateNewAsset, const FName /*DefaultAssetName*/,
 
 /** Filter data used to provide legacy information to the asset data source */
 USTRUCT()
-struct CONTENTBROWSERDATA_API FContentBrowserDataLegacyFilter
+struct FContentBrowserDataLegacyFilter
 {
 	GENERATED_BODY()
 

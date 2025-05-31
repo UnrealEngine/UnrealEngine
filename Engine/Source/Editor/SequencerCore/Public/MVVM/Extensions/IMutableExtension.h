@@ -6,6 +6,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/Extensions/HierarchicalCacheExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -14,11 +16,11 @@ namespace Sequencer
 /**
  * An extension for outliner nodes that can be muted
  */
-class SEQUENCERCORE_API IMutableExtension
+class IMutableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IMutableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IMutableExtension)
 
 	virtual ~IMutableExtension(){}
 
@@ -51,20 +53,21 @@ enum class ECachedMuteState
 ENUM_CLASS_FLAGS(ECachedMuteState)
 SEQUENCERCORE_API ECachedMuteState CombinePropagatedChildFlags(ECachedMuteState ParentFlags, ECachedMuteState CombinedChildFlags);
 
-class SEQUENCERCORE_API FMuteStateCacheExtension
+class FMuteStateCacheExtension
 	: public TFlagStateCacheExtension<ECachedMuteState>
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FMuteStateCacheExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FMuteStateCacheExtension);
 
 private:
 
-	ECachedMuteState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
-	void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedMuteState& OutThisModelFlags, ECachedMuteState& OutPropagateToParentFlags) override;
+	UE_API ECachedMuteState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
+	UE_API void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedMuteState& OutThisModelFlags, ECachedMuteState& OutPropagateToParentFlags) override;
 };
 
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

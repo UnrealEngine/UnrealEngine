@@ -8,6 +8,8 @@
 
 #include "CollectionManagerScriptingSubsystem.generated.h"
 
+#define UE_API UNREALED_API
+
 USTRUCT(BlueprintType, DisplayName="Collection Container Source", meta=(ScriptName="CollectionContainerSource"))
 struct FCollectionScriptingContainerSource
 {
@@ -40,8 +42,8 @@ struct FCollectionScriptingRef
 	ECollectionScriptingShareType ShareType = ECollectionScriptingShareType::Local;
 };
 
-UCLASS(DisplayName="Collection Manager Subsystem", meta=(ScriptName="CollectionManagerSubsystem"))
-class UNREALED_API UCollectionManagerScriptingSubsystem final : public UEditorSubsystem
+UCLASS(MinimalAPI, DisplayName="Collection Manager Subsystem", meta=(ScriptName="CollectionManagerSubsystem"))
+class UCollectionManagerScriptingSubsystem final : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
@@ -52,7 +54,7 @@ public:
 	 * @return Array of all collection containers.
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	TArray<FCollectionScriptingContainerSource> GetCollectionContainers();
+	UE_API TArray<FCollectionScriptingContainerSource> GetCollectionContainers();
 
 	/**
 	 * Create a new collection with the given name and share type in the provided collection container.
@@ -65,7 +67,7 @@ public:
 	 * @return True if the collection was created, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool CreateCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewCollection);
+	UE_API bool CreateCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewCollection);
 
 	/**
 	 * Create a new collection with the given name and share type in the provided collection container if it doesn't already exist, or empty the existing collection if it does.
@@ -78,7 +80,7 @@ public:
 	 * @return True if the collection was created or emptied, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool CreateOrEmptyCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewOrEmptyCollection);
+	UE_API bool CreateOrEmptyCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewOrEmptyCollection);
 
 	/**
 	 * Get all available collections in the specified container.
@@ -89,7 +91,7 @@ public:
 	 * @return True if OutCollections contains at least one collection, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool GetCollections(const FCollectionScriptingContainerSource Container, TArray<FCollectionScriptingRef>& OutCollections);
+	UE_API bool GetCollections(const FCollectionScriptingContainerSource Container, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Destroy the given collection.
@@ -99,7 +101,7 @@ public:
 	 * @return True if the collection was destroyed, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool DestroyCollection(const FCollectionScriptingRef& Collection);
+	UE_API bool DestroyCollection(const FCollectionScriptingRef& Collection);
 
 	/**
 	 * Rename the given collection.
@@ -111,7 +113,7 @@ public:
 	 * @return True if the collection was renamed, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RenameCollection(const FCollectionScriptingRef& Collection, const FName NewName, const ECollectionScriptingShareType NewShareType);
+	UE_API bool RenameCollection(const FCollectionScriptingRef& Collection, const FName NewName, const ECollectionScriptingShareType NewShareType);
 
 	/**
 	 * Re-parent the given collection.
@@ -122,7 +124,7 @@ public:
 	 * @return True if the collection was re-parented, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool ReparentCollection(const FCollectionScriptingRef& Collection, const FCollectionScriptingRef NewParentCollection);
+	UE_API bool ReparentCollection(const FCollectionScriptingRef& Collection, const FCollectionScriptingRef NewParentCollection);
 
 	/**
 	 * Remove all assets from the given collection.
@@ -132,7 +134,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool EmptyCollection(const FCollectionScriptingRef& Collection);
+	UE_API bool EmptyCollection(const FCollectionScriptingRef& Collection);
 
 	/**
 	 * Add the given asset to the given collection.
@@ -143,7 +145,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetToCollection(const FCollectionScriptingRef& Collection, const FSoftObjectPath& AssetPath);
+	UE_API bool AddAssetToCollection(const FCollectionScriptingRef& Collection, const FSoftObjectPath& AssetPath);
 
 	/**
 	 * Add the given asset to the given collection.
@@ -154,7 +156,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetDataToCollection(const FCollectionScriptingRef& Collection, const FAssetData& AssetData);
+	UE_API bool AddAssetDataToCollection(const FCollectionScriptingRef& Collection, const FAssetData& AssetData);
 
 	/**
 	 * Add the given asset to the given collection.
@@ -165,7 +167,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetPtrToCollection(const FCollectionScriptingRef& Collection, const UObject* AssetPtr);
+	UE_API bool AddAssetPtrToCollection(const FCollectionScriptingRef& Collection, const UObject* AssetPtr);
 
 	/**
 	 * Add the given assets to the given collection.
@@ -176,7 +178,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetsToCollection(const FCollectionScriptingRef& Collection, const TArray<FSoftObjectPath>& AssetPaths);
+	UE_API bool AddAssetsToCollection(const FCollectionScriptingRef& Collection, const TArray<FSoftObjectPath>& AssetPaths);
 
 	/**
 	 * Add the given assets to the given collection.
@@ -187,7 +189,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetDatasToCollection(const FCollectionScriptingRef& Collection, const TArray<FAssetData>& AssetDatas);
+	UE_API bool AddAssetDatasToCollection(const FCollectionScriptingRef& Collection, const TArray<FAssetData>& AssetDatas);
 
 	/**
 	 * Add the given assets to the given collection.
@@ -198,7 +200,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool AddAssetPtrsToCollection(const FCollectionScriptingRef& Collection, const TArray<UObject*>& AssetPtrs);
+	UE_API bool AddAssetPtrsToCollection(const FCollectionScriptingRef& Collection, const TArray<UObject*>& AssetPtrs);
 
 	/**
 	 * Remove the given asset from the given collection.
@@ -209,7 +211,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetFromCollection(const FCollectionScriptingRef& Collection, const FSoftObjectPath& AssetPath);
+	UE_API bool RemoveAssetFromCollection(const FCollectionScriptingRef& Collection, const FSoftObjectPath& AssetPath);
 
 	/**
 	 * Remove the given asset from the given collection.
@@ -220,7 +222,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetDataFromCollection(const FCollectionScriptingRef& Collection, const FAssetData& AssetData);
+	UE_API bool RemoveAssetDataFromCollection(const FCollectionScriptingRef& Collection, const FAssetData& AssetData);
 
 	/**
 	 * Remove the given asset from the given collection.
@@ -231,7 +233,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetPtrFromCollection(const FCollectionScriptingRef& Collection, const UObject* AssetPtr);
+	UE_API bool RemoveAssetPtrFromCollection(const FCollectionScriptingRef& Collection, const UObject* AssetPtr);
 
 	/**
 	 * Remove the given assets from the given collection.
@@ -242,7 +244,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetsFromCollection(const FCollectionScriptingRef& Collection, const TArray<FSoftObjectPath>& AssetPaths);
+	UE_API bool RemoveAssetsFromCollection(const FCollectionScriptingRef& Collection, const TArray<FSoftObjectPath>& AssetPaths);
 
 	/**
 	 * Remove the given assets from the given collection.
@@ -253,7 +255,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetDatasFromCollection(const FCollectionScriptingRef& Collection, const TArray<FAssetData>& AssetDatas);
+	UE_API bool RemoveAssetDatasFromCollection(const FCollectionScriptingRef& Collection, const TArray<FAssetData>& AssetDatas);
 
 	/**
 	 * Remove the given assets from the given collection.
@@ -264,7 +266,7 @@ public:
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool RemoveAssetPtrsFromCollection(const FCollectionScriptingRef& Collection, const TArray<UObject*>& AssetPtrs);
+	UE_API bool RemoveAssetPtrsFromCollection(const FCollectionScriptingRef& Collection, const TArray<UObject*>& AssetPtrs);
 
 	/**
 	 * Check whether the given collection exists in the given container (matching both name and share type).
@@ -276,7 +278,7 @@ public:
 	 * @return True if the collection exists, false otherwise (if false is due to an error, see the output log for details).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool CollectionExists(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType);
+	UE_API bool CollectionExists(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType);
 
 	/**
 	 * Gets the given collections in the given container (matching only by name).
@@ -288,7 +290,7 @@ public:
 	 * @return True if OutCollections contains at least one collection, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CollectionManager")
-	bool GetCollectionsByName(const FCollectionScriptingContainerSource Container, const FName Collection, TArray<FCollectionScriptingRef>& OutCollections);
+	UE_API bool GetCollectionsByName(const FCollectionScriptingContainerSource Container, const FName Collection, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Get the assets in the given collection.
@@ -299,7 +301,7 @@ public:
 	 * @return True if the collection exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool GetAssetsInCollection(const FCollectionScriptingRef& Collection, TArray<FAssetData>& OutAssets);
+	UE_API bool GetAssetsInCollection(const FCollectionScriptingRef& Collection, TArray<FAssetData>& OutAssets);
 
 	/**
 	 * Get the collections in the specified container that contain the given asset.
@@ -311,7 +313,7 @@ public:
 	 * @return True if the container exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool GetCollectionsContainingAsset(const FCollectionScriptingContainerSource Container, const FSoftObjectPath& AssetPath, TArray<FCollectionScriptingRef>& OutCollections);
+	UE_API bool GetCollectionsContainingAsset(const FCollectionScriptingContainerSource Container, const FSoftObjectPath& AssetPath, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Get the collections in the specified container that contain the given asset.
@@ -323,7 +325,7 @@ public:
 	 * @return True if the container exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool GetCollectionsContainingAssetData(const FCollectionScriptingContainerSource Container, const FAssetData& AssetData, TArray<FCollectionScriptingRef>& OutCollections);
+	UE_API bool GetCollectionsContainingAssetData(const FCollectionScriptingContainerSource Container, const FAssetData& AssetData, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Get the collections in the specified container that contain the given asset.
@@ -335,7 +337,7 @@ public:
 	 * @return True if the container exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	bool GetCollectionsContainingAssetPtr(const FCollectionScriptingContainerSource Container, const UObject* AssetPtr, TArray<FCollectionScriptingRef>& OutCollections);
+	UE_API bool GetCollectionsContainingAssetPtr(const FCollectionScriptingContainerSource Container, const UObject* AssetPtr, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Get the collection container for the base game.
@@ -343,5 +345,7 @@ public:
 	 * @return The collection container for the base game.
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
-	FCollectionScriptingContainerSource GetBaseGameCollectionContainer() const;
+	UE_API FCollectionScriptingContainerSource GetBaseGameCollectionContainer() const;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "UObject/ObjectPtr.h"
 #include "MovieSceneSection.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 
 class IMovieSceneConstrainedSection;
 struct ITransformConstraintChannelInterface;
@@ -21,14 +23,14 @@ struct FFrameNumber;
 struct FConstraintAndActiveChannel;
 enum class EMovieSceneKeyInterpolation : uint8;
 
-struct MOVIESCENETOOLS_API FCompensationEvaluator
+struct FCompensationEvaluator
 {
 public:
 	TArray<FTransform> ChildLocals;
 	TArray<FTransform> ChildGlobals;
 	TArray<FTransform> SpaceGlobals;
 
-	FCompensationEvaluator(UTickableTransformConstraint* InConstraint);
+	UE_API FCompensationEvaluator(UTickableTransformConstraint* InConstraint);
 
 	struct FEvalParameters
 	{
@@ -48,22 +50,22 @@ public:
 		bool bKeepCurrent = false;
 	};
 	
-	void ComputeLocalTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
-	void ComputeLocalTransformsBeforeDeletion(UWorld* InWorld, const FEvalParameters& InEvalParams);
-	void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InTime);
-	void ComputeLocalTransformsForBaking(UWorld* InWorld, const FEvalParameters& InEvalParams);
-	void CacheTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
-	void ComputeCurrentTransforms(UWorld* InWorld);
+	UE_API void ComputeLocalTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
+	UE_API void ComputeLocalTransformsBeforeDeletion(UWorld* InWorld, const FEvalParameters& InEvalParams);
+	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InTime);
+	UE_API void ComputeLocalTransformsForBaking(UWorld* InWorld, const FEvalParameters& InEvalParams);
+	UE_API void CacheTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
+	UE_API void ComputeCurrentTransforms(UWorld* InWorld);
 	
 private:
 
-	const TArray< TWeakObjectPtr<UTickableConstraint> > GetHandleTransformConstraints(UWorld* InWorld) const;
+	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> > GetHandleTransformConstraints(UWorld* InWorld) const;
 
 	UTickableTransformConstraint* Constraint = nullptr;
 	UTransformableHandle* Handle = nullptr;
 };
 
-struct MOVIESCENETOOLS_API FConstraintSections
+struct FConstraintSections
 {
 	UMovieSceneSection* ConstraintSection = nullptr;
 	UMovieSceneSection* ChildTransformSection = nullptr;
@@ -71,62 +73,62 @@ struct MOVIESCENETOOLS_API FConstraintSections
 	FConstraintAndActiveChannel* ActiveChannel = nullptr;
 	ITransformConstraintChannelInterface* Interface = nullptr;
 };
-struct MOVIESCENETOOLS_API FMovieSceneConstraintChannelHelper
+struct FMovieSceneConstraintChannelHelper
 {
 public:
 
-	static bool AddConstraintToSequencer(
+	static UE_API bool AddConstraintToSequencer(
 		const TSharedPtr<ISequencer>& InSequencer,
 		UTickableTransformConstraint* InConstraint);
 	
 	/** Adds an active key if needed and does the compensation when switching. Will use the optional active and time if set. 
 	Will return true if key is actually set, may not be if the value is the same.*/
-	static bool SmartConstraintKey(
+	static UE_API bool SmartConstraintKey(
 		const TSharedPtr<ISequencer>& InSequencer,
 		UTickableTransformConstraint* InConstraint, 
 		const TOptional<bool>& InOptActive,
 		const TOptional<FFrameNumber>& InOptFrameTime);
 	
 	/** Compensate transform on handles when a constraint switches state. */
-	static void Compensate(
+	static UE_API void Compensate(
 		const TSharedPtr<ISequencer>& InSequencer,
 		const UTickableTransformConstraint* InConstraint,
 		const TOptional<FFrameNumber>& InOptTime,
 		const bool bCompPreviousTick);
 	
-	static void CompensateIfNeeded(
+	static UE_API void CompensateIfNeeded(
 		const TSharedPtr<ISequencer>& InSequencer,
 		IMovieSceneConstrainedSection* Section,
 		const TOptional<FFrameNumber>& OptionalTime,
 		const bool bCompPreviousTick,
 		const int32 InChildHash = INDEX_NONE);
 		
-	static void HandleConstraintRemoved(
+	static UE_API void HandleConstraintRemoved(
 		UTickableConstraint* InConstraint,
 		const FMovieSceneConstraintChannel* InChannel,
 		const TSharedPtr<ISequencer>& InSequencer,
 		UMovieSceneSection* InSection);
 
-	static void HandleConstraintKeyDeleted(
+	static UE_API void HandleConstraintKeyDeleted(
 		UTickableTransformConstraint* InConstraint,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		const TSharedPtr<ISequencer>& InSequencer,
 		UMovieSceneSection* InSection,
 		const FFrameNumber& InTime);
 
-	static void HandleConstraintKeyMoved(
+	static UE_API void HandleConstraintKeyMoved(
 		const UTickableTransformConstraint* InConstraint,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		UMovieSceneSection* InSection,
 		const FFrameNumber& InCurrentFrame, const FFrameNumber& InNextFrame);
 
 	/* Get the section and the channel for the given constraint, will be nullptr's if it doesn't exist in Sequencer*/
-	static FConstraintSections  GetConstraintSectionAndChannel(
+	static UE_API FConstraintSections  GetConstraintSectionAndChannel(
 		const UTickableTransformConstraint* InConstraint,
 		const TSharedPtr<ISequencer>& InSequencer);
 
 	/* For the given constraint get all of the transform keys for it's child and parent handles*/
-	static void GetTransformFramesForConstraintHandles(
+	static UE_API void GetTransformFramesForConstraintHandles(
 		const UTickableTransformConstraint* InConstraint,
 		const TSharedPtr<ISequencer>& InSequencer,
 		const FFrameNumber& StartFrame,
@@ -178,7 +180,7 @@ public:
 		const FFrameNumber& InTime,
 		EMovieSceneKeyInterpolation KeyInterpolation);
 
-	static void HandleConstraintPropertyChanged(
+	static UE_API void HandleConstraintPropertyChanged(
 		UTickableTransformConstraint* InConstraint,
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const FPropertyChangedEvent& InPropertyChangedEvent,
@@ -205,28 +207,30 @@ public:
 		const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& Transforms);
 
-	static bool bDoNotCompensate;
+	static UE_API bool bDoNotCompensate;
 
 private:
 	/** Get the animatable interface for that handle if registered. */
-	static ITransformConstraintChannelInterface* GetHandleInterface(const UTransformableHandle* InHandle);
+	static UE_API ITransformConstraintChannelInterface* GetHandleInterface(const UTransformableHandle* InHandle);
 	
 	/** For the given handle create any movie scene binding for it based upon the current sequencer that's open*/
-	static void CreateBindingIDForHandle(const TSharedPtr<ISequencer>& InSequencer, UTransformableHandle* InHandle);
+	static UE_API void CreateBindingIDForHandle(const TSharedPtr<ISequencer>& InSequencer, UTransformableHandle* InHandle);
 
 	/** For the given handle, return true if a binding exists and if that binding represents a spawnable. */
-	static bool IsHandleSpawnable(const TSharedPtr<ISequencer>& InSequencer, const UTransformableHandle* InHandle);
+	static UE_API bool IsHandleSpawnable(const TSharedPtr<ISequencer>& InSequencer, const UTransformableHandle* InHandle);
 
 	/** Compensate scale keys when enabling/disabling scaling for parent constraints. */
-	static void CompensateScale(
+	static UE_API void CompensateScale(
 		UTickableParentConstraint* InParentConstraint,
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const TSharedPtr<ISequencer>& InSequencer,
 		UMovieSceneSection* InSection);
 
 	/** Handle offset modifications so that the child's transform channels are synced. */
-	static void HandleOffsetChanged(
+	static UE_API void HandleOffsetChanged(
 		UTickableTransformConstraint* InConstraint,
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const TSharedPtr<ISequencer>& InSequencer);
 };
+
+#undef UE_API

@@ -33,6 +33,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FReferenceCollector;
 class ITableRow;
 class IToolTip;
@@ -56,14 +58,14 @@ DECLARE_DELEGATE( FOnRenameRequestActionNode );
 DECLARE_DELEGATE_RetVal_OneParam( bool, FCreateWidgetMouseButtonDown, TWeakPtr<FEdGraphSchemaAction> );
 
 /** Default widget for GraphActionMenu */
-class GRAPHEDITOR_API SDefaultGraphActionWidget : public SCompoundWidget
+class SDefaultGraphActionWidget : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS( SDefaultGraphActionWidget ) {}
 		SLATE_ATTRIBUTE(FText, HighlightText)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FCreateWidgetForActionData* InCreateData);
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API void Construct(const FArguments& InArgs, const FCreateWidgetForActionData* InCreateData);
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 
 	/** The item that we want to display with this widget */
 	TWeakPtr<FEdGraphSchemaAction> ActionPtr;
@@ -109,7 +111,7 @@ struct FCustomExpanderData
 };
 
 /** Class that displays a list of graph actions and them to be searched and selected */
-class GRAPHEDITOR_API SGraphActionMenu : public SCompoundWidget, public FGCObject
+class SGraphActionMenu : public SCompoundWidget, public FGCObject
 {
 public:
 	/** Delegate that can be used to create a widget for a particular action */
@@ -187,24 +189,24 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs, bool bIsReadOnly = true );
+	UE_API void Construct( const FArguments& InArgs, bool bIsReadOnly = true );
 
 	// FGCObject override
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual FString GetReferencerName() const override;
 
 	/**
 	 * Refreshes the actions that this widget should display
 	 *
 	 * @param bPreserveExpansion		TRUE if the expansion state of the tree should be preserved
 	 * @param bHandleOnSelectionEvent		TRUE if the item should be selected and any actions that occur with selection will be handled. FALSE and only selection will occur */
-	void RefreshAllActions(bool bPreserveExpansion, bool bHandleOnSelectionEvent = true);
+	UE_API void RefreshAllActions(bool bPreserveExpansion, bool bHandleOnSelectionEvent = true);
 
 	/** Returns a map of all top level sections and their current expansion state. */
-	void GetSectionExpansion(TMap<int32, bool>& SectionExpansion) const;
+	UE_API void GetSectionExpansion(TMap<int32, bool>& SectionExpansion) const;
 
 	/** Sets the sections to be expanded of all top level sections. */
-	void SetSectionExpansion(const TMap<int32, bool>& SectionExpansion);
+	UE_API void SetSectionExpansion(const TMap<int32, bool>& SectionExpansion);
 
 protected:
 	/** Tree view for showing actions */
@@ -286,29 +288,29 @@ protected:
 
 public:
 	// SWidget interface
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override;
 	// End of SWidget interface
 
 	/** Get filter text box widget */
-	TSharedRef<SEditableTextBox> GetFilterTextBox();
+	UE_API TSharedRef<SEditableTextBox> GetFilterTextBox();
 
 	/** Get action that is currently selected */
-	void GetSelectedActions(TArray< TSharedPtr<FEdGraphSchemaAction> >& OutSelectedActions) const;
+	UE_API void GetSelectedActions(TArray< TSharedPtr<FEdGraphSchemaAction> >& OutSelectedActions) const;
 
 	/** Initiates a rename on the selected action node, if possible */
-	void OnRequestRenameOnActionNode();
+	UE_API void OnRequestRenameOnActionNode();
 
 	/** Queries if a rename on the selected action node is possible */
-	bool CanRequestRenameOnActionNode() const;
+	UE_API bool CanRequestRenameOnActionNode() const;
 
 	/** Get category that is currently selected */
-	FString GetSelectedCategoryName() const;
+	UE_API FString GetSelectedCategoryName() const;
 	
 	/** Get category child actions that is currently selected */
-	void GetSelectedCategorySubActions(TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const;
+	UE_API void GetSelectedCategorySubActions(TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const;
 
 	/** Get category child actions for the passed in action */
-	void GetCategorySubActions(TWeakPtr<FGraphActionNode> InAction, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const;
+	UE_API void GetCategorySubActions(TWeakPtr<FGraphActionNode> InAction, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const;
 
 	/**
 	 * Selects an non-creation item in the list, searching by FName, deselects if name is none 
@@ -319,48 +321,48 @@ public:
 	 * @param	bIsCategory		TRUE if the selection is a category, categories obey different rules and it's hard to re-select properly without this knowledge
 	 * @return					TRUE if the item was successfully selected or the tree cleared, FALSE if unsuccessful
 	 */
-	bool SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo = ESelectInfo::Direct, int32 SectionId = INDEX_NONE, bool bIsCategory = false );
+	UE_API bool SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo = ESelectInfo::Direct, int32 SectionId = INDEX_NONE, bool bIsCategory = false );
 
 	/** Expands any category with the associated name */
-	void ExpandCategory(const FText& CategoryName);
+	UE_API void ExpandCategory(const FText& CategoryName);
 
 	/* Handler for mouse button going down */
-	bool OnMouseButtonDownEvent( TWeakPtr<FEdGraphSchemaAction> InAction );
+	UE_API bool OnMouseButtonDownEvent( TWeakPtr<FEdGraphSchemaAction> InAction );
 
 	/** Updates the displayed list starting from IdxStart, useful for async building the display list of actions */
-	void UpdateForNewActions(int32 IdxStart);
+	UE_API void UpdateForNewActions(int32 IdxStart);
 	/** Regenerated filtered results (FilteredRootAction) based on filter text  */ 
-	void GenerateFilteredItems(bool bPreserveExpansion);
+	UE_API void GenerateFilteredItems(bool bPreserveExpansion);
 
 	/** The last typed action within the graph action menu */
-	static FString LastUsedFilterText;
+	static UE_API FString LastUsedFilterText;
 
 protected:
 	/** Get current filter text */
-	FText GetFilterText() const;
+	UE_API FText GetFilterText() const;
 
 	/** Change the selection to reflect the active suggestion */
-	void MarkActiveSuggestion();
+	UE_API void MarkActiveSuggestion();
 
 	/** Try to spawn the node reflected by the active suggestion */
-	bool TryToSpawnActiveSuggestion();
+	UE_API bool TryToSpawnActiveSuggestion();
 
 	/** Returns true if the tree should be autoexpanded */
-	bool ShouldExpandNodes() const;
+	UE_API bool ShouldExpandNodes() const;
 
 	/** Checks if the passed in node is safe for renaming */
-	bool CanRenameNode(TWeakPtr<FGraphActionNode> InNode) const;
+	UE_API bool CanRenameNode(TWeakPtr<FGraphActionNode> InNode) const;
 
 	// Delegates
 
 	/** Called when filter text changes */
-	void OnFilterTextChanged( const FText& InFilterText );
+	UE_API void OnFilterTextChanged( const FText& InFilterText );
 	/** Called when enter is hit in search box */
-	void OnFilterTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
+	UE_API void OnFilterTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
 	/** Get children  */
-	void OnGetChildrenForCategory( TSharedPtr<FGraphActionNode> InItem, TArray< TSharedPtr<FGraphActionNode> >& OutChildren );
+	UE_API void OnGetChildrenForCategory( TSharedPtr<FGraphActionNode> InItem, TArray< TSharedPtr<FGraphActionNode> >& OutChildren );
 	/** Create widget for the supplied node */
-	TSharedRef<ITableRow> MakeWidget( TSharedPtr<FGraphActionNode> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bIsReadOnly );
+	UE_API TSharedRef<ITableRow> MakeWidget( TSharedPtr<FGraphActionNode> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bIsReadOnly );
 
 	/**
 	 * Called when tree item is selected 
@@ -368,7 +370,7 @@ protected:
 	 * @param	InSelectedItem	The action node that is being selected
 	 * @param	SelectInfo		Selection type - Only OnMouseClick and OnKeyPress will trigger a call to HandleSelection
 	 */
-	void OnItemSelected( TSharedPtr< FGraphActionNode > InSelectedItem, ESelectInfo::Type SelectInfo );
+	UE_API void OnItemSelected( TSharedPtr< FGraphActionNode > InSelectedItem, ESelectInfo::Type SelectInfo );
 
 	/**
 	 * Executes the selection delegate providing it has been bound, and the provided action node given is valid and is an action node
@@ -377,30 +379,30 @@ protected:
 	 *
 	 * @return true if item selection delegate was executed
 	 */
-	bool HandleSelection( TSharedPtr< FGraphActionNode > &InSelectedItem, ESelectInfo::Type InSelectionType );
+	UE_API bool HandleSelection( TSharedPtr< FGraphActionNode > &InSelectedItem, ESelectInfo::Type InSelectionType );
 
 	/** Called when tree item is double clicked */
-	void OnItemDoubleClicked( TSharedPtr< FGraphActionNode > InClickedItem );
+	UE_API void OnItemDoubleClicked( TSharedPtr< FGraphActionNode > InClickedItem );
 	/** Called when tree item dragged */
-	FReply OnItemDragDetected( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API FReply OnItemDragDetected( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 	/** Callback when rename text is committed */
-	void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, TWeakPtr< FGraphActionNode > InAction);
+	UE_API void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, TWeakPtr< FGraphActionNode > InAction);
 	/** Handler for when an item has scrolled into view after having been requested to do so */
-	void OnItemScrolledIntoView( TSharedPtr<FGraphActionNode> InActionNode, const TSharedPtr<ITableRow>& InWidget );
+	UE_API void OnItemScrolledIntoView( TSharedPtr<FGraphActionNode> InActionNode, const TSharedPtr<ITableRow>& InWidget );
 	/** Callback for expanding tree items recursively */
-	void OnSetExpansionRecursive(TSharedPtr<FGraphActionNode> InTreeNode, bool bInIsItemExpanded);
+	UE_API void OnSetExpansionRecursive(TSharedPtr<FGraphActionNode> InTreeNode, bool bInIsItemExpanded);
 	/** Helper function for adding and scoring actions from our builder */
-	void ScoreAndAddActions(int32 StartingIndex = INDEX_NONE);
+	UE_API void ScoreAndAddActions(int32 StartingIndex = INDEX_NONE);
 
 	/** Helper functions for keyboard interaction */
-	void SelectPreviousAction(int32 Num = 1);
-	void SelectNextAction(int32 Num = 1);
-	void SelectFirstAction();
-	void SelectLastAction();
+	UE_API void SelectPreviousAction(int32 Num = 1);
+	UE_API void SelectNextAction(int32 Num = 1);
+	UE_API void SelectFirstAction();
+	UE_API void SelectLastAction();
 	/** General helper functions for accessing the filtered tree */
-	TSharedPtr<FGraphActionNode> GetFirstAction();
-	const TArray< TSharedPtr<FGraphActionNode> >& GetFilteredActionNodes(int32* OutSelectedIndex = nullptr);
-	int32 GetTotalLeafNodes() const;
+	UE_API TSharedPtr<FGraphActionNode> GetFirstAction();
+	UE_API const TArray< TSharedPtr<FGraphActionNode> >& GetFilteredActionNodes(int32* OutSelectedIndex = nullptr);
+	UE_API int32 GetTotalLeafNodes() const;
 private:
 	/** The pins that have been dragged off of to prompt the creation of this action menu. */
 	TArray<UEdGraphPin*> DraggedFromPins;
@@ -409,3 +411,4 @@ private:
 	UEdGraph* GraphObj;
 };
 
+#undef UE_API

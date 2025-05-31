@@ -16,6 +16,8 @@
 
 #include "ContentBrowserItemPath.generated.h"
 
+#define UE_API CONTENTBROWSERDATA_API
+
 class UObject;
 struct FFrame;
 
@@ -25,11 +27,11 @@ struct FFrame;
  * Path conversion each time Set is called
  */
 USTRUCT(BlueprintType, meta=(HasNativeBreak="/Script/ContentBrowserData.ContentBrowserItemPathExtensions.BreakContentBrowserItemPath", HasNativeMake="/Script/ContentBrowserData.ContentBrowserItemPathExtensions.MakeContentBrowserItemPath"))
-struct CONTENTBROWSERDATA_API FContentBrowserItemPath
+struct FContentBrowserItemPath
 {
 	GENERATED_BODY()
 
-	FContentBrowserItemPath();
+	UE_API FContentBrowserItemPath();
 
 	FContentBrowserItemPath(const FName InVirtualPath, const FName InInternalPath)
 		: VirtualPath(InVirtualPath)
@@ -39,9 +41,9 @@ struct CONTENTBROWSERDATA_API FContentBrowserItemPath
 		check(!InternalPath.IsNone());
 	}
 
-	FContentBrowserItemPath(const FStringView InPath, const EContentBrowserPathType InPathType);
-	FContentBrowserItemPath(const TCHAR* InPath, const EContentBrowserPathType InPathType);
-	FContentBrowserItemPath(const FName InPath, const EContentBrowserPathType InPathType);
+	UE_API FContentBrowserItemPath(const FStringView InPath, const EContentBrowserPathType InPathType);
+	UE_API FContentBrowserItemPath(const TCHAR* InPath, const EContentBrowserPathType InPathType);
+	UE_API FContentBrowserItemPath(const FName InPath, const EContentBrowserPathType InPathType);
 
 	bool operator==(const FContentBrowserItemPath& Other) const 
 	{ 
@@ -51,37 +53,37 @@ struct CONTENTBROWSERDATA_API FContentBrowserItemPath
 	/**
 	 * Set the path being stored
 	 */
-	void SetPathFromString(const FStringView InPath, const EContentBrowserPathType InPathType);
+	UE_API void SetPathFromString(const FStringView InPath, const EContentBrowserPathType InPathType);
 
 	/**
 	 * Set the path being stored
 	 */
-	void SetPathFromName(const FName InPath, const EContentBrowserPathType InPathType);
+	UE_API void SetPathFromName(const FName InPath, const EContentBrowserPathType InPathType);
 
 	/**
 	 * Returns virtual path as FName (eg, "/All/Plugins/PluginA/MyFile").
 	 */
-	FName GetVirtualPathName() const;
+	UE_API FName GetVirtualPathName() const;
 
 	/**
 	 * Returns internal path if there is one (eg,. "/PluginA/MyFile").
 	 */
-	FName GetInternalPathName() const;
+	UE_API FName GetInternalPathName() const;
 
 	/**
 	 * Returns virtual path as newly allocated FString (eg, "/All/Plugins/PluginA/MyFile").
 	 */
-	FString GetVirtualPathString() const;
+	UE_API FString GetVirtualPathString() const;
 
 	/**
 	 * Returns internal path as newly allocated FString if there is one or empty FString (eg,. "/PluginA/MyFile").
 	 */
-	FString GetInternalPathString() const;
+	UE_API FString GetInternalPathString() const;
 
 	/**
 	 * Returns true if there is an internal path
 	 */
-	bool HasInternalPath() const;
+	UE_API bool HasInternalPath() const;
 
 private:
 	/** Path as virtual (eg, "/All/Plugins/PluginA/MyFile") */
@@ -138,3 +140,5 @@ public:
 		InternalPath = ItemPath.HasInternalPath() ? ItemPath.GetInternalPathName() : NAME_None;
 	}
  };
+
+#undef UE_API

@@ -6,16 +6,18 @@
 #include "Misc/FrameNumber.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API ILayerBarExtension
+class ILayerBarExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ILayerBarExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ILayerBarExtension)
 
 	virtual ~ILayerBarExtension(){}
 
@@ -26,3 +28,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

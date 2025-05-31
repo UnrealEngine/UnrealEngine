@@ -6,68 +6,70 @@
 #include "ARComponent.h"
 #include "ARTrackable.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class FARSupportInterface;
 class UAREnvironmentCaptureProbeTexture;
 class UMRMeshComponent;
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedGeometry : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedGeometry : public UObject
 {
 	GENERATED_BODY()
 	
 public:
-	UARTrackedGeometry();
+	UE_API UARTrackedGeometry();
 	
-	void InitializeNativeResource(IARRef* InNativeResource);
+	UE_API void InitializeNativeResource(IARRef* InNativeResource);
 
-	virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const;
+	UE_API virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const;
 
-	void GetNetworkPayload(FARMeshUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARMeshUpdatePayload& Payload);
 
-	void UpdateTrackedGeometryNoMove(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp);
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform );
+	UE_API void UpdateTrackedGeometryNoMove(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform );
 	
-	void UpdateTrackingState( EARTrackingState NewTrackingState );
+	UE_API void UpdateTrackingState( EARTrackingState NewTrackingState );
 	
-	void UpdateAlignmentTransform( const FTransform& NewAlignmentTransform );
+	UE_API void UpdateAlignmentTransform( const FTransform& NewAlignmentTransform );
 
-	void SetDebugName( FName InDebugName );
+	UE_API void SetDebugName( FName InDebugName );
 	
-	void SetName(const FString& InName);
+	UE_API void SetName(const FString& InName);
 
-	IARRef* GetNativeResource();
+	UE_API IARRef* GetNativeResource();
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	FTransform GetLocalToWorldTransform() const;
+	UE_API FTransform GetLocalToWorldTransform() const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	FTransform GetLocalToTrackingTransform() const;
+	UE_API FTransform GetLocalToTrackingTransform() const;
 	
-	FTransform GetLocalToTrackingTransform_NoAlignment() const;
+	UE_API FTransform GetLocalToTrackingTransform_NoAlignment() const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	EARTrackingState GetTrackingState() const;
-	void SetTrackingState(EARTrackingState NewState);
-
-	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	bool IsTracked() const;
+	UE_API EARTrackingState GetTrackingState() const;
+	UE_API void SetTrackingState(EARTrackingState NewState);
 
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	FName GetDebugName() const;
+	UE_API bool IsTracked() const;
+
+	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
+	UE_API FName GetDebugName() const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	const FString& GetName() const;
+	UE_API const FString& GetName() const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	int32 GetLastUpdateFrameNumber() const;
+	UE_API int32 GetLastUpdateFrameNumber() const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	float GetLastUpdateTimestamp() const;
+	UE_API float GetLastUpdateTimestamp() const;
 	inline void SetLastUpdateTimestamp(double InTimestamp) { LastUpdateTimestamp = InTimestamp; }
 
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Tracked Geometry")
-	UMRMeshComponent* GetUnderlyingMesh();
-	void SetUnderlyingMesh(UMRMeshComponent* InMRMeshComponent);
+	UE_API UMRMeshComponent* GetUnderlyingMesh();
+	UE_API void SetUnderlyingMesh(UMRMeshComponent* InMRMeshComponent);
 
 	UPROPERTY(BlueprintReadOnly, Category="AR AugmentedReality|Tracked Geometry")
 	FGuid UniqueId;
@@ -81,8 +83,8 @@ public:
 	void SetSpatialMeshUsageFlags(const EARSpatialMeshUsageFlags InFlags) { SpatialMeshUsageFlags = InFlags; }
 
 protected:
-	TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe> GetARSystem() const;
-	void UpdateSessionPayload(FARSessionPayload& Payload) const;
+	UE_API TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe> GetARSystem() const;
+	UE_API void UpdateSessionPayload(FARSessionPayload& Payload) const;
 	
 	UPROPERTY()
 	FTransform LocalToTrackingTransform;
@@ -126,20 +128,20 @@ private:
 	FString AnchorName;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARPlaneGeometry : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARPlaneGeometry : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
 
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FVector InCenter, const FVector InExtent );
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FVector InCenter, const FVector InExtent );
 	
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FVector InCenter, const FVector InExtent, const TArray<FVector>& InBoundingPoly, UARPlaneGeometry* InSubsumedBy);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FVector InCenter, const FVector InExtent, const TArray<FVector>& InBoundingPoly, UARPlaneGeometry* InSubsumedBy);
 	
-	virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 
-	void GetNetworkPayload(FARPlaneUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARPlaneUpdatePayload& Payload);
 
 public:
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Plane Geometry")
@@ -176,30 +178,30 @@ private:
 	TObjectPtr<UARPlaneGeometry> SubsumedBy = nullptr;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedPoint : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedPoint : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 
 public:
-	virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 
-	void GetNetworkPayload(FARPointUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARPointUpdatePayload& Payload);
 
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform);
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedImage : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedImage : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 
 public:
-	virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 
-	void GetNetworkPayload(FARImageUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARImageUpdatePayload& Payload);
 
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector2D InEstimatedSize, UARCandidateImage* InDetectedImage);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector2D InEstimatedSize, UARCandidateImage* InDetectedImage);
 
 	/** @see DetectedImage */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Image Detection")
@@ -215,7 +217,7 @@ public:
 	 * ARKit will return the physical size of the ARCandidate image.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Image Detection")
-	FVector2D GetEstimateSize();
+	UE_API FVector2D GetEstimateSize();
 
 protected:
 	/** The candidate image that was detected in the scene */
@@ -227,16 +229,16 @@ protected:
 	FVector2D EstimatedSize;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedQRCode :
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedQRCode :
 	public UARTrackedImage
 {
 	GENERATED_BODY()
 
 public:
-	void GetNetworkPayload(FARQRCodeUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARQRCodeUpdatePayload& Payload);
 
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector2D InEstimatedSize, const FString& CodeData, int32 InVersion);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector2D InEstimatedSize, const FString& CodeData, int32 InVersion);
 
 	/** The encoded information in the qr code */
 	UPROPERTY(BlueprintReadOnly, Category="QR Code")
@@ -341,24 +343,24 @@ enum class EAREye : uint8
 
 typedef TMap<EARFaceBlendShape, float> FARBlendShapeMap;
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARFaceGeometry : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARFaceGeometry : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
-	void UpdateFaceGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InTransform, const FTransform& InAlignmentTransform, FARBlendShapeMap& InBlendShapes, TArray<FVector>& InVertices, const TArray<int32>& Indices, TArray<FVector2D>& InUVs, const FTransform& InLeftEyeTransform, const FTransform& InRightEyeTransform, const FVector& InLookAtTarget);
+	UE_API void UpdateFaceGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InTransform, const FTransform& InAlignmentTransform, FARBlendShapeMap& InBlendShapes, TArray<FVector>& InVertices, const TArray<int32>& Indices, TArray<FVector2D>& InUVs, const FTransform& InLeftEyeTransform, const FTransform& InRightEyeTransform, const FVector& InLookAtTarget);
 	
-	virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw( UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 	
-	void GetNetworkPayload(FARFaceUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARFaceUpdatePayload& Payload);
 
 public:
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Face Geometry")
-	float GetBlendShapeValue(EARFaceBlendShape BlendShape) const;
+	UE_API float GetBlendShapeValue(EARFaceBlendShape BlendShape) const;
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Face Geometry")
-	const TMap<EARFaceBlendShape, float> GetBlendShapes() const;
+	UE_API const TMap<EARFaceBlendShape, float> GetBlendShapes() const;
 
 	const FARBlendShapeMap& GetBlendShapesRef() const { return BlendShapes; }
 	
@@ -367,10 +369,10 @@ public:
 	const TArray<FVector2D>& GetUVs() const { return UVs; }
 	
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Face Geometry")
-	const FTransform& GetLocalSpaceEyeTransform(EAREye Eye) const;
+	UE_API const FTransform& GetLocalSpaceEyeTransform(EAREye Eye) const;
 
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Face Geometry")
-	FTransform GetWorldSpaceEyeTransform(EAREye Eye) const;
+	UE_API FTransform GetWorldSpaceEyeTransform(EAREye Eye) const;
 
 	/** The target the eyes are looking at */
 	UPROPERTY(BlueprintReadOnly, Category="AR AugmentedReality|Face Geometry")
@@ -401,28 +403,28 @@ private:
 };
 
 /** A tracked environment texture probe that gives you a cube map for reflections */
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UAREnvironmentCaptureProbe :
+UCLASS(MinimalAPI, BlueprintType)
+class UAREnvironmentCaptureProbe :
 	public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
-	UAREnvironmentCaptureProbe();
+	UE_API UAREnvironmentCaptureProbe();
 	
 	/** Draw a box visulizing the bounds of the probe */
-	virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 	
-	void GetNetworkPayload(FAREnvironmentProbeUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FAREnvironmentProbeUpdatePayload& Payload);
 
-	void UpdateEnvironmentCapture(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector InExtent);
+	UE_API void UpdateEnvironmentCapture(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, FVector InExtent);
 
 	/** @see Extent */
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Environment Capture Probe")
-	FVector GetExtent() const;
+	UE_API FVector GetExtent() const;
 	/** @see EnvironmentCaptureTexture */
 	UFUNCTION(BlueprintPure, Category="AR AugmentedReality|Environment Capture Probe")
-	UAREnvironmentCaptureProbeTexture* GetEnvironmentCaptureTexture();
+	UE_API UAREnvironmentCaptureProbeTexture* GetEnvironmentCaptureTexture();
 
 protected:
 	/** The size of area this probe covers */
@@ -434,17 +436,17 @@ protected:
 	TObjectPtr<UAREnvironmentCaptureProbeTexture> EnvironmentCaptureTexture;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedObject : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedObject : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
-	virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 	
-	void GetNetworkPayload(FARObjectUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARObjectUpdatePayload& Payload);
 
-	void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, UARCandidateObject* InDetectedObject);
+	UE_API void UpdateTrackedGeometry(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, UARCandidateObject* InDetectedObject);
 	
 	/** @see DetectedObject */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Object Detection")
@@ -456,17 +458,17 @@ private:
 	TObjectPtr<UARCandidateObject> DetectedObject;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARTrackedPose : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARTrackedPose : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
-	virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
+	UE_API virtual void DebugDraw(UWorld* World, const FLinearColor& OutlineColor, float OutlineThickness, float PersistForSeconds = 0.0f) const override;
 	
-	void GetNetworkPayload(FARPoseUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARPoseUpdatePayload& Payload);
 
-	void UpdateTrackedPose(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FARPose3D& InTrackedPose);
+	UE_API void UpdateTrackedPose(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform, const FARPose3D& InTrackedPose);
 	
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Pose Tracking")
 	const FARPose3D& GetTrackedPoseData() const { return TrackedPose; };
@@ -477,14 +479,14 @@ private:
 	FARPose3D TrackedPose;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARMeshGeometry : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARMeshGeometry : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
 
-	void GetNetworkPayload(FARMeshUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARMeshUpdatePayload& Payload);
 
 	/**
 	 * Try to determine the classification of the object at a world space location
@@ -499,16 +501,16 @@ public:
 };
 
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARGeoAnchor : public UARTrackedGeometry
+UCLASS(MinimalAPI, BlueprintType)
+class UARGeoAnchor : public UARTrackedGeometry
 {
 	GENERATED_BODY()
 	
 public:
-	void UpdateGeoAnchor(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform,
+	UE_API void UpdateGeoAnchor(const TSharedRef<FARSupportInterface, ESPMode::ThreadSafe>& InTrackingSystem, uint32 FrameNumber, double Timestamp, const FTransform& InLocalToTrackingTransform, const FTransform& InAlignmentTransform,
 						 float InLongitude, float InLatitude, float InAltitudeMeters, EARAltitudeSource InAltitudeSource);
 	
-	void GetNetworkPayload(FARGeoAnchorUpdatePayload& Payload);
+	UE_API void GetNetworkPayload(FARGeoAnchorUpdatePayload& Payload);
 	
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Geo Tracking")
 	float GetLongitude() const { return Longitude; }
@@ -528,3 +530,5 @@ private:
 	float AltitudeMeters = 0.f;
 	EARAltitudeSource AltitudeSource = EARAltitudeSource::Unknown;
 };
+
+#undef UE_API

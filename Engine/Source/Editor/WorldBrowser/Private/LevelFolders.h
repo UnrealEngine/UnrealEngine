@@ -12,6 +12,8 @@
 
 #include "LevelFolders.generated.h"
 
+#define UE_API WORLDBROWSER_API
+
 typedef		FName		FLevelModelKey;
 
 /** Broadcasted when an editor-only folder has been created for a level */
@@ -56,15 +58,15 @@ public:
 
 
 /** The class for managing in-memory representations of level folders in the editor */
-struct WORLDBROWSER_API FLevelFolders : public FGCObject
+struct FLevelFolders : public FGCObject
 {
-	FLevelFolders();
-	~FLevelFolders();
+	UE_API FLevelFolders();
+	UE_API ~FLevelFolders();
 
 public:
 
 	//~ FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const
 	{
 		return "FLevelFolders";
@@ -76,72 +78,72 @@ public:
 	static bool IsAvailable() { return Singleton != nullptr; }
 
 	/** Grants access to the singleton object if it's available */
-	static FLevelFolders& Get();
+	static UE_API FLevelFolders& Get();
 
 	/** Initialize the singleton */
-	static void Init();
+	static UE_API void Init();
 
 	/** Clean up the singleton */
-	static void Cleanup();
+	static UE_API void Cleanup();
 
 
 	/** Folder events */
-	static FOnLevelFolderCreate OnFolderCreate;
-	static FOnLevelFolderDelete OnFolderDelete;
-	static FOnLevelFolderMove OnFolderMove;
+	static UE_API FOnLevelFolderCreate OnFolderCreate;
+	static UE_API FOnLevelFolderDelete OnFolderDelete;
+	static UE_API FOnLevelFolderMove OnFolderMove;
 
 	/** Gets all folder properties for a specified level */
-	TMap<FName, FLevelFolderProps>& GetFolderProperties(TSharedRef<FLevelModel> LevelModel);
+	UE_API TMap<FName, FLevelFolderProps>& GetFolderProperties(TSharedRef<FLevelModel> LevelModel);
 
 	/** Gets the folder properties for a specified path within the level */
-	FLevelFolderProps* GetFolderProperties(TSharedRef<FLevelModel> LevelModel, FName InPath);
+	UE_API FLevelFolderProps* GetFolderProperties(TSharedRef<FLevelModel> LevelModel, FName InPath);
 
 	/** Gets the default folder name for the given path. */
-	FName GetDefaultFolderName(TSharedRef<FLevelModel> LevelModel, FName ParentPath);
+	UE_API FName GetDefaultFolderName(TSharedRef<FLevelModel> LevelModel, FName ParentPath);
 
 	/** Creates a new folder with the given name for the current level selection */
-	void CreateFolderContainingSelectedLevels(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel, FName InPath);
+	UE_API void CreateFolderContainingSelectedLevels(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel, FName InPath);
 
 	/** Creates a folder for the level model with the given path name */
-	void CreateFolder(TSharedRef<FLevelModel> LevelModel, FName InPath);
+	UE_API void CreateFolder(TSharedRef<FLevelModel> LevelModel, FName InPath);
 
 	/** Renames a folder. The folder with the old name is removed from the folder props */
-	bool RenameFolder(TSharedRef<FLevelModel> LevelModel, FName OldPath, FName NewPath);
+	UE_API bool RenameFolder(TSharedRef<FLevelModel> LevelModel, FName OldPath, FName NewPath);
 
 	/** Deletes a folder and all saved properties */
-	void DeleteFolder(TSharedRef<FLevelModel> LevelModel, FName FolderToDelete);
+	UE_API void DeleteFolder(TSharedRef<FLevelModel> LevelModel, FName FolderToDelete);
 
 	/** Rebuilds the folder list for the level */
-	void RebuildFolderList(TSharedRef<FLevelModel> LevelModel);
+	UE_API void RebuildFolderList(TSharedRef<FLevelModel> LevelModel);
 
 	/** Saves the level model when the world is saved */
-	void SaveLevel(TSharedRef<FLevelModel> LevelModel);
+	UE_API void SaveLevel(TSharedRef<FLevelModel> LevelModel);
 
 private:
 
 	/** Sets the folder path for the current level selection */
-	void SetSelectedLevelFolderPath(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel, FName InPath) const;
+	UE_API void SetSelectedLevelFolderPath(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel, FName InPath) const;
 
 	/** Remove references to folder arrays for unloaded levels */
-	void Housekeeping();
+	UE_API void Housekeeping();
 
 	/** Create a folder container for the specified level model */
-	UEditorLevelFolders& InitializeForLevel(TSharedRef<FLevelModel> LevelModel);
+	UE_API UEditorLevelFolders& InitializeForLevel(TSharedRef<FLevelModel> LevelModel);
 
 	/** Checks if the supplied path is a descendant of the parent path */
-	bool PathIsChildOf(const FString& InPotentialChild, const FString& InParent);
+	UE_API bool PathIsChildOf(const FString& InPotentialChild, const FString& InParent);
 
 	/** Gets the folder information for the given level, or creates it if it's not in memory */
-	UEditorLevelFolders& GetOrCreateFoldersForLevel(TSharedRef<FLevelModel> LevelModel);
+	UE_API UEditorLevelFolders& GetOrCreateFoldersForLevel(TSharedRef<FLevelModel> LevelModel);
 
 	/** Creates new folder information for the level */
-	UEditorLevelFolders& Initialize(TSharedRef<FLevelModel> LevelModel);
+	UE_API UEditorLevelFolders& Initialize(TSharedRef<FLevelModel> LevelModel);
 
 	/** Adds a folder for the level without triggering any events */
-	bool AddFolder(TSharedRef<FLevelModel> LevelModel, FName InPath);
+	UE_API bool AddFolder(TSharedRef<FLevelModel> LevelModel, FName InPath);
 
 	/** Gets the selected levels in the world model */
-	FLevelModelList GetSelectedLevels(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel) const;
+	UE_API FLevelModelList GetSelectedLevels(TSharedRef<FLevelCollectionModel> WorldModel, TSharedRef<FLevelModel> LevelModel) const;
 
 private:
 
@@ -152,5 +154,7 @@ private:
 	TMap<FLevelModelKey, TWeakPtr<FLevelModel>> TemporaryModelObjects;
 
 	/** Singleton object to be maintained by the world browser module */
-	static FLevelFolders* Singleton;
+	static UE_API FLevelFolders* Singleton;
 };
+
+#undef UE_API

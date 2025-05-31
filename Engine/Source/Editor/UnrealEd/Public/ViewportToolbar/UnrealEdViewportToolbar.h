@@ -10,6 +10,8 @@
 #include "UnrealEdViewportToolbarContext.h"
 #include "UnrealWidgetFwd.h"
 
+#define UE_API UNREALED_API
+
 class FEditorViewportClient;
 class FTabManager;
 class FText;
@@ -124,7 +126,7 @@ UNREALED_API TSharedRef<SWidget> CreateLocationGridSnapMenu(
 	const TSharedPtr<FUICommandList>& InCommandList = {}
 );
 
-struct UNREALED_API FLocationGridSnapMenuOptions
+struct FLocationGridSnapMenuOptions
 {
 	FName MenuName;
 	FLocationGridCheckboxListExecuteActionDelegate ExecuteDelegate;
@@ -189,17 +191,17 @@ UNREALED_API FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewpor
 UE_DEPRECATED(5.6, "Use CreateCameraSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarCameraSubmenu();
 
-struct UNREALED_API FViewportCameraMenuOptions
+struct FViewportCameraMenuOptions
 {
-	FViewportCameraMenuOptions();
+	UE_API FViewportCameraMenuOptions();
 
 	bool bShowCameraMovement: 1;
 	bool bShowFieldOfView: 1;
 	bool bShowNearAndFarPlanes: 1;
 	
-	FViewportCameraMenuOptions& ShowAll();
-	FViewportCameraMenuOptions& ShowCameraMovement();
-	FViewportCameraMenuOptions& ShowLensControls();
+	UE_API FViewportCameraMenuOptions& ShowAll();
+	UE_API FViewportCameraMenuOptions& ShowCameraMovement();
+	UE_API FViewportCameraMenuOptions& ShowLensControls();
 };
 
 UNREALED_API FToolMenuEntry CreateCameraSubmenu(const FViewportCameraMenuOptions& InOptions = {});
@@ -298,3 +300,5 @@ TSharedRef<SWidget> CreateCurrentScreenPercentageSettingWidget(FEditorViewportCl
 TSharedRef<SWidget> CreateCurrentScreenPercentageWidget(FEditorViewportClient& InViewportClient);
 
 } // namespace UE::UnrealEd
+
+#undef UE_API

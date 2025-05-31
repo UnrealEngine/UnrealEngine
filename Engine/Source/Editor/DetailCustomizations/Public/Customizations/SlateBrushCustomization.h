@@ -9,45 +9,47 @@
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class IPropertyHandle;
 class SErrorText;
 
-class DETAILCUSTOMIZATIONS_API FSlateBrushStructCustomization : public IPropertyTypeCustomization
+class FSlateBrushStructCustomization : public IPropertyTypeCustomization
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance(bool bIncludePreview);
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance(bool bIncludePreview);
 
-	FSlateBrushStructCustomization(bool bIncludePreview);
+	UE_API FSlateBrushStructCustomization(bool bIncludePreview);
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;
+	UE_API virtual void CustomizeHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;
 
-	virtual void CustomizeChildren( TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;              
+	UE_API virtual void CustomizeChildren( TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils ) override;              
 
 private:
 	/**
 	 * Get the Slate Brush outline settings property row visibility
 	 */
-	EVisibility GetOutlineSettingsPropertyVisibility() const;
+	UE_API EVisibility GetOutlineSettingsPropertyVisibility() const;
 
 	/**
 	 * Get the Slate Brush tiling property row visibility
 	 */
-	EVisibility GetTilingPropertyVisibility() const;
+	UE_API EVisibility GetTilingPropertyVisibility() const;
 
 	/**
 	 *  Get the Slate Brush margin property row visibility
 	 */
-	EVisibility GetMarginPropertyVisibility() const;
+	UE_API EVisibility GetMarginPropertyVisibility() const;
 
 	/** Callback for determining image size reset button visibility */
-	bool IsImageSizeResetToDefaultVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+	UE_API bool IsImageSizeResetToDefaultVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 
 	/** Callback for clicking the image size reset button */
-	void OnImageSizeResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+	UE_API void OnImageSizeResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 
 	/** Gets the current default image size based on the current texture resource */
-	FVector2f GetDefaultImageSize() const;
+	UE_API FVector2f GetDefaultImageSize() const;
 
 	/** Slate Brush DrawAs property */
 	TSharedPtr<IPropertyHandle> DrawAsProperty;
@@ -71,3 +73,4 @@ private:
 	bool bIncludePreview;
 };
 
+#undef UE_API

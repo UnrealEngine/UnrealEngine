@@ -18,6 +18,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class FPaintArgs;
 class FSlateRect;
 class FSlateWindowElementList;
@@ -29,7 +31,7 @@ struct FSlateBrush;
 /** 
  * A widget that displays a hover cue and handles dropping assets of allowed types onto this widget
  */
-class EDITORWIDGETS_API SDropTarget : public SCompoundWidget
+class SDropTarget : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FVerifyDrag, TSharedPtr<FDragDropOperation>);
@@ -97,7 +99,7 @@ public:
 		SLATE_EVENT_DEPRECATED(5.0, "Use OnDropped instead.", FOnDropDeprecated, OnDrop, OnDropped, ConvertOnDropFn)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs );
+	UE_API void Construct(const FArguments& InArgs );
 
 	void ClearAllowDropCache()
 	{
@@ -106,26 +108,26 @@ public:
 	
 protected:
 
-	bool AllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const;
+	UE_API bool AllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const;
 
-	virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const;
-	virtual bool OnIsRecognized(TSharedPtr<FDragDropOperation> DragDropOperation) const;
+	UE_API virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const;
+	UE_API virtual bool OnIsRecognized(TSharedPtr<FDragDropOperation> DragDropOperation) const;
 	
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 protected:
 	// SWidget interface
-	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	// End of SWidget interface
 
 	/** @return Visibility of the overlay text when dragging is occurring. */
-	EVisibility GetDragOverlayVisibility() const;
+	UE_API EVisibility GetDragOverlayVisibility() const;
 
 	/** Get the brightness on the background. */
-	FSlateColor GetBackgroundBrightness() const;
+	UE_API FSlateColor GetBackgroundBrightness() const;
 
 	/** Returns true if this drop target is currently being hovered over by a drag drop event */
 	bool IsDragOver() const { return bIsDragOver; }
@@ -163,3 +165,5 @@ private:
 	bool bIsDragDropping = false;
 	bool bWasDragDroppingLastFrame = false;
 };
+
+#undef UE_API

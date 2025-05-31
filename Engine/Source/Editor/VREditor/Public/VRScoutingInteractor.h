@@ -9,6 +9,8 @@
 #include "VREditorInteractor.h"
 #include "VRScoutingInteractor.generated.h"
 
+#define UE_API VREDITOR_API
+
 class AActor;
 class UStaticMesh;
 class UStaticMeshSocket;
@@ -17,36 +19,36 @@ class UInputComponent;
 /**
  * Represents the interactor in the world
  */
-UCLASS(Abstract)
-class VREDITOR_API UVRScoutingInteractor : public UVREditorInteractor
+UCLASS(MinimalAPI, Abstract)
+class UVRScoutingInteractor : public UVREditorInteractor
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor */
-	UVRScoutingInteractor();
+	UE_API UVRScoutingInteractor();
 
 	/** Gets the trackpad slide delta */
-	virtual float GetSlideDelta_Implementation() const override;
+	UE_API virtual float GetSlideDelta_Implementation() const override;
 
 	/** Sets up all components */
-	virtual void SetupComponent_Implementation(AActor* OwningActor) override;
+	UE_API virtual void SetupComponent_Implementation(AActor* OwningActor) override;
 
 	// IViewportInteractorInterface overrides
-	virtual void Shutdown_Implementation() override;
+	UE_API virtual void Shutdown_Implementation() override;
 
 	/** Sets the gizmo mode for selected object */
 	UFUNCTION(BlueprintCallable, Category = "Scouting")
-	void SetGizmoMode(EGizmoHandleTypes InGizmoMode);
+	UE_API void SetGizmoMode(EGizmoHandleTypes InGizmoMode);
 
 	/** Gets the gizmo mode for selected object */
 	UFUNCTION(BlueprintCallable, Category = "Scouting")
-	EGizmoHandleTypes GetGizmoMode() const;
+	UE_API EGizmoHandleTypes GetGizmoMode() const;
 
 	/** Gets all actors that are selected in the world editor */
 	UFUNCTION(BlueprintCallable, Category = "Scouting")
-	static TArray<AActor*> GetSelectedActors();
+	static UE_API TArray<AActor*> GetSelectedActors();
 
 	/** Shown in Navigation mode */
 	UPROPERTY(Category = Interactor, EditAnywhere, BlueprintReadOnly)
@@ -60,7 +62,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintSetter, Category = "Input|Editor")
-	void SetReceivesEditorInput(bool bInValue);
+	UE_API void SetReceivesEditorInput(bool bInValue);
 
 	UFUNCTION(BlueprintGetter, BlueprintPure, Category = "Input|Editor")
 	bool GetReceivesEditorInput() const
@@ -71,10 +73,10 @@ public:
 private:
 
 	/** Creates the EditorOnlyInputComponent if it does not already exist and registers all subobject callbacks to it */
-	void CreateEditorInput();
+	UE_API void CreateEditorInput();
 
 	/** Removes the EditorOnlyInputComponent from this object */
-	void RemoveEditorInput();
+	UE_API void RemoveEditorInput();
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UInputComponent> EditorOnlyInputComponent;
@@ -84,3 +86,5 @@ private:
 	bool bReceivesEditorInput = true;
 
 };
+
+#undef UE_API

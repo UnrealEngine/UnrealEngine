@@ -8,8 +8,10 @@
 #include "UObject/ObjectKey.h"
 #include "Components/SceneComponent.h"
 
+#define UE_API SCENEOUTLINER_API
+
 /** A tree item that represents an Component in the world */
-struct SCENEOUTLINER_API FComponentTreeItem : ISceneOutlinerTreeItem
+struct FComponentTreeItem : ISceneOutlinerTreeItem
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const UActorComponent*);
@@ -32,19 +34,19 @@ public:
 	const FObjectKey ID;
 
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	/** Construct this item from an Component */
-	FComponentTreeItem(UActorComponent* InComponent, bool bInSearchComponentsByActorName = false);
+	UE_API FComponentTreeItem(UActorComponent* InComponent, bool bInSearchComponentsByActorName = false);
 
-	bool GetSearchComponentByActorName() const;
+	UE_API bool GetSearchComponentByActorName() const;
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return Component.IsValid(); }
-	virtual FSceneOutlinerTreeItemID GetID() const override;
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	virtual bool ShouldShowVisibilityState() const { return false; }
 	virtual bool HasVisibilityInfo() const { return false; }
 	virtual bool GetVisibility() const { return false; }
@@ -59,3 +61,5 @@ public:
 	/** Cache the string displayed */
 	FString CachedDisplayString;
 };
+
+#undef UE_API

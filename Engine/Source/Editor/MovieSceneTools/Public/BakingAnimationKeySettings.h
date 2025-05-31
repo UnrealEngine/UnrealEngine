@@ -13,7 +13,7 @@ enum class EBakingKeySettings : uint8
 };
 
 USTRUCT(BlueprintType)
-struct MOVIESCENETOOLS_API FBakingAnimationKeySettings
+struct FBakingAnimationKeySettings
 {
 	GENERATED_BODY();
 

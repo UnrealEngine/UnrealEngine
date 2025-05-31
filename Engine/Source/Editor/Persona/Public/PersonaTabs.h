@@ -4,52 +4,56 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API PERSONA_API
+
 // Tab constants
-struct PERSONA_API FPersonaTabs
+struct FPersonaTabs
 {
 	// Selection Details
-	static const FName MorphTargetsID;
-	static const FName AnimCurveViewID;
-	static const FName AnimCurveMetadataEditorID;
-	static const FName SkeletonTreeViewID;
+	static UE_API const FName MorphTargetsID;
+	static UE_API const FName AnimCurveViewID;
+	static UE_API const FName AnimCurveMetadataEditorID;
+	static UE_API const FName SkeletonTreeViewID;
 	// Skeleton Pose manager
-	static const FName RetargetManagerID;
-	static const FName RigManagerID;
+	static UE_API const FName RetargetManagerID;
+	static UE_API const FName RigManagerID;
 	// Skeleton/Sockets
 	// Anim Blueprint Params
 	// Explorer
 	// Class Defaults
-	static const FName AnimBlueprintPreviewEditorID;
-	static const FName AnimBlueprintParentPlayerEditorID;
+	static UE_API const FName AnimBlueprintPreviewEditorID;
+	static UE_API const FName AnimBlueprintParentPlayerEditorID;
 	// Anim Document
-	static const FName ScrubberID;
+	static UE_API const FName ScrubberID;
 	// Toolbar
-	static const FName PreviewViewportID;
-	static const FName PreviewViewport1ID;
-	static const FName PreviewViewport2ID;
-	static const FName PreviewViewport3ID;
-	static const FName AssetBrowserID;
-	static const FName MirrorSetupID;
-	static const FName AnimBlueprintDebugHistoryID;
-	static const FName AnimAssetPropertiesID;
-	static const FName MeshAssetPropertiesID;
-	static const FName PreviewManagerID;
-	static const FName SkeletonAnimNotifiesID;
-	static const FName SkeletonSlotNamesID;
-	static const FName SkeletonSlotGroupNamesID;
-	static const FName CurveNameManagerID;
-	static const FName BlendProfileManagerID;
-	static const FName AnimMontageSectionsID;
-	static const FName PoseWatchManagerID;
+	static UE_API const FName PreviewViewportID;
+	static UE_API const FName PreviewViewport1ID;
+	static UE_API const FName PreviewViewport2ID;
+	static UE_API const FName PreviewViewport3ID;
+	static UE_API const FName AssetBrowserID;
+	static UE_API const FName MirrorSetupID;
+	static UE_API const FName AnimBlueprintDebugHistoryID;
+	static UE_API const FName AnimAssetPropertiesID;
+	static UE_API const FName MeshAssetPropertiesID;
+	static UE_API const FName PreviewManagerID;
+	static UE_API const FName SkeletonAnimNotifiesID;
+	static UE_API const FName SkeletonSlotNamesID;
+	static UE_API const FName SkeletonSlotGroupNamesID;
+	static UE_API const FName CurveNameManagerID;
+	static UE_API const FName BlendProfileManagerID;
+	static UE_API const FName AnimMontageSectionsID;
+	static UE_API const FName PoseWatchManagerID;
 
 	// Advanced Preview Scene
-	static const FName AdvancedPreviewSceneSettingsID;
-	static const FName DetailsID;
-	static const FName FindReplaceID;
+	static UE_API const FName AdvancedPreviewSceneSettingsID;
+	static UE_API const FName DetailsID;
+	static UE_API const FName FindReplaceID;
 
-	static const FName ToolboxID;
+	static UE_API const FName ToolboxID;
 
-	static const FName AnimAttributeViewID;
+	static UE_API const FName AnimAttributeViewID;
 private:
 	FPersonaTabs() {}
 };
+
+#undef UE_API

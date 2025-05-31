@@ -26,7 +26,7 @@ enum class EBackgroundType : uint8
 };
 
 USTRUCT()
-struct MATERIALEDITOR_API FCheckerboardSettings
+struct FCheckerboardSettings
 {
 	GENERATED_BODY()
 	
@@ -64,7 +64,7 @@ inline bool operator!=(const FCheckerboardSettings& Lhs, const FCheckerboardSett
 }
 
 USTRUCT()
-struct MATERIALEDITOR_API FPreviewBackgroundSettings
+struct FPreviewBackgroundSettings
 {
 	GENERATED_BODY()
 	
@@ -99,8 +99,8 @@ struct MATERIALEDITOR_API FPreviewBackgroundSettings
 
 };
 
-UCLASS(config = EditorPerProjectUserSettings)
-class MATERIALEDITOR_API UMaterialEditorSettings : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UMaterialEditorSettings : public UObject
 {
 	GENERATED_BODY()
 

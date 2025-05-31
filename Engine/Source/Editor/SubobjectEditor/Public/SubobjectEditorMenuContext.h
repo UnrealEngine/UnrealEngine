@@ -11,19 +11,23 @@
 
 #include "SubobjectEditorMenuContext.generated.h"
 
+#define UE_API SUBOBJECTEDITOR_API
+
 class SSubobjectEditor;
 struct FFrame;
 
-UCLASS()
-class SUBOBJECTEDITOR_API USubobjectEditorMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USubobjectEditorMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category="Tool Menus")
-	TArray<UObject*> GetSelectedObjects() const;
+	UE_API TArray<UObject*> GetSelectedObjects() const;
 
 	TWeakPtr<SSubobjectEditor> SubobjectEditor;
 	
 	bool bOnlyShowPasteOption;
 };
+
+#undef UE_API

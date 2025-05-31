@@ -14,6 +14,8 @@
 
 #include "WidgetBlueprint.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class FCompilerResultsLog;
 class UEdGraph;
 class UMovieScene;
@@ -29,7 +31,7 @@ class UWidgetEditingProjectSettings;
 
 
 /** Widget Delegates */
-class UMGEDITOR_API FWidgetBlueprintDelegates
+class FWidgetBlueprintDelegates
 {
 public:
 	// delegate for generating widget asset registry tags.
@@ -37,33 +39,33 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FGetAssetTags, const UWidgetBlueprint*, TArray<UObject::FAssetRegistryTag>&);
 
 	// called by UWdgetBlueprint::GetAssetRegistryTags()
-	static FGetAssetTagsWithContext GetAssetTagsWithContext;
+	static UE_API FGetAssetTagsWithContext GetAssetTagsWithContext;
 	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead.")
-	static FGetAssetTags GetAssetTags;
+	static UE_API FGetAssetTags GetAssetTags;
 };
 
 
 /** */
 USTRUCT()
-struct UMGEDITOR_API FEditorPropertyPathSegment
+struct FEditorPropertyPathSegment
 {
 	GENERATED_USTRUCT_BODY()
 
 public:
-	FEditorPropertyPathSegment();
-	FEditorPropertyPathSegment(const FProperty* InProperty);
-	FEditorPropertyPathSegment(const UFunction* InFunction);
-	FEditorPropertyPathSegment(const UEdGraph* InFunctionGraph);
+	UE_API FEditorPropertyPathSegment();
+	UE_API FEditorPropertyPathSegment(const FProperty* InProperty);
+	UE_API FEditorPropertyPathSegment(const UFunction* InFunction);
+	UE_API FEditorPropertyPathSegment(const UEdGraph* InFunctionGraph);
 
 	UStruct* GetStruct() const { return Struct; }
-	FFieldVariant GetMember() const;
+	UE_API FFieldVariant GetMember() const;
 
-	void Rebase(UBlueprint* SegmentBase);
-	bool ValidateMember(FDelegateProperty* DelegateProperty, FText& OutError) const;
+	UE_API void Rebase(UBlueprint* SegmentBase);
+	UE_API bool ValidateMember(FDelegateProperty* DelegateProperty, FText& OutError) const;
 
-	FName GetMemberName() const;
-	FText GetMemberDisplayText() const;
-	FGuid GetMemberGuid() const;
+	UE_API FName GetMemberName() const;
+	UE_API FText GetMemberDisplayText() const;
+	UE_API FGuid GetMemberGuid() const;
 
 private:
 
@@ -90,32 +92,32 @@ private:
 
 /**  */
 USTRUCT()
-struct UMGEDITOR_API FEditorPropertyPath
+struct FEditorPropertyPath
 {
 	GENERATED_USTRUCT_BODY()
 
 public:
 
 	/**  */
-	FEditorPropertyPath();
+	UE_API FEditorPropertyPath();
 
 	/**  */
-	FEditorPropertyPath(const TArray<FFieldVariant>& BindingChain);
+	UE_API FEditorPropertyPath(const TArray<FFieldVariant>& BindingChain);
 
 	/**  */
-	bool Rebase(UBlueprint* SegmentBase);
+	UE_API bool Rebase(UBlueprint* SegmentBase);
 
 	/**  */
 	bool IsEmpty() const { return Segments.Num() == 0; }
 
 	/**  */
-	bool Validate(FDelegateProperty* Destination, FText& OutError) const;
+	UE_API bool Validate(FDelegateProperty* Destination, FText& OutError) const;
 
 	/**  */
-	FText GetDisplayText() const;
+	UE_API FText GetDisplayText() const;
 
 	/**  */
-	FDynamicPropertyPath ToPropertyPath() const;
+	UE_API FDynamicPropertyPath ToPropertyPath() const;
 
 public:
 
@@ -126,7 +128,7 @@ public:
 
 /** */
 USTRUCT()
-struct UMGEDITOR_API FDelegateEditorBinding
+struct FDelegateEditorBinding
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -164,13 +166,13 @@ struct UMGEDITOR_API FDelegateEditorBinding
 		return ObjectName == Other.ObjectName && PropertyName == Other.PropertyName;
 	}
 
-	bool IsAttributePropertyBinding(class UWidgetBlueprint* Blueprint) const;
+	UE_API bool IsAttributePropertyBinding(class UWidgetBlueprint* Blueprint) const;
 
-	bool DoesBindingTargetExist(UWidgetBlueprint* Blueprint) const;
+	UE_API bool DoesBindingTargetExist(UWidgetBlueprint* Blueprint) const;
 
-	bool IsBindingValid(UClass* Class, class UWidgetBlueprint* Blueprint, FCompilerResultsLog& MessageLog) const;
+	UE_API bool IsBindingValid(UClass* Class, class UWidgetBlueprint* Blueprint, FCompilerResultsLog& MessageLog) const;
 
-	FDelegateRuntimeBinding ToRuntimeBinding(class UWidgetBlueprint* Blueprint) const;
+	UE_API FDelegateRuntimeBinding ToRuntimeBinding(class UWidgetBlueprint* Blueprint) const;
 };
 
 UENUM()
@@ -214,8 +216,8 @@ enum class EWidgetCompileTimeTickPrediction : uint8
 /**
  * The widget blueprint enables extending UUserWidget the user extensible UWidget.
  */
-UCLASS(BlueprintType)
-class UMGEDITOR_API UWidgetBlueprint : public UBaseWidgetBlueprint
+UCLASS(MinimalAPI, BlueprintType)
+class UWidgetBlueprint : public UBaseWidgetBlueprint
 {
 	GENERATED_UCLASS_BODY()
 
@@ -254,90 +256,90 @@ public:
 	UPROPERTY(EditAnywhere, Category="Widget")
 	bool bCanCallInitializedWithoutPlayerContext;
 
-	void OnVariableAdded(const FName& VariableName);
-	void OnVariableRenamed(const FName& OldName, const FName& NewName);
-	void OnVariableRemoved(const FName& VariableName);
+	UE_API void OnVariableAdded(const FName& VariableName);
+	UE_API void OnVariableRenamed(const FName& OldName, const FName& NewName);
+	UE_API void OnVariableRemoved(const FName& VariableName);
 #endif
 
 public:
 
 	/** UObject interface */
-	virtual void PostLoad() override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	virtual void NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, FName NewName) override;
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-	bool DetectSlateWidgetLeaks(class FDataValidationContext& Context) const;
-	virtual bool FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults& Results) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, FName NewName) override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API bool DetectSlateWidgetLeaks(class FDataValidationContext& Context) const;
+	UE_API virtual bool FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults& Results) const override;
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	UPackage* GetWidgetTemplatePackage() const;
+	UE_API UPackage* GetWidgetTemplatePackage() const;
 
-	virtual void ReplaceDeprecatedNodes() override;
+	UE_API virtual void ReplaceDeprecatedNodes() override;
 	
 	//~ Begin UBlueprint Interface
-	virtual UClass* GetBlueprintClass() const override;
+	UE_API virtual UClass* GetBlueprintClass() const override;
 
-	virtual bool AllowsDynamicBinding() const override;
+	UE_API virtual bool AllowsDynamicBinding() const override;
 
-	virtual bool SupportsInputEvents() const override;
+	UE_API virtual bool SupportsInputEvents() const override;
 
 	virtual bool SupportedByDefaultBlueprintFactory() const override
 	{
 		return false;
 	}
 
-	virtual void GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfClasses, TSet< const UClass* >& DisallowedChildrenOfClasses) const override;
+	UE_API virtual void GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfClasses, TSet< const UClass* >& DisallowedChildrenOfClasses) const override;
 
 	/** UWidget blueprints are never data only, should always compile on load (data only blueprints cannot declare new variables) */
 	virtual bool AlwaysCompileOnLoad() const override { return true; }
 	//~ End UBlueprint Interface
 
-	virtual void GatherDependencies(TSet<TWeakObjectPtr<UBlueprint>>& InDependencies) const override;
+	UE_API virtual void GatherDependencies(TSet<TWeakObjectPtr<UBlueprint>>& InDependencies) const override;
 
 	/** Returns true if the supplied user widget will not create a circular reference when added to this blueprint */
-	bool IsWidgetFreeFromCircularReferences(UUserWidget* UserWidget) const;
+	UE_API bool IsWidgetFreeFromCircularReferences(UUserWidget* UserWidget) const;
 	
 	/**  */
-	TValueOrError<void, UWidget*> HasCircularReferences() const;
+	UE_API TValueOrError<void, UWidget*> HasCircularReferences() const;
 
-	TValueOrError<void, TSet<UWidget*>> HasConflictingWidgetNamesFromInheritance() const;
+	UE_API TValueOrError<void, TSet<UWidget*>> HasConflictingWidgetNamesFromInheritance() const;
 
 
-	static bool ValidateGeneratedClass(const UClass* InClass);
+	static UE_API bool ValidateGeneratedClass(const UClass* InClass);
 	
-	static TSharedPtr<FKismetCompilerContext> GetCompilerForWidgetBP(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions);
+	static UE_API TSharedPtr<FKismetCompilerContext> GetCompilerForWidgetBP(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions);
 
-	void UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick);
+	UE_API void UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick);
 
-	bool ArePropertyBindingsAllowed() const;
+	UE_API bool ArePropertyBindingsAllowed() const;
 
 	/** Gets any named slots exposed by the parent generated class that can be slotted into by the subclass. */
-	TArray<FName> GetInheritedAvailableNamedSlots() const;
+	UE_API TArray<FName> GetInheritedAvailableNamedSlots() const;
 
 	/** Gets named slots exposed by the parent generated class that already have content in the parent widget tree. */
-	TSet<FName> GetInheritedNamedSlotsWithContentInSameTree() const;
+	UE_API TSet<FName> GetInheritedNamedSlotsWithContentInSameTree() const;
 
-	virtual UWidgetEditingProjectSettings* GetRelevantSettings();
-	virtual const UWidgetEditingProjectSettings* GetRelevantSettings() const;
+	UE_API virtual UWidgetEditingProjectSettings* GetRelevantSettings();
+	UE_API virtual const UWidgetEditingProjectSettings* GetRelevantSettings() const;
 
 protected:
 
-	virtual void LoadModulesRequiredForCompilation() override;
+	UE_API virtual void LoadModulesRequiredForCompilation() override;
 
 private:
 
-	void FixupLegacySequencePlayerCalls();
+	UE_API void FixupLegacySequencePlayerCalls();
 
 private:
 	/**
@@ -377,3 +379,5 @@ public:
 	TObjectPtr<UTexture2D> ThumbnailImage;
 
 };
+
+#undef UE_API

@@ -4,26 +4,29 @@
 
 #include "ISequencer.h"
 
-class MOVIESCENETOOLS_API FLevelSequenceFBXInterop
+#define UE_API MOVIESCENETOOLS_API
+
+class FLevelSequenceFBXInterop
 {
 public:
 
-	FLevelSequenceFBXInterop(TSharedRef<ISequencer> InSequencer);
+	UE_API FLevelSequenceFBXInterop(TSharedRef<ISequencer> InSequencer);
 
 	/** Imports the animation from an fbx file. */
-	void ImportFBX();
-	void ImportFBXOntoSelectedNodes();
+	UE_API void ImportFBX();
+	UE_API void ImportFBXOntoSelectedNodes();
 
 	/** Exports the animation to an fbx file. */
-	void ExportFBX();
+	UE_API void ExportFBX();
 
 private:
 
 	/** Exports sequence to a FBX file */
-	void ExportFBXInternal(const FString& ExportFilename, const TArray<FGuid>& Bindings, const TArray<UMovieSceneTrack*>& Tracks);
+	UE_API void ExportFBXInternal(const FString& ExportFilename, const TArray<FGuid>& Bindings, const TArray<UMovieSceneTrack*>& Tracks);
 
 private:
 
 	TWeakPtr<ISequencer> WeakSequencer;
 };
 
+#undef UE_API

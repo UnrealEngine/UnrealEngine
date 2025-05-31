@@ -16,6 +16,8 @@
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalDebugRendering.h"
 
+#define UE_API PERSONA_API
+
 class FCanvas;
 class UPersonaOptions;
 class USkeletalMeshSocket;
@@ -28,199 +30,199 @@ DECLARE_DELEGATE_RetVal(float, FOnGetBoneSize)
 /////////////////////////////////////////////////////////////////////////
 // FAnimationViewportClient
 
-class PERSONA_API FAnimationViewportClient : public FEditorViewportClient, public TSharedFromThis<FAnimationViewportClient>
+class FAnimationViewportClient : public FEditorViewportClient, public TSharedFromThis<FAnimationViewportClient>
 {
 protected:
 
 	/** Function to display bone names*/
-	void ShowBoneNames(FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* MeshComponent);
+	UE_API void ShowBoneNames(FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* MeshComponent);
 
 	/** Function to display transform attribute names*/
-	void ShowAttributeNames(FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* MeshComponent) const;
+	UE_API void ShowAttributeNames(FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* MeshComponent) const;
 
 	/** Function to display debug lines generated from skeletal controls in animBP mode */
-	void DrawNodeDebugLines(TArray<FText>& Lines, FCanvas* Canvas, FSceneView* View);
+	UE_API void DrawNodeDebugLines(TArray<FText>& Lines, FCanvas* Canvas, FSceneView* View);
 
 public:
-	FAnimationViewportClient(const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class SAnimationEditorViewport>& InAnimationEditorViewport, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex, bool bInShowStats);
-	virtual ~FAnimationViewportClient() override;
+	UE_API FAnimationViewportClient(const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class SAnimationEditorViewport>& InAnimationEditorViewport, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex, bool bInShowStats);
+	UE_API virtual ~FAnimationViewportClient() override;
 
-	void Initialize();
+	UE_API void Initialize();
 
 	// FEditorViewportClient interface
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
-	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
-	virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
+	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
-	virtual void UpdateBonesToDraw();
+	UE_API virtual void UpdateBonesToDraw();
 	
 //	virtual void ProcessClick(class FSceneView& View, class HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
 //	virtual bool InputWidgetDelta( FViewport* Viewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale ) override;
-	virtual void TrackingStarted( const struct FInputEventState& InInputState, bool bIsDragging, bool bNudge ) override;
-	virtual void TrackingStopped() override;
+	UE_API virtual void TrackingStarted( const struct FInputEventState& InInputState, bool bIsDragging, bool bNudge ) override;
+	UE_API virtual void TrackingStopped() override;
 //	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 //	virtual void SetWidgetMode(UE::Widget::EWidgetMode InWidgetMode) override;
 //	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override;
-	virtual FVector GetWidgetLocation() const override;
-	virtual FMatrix GetWidgetCoordSystem() const override;
-	virtual ECoordSystem GetWidgetCoordSystemSpace() const override;
-	virtual void SetWidgetCoordSystemSpace(ECoordSystem NewCoordSystem) override;
-	virtual void SetViewMode(EViewModeIndex InViewModeIndex) override;
-	virtual void SetViewportType(ELevelViewportType InViewportType) override;
-	virtual void RotateViewportType() override;
-	virtual bool CanCycleWidgetMode() const override;
-	virtual void SetupViewForRendering( FSceneViewFamily& ViewFamily, FSceneView& View ) override;
-	virtual void HandleToggleShowFlag(FEngineShowFlags::EShowFlag EngineShowFlagIndex) override;
-	virtual FMatrix CalcViewRotationMatrix(const FRotator& InViewRotation) const override;
+	UE_API virtual FVector GetWidgetLocation() const override;
+	UE_API virtual FMatrix GetWidgetCoordSystem() const override;
+	UE_API virtual ECoordSystem GetWidgetCoordSystemSpace() const override;
+	UE_API virtual void SetWidgetCoordSystemSpace(ECoordSystem NewCoordSystem) override;
+	UE_API virtual void SetViewMode(EViewModeIndex InViewModeIndex) override;
+	UE_API virtual void SetViewportType(ELevelViewportType InViewportType) override;
+	UE_API virtual void RotateViewportType() override;
+	UE_API virtual bool CanCycleWidgetMode() const override;
+	UE_API virtual void SetupViewForRendering( FSceneViewFamily& ViewFamily, FSceneView& View ) override;
+	UE_API virtual void HandleToggleShowFlag(FEngineShowFlags::EShowFlag EngineShowFlagIndex) override;
+	UE_API virtual FMatrix CalcViewRotationMatrix(const FRotator& InViewRotation) const override;
 	// End of FEditorViewportClient interface
 
 	/** Draw call to render UV overlay */
-	void DrawUVsForMesh(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, UDebugSkelMeshComponent* MeshComponent);
+	UE_API void DrawUVsForMesh(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, UDebugSkelMeshComponent* MeshComponent);
 
 	/** Set the camera follow mode */
-	void SetCameraFollowMode(EAnimationViewportCameraFollowMode Mode, FName InBoneName = NAME_None);
+	UE_API void SetCameraFollowMode(EAnimationViewportCameraFollowMode Mode, FName InBoneName = NAME_None);
 
 	/** Called when viewport focuses on a selection */
-	void OnFocusViewportToSelection();
+	UE_API void OnFocusViewportToSelection();
 
 	/** Get the camera follow mode */
-	EAnimationViewportCameraFollowMode GetCameraFollowMode() const;
+	UE_API EAnimationViewportCameraFollowMode GetCameraFollowMode() const;
 
 	/** Get the bone name to use when CameraFollowMode is EAnimationViewportCameraFollowMode::Bone */
-	FName GetCameraFollowBoneName() const;
+	UE_API FName GetCameraFollowBoneName() const;
 
 	/** Jump to the meshes default camera */
-	void JumpToDefaultCamera();
+	UE_API void JumpToDefaultCamera();
 
 	/** Save current camera as default for mesh */
-	void SaveCameraAsDefault();
+	UE_API void SaveCameraAsDefault();
 
 	/** Check whether we can save this camera as default */
-	bool CanSaveCameraAsDefault() const;
+	UE_API bool CanSaveCameraAsDefault() const;
 
 	/** Clear any default camera for mesh */
-	void ClearDefaultCamera();
+	UE_API void ClearDefaultCamera();
 
 	/** Returns whether we have a default camera set for this mesh */
-	bool HasDefaultCameraSet() const;
+	UE_API bool HasDefaultCameraSet() const;
 
 	/** Handle the skeletal mesh mesh component being used for preview changing */
-	void HandleSkeletalMeshChanged(class USkeletalMesh* OldSkeletalMesh, class USkeletalMesh* NewSkeletalMesh);
+	UE_API void HandleSkeletalMeshChanged(class USkeletalMesh* OldSkeletalMesh, class USkeletalMesh* NewSkeletalMesh);
 
 	/** Handle a change in the skeletal mesh mesh component being used for preview changing */
-	void HandleOnMeshChanged();
+	UE_API void HandleOnMeshChanged();
 
 	/** Handle a change in the skeletal mesh phusics component being used for preview changing */
-	void HandleOnSkelMeshPhysicsCreated();
+	UE_API void HandleOnSkelMeshPhysicsCreated();
 
 	/** Function to display bone names*/
-	void ShowBoneNames(FViewport* Viewport, FCanvas* Canvas, UDebugSkelMeshComponent* MeshComponent);
+	UE_API void ShowBoneNames(FViewport* Viewport, FCanvas* Canvas, UDebugSkelMeshComponent* MeshComponent);
 
 	/** Function to enable/disable floor auto align */
-	void OnToggleAutoAlignFloor();
+	UE_API void OnToggleAutoAlignFloor();
 
 	/** Function to check whether floor is auto align or not */
-	bool IsAutoAlignFloor() const;
+	UE_API bool IsAutoAlignFloor() const;
 
 	/** Function to mute/unmute audio in the viewport */
-	void OnToggleMuteAudio();
+	UE_API void OnToggleMuteAudio();
 
 	/** Function to check whether audio is muted or not */
-	bool IsAudioMuted() const;
+	UE_API bool IsAudioMuted() const;
 
 	/** Set whether to use audio attenuation */
-	void OnToggleUseAudioAttenuation();
+	UE_API void OnToggleUseAudioAttenuation();
 
 	/** Check whether we are using audio attenuation */
-	bool IsUsingAudioAttenuation() const;
+	UE_API bool IsUsingAudioAttenuation() const;
 
 	/** Function to set background color */
-	void SetBackgroundColor(FLinearColor InColor);
+	UE_API void SetBackgroundColor(FLinearColor InColor);
 
 	/** Function to get current brightness value */ 
-	float GetBrightnessValue() const;
+	UE_API float GetBrightnessValue() const;
 
 	/** Function to set brightness value */
-	void SetBrightnessValue(float Value);
+	UE_API void SetBrightnessValue(float Value);
 
 	/** Function to set Local axes mode for the ELocalAxesType */
-	void SetLocalAxesMode(ELocalAxesMode::Type AxesMode);
+	UE_API void SetLocalAxesMode(ELocalAxesMode::Type AxesMode);
 
 	/** Local axes mode checking function for the ELocalAxesType */
-	bool IsLocalAxesModeSet(ELocalAxesMode::Type AxesMode) const;
+	UE_API bool IsLocalAxesModeSet(ELocalAxesMode::Type AxesMode) const;
 
 	/** Get the Bone local axis mode */
-	ELocalAxesMode::Type GetLocalAxesMode() const;
+	UE_API ELocalAxesMode::Type GetLocalAxesMode() const;
 
 	/** Access Bone Draw size config option*/
-	void SetBoneDrawSize(const float InBoneDrawSize);
-	float GetBoneDrawSize() const;
+	UE_API void SetBoneDrawSize(const float InBoneDrawSize);
+	UE_API float GetBoneDrawSize() const;
 
 	/** Access CustomAnimationSpeed config option*/
 	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetCustomAnimationSpeed instead.")
-	void SetCustomAnimationSpeed(const float InCustomAnimationSpeed);
+	UE_API void SetCustomAnimationSpeed(const float InCustomAnimationSpeed);
 	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetCustomAnimationSpeed instead.")
-	float GetCustomAnimationSpeed() const;
+	UE_API float GetCustomAnimationSpeed() const;
 
 	/** Function to set Bone Draw  mode for the EBoneDrawType */
-	void SetBoneDrawMode(EBoneDrawMode::Type AxesMode);
+	UE_API void SetBoneDrawMode(EBoneDrawMode::Type AxesMode);
 
 	/** Bone Draw  mode checking function for the EBoneDrawType */
-	bool IsBoneDrawModeSet(EBoneDrawMode::Type AxesMode) const;
+	UE_API bool IsBoneDrawModeSet(EBoneDrawMode::Type AxesMode) const;
 
 	/** Get the Bone local axis mode */
-	EBoneDrawMode::Type GetBoneDrawMode() const;
+	UE_API EBoneDrawMode::Type GetBoneDrawMode() const;
 	
 	/** Returns the desired target of the camera */
-	FSphere GetCameraTarget();
+	UE_API FSphere GetCameraTarget();
 
 	/** Sets up the viewports camera (look-at etc) based on the current preview target*/
-	void UpdateCameraSetup();
+	UE_API void UpdateCameraSetup();
 
 	/* Places the viewport camera at a good location to view the supplied sphere */
-	void FocusViewportOnSphere( FSphere& Sphere, bool bInstant = true );
+	UE_API void FocusViewportOnSphere( FSphere& Sphere, bool bInstant = true );
 
 	/* Places the viewport camera at a good location to view the preview target */
-	void FocusViewportOnPreviewMesh(bool bUseCustomCamera);
+	UE_API void FocusViewportOnPreviewMesh(bool bUseCustomCamera);
 
 	/** Callback for toggling the normals show flag. */
-	void ToggleCPUSkinning();
+	UE_API void ToggleCPUSkinning();
 
 	/** Callback for checking the normals show flag. */
-	bool IsSetCPUSkinningChecked() const;
+	UE_API bool IsSetCPUSkinningChecked() const;
 
 	/** Toggles whether to lock the camera's rotation to a specified bone's orientation */
-	void ToggleRotateCameraToFollowBone();
+	UE_API void ToggleRotateCameraToFollowBone();
 
 	/** Whether or not to lock the camera's rotation to a specified bone's orientation */
-	bool GetShouldRotateCameraToFollowBone() const;
+	UE_API bool GetShouldRotateCameraToFollowBone() const;
 
 	/** Callback for toggling the normals show flag. */
-	void ToggleShowNormals();
+	UE_API void ToggleShowNormals();
 
 	/** Callback for checking the normals show flag. */
-	bool IsSetShowNormalsChecked() const;
+	UE_API bool IsSetShowNormalsChecked() const;
 
 	/** Callback for toggling the tangents show flag. */
-	void ToggleShowTangents();
+	UE_API void ToggleShowTangents();
 
 	/** Callback for checking the tangents show flag. */
-	bool IsSetShowTangentsChecked() const;
+	UE_API bool IsSetShowTangentsChecked() const;
 
 	/** Callback for toggling the binormals show flag. */
-	void ToggleShowBinormals();
+	UE_API void ToggleShowBinormals();
 
 	/** Callback for checking the binormals show flag. */
-	bool IsSetShowBinormalsChecked() const;
+	UE_API bool IsSetShowBinormalsChecked() const;
 
 	/** Callback for toggling UV drawing in the viewport */
-	void SetDrawUVOverlay(bool bInDrawUVs);
+	UE_API void SetDrawUVOverlay(bool bInDrawUVs);
 
 	/** Callback for checking whether the UV drawing is switched on. */
-	bool IsSetDrawUVOverlayChecked() const;
+	UE_API bool IsSetDrawUVOverlayChecked() const;
 
 	/** Returns the UV Channel that will be drawn when Draw UV Overlay is turned on */
 	int32 GetUVChannelToDraw() const { return UVChannelToDraw; }
@@ -229,29 +231,29 @@ public:
 	void SetUVChannelToDraw(int32 UVChannel) { UVChannelToDraw = UVChannel; }
 
 	/* Returns the floor height offset */	
-	float GetFloorOffset() const;
+	UE_API float GetFloorOffset() const;
 
 	/* Sets the floor height offset, saves it to config and invalidates the viewport so it shows up immediately */
-	void SetFloorOffset(float NewValue);
+	UE_API void SetFloorOffset(float NewValue);
 
 	/** Function to set mesh stat drawing state */
-	void OnSetShowMeshStats(int32 ShowMode);
+	UE_API void OnSetShowMeshStats(int32 ShowMode);
 	/** Whether or not mesh stats are being displayed */
-	bool IsShowingMeshStats() const;
+	UE_API bool IsShowingMeshStats() const;
 	/** Whether or not selected node stats are being displayed */
-	bool IsShowingSelectedNodeStats() const;
+	UE_API bool IsShowingSelectedNodeStats() const;
 	/** Whether detailed mesh stats are being displayed or basic mesh stats */
-	bool IsDetailedMeshStats() const;
+	UE_API bool IsDetailedMeshStats() const;
 
-	int32 GetShowMeshStats() const;
+	UE_API int32 GetShowMeshStats() const;
 
 	/** Set the playback speed mode */
 	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetAnimationPlaybackSpeedMode instead.")
-	void SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
+	UE_API void SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
 
 	/** Get the playback speed mode */
 	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetAnimationPlaybackSpeedMode instead.")
-	EAnimationPlaybackSpeeds::Type GetPlaybackSpeedMode() const;
+	UE_API EAnimationPlaybackSpeeds::Type GetPlaybackSpeedMode() const;
 
 	/** Get the preview scene we are viewing */
 	TSharedRef<class IPersonaPreviewScene> GetPreviewScene() const { return PreviewScenePtr.ToSharedRef(); }
@@ -260,23 +262,23 @@ public:
 	TSharedRef<class FAssetEditorToolkit> GetAssetEditorToolkit() const { return AssetEditorToolkitPtr.Pin().ToSharedRef(); }
 
 	/* Handle error checking for additive base pose */
-	bool ShouldDisplayAdditiveScaleErrorMessage() const;
+	UE_API bool ShouldDisplayAdditiveScaleErrorMessage() const;
 
 	/** Draws Mesh Sockets in foreground - bUseSkeletonSocketColor = true for grey (skeleton), false for red (mesh) **/
-	static void DrawSockets(const UDebugSkelMeshComponent* InPreviewMeshComponent, TArray<USkeletalMeshSocket*>& InSockets, FSelectedSocketInfo InSelectedSocket, FPrimitiveDrawInterface* PDI, bool bUseSkeletonSocketColor);
+	static UE_API void DrawSockets(const UDebugSkelMeshComponent* InPreviewMeshComponent, TArray<USkeletalMeshSocket*>& InSockets, FSelectedSocketInfo InSelectedSocket, FPrimitiveDrawInterface* PDI, bool bUseSkeletonSocketColor);
 
 	/** Draws Gizmo for the Transform in foreground **/
-	static void RenderGizmo(const FTransform& Transform, FPrimitiveDrawInterface* PDI);
+	static UE_API void RenderGizmo(const FTransform& Transform, FPrimitiveDrawInterface* PDI);
 
 	/** Function to display warning and info text on the viewport when outside of animBP mode */
-	FText GetDisplayInfo( bool bDisplayAllInfo ) const;
+	UE_API FText GetDisplayInfo( bool bDisplayAllInfo ) const;
 
 	/** Get the viewport index (0-3) for this client */
 	int32 GetViewportIndex() const { return ViewportIndex; }
 
 	/** Get the persona mode manager */
 	UE_DEPRECATED(5.1, "Use the UPersonaEditorModeManagerContext object stored in the editor mode tools' context store instead.")
-	class IPersonaEditorModeManager* GetPersonaModeManager() const;
+	UE_API class IPersonaEditorModeManager* GetPersonaModeManager() const;
 
 private:
 	/**
@@ -284,7 +286,7 @@ private:
 	 *
 	 * @param View	The scene view to use when calculate the listener position
 	 */
-	void UpdateAudioListener(const FSceneView& View);
+	UE_API void UpdateAudioListener(const FSceneView& View);
 
 public:
 
@@ -362,28 +364,28 @@ private:
 
 private:
 
-	void SetCameraTargetLocation(const FSphere &BoundSphere, float DeltaSeconds);
+	UE_API void SetCameraTargetLocation(const FSphere &BoundSphere, float DeltaSeconds);
 
 	/** Draws Mesh Bones in foreground **/
-	void DrawMeshBones(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBones(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draws the given array of transforms as bones */
-	void DrawBonesFromTransforms(TArray<FTransform>& Transforms, UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI, FLinearColor BoneColour, FLinearColor RootBoneColour) const;
+	UE_API void DrawBonesFromTransforms(TArray<FTransform>& Transforms, UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI, FLinearColor BoneColour, FLinearColor RootBoneColour) const;
 	/** Draws Bones for a compact pose */
-	void DrawBonesFromCompactPose(const FCompactHeapPose& Pose, UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI, const FLinearColor& DrawColor) const;
+	UE_API void DrawBonesFromCompactPose(const FCompactHeapPose& Pose, UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI, const FLinearColor& DrawColor) const;
 	/** Draws Bones for uncompressed animation **/
-	void DrawMeshBonesUncompressedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBonesUncompressedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draw Bones for non retargeted animation. */
-	void DrawMeshBonesNonRetargetedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBonesNonRetargetedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draws Bones for Additive Base Pose */
-	void DrawMeshBonesAdditiveBasePose(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBonesAdditiveBasePose(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draw Bones for non retargeted animation. */
-	void DrawMeshBonesSourceRawAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBonesSourceRawAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draw Bones for non retargeted animation. */
-	void DrawMeshBonesBakedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawMeshBonesBakedAnimation(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI) const;
 	/** Draw Bones from skeleton reference pose. */
-	void DrawBonesFromSkeleton(UDebugSkelMeshComponent * MeshComponent, const USkeleton* Skeleton, const TArray<int32>& InSelectedBones, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawBonesFromSkeleton(UDebugSkelMeshComponent * MeshComponent, const USkeleton* Skeleton, const TArray<int32>& InSelectedBones, FPrimitiveDrawInterface* PDI) const;
 	/** Draws Bones for RequiredBones with WorldTransform **/
-	void DrawBones(
+	UE_API void DrawBones(
 		const FVector& ComponentOrigin,
 		const TArray<FBoneIndexType>& RequiredBones,
 		const FReferenceSkeleton& RefSkeleton,
@@ -396,55 +398,55 @@ private:
 		bool bUseMultiColors) const;
 
 	/** Draws active transform attributes */
-	void DrawAttributes(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawAttributes(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
 
 	/** Draws visualization from animation notifies into viewport. */
-	void DrawNotifies(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawNotifies(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
 
 	/* Draws visualization from animation notifies into canvas. */
-	void DrawCanvasNotifies(UDebugSkelMeshComponent* MeshComponent, FCanvas& Canvas, FSceneView& View) const;
+	UE_API void DrawCanvasNotifies(UDebugSkelMeshComponent* MeshComponent, FCanvas& Canvas, FSceneView& View) const;
 
 	/* Draws visualization from Asset User Data into viewport. */
-	void DrawAssetUserData(FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawAssetUserData(FPrimitiveDrawInterface* PDI) const;
 
 	/* Draws visualization from Asset User Data into canvas. */
-	void DrawCanvasAssetUserData(FCanvas& Canvas, FSceneView& View) const;
+	UE_API void DrawCanvasAssetUserData(FCanvas& Canvas, FSceneView& View) const;
 
 	/** Draws root motion trajectory */
-	void DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
 
 	/** Draws bones from watched poses*/
-	void DrawWatchedPoses(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI);
+	UE_API void DrawWatchedPoses(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI);
 
 	/** Get the typed anim preview scene shared ptr*/
-	TSharedPtr<class FAnimationEditorPreviewScene> GetAnimPreviewScenePtr() const;
+	UE_API TSharedPtr<class FAnimationEditorPreviewScene> GetAnimPreviewScenePtr() const;
 
 	/** Get the typed anim preview scene */
-	TSharedRef<class FAnimationEditorPreviewScene> GetAnimPreviewScene() const;
+	UE_API TSharedRef<class FAnimationEditorPreviewScene> GetAnimPreviewScene() const;
 
 	/** Invalidate this view in response to a preview scene change */
-	void HandleInvalidateViews();
+	UE_API void HandleInvalidateViews();
 
 	/** Handle the view being focused from the preview scene */
-	void HandleFocusViews();
+	UE_API void HandleFocusViews();
 
 	/** Computes a bounding box for the selected section of the preview mesh component.
 	    If there is no selected section, returns an empty box. */
-	FBox ComputeBoundingBoxForSelectedEditorSection() const;
+	UE_API FBox ComputeBoundingBoxForSelectedEditorSection() const;
 
 	/** Converts all local vertex positions to world positions. */
-	void TransformVertexPositionsToWorld(TArray<FFinalSkinVertex>& LocalVertices) const;
+	UE_API void TransformVertexPositionsToWorld(TArray<FFinalSkinVertex>& LocalVertices) const;
 
 	/** Gets all vertex indices that the given section references. */
-	void GetAllVertexIndicesUsedInSection(const FRawStaticIndexBuffer16or32Interface& IndexBuffer,
+	UE_API void GetAllVertexIndicesUsedInSection(const FRawStaticIndexBuffer16or32Interface& IndexBuffer,
 										  const FSkelMeshRenderSection& SkelMeshSection,
 										  TArray<int32>& OutIndices) const;
 
 	/** Used for camera tracking - store data about the scene pre-tick */
-	void HandlePreviewScenePreTick();
+	UE_API void HandlePreviewScenePreTick();
 
 	/** Used for camera tracking - use stored data about the scene post-tick */
-	void HandlePreviewScenePostTick();
+	UE_API void HandlePreviewScenePostTick();
 
 private:
 	struct FTimecodeDisplayInfo
@@ -454,7 +456,7 @@ private:
 	};
 
 	/** @return array of AssetUserData interfaces from editable objects on associated asset toolkit. */
-	TArray<IInterface_AssetUserData*> GetEditedObjectsWithAssetUserData() const;
+	UE_API TArray<IInterface_AssetUserData*> GetEditedObjectsWithAssetUserData() const;
 
 	/** Size to draw bones in the viewport. Transient setting. */
 	float BoneDrawSize=1.0f;
@@ -478,7 +480,7 @@ private:
 	FVector LastLookAtLocation;
 
 	// Delegate Handler to allow changing of camera controller
-	void OnCameraControllerChanged();
+	UE_API void OnCameraControllerChanged();
 
 	/** True when the preview animation should resume playing upon finishing tracking */
 	bool bResumeAfterTracking;
@@ -486,3 +488,5 @@ private:
 	/** Timecode/slate information from current animation sequence. */
 	TOptional<FTimecodeDisplayInfo> TimecodeDisplay;
 };
+
+#undef UE_API

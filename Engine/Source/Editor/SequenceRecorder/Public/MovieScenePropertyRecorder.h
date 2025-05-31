@@ -19,6 +19,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 class UObject;
 struct FGuid;
 
@@ -45,7 +47,7 @@ struct FPropertyKey
 
 /** Recorder for a simple property of type PropertyType */
 template <typename PropertyType>
-class SEQUENCERECORDER_API FMovieScenePropertyRecorder : public IMovieScenePropertyRecorder
+class FMovieScenePropertyRecorder : public IMovieScenePropertyRecorder
 {
 public:
 	FMovieScenePropertyRecorder(const FTrackInstancePropertyBindings& InBinding)
@@ -142,7 +144,7 @@ private:
 };
 
 /** Recorder for a simple property of type enum */
-class SEQUENCERECORDER_API FMovieScenePropertyRecorderEnum : public IMovieScenePropertyRecorder
+class FMovieScenePropertyRecorderEnum : public IMovieScenePropertyRecorder
 {
 public:
 	FMovieScenePropertyRecorderEnum(const FTrackInstancePropertyBindings& InBinding)
@@ -209,16 +211,16 @@ private:
 	 * Helper function, specialized by type, used to check if we do capture-time filtering of keys based
 	 * on previous values
 	 */
-	bool ShouldAddNewKey(const int64& InNewValue) const;
+	UE_API bool ShouldAddNewKey(const int64& InNewValue) const;
 
 	/** Helper function, specialized by type, used to add an appropriate section to the movie scene */
-	class UMovieSceneSection* AddSection(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, float InTime);
+	UE_API class UMovieSceneSection* AddSection(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, float InTime);
 
 	/** Helper function, specialized by type, used to add keys to the movie scene section at Finalize() time */
-	void AddKeyToSection(UMovieSceneSection* InSection, const FPropertyKey<int64>& InKey);
+	UE_API void AddKeyToSection(UMovieSceneSection* InSection, const FPropertyKey<int64>& InKey);
 
 	/** Helper function, specialized by type, used to reduce keys */
-	void ReduceKeys(UMovieSceneSection* InSection);
+	UE_API void ReduceKeys(UMovieSceneSection* InSection);
 
 private:
 	/** Binding for this property */
@@ -233,3 +235,5 @@ private:
 	/** Previous value we use to establish whether we should key */
 	int64 PreviousValue;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "EditorSubsystem.generated.h"
 
+#define UE_API EDITORSUBSYSTEM_API
+
 class UObject;
 
 /**
@@ -21,12 +23,13 @@ class UObject;
  * collection initialization time.
  */
 
-UCLASS(Abstract)
-class EDITORSUBSYSTEM_API UEditorSubsystem : public UDynamicSubsystem
+UCLASS(MinimalAPI, Abstract)
+class UEditorSubsystem : public UDynamicSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UEditorSubsystem();
+	UE_API UEditorSubsystem();
 };
 
+#undef UE_API

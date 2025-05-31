@@ -18,6 +18,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FDragDropEvent;
 class SInlineEditableTextBlock;
 class SWidget;
@@ -31,7 +33,7 @@ struct FSlateFontInfo;
 //////////////////////////////////////////////////////////////////////////
 
 /** Widget for displaying a single item  */
-class GRAPHEDITOR_API SGraphPaletteItem : public SCompoundWidget
+class SGraphPaletteItem : public SCompoundWidget
 {
 public:
 	/** Delegate executed when mouse button goes down */
@@ -45,20 +47,20 @@ public:
 	SLATE_BEGIN_ARGS( SGraphPaletteItem ) {};
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FCreateWidgetForActionData* const InCreateData);
+	UE_API void Construct(const FArguments& InArgs, FCreateWidgetForActionData* const InCreateData);
 
 	// SWidget interface
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	// End of SWidget interface
 
 protected:
 	/** Creates an icon type widget, including big tooltip link */
-	TSharedRef<SWidget> CreateIconWidget( const FText& IconToolTip, const FSlateBrush* IconBrush, const FSlateColor& IconColor, const FString& DocLink, const FString& DocExcerpt, const FSlateBrush* SecondaryIconBrush, const FSlateColor& SecondaryColor );
+	UE_API TSharedRef<SWidget> CreateIconWidget( const FText& IconToolTip, const FSlateBrush* IconBrush, const FSlateColor& IconColor, const FString& DocLink, const FString& DocExcerpt, const FSlateBrush* SecondaryIconBrush, const FSlateColor& SecondaryColor );
 	/** Create an icon type widget */
-	TSharedRef<SWidget> CreateIconWidget(const FText& IconToolTip, const FSlateBrush* IconBrush, const FSlateColor& IconColor);
+	UE_API TSharedRef<SWidget> CreateIconWidget(const FText& IconToolTip, const FSlateBrush* IconBrush, const FSlateColor& IconColor);
 
 	UE_DEPRECATED(5.0, "CreateTextSlotWidget that takes a font parameter is deprecated")
 	virtual TSharedRef<SWidget> CreateTextSlotWidget(const FSlateFontInfo& NameFont, FCreateWidgetForActionData* const InCreateData, TAttribute<bool> bIsReadOnly)
@@ -67,24 +69,24 @@ protected:
 	}
 
 	/* Create the text widget */
-	virtual TSharedRef<SWidget> CreateTextSlotWidget( FCreateWidgetForActionData* const InCreateData, TAttribute<bool> bIsReadOnly );
+	UE_API virtual TSharedRef<SWidget> CreateTextSlotWidget( FCreateWidgetForActionData* const InCreateData, TAttribute<bool> bIsReadOnly );
 
 	/** Callback when rename text is being verified on text changed */
-	virtual bool OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
+	UE_API virtual bool OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
 
 	/** Callback when rename text is committed */
-	virtual void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
+	UE_API virtual void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
 
 	/** Callback to get the display text */ 
-	virtual FText GetDisplayText() const;
+	UE_API virtual FText GetDisplayText() const;
 
 	/** Callback to get the tooltip */
-	virtual FText GetItemTooltip() const;
+	UE_API virtual FText GetItemTooltip() const;
 };
 
 //////////////////////////////////////////////////////////////////////////
 
-class GRAPHEDITOR_API SGraphPalette : public SCompoundWidget
+class SGraphPalette : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SGraphPalette )
@@ -94,15 +96,15 @@ public:
 		SLATE_ARGUMENT( bool, AutoExpandActionMenu )
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	virtual ~SGraphPalette() {};
 
 protected:
-	virtual TSharedRef<SWidget> OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData);
+	UE_API virtual TSharedRef<SWidget> OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData);
 
-	virtual FReply OnActionDragged(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnActionDragged(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions, const FPointerEvent& MouseEvent);
 
-	virtual void RefreshActionsList(bool bPreserveExpansion);
+	UE_API virtual void RefreshActionsList(bool bPreserveExpansion);
 
 	/** Callback used to populate all actions list in SGraphActionMenu */
 	virtual void CollectAllActions(FGraphActionListBuilderBase& OutAllActions) = 0;
@@ -111,3 +113,4 @@ protected:
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 };
 
+#undef UE_API

@@ -9,7 +9,7 @@ struct FCurveDrawParams;
 
 namespace UE::CurveEditor
 {
-	class CURVEEDITOR_API ICurveEditorCurveCachePool
+	class ICurveEditorCurveCachePool
 	{
 	public:
 		/** Draws the cached curves. Called when all curves were drawn to the curve cache pool. */

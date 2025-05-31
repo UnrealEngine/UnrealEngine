@@ -12,13 +12,15 @@
 
 #include <type_traits>
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
 struct FCastableTypeTable;
 class FDynamicExtensionContainer;
 
-class SEQUENCERCORE_API ICastable
+class ICastable
 {
 public:
 
@@ -65,8 +67,8 @@ public:
 		return CastThis<T>() != nullptr;
 	}
 
-	void* CastRaw(FViewModelTypeID InType);
-	const void* CastRaw(FViewModelTypeID InType) const;
+	UE_API void* CastRaw(FViewModelTypeID InType);
+	UE_API const void* CastRaw(FViewModelTypeID InType) const;
 
 	template<typename T>
 	T* CastThis()
@@ -153,3 +155,5 @@ struct TImplements
 
 
 } // namespace UE::Sequencer
+
+#undef UE_API

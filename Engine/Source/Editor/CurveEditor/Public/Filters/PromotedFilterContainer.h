@@ -11,6 +11,8 @@
 
 #include <type_traits>
 
+#define UE_API CURVEEDITOR_API
+
 class FBindingContext;
 class FCurveEditor;
 class FMenuBuilder;
@@ -29,7 +31,7 @@ namespace UE::CurveEditor
  * filters to the toolbar via UI), this class should be extended to persistently save the user-specified filter settings,  e.g. the FGaussianParams
  * for the UCurveEditorGaussianFilter, etc.
  */
-class CURVEEDITOR_API FPromotedFilterContainer
+class FPromotedFilterContainer
 	: public FGCObject
 	, public FNoncopyable
 {
@@ -38,22 +40,22 @@ public:
 	/**
 	 * @param InContextName The ID to give the underlying FBindingContext. Must be globally unique.
 	 */
-	explicit FPromotedFilterContainer(FName InContextName);
-	virtual ~FPromotedFilterContainer() override;
+	UE_API explicit FPromotedFilterContainer(FName InContextName);
+	UE_API virtual ~FPromotedFilterContainer() override;
 
 	/** Appends the filters to InToolbarBuilder. */
-	void AppendToBuilder(FToolBarBuilder& InToolBarBuilder, const FMenuEntryResizeParams& InResizeParams = {}) const;
+	UE_API void AppendToBuilder(FToolBarBuilder& InToolBarBuilder, const FMenuEntryResizeParams& InResizeParams = {}) const;
 	/** Appends the filters to InMenuBuilder. */
-	void AppendToBuilder(FMenuBuilder& InMenuBuilder) const;
+	UE_API void AppendToBuilder(FMenuBuilder& InMenuBuilder) const;
 	
 	/**
 	 * Promotes a filter.
 	 * For simplicity, each class can only have one instance promoted (e.g. you cannot call AddInstance with two different UCurveEditorEulerFilter instances).
 	 */
-	void AddInstance(UCurveEditorFilterBase& InFilter);
+	UE_API void AddInstance(UCurveEditorFilterBase& InFilter);
 	
 	/** Removes a filter instance. You can pass in a CDO, too. */
-	void RemoveInstance(UCurveEditorFilterBase& InFilter);
+	UE_API void RemoveInstance(UCurveEditorFilterBase& InFilter);
 
 	template<typename TCallback> requires std::is_invocable_v<TCallback, UCurveEditorFilterBase&, const TSharedRef<FUICommandInfo>&>
 	void ForEachFilter(TCallback&& Callback);
@@ -65,7 +67,7 @@ public:
 	FFilterDelegate& OnFilterRemoved() { return OnFilterRemovedDelegate; }
 
 	//~ Begin FGCObject Interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FPromotedFilterContainer"); }
 	//~ Begin FGCObject Interface
 
@@ -99,8 +101,8 @@ private:
 	/** The filters that have been promoted. */
 	TArray<FFilterData> PromotedFilters;
 
-	int32 IndexOf(const UClass* InFilterClass) const;
-	void RemoveAtInternal(int32 InIndex);
+	UE_API int32 IndexOf(const UClass* InFilterClass) const;
+	UE_API void RemoveAtInternal(int32 InIndex);
 };
 
 template <typename TCallback> requires std::is_invocable_v<TCallback, UCurveEditorFilterBase&, const TSharedRef<FUICommandInfo>&>
@@ -113,3 +115,4 @@ void FPromotedFilterContainer::ForEachFilter(TCallback&& Callback)
 }
 }
 
+#undef UE_API

@@ -11,7 +11,7 @@ class SCompoundWidget;
 class UObject;
 class USequenceRecordingBase;
 
-class SEQUENCERECORDER_API ISequenceRecorderExtender : public TSharedFromThis<ISequenceRecorderExtender>
+class ISequenceRecorderExtender : public TSharedFromThis<ISequenceRecorderExtender>
 {
 public:
 	virtual ~ISequenceRecorderExtender() {}

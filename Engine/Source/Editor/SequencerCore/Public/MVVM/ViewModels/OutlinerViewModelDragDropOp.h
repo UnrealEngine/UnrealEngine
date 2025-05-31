@@ -15,6 +15,8 @@
 #include "Misc/FrameNumber.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FSlateBrush;
 
 namespace UE
@@ -26,7 +28,7 @@ class FViewModel;
 class IOutlinerExtension;
 
 /** A decorated drag drop operation object for dragging sequencer outliner items. */
-class SEQUENCERCORE_API FOutlinerViewModelDragDropOp 
+class FOutlinerViewModelDragDropOp 
 	: public FGraphEditorDragDropAction
 	, public IDragOperation
 {
@@ -36,7 +38,7 @@ public:
 	/**
 	 * Construct a new drag/drop operation for dragging a selection of display nodes
 	 */
-	static TSharedRef<FOutlinerViewModelDragDropOp> New(TArray<TWeakViewModelPtr<IOutlinerExtension>>&& InDraggedViewModels, FText InDefaultText, const FSlateBrush* InDefaultIcon);
+	static UE_API TSharedRef<FOutlinerViewModelDragDropOp> New(TArray<TWeakViewModelPtr<IOutlinerExtension>>&& InDraggedViewModels, FText InDefaultText, const FSlateBrush* InDefaultIcon);
 
 protected:
 
@@ -47,25 +49,25 @@ protected:
 public:
 
 	//~ FDragDropOperation interface
-	virtual void Construct() override;
+	UE_API virtual void Construct() override;
 
 public:
 
 	/**
 	 * Reset the tooltip decorator back to its original state
 	 */
-	void ResetToDefaultToolTip();
+	UE_API void ResetToDefaultToolTip();
 
 	/**
 	 * Gets the nodes which are currently being dragged.
 	 */
-	TArrayView<const TWeakViewModelPtr<IOutlinerExtension>> GetDraggedViewModels() const;
+	UE_API TArrayView<const TWeakViewModelPtr<IOutlinerExtension>> GetDraggedViewModels() const;
 
 	/**
 	 * Check whether dropping onto the specified outliner item would result in a parent being dropped onto its child
 	 * @note: Sets this operation's CurrentHoverText to an error string on failure
 	 */
-	bool ValidateParentChildDrop(const FViewModel& ProspectiveItem);
+	UE_API bool ValidateParentChildDrop(const FViewModel& ProspectiveItem);
 
 private:
 
@@ -118,3 +120,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

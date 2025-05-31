@@ -10,20 +10,22 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SGraphPin;
 class SNodeTitle;
 class SOverlay;
 class SWidget;
 
-class GRAPHEDITOR_API SGraphNodeK2Event : public SGraphNodeK2Default
+class SGraphNodeK2Event : public SGraphNodeK2Default
 {
 public:
 	SGraphNodeK2Event() : SGraphNodeK2Default(), bHasDelegateOutputPin(false) {}
 
 protected:
-	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
-	virtual bool UseLowDetailNodeTitles() const override;
-	virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd ) override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
+	UE_API virtual bool UseLowDetailNodeTitles() const override;
+	UE_API virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd ) override;
 
 
 	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override
@@ -37,8 +39,10 @@ private:
 		return SGraphNodeK2Default::UseLowDetailNodeTitles();
 	}
 
-	EVisibility GetTitleVisibility() const;
+	UE_API EVisibility GetTitleVisibility() const;
 
 	TSharedPtr<SOverlay> TitleAreaWidget;
 	bool bHasDelegateOutputPin;
 };
+
+#undef UE_API

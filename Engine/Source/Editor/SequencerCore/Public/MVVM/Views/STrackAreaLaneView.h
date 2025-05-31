@@ -7,13 +7,15 @@
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/Extensions/ITrackLaneExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 
 namespace UE::Sequencer
 {
 
 class STrackAreaView;
 
-class SEQUENCERCORE_API STrackAreaLaneView
+class STrackAreaLaneView
 	: public SCompoundWidget
 	, public ITrackLaneWidget
 {
@@ -22,13 +24,13 @@ public:
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FViewModelPtr& InViewModel, TSharedPtr<STrackAreaView> InTrackAreaView);
+	UE_API void Construct(const FArguments& InArgs, const FViewModelPtr& InViewModel, TSharedPtr<STrackAreaView> InTrackAreaView);
 
 	/*~ ITrackLaneWidget */
-	virtual TSharedRef<const SWidget> AsWidget() const;
-	virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const;
+	UE_API virtual TSharedRef<const SWidget> AsWidget() const;
+	UE_API virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const;
 
-	FTimeToPixel GetRelativeTimeToPixel() const;
+	UE_API FTimeToPixel GetRelativeTimeToPixel() const;
 
 protected:
 
@@ -38,3 +40,5 @@ protected:
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

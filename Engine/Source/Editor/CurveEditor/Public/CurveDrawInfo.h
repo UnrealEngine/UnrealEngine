@@ -14,7 +14,7 @@ struct FSlateBrush;
 /**
  * Structure that defines how to draw a particular key
  */
-struct CURVEEDITOR_API FKeyDrawInfo
+struct FKeyDrawInfo
 {
 	FKeyDrawInfo()
 		: ScreenSize(0.f, 0.f)
@@ -36,7 +36,7 @@ struct CURVEEDITOR_API FKeyDrawInfo
 /**
  * Structure that defines the necessary data for painting a given curve point
  */
-struct CURVEEDITOR_API FCurvePointInfo
+struct FCurvePointInfo
 {
 	FCurvePointInfo(FKeyHandle InHandle)
 		: KeyHandle(InHandle)
@@ -66,7 +66,7 @@ struct CURVEEDITOR_API FCurvePointInfo
 /**
  * Structure that defines the necessary data for painting a whole curve
  */
-struct CURVEEDITOR_API FCurveDrawParams
+struct FCurveDrawParams
 {
 	/** The color to draw this curve */
 	FLinearColor Color;

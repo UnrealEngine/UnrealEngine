@@ -43,7 +43,7 @@ class UMaterialGraphNode_Base : public UEdGraphNode
 	/** Get the Material value type of an output pin */
 	UNREALED_API EMaterialValueType GetOutputValueType(const UEdGraphPin* OutputPin) const;
 	
-	UNREALED_API uint32 GetOutputType(const UEdGraphPin* OutputPin)
+	uint32 GetOutputType(const UEdGraphPin* OutputPin)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return static_cast<uint32>(GetOutputValueType(OutputPin));

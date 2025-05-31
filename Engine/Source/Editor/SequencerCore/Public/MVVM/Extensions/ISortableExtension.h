@@ -8,6 +8,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -23,7 +25,7 @@ struct FViewModelListHead;
  * Lower values have more precedence than higher values, i.e. items associated with lower
  * values are ordered before items with higher values.
  */
-struct SEQUENCERCORE_API FSortingKey
+struct FSortingKey
 {
 	/** Priority order */
 	int8 Priority = 0;
@@ -48,9 +50,9 @@ struct SEQUENCERCORE_API FSortingKey
 	}
 
 	/** Compare priorities, identifiers, and custom orders */
-	static bool ComparePriorityFirst(const FSortingKey& A, const FSortingKey& B);
+	static UE_API bool ComparePriorityFirst(const FSortingKey& A, const FSortingKey& B);
 	/** Compare custom orders (if both set), priorities, and identifiers */
-	static bool CompareCustomOrderFirst(const FSortingKey& A, const FSortingKey& B);
+	static UE_API bool CompareCustomOrderFirst(const FSortingKey& A, const FSortingKey& B);
 
 	friend bool operator==(const FSortingKey& A, const FSortingKey& B)
 	{
@@ -70,11 +72,11 @@ enum class ESortingMode
 /**
  * Extension for models that can sort their children, and be sorted themselves among their siblings
  */
-class SEQUENCERCORE_API ISortableExtension
+class ISortableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ISortableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISortableExtension)
 
 	virtual ~ISortableExtension(){}
 
@@ -86,11 +88,12 @@ public:
 	virtual void SetCustomOrder(int32 InCustomOrder) = 0;
 
 	/** Utility function for sorting children based on their sorting key */
-	static void SortChildren(TSharedPtr<FViewModel> ParentModel, ESortingMode SortingMode);
+	static UE_API void SortChildren(TSharedPtr<FViewModel> ParentModel, ESortingMode SortingMode);
 	/** Utility function for sorting children based on their sorting key */
-	static void SortChildren(FViewModelChildren& Children, ESortingMode SortingMode);
+	static UE_API void SortChildren(FViewModelChildren& Children, ESortingMode SortingMode);
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Math/Vector2D.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 struct FPointerEvent;
 
@@ -30,7 +32,7 @@ enum class EStretchResult
 	Success, Failure
 };
 
-struct SEQUENCERCORE_API FStretchParameters
+struct FStretchParameters
 {
 	double Anchor = 0.0;
 	double Handle = 0.0;
@@ -41,7 +43,7 @@ struct SEQUENCERCORE_API FStretchParameters
 	}
 };
 
-struct SEQUENCERCORE_API FStretchScreenParameters
+struct FStretchScreenParameters
 {
 	FFrameTime DragStartPosition;
 	FFrameTime CurrentDragPosition;
@@ -52,11 +54,11 @@ struct SEQUENCERCORE_API FStretchScreenParameters
 	const FVirtualTrackArea* VirtualTrackArea = nullptr;
 };
 
-class SEQUENCERCORE_API IStretchableExtension
+class IStretchableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IStretchableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IStretchableExtension)
 
 	virtual ~IStretchableExtension(){}
 
@@ -67,7 +69,7 @@ public:
 	virtual void OnEndStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParametersm, FStretchParameters* InOutParameters) {}
 };
 
-class SEQUENCERCORE_API IStretchOperation
+class IStretchOperation
 {
 public:
 	virtual ~IStretchOperation() {}
@@ -79,3 +81,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

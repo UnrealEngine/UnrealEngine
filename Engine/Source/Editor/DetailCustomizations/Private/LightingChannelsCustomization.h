@@ -5,29 +5,33 @@
 #include "IPropertyTypeCustomization.h"
 #include "PropertyHandle.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 /**
  * Customizes Lighting Channels as a horizontal row of buttons.
  */
-class DETAILCUSTOMIZATIONS_API FLightingChannelsCustomization : public IPropertyTypeCustomization
+class FLightingChannelsCustomization : public IPropertyTypeCustomization
 {
 public:
 	
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	FLightingChannelsCustomization(){}
 
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 private:
 
-	FText GetStructPropertyNameText() const;
-	FText GetStructPropertyTooltipText() const;
+	UE_API FText GetStructPropertyNameText() const;
+	UE_API FText GetStructPropertyTooltipText() const;
 
-	bool IsLightingChannelButtonEditable(uint32 ChildIndex) const;
-	void OnButtonCheckedStateChanged(ECheckBoxState NewState, uint32 ChildIndex) const;
-	ECheckBoxState GetButtonCheckedState(uint32 ChildIndex) const;
+	UE_API bool IsLightingChannelButtonEditable(uint32 ChildIndex) const;
+	UE_API void OnButtonCheckedStateChanged(ECheckBoxState NewState, uint32 ChildIndex) const;
+	UE_API ECheckBoxState GetButtonCheckedState(uint32 ChildIndex) const;
 
 	TSharedPtr<IPropertyHandle> LightingChannelsHandle;
 	FCheckBoxStyle Style;
 };
+
+#undef UE_API

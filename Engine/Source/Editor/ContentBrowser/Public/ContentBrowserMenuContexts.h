@@ -16,6 +16,8 @@
 
 #include "ContentBrowserMenuContexts.generated.h"
 
+#define UE_API CONTENTBROWSER_API
+
 class FAssetViewSortManager;
 class FAssetContextMenu;
 class IAssetTypeActions;
@@ -35,8 +37,8 @@ enum class EIncludeSubclasses : uint8
 	Yes
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserAssetContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserAssetContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -105,7 +107,7 @@ public:
 	 * will likely be deprecated a few versions after GetSelectedObjects.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Tool Menus")
-	TArray<UObject*> LoadSelectedObjectsIfNeeded() const;
+	UE_API TArray<UObject*> LoadSelectedObjectsIfNeeded() const;
 
 	/**
 	 * Loads all the selected assets and returns an array of the objects.
@@ -184,14 +186,14 @@ public:
 	/**
 	 * Returns a filtered array of assets that are of the desired class and potentially any subclasses.
 	 */
-	TArray<FAssetData> GetSelectedAssetsOfType(const UClass* AssetClass, EIncludeSubclasses IncludeSubclasses = EIncludeSubclasses::Yes) const;
+	UE_API TArray<FAssetData> GetSelectedAssetsOfType(const UClass* AssetClass, EIncludeSubclasses IncludeSubclasses = EIncludeSubclasses::Yes) const;
 	
 	/**
 	 * Sometimes you want to write actions that will only operate on a singular selected asset, in those cases you
 	 * can use the following function which will only return a live ptr if it's an instance of that asset type, and
 	 * only one thing is selected.
 	 */
-	const FAssetData* GetSingleSelectedAssetOfType(const UClass* AssetClass, EIncludeSubclasses IncludeSubclasses = EIncludeSubclasses::Yes) const;
+	UE_API const FAssetData* GetSingleSelectedAssetOfType(const UClass* AssetClass, EIncludeSubclasses IncludeSubclasses = EIncludeSubclasses::Yes) const;
 
 	/**
 	 * Get the selected assets as an array of SoftObjectPtr<T>'s.
@@ -220,7 +222,7 @@ public:
 	}
 
 	/** Read-only access to the list of currently selected items */
-	const TArray<FContentBrowserItem>& GetSelectedItems() const;
+	UE_API const TArray<FContentBrowserItem>& GetSelectedItems() const;
 
 	/**
 	 * Finds the Content Browser MenuContext from a Menu or Section, and returns the context provided there are some
@@ -262,8 +264,8 @@ public:
 	}
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserAssetViewContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserAssetViewContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -272,8 +274,8 @@ public:
 	TWeakPtr<SAssetView> AssetView;
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserAssetSortingContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserAssetSortingContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -283,8 +285,8 @@ public:
 	TWeakPtr<FAssetViewSortManager> AssetViewSortManager;
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -293,8 +295,8 @@ public:
 	TWeakPtr<SContentBrowser> ContentBrowser;
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserFolderContext : public UContentBrowserMenuContext
+UCLASS(MinimalAPI)
+class UContentBrowserFolderContext : public UContentBrowserMenuContext
 {
 	GENERATED_BODY()
 
@@ -320,8 +322,8 @@ public:
 	const TArray<FString>& GetSelectedPackagePaths() const { return SelectedPackagePaths; }
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserAddNewContextMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserAddNewContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -330,15 +332,15 @@ public:
 	TWeakPtr<SContentBrowser> ContentBrowser;
 };
 
-UCLASS()
-class CONTENTBROWSER_API UContentBrowserToolbarMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UContentBrowserToolbarMenuContext : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	FName GetCurrentPath() const;
+	UE_API FName GetCurrentPath() const;
 
-	bool CanWriteToCurrentPath() const;
+	UE_API bool CanWriteToCurrentPath() const;
 
 	TWeakPtr<SContentBrowser> ContentBrowser;
 	TWeakPtr<SAssetView> AssetView;
@@ -353,3 +355,5 @@ namespace UE::ContentBrowser
 	CONTENTBROWSER_API UToolMenu* ExtendToolMenu_AssetContextMenu(TSoftClassPtr<UObject> AssetSoftClass);
 	CONTENTBROWSER_API TArray<UToolMenu*> ExtendToolMenu_AssetContextMenus(TConstArrayView<UClass*> AssetClasses);
 }
+
+#undef UE_API

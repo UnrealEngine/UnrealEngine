@@ -26,15 +26,15 @@ public:
 	/**
 	 * Register an IMergeActorsTool with the module, passing ownership to it
 	 */
-	MERGEACTORS_API virtual bool RegisterMergeActorsTool(TUniquePtr<IMergeActorsTool> Tool) = 0;
+	virtual bool RegisterMergeActorsTool(TUniquePtr<IMergeActorsTool> Tool) = 0;
 
 	/**
 	 * Unregister an IMergeActorsTool with the module
 	 */
-	MERGEACTORS_API virtual bool UnregisterMergeActorsTool(IMergeActorsTool* Tool) = 0;
+	virtual bool UnregisterMergeActorsTool(IMergeActorsTool* Tool) = 0;
 
 	/**
 	 * Get currently registered list of MergeActors tools
 	 */
-	MERGEACTORS_API virtual void GetRegisteredMergeActorsTools(TArray<IMergeActorsTool*>& OutTools) = 0;
+	virtual void GetRegisteredMergeActorsTools(TArray<IMergeActorsTool*>& OutTools) = 0;
 };

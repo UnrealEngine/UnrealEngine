@@ -18,8 +18,8 @@ class UFont;
 /**
  * Asset container for VREditor.
  */
-UCLASS()
-class VREDITOR_API UVREditorAssetContainer : public UDataAsset
+UCLASS(MinimalAPI)
+class UVREditorAssetContainer : public UDataAsset
 {
 	GENERATED_BODY()
 

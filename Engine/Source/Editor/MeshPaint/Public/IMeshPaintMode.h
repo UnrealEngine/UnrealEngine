@@ -6,6 +6,8 @@
 #include "InputCoreTypes.h"
 #include "EdMode.h"
 
+#define UE_API MESHPAINT_API
+
 class FEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FObjectPostSaveContext;
@@ -20,20 +22,20 @@ struct FAssetData;
 /**
  * Mesh Paint editor mode
  */
-class MESHPAINT_API IMeshPaintEdMode : public FEdMode
+class IMeshPaintEdMode : public FEdMode
 {
 public:
 	/** Constructor */
-	IMeshPaintEdMode();
+	UE_API IMeshPaintEdMode();
 
 	/** Destructor */
-	virtual ~IMeshPaintEdMode();
+	UE_API virtual ~IMeshPaintEdMode();
 
 	virtual void Initialize() = 0;
 	virtual TSharedPtr<class FModeToolkit> GetToolkit() = 0;
 
 	/** FGCObject interface */
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
 	{
 		return "IMeshPaintEdMode";
@@ -41,49 +43,49 @@ public:
 
 	// FEdMode interface
 	virtual bool UsesToolkits() const override { return true; }
-	virtual void Enter() override;
-	virtual void Exit() override;
-	virtual bool ProcessCapturedMouseMoves(FEditorViewportClient* InViewportClient, FViewport* InViewport, const TArrayView<FIntPoint>& CapturedMouseMoves) override;
+	UE_API virtual void Enter() override;
+	UE_API virtual void Exit() override;
+	UE_API virtual bool ProcessCapturedMouseMoves(FEditorViewportClient* InViewportClient, FViewport* InViewport, const TArrayView<FIntPoint>& CapturedMouseMoves) override;
 	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override { return true; }
-	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
-	virtual bool InputKey( FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent ) override;
-	virtual void PostUndo() override;
-	virtual void Render( const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI ) override;
-	virtual bool Select( AActor* InActor, bool bInSelected ) override;
-	virtual void ActorSelectionChangeNotify() override;
+	UE_API virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	UE_API virtual bool InputKey( FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent ) override;
+	UE_API virtual void PostUndo() override;
+	UE_API virtual void Render( const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI ) override;
+	UE_API virtual bool Select( AActor* InActor, bool bInSelected ) override;
+	UE_API virtual void ActorSelectionChangeNotify() override;
 	virtual bool AllowWidgetMove() override { return false; }
 	virtual bool ShouldDrawWidget() const override { return false; }
 	virtual bool UsesTransformWidget() const override { return false; }
-	virtual void Tick( FEditorViewportClient* ViewportClient, float DeltaTime ) override;
-	virtual bool ProcessEditDelete() override;
+	UE_API virtual void Tick( FEditorViewportClient* ViewportClient, float DeltaTime ) override;
+	UE_API virtual bool ProcessEditDelete() override;
 	// End of FEdMode interface
 
 	/** Returns the mesh painter for this mode */
-	IMeshPainter* GetMeshPainter();
+	UE_API IMeshPainter* GetMeshPainter();
 private:
 	/** Called prior to saving a level */
-	void OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext);
+	UE_API void OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext);
 
 	/** Called after saving a level */
-	void OnPostSaveWorld(UWorld* World, FObjectPostSaveContext ObjectSaveContext);
+	UE_API void OnPostSaveWorld(UWorld* World, FObjectPostSaveContext ObjectSaveContext);
 
 	/** Called when an asset has just been imported */
-	void OnPostImportAsset(UFactory* Factory, UObject* Object);
+	UE_API void OnPostImportAsset(UFactory* Factory, UObject* Object);
 
 	/** Called when an asset has just been reimported */
-	void OnPostReimportAsset(UObject* Object, bool bSuccess);
+	UE_API void OnPostReimportAsset(UObject* Object, bool bSuccess);
 
 	/** Called when an asset is deleted */
-	void OnAssetRemoved(const FAssetData& AssetData);
+	UE_API void OnAssetRemoved(const FAssetData& AssetData);
 
 	/** Called when the user presses a button on their motion controller device */
-	void OnVRAction( FEditorViewportClient& ViewportClient, class UViewportInteractor* Interactor,
+	UE_API void OnVRAction( FEditorViewportClient& ViewportClient, class UViewportInteractor* Interactor,
 	const struct FViewportActionKeyInput& Action, bool& bOutIsInputCaptured, bool& bWasHandled );
 
 	/** Called when rerunning a construction script causes objects to be replaced */
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
 
-	void OnResetViewMode();
+	UE_API void OnResetViewMode();
 private:	
 	/** When painting in VR, this is the hand index that we're painting with.  Otherwise INDEX_NONE. */
 	UViewportInteractor* PaintingWithInteractorInVR;
@@ -97,3 +99,5 @@ protected:
 	/** Painter used by this edit mode for applying paint actions */
 	IMeshPainter* MeshPainter;	
 };
+
+#undef UE_API

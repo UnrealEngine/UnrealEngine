@@ -20,6 +20,8 @@
 #include "CurveEditorSettings.h"
 #include "CurveDrawInfo.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FSlateRect;
 class FText;
@@ -114,54 +116,54 @@ private:
  *			* Auto sized (bAutoSize=true): views derive their height from the widget's desired size;
  *			* Stretched (bAutoSize=false): views will be stretched to the size of the parent panel with a sensible minimum height.
  */
-class CURVEEDITOR_API SCurveEditorView : public SCompoundWidget
+class SCurveEditorView : public SCompoundWidget
 {
 public:
 
 	/**
 	 * Default constructor
 	 */
-	SCurveEditorView();
-	~SCurveEditorView();
+	UE_API SCurveEditorView();
+	UE_API ~SCurveEditorView();
 
 	/**
 	 * Get the default screen space ultility that defines this view's input, output and pixel metrics
 	 */
-	FCurveEditorScreenSpace GetViewSpace() const;
+	UE_API FCurveEditorScreenSpace GetViewSpace() const;
 
 	/**
 	 * Get the screen space ultility that defines this view's input, output and pixel metrics for the specified axis combination
 	 */
-	FCurveEditorScreenSpace GetViewSpace(const FName& InHorizontalAxis, const FName& InVerticalAxis) const;
+	UE_API FCurveEditorScreenSpace GetViewSpace(const FName& InHorizontalAxis, const FName& InVerticalAxis) const;
 
 	/**
 	 * Get the screen space ultility that defines the specified curves's input, output and pixel metrics.
 	 * The resulting struct defines the transformation from this view's widget pixel space to the curve input/output space
 	 */
-	FCurveEditorScreenSpace GetCurveSpace(FCurveModelID CurveID) const;
+	UE_API FCurveEditorScreenSpace GetCurveSpace(FCurveModelID CurveID) const;
 
 	/** @return The transform used to translate view space (absolute key coordinates) to the curve space (e.g. 0-1 range in normalized view). */
-	FTransform2d GetViewToCurveTransform(FCurveModelID CurveID) const;
+	UE_API FTransform2d GetViewToCurveTransform(FCurveModelID CurveID) const;
 
 	/**
 	 * Retrieve the horizontal screen-space information for the specified axis
 	 */
-	FCurveEditorScreenSpaceH GetHorizontalAxisSpace(FCurveEditorViewAxisID ID) const;
+	UE_API FCurveEditorScreenSpaceH GetHorizontalAxisSpace(FCurveEditorViewAxisID ID) const;
 
 	/**
 	 * Retrieve the vertical screen-space information for the specified axis
 	 */
-	FCurveEditorScreenSpaceV GetVerticalAxisSpace(FCurveEditorViewAxisID ID) const;
+	UE_API FCurveEditorScreenSpaceV GetVerticalAxisSpace(FCurveEditorViewAxisID ID) const;
 
 	/**
 	 * Retrueve the axis ID assigned to the specified curve and orientation
 	 */
-	FCurveEditorViewAxisID GetAxisForCurve(FCurveModelID CurveID, ECurveEditorAxisOrientation AxisOrientation) const;
+	UE_API FCurveEditorViewAxisID GetAxisForCurve(FCurveModelID CurveID, ECurveEditorAxisOrientation AxisOrientation) const;
 
 	/**
 	 * Retrueve the axis associated with the specified ID and orientation
 	 */
-	TSharedPtr<FCurveEditorAxis> GetAxis(FCurveEditorViewAxisID ID, ECurveEditorAxisOrientation AxisOrientation) const;
+	UE_API TSharedPtr<FCurveEditorAxis> GetAxis(FCurveEditorViewAxisID ID, ECurveEditorAxisOrientation AxisOrientation) const;
 
 	/**
 	 * Check whether this view should auto size to fit its FixedHeight or child slot content
@@ -198,7 +200,7 @@ public:
 	/**
 	 * Retrieve this view's input bounds, accounting for any offsets or padding from the outer container
 	 */
-	void GetInputBounds(double& OutInputMin, double& OutInputMax) const;
+	UE_API void GetInputBounds(double& OutInputMin, double& OutInputMax) const;
 
 	/**
 	 * Retrieve this view's minimum output bound in view space
@@ -219,19 +221,19 @@ public:
 	/**
 	 * Set this view's output bounds
 	 */
-	void SetOutputBounds(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
+	UE_API void SetOutputBounds(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
 
 	/**
 	 * Set this view's input bounds
 	 */
-	void SetInputBounds(double InInputMin, double InInputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
+	UE_API void SetInputBounds(double InInputMin, double InInputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
 
 	/**
 	 * Zoom this view in or out around its center point
 	 *
 	 * @param Amount       The amount to zoom by horizontally and vertically as a factor of the current size
 	 */
-	void Zoom(const FVector2D& Amount);
+	UE_API void Zoom(const FVector2D& Amount);
 
 	/**
 	 * Zoom this view in or out around the specified point
@@ -240,10 +242,10 @@ public:
 	 * @param TimeOrigin   The time origin to zoom around
 	 * @param ValueOrigin  The value origin to zoom around
 	 */
-	void ZoomAround(const FVector2D& Amount, double InputOrigin, double OutputOrigin);
+	UE_API void ZoomAround(const FVector2D& Amount, double InputOrigin, double OutputOrigin);
 
 	/** This should be called every tick by an owning widget, to see if the cache is valid, which will then recreate it and invalidate widget*/
-	virtual void CheckCacheAndInvalidateIfNeeded();
+	UE_API virtual void CheckCacheAndInvalidateIfNeeded();
 
 	UE_DEPRECATED(5.3, "Use UpdateViewToTransformCurves(double InputMin, double InputMax) instead.")
 	virtual void UpdateViewToTransformCurves() {}
@@ -252,13 +254,13 @@ public:
 	virtual void UpdateViewToTransformCurves(double InputMin, double InputMax) {};
 
 	/** Frame the view vertially by the input and output bounds, peformaing any custom clipping as needed */
-	virtual void FrameVertical(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
+	UE_API virtual void FrameVertical(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
 
 	/** Frame the view horizontall by the input and output bounds, peformaing any custom clipping as needed */
-	virtual void FrameHorizontal(double InInputMin, double InInputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
+	UE_API virtual void FrameHorizontal(double InInputMin, double InInputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID());
 
 	/** Returns the cure editor associated with this view, or nullptr if the view is not specific to a curve editor */
-	TSharedPtr<FCurveEditor> GetCurveEditor() const;
+	UE_API TSharedPtr<FCurveEditor> GetCurveEditor() const;
 
 public:
 
@@ -334,26 +336,26 @@ public:
 	virtual void GetGridLinesY(TSharedRef<const FCurveEditor> CurveEditor, TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels = nullptr) const {}
 
 	/** Request a new render from the retainer widget */
-	void RefreshRetainer();
+	UE_API void RefreshRetainer();
 
 	/** Update the custom axes if necessary */
-	void UpdateCustomAxes();
+	UE_API void UpdateCustomAxes();
 
 protected:
 	/** Gets info about the curves being drawn. Converts actual curves into an abstract series of lines/points/handles/etc. */
 	UE_DEPRECATED(5.6, "Instead use the CurveDrawParamsCache, use FCurveDrawParamsCache::GetCurveDrawParamsSynchronous to get Curve Draw Parms as with this function.")
-	void GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParams);
+	UE_API void GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParams);
 
 	/** Gets curve draw params  get the cache by calling a single curve */
 	UE_DEPRECATED(5.6, "Instead use GetCurveDrawParamsCache, use FCurveDrawParamsCache::GetCurveDrawParamSynchronous to get Curve Draw Parm as with this function.")
-	void GetCurveDrawParam(TSharedPtr<FCurveEditor>& CurveEditor, const FCurveModelID& ModelID, FCurveModel* CurveModel, FCurveDrawParams& OutDrawParam) const;
+	UE_API void GetCurveDrawParam(TSharedPtr<FCurveEditor>& CurveEditor, const FCurveModelID& ModelID, FCurveModel* CurveModel, FCurveDrawParams& OutDrawParam) const;
 
 	/** Update all the curve view transforms from curve models */
-	void UpdateCurveViewTransformsFromModels();
+	UE_API void UpdateCurveViewTransformsFromModels();
 
 	// ~SWidget interface
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 
@@ -361,10 +363,10 @@ private:
 	friend struct FCurveEditorPanelViewTracker;
 
 	/** Add a curve to this view */
-	void AddCurve(FCurveModelID CurveID);
+	UE_API void AddCurve(FCurveModelID CurveID);
 
 	/** Add a curve from this view */
-	void RemoveCurve(FCurveModelID CurveID);
+	UE_API void RemoveCurve(FCurveModelID CurveID);
 
 public:
 
@@ -503,3 +505,5 @@ public:
 		RetainerWidget = InWidget;
 	}
 };
+
+#undef UE_API

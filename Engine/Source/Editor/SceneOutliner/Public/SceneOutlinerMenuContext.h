@@ -9,8 +9,8 @@
 
 class SSceneOutliner;
 
-UCLASS()
-class SCENEOUTLINER_API USceneOutlinerMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USceneOutlinerMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:

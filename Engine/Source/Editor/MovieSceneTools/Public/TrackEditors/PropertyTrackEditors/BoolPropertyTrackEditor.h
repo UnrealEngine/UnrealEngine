@@ -21,6 +21,8 @@
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "UObject/UnrealNames.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FPropertyChangedParams;
 class ISequencer;
 class ISequencerSection;
@@ -32,7 +34,7 @@ struct FGuid;
 /**
  * A property track editor for Booleans.
  */
-class MOVIESCENETOOLS_API FBoolPropertyTrackEditor
+class FBoolPropertyTrackEditor
 	: public FPropertyTrackEditor<UMovieSceneBoolTrack>
 {
 public:
@@ -60,12 +62,14 @@ public:
 	 * @param OwningSequencer The sequencer instance to be used by this tool.
 	 * @return The new instance of this class.
 	 */
-	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer );
+	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer );
 
 protected:
 
 	//~ FPropertyTrackEditor interface
-	virtual FText GetDisplayName() const override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
-	virtual void GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys ) override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual void GenerateKeysFromPropertyChanged( const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys ) override;
 };
+
+#undef UE_API

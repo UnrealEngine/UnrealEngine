@@ -7,7 +7,7 @@
 class FDragDropOperation;
 class UWidget;
 
-class UMGEDITOR_API IWidgetDragDropExtension
+class IWidgetDragDropExtension
 {
 public:
 	virtual ~IWidgetDragDropExtension() { }
@@ -19,7 +19,7 @@ public:
 /**
  * Drag & drop extensibility manager holds a list of registered drag and drop extensions.
  */
-class UMGEDITOR_API FWidgetDragDropExtensibilityManager
+class FWidgetDragDropExtensibilityManager
 {
 public:
 	void AddExtension(const TSharedRef<IWidgetDragDropExtension>& Extension)

@@ -9,6 +9,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API SEQUENCER_API
+
 class FSequencerFilterSuggestionListEntryBase;
 class FTextFilterExpressionEvaluator;
 class ISequencerFilterBar;
@@ -28,7 +30,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(FText, FOnSequencerSearchBoxSuggestionChosen, 
 /**
  * A wrapper widget around SFilterSearchBox to provide filter text expression suggestions in a dropdown menu.
  */
-class SEQUENCER_API SSequencerSearchBox : public SCompoundWidget
+class SSequencerSearchBox : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSequencerSearchBox)
@@ -81,26 +83,26 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const TWeakPtr<ISequencerFilterBar>& InWeakFilterBar);
+	UE_API void Construct(const FArguments& InArgs, const TWeakPtr<ISequencerFilterBar>& InWeakFilterBar);
 
 	/** Get the text string currently being edited */
-	FText GetText() const;
+	UE_API FText GetText() const;
 
 	/** Sets the text string currently being edited */
-	void SetText(const TAttribute<FText>& InNewText);
+	UE_API void SetText(const TAttribute<FText>& InNewText);
 
 	/** Set or clear the current error reporting information for this search box */
-	void SetError(const FText& InError);
-	void SetError(const FString& InError);
+	UE_API void SetError(const FText& InError);
+	UE_API void SetError(const FString& InError);
 
 	/** Show a + button next to the current search and set the handler for when that is clicked */
-	void SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler);
+	UE_API void SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler);
 
 	//~ Begin SWidget
-	virtual FReply OnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual bool HasKeyboardFocus() const override;
-	virtual FReply OnFocusReceived(const FGeometry& InGeometry, const FFocusEvent& InFocusEvent) override;
+	UE_API virtual FReply OnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual bool HasKeyboardFocus() const override;
+	UE_API virtual FReply OnFocusReceived(const FGeometry& InGeometry, const FFocusEvent& InFocusEvent) override;
 	//~ End SWidget
 
 private:
@@ -111,55 +113,55 @@ private:
 		int32 SuggestionIndex = 0;
 	};
 
-	void ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair) const;
+	UE_API void ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair) const;
 
-	TSharedRef<SWidget> GetSuggestionListMenuContent();
+	UE_API TSharedRef<SWidget> GetSuggestionListMenuContent();
 
 	/** First chance handler for key down events to the editable text widget */
-	FReply HandleKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent);
+	UE_API FReply HandleKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Handler for when text in the editable text box changed */
-	void HandleTextChanged(const FText& InNewText);
+	UE_API void HandleTextChanged(const FText& InNewText);
 
 	/** Handler for when text in the editable text box changed */
-	void HandleTextCommitted(const FText& InNewText, const ETextCommit::Type InCommitType);
+	UE_API void HandleTextCommitted(const FText& InNewText, const ETextCommit::Type InCommitType);
 
 	/** Called by SListView when the selection changes in the suggestion list */
-	void OnSelectionChanged(TSharedPtr<FSequencerFilterSuggestionListEntryBase> InNewValue, const ESelectInfo::Type InSelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<FSequencerFilterSuggestionListEntryBase> InNewValue, const ESelectInfo::Type InSelectInfo);
 
 	/** Makes the widget for a suggestion message in the list view */
-	TSharedRef<ITableRow> MakeSuggestionListItemWidget(const TSharedPtr<FSequencerFilterSuggestionListEntryBase> InSuggestion, const TSharedRef<STableViewBase>& InOwnerTable);
+	UE_API TSharedRef<ITableRow> MakeSuggestionListItemWidget(const TSharedPtr<FSequencerFilterSuggestionListEntryBase> InSuggestion, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	/** Gets the text to highlight in the suggestion list */
-	FText GetHighlightText() const;
+	UE_API FText GetHighlightText() const;
 
 	/** Updates and shows or hides the suggestion list */
-	void UpdateSuggestionList();
+	UE_API void UpdateSuggestionList();
 
 	/** Sets the focus to the InputText box */
-	void FocusEditBox();
+	UE_API void FocusEditBox();
 
 	/** Returns the currently selected suggestion */
-	TSharedPtr<FSequencerFilterSuggestionListEntryBase> GetSelectedSuggestion() const;
+	UE_API TSharedPtr<FSequencerFilterSuggestionListEntryBase> GetSelectedSuggestion() const;
 
 	/** Default implementation of OnSuggestionFilter, if no external implementation is provided */
-	void DefaultSuggestionFilterImpl(const FText& InSearchText, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions, FText& OutSuggestionHighlightText);
+	UE_API void DefaultSuggestionFilterImpl(const FText& InSearchText, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions, FText& OutSuggestionHighlightText);
 
 	/** Default implementation of OnSuggestionChosen, if no external implementation is provided */
-	FText DefaultSuggestionChosenImpl(const FText& InSearchText, const FString& InSuggestion);
+	UE_API FText DefaultSuggestionChosenImpl(const FText& InSearchText, const FString& InSuggestion);
 
 	/** Provides default key suggestions, if no suggestions are provided */
-	void DefaultKeySuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
+	UE_API void DefaultKeySuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
 
 	/** Provides default value suggestions, if no suggestions are provided */
-	void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
+	UE_API void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
 
-	static bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
-	static bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);
+	static UE_API bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
+	static UE_API bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);
 
-	static int32 FindTokenIndex(const TArray<TExpressionToken<TCHAR>>& ExpressionTokens, const int32 InIndexToFind);
+	static UE_API int32 FindTokenIndex(const TArray<TExpressionToken<TCHAR>>& ExpressionTokens, const int32 InIndexToFind);
 
-	const FTextFilterExpressionEvaluator* GetTextFilterExpressionEvaluator() const;
+	UE_API const FTextFilterExpressionEvaluator* GetTextFilterExpressionEvaluator() const;
 
 	TWeakPtr<ISequencerFilterBar> WeakFilterBar;
 
@@ -201,3 +203,5 @@ private:
 
 	int32 LastChosenCursorOffset = INDEX_NONE;
 };
+
+#undef UE_API

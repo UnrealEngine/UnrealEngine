@@ -6,6 +6,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetThumbnailWidget.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class FAssetThumbnail;
 class SBorder;
 class SWidget;
@@ -32,7 +34,7 @@ DECLARE_DYNAMIC_DELEGATE_RetVal(FText, FGetHighlightTextDelegate);
 
 /** Copied mostly from FAssetThumbnailConfig */
 USTRUCT(BlueprintType)
-struct UMGEDITOR_API FAssetThumbnailWidgetSettings
+struct FAssetThumbnailWidgetSettings
 {
 	GENERATED_BODY()
 	
@@ -74,7 +76,7 @@ struct UMGEDITOR_API FAssetThumbnailWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
 	EThumbnailColorStripOrientation_BlueprintType ColorStripOrientation = EThumbnailColorStripOrientation_BlueprintType::HorizontalBottomEdge;
 
-	FAssetThumbnailConfig ToThumbnailConfig() const;
+	UE_API FAssetThumbnailConfig ToThumbnailConfig() const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FAssetThumbnailWidgetSettings() = default;
@@ -86,34 +88,34 @@ struct UMGEDITOR_API FAssetThumbnailWidgetSettings
 };
 
 /** This widget can be given an asset and it will render its thumbnail. Editor-only. */
-UCLASS()
-class UMGEDITOR_API UAssetThumbnailWidget : public UWidget
+UCLASS(MinimalAPI)
+class UAssetThumbnailWidget : public UWidget
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
-	void SetThumbnailSettings(const FAssetThumbnailWidgetSettings& InThumbnailSettings);
+	UE_API void SetThumbnailSettings(const FAssetThumbnailWidgetSettings& InThumbnailSettings);
 	FAssetThumbnailWidgetSettings GetThumbnailSettings() const { return ThumbnailSettings; }
 
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
-	void SetAsset(const FAssetData& AssetData);
+	UE_API void SetAsset(const FAssetData& AssetData);
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
-	void SetAssetByObject(UObject* Object);
+	UE_API void SetAssetByObject(UObject* Object);
 	
 	/** Sets the resolution for the rendered thumbnail. */
 	UFUNCTION(Blueprintcallable, Category = "Appearance")
-	void SetResolution(const FIntPoint& InResolution);
+	UE_API void SetResolution(const FIntPoint& InResolution);
 
 	/** Gets the resolution of the rendered thumbnail. */
 	UFUNCTION(BlueprintPure, Category = "Appearance")
 	FIntPoint GetResolution() const { return Resolution; }
 
 	//~ Begin UWidget Interface
-	virtual void SynchronizeProperties() override;
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
-	virtual TSharedRef<SWidget> RebuildWidget() override;
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual void SynchronizeProperties() override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 	//~ End UWidget Interface
 	
 private:
@@ -137,5 +139,7 @@ private:
 	TSharedPtr<SBorder> DisplayedWidget;
 
 	/** Updates or creates ThumbnailRenderer and sets the contents of DisplayedWidget. */
-	void UpdateNativeAssetThumbnailWidget();
+	UE_API void UpdateNativeAssetThumbnailWidget();
 };
+
+#undef UE_API

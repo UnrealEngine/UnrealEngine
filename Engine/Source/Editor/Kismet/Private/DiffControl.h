@@ -25,7 +25,7 @@ class SCheckBox;
 class FAsyncDetailViewDiff;
 
 /** Interface responsible for generating FBlueprintDifferenceTreeEntry's for visual diff tools */
-class KISMET_API IDiffControl
+class IDiffControl
 {
 public:
 	virtual ~IDiffControl() {}
@@ -35,18 +35,18 @@ public:
 	/** Adds widgets to the tree of differences to show */
 	virtual void GenerateTreeEntries(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutTreeEntries, TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences) = 0;
 	
-	static FText RightRevision;
-	static TSharedRef<SWidget> GenerateSimpleDiffWidget(FText DiffText);
-	static TSharedRef<SWidget> GenerateObjectDiffWidget(FSingleObjectDiffEntry DiffEntry, FText ObjectName);
+	static KISMET_API FText RightRevision;
+	static KISMET_API TSharedRef<SWidget> GenerateSimpleDiffWidget(FText DiffText);
+	static KISMET_API TSharedRef<SWidget> GenerateObjectDiffWidget(FSingleObjectDiffEntry DiffEntry, FText ObjectName);
 
 	// to support comment posting, set this to the tree view that contains the comments.
-	void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView, const UObject* OldObject, const UObject* NewObject);
-	void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView, const TArray<const UObject*>& Objects);
+	KISMET_API void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView, const UObject* OldObject, const UObject* NewObject);
+	KISMET_API void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView, const TArray<const UObject*>& Objects);
 	virtual void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView) {}
 	
 protected:
 	// to be called at the end of GenerateTreeEntries if you want this diff control to support review comments
-	void GenerateCategoryCommentTreeEntries(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& , TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences, FString CategoryKey);
+	KISMET_API void GenerateCategoryCommentTreeEntries(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& , TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences, FString CategoryKey);
 	
 	TSharedPtr<FReviewCommentsDiffControl> ReviewCommentsDiffControl;
 };
@@ -94,39 +94,39 @@ private:
 };
 
 /** Generic wrapper around a details view template parameter determines whether TreeEntries are populated */
-class KISMET_API FDetailsDiffControl : public TSharedFromThis<FDetailsDiffControl>, public IDiffControl
+class FDetailsDiffControl : public TSharedFromThis<FDetailsDiffControl>, public IDiffControl
 {
 public:
-	FDetailsDiffControl(const UObject* InOldObject, const UObject* InNewObject, FOnDiffEntryFocused InSelectionCallback, bool bPopulateOutTreeEntries);
-	~FDetailsDiffControl();
+	KISMET_API FDetailsDiffControl(const UObject* InOldObject, const UObject* InNewObject, FOnDiffEntryFocused InSelectionCallback, bool bPopulateOutTreeEntries);
+	KISMET_API ~FDetailsDiffControl();
 
-	virtual void Tick() override;
+	KISMET_API virtual void Tick() override;
 	
-	virtual void GenerateTreeEntries(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutTreeEntries, TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences) override;
-	void GenerateTreeEntriesWithoutComments(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutTreeEntries, TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences);
+	KISMET_API virtual void GenerateTreeEntries(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutTreeEntries, TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences) override;
+	KISMET_API void GenerateTreeEntriesWithoutComments(TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutTreeEntries, TArray< TSharedPtr<FBlueprintDifferenceTreeEntry> >& OutRealDifferences);
 
-	TSharedRef<IDetailsView> InsertObject(const UObject* Object, bool bScrollbarOnLeft = false, int32 Index = INDEX_NONE);
-	TSharedRef<IDetailsView> GetDetailsWidget(const UObject* Object) const;
-	TSharedPtr<IDetailsView> TryGetDetailsWidget(const UObject* Object) const;
-	TSharedPtr<FAsyncDetailViewDiff> GetDifferencesWithLeft(const UObject* Object) const;
-	TSharedPtr<FAsyncDetailViewDiff> GetDifferencesWithRight(const UObject* Object) const;
-	int32 IndexOfObject(const UObject* Object) const;
+	KISMET_API TSharedRef<IDetailsView> InsertObject(const UObject* Object, bool bScrollbarOnLeft = false, int32 Index = INDEX_NONE);
+	KISMET_API TSharedRef<IDetailsView> GetDetailsWidget(const UObject* Object) const;
+	KISMET_API TSharedPtr<IDetailsView> TryGetDetailsWidget(const UObject* Object) const;
+	KISMET_API TSharedPtr<FAsyncDetailViewDiff> GetDifferencesWithLeft(const UObject* Object) const;
+	KISMET_API TSharedPtr<FAsyncDetailViewDiff> GetDifferencesWithRight(const UObject* Object) const;
+	KISMET_API int32 IndexOfObject(const UObject* Object) const;
 
 	// to support comment posting, set this to the tree view that contains the comments.
-	virtual void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView) override;
+	KISMET_API virtual void EnableComments(TWeakPtr<STreeView<TSharedPtr<FBlueprintDifferenceTreeEntry>>> TreeView) override;
 
 	DiffUtils::FOnGenerateCustomDiffEntries GenerateCustomEntriesCallback;
 	DiffUtils::FOnGenerateCustomDiffEntryWidget GenerateCustomEntryWidgetCallback;
 	DiffUtils::FOnOrganizeDiffEntries OrganizeEntriesCallback;
 protected:
-	virtual void OnSelectDiffEntry(FPropertySoftPath PropertyName);
-	TAttribute<TArray<FVector2f>> GetLinkedScrollRateAttribute(const TSharedRef<IDetailsView>& OldDetailsView, const TSharedRef<IDetailsView>& NewDetailsView);
+	KISMET_API virtual void OnSelectDiffEntry(FPropertySoftPath PropertyName);
+	KISMET_API TAttribute<TArray<FVector2f>> GetLinkedScrollRateAttribute(const TSharedRef<IDetailsView>& OldDetailsView, const TSharedRef<IDetailsView>& NewDetailsView);
 	
 
 	// helper function that analyzes two details views and determines the rate they should scroll relative to one another to be in sync
-	TArray<FVector2f> GetLinkedScrollRate(TSharedRef<IDetailsView> LeftDetailsView, TSharedRef<IDetailsView> RightDetailsView) const;
+	KISMET_API TArray<FVector2f> GetLinkedScrollRate(TSharedRef<IDetailsView> LeftDetailsView, TSharedRef<IDetailsView> RightDetailsView) const;
 private:
-	void HandlePropertiesChanged();
+	KISMET_API void HandlePropertiesChanged();
 
 	FDetailsDiffControl& operator=(const FDetailsDiffControl&) = delete;
 	FDetailsDiffControl( const FDetailsDiffControl& ) = delete;

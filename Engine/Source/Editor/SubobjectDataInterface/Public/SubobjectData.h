@@ -11,6 +11,8 @@
 
 #include "SubobjectData.generated.h"
 
+#define UE_API SUBOBJECTDATAINTERFACE_API
+
 class UBlueprint;
 
 /**
@@ -21,14 +23,14 @@ class UBlueprint;
 * If you wish to modify a subobject, use the SubobjectDataSubsystem.
 */
 USTRUCT(BlueprintType)
-struct SUBOBJECTDATAINTERFACE_API FSubobjectData final
+struct FSubobjectData final
 {
 friend class USubobjectDataSubsystem;
 public:
 	GENERATED_BODY()
 
-	FSubobjectData();
-	FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& ParentHandle, const bool bIsInheritedSCS);
+	UE_API FSubobjectData();
+	UE_API FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& ParentHandle, const bool bIsInheritedSCS);
 
 	/** True if this subobject's handle is valid */
 	bool IsValid() const { return Handle.IsValid(); }
@@ -36,34 +38,34 @@ public:
 	/**
 	 * @return Whether or not we can edit properties for this subobject
 	 */
-	bool CanEdit() const;
+	UE_API bool CanEdit() const;
 
 	/**
 	 * @return Whether or not this object represents a subobject that can be deleted
 	 */
-	bool CanDelete() const;
+	UE_API bool CanDelete() const;
 
 	/**
 	* @return Whether or not this object represents a subobject that can be duplicated
 	*/
-	bool CanDuplicate() const;
+	UE_API bool CanDuplicate() const;
 
 	/**
 	* @return Whether or not this object represents a subobject that can be copied
 	*/
-	bool CanCopy() const;
+	UE_API bool CanCopy() const;
 
 	/**
 	 * @return Whether or not this object represents a subobject that can 
 	 * be reparented to other subobjects based on its context.
 	 */
-	bool CanReparent() const;
+	UE_API bool CanReparent() const;
 
 	/**
 	* @return Whether or not this object represents a subobject that can 
 	* be renamed.
 	*/
-	bool CanRename() const;
+	UE_API bool CanRename() const;
 
 	/**
 	* @return	A read-only reference to the object represented by this node.
@@ -76,7 +78,7 @@ public:
      * @note	May not be the same as the value returned by GetObject().
      * @return	A reference to the object represented by this node that can be modified within the given Blueprint.
      */
-	const UObject* GetObjectForBlueprint(UBlueprint* Blueprint) const;
+	UE_API const UObject* GetObjectForBlueprint(UBlueprint* Blueprint) const;
 
 	template<class T>
 	inline const T* GetObjectForBlueprint(UBlueprint* Blueprint) const
@@ -114,54 +116,54 @@ public:
 
 	inline const UActorComponent* FindComponentInstanceInActor(const AActor* InActor) const { return FindMutableComponentInstanceInActor(InActor); }
 
-	UBlueprint* GetBlueprint() const;
-	UBlueprint* GetBlueprintBeingEdited() const;
+	UE_API UBlueprint* GetBlueprint() const;
+	UE_API UBlueprint* GetBlueprintBeingEdited() const;
 
-	bool IsInstancedComponent() const;
-	bool IsInstancedActor() const;
-	bool IsNativeComponent() const;
-	bool IsBlueprintInheritedComponent() const;
-	bool IsInheritedComponent() const;
-	bool IsSceneComponent() const;
-	bool IsRootComponent() const;
-	bool IsDefaultSceneRoot() const;
+	UE_API bool IsInstancedComponent() const;
+	UE_API bool IsInstancedActor() const;
+	UE_API bool IsNativeComponent() const;
+	UE_API bool IsBlueprintInheritedComponent() const;
+	UE_API bool IsInheritedComponent() const;
+	UE_API bool IsSceneComponent() const;
+	UE_API bool IsRootComponent() const;
+	UE_API bool IsDefaultSceneRoot() const;
 	/** Returns true if the component template's FName starts with USceneComponent::GetDefaultSceneRootVariableName */
-	bool SceneRootHasDefaultName() const;
+	UE_API bool SceneRootHasDefaultName() const;
 	/* Returns true if this subobject is a component. */
-	bool IsComponent() const;
-	bool IsChildActor() const;
+	UE_API bool IsComponent() const;
+	UE_API bool IsChildActor() const;
 
 	/** Returns true if this subobject is a part of a child actor's hierarchy and not the root actor.  */
-	bool IsChildActorSubtreeObject() const;
-	bool IsRootActor() const;
-	bool IsActor() const;
+	UE_API bool IsChildActorSubtreeObject() const;
+	UE_API bool IsRootActor() const;
+	UE_API bool IsActor() const;
 	/** True if this subobject is an instance of an inherited component (its owner is an instanced actor) */
-	bool IsInstancedInheritedComponent() const;
+	UE_API bool IsInstancedInheritedComponent() const;
 
-	bool IsAttachedTo(const FSubobjectDataHandle& InHandle) const;
+	UE_API bool IsAttachedTo(const FSubobjectDataHandle& InHandle) const;
 
-	FString GetDisplayString(bool bShowNativeComponentNames = true) const;
+	UE_API FString GetDisplayString(bool bShowNativeComponentNames = true) const;
 
 	/** Get the display name of this subobject that should be used during drag/drop operations */
-	FText GetDragDropDisplayText() const;
+	UE_API FText GetDragDropDisplayText() const;
 
 	/**
 	 * Returns a string that gives details about this subobject. For Inherited
 	 * components it will return "(Inherited)". For native components
 	 * this function will return "(NativeComponentName) (Inherited)"
 	 */
-	FText GetDisplayNameContextModifiers(bool bShowNativeComponentNames = true) const;
+	UE_API FText GetDisplayNameContextModifiers(bool bShowNativeComponentNames = true) const;
 	
-	FText GetDisplayName() const;
+	UE_API FText GetDisplayName() const;
 
-	FName GetVariableName() const;
+	UE_API FName GetVariableName() const;
 
 	// Sockets for attaching in the viewport
-	FText GetSocketName() const;
-	FName GetSocketFName() const;
-	bool HasValidSocket() const;
-	void SetSocketName(FName InNewName);
-	void SetupAttachment(FName SocketName, const FSubobjectDataHandle& AttachParentHandle = FSubobjectDataHandle::InvalidHandle);
+	UE_API FText GetSocketName() const;
+	UE_API FName GetSocketFName() const;
+	UE_API bool HasValidSocket() const;
+	UE_API void SetSocketName(FName InNewName);
+	UE_API void SetupAttachment(FName SocketName, const FSubobjectDataHandle& AttachParentHandle = FSubobjectDataHandle::InvalidHandle);
 
 	FSubobjectDataHandle GetHandle() const { return Handle; }
 	FSubobjectDataHandle GetParentHandle() const { return ParentObjectHandle; }
@@ -170,46 +172,46 @@ public:
 	const TArray<FSubobjectDataHandle>& GetChildrenHandles() const { return ChildrenHandles; }
 	
 	/** Walks the parent heirarchy and returns the root subobject in this case */
-	FSubobjectDataHandle GetRootSubobject() const;
+	UE_API FSubobjectDataHandle GetRootSubobject() const;
 
 	// Return true if the given handle is a child of this subobject
-	bool HasChild(const FSubobjectDataHandle& ChildHandle) const;
+	UE_API bool HasChild(const FSubobjectDataHandle& ChildHandle) const;
 
 	// Attempt to find the given handle in out child array and return a pointer to it
-	FSubobjectDataHandle FindChild(const FSubobjectDataHandle& ChildHandle) const;
-	FSubobjectDataHandle FindChildByObject(UObject* ContextObject) const;
+	UE_API FSubobjectDataHandle FindChild(const FSubobjectDataHandle& ChildHandle) const;
+	UE_API FSubobjectDataHandle FindChildByObject(UObject* ContextObject) const;
 
 	/** Get the asset name of this subobject from the asset brokerage */
-	FText GetAssetName() const;
+	UE_API FText GetAssetName() const;
 
 	/** Get the asset path of this subobject from the asset brokerage */
-	FText GetAssetPath() const;
+	UE_API FText GetAssetPath() const;
 
 	/** Returns true if the asset this object represents is visible */
-	bool IsAssetVisible() const;
+	UE_API bool IsAssetVisible() const;
 
 	/**
 	* Retrieves tooltip text describing the specified component's mobility.
 	*
 	* @returns An FText object containing a description of the component's mobility
 	*/
-	FText GetMobilityToolTipText() const;
+	UE_API FText GetMobilityToolTipText() const;
 
 	/**
 	* Retrieves a tooltip text describing if the component is marked Editor only or not
 	*
 	* @returns An FText object containing a description of if the component is marked Editor only or not
 	*/
-	FText GetComponentEditorOnlyTooltipText() const;
+	UE_API FText GetComponentEditorOnlyTooltipText() const;
 
 	/**
 	* Retrieves tooltip text describing where the component was first introduced (for inherited components).
 	* 
 	* @returns An FText object containing a description of when the component was first introduced
 	*/
-	FText GetIntroducedInToolTipText() const;
+	UE_API FText GetIntroducedInToolTipText() const;
 
-	FText GetActorDisplayText() const;
+	UE_API FText GetActorDisplayText() const;
 		
 private:
 	/**
@@ -218,7 +220,7 @@ private:
 	* This only updates this subobject to have the correct handles in it's child structure.
 	* Actual manipulation of subobjects should be done via the SubobjectSubsystem.
 	*/
-	bool AddChildHandleOnly(const FSubobjectDataHandle& InHandle);
+	UE_API bool AddChildHandleOnly(const FSubobjectDataHandle& InHandle);
 
 	/**
 	* Add the given subobject handle as a child of this.
@@ -226,7 +228,7 @@ private:
 	* This only updates this subobject to have the correct handles in it's child structure.
 	* Actual manipulation of subobjects should be done via the SubobjectSubsystem.
 	*/
-	bool RemoveChildHandleOnly(const FSubobjectDataHandle& InHandle);
+	UE_API bool RemoveChildHandleOnly(const FSubobjectDataHandle& InHandle);
 
 	void SetParentHandle(const FSubobjectDataHandle& NewParentHandle) { ParentObjectHandle = NewParentHandle; }
 	void ClearParentHandle() { ParentObjectHandle = FSubobjectDataHandle::InvalidHandle; }
@@ -253,7 +255,7 @@ private:
 
 	// If this subobject is an actor, then return a pointer to that. Otherwise, search for
 	// the owning actor on this component and return it.
-	AActor* GetMutableActorContext();
+	UE_API AActor* GetMutableActorContext();
 
 	template<class T>
     inline T* GetMutableObject(bool bEvenIfPendingKill = false) const
@@ -272,15 +274,15 @@ private:
 		return Cast<UActorComponent>(WeakObjectPtr.Get(bEvenIfPendingKill));
 	}
 
-	UActorComponent* FindMutableComponentInstanceInActor(const AActor* InActor) const;
+	UE_API UActorComponent* FindMutableComponentInstanceInActor(const AActor* InActor) const;
 
 	////////////////////////////////////////////////////
 	// Anything related to an SCS node will be changed with an upcoming refactor and should remain private
 private:
 	// Tries to find a SCS node that was likely responsible for creating the specified instance component.  Note: This is not always possible to do!
-	static USCS_Node* FindSCSNodeForInstance(const UActorComponent* InstanceComponent, UClass* ClassToSearch);
+	static UE_API USCS_Node* FindSCSNodeForInstance(const UActorComponent* InstanceComponent, UClass* ClassToSearch);
 
-	USCS_Node* GetSCSNode(bool bEvenIfPendingKill = false) const;
+	UE_API USCS_Node* GetSCSNode(bool bEvenIfPendingKill = false) const;
 
 	/**
 	* Attempts to set the SCS node member variable based on the WeakObjectPtr.
@@ -291,7 +293,7 @@ private:
 	*
 	* @return True if an SCS node has been set
 	*/
-	bool AttemptToSetSCSNode();
+	UE_API bool AttemptToSetSCSNode();
 
 	// For now, we need a pointer to the SCS node in order to have the correct component template
 	// and to be able to get the UBlueprint* from components. This will only be set upon construction
@@ -302,11 +304,13 @@ private:
 	 * True if this SCS node's blueprint is a child of another Blueprint-generated class,
 	 * which means that we must use the InheritableComponentHandler
 	 */
-	bool IsInheritedSCSNode() const;
-	const UChildActorComponent* GetChildActorComponent(bool bEvenIfPendingKill = false) const;
+	UE_API bool IsInheritedSCSNode() const;
+	UE_API const UChildActorComponent* GetChildActorComponent(bool bEvenIfPendingKill = false) const;
 
 	/** True if this SCS node is inherited from another blueprint generated class. */
 	bool bIsInheritedSubobject = false;
 	bool bIsInheritedSCS = false;
 	bool bIsChildActor = false;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Math/Range.h"
 
+#define UE_API SEQUENCER_API
+
 struct FGuid;
 
 namespace UE
@@ -12,11 +14,11 @@ namespace UE
 	namespace Sequencer
 	{
 
-		class SEQUENCER_API IBindingLifetimeExtension
+		class IBindingLifetimeExtension
 		{
 		public:
 
-			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IBindingLifetimeExtension)
+			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IBindingLifetimeExtension)
 
 			virtual ~IBindingLifetimeExtension() {}
 
@@ -26,3 +28,4 @@ namespace UE
 	} // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

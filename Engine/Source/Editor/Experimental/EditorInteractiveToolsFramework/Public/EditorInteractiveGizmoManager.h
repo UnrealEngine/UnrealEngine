@@ -14,6 +14,8 @@
 
 #include "EditorInteractiveGizmoManager.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FCanvas;
 class FEditorModeTools;
 class IToolsContextQueriesAPI;
@@ -44,28 +46,28 @@ struct FActiveEditorGizmo
  * When the section changes, the highest priority builders for which SatisfiesCondition() return true, will be used to
  * build gizmos.
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorInteractiveGizmoManager : public UInteractiveGizmoManager
+UCLASS(MinimalAPI, Transient)
+class UEditorInteractiveGizmoManager : public UInteractiveGizmoManager
 {
 	GENERATED_BODY()
 
 protected:
 	friend class UEditorInteractiveToolsContext;		// to call Initialize/Shutdown
 
-	UEditorInteractiveGizmoManager();
+	UE_API UEditorInteractiveGizmoManager();
 
 	/** Initialize the GizmoManager with the necessary Context-level state. UEdModeInteractiveToolsContext calls this, you should not. */
-	virtual void InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI, UInputRouter* InputRouter, FEditorModeTools* InEditorModeManager);
+	UE_API virtual void InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI, UInputRouter* InputRouter, FEditorModeTools* InEditorModeManager);
 
 	// UInteractiveGizmoManager interface
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 
 public:
 
 	// UInteractiveGizmoManager interface
-	virtual void Tick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	/**
 	 * Register a new Editor gizmo type.
@@ -74,14 +76,14 @@ public:
 	 * - Accessory and Primary gizmo builders must derive from UInteractiveGizmoBuilder (of from a builder derived from it)
 	 *   and must implement the IEditorInteractiveConditionalGizmoBuilder and IEditorInteractiveSelectionGizmoBuilder interfaces.
 	 */
-	void RegisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
+	UE_API void RegisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
 
 	/**
 	* Remove an Editor gizmo type from the set of known Editor gizmo types
 	* @param InGizmoBuilder same object pointer that was passed to RegisterEditorGizmoType()
 	* @return true if gizmo type was found and deregistered
 	*/
-	void DeregisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
+	UE_API void DeregisterEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder);
 
 	/**
 	 * Get all qualified Editor gizmo builders for the specified category, based on the current state. Qualification is determined by the gizmo builder
@@ -91,7 +93,7 @@ public:
 	 * @param InToolBuilderState current selection and other state
 	 * @return array of qualified Gizmo selection builders based on current state
 	 */
-	void GetQualifiedEditorGizmoBuilders(EEditorGizmoCategory InGizmoCategory, const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& InFoundBuilders);
+	UE_API void GetQualifiedEditorGizmoBuilders(EEditorGizmoCategory InGizmoCategory, const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& InFoundBuilders);
 
 	/** 
 	 * Set how auto gizmo resolution should occur when CreateGizmosForCurrentState is invoked. If bSearchLocalOnly is true, only the current
@@ -116,60 +118,60 @@ public:
 	 * @param Gizmo the Gizmo to shutdown and remove
 	 * @return true if the Gizmo was found and removed
 	 */
-	virtual bool DestroyEditorGizmo(UInteractiveGizmo* Gizmo);
+	UE_API virtual bool DestroyEditorGizmo(UInteractiveGizmo* Gizmo);
 
 	/**
 	 * Shutdown and remove all active auto gizmos
 	 */
-	virtual void DestroyAllEditorGizmos();
+	UE_API virtual void DestroyAllEditorGizmos();
 
 	/** Try to activate a new Gizmo instance (UInteractiveGizmoManager override) */	
-	virtual UInteractiveGizmo* CreateGizmo(
+	UE_API virtual UInteractiveGizmo* CreateGizmo(
 		const FString& BuilderIdentifier, const FString& InstanceIdentifier = FString(), void* Owner = nullptr) override;
 
 	/** Shutdown and remove a Gizmo (UInteractiveGizmoManager override) */
-	virtual bool DestroyGizmo(UInteractiveGizmo* InGizmo) override;
+	UE_API virtual bool DestroyGizmo(UInteractiveGizmo* InGizmo) override;
 
 	/** instance/builder identifiers for transform gizmo */
-	static const FString& TransformInstanceIdentifier();
-	static const FString& TransformBuilderIdentifier();
+	static UE_API const FString& TransformInstanceIdentifier();
+	static UE_API const FString& TransformBuilderIdentifier();
 
 	/**
 	 * Returns true if the new TRS gizmos are used.
 	 */
-	static bool UsesNewTRSGizmos();
+	static UE_API bool UsesNewTRSGizmos();
 
 	/**
 	 * Updates the current New TRS Gizmo state and notifies that change using OnUsesNewTRSGizmosChangedDelegate  
 	 */
-	static void SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos);
+	static UE_API void SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos);
 
 	/**
 	 * Delegate to notify from bUseNewTRSGizmos changes  
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsesNewTRSGizmosChanged, const bool bUseNewTRSGizmos);
-	static FOnUsesNewTRSGizmosChanged& OnUsesNewTRSGizmosChangedDelegate();
+	static UE_API FOnUsesNewTRSGizmosChanged& OnUsesNewTRSGizmosChangedDelegate();
 
 	/**
 	 * Notifies FGizmosParameters changes across bound transform gizmos
 	 */
-	static void SetGizmosParameters(const FGizmosParameters& InParameters);
+	static UE_API void SetGizmosParameters(const FGizmosParameters& InParameters);
 
 	/**
 	 * Delegate to notify from FGizmosParameters changes  
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmosParametersChanged, const FGizmosParameters& InParameters);
-    static FOnGizmosParametersChanged& OnGizmosParametersChangedDelegate();
+    static UE_API FOnGizmosParametersChanged& OnGizmosParametersChangedDelegate();
 
 	/**
 	 * Returns the default gizmos parameters if set
 	 */
-    static const TOptional<FGizmosParameters>& GetDefaultGizmosParameters();
+    static UE_API const TOptional<FGizmosParameters>& GetDefaultGizmosParameters();
 
 	/**
 	 * Returns true if the Explicit mode is enabled;
 	 */
-	static bool IsExplicitModeEnabled();
+	static UE_API bool IsExplicitModeEnabled();
 
 protected:
 
@@ -177,18 +179,18 @@ protected:
 	 * Returns true if selection gizmos should be visible. 
 	 * @todo move this to a gizmo context object
 	 */
-	virtual bool GetShowEditorGizmos();
+	UE_API virtual bool GetShowEditorGizmos();
 
 	/**
 	 * Returns true if gizmos should be visible based on the current view's engine show flag.
 	 * @todo move this to a gizmo context object
 	 */
-	virtual bool GetShowEditorGizmosForView(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual bool GetShowEditorGizmosForView(IToolsContextRenderAPI* RenderAPI);
 
 	/**
 	 * Updates active selection gizmos when show selection state changes
 	 */
-	void UpdateActiveEditorGizmos();
+	UE_API void UpdateActiveEditorGizmos();
 
 	/** Actual registry */
 	UPROPERTY()
@@ -217,7 +219,9 @@ protected:
 private:
 
 	/** Returns the existing default Gizmo instance if any. */
-	UTransformGizmo* FindDefaultTransformGizmo() const;
+	UE_API UTransformGizmo* FindDefaultTransformGizmo() const;
 
-	void OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode);
+	UE_API void OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode);
 };
+
+#undef UE_API

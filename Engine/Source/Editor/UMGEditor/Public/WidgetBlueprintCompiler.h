@@ -11,6 +11,8 @@
 #include "ComponentReregisterContext.h"
 #include "Components/WidgetComponent.h"
 
+#define UE_API UMGEDITOR_API
+
 class FProperty;
 class UEdGraph;
 class UWidget;
@@ -20,17 +22,17 @@ class UWidgetGraphSchema;
 //////////////////////////////////////////////////////////////////////////
 // FWidgetBlueprintCompiler 
 
-class UMGEDITOR_API FWidgetBlueprintCompiler : public IBlueprintCompiler
+class FWidgetBlueprintCompiler : public IBlueprintCompiler
 {
 
 public:
-	FWidgetBlueprintCompiler();
+	UE_API FWidgetBlueprintCompiler();
 
-	bool CanCompile(const UBlueprint* Blueprint) override;
-	void PreCompile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions) override;
-	void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
-	void PostCompile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions) override;
-	bool GetBlueprintTypesForClass(UClass* ParentClass, UClass*& OutBlueprintClass, UClass*& OutBlueprintGeneratedClass) const override;
+	UE_API bool CanCompile(const UBlueprint* Blueprint) override;
+	UE_API void PreCompile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions) override;
+	UE_API void Compile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions, FCompilerResultsLog& Results) override;
+	UE_API void PostCompile(UBlueprint* Blueprint, const FKismetCompilerOptions& CompileOptions) override;
+	UE_API bool GetBlueprintTypesForClass(UClass* ParentClass, UClass*& OutBlueprintClass, UClass*& OutBlueprintGeneratedClass) const override;
 
 private:
 
@@ -49,100 +51,100 @@ private:
 // FWidgetBlueprintCompilerContext
 
 
-class UMGEDITOR_API FWidgetBlueprintCompilerContext : public FKismetCompilerContext
+class FWidgetBlueprintCompilerContext : public FKismetCompilerContext
 {
 protected:
 	typedef FKismetCompilerContext Super;
 
 public:
-	FWidgetBlueprintCompilerContext(UWidgetBlueprint* SourceSketch, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompilerOptions);
-	virtual ~FWidgetBlueprintCompilerContext();
+	UE_API FWidgetBlueprintCompilerContext(UWidgetBlueprint* SourceSketch, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompilerOptions);
+	UE_API virtual ~FWidgetBlueprintCompilerContext();
 
 protected:
 	/**
 	 * Checks if the animations' bindings are valid. Shows a compiler warning if any of the animations have a null track, urging the user
 	 * to delete said track to avoid performance hitches when playing said null tracks in large user widgets.
 	*/
-	void ValidateWidgetAnimations();
+	UE_API void ValidateWidgetAnimations();
 
 	/** Validates the Desired Focus name to make sure it's part of the Widget Tree. */
-	void ValidateDesiredFocusWidgetName();
+	UE_API void ValidateDesiredFocusWidgetName();
 
 	//~ Begin FKismetCompilerContext
-	virtual UEdGraphSchema_K2* CreateSchema() override;
-	virtual void CreateFunctionList() override;
-	virtual void SpawnNewClass(const FString& NewClassName) override;
-	virtual void OnNewClassSet(UBlueprintGeneratedClass* ClassToUse) override;
-	virtual void PrecompileFunction(FKismetFunctionContext& Context, EInternalCompilerFlags InternalFlags) override;
-	virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& InOutOldCDO) override;
-	virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& SubObjectsToSave, UBlueprintGeneratedClass* ClassToClean) override;
-	virtual void EnsureProperGeneratedClass(UClass*& TargetClass) override;
-	virtual void PopulateBlueprintGeneratedVariables() override;
-	virtual void CreateClassVariablesFromBlueprint() override;
-	virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject);
-	virtual void FinishCompilingClass(UClass* Class) override;
-	virtual bool ValidateGeneratedClass(UBlueprintGeneratedClass* Class) override;
-	virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& Context) override;
+	UE_API virtual UEdGraphSchema_K2* CreateSchema() override;
+	UE_API virtual void CreateFunctionList() override;
+	UE_API virtual void SpawnNewClass(const FString& NewClassName) override;
+	UE_API virtual void OnNewClassSet(UBlueprintGeneratedClass* ClassToUse) override;
+	UE_API virtual void PrecompileFunction(FKismetFunctionContext& Context, EInternalCompilerFlags InternalFlags) override;
+	UE_API virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& InOutOldCDO) override;
+	UE_API virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& SubObjectsToSave, UBlueprintGeneratedClass* ClassToClean) override;
+	UE_API virtual void EnsureProperGeneratedClass(UClass*& TargetClass) override;
+	UE_API virtual void PopulateBlueprintGeneratedVariables() override;
+	UE_API virtual void CreateClassVariablesFromBlueprint() override;
+	UE_API virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject);
+	UE_API virtual void FinishCompilingClass(UClass* Class) override;
+	UE_API virtual bool ValidateGeneratedClass(UBlueprintGeneratedClass* Class) override;
+	UE_API virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& Context) override;
 	//~ End FKismetCompilerContext
 
-	void SanitizeBindings(UBlueprintGeneratedClass* Class);
-	void ValidateAndFixUpVariableGuids();
+	UE_API void SanitizeBindings(UBlueprintGeneratedClass* Class);
+	UE_API void ValidateAndFixUpVariableGuids();
 
-	void VerifyEventReplysAreNotEmpty(FKismetFunctionContext& Context);
-	void VerifyFieldNotifyFunction(FKismetFunctionContext& Context);
+	UE_API void VerifyEventReplysAreNotEmpty(FKismetFunctionContext& Context);
+	UE_API void VerifyFieldNotifyFunction(FKismetFunctionContext& Context);
 
 public:
 	UWidgetBlueprint* WidgetBlueprint() const { return Cast<UWidgetBlueprint>(Blueprint); }
 
-	void AddExtension(UWidgetBlueprintGeneratedClass* Class, UWidgetBlueprintGeneratedClassExtension* Extension);
-	void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
+	UE_API void AddExtension(UWidgetBlueprintGeneratedClass* Class, UWidgetBlueprintGeneratedClassExtension* Extension);
+	UE_API void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
 	
-	struct UMGEDITOR_API FPopulateGeneratedVariablesContext
+	struct FPopulateGeneratedVariablesContext
 	{
 	public:
-		void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
-		UWidgetBlueprint* GetWidgetBlueprint() const;
+		UE_API void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
+		UE_API UWidgetBlueprint* GetWidgetBlueprint() const;
 
 	private:
 		friend FWidgetBlueprintCompilerContext;
-		FPopulateGeneratedVariablesContext(FWidgetBlueprintCompilerContext& InContext);
+		UE_API FPopulateGeneratedVariablesContext(FWidgetBlueprintCompilerContext& InContext);
 		FWidgetBlueprintCompilerContext& Context;
 	};
 
-	struct UMGEDITOR_API FCreateVariableContext
+	struct FCreateVariableContext
 	{
 	public:
-		FProperty* CreateVariable(const FName Name, const FEdGraphPinType& Type) const;
-		FMulticastDelegateProperty* CreateMulticastDelegateVariable(const FName Name, const FEdGraphPinType& Type) const;
-		FMulticastDelegateProperty* CreateMulticastDelegateVariable(const FName Name) const;
-		void AddGeneratedFunctionGraph(UEdGraph* Graph) const;
-		UWidgetBlueprint* GetWidgetBlueprint() const;
+		UE_API FProperty* CreateVariable(const FName Name, const FEdGraphPinType& Type) const;
+		UE_API FMulticastDelegateProperty* CreateMulticastDelegateVariable(const FName Name, const FEdGraphPinType& Type) const;
+		UE_API FMulticastDelegateProperty* CreateMulticastDelegateVariable(const FName Name) const;
+		UE_API void AddGeneratedFunctionGraph(UEdGraph* Graph) const;
+		UE_API UWidgetBlueprint* GetWidgetBlueprint() const;
 		UE_DEPRECATED(5.4, "GetSkeletonGeneratedClass renamed to GetGeneratedClass")
-		UWidgetBlueprintGeneratedClass* GetSkeletonGeneratedClass() const;
-		UWidgetBlueprintGeneratedClass* GetGeneratedClass() const;
-		EKismetCompileType::Type GetCompileType() const;
+		UE_API UWidgetBlueprintGeneratedClass* GetSkeletonGeneratedClass() const;
+		UE_API UWidgetBlueprintGeneratedClass* GetGeneratedClass() const;
+		UE_API EKismetCompileType::Type GetCompileType() const;
 
 	private:
 		friend FWidgetBlueprintCompilerContext;
-		FCreateVariableContext(FWidgetBlueprintCompilerContext& InContext);
+		UE_API FCreateVariableContext(FWidgetBlueprintCompilerContext& InContext);
 		FWidgetBlueprintCompilerContext& Context;
 	};
 
-	struct UMGEDITOR_API FCreateFunctionContext
+	struct FCreateFunctionContext
 	{
 	public:
-		void AddGeneratedFunctionGraph(UEdGraph* Graph) const;
-		void AddGeneratedUbergraphPage(UEdGraph* Graph) const;
-		UWidgetBlueprintGeneratedClass* GetGeneratedClass() const;
+		UE_API void AddGeneratedFunctionGraph(UEdGraph* Graph) const;
+		UE_API void AddGeneratedUbergraphPage(UEdGraph* Graph) const;
+		UE_API UWidgetBlueprintGeneratedClass* GetGeneratedClass() const;
 
 	private:
 		friend FWidgetBlueprintCompilerContext;
-		FCreateFunctionContext(FWidgetBlueprintCompilerContext& InContext);
+		UE_API FCreateFunctionContext(FWidgetBlueprintCompilerContext& InContext);
 		FWidgetBlueprintCompilerContext& Context;
 	};
 
 protected:
-	void FixAbandonedWidgetTree(UWidgetBlueprint* WidgetBP);
+	UE_API void FixAbandonedWidgetTree(UWidgetBlueprint* WidgetBP);
 
 	UWidgetBlueprintGeneratedClass* NewWidgetBlueprintClass;
 
@@ -164,3 +166,4 @@ protected:
 	///----------------------------------------------------------------
 };
 
+#undef UE_API

@@ -10,8 +10,8 @@
 /**
 * Implements the settings for Viewport Interaction and VR Mode. Note that this is primarily a base class for anything that needs to be accessed in the VI module.
 */
-UCLASS(config = EditorSettings)
-class VIEWPORTINTERACTION_API UVISettings : public UObject
+UCLASS(MinimalAPI, config = EditorSettings)
+class UVISettings : public UObject
 {
 	GENERATED_BODY()
 

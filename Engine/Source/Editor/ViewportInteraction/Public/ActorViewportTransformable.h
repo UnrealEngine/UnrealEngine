@@ -6,10 +6,12 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 /**
  * A transformable actor
  */
-class VIEWPORTINTERACTION_API FActorViewportTransformable : public FViewportTransformable
+class FActorViewportTransformable : public FViewportTransformable
 {
 
 public:
@@ -22,14 +24,14 @@ public:
 	}
 
 	// FViewportTransformable overrides
-	virtual const FTransform GetTransform() const override;
-	virtual void ApplyTransform( const FTransform& NewTransform, const bool bSweep ) override;
-	virtual FBox BuildBoundingBox( const FTransform& BoundingBoxToWorld ) const override;
-	virtual bool IsPhysicallySimulated() const override;
-	virtual bool ShouldBeCarried() const override;
-	virtual void SetLinearVelocity( const FVector& NewVelocity ) override;
-	virtual FVector GetLinearVelocity() const override;
-	virtual void UpdateIgnoredActorList( TArray<class AActor*>& IgnoredActors ) override;
+	UE_API virtual const FTransform GetTransform() const override;
+	UE_API virtual void ApplyTransform( const FTransform& NewTransform, const bool bSweep ) override;
+	UE_API virtual FBox BuildBoundingBox( const FTransform& BoundingBoxToWorld ) const override;
+	UE_API virtual bool IsPhysicallySimulated() const override;
+	UE_API virtual bool ShouldBeCarried() const override;
+	UE_API virtual void SetLinearVelocity( const FVector& NewVelocity ) override;
+	UE_API virtual FVector GetLinearVelocity() const override;
+	UE_API virtual void UpdateIgnoredActorList( TArray<class AActor*>& IgnoredActors ) override;
 
 	/** The actual actor object */
 	TWeakObjectPtr<class AActor> ActorWeakPtr;
@@ -38,3 +40,4 @@ public:
 };
 
 
+#undef UE_API

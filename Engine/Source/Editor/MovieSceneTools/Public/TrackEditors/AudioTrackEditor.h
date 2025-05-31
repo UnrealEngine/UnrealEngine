@@ -15,6 +15,8 @@
 #include "Containers/Map.h"
 #include "TimeToPixel.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 struct FAssetData;
 class FAudioThumbnail;
 class FDelegateHandle;
@@ -26,7 +28,7 @@ class UMovieSceneAudioTrack;
 /**
  * Tools for audio tracks
  */
-class MOVIESCENETOOLS_API FAudioTrackEditor
+class FAudioTrackEditor
 	: public FMovieSceneTrackEditor
 {
 public:
@@ -36,10 +38,10 @@ public:
 	 *
 	 * @param InSequencer The sequencer instance to be used by this tool
 	 */
-	FAudioTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FAudioTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FAudioTrackEditor();
+	UE_API virtual ~FAudioTrackEditor();
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
@@ -47,76 +49,76 @@ public:
 	 * @param OwningSequencer The sequencer instance to be used by this tool
 	 * @return The new instance of this class
 	 */
-	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
+	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 
 public:
 
 	// ISequencerTrackEditor interface
 
-	virtual FText GetDisplayName() const override;
-	virtual void OnInitialize() override;
-	virtual void OnRelease() override;
-	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
-	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
-	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
-	virtual const FSlateBrush* GetIconBrush() const override;
-	virtual bool IsResizable(UMovieSceneTrack* InTrack) const override;
-	virtual void Resize(float NewSize, UMovieSceneTrack* InTrack) override;
-	virtual bool OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams) override;
-	virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual void OnInitialize() override;
+	UE_API virtual void OnRelease() override;
+	UE_API virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
+	UE_API virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
+	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual bool IsResizable(UMovieSceneTrack* InTrack) const override;
+	UE_API virtual void Resize(float NewSize, UMovieSceneTrack* InTrack) override;
+	UE_API virtual bool OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams) override;
+	UE_API virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
 	
 protected:
 
 	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for sounds */
-	FKeyPropertyResult AddNewSound(FFrameNumber KeyTime, class USoundBase* Sound, UMovieSceneAudioTrack* Track, int32 RowIndex);
+	UE_API FKeyPropertyResult AddNewSound(FFrameNumber KeyTime, class USoundBase* Sound, UMovieSceneAudioTrack* Track, int32 RowIndex);
 
 	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for attached sounds */
-	FKeyPropertyResult AddNewAttachedSound(FFrameNumber KeyTime, class USoundBase* Sound, UMovieSceneAudioTrack* Track, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo);
+	UE_API FKeyPropertyResult AddNewAttachedSound(FFrameNumber KeyTime, class USoundBase* Sound, UMovieSceneAudioTrack* Track, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo);
 
 private:
 
 	/** Callback for executing the "Add Audio Track" menu entry. */
-	void HandleAddAudioTrackMenuEntryExecute();
+	UE_API void HandleAddAudioTrackMenuEntryExecute();
 
 	/** Callback for executing the "Add Audio Track" menu entry on an actor */
-	void HandleAddAttachedAudioTrackMenuEntryExecute(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings);
+	UE_API void HandleAddAttachedAudioTrackMenuEntryExecute(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings);
 
 	/** Audio sub menu */
-	TSharedRef<SWidget> BuildAudioSubMenu(FOnAssetSelected OnAssetSelected, FOnAssetEnterPressed OnAssetEnterPressed);
+	UE_API TSharedRef<SWidget> BuildAudioSubMenu(FOnAssetSelected OnAssetSelected, FOnAssetEnterPressed OnAssetEnterPressed);
 
 	/** Audio asset selected */
-	void OnAudioAssetSelected(const FAssetData& AssetData, UMovieSceneTrack* Track);
+	UE_API void OnAudioAssetSelected(const FAssetData& AssetData, UMovieSceneTrack* Track);
 
 	/** Audio asset enter pressed */
-	void OnAudioAssetEnterPressed(const TArray<FAssetData>& AssetData, UMovieSceneTrack* Track);
+	UE_API void OnAudioAssetEnterPressed(const TArray<FAssetData>& AssetData, UMovieSceneTrack* Track);
 
 	/** Attached audio asset selected */
-	void OnAttachedAudioAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings);
+	UE_API void OnAttachedAudioAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings);
 
 	/** Attached audio asset enter pressed */
-	void OnAttachedAudioEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings);
+	UE_API void OnAttachedAudioEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings);
 
 	/** Registers a delegate with the sequencer for monitoring edits */
-	void RegisterMovieSceneChangedDelegate();
+	UE_API void RegisterMovieSceneChangedDelegate();
 
 	/** Movie Scene Data Changed Delegate */
-	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
+	UE_API void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
 
 	/** Returns true if the given Sequence or any subsequence contains an audio track */
-	bool SequenceContainsAudioTrack(const UMovieSceneSequence* InSequence);
+	UE_API bool SequenceContainsAudioTrack(const UMovieSceneSequence* InSequence);
 
 	/** Will return true if a sequence contains an audio track and the user was notified about the potential clock source issue */
-	bool CheckSequenceClockSource();
+	UE_API bool CheckSequenceClockSource();
 
 	/** Prompts user and potentially modifies settings pref USequencerSettings::bAutoSelectAudioClockSource */
-	void PromptUserForClockSource();
+	UE_API void PromptUserForClockSource();
 
 	/** Sets the clock source for the given sequence to use the audio clock */
-	void SetClockSoureToAudioClock();
+	UE_API void SetClockSoureToAudioClock();
 
 private:
 
@@ -127,38 +129,38 @@ private:
 /**
  * Class for audio sections, handles drawing of all waveform previews.
  */
-class MOVIESCENETOOLS_API FAudioSection
+class FAudioSection
 	: public ISequencerSection
 	, public TSharedFromThis<FAudioSection>
 {
 public:
 
 	/** Constructor. */
-	FAudioSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
+	UE_API FAudioSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FAudioSection();
+	UE_API virtual ~FAudioSection();
 
 public:
 
 	// ISequencerSection interface
 
-	virtual UMovieSceneSection* GetSectionObject() override;
-	virtual FText GetSectionTitle() const override;
-	virtual FText GetSectionToolTip() const override;
-	virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
-	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const FGeometry& ParentGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual void BeginResizeSection() override;
-	virtual void ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime) override;
-	virtual void BeginSlipSection() override;
-	virtual void SlipSection(FFrameNumber SlipTime) override;
-	virtual TOptional<FFrameTime> GetSectionTime(FSequencerSectionPainter& InPainter) const override;
+	UE_API virtual UMovieSceneSection* GetSectionObject() override;
+	UE_API virtual FText GetSectionTitle() const override;
+	UE_API virtual FText GetSectionToolTip() const override;
+	UE_API virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
+	UE_API virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const FGeometry& ParentGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void BeginResizeSection() override;
+	UE_API virtual void ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime) override;
+	UE_API virtual void BeginSlipSection() override;
+	UE_API virtual void SlipSection(FFrameNumber SlipTime) override;
+	UE_API virtual TOptional<FFrameTime> GetSectionTime(FSequencerSectionPainter& InPainter) const override;
 	
 private:
 
 	/* Re-creates the texture used to preview the waveform. */
-	void RegenerateWaveforms(TRange<float> DrawRange, int32 XOffset, int32 XSize, const FColor& ColorTint, float DisplayScale);
+	UE_API void RegenerateWaveforms(TRange<float> DrawRange, int32 XOffset, int32 XSize, const FColor& ColorTint, float DisplayScale);
 
 private:
 
@@ -190,3 +192,5 @@ private:
 	/** Cached start time valid only during resize */
 	FFrameNumber InitialStartTimeDuringResize;
 };
+
+#undef UE_API

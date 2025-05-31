@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API KISMET_API
+
 class FText;
 class UBlueprint;
 class UClass;
@@ -24,14 +26,14 @@ struct FEdGraphSchemaAction;
 * FKismetDragDropAction
 *******************************************************************************/
 
-class KISMET_API FKismetDragDropAction : public FMyBlueprintItemDragDropAction
+class FKismetDragDropAction : public FMyBlueprintItemDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FKismetDragDropAction, FMyBlueprintItemDragDropAction)
 		
 	// FGraphEditorDragDropAction interface
-	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual void HoverTargetChanged() override;
+	UE_API virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphSchemaActionDragDropAction
 
 	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FCanBeDroppedDelegate, TSharedPtr<FEdGraphSchemaAction> /*DropAction*/, UEdGraph* /*HoveredGraphIn*/, FText& /*ImpededReasonOut*/);
@@ -47,7 +49,7 @@ public:
 	}
 
 protected:
-	bool ActionWillShowExistingNode() const;
+	UE_API bool ActionWillShowExistingNode() const;
 
 	/** */
 	FCanBeDroppedDelegate CanBeDroppedDelegate;
@@ -57,19 +59,19 @@ protected:
 * FKismetFunctionDragDropAction
 *******************************************************************************/
 
-class KISMET_API FKismetFunctionDragDropAction : public FKismetDragDropAction
+class FKismetFunctionDragDropAction : public FKismetDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FKismetFunctionDragDropAction, FKismetDragDropAction)
 
-	FKismetFunctionDragDropAction();
+	UE_API FKismetFunctionDragDropAction();
 
 	// FGraphEditorDragDropAction interface
-	virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
-	virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	UE_API virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
 	// End of FGraphEditorDragDropAction
 
-	static TSharedRef<FKismetFunctionDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InActionNode, FName InFunctionName, UClass* InOwningClass, const FMemberReference& InCallOnMember, FNodeCreationAnalytic AnalyticCallback, FCanBeDroppedDelegate CanBeDroppedDelegate = FCanBeDroppedDelegate());
+	static UE_API TSharedRef<FKismetFunctionDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InActionNode, FName InFunctionName, UClass* InOwningClass, const FMemberReference& InCallOnMember, FNodeCreationAnalytic AnalyticCallback, FCanBeDroppedDelegate CanBeDroppedDelegate = FCanBeDroppedDelegate());
 
 protected:
 	/** Name of function being dragged */
@@ -80,28 +82,28 @@ protected:
 	FMemberReference CallOnMember;
 
 	/** Looks up the functions field on OwningClass using FunctionName */
-	UFunction const* GetFunctionProperty() const;
+	UE_API UFunction const* GetFunctionProperty() const;
 
 	/** Constructs an action to execute, placing a function call node for the associated function */
-	class UBlueprintFunctionNodeSpawner* GetDropAction(UEdGraph& Graph) const;
+	UE_API class UBlueprintFunctionNodeSpawner* GetDropAction(UEdGraph& Graph) const;
 };
 
 /*******************************************************************************
 * FKismetMacroDragDropAction
 *******************************************************************************/
 
-class KISMET_API FKismetMacroDragDropAction : public FKismetDragDropAction
+class FKismetMacroDragDropAction : public FKismetDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FKismetMacroDragDropAction, FKismetDragDropAction)
 
-	FKismetMacroDragDropAction();
+	UE_API FKismetMacroDragDropAction();
 
 	// FGraphEditorDragDropAction interface
-	virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual FReply DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphEditorDragDropAction
 
-	static TSharedRef<FKismetMacroDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InActionNode, FName InMacroName, UBlueprint* InBlueprint, UEdGraph* InMacro, FNodeCreationAnalytic AnalyticCallback);
+	static UE_API TSharedRef<FKismetMacroDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InActionNode, FName InMacroName, UBlueprint* InBlueprint, UEdGraph* InMacro, FNodeCreationAnalytic AnalyticCallback);
 
 protected:
 	// FMyBlueprintItemDragDropAction interface
@@ -120,3 +122,4 @@ protected:
 	UBlueprint* Blueprint;
 };
 
+#undef UE_API

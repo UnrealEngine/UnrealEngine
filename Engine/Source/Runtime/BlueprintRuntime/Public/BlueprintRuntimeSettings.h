@@ -41,8 +41,8 @@ struct FBlueprintWarningSettings
 /**
 * Implements the settings for the BlueprintRuntime module
 */
-UCLASS(config = Engine, defaultconfig)
-class BLUEPRINTRUNTIME_API UBlueprintRuntimeSettings : public UObject
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UBlueprintRuntimeSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FArrangedWidget;
 class ISequencer;
 class SWidget;
@@ -29,13 +31,13 @@ class FEditorViewModel;
 struct FTrackLaneScreenAlignment;
 struct INonLinearTimeTransform;
 
-struct SEQUENCERCORE_API FTrackLaneVerticalArrangement
+struct FTrackLaneVerticalArrangement
 {
 	float Offset = 0;
 	float Height = 0;
 };
 
-struct SEQUENCERCORE_API FTrackLaneVerticalAlignment
+struct FTrackLaneVerticalAlignment
 {
 	enum class ESizeMode : uint8
 	{
@@ -47,10 +49,10 @@ struct SEQUENCERCORE_API FTrackLaneVerticalAlignment
 	EVerticalAlignment VAlign     = VAlign_Center;
 	ESizeMode          Mode       = ESizeMode::Proportional;
 
-	FTrackLaneVerticalArrangement ArrangeWithin(float LayoutHeight) const;
+	UE_API FTrackLaneVerticalArrangement ArrangeWithin(float LayoutHeight) const;
 };
 
-struct SEQUENCERCORE_API FTrackLaneVirtualAlignment
+struct FTrackLaneVirtualAlignment
 {
 	TRange<FFrameNumber> Range;
 	FTrackLaneVerticalAlignment VerticalAlignment;
@@ -70,12 +72,12 @@ struct SEQUENCERCORE_API FTrackLaneVirtualAlignment
 		return FTrackLaneVirtualAlignment { InRange, { InStretchFactor, 0.f, InVAlign, FTrackLaneVerticalAlignment::ESizeMode::Proportional }, InViewSpaceID };
 	}
 
-	TOptional<FFrameNumber> GetFiniteLength() const;
+	UE_API TOptional<FFrameNumber> GetFiniteLength() const;
 
-	FTrackLaneScreenAlignment ToScreen(const FTimeToPixel& TimeToPixel, const FGeometry& ParentGeometry) const;
+	UE_API FTrackLaneScreenAlignment ToScreen(const FTimeToPixel& TimeToPixel, const FGeometry& ParentGeometry) const;
 };
 
-struct SEQUENCERCORE_API FTrackLaneScreenAlignment
+struct FTrackLaneScreenAlignment
 {
 	FTrackLaneScreenAlignment()
 		: LeftPosPx(0.f)
@@ -98,24 +100,24 @@ struct SEQUENCERCORE_API FTrackLaneScreenAlignment
 		return WidthPx > 0.f;
 	}
 
-	FArrangedWidget ArrangeWidget(TSharedRef<SWidget> InWidget, const FGeometry& ParentGeometry) const;
+	UE_API FArrangedWidget ArrangeWidget(TSharedRef<SWidget> InWidget, const FGeometry& ParentGeometry) const;
 };
 
-struct SEQUENCERCORE_API FArrangedVirtualEntity
+struct FArrangedVirtualEntity
 {
 	TRange<FFrameNumber> Range;
 	float VirtualTop, VirtualBottom;
 };
 
 /** Interface used for laying out track lane widgets in screen space */
-class SEQUENCERCORE_API ITrackLaneWidgetSpace
+class ITrackLaneWidgetSpace
 {
 public:
 	virtual FTimeToPixel GetScreenSpace(const FGuid& ViewSpaceID = FGuid()) const = 0;
 };
 
 /** Base interface for track-area lanes */
-class SEQUENCERCORE_API ITrackLaneWidget
+class ITrackLaneWidget
 {
 public:
 
@@ -138,7 +140,7 @@ public:
 	{
 		return FTrackLaneScreenAlignment();
 	}
-	virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& ScreenSpace, const FGeometry& InParentGeometry) const;
+	UE_API virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& ScreenSpace, const FGeometry& InParentGeometry) const;
 
 	/**
 	 * Gets this widget's overlap priority
@@ -162,7 +164,7 @@ public:
 };
 
 /** Parameters for creating a track lane widget */
-struct SEQUENCERCORE_API FCreateTrackLaneViewParams
+struct FCreateTrackLaneViewParams
 {
 	FCreateTrackLaneViewParams(const TSharedPtr<FEditorViewModel> InEditor)
 		: Editor(InEditor)
@@ -178,11 +180,11 @@ struct SEQUENCERCORE_API FCreateTrackLaneViewParams
 };
 
 /** Extension for view-models that can create track lanes in the track area */
-class SEQUENCERCORE_API ITrackLaneExtension
+class ITrackLaneExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ITrackLaneExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackLaneExtension)
 
 	virtual ~ITrackLaneExtension(){}
 
@@ -193,3 +195,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

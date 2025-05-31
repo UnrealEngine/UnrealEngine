@@ -13,6 +13,8 @@
 #include "SequenceRecorderActorFilter.h"
 #include "SequenceRecorderSettings.generated.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 class ALevelSequenceActor;
 class ULevelSequence;
 
@@ -80,12 +82,12 @@ struct FSettingsForActorClass
 	bool bRecordToPossessable = false;
 };
 
-UCLASS(config=Editor)
-class SEQUENCERECORDER_API USequenceRecorderSettings : public UObject
+UCLASS(MinimalAPI, config=Editor)
+class USequenceRecorderSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 public:
 	/** Whether to create a level sequence when recording. Actors and animations will be inserted into this sequence */
@@ -192,3 +194,5 @@ public:
 	UPROPERTY(Config, EditAnywhere, AdvancedDisplay, Category = "Sequence Recording")
 	TArray<FSettingsForActorClass> PerActorSettings;
 };
+
+#undef UE_API

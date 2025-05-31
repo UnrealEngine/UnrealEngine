@@ -7,12 +7,14 @@
 #include "HitProxies.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API PERSONA_API
+
 class USkeletalMeshSocket;
 
 
-struct PERSONA_API HPersonaBoneHitProxy : public HHitProxy
+struct HPersonaBoneHitProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY()
+	DECLARE_HIT_PROXY( UE_API )
 
 	int32 BoneIndex;
 	FName BoneName;
@@ -28,9 +30,9 @@ struct PERSONA_API HPersonaBoneHitProxy : public HHitProxy
 	// End of HHitProxy interface
 };
 
-struct PERSONA_API HPersonaSocketHitProxy : public HHitProxy
+struct HPersonaSocketHitProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY()
+	DECLARE_HIT_PROXY( UE_API )
 
 	USkeletalMeshSocket* Socket;
 
@@ -44,3 +46,5 @@ struct PERSONA_API HPersonaSocketHitProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override { return EMouseCursor::Crosshairs; }
 	// End of HHitProxy interface
 };
+
+#undef UE_API

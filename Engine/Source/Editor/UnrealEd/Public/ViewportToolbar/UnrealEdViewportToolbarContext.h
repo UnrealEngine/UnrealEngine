@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,6 +9,8 @@
 #include "UObject/Object.h"
 
 #include "UnrealEdViewportToolbarContext.generated.h"
+
+#define UE_API UNREALED_API
 
 class FAssetEditorToolkit;
 class IPreviewProfileController;
@@ -26,8 +28,8 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, DoesViewModeMenuShowSectionDelegate, EHid
 
 class SEditorViewport;
 
-UCLASS()
-class UNREALED_API UUnrealEdViewportToolbarContext : public UObject
+UCLASS(MinimalAPI)
+class UUnrealEdViewportToolbarContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -56,23 +58,25 @@ public:
 	 */
 	FTabId PreviewSettingsTabId;
 	
-	virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
+	UE_API virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
 	
 	bool bShowSurfaceSnap = true;
 	
-	virtual void RefreshViewport();
+	UE_API virtual void RefreshViewport();
 	
-	virtual FText GetGridSnapLabel() const;
-	virtual TArray<float> GetGridSnapSizes() const;
-	virtual bool IsGridSnapSizeActive(int32 GridSizeIndex) const;
-	virtual void SetGridSnapSize(int32 GridSizeIndex);
+	UE_API virtual FText GetGridSnapLabel() const;
+	UE_API virtual TArray<float> GetGridSnapSizes() const;
+	UE_API virtual bool IsGridSnapSizeActive(int32 GridSizeIndex) const;
+	UE_API virtual void SetGridSnapSize(int32 GridSizeIndex);
 	
-	virtual FText GetRotationSnapLabel() const;
-	virtual bool IsRotationSnapActive(int32 RotationIndex, ERotationGridMode RotationMode) const;
-	virtual void SetRotationSnapSize(int32 RotationIndex, ERotationGridMode RotationMode);
+	UE_API virtual FText GetRotationSnapLabel() const;
+	UE_API virtual bool IsRotationSnapActive(int32 RotationIndex, ERotationGridMode RotationMode) const;
+	UE_API virtual void SetRotationSnapSize(int32 RotationIndex, ERotationGridMode RotationMode);
 	
-	virtual FText GetScaleSnapLabel() const;
-	virtual TArray<float> GetScaleSnapSizes() const;
-	virtual bool IsScaleSnapActive(int32 ScaleIndex) const;
-	virtual void SetScaleSnapSize(int32 ScaleIndex);
+	UE_API virtual FText GetScaleSnapLabel() const;
+	UE_API virtual TArray<float> GetScaleSnapSizes() const;
+	UE_API virtual bool IsScaleSnapActive(int32 ScaleIndex) const;
+	UE_API virtual void SetScaleSnapSize(int32 ScaleIndex);
 };
+
+#undef UE_API

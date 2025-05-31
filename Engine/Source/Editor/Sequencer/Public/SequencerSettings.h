@@ -13,6 +13,8 @@
 #include "Sidebar/SidebarState.h"
 #include "SequencerSettings.generated.h"
 
+#define UE_API SEQUENCER_API
+
 struct FPropertyChangedEvent;
 enum class EAutoChangeMode : uint8;
 enum class EAllowEditsMode : uint8;
@@ -67,8 +69,8 @@ enum class ESequencerTimeWarpDisplay : uint8
 ENUM_CLASS_FLAGS(ESequencerTimeWarpDisplay)
 
 /** Empty class used to house multiple named USequencerSettings */
-UCLASS()
-class SEQUENCER_API USequencerSettingsContainer
+UCLASS(MinimalAPI)
+class USequencerSettingsContainer
 	: public UObject
 {
 public:
@@ -127,8 +129,8 @@ struct FColumnVisibilitySetting
 };
 
 /** Serializable options for sequencer. */
-UCLASS(config=EditorPerProjectUserSettings, PerObjectConfig)
-class SEQUENCER_API USequencerSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, PerObjectConfig)
+class USequencerSettings
 	: public UObject
 {
 public:
@@ -140,355 +142,355 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnLoopStateChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnTimeDisplayFormatChanged);
 	
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Gets the current auto change mode. */
-	EAutoChangeMode GetAutoChangeMode() const;
+	UE_API EAutoChangeMode GetAutoChangeMode() const;
 	/** Sets the current auto change mode. */
-	void SetAutoChangeMode(EAutoChangeMode AutoChangeMode);
+	UE_API void SetAutoChangeMode(EAutoChangeMode AutoChangeMode);
 
 	/** Gets the current allow edits mode. */
-	EAllowEditsMode GetAllowEditsMode() const;
+	UE_API EAllowEditsMode GetAllowEditsMode() const;
 	/** Sets the current auto-key mode. */
-	void SetAllowEditsMode(EAllowEditsMode AllowEditsMode);
+	UE_API void SetAllowEditsMode(EAllowEditsMode AllowEditsMode);
 	/** Gets the multicast delegate which is run whenever the allow edits mode is changed. */
 	FOnAllowEditsModeChanged& GetOnAllowEditsModeChanged() { return OnAllowEditsModeChangedEvent; }
 
 	/** Returns what channels will get keyed when one channel changes */
-	EKeyGroupMode GetKeyGroupMode() const;
+	UE_API EKeyGroupMode GetKeyGroupMode() const;
 	/** Sets which channels are keyed when a channel is keyed */
-	void SetKeyGroupMode(EKeyGroupMode);
+	UE_API void SetKeyGroupMode(EKeyGroupMode);
 
 	/** Get the default Interpolation type for newly created keyframes if the channel does not already have keyframes */
-	EMovieSceneKeyInterpolation GetKeyInterpolation() const;
+	UE_API EMovieSceneKeyInterpolation GetKeyInterpolation() const;
 	/** Sets default key interpolation for creating new keys on empty channels */
-	void SetKeyInterpolation(EMovieSceneKeyInterpolation InKeyInterpolation);
+	UE_API void SetKeyInterpolation(EMovieSceneKeyInterpolation InKeyInterpolation);
 
 	/** Get initial spawn position. */
-	ESequencerSpawnPosition GetSpawnPosition() const;
+	UE_API ESequencerSpawnPosition GetSpawnPosition() const;
 	/** Set initial spawn position. */
-	void SetSpawnPosition(ESequencerSpawnPosition InSpawnPosition);
+	UE_API void SetSpawnPosition(ESequencerSpawnPosition InSpawnPosition);
 
 	/** Get whether to create spawnable cameras. */
-	bool GetCreateSpawnableCameras() const;
+	UE_API bool GetCreateSpawnableCameras() const;
 	/** Set whether to create spawnable cameras. */
-	void SetCreateSpawnableCameras(bool bInCreateSpawnableCameras);
+	UE_API void SetCreateSpawnableCameras(bool bInCreateSpawnableCameras);
 
 	/** Gets whether or not to show the time range slider. */
-	bool GetShowRangeSlider() const;
+	UE_API bool GetShowRangeSlider() const;
 	/** Sets whether or not to show frame numbers. */
-	void SetShowRangeSlider(bool InbShowRangeSlider);
+	UE_API void SetShowRangeSlider(bool InbShowRangeSlider);
 
 	/** Gets whether or not snapping is enabled. */
-	bool GetIsSnapEnabled() const;
+	UE_API bool GetIsSnapEnabled() const;
 	/** Sets whether or not snapping is enabled. */
-	void SetIsSnapEnabled(bool InbIsSnapEnabled);
+	UE_API void SetIsSnapEnabled(bool InbIsSnapEnabled);
 
 	/** Gets whether or not to snap keys to other elements. */
-	bool GetSnapKeyTimesToElements() const;
+	UE_API bool GetSnapKeyTimesToElements() const;
 	/** Sets whether or not to snap keys to other elements. */
-	void SetSnapKeyTimesToElements(bool InbSnapKeyTimesToElements);
+	UE_API void SetSnapKeyTimesToElements(bool InbSnapKeyTimesToElements);
 
 	/** Gets whether or not to snap sections to other elements. */
-	bool GetSnapSectionTimesToElements() const;
+	UE_API bool GetSnapSectionTimesToElements() const;
 	/** sets whether or not to snap sections to other elements. */
-	void SetSnapSectionTimesToElements( bool InbSnapSectionTimesToElements );
+	UE_API void SetSnapSectionTimesToElements( bool InbSnapSectionTimesToElements );
 
 	/** @return true if keys and sections should be kept within the playback range when moving them */
-	bool GetSnapKeysAndSectionsToPlayRange() const;
+	UE_API bool GetSnapKeysAndSectionsToPlayRange() const;
 	/** Set whether or not keys and sections should be kept within the playback range when moving them */
-	void SetSnapKeysAndSectionsToPlayRange(bool bInSnapKeysAndSectionsToPlayRange);
+	UE_API void SetSnapKeysAndSectionsToPlayRange(bool bInSnapKeysAndSectionsToPlayRange);
 
 	/** Gets whether or not to snap the play time to keys while scrubbing. */
-	bool GetSnapPlayTimeToKeys() const;
+	UE_API bool GetSnapPlayTimeToKeys() const;
 	/** Sets whether or not to snap the play time to keys while scrubbing. */
-	void SetSnapPlayTimeToKeys(bool InbSnapPlayTimeToKeys);
+	UE_API void SetSnapPlayTimeToKeys(bool InbSnapPlayTimeToKeys);
 
 	/** Gets whether or not to snap the play time to section bounds while scrubbing. */
-	bool GetSnapPlayTimeToSections() const;
+	UE_API bool GetSnapPlayTimeToSections() const;
 	/** Sets whether or not to snap the play time to section bounds while scrubbing. */
-	void SetSnapPlayTimeToSections(bool InbSnapPlayTimeToSections);
+	UE_API void SetSnapPlayTimeToSections(bool InbSnapPlayTimeToSections);
 
 	/** Gets whether or not to snap the play time to markers while scrubbing. */
-	bool GetSnapPlayTimeToMarkers() const;
+	UE_API bool GetSnapPlayTimeToMarkers() const;
 	/** Sets whether or not to snap the play time to markers while scrubbing. */
-	void SetSnapPlayTimeToMarkers(bool InbSnapPlayTimeToMarkers);
+	UE_API void SetSnapPlayTimeToMarkers(bool InbSnapPlayTimeToMarkers);
 
 	/** Gets whether or not to snap the play time to the pressed key. */
-	bool GetSnapPlayTimeToPressedKey() const;
+	UE_API bool GetSnapPlayTimeToPressedKey() const;
 	/** Sets whether or not to snap the play time to the pressed key. */
-	void SetSnapPlayTimeToPressedKey(bool InbSnapPlayTimeToPressedKey);
+	UE_API void SetSnapPlayTimeToPressedKey(bool InbSnapPlayTimeToPressedKey);
 
 	/** Gets whether or not to snap the play time to the dragged key. */
-	bool GetSnapPlayTimeToDraggedKey() const;
+	UE_API bool GetSnapPlayTimeToDraggedKey() const;
 	/** Sets whether or not to snap the play time to the dragged key. */
-	void SetSnapPlayTimeToDraggedKey(bool InbSnapPlayTimeToDraggedKey);
+	UE_API void SetSnapPlayTimeToDraggedKey(bool InbSnapPlayTimeToDraggedKey);
 
 	/** Gets the snapping interval for curve values. */
-	float GetCurveValueSnapInterval() const;
+	UE_API float GetCurveValueSnapInterval() const;
 	/** Sets the snapping interval for curve values. */
-	void SetCurveValueSnapInterval(float InCurveValueSnapInterval);
+	UE_API void SetCurveValueSnapInterval(float InCurveValueSnapInterval);
 
 	/** Gets whether or not to snap keys/sections/playhead to the interval which forces whole frames */
-	bool GetForceWholeFrames() const;
+	UE_API bool GetForceWholeFrames() const;
 	/** Sets whether or not to snap keys/sections/playhead to the interval which forces whole frames */
-	void SetForceWholeFrames(bool bInForceWholeFrames);
+	UE_API void SetForceWholeFrames(bool bInForceWholeFrames);
 
 	/** Gets the state for spacing between grid lines */
-	TOptional<float> GetGridSpacing() const;
+	UE_API TOptional<float> GetGridSpacing() const;
 	/** Sets the grid line spacing state */
-	void SetGridSpacing(TOptional<float> InGridSpacing);
+	UE_API void SetGridSpacing(TOptional<float> InGridSpacing);
 
 	/** Gets whether or not to snap curve values to the interval. */
-	bool GetSnapCurveValueToInterval() const;
+	UE_API bool GetSnapCurveValueToInterval() const;
 	/** Sets whether or not to snap curve values to the interval. */
-	void SetSnapCurveValueToInterval(bool InbSnapCurveValueToInterval);
+	UE_API void SetSnapCurveValueToInterval(bool InbSnapCurveValueToInterval);
 
 	/** Gets whether or not to show selected nodes only. */
-	bool GetShowSelectedNodesOnly() const;
+	UE_API bool GetShowSelectedNodesOnly() const;
 	/** Sets whether or not to show selected nodes only. */
-	void SetShowSelectedNodesOnly(bool Visible);
+	UE_API void SetShowSelectedNodesOnly(bool Visible);
 	FOnShowSelectedNodesOnlyChanged& GetOnShowSelectedNodesOnlyChanged() { return OnShowSelectedNodesOnlyChangedEvent; }
 
 	/** Gets whether left mouse drag does marquee select instead of camera orbit and ALT always moves the camera */
-	bool GetLeftMouseDragDoesMarquee() const;
+	UE_API bool GetLeftMouseDragDoesMarquee() const;
 	/** Sets whether left mouse drag does marquee select instead of camera orbit and ALT always moves the camera */
-	void SetLeftMouseDragDoesMarque(bool bDoMarque);
+	UE_API void SetLeftMouseDragDoesMarque(bool bDoMarque);
 
 	/** Get zoom in/out position (mouse position or current time). */
-	ESequencerZoomPosition GetZoomPosition() const;
+	UE_API ESequencerZoomPosition GetZoomPosition() const;
 	/** Set zoom in/out position (mouse position or current time). */
-	void SetZoomPosition(ESequencerZoomPosition InZoomPosition);
+	UE_API void SetZoomPosition(ESequencerZoomPosition InZoomPosition);
 
 	/** Gets whether or not auto-scroll is enabled when playing. */
-	bool GetAutoScrollEnabled() const;
+	UE_API bool GetAutoScrollEnabled() const;
 	/** Sets whether or not auto-scroll is enabled when playing. */
-	void SetAutoScrollEnabled(bool bInAutoScrollEnabled);
+	UE_API void SetAutoScrollEnabled(bool bInAutoScrollEnabled);
 	
 	/** Gets whether or not to link the curve editor time range. */
-	bool GetLinkCurveEditorTimeRange() const;
+	UE_API bool GetLinkCurveEditorTimeRange() const;
 	/** Sets whether or not to link the curve editor time range. */
-	void SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTimeRange);
+	UE_API void SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTimeRange);
 
 	/** Gets whether or not to link sequence filters with the curve editor tree */
-	bool GetLinkFiltersWithCurveEditor() const;
+	UE_API bool GetLinkFiltersWithCurveEditor() const;
 	/** Sets whether or not to link sequence filters with the curve editor tree */
-	void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
+	UE_API void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
 
 	/** Return true if we are to synchronize the curve editor and sequencer trees */
 	bool ShouldSyncCurveEditorSelection() const { return bSynchronizeCurveEditorSelection; }
 	/** Assign whether we are to synchronize the curve editor and sequencer trees */
-	void SyncCurveEditorSelection(bool bInSynchronizeCurveEditorSelection);
+	UE_API void SyncCurveEditorSelection(bool bInSynchronizeCurveEditorSelection);
 
 	/** Return true if we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
 	bool ShouldIsolateToCurveEditorSelection() const { return bIsolateCurveEditorToSelection; }
 	/** Assign whether we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
-	void IsolateCurveEditorToSelection(bool bInIsolateCurveEditorToSelection);
+	UE_API void IsolateCurveEditorToSelection(bool bInIsolateCurveEditorToSelection);
 
 	/** Return true if we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
 	bool GetCurveEditorVisible() const { return bCurveEditorVisible; }
 	/** Assign whether we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
-	void SetCurveEditorVisible(bool bCurveEditorVisible);
+	UE_API void SetCurveEditorVisible(bool bCurveEditorVisible);
 
 	/** @return The config affecting the zooming behavior of Sequencer's Curve Editor. */
 	const FCurveEditorZoomScaleConfig& GetCurveEditorZoomScaling() { return CurveEditorZoomScaling; }
 	/** Sets the config affecting the zooming behaviour of Sequencer's Curve Editor. */
-	void SetCurveEditorZoomScaling(const FCurveEditorZoomScaleConfig& Value);
+	UE_API void SetCurveEditorZoomScaling(const FCurveEditorZoomScaleConfig& Value);
 
 	/** Gets the loop mode. */
-	ESequencerLoopMode GetLoopMode() const;
+	UE_API ESequencerLoopMode GetLoopMode() const;
 	/** Sets the loop mode. */
-	void SetLoopMode(ESequencerLoopMode InLoopMode);
+	UE_API void SetLoopMode(ESequencerLoopMode InLoopMode);
 
 	/** @return true if the cursor reset when navigating in and out of subsequences, false otherwise */
-	bool ShouldResetPlayheadWhenNavigating() const;
+	UE_API bool ShouldResetPlayheadWhenNavigating() const;
 	/** Set whether or not the cursor should be reset when navigating in and out of subsequences */
-	void SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhenNavigating);
+	UE_API void SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhenNavigating);
 
 	/** @return true if the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer, false otherwise */
-	bool ShouldKeepCursorInPlayRangeWhileScrubbing() const;
+	UE_API bool ShouldKeepCursorInPlayRangeWhileScrubbing() const;
 	/** Set whether or not the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer */
-	void SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing);
+	UE_API void SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing);
 
 	/** @return true if the playback range should be synced to the section bounds, false otherwise */
-	bool ShouldKeepPlayRangeInSectionBounds() const;
+	UE_API bool ShouldKeepPlayRangeInSectionBounds() const;
 	/** Set whether or not the playback range should be synced to the section bounds */
-	void SetKeepPlayRangeInSectionBounds(bool bInKeepPlayRangeInSectionBounds);
+	UE_API void SetKeepPlayRangeInSectionBounds(bool bInKeepPlayRangeInSectionBounds);
 
 	/** Get the number of digits we should zero-pad to when showing frame numbers in sequencer */
-	uint8 GetZeroPadFrames() const;
+	UE_API uint8 GetZeroPadFrames() const;
 	/** Set the number of digits we should zero-pad to when showing frame numbers in sequencer */
-	void SetZeroPadFrames(uint8 InZeroPadFrames);
+	UE_API void SetZeroPadFrames(uint8 InZeroPadFrames);
 
 	/** Get the number of frames to increment when jumping forwards/backwards */
-	FFrameNumber GetJumpFrameIncrement() const;
+	UE_API FFrameNumber GetJumpFrameIncrement() const;
 	/** Set the number of frames to increment when jumping forwards/backwards */
-	void SetJumpFrameIncrement(FFrameNumber InJumpFrameIncrement);
+	UE_API void SetJumpFrameIncrement(FFrameNumber InJumpFrameIncrement);
 
 	/** Get the time-warp display mode */
-	ESequencerTimeWarpDisplay GetTimeWarpDisplayMode() const;
+	UE_API ESequencerTimeWarpDisplay GetTimeWarpDisplayMode() const;
 	/** Set the time-warp display mode */
-	void SetTimeWarpDisplayMode(ESequencerTimeWarpDisplay InTimeWarpDisplay);
+	UE_API void SetTimeWarpDisplayMode(ESequencerTimeWarpDisplay InTimeWarpDisplay);
 
 	/** @return true if showing layer bars */
-	bool GetShowLayerBars() const;
+	UE_API bool GetShowLayerBars() const;
 	/** Set whether to show layer bars */ 
-	void SetShowLayerBars(bool bInShowLayerBars);
+	UE_API void SetShowLayerBars(bool bInShowLayerBars);
 
 	/** @return true if showing key bars */
-	bool GetShowKeyBars() const;
+	UE_API bool GetShowKeyBars() const;
 	/** Set whether to show key bars */ 
-	void SetShowKeyBars(bool bInShowKeyBars);
+	UE_API void SetShowKeyBars(bool bInShowKeyBars);
 
 	/** @return true if key areas are infinite */
-	bool GetInfiniteKeyAreas() const;
+	UE_API bool GetInfiniteKeyAreas() const;
 	/** Set whether to show channel colors */
-	void SetInfiniteKeyAreas(bool bInInfiniteKeyAreas);
+	UE_API void SetInfiniteKeyAreas(bool bInInfiniteKeyAreas);
 
 	/** @return true if showing channel colors for the key bars */
-	bool GetShowChannelColors() const;
+	UE_API bool GetShowChannelColors() const;
 	/** Set whether to show channel colors for the key bars */
-	void SetShowChannelColors(bool bInShowChannelColors);
+	UE_API void SetShowChannelColors(bool bInShowChannelColors);
 
 	/** @return true if showing the info button in the playback controls */
-	bool GetShowInfoButton() const;
+	UE_API bool GetShowInfoButton() const;
 	/** Set whether to show the info button in the playback controls */
-	void SetShowInfoButton(bool bInShowInfoButton);
+	UE_API void SetShowInfoButton(bool bInShowInfoButton);
 
 	/** @return true if showing tick lines */
-	bool GetShowTickLines() const;
+	UE_API bool GetShowTickLines() const;
 	/** Set whether to show status bar */
-	void SetShowTickLines(bool bInDrawTickLines);
+	UE_API void SetShowTickLines(bool bInDrawTickLines);
 
 	/** @return true if showing sequencer toolbar */
-	bool GetShowSequencerToolbar() const;
+	UE_API bool GetShowSequencerToolbar() const;
 	/** Set whether to show sequencer toolbar bar */
-	void SetShowSequencerToolbar(bool bInDrawTickLines);
+	UE_API void SetShowSequencerToolbar(bool bInDrawTickLines);
 
 	/** @return true if showing marked frames */
-	bool GetShowMarkedFrames() const;
+	UE_API bool GetShowMarkedFrames() const;
 	/** Set whether to show marked frames */
-	void SetShowMarkedFrames(bool bShowMarkedFrames);
+	UE_API void SetShowMarkedFrames(bool bShowMarkedFrames);
 
 	/** @return true if showing scaling anchors */
-	bool GetShowScalingAnchors() const;
+	UE_API bool GetShowScalingAnchors() const;
 	/** Set whether to show scaling anchors */
-	void SetShowScalingAnchors(bool bShowScalingAnchors);
+	UE_API void SetShowScalingAnchors(bool bShowScalingAnchors);
 
 	/** @return Whether the given channel has curve extents */
-	bool HasKeyAreaCurveExtents(const FString& ChannelName) const;
+	UE_API bool HasKeyAreaCurveExtents(const FString& ChannelName) const;
 	/** @ Remove curve extents for the given channel */
-	void RemoveKeyAreaCurveExtents(const FString& ChannelName);
+	UE_API void RemoveKeyAreaCurveExtents(const FString& ChannelName);
 	/** @return Get the key area curve extents for the given channel */
-	void GetKeyAreaCurveExtents(const FString& ChannelName, double& InMin, double& InMax) const;
+	UE_API void GetKeyAreaCurveExtents(const FString& ChannelName, double& InMin, double& InMax) const;
 	/** Set the key area curve extents for the given channel */
-	void SetKeyAreaCurveExtents(const FString& ChannelName, double InMin, double InMax);
+	UE_API void SetKeyAreaCurveExtents(const FString& ChannelName, double InMin, double InMax);
 
 	/** @return The key area height when showing curves */
-	float GetKeyAreaHeightWithCurves() const;
+	UE_API float GetKeyAreaHeightWithCurves() const;
 	/** Set the key area height when showing curves */
-	void SetKeyAreaHeightWithCurves(float InKeyAreaHeightWithCurves);
+	UE_API void SetKeyAreaHeightWithCurves(float InKeyAreaHeightWithCurves);
 
 	/** @return The tolerance to use when reducing keys */
-	float GetReduceKeysTolerance() const;
+	UE_API float GetReduceKeysTolerance() const;
 	/** Set the tolerance to use when reducing keys */
-	void SetReduceKeysTolerance(float InReduceKeysTolerance);
+	UE_API void SetReduceKeysTolerance(float InReduceKeysTolerance);
 
 	/** @return true if deleting keys that fall beyond the section range when trimming */
-	bool GetDeleteKeysWhenTrimming() const;
+	UE_API bool GetDeleteKeysWhenTrimming() const;
 	/** Set whether to delete keys that fall beyond the section range when trimming */
-	void SetDeleteKeysWhenTrimming(bool bInDeleteKeysWhenTrimming);
+	UE_API void SetDeleteKeysWhenTrimming(bool bInDeleteKeysWhenTrimming);
 
 	/** @return true if disable sections when baking */
-	bool GetDisableSectionsAfterBaking() const;
+	UE_API bool GetDisableSectionsAfterBaking() const;
 	/** Set whether to disable sections when baking, as opposed to deleting */
-	void SetDisableSectionsAfterBaking(bool bInDisableSectionsAfterBaking);
+	UE_API void SetDisableSectionsAfterBaking(bool bInDisableSectionsAfterBaking);
 
 	/** Set the playback range start color */
-	FLinearColor GetPlaybackRangeStartColor() const;
+	UE_API FLinearColor GetPlaybackRangeStartColor() const;
 	/** Set the playback range start color */
-	void SetPlaybackRangeStartColor(const FLinearColor& InColor);
+	UE_API void SetPlaybackRangeStartColor(const FLinearColor& InColor);
 
 	/** Set the playback range end color */
-	FLinearColor GetPlaybackRangeEndColor() const;
+	UE_API FLinearColor GetPlaybackRangeEndColor() const;
 	/** Set the playback range end color */
-	void SetPlaybackRangeEndColor(const FLinearColor& InColor);
+	UE_API void SetPlaybackRangeEndColor(const FLinearColor& InColor);
 
 	/** @return the default marked frame color */
-	FLinearColor GetMarkedFrameColor() const;
+	UE_API FLinearColor GetMarkedFrameColor() const;
 	/** Set the default marked frame color */
-	void SetMarkedFrameColor(const FLinearColor& InColor);
+	UE_API void SetMarkedFrameColor(const FLinearColor& InColor);
 
 	/** @return the section color tints */
-	TArray<FColor> GetSectionColorTints() const;
+	UE_API TArray<FColor> GetSectionColorTints() const;
 	/** Set the section color tints */
-	void SetSectionColorTints(const TArray<FColor>& InSectionColorTints);
+	UE_API void SetSectionColorTints(const TArray<FColor>& InSectionColorTints);
 
 	/** @return Whether to playback in clean mode (game view, hide viewport UI) */
-	bool GetCleanPlaybackMode() const;
+	UE_API bool GetCleanPlaybackMode() const;
 	/** Toggle whether to playback in clean mode */
-	void SetCleanPlaybackMode(bool bInCleanPlaybackMode);
+	UE_API void SetCleanPlaybackMode(bool bInCleanPlaybackMode);
 
 	/** @return Whether to activate realtime viewports when in sequencer */
-	bool ShouldActivateRealtimeViewports() const;
+	UE_API bool ShouldActivateRealtimeViewports() const;
 	/** Toggle whether to allow possession of PIE viewports */
-	void SetActivateRealtimeViewports(bool bInActivateRealtimeViewports);
+	UE_API void SetActivateRealtimeViewports(bool bInActivateRealtimeViewports);
 
 	/** Gets whether or not track defaults will be automatically set when modifying tracks. */
-	bool GetAutoSetTrackDefaults() const;
+	UE_API bool GetAutoSetTrackDefaults() const;
 	/** Sets whether or not track defaults will be automatically set when modifying tracks. */
-	void SetAutoSetTrackDefaults(bool bInAutoSetTrackDefaults);
+	UE_API void SetAutoSetTrackDefaults(bool bInAutoSetTrackDefaults);
 
 	/** @return Whether to show debug vis */
-	bool ShouldShowDebugVisualization() const;
+	UE_API bool ShouldShowDebugVisualization() const;
 	/** Toggle whether to show debug vis */
-	void SetShowDebugVisualization(bool bInShowDebugVisualization);
+	UE_API void SetShowDebugVisualization(bool bInShowDebugVisualization);
 
 	/** @return Whether to evaluate sub sequences in isolation */
-	bool ShouldEvaluateSubSequencesInIsolation() const;
+	UE_API bool ShouldEvaluateSubSequencesInIsolation() const;
 	/** Set whether to evaluate sub sequences in isolation */
-	void SetEvaluateSubSequencesInIsolation(bool bInEvaluateSubSequencesInIsolation);
+	UE_API void SetEvaluateSubSequencesInIsolation(bool bInEvaluateSubSequencesInIsolation);
 	/** Gets the multicast delegate which is run whenever evaluate sub sequences in isolation is changed. */
 	FOnEvaluateSubSequencesInIsolationChanged& GetOnEvaluateSubSequencesInIsolationChanged() { return OnEvaluateSubSequencesInIsolationChangedEvent; }
 
 	/** @return Whether to rerun construction scripts on bound actors every frame */
-	bool ShouldRerunConstructionScripts() const;
+	UE_API bool ShouldRerunConstructionScripts() const;
 	/** Set whether to rerun construction scripts on bound actors every frame */
-	void SetRerunConstructionScripts(bool bInRerunConstructionScripts);
+	UE_API void SetRerunConstructionScripts(bool bInRerunConstructionScripts);
 
 	/** Snaps a time value in seconds to the currently selected interval. */
-	float SnapTimeToInterval(float InTimeValue) const;
+	UE_API float SnapTimeToInterval(float InTimeValue) const;
 
 	/** Check whether to show pre and post roll in sequencer */
-	bool ShouldShowPrePostRoll() const;
+	UE_API bool ShouldShowPrePostRoll() const;
 	/** Toggle whether to show pre and post roll in sequencer */
-	void SetShouldShowPrePostRoll(bool bInVisualizePreAndPostRoll);
+	UE_API void SetShouldShowPrePostRoll(bool bInVisualizePreAndPostRoll);
 
 	/** Check whether whether to recompile the director blueprint when the sequence is evaluated (if one exists) */
-	bool ShouldCompileDirectorOnEvaluate() const;
+	UE_API bool ShouldCompileDirectorOnEvaluate() const;
 	/** Assign whether whether to recompile the director blueprint when the sequence is evaluated (if one exists) */
-	void SetCompileDirectorOnEvaluate(bool bInCompileDirectorOnEvaluate);
+	UE_API void SetCompileDirectorOnEvaluate(bool bInCompileDirectorOnEvaluate);
 
 	uint32 GetTrajectoryPathCap() const { return TrajectoryPathCap; }
 
-	FOnLoopStateChanged& GetOnLoopStateChanged();
+	UE_API FOnLoopStateChanged& GetOnLoopStateChanged();
 
-	FOnTimeDisplayFormatChanged& GetOnTimeDisplayFormatChanged();
+	UE_API FOnTimeDisplayFormatChanged& GetOnTimeDisplayFormatChanged();
 
 	/** What format should we display the UI controls in when representing time in a sequence? */
 	EFrameNumberDisplayFormats GetTimeDisplayFormat() const { return FrameNumberDisplayFormat; }
 	/** Sets the time display format to the specified type. */
-	void SetTimeDisplayFormat(EFrameNumberDisplayFormats InFormat);
+	UE_API void SetTimeDisplayFormat(EFrameNumberDisplayFormats InFormat);
 
 	/** What movie renderer to use */
 	FString GetMovieRendererName() const { return MovieRendererName; }
 	/** Sets the movie renderer to use */
-	void SetMovieRendererName(const FString& InMovieRendererName);
+	UE_API void SetMovieRendererName(const FString& InMovieRendererName);
 
 	/** Gets whether or not to expand the outliner tree view when a child element is selected (from outside of the tree view). */
 	bool GetAutoExpandNodesOnSelection() const { return bAutoExpandNodesOnSelection; }
 	/** Sets whether or not to expand the outliner tree view when a child element is selected (from outside of the tree view). */
-	void SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOnSelection);
+	UE_API void SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOnSelection);
 
 
 	/**
@@ -500,74 +502,74 @@ public:
 	 * Sets whether unlocking a camera cut track should return the viewport to its original location, or keep it where
 	 * the camera cut was.
 	 */
-	void SetRestoreOriginalViewportOnCameraCutUnlock(bool bInRestoreOriginalViewportOnCameraCutUnlock);
+	UE_API void SetRestoreOriginalViewportOnCameraCutUnlock(bool bInRestoreOriginalViewportOnCameraCutUnlock);
 
 	/** Gets the tree view width percentage */
 	float GetTreeViewWidth() const { return TreeViewWidth; }
 	/** Sets the tree view width percentage */
-	void SetTreeViewWidth(float InTreeViewWidth);
+	UE_API void SetTreeViewWidth(float InTreeViewWidth);
 
 	/** Gets the saved view density */
-	UE::Sequencer::EViewDensity GetViewDensity() const;
+	UE_API UE::Sequencer::EViewDensity GetViewDensity() const;
 	/** Sets the saved view density */
-	void SetViewDensity(FName InViewDensity);
+	UE_API void SetViewDensity(FName InViewDensity);
 
 	/** Gets the asset browser width */
 	float GetAssetBrowserWidth() const { return AssetBrowserWidth; }
 	/** Sets the asset browser width */
-	void SetAssetBrowserWidth(float InAssetBrowserWidth);
+	UE_API void SetAssetBrowserWidth(float InAssetBrowserWidth);
 
 	/** Gets the asset browser height */
 	float GetAssetBrowserHeight() const { return AssetBrowserHeight; }
 	/** Sets the asset browser width */
-	void SetAssetBrowserHeight(float InAssetBrowserHeight);
+	UE_API void SetAssetBrowserHeight(float InAssetBrowserHeight);
 
 	/** Gets whether the given track filter is enabled */
-	bool IsTrackFilterEnabled(const FString& TrackFilter) const;
+	UE_API bool IsTrackFilterEnabled(const FString& TrackFilter) const;
 	/** Sets whether the track filter should be enabled/disabled */
-	void SetTrackFilterEnabled(const FString& TrackFilter, bool bEnabled);
+	UE_API void SetTrackFilterEnabled(const FString& TrackFilter, bool bEnabled);
 
 	/** Get outliner column visibility in display order */
 	TArray<FColumnVisibilitySetting> GetOutlinerColumnSettings() const { return ColumnVisibilitySettings; }
 	/** Sets the visibility of outliner columns in display order */
-	void SetOutlinerColumnVisibility(const TArray<FColumnVisibilitySetting>& InColumnVisibilitySettings);
+	UE_API void SetOutlinerColumnVisibility(const TArray<FColumnVisibilitySetting>& InColumnVisibilitySettings);
 
 	/** Gets the last saved sidebar state */
-	FSidebarState& GetSidebarState();
+	UE_API FSidebarState& GetSidebarState();
 	/** Sets the sidebar state to be restored on Sequencer initialize */
-	void SetSidebarState(const FSidebarState& InSidebarState);
+	UE_API void SetSidebarState(const FSidebarState& InSidebarState);
 
-	FSequencerFilterBarConfig& FindOrAddTrackFilterBar(const FName InIdentifier, const bool bInSaveConfig);
-	FSequencerFilterBarConfig* FindTrackFilterBar(const FName InIdentifier);
-	bool RemoveTrackFilterBar(const FName InIdentifier);
+	UE_API FSequencerFilterBarConfig& FindOrAddTrackFilterBar(const FName InIdentifier, const bool bInSaveConfig);
+	UE_API FSequencerFilterBarConfig* FindTrackFilterBar(const FName InIdentifier);
+	UE_API bool RemoveTrackFilterBar(const FName InIdentifier);
 
-	bool GetIncludePinnedInFilter() const;
-	void SetIncludePinnedInFilter(const bool bInIncludePinned);
+	UE_API bool GetIncludePinnedInFilter() const;
+	UE_API void SetIncludePinnedInFilter(const bool bInIncludePinned);
 
-	bool GetAutoExpandNodesOnFilterPass() const;
-	void SetAutoExpandNodesOnFilterPass(const bool bInIncludePinned);
+	UE_API bool GetAutoExpandNodesOnFilterPass() const;
+	UE_API void SetAutoExpandNodesOnFilterPass(const bool bInIncludePinned);
 
-	bool GetUseFilterSubmenusForCategories() const;
-	void SetUseFilterSubmenusForCategories(const bool bInUseFilterSubmenusForCategories);
+	UE_API bool GetUseFilterSubmenusForCategories() const;
+	UE_API void SetUseFilterSubmenusForCategories(const bool bInUseFilterSubmenusForCategories);
 
-	bool IsFilterBarVisible() const;
-	void SetFilterBarVisible(const bool bInVisible);
+	UE_API bool IsFilterBarVisible() const;
+	UE_API void SetFilterBarVisible(const bool bInVisible);
 
-	EFilterBarLayout GetFilterBarLayout() const;
-	void SetFilterBarLayout(const EFilterBarLayout InLayout);
+	UE_API EFilterBarLayout GetFilterBarLayout() const;
+	UE_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
-	float GetLastFilterBarSizeCoefficient() const;
-	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
+	UE_API float GetLastFilterBarSizeCoefficient() const;
+	UE_API void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
 	
 	/** Gets the settings that determine how the asset thumbnail is captured when the sequence is saved. */
 	const FSequencerThumbnailCaptureSettings& GetThumbnailCaptureSettings() const { return ThumbnailCaptureSettings; }
 	/** Sets how the asset thumbnail is captured when the sequence is saved.  */
-	void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
+	UE_API void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
 
 	/** @return True if the Navigation Tool is visible */
 	bool IsNavigationToolVisible() const { return bNavigationToolVisible; }
 	/** Sets the visibility of the Navigation Tool */
-	void SetNavigationToolVisible(const bool bInVisible);
+	UE_API void SetNavigationToolVisible(const bool bInVisible);
 
 protected:
 
@@ -913,7 +915,7 @@ protected:
 	bool bNavigationToolVisible;
 
 	UFUNCTION()
-	static bool ShouldShowThumbnailCaptureSettings();
+	static UE_API bool ShouldShowThumbnailCaptureSettings();
 
 	FOnEvaluateSubSequencesInIsolationChanged OnEvaluateSubSequencesInIsolationChangedEvent;
 	FOnShowSelectedNodesOnlyChanged OnShowSelectedNodesOnlyChangedEvent;
@@ -921,3 +923,5 @@ protected:
 	FOnLoopStateChanged OnLoopStateChangedEvent;
 	FOnTimeDisplayFormatChanged OnTimeDisplayFormatChangedEvent;
 };
+
+#undef UE_API

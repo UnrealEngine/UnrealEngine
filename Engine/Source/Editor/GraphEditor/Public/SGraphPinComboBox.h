@@ -10,6 +10,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SComboButton;
 template <typename ItemType> class SListView;
 
@@ -17,7 +19,7 @@ template <typename ItemType> class SListView;
 DECLARE_DELEGATE_RetVal_OneParam(FText, FGetComboItemDisplayString, int32);
 
 //Class implementation to create combo box
-class GRAPHEDITOR_API SPinComboBox : public SCompoundWidget
+class SPinComboBox : public SCompoundWidget
 {
 public:
 	typedef SListView< TSharedPtr<int32> > SComboList;
@@ -32,7 +34,7 @@ public:
 	SLATE_END_ARGS()
 
 	//Construct combo box using combo button and combo list
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	//Function to return currently selected string
 	const TSharedPtr<int32> GetSelectedItem()
@@ -40,12 +42,12 @@ public:
 		return CurrentSelection.Pin();
 	}
 
-	void RemoveItemByIndex(int32 InIndexToRemove);
+	UE_API void RemoveItemByIndex(int32 InIndexToRemove);
 	
 private:
 
 	//Function to set the newly selected item
-	void OnSelectionChangedInternal( TSharedPtr<int32> NewSelection, ESelectInfo::Type SelectInfo );
+	UE_API void OnSelectionChangedInternal( TSharedPtr<int32> NewSelection, ESelectInfo::Type SelectInfo );
 
 	//Get string to display
 	FText OnGetVisibleTextInternal() const
@@ -54,10 +56,10 @@ private:
 	}
 
 	// Function to create each row of the combo widget
-	TSharedRef<ITableRow> OnGenerateComboWidget( TSharedPtr<int32> InComboIndex, const TSharedRef<STableViewBase>& OwnerTable );
+	UE_API TSharedRef<ITableRow> OnGenerateComboWidget( TSharedPtr<int32> InComboIndex, const TSharedRef<STableViewBase>& OwnerTable );
 	
 	/** Returns the target width of the enum selection menu. */
-	FOptionalSize GetMenuDesiredWidth() const;
+	UE_API FOptionalSize GetMenuDesiredWidth() const;
 	
 	FText GetRowString(int32 RowIndex) const
 	{
@@ -85,3 +87,5 @@ private:
 	/** Delegate for finding the tooltip */
 	FGetComboItemDisplayString OnGetTooltip;
 };
+
+#undef UE_API

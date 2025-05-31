@@ -9,28 +9,32 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SToolTip;
 class SWidget;
 class UEdGraph;
 class UK2Node_Composite;
 
-class GRAPHEDITOR_API SGraphNodeK2Composite : public SGraphNodeK2Base
+class SGraphNodeK2Composite : public SGraphNodeK2Base
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeK2Composite){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UK2Node_Composite* InNode);
+	UE_API void Construct(const FArguments& InArgs, UK2Node_Composite* InNode);
 
 	// SGraphNode interface
-	 virtual void UpdateGraphNode() override;
-	virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
+	 UE_API virtual void UpdateGraphNode() override;
+	UE_API virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
 	// End of SGraphNode interface
 protected:
-	virtual UEdGraph* GetInnerGraph() const;
+	UE_API virtual UEdGraph* GetInnerGraph() const;
 
-	FText GetPreviewCornerText() const;
-	FText GetTooltipTextForNode() const;
+	UE_API FText GetPreviewCornerText() const;
+	UE_API FText GetTooltipTextForNode() const;
 
-	virtual TSharedRef<SWidget> CreateNodeBody();
+	UE_API virtual TSharedRef<SWidget> CreateNodeBody();
 };
+
+#undef UE_API

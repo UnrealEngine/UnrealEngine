@@ -5,6 +5,8 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API UNREALED_API
+
 class FEditorViewportClient;
 
 DECLARE_DELEGATE_RetVal(bool, FOnIsViewportSelectionLimited);
@@ -15,24 +17,24 @@ DECLARE_DELEGATE_RetVal(FText, FOnGetViewportSelectionLimitedText);
  * Creates a link between a viewport and an outside module without requiring extra dependencies.
  * This could be moved to Editor/UnrealEd module to allow other modules that may need this functionality to access.
  */
-class UNREALED_API FEditorViewportSelectabilityBridge
+class FEditorViewportSelectabilityBridge
 {
 public:
 	FEditorViewportSelectabilityBridge() = delete;
-	FEditorViewportSelectabilityBridge(const TWeakPtr<FEditorViewportClient>& InEditorViewportClientWeak);
+	UE_API FEditorViewportSelectabilityBridge(const TWeakPtr<FEditorViewportClient>& InEditorViewportClientWeak);
 
 	/** @return Delegate used to check if viewport selection is limited */
-	FOnIsViewportSelectionLimited& OnIsViewportSelectionLimited();
-	bool IsViewportSelectionLimited() const;
+	UE_API FOnIsViewportSelectionLimited& OnIsViewportSelectionLimited();
+	UE_API bool IsViewportSelectionLimited() const;
 
 	/** @return Delegate used to check if an object is selectable in the viewport */
-	FOnIsObjectSelectableInViewport& OnGetIsObjectSelectableInViewport();
+	UE_API FOnIsObjectSelectableInViewport& OnGetIsObjectSelectableInViewport();
 	/** @return True if the specified object is selectable in the viewport and not made unselectable by the Sequencer selection limiting */
-	bool IsObjectSelectableInViewport(UObject* const InObject) const;
+	UE_API bool IsObjectSelectableInViewport(UObject* const InObject) const;
 
 	/** @return Delegate used to get the text to display in the viewport when selection is limited */
-	FOnGetViewportSelectionLimitedText& OnGetViewportSelectionLimitedText();
-	FText GetViewportSelectionLimitedText() const;
+	UE_API FOnGetViewportSelectionLimitedText& OnGetViewportSelectionLimitedText();
+	UE_API FText GetViewportSelectionLimitedText() const;
 
 private:
 	TWeakPtr<FEditorViewportClient> EditorViewportClientWeak;
@@ -41,3 +43,5 @@ private:
 	FOnIsObjectSelectableInViewport GetIsObjectSelectableInViewportDelegate;
 	FOnGetViewportSelectionLimitedText GetViewportSelectionLimitedTextDelegate;
 };
+
+#undef UE_API

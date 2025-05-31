@@ -8,6 +8,8 @@
 #include "MVVM/Extensions/DynamicExtensionContainer.h"
 #include "MVVM/ViewModelPtr.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 
 namespace UE::Sequencer
@@ -23,11 +25,11 @@ EnumType CombinePropagatedChildFlags(EnumType ParentFlags, EnumType CombinedChil
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FPreUpdateCachesEvent, FViewModelPtr);
 
-class SEQUENCERCORE_API IHierarchicalCache
+class IHierarchicalCache
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IHierarchicalCache)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IHierarchicalCache)
 
 	virtual ~IHierarchicalCache(){}
 
@@ -38,27 +40,27 @@ public:
 };
 
 
-class SEQUENCERCORE_API FHierarchicalCacheExtension
+class FHierarchicalCacheExtension
 	: public IDynamicExtension
 {
 public:
 
-	~FHierarchicalCacheExtension();
+	UE_API ~FHierarchicalCacheExtension();
 
 	FPreUpdateCachesEvent PreUpdateCachesEvent;
 
-	void Initialize(const FViewModelPtr& InRootModel);
+	UE_API void Initialize(const FViewModelPtr& InRootModel);
 
-	void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
+	UE_API void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
-	void OnHierarchyUpdated();
+	UE_API void OnHierarchyUpdated();
 
-	void UpdateCachedFlags();
-	void UpdateAllCachedFlags(const FViewModelPtr& ViewModel, TArrayView<IHierarchicalCache* const> HierarchicalCaches);
+	UE_API void UpdateCachedFlags();
+	UE_API void UpdateAllCachedFlags(const FViewModelPtr& ViewModel, TArrayView<IHierarchicalCache* const> HierarchicalCaches);
 
 private:
 
-	void UpdateCachedFlagsForModel(const FViewModelPtr& ViewModel, TArrayView<IHierarchicalCache* const> HierarchicalCaches);
+	UE_API void UpdateCachedFlagsForModel(const FViewModelPtr& ViewModel, TArrayView<IHierarchicalCache* const> HierarchicalCaches);
 
 protected:
 
@@ -147,3 +149,4 @@ protected:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

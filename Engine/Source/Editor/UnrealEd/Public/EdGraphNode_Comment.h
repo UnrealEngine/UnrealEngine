@@ -87,11 +87,11 @@ public:
 	//~ End UObject Interface
 
 	//~ Begin UEdGraphNode Interface
-	UNREALED_API virtual void AllocateDefaultPins() override {}
+	virtual void AllocateDefaultPins() override {}
 	UNREALED_API virtual FText GetTooltipText() const override;
 	UNREALED_API virtual FLinearColor GetNodeCommentColor() const override;
 	UNREALED_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UNREALED_API virtual bool ShouldOverridePinNames() const override { return true; }
+	virtual bool ShouldOverridePinNames() const override { return true; }
 	UNREALED_API virtual FText GetPinNameOverride(const UEdGraphPin& Pin) const override;
 	UNREALED_API virtual void ResizeNode(const FVector2f& NewSize) override;
 	UNREALED_API virtual void PostPlacedNewNode() override;
@@ -115,7 +115,7 @@ public:
 	UNREALED_API const FCommentNodeSet& GetNodesUnderComment() const;
 
 	/** Return the font size of the comment */
-	UNREALED_API virtual int32 GetFontSize() const { return FontSize; }
+	virtual int32 GetFontSize() const { return FontSize; }
 
 	/** Override the default selection state of this graph node */
 	enum class ESelectionState : uint8 { Inherited, Selected, Deselected };

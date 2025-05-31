@@ -14,6 +14,8 @@
 #include "TrackEditors/PropertyTrackEditors/BoolPropertyTrackEditor.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FMenuBuilder;
 class ISequencer;
 class ISequencerTrackEditor;
@@ -29,7 +31,7 @@ struct FGuid;
 /**
  * A property track editor for controlling the lifetime of a sapwnable object
  */
-class MOVIESCENETOOLS_API FSpawnTrackEditor
+class FSpawnTrackEditor
 	// TODO: Don't derive from bool property track editor here since it doesn't actually edit
 	// bool property tracks.
 	: public FBoolPropertyTrackEditor
@@ -42,7 +44,7 @@ public:
 	 * @param InSequencer The sequencer instance to be used by this tool.
 	 * @return The new instance of this class.
 	 */
-	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> InSequencer);
+	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 public:
 
@@ -51,22 +53,24 @@ public:
 	 *
 	 * @param InSequencer The sequencer instance to be used by this tool.
 	 */
-	FSpawnTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FSpawnTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 public:
 
 	// ISequencerTrackEditor interface
 
-	virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
-	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	UE_API virtual UMovieSceneTrack* AddTrack(UMovieScene* FocusedMovieScene, const FGuid& ObjectHandle, TSubclassOf<class UMovieSceneTrack> TrackClass, FName UniqueTypeName) override;
+	UE_API virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override  { return TSharedPtr<SWidget>(); }
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override { return false; }
-	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
-    virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
+    UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 
 private:
 
 	/** Callback for executing the "Add Spawn Track" menu entry. */
-	void HandleAddSpawnTrackMenuEntryExecute(TArray<FGuid> ObjectBindings);
-	bool CanAddSpawnTrack(FGuid ObjectBinding) const;
+	UE_API void HandleAddSpawnTrackMenuEntryExecute(TArray<FGuid> ObjectBindings);
+	UE_API bool CanAddSpawnTrack(FGuid ObjectBinding) const;
 };
+
+#undef UE_API

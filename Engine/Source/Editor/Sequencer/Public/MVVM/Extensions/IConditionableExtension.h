@@ -6,6 +6,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/Extensions/HierarchicalCacheExtension.h"
 
+#define UE_API SEQUENCER_API
+
 class UMovieSceneCondition;
 
 namespace UE
@@ -23,11 +25,11 @@ namespace UE
 		/**
 		 * An extension for models that can have conditions
 		 */
-		class SEQUENCER_API IConditionableExtension
+		class IConditionableExtension
 		{
 		public:
 
-			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IConditionableExtension)
+			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IConditionableExtension)
 
 			virtual ~IConditionableExtension() {}
 
@@ -57,19 +59,20 @@ namespace UE
 		};
 		ENUM_CLASS_FLAGS(ECachedConditionState)
 
-		class SEQUENCER_API FConditionStateCacheExtension
+		class FConditionStateCacheExtension
 			: public TFlagStateCacheExtension<ECachedConditionState>
 		{
 		public:
 
-			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FConditionStateCacheExtension);
+			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FConditionStateCacheExtension);
 
 		private:
 
-			ECachedConditionState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
-			void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedConditionState& OutThisModelFlags, ECachedConditionState& OutPropagateToParentFlags) override;
+			UE_API ECachedConditionState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
+			UE_API void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedConditionState& OutThisModelFlags, ECachedConditionState& OutPropagateToParentFlags) override;
 		};
 
 	} // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

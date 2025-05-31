@@ -29,6 +29,8 @@
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FDragDropEvent;
 class FDragDropOperation;
 class FPinValueInspectorTooltip;
@@ -51,7 +53,7 @@ struct FSlateBrush;
 // FGraphPinHandle
 
 /** A handle to a pin, defined by its owning node's GUID, and the pin's name. Used to reference a pin without referring to its widget */
-struct GRAPHEDITOR_API FGraphPinHandle
+struct FGraphPinHandle
 {
 	/** The GUID of the node to which this pin belongs */
 	FGuid NodeGuid;
@@ -66,13 +68,13 @@ struct GRAPHEDITOR_API FGraphPinHandle
 	FGraphPinHandle() = default;
 
 	/** Constructor */
-	FGraphPinHandle(UEdGraphPin* InPin);
+	UE_API FGraphPinHandle(UEdGraphPin* InPin);
 
 	/** */
-	UEdGraphPin* GetPinObj(const SGraphPanel& InPanel) const;
+	UE_API UEdGraphPin* GetPinObj(const SGraphPanel& InPanel) const;
 
 	/** Find a pin widget in the specified panel from this handle */
-	TSharedPtr<class SGraphPin> FindInGraphPanel(const class SGraphPanel& InPanel) const;
+	UE_API TSharedPtr<class SGraphPin> FindInGraphPanel(const class SGraphPanel& InPanel) const;
 
 	/** */
 	bool IsValid() const
@@ -99,7 +101,7 @@ struct GRAPHEDITOR_API FGraphPinHandle
 /**
  * Represents a pin on a node in the GraphEditor
  */
-class GRAPHEDITOR_API SGraphPin : public SBorder
+class SGraphPin : public SBorder
 {
 public:
 
@@ -118,14 +120,14 @@ public:
 	 *
 	 * @param	InPin	The pin to create a widget for
 	 */
-	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
 
 public:
-	SGraphPin();
-	virtual ~SGraphPin();
+	UE_API SGraphPin();
+	UE_API virtual ~SGraphPin();
 
 	/** Set attribute for determining if pin is editable */
-	void SetIsEditable(TAttribute<bool> InIsEditable);
+	UE_API void SetIsEditable(TAttribute<bool> InIsEditable);
 
 	/** Retrieves the full horizontal box that contains the pin's row content */
 	TWeakPtr<SHorizontalBox> GetFullPinHorizontalRowWidget()
@@ -134,59 +136,59 @@ public:
 	}
 
 	/** Handle clicking on the pin */
-	virtual FReply OnPinMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnPinMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
 
 	/** Handle clicking on the pin name */
-	FReply OnPinNameMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply OnPinNameMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent);
 
 	// SWidget interface
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	virtual TSharedPtr<IToolTip> GetToolTip() override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual TSharedPtr<IToolTip> GetToolTip() override;
 	// End of SWidget interface
 
 	/** Refresh the level of detail applied to the pin name */
-	void RefreshLOD();
+	UE_API void RefreshLOD();
 
 public:
-	UEdGraphPin* GetPinObj() const;
+	UE_API UEdGraphPin* GetPinObj() const;
 
 	/** @param OwnerNode  The SGraphNode that this pin belongs to */
-	void SetOwner( const TSharedRef<SGraphNode> OwnerNode );
+	UE_API void SetOwner( const TSharedRef<SGraphNode> OwnerNode );
 
 	/** @param PinObj The UEdGraphPin object this pin widget represents */
-	void SetPinObj(UEdGraphPin* PinObj);
+	UE_API void SetPinObj(UEdGraphPin* PinObj);
 
 	/** @return whether this pin is incoming or outgoing */
-	EEdGraphPinDirection GetDirection() const;
+	UE_API EEdGraphPinDirection GetDirection() const;
 
 	/** @return whether this pin is an array value */
-	bool IsArray() const;
+	UE_API bool IsArray() const;
 
 	/** @return whether this pin is a set value */
-	bool IsSet() const;
+	UE_API bool IsSet() const;
 
 	/** @return whether this pin is a map value */
-	bool IsMap() const;
+	UE_API bool IsMap() const;
 
 	/** @return whether this pin is passed by mutable ref */
-	bool IsByMutableRef() const;
+	UE_API bool IsByMutableRef() const;
 
 	/** @return whether this pin is passed by mutable ref */
-	bool IsDelegate() const;
+	UE_API bool IsDelegate() const;
 
 	/** @return whether this pin is connected to another pin */
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
 	/** @return whether to fade out the pin's connections */
-	bool AreConnectionsFaded() const;
+	UE_API bool AreConnectionsFaded() const;
 
 	/** Tries to handle making a connection to another pin, depending on the schema and the pins it may do:  
 		 - Nothing
@@ -194,13 +196,13 @@ public:
 		 - Just make the new one
 		 @return Whether a connection was actually made or not
      */
-	virtual bool TryHandlePinConnection(SGraphPin& OtherSPin);
+	UE_API virtual bool TryHandlePinConnection(SGraphPin& OtherSPin);
 
 	/** @return Visibility based on whether or not we should show the inline editable text field for this pin */
-	virtual EVisibility GetDefaultValueVisibility() const;
+	UE_API virtual EVisibility GetDefaultValueVisibility() const;
 
 	/** Control whether we draw the label on this pin */
-	void SetShowLabel(bool bNewDrawLabel);
+	UE_API void SetShowLabel(bool bNewDrawLabel);
 
 	/** Allows the connection drawing policy to control the pin color */
 	void SetPinColorModifier(FLinearColor InColor)
@@ -226,19 +228,19 @@ public:
 	}
 
 	/** Set this pin to only be used to display default value */
-	void SetOnlyShowDefaultValue(bool bNewOnlyShowDefaultValue);
+	UE_API void SetOnlyShowDefaultValue(bool bNewOnlyShowDefaultValue);
 
 	/** If pin in node is visible at all */
-	EVisibility IsPinVisibleAsAdvanced() const;
+	UE_API EVisibility IsPinVisibleAsAdvanced() const;
 
 	/** Gets Node Offset */
-	UE::Slate::FDeprecateVector2DResult GetNodeOffset() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetNodeOffset() const;
 
 	/** Returns whether or not this pin is currently connectable */
-	bool GetIsConnectable() const;
+	UE_API bool GetIsConnectable() const;
 
 	/** Build the widget we should put into the 'default value' space, shown when nothing connected */
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget();
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget();
 
 	/** Get the widget created by GetDefaultValueWidget() */
 	TSharedRef<SWidget>	GetValueWidget() const { return ValueWidget.ToSharedRef(); }
@@ -247,7 +249,7 @@ public:
 	TSharedRef<SWrapBox> GetLabelAndValue() const { return LabelAndValue.ToSharedRef(); }
 
 	/** True if pin can be edited */
-	bool IsEditingEnabled() const;
+	UE_API bool IsEditingEnabled() const;
 
 	/** True if the pin's default value can be edited, false if it is read only */
 	bool GetDefaultValueIsEditable() const { return !GraphPinObj->bDefaultValueIsReadOnly; }
@@ -262,10 +264,10 @@ public:
 	void InvalidateGraphData() { bGraphDataInvalid = true; }
 
 	/** Override the visual look of the pin by providing two custom brushes */
-	void SetCustomPinIcon(const FSlateBrush* InConnectedBrush, const FSlateBrush* InDisconnectedBrush);
+	UE_API void SetCustomPinIcon(const FSlateBrush* InConnectedBrush, const FSlateBrush* InDisconnectedBrush);
 
 	/** @returns true if we have a valid PinValueInspector tooltip */
-	bool HasInteractiveTooltip() const;
+	UE_API bool HasInteractiveTooltip() const;
 
 	/** Enables or disables drag and drop on the pin */
 	void EnableDragAndDrop(bool bEnable) { bDragAndDropEnabled = bEnable; }
@@ -275,7 +277,7 @@ protected:
 	/** If true the graph pin subclass is responsible for setting the IsEnabled delegates for the aspects it cares about. If false, the default value widget enabling is done by the base class */
 	virtual bool DoesWidgetHandleSettingEditingEnabled() const { return false; }
 
-	FText GetPinLabel() const;
+	UE_API FText GetPinLabel() const;
 
 	/** If we should show the label on this pin */
 	EVisibility GetPinLabelVisibility() const
@@ -284,65 +286,65 @@ protected:
 	}
 
 	/** Get the widget we should put in the label space, which displays the name of the pin.*/
-	virtual TSharedRef<SWidget> GetLabelWidget(const FName& InPinLabelStyle);
+	UE_API virtual TSharedRef<SWidget> GetLabelWidget(const FName& InPinLabelStyle);
 
 	/** @return The brush with which to paint this graph pin's incoming/outgoing bullet point */
-	virtual const FSlateBrush* GetPinIcon() const;
+	UE_API virtual const FSlateBrush* GetPinIcon() const;
 
 	/** @return the brush which is to paint the 'secondary icon' for this pin, (e.g. value type for Map pins */
-	const FSlateBrush* GetSecondaryPinIcon() const;
+	UE_API const FSlateBrush* GetSecondaryPinIcon() const;
 
-	const FSlateBrush* GetPinBorder() const;
+	UE_API const FSlateBrush* GetPinBorder() const;
 	
 	/** @return The status brush to show after/before the name (on an input/output) */
-	virtual const FSlateBrush* GetPinStatusIcon() const;
+	UE_API virtual const FSlateBrush* GetPinStatusIcon() const;
 
 	/** @return Should we show a status brush after/before the name (on an input/output) */
-	virtual EVisibility GetPinStatusIconVisibility() const;
+	UE_API virtual EVisibility GetPinStatusIconVisibility() const;
 
 	/** Toggle the watch pinning */
-	virtual FReply ClickedOnPinStatusIcon();
+	UE_API virtual FReply ClickedOnPinStatusIcon();
 
 	/** @return The color that we should use to draw this pin */
-	virtual FSlateColor GetPinColor() const;
+	UE_API virtual FSlateColor GetPinColor() const;
 
 	/** @return The color that we should use to draw the highlight for this pin */
-	virtual FSlateColor GetHighlightColor() const;
+	UE_API virtual FSlateColor GetHighlightColor() const;
 
-	virtual FSlateColor GetPinDiffColor() const;
+	UE_API virtual FSlateColor GetPinDiffColor() const;
 
 	/** @return The secondary color that we should use to draw this pin (e.g. value color for Map pins) */
-	FSlateColor GetSecondaryPinColor() const;
+	UE_API FSlateColor GetSecondaryPinColor() const;
 
 	/** @return The color that we should use to draw this pin's text */
-	virtual FSlateColor GetPinTextColor() const;
+	UE_API virtual FSlateColor GetPinTextColor() const;
 
 	/** @return The tooltip to display for this pin */
-	FText GetTooltipText() const;
+	UE_API FText GetTooltipText() const;
 
 	/** Gets the window location (in screen coords) for an interactive tooltip (e.g. pin value inspector) */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	void GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) const;
-	void GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const;
+	UE_API void GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) const;
+	UE_API void GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const;
 
-	TOptional<EMouseCursor::Type> GetPinCursor() const;
+	UE_API TOptional<EMouseCursor::Type> GetPinCursor() const;
 
 	/** Spawns a FDragConnection or similar class for the pin drag event */
-	virtual TSharedRef<FDragDropOperation> SpawnPinDragEvent(const TSharedRef<class SGraphPanel>& InGraphPanel, const TArray< TSharedRef<SGraphPin> >& InStartingPins);
+	UE_API virtual TSharedRef<FDragDropOperation> SpawnPinDragEvent(const TSharedRef<class SGraphPanel>& InGraphPanel, const TArray< TSharedRef<SGraphPin> >& InStartingPins);
 
 	// Should we use low-detail pin names?
-	virtual bool UseLowDetailPinNames() const;
+	UE_API virtual bool UseLowDetailPinNames() const;
 
 	/** Determines the pin's visibility based on the LOD factor, when it is low LOD, no hit test will occur */
-	EVisibility GetPinVisiblity() const;
+	UE_API EVisibility GetPinVisiblity() const;
 
 public:
 
 	/** Returns the current pin image widget that is being used */
-	TSharedPtr<SWidget> GetPinImageWidget() const;
+	UE_API TSharedPtr<SWidget> GetPinImageWidget() const;
 
 	/** Sets the pin widget for this pin */
-	void SetPinImageWidget(TSharedRef<SWidget> NewWidget);
+	UE_API void SetPinImageWidget(TSharedRef<SWidget> NewWidget);
 
 protected:
 	/** The GraphNode that owns this pin */
@@ -432,3 +434,5 @@ private:
 	TSharedPtr<SLevelOfDetailBranchNode> PinNameLODBranchNode;
 	friend class SGraphPanel;
 };
+
+#undef UE_API

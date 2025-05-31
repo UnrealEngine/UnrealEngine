@@ -44,7 +44,7 @@ class UPropertyBagEdGraphDragAndDrop : public UInterface
  * Note: The base handler class currently climbs down ownership from Graph->Pin, so if only the graph is valid, it will
  * attempt the graph panel drop through the pins' or nodes' parent graph.
  */
-class STRUCTUTILSEDITOR_API IPropertyBagEdGraphDragAndDrop
+class IPropertyBagEdGraphDragAndDrop
 {
 	GENERATED_BODY()
 
@@ -69,7 +69,7 @@ class UPropertyBagEdGraph : public UPropertyBagEdGraphDragAndDrop
  * Usage: This interface to be inherited by custom subclasses of UEdGraph for full implementation of all StructUtils
  * editor graph integration features.
  */
-class STRUCTUTILSEDITOR_API IPropertyBagEdGraph : public IPropertyBagEdGraphDragAndDrop
+class IPropertyBagEdGraph : public IPropertyBagEdGraphDragAndDrop
 {
 	GENERATED_BODY()
 };

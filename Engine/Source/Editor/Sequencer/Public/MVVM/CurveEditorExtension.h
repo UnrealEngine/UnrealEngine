@@ -11,6 +11,8 @@
 #include "Tree/ICurveEditorTreeItem.h"
 #include "STemporarilyFocusedSpinBox.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencer;
 class IPropertyTypeCustomization;
 class SCurveEditorPanel;
@@ -25,28 +27,28 @@ namespace Sequencer
 
 class FSequencerEditorViewModel;
 
-class SEQUENCER_API FCurveEditorExtension : public IDynamicExtension
+class FCurveEditorExtension : public IDynamicExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FCurveEditorExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FCurveEditorExtension)
 
-	FCurveEditorExtension();
+	UE_API FCurveEditorExtension();
 
-	virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
+	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
 	/** Creates the curve editor view-model and widget */
-	void CreateCurveEditor(const FTimeSliderArgs& TimeSliderArgs);
+	UE_API void CreateCurveEditor(const FTimeSliderArgs& TimeSliderArgs);
 
 	/** Gets the curve editor view-model */
 	TSharedPtr<FCurveEditor> GetCurveEditor() const { return CurveEditorModel; }
 
 	/** Opens the curve editor */
-	void OpenCurveEditor();
+	UE_API void OpenCurveEditor();
 	/** Returns whether the curve editor is open */
-	bool IsCurveEditorOpen() const;
+	UE_API bool IsCurveEditorOpen() const;
 	/** Closes the curve editor */
-	void CloseCurveEditor();
+	UE_API void CloseCurveEditor();
 
 	/** Curve editor tree widget */
 	TSharedPtr<SCurveEditorTree> GetCurveEditorTreeView() const { return CurveEditorTreeView; }
@@ -54,23 +56,23 @@ public:
 	/**
 	 * Synchronize curve editor selection with sequencer outliner selection on the next update.
 	 */
-	void RequestSyncSelection();
+	UE_API void RequestSyncSelection();
 
 
 public:
 
-	static const FName CurveEditorTabName;
+	static UE_API const FName CurveEditorTabName;
 
 private:
 
 	/** Get the default key attributes to apply to newly created keys on the curve editor */
-	FKeyAttributes GetDefaultKeyAttributes() const;
+	UE_API FKeyAttributes GetDefaultKeyAttributes() const;
 
 	/** Syncs the selection of the curve editor with that of the sequencer */
-	void SyncSelection();
+	UE_API void SyncSelection();
 
 	/** Executed when the filter class has changed */
-	void FilterClassChanged();
+	UE_API void FilterClassChanged();
 
 private:
 
@@ -98,3 +100,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

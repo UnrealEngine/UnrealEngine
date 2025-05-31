@@ -5,18 +5,20 @@
 #include "ISceneOutlinerMode.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 
+#define UE_API SCENEOUTLINER_API
+
 namespace SceneOutliner
 {
 	/** Functor which can be used to get weak actor pointers from a selection */
-	struct SCENEOUTLINER_API FWeakActorSelector
+	struct FWeakActorSelector
 	{
-		bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, TWeakObjectPtr<AActor>& DataOut) const;
+		UE_API bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, TWeakObjectPtr<AActor>& DataOut) const;
 	};
 
 	/** Functor which can be used to get actors from a selection including component parents */
-	struct SCENEOUTLINER_API FActorSelector
+	struct FActorSelector
 	{
-		bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, AActor*& ActorPtrOut) const;
+		UE_API bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, AActor*& ActorPtrOut) const;
 	};
 
 	struct UE_DEPRECATED(5.4, "Use FActorHandleSelector instead") FActorDescSelector
@@ -25,13 +27,13 @@ namespace SceneOutliner
 	};
 
 	/** Functor which can be used to get actor descriptors from a selection  */
-	struct SCENEOUTLINER_API FActorHandleSelector
+	struct FActorHandleSelector
 	{
-		bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, FWorldPartitionHandle& ActorHandleOut) const;
+		UE_API bool operator()(const TWeakPtr<ISceneOutlinerTreeItem>& Item, FWorldPartitionHandle& ActorHandleOut) const;
 	};
 }
 
-struct SCENEOUTLINER_API FActorModeParams
+struct FActorModeParams
 {
 	FActorModeParams() {}
 
@@ -60,7 +62,7 @@ struct SCENEOUTLINER_API FActorModeParams
 	bool bSearchComponentsByActorName = false;
 };
 
-class SCENEOUTLINER_API FActorMode : public ISceneOutlinerMode
+class FActorMode : public ISceneOutlinerMode
 {
 public:
 	struct EItemSortOrder
@@ -68,57 +70,57 @@ public:
 		enum Type { World = 0, Level = 10, Folder = 20, Actor = 30 };
 	};
 	
-	FActorMode(const FActorModeParams& Params);
-	virtual ~FActorMode();
+	UE_API FActorMode(const FActorModeParams& Params);
+	UE_API virtual ~FActorMode();
 
-	virtual void Rebuild() override;
+	UE_API virtual void Rebuild() override;
 
-	void BuildWorldPickerMenu(FMenuBuilder& MenuBuilder);
+	UE_API void BuildWorldPickerMenu(FMenuBuilder& MenuBuilder);
 
 	virtual void SynchronizeSelection() override { SynchronizeActorSelection(); }
 
-	virtual void OnFilterTextChanged(const FText& InFilterText) override;
+	UE_API virtual void OnFilterTextChanged(const FText& InFilterText) override;
 
-	virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 
-	static bool IsActorDisplayable(const SSceneOutliner* SceneOutliner, const AActor* Actor, bool bShowLevelInstanceContent = false);
-	static bool IsActorLevelDisplayable(ULevel* InLevel);
+	static UE_API bool IsActorDisplayable(const SSceneOutliner* SceneOutliner, const AActor* Actor, bool bShowLevelInstanceContent = false);
+	static UE_API bool IsActorLevelDisplayable(ULevel* InLevel);
 
-	virtual FFolder::FRootObject GetRootObject() const override;
-	virtual FFolder::FRootObject GetPasteTargetRootObject() const override;
+	UE_API virtual FFolder::FRootObject GetRootObject() const override;
+	UE_API virtual FFolder::FRootObject GetPasteTargetRootObject() const override;
 
-	virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const override;
-	virtual bool CanPopulate() const override;
+	UE_API virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual bool CanPopulate() const override;
 	
-	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
-	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	UE_API virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+	UE_API virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
+	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
 
 
 private:
 	/** Called when the user selects a world in the world picker menu */
-	void OnSelectWorld(TWeakObjectPtr<UWorld> World);
+	UE_API void OnSelectWorld(TWeakObjectPtr<UWorld> World);
 private:
 	/* Private Helpers */
 
-	void ChooseRepresentingWorld();
-	bool IsWorldChecked(TWeakObjectPtr<UWorld> World) const;
-	bool GetFolderNamesFromPayload(const FSceneOutlinerDragDropPayload& InPayload, TArray<FName>& OutFolders, FFolder::FRootObject& OutCommonRootObject) const;
+	UE_API void ChooseRepresentingWorld();
+	UE_API bool IsWorldChecked(TWeakObjectPtr<UWorld> World) const;
+	UE_API bool GetFolderNamesFromPayload(const FSceneOutlinerDragDropPayload& InPayload, TArray<FName>& OutFolders, FFolder::FRootObject& OutCommonRootObject) const;
 
 protected:
-	void SynchronizeActorSelection();
-	virtual bool IsActorDisplayable(const AActor* InActor) const;
+	UE_API void SynchronizeActorSelection();
+	UE_API virtual bool IsActorDisplayable(const AActor* InActor) const;
 
 	/** Set the Scene Outliner attached to this mode as the most recently used outliner in the Level Editor */
-	void SetAsMostRecentOutliner() const;
+	UE_API void SetAsMostRecentOutliner() const;
 
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
+	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 
 	// Called when actors are attached to a parent actor via drag and drop
 	virtual void OnActorsAttached(AActor* ParentActor, TArray<TWeakObjectPtr<AActor>> ChildActors) const {}
 	
-	FFolder GetWorldDefaultRootFolder() const;
+	UE_API FFolder GetWorldDefaultRootFolder() const;
 protected:
 	/** The world which we are currently representing */
 	TWeakObjectPtr<UWorld> RepresentingWorld;
@@ -151,3 +153,5 @@ protected:
 	/** Should Outliner Tree get collapsed on selection, except for the item that was just selected */
 	bool bCollapseOutlinerTreeOnNewSelection;
 };
+
+#undef UE_API

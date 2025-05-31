@@ -8,18 +8,20 @@
 #include "Templates/SharedPointer.h"
 #include "WorldPartition/Filter/WorldPartitionActorFilterMode.h"
 
+#define UE_API WORLDPARTITIONEDITOR_API
+
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 class ISceneOutliner;
 
 // Registered (FLevelInstanceEditorModule::StartupModule) Property Customization for properties of type FWorldPartitionActorFilter
-struct WORLDPARTITIONEDITOR_API FWorldPartitionActorFilterPropertyTypeCustomization : public IPropertyTypeCustomization
+struct FWorldPartitionActorFilterPropertyTypeCustomization : public IPropertyTypeCustomization
 {
 public:
-	~FWorldPartitionActorFilterPropertyTypeCustomization();
+	UE_API ~FWorldPartitionActorFilterPropertyTypeCustomization();
 
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {}
 
 private:
@@ -29,3 +31,5 @@ private:
 	FDelegateHandle WorldPartitionActorFilterChangedHandle;
 	TSharedPtr<ISceneOutliner> SceneOutliner;
 };
+
+#undef UE_API

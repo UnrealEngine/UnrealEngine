@@ -7,10 +7,12 @@
 #include "Widgets/Views/STableRow.h"
 #include "PoseWatchManagerStandaloneTypes.h"
 
+#define UE_API PERSONA_API
+
 class UToolMenu;
 class SPoseWatchManager;
 
-struct PERSONA_API IPoseWatchManagerTreeItem : TSharedFromThis<IPoseWatchManagerTreeItem>
+struct IPoseWatchManagerTreeItem : TSharedFromThis<IPoseWatchManagerTreeItem>
 {
 	friend SPoseWatchManager;
 
@@ -118,7 +120,7 @@ protected:
 	TSet<TWeakPtr<IPoseWatchManagerTreeItem>> Children;
 
 	/** Static type identifier for the base class tree item */
-	static const EPoseWatchTreeItemType Type;
+	static UE_API const EPoseWatchTreeItemType Type;
 
 	/** Tree item type identifier */
 	EPoseWatchTreeItemType TreeType;
@@ -133,3 +135,5 @@ template <> inline IPoseWatchManagerTreeItem* IPoseWatchManagerTreeItem::CastTo<
 {
 	return this;
 }
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Containers/Set.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UGizmoEditorStateTarget;
 class UEditorTransformGizmoContextObject;
 class UTransformGizmo;
@@ -17,27 +19,27 @@ class FEditorViewportClient;
  * FEditorTransformGizmoDataBinder is a helper class for binding a UTransformGizmo to a FEditorModeTools
  */
 
-class EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorTransformGizmoDataBinder : public TSharedFromThis<FEditorTransformGizmoDataBinder>
+class FEditorTransformGizmoDataBinder : public TSharedFromThis<FEditorTransformGizmoDataBinder>
 {
 public:
 
-	virtual ~FEditorTransformGizmoDataBinder();
+	UE_API virtual ~FEditorTransformGizmoDataBinder();
 	
 	/**
 	 * Makes it so that the gizmo binder attaches to any gizmos created by the context object
 	 * in the future. The binding is automatically removed if FEditorTransformGizmoDataBinder is
 	 * destroyed.
 	 */
-	void BindToGizmoContextObject(UEditorTransformGizmoContextObject* InContextObject);
+	UE_API void BindToGizmoContextObject(UEditorTransformGizmoContextObject* InContextObject);
 
 	/** Used for binding to context object, called from the OnGizmoCreated delegate. */
-	void BindToUninitializedGizmo(UTransformGizmo* Gizmo);
+	UE_API void BindToUninitializedGizmo(UTransformGizmo* Gizmo);
 	
 	/** Binds to a specific gizmo for tracking. Requires ActiveTarget to be set. */
-	void BindToInitializedGizmo(UTransformGizmo* InGizmo, UTransformProxy* InProxy);
+	UE_API void BindToInitializedGizmo(UTransformGizmo* InGizmo, UTransformProxy* InProxy);
 	
 	/** Unbinds from a given gizmo. Done automatically for gizmos when their ActiveTarget is cleared. */
-	void UnbindFromGizmo(UTransformGizmo* InGizmo, UTransformProxy* InProxy);
+	UE_API void UnbindFromGizmo(UTransformGizmo* InGizmo, UTransformProxy* InProxy);
 
 private:
 
@@ -49,12 +51,13 @@ private:
 	/** Weak ptr to the context so we can interface with the current mode manager */
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakContext;
 
-	FEditorViewportClient* GetViewportClient() const;
+	UE_API FEditorViewportClient* GetViewportClient() const;
 
-	void OnProxyBeginTransformEdit(UTransformProxy* InTransformProxy);
-	void OnProxyTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform);
-	void OnProxyEndTransformEdit(UTransformProxy* InTransformProxy);
+	UE_API void OnProxyBeginTransformEdit(UTransformProxy* InTransformProxy);
+	UE_API void OnProxyTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform);
+	UE_API void OnProxyEndTransformEdit(UTransformProxy* InTransformProxy);
 
 	bool bHasTransformChanged = false;
 };
 
+#undef UE_API

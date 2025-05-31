@@ -5,6 +5,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/SlateDelegates.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class SMenuAnchor;
 
 namespace UE::Sequencer
@@ -12,7 +14,7 @@ namespace UE::Sequencer
 
 class IOutlinerExtension;
 
-class SEQUENCERCORE_API SOutlinerColumnButton : public SCompoundWidget
+class SOutlinerColumnButton : public SCompoundWidget
 {
 public:
 
@@ -30,13 +32,13 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
-	FSlateColor GetColorAndOpacity() const;
+	UE_API FSlateColor GetColorAndOpacity() const;
 
-	FReply ToggleMenu();
+	UE_API FReply ToggleMenu();
 
 private:
 
@@ -45,3 +47,5 @@ private:
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeatures.h"
 
+#define UE_API REWINDDEBUGGERINTERFACE_API
+
 
 // IRewindDebuggerExtension 
 //
@@ -13,10 +15,10 @@
 
 class IRewindDebugger;
 
-class REWINDDEBUGGERINTERFACE_API IRewindDebuggerExtension : public IModularFeature
+class IRewindDebuggerExtension : public IModularFeature
 {
 public:
-	static const FName ModularFeatureName;
+	static UE_API const FName ModularFeatureName;
 
 	// debugging name for this extension
 	virtual FString GetName() { return TEXT("RewindDebugger Extension"); }
@@ -33,3 +35,5 @@ public:
 	// called when recording is unloaded
 	virtual void Clear(IRewindDebugger* RewindDebugger) {};
 };
+
+#undef UE_API

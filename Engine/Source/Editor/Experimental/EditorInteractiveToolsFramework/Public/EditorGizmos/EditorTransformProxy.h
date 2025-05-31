@@ -14,6 +14,8 @@
 
 #include "EditorTransformProxy.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UEditorTransformGizmoContextObject;
 class FEditorViewportClient;
 class UObject;
@@ -25,8 +27,8 @@ class UObject;
  * 
  * This defaults internally to GLevelEditorModeManager() if none provided when constructing the proxy.
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UEditorTransformProxy : public UTransformProxy
+UCLASS(MinimalAPI, Transient)
+class UEditorTransformProxy : public UTransformProxy
 {
 	GENERATED_BODY()
 public:
@@ -34,7 +36,7 @@ public:
 	/**
 	 * @return the stored transform for currently selected objects.
 	 */
-	virtual FTransform GetTransform() const override;
+	UE_API virtual FTransform GetTransform() const override;
 
 	/**
 	 * Unimplemented - all updates to the Editor transform proxy MUST be made by calling the Input delta methods.
@@ -45,23 +47,24 @@ public:
 	}
 
 	/** Input translate delta to be applied in world space of the current transform. */
-	virtual void InputTranslateDelta(const FVector& InDeltaTranslate, EAxisList::Type InAxisList);
+	UE_API virtual void InputTranslateDelta(const FVector& InDeltaTranslate, EAxisList::Type InAxisList);
 
 	/** Input rotation delta to be applied in local space of the current transform. */
-	virtual void InputRotateDelta(const FRotator& InDeltaRotate, EAxisList::Type InAxisList);
+	UE_API virtual void InputRotateDelta(const FRotator& InDeltaRotate, EAxisList::Type InAxisList);
 
 	/** Input scale delta to be applied in local space of the current transform. */
-	virtual void InputScaleDelta(const FVector& InDeltaScale, EAxisList::Type InAxisList);
+	UE_API virtual void InputScaleDelta(const FVector& InDeltaScale, EAxisList::Type InAxisList);
 
 	/** Set legacy widget axis temporarily because FEditorViewportClient overrides may expect it */
-	void SetCurrentAxis(const EAxisList::Type InAxisList) const;
+	UE_API void SetCurrentAxis(const EAxisList::Type InAxisList) const;
 
-	static UEditorTransformProxy* CreateNew(const UEditorTransformGizmoContextObject* InContext = nullptr);
+	static UE_API UEditorTransformProxy* CreateNew(const UEditorTransformGizmoContextObject* InContext = nullptr);
 	
 private:
 	
-	FEditorViewportClient* GetViewportClient() const;
+	UE_API FEditorViewportClient* GetViewportClient() const;
 
 	TWeakObjectPtr<const UEditorTransformGizmoContextObject> WeakContext;
 };
 
+#undef UE_API

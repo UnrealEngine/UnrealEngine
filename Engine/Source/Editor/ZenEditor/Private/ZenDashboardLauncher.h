@@ -13,7 +13,7 @@
 namespace UE::Zen
 {
 
-class ZENEDITOR_API FZenDashboardLauncher : public TSharedFromThis<FZenDashboardLauncher>
+class FZenDashboardLauncher : public TSharedFromThis<FZenDashboardLauncher>
 {
 public:
 	enum class EStartZenDashboardResult : uint32
@@ -28,7 +28,7 @@ public:
 	UE_API FZenDashboardLauncher();
 	UE_API ~FZenDashboardLauncher();
 	
-	static UE_API const TSharedPtr<FZenDashboardLauncher>& Get()
+	static const TSharedPtr<FZenDashboardLauncher>& Get()
 	{
 		if (!Instance)
 		{
@@ -69,13 +69,13 @@ private:
 	 * Attempts building ZenDashboard via UAT, will launch with forwarded parameters if successful.
 	 * Assumes that the ZenDashboard Executable in path belongs to this engine.
 	 */
-	void BuildZenDashboard(const FString& Path, const FString& LaunchParameters, StartZenDashboardCallback Callback);
+	UE_API void BuildZenDashboard(const FString& Path, const FString& LaunchParameters, StartZenDashboardCallback Callback);
 
 private:
 	/** The process handler of ZenDashboard. */
 	FProcHandle ZenDashboardHandle;
 
-	static TSharedPtr<FZenDashboardLauncher> Instance;
+	static UE_API TSharedPtr<FZenDashboardLauncher> Instance;
 };
 
 } // namespace UE::Zen

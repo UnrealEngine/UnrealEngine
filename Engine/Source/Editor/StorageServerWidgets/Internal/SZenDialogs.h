@@ -8,14 +8,18 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API STORAGESERVERWIDGETS_API
+
 class SWidget;
 
-class STORAGESERVERWIDGETS_API SZenStoreStausDialog : public SCompoundWidget
+class SZenStoreStausDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SZenStoreStausDialog) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 };
+
+#undef UE_API

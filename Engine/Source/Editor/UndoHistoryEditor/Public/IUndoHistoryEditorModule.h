@@ -8,7 +8,7 @@
 
 UNDOHISTORYEDITOR_API extern const FName UndoHistoryTabName;
 
-class UNDOHISTORYEDITOR_API IUndoHistoryEditorModule : public IModuleInterface
+class IUndoHistoryEditorModule : public IModuleInterface
 {
 public:
 

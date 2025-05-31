@@ -17,6 +17,8 @@
 #include "VREditorModeBase.h"
 #include "VREditorMode.generated.h"
 
+#define UE_API VREDITOR_API
+
 class AActor;
 class FEditorViewportClient;
 class SLevelViewport;
@@ -50,29 +52,29 @@ namespace VRActionTypes
 /**
  * VR Editor Mode. Extends editor viewports with functionality for VR controls and object manipulation
  */
-UCLASS( Abstract, Transient )
-class VREDITOR_API UVREditorMode : public UVREditorModeBase
+UCLASS(MinimalAPI,  Abstract, Transient )
+class UVREditorMode : public UVREditorModeBase
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor */
-	UVREditorMode();
+	UE_API UVREditorMode();
 
 	/** Overrides the HMD device type, which is otherwise derived from the XR system name. */
-	void SetHMDDeviceTypeOverride( FName InOverrideType );
+	UE_API void SetHMDDeviceTypeOverride( FName InOverrideType );
 
 	//~ Begin UEditorWorldExtension interface
 
 	/** Initialize the VREditor */
-	virtual void Init() override;
+	UE_API virtual void Init() override;
 
 	/** Shutdown the VREditor */
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 
 protected:
-	virtual void TransitionWorld(UWorld* NewWorld, EEditorWorldExtensionTransitionState TransitionState) override;
+	UE_API virtual void TransitionWorld(UWorld* NewWorld, EEditorWorldExtensionTransitionState TransitionState) override;
 
 	//~ End UEditorWorldExtension interface
 
@@ -86,16 +88,16 @@ public:
 	virtual bool ShouldDisplayExperimentalWarningOnEntry() const { return true; }
 
 	/** When the user actually enters the VR Editor mode */
-	virtual void Enter() override;
+	UE_API virtual void Enter() override;
 
 	/** When the user leaves the VR Editor mode */
-	virtual void Exit( bool bShouldDisableStereo ) override;
+	UE_API virtual void Exit( bool bShouldDisableStereo ) override;
 
 	/** Tick before the ViewportWorldInteraction is ticked */
-	void PreTick( const float DeltaTime );
+	UE_API void PreTick( const float DeltaTime );
 
 	/** Tick after the ViewportWorldInteraction is ticked */
-	void PostTick( const float DeltaTime );
+	UE_API void PostTick( const float DeltaTime );
 
 	/** Returns true if the user wants to exit this mode */
 	virtual bool WantsToExitMode() const override
@@ -103,38 +105,38 @@ public:
 		return bWantsToExitMode;
 	}
 
-	void AllocateInteractors();
+	UE_API void AllocateInteractors();
 
 	/** Call this to start exiting VR mode */
-	void StartExitingVRMode();
+	UE_API void StartExitingVRMode();
 
-	virtual bool GetLaserForHand(EControllerHand InHand, FVector& OutLaserStart, FVector& OutLaserEnd) const override;
+	UE_API virtual bool GetLaserForHand(EControllerHand InHand, FVector& OutLaserStart, FVector& OutLaserEnd) const override;
 
 	/** Gets the world space transform of the calibrated VR room origin.  When using a seated VR device, this will feel like the
 	camera's world transform (before any HMD positional or rotation adjustments are applied.) */
-	virtual FTransform GetRoomTransform() const override;
+	UE_API virtual FTransform GetRoomTransform() const override;
 
 	/** Sets a new transform for the room, in world space.  This is basically setting the editor's camera transform for the viewport */
-	void SetRoomTransform( const FTransform& NewRoomTransform );
+	UE_API void SetRoomTransform( const FTransform& NewRoomTransform );
 
 	/** Gets the transform of the user's HMD in room space */
-	FTransform GetRoomSpaceHeadTransform() const;
+	UE_API FTransform GetRoomSpaceHeadTransform() const;
 
 	/**
 	 * Gets the world space transform of the HMD (head)
 	 *
 	 * @return	World space space HMD transform
 	 */
-	virtual FTransform GetHeadTransform() const override;
+	UE_API virtual FTransform GetHeadTransform() const override;
 
 	/** Gets access to the world interaction system (const) */
-	const class UViewportWorldInteraction& GetWorldInteraction() const;
+	UE_API const class UViewportWorldInteraction& GetWorldInteraction() const;
 
 	/** Gets access to the world interaction system */
-	class UViewportWorldInteraction& GetWorldInteraction();
+	UE_API class UViewportWorldInteraction& GetWorldInteraction();
 
 	/** If the mode was completely initialized */
-	bool IsFullyInitialized() const;
+	UE_API bool IsFullyInitialized() const;
 
 	/** * Gets the tick handle to give external systems the change to be ticked right after the ViewportWorldInteraction is ticked */
 	DECLARE_EVENT_OneParam(UVREditorMode, FOnVRTickHandle, const float /* DeltaTime */);
@@ -189,40 +191,40 @@ public:
 	}
 
 	/** Lets other modules know if the radial menu is visible on a given interactor so input should be handled differently */
-	bool IsShowingRadialMenu( const class UVREditorInteractor* Interactor ) const;
+	UE_API bool IsShowingRadialMenu( const class UVREditorInteractor* Interactor ) const;
 
 	/** Display the scene more closely to how it would appear at runtime (as opposed to edit time). */
 	UFUNCTION(BlueprintCallable, Category="VREditorMode")
-	void SetGameView(bool bGameView);
+	UE_API void SetGameView(bool bGameView);
 
 	/** Returns whether game view is currently active. */
 	UFUNCTION(BlueprintCallable, Category="VREditorMode")
-	bool IsInGameView() const;
+	UE_API bool IsInGameView() const;
 
 	/** Gets the world scale factor, which can be multiplied by a scale vector to convert to room space */
 	UFUNCTION( BlueprintCallable, Category = "VREditorMode" )
-	float GetWorldScaleFactor() const;
+	UE_API float GetWorldScaleFactor() const;
 
 	/** Spawns a flashlight on the specified hand */
-	void ToggleFlashlight( class UVREditorInteractor* Interactor );
+	UE_API void ToggleFlashlight( class UVREditorInteractor* Interactor );
 
 	/** Will update the TransformGizmo Actor with the next Gizmo type  */
-	void CycleTransformGizmoHandleType();
+	UE_API void CycleTransformGizmoHandleType();
 
 	/** Gets the current Gizmo handle type */
-	EGizmoHandleTypes GetCurrentGizmoType() const;
+	UE_API EGizmoHandleTypes GetCurrentGizmoType() const;
 
 	/** @return Returns the type of HMD we're dealing with */
-	FName GetHMDDeviceType() const;
+	UE_API FName GetHMDDeviceType() const;
 
 	/** @return Checks to see if the specified interactor is aiming roughly toward the specified capsule */
-	bool IsHandAimingTowardsCapsule(class UViewportInteractor* Interactor, const FTransform& CapsuleTransform, const FVector CapsuleStart, const FVector CapsuleEnd, const float CapsuleRadius, const float MinDistanceToCapsule, const FVector CapsuleFrontDirection, const float MinDotForAimingAtCapsule) const;
+	UE_API bool IsHandAimingTowardsCapsule(class UViewportInteractor* Interactor, const FTransform& CapsuleTransform, const FVector CapsuleStart, const FVector CapsuleEnd, const float CapsuleRadius, const float MinDistanceToCapsule, const FVector CapsuleFrontDirection, const float MinDotForAimingAtCapsule) const;
 
 	/** Gets the hand interactor  */
-	class UVREditorInteractor* GetHandInteractor( const EControllerHand ControllerHand ) const;
+	UE_API class UVREditorInteractor* GetHandInteractor( const EControllerHand ControllerHand ) const;
 
 	/** Snaps the current selected actor to the ground */
-	void SnapSelectedActorsToGround();
+	UE_API void SnapSelectedActorsToGround();
 
 	/** Saved information about the editor and viewport we possessed, so we can restore it after exiting VR mode */
 	struct FSavedEditorState : public FBaseSavedEditorState
@@ -236,29 +238,29 @@ public:
 	virtual TSharedRef<FBaseSavedEditorState> CreateSavedState() override { return MakeShared<FSavedEditorState>(); }
 
 	/** Gets the saved editor state from entering the mode */
-	const FSavedEditorState& GetSavedEditorState() const;
+	UE_API const FSavedEditorState& GetSavedEditorState() const;
 
 	DECLARE_DELEGATE(FOnVREditingModeExit);
 	/** Used to override dockable area restoration behavior */
 	FOnVREditingModeExit OnVREditingModeExit_Handler;
 
-	void SaveSequencerSettings(bool bInKeyAllEnabled, EAutoChangeMode InAutoChangeMode, const class USequencerSettings& InSequencerSettings);
+	UE_API void SaveSequencerSettings(bool bInKeyAllEnabled, EAutoChangeMode InAutoChangeMode, const class USequencerSettings& InSequencerSettings);
 
 	/** Create a static motion controller mesh for the current HMD platform */
-	UStaticMeshComponent* CreateMotionControllerMesh( AActor* OwningActor, USceneComponent* AttachmentToComponent, UStaticMesh* OptionalControllerMesh = nullptr );
+	UE_API UStaticMeshComponent* CreateMotionControllerMesh( AActor* OwningActor, USceneComponent* AttachmentToComponent, UStaticMesh* OptionalControllerMesh = nullptr );
 
 	/** Helper functions to create a static mesh */
-	UStaticMeshComponent* CreateMesh( AActor* OwningActor, const FString& MeshName, USceneComponent* AttachmentToComponent /*= nullptr */ );
-	UStaticMeshComponent* CreateMesh(AActor* OwningActor, UStaticMesh* Mesh, USceneComponent* AttachmentToComponent /*= nullptr */);
+	UE_API UStaticMeshComponent* CreateMesh( AActor* OwningActor, const FString& MeshName, USceneComponent* AttachmentToComponent /*= nullptr */ );
+	UE_API UStaticMeshComponent* CreateMesh(AActor* OwningActor, UStaticMesh* Mesh, USceneComponent* AttachmentToComponent /*= nullptr */);
 
 	/** Gets the container for all the assets of VREditor. */
-	const class UVREditorAssetContainer& GetAssetContainer() const;
+	UE_API const class UVREditorAssetContainer& GetAssetContainer() const;
 
 	/** Loads and returns the container for all the assets of VREditor. */
-	static class UVREditorAssetContainer& LoadAssetContainer();
+	static UE_API class UVREditorAssetContainer& LoadAssetContainer();
 
 	/** Plays sound at location. */
-	void PlaySound(USoundBase* SoundBase, const FVector& InWorldLocation, const float InVolume = 1.0f);
+	UE_API void PlaySound(USoundBase* SoundBase, const FVector& InWorldLocation, const float InVolume = 1.0f);
 
 	/** Delegate to be called when a material is placed **/
 	DECLARE_EVENT_ThreeParams( UVREditorPlacement, FOnPlaceDraggedMaterial, UPrimitiveComponent*, UMaterialInterface*, bool& );
@@ -269,17 +271,17 @@ public:
 	FOnPlacePreviewActor& OnPlacePreviewActor() { return OnPlacePreviewActorEvent; };
 
 	/** Return true if currently aiming to teleport. */
-	bool IsAimingTeleport() const;
-	bool IsTeleporting() const;
+	UE_API bool IsAimingTeleport() const;
+	UE_API bool IsTeleporting() const;
 
 	/** Toggles the debug mode. */
-	static void ToggleDebugMode();
+	static UE_API void ToggleDebugMode();
 
 	/** Returns if the VR Mode is in debug mode. */
-	static bool IsDebugModeEnabled();
+	static UE_API bool IsDebugModeEnabled();
 
 	/** Get Teleporter */
-	class AVREditorTeleporter* GetTeleportActor();
+	UE_API class AVREditorTeleporter* GetTeleportActor();
 
 	/** Delegate to be called when the debug mode is toggled. */
 	DECLARE_EVENT_OneParam(UVREditorMode, FOnToggleVRModeDebug, bool);
@@ -293,13 +295,13 @@ public:
 private:
 
 	/** Called when the editor is closed */
-	void OnEditorClosed();
+	UE_API void OnEditorClosed();
 
 	/** Called when someone closes a standalone VR Editor window */
-	void OnVREditorWindowClosed( const TSharedRef<SWindow>& ClosedWindow );
+	UE_API void OnVREditorWindowClosed( const TSharedRef<SWindow>& ClosedWindow );
 
 	/** Restore the world to meters to the saved one when entering VR Editor */
-	void RestoreWorldToMeters();
+	UE_API void RestoreWorldToMeters();
 
 protected:
 
@@ -307,9 +309,9 @@ protected:
 	// Startup/Shutdown
 	//
 
-	void BeginEntry();
-	void SetupSubsystems();
-	void FinishEntry();
+	UE_API void BeginEntry();
+	UE_API void SetupSubsystems();
+	UE_API void FinishEntry();
 
 	/** The VR editor window, if it's open right now */
 	TWeakPtr< class SWindow > VREditorWindowWeakPtr;
@@ -418,28 +420,28 @@ public:
 	};
 
 	// Gets the color
-	FLinearColor GetColor( const EColors Color ) const;
+	UE_API FLinearColor GetColor( const EColors Color ) const;
 
 	// Get the default near clipping plane for VR editing
-	float GetDefaultVRNearClipPlane() const;
+	UE_API float GetDefaultVRNearClipPlane() const;
 
 	/** Runtime and plugin modules can force VR Editor to refresh using this function */
-	void RefreshVREditorSequencer(class ISequencer* InCurrentSequencer);
+	UE_API void RefreshVREditorSequencer(class ISequencer* InCurrentSequencer);
 
 	/** Refresh the current actor preview widget on an in-world UI panel */
-	void RefreshActorPreviewWidget(TSharedRef<SWidget> InWidget, int32 Index, AActor *Actor, bool bIsPanelDetached = false);
+	UE_API void RefreshActorPreviewWidget(TSharedRef<SWidget> InWidget, int32 Index, AActor *Actor, bool bIsPanelDetached = false);
 
 	/** General way to spawn an external UMG UI from a radial menu */
-	void UpdateExternalUMGUI(const struct FVREditorFloatingUICreationContext& CreationContext);
+	UE_API void UpdateExternalUMGUI(const struct FVREditorFloatingUICreationContext& CreationContext);
 
 	/** General way to spawn an external Slate UI from a radial menu */
-	void UpdateExternalSlateUI(TSharedRef<SWidget> InWidget, FName Name, FVector2D InSize);
+	UE_API void UpdateExternalSlateUI(TSharedRef<SWidget> InWidget, FName Name, FVector2D InSize);
 
 	/** Returns the currently active sequencer */
-	class ISequencer* GetCurrentSequencer();
+	UE_API class ISequencer* GetCurrentSequencer();
 
 	/** The asset container path */
-	static const TCHAR* AssetContainerPath;
+	static UE_API const TCHAR* AssetContainerPath;
 
 	/** The controller to use when UnrealEd is in VR mode. Use VREditorInteractor get default editor behavior, or select a custom controller for special behavior */
 	UPROPERTY( EditAnywhere, BlueprintReadWrite, NoClear, Category="Classes" )
@@ -466,7 +468,7 @@ private:
 	TObjectPtr<class UVREditorAssetContainer> AssetContainer;
 
 	/** Whether currently in debug mode or not. */
-	static bool bDebugModeEnabled;
+	static UE_API bool bDebugModeEnabled;
 
 	/** Event that gets broadcasted when debug mode is toggled. */
 	FOnToggleVRModeDebug OnToggleDebugModeEvent;
@@ -476,3 +478,5 @@ private:
 
 	bool bAddedViewportWorldInteractionExtension = false;
 };
+
+#undef UE_API

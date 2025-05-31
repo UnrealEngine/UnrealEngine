@@ -15,6 +15,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FMenuBuilder;
 struct FCurveEditorScreenSpace;
@@ -26,12 +28,12 @@ struct FKeyPosition;
 /**
  * Class that provides functionality to represents keys as continuous ranges.
  */
-class CURVEEDITOR_API FKeyBarCurveModel: public FCurveModel
+class FKeyBarCurveModel: public FCurveModel
 {
 public:
 
-	FKeyBarCurveModel();
-	~FKeyBarCurveModel();
+	UE_API FKeyBarCurveModel();
+	UE_API ~FKeyBarCurveModel();
 
 	virtual const void* GetCurve() const override { return nullptr; }
 	virtual void Modify() override {};
@@ -57,7 +59,7 @@ public:
 	/**
 	*  Bar Ranges for the Keys
 	*/
-	struct CURVEEDITOR_API FBarRange
+	struct FBarRange
 	{
 		/* Spaces have ifinite ranges, Constraints don't*/
 		bool bRangeIsInfinite = true;
@@ -74,3 +76,5 @@ public:
 		return Temp;
 	}
 };
+
+#undef UE_API

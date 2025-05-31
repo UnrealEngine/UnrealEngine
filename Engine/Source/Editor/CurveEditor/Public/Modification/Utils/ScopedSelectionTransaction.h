@@ -5,20 +5,22 @@
 #include "CurveEditorSelection.h"
 #include "ScopedTransaction.h"
 
+#define UE_API CURVEEDITOR_API
+
 namespace UE::CurveEditor
 {
 /**
  * This util starts a transaction. When the scope ends, checks whether any changes to selection were made and adds it an undo-able action.
  * Use if you intend to change the selection.
  */
-class CURVEEDITOR_API FScopedSelectionTransaction : public FScopedTransaction
+class FScopedSelectionTransaction : public FScopedTransaction
 {
 public:
 
-	[[nodiscard]] explicit FScopedSelectionTransaction(TWeakPtr<FCurveEditor> InCurveEditor, bool bInActuallyTransact = true);
-	[[nodiscard]] explicit FScopedSelectionTransaction(TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription, bool bInActuallyTransact = true);
+	[[nodiscard]] UE_API explicit FScopedSelectionTransaction(TWeakPtr<FCurveEditor> InCurveEditor, bool bInActuallyTransact = true);
+	[[nodiscard]] UE_API explicit FScopedSelectionTransaction(TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription, bool bInActuallyTransact = true);
 	
-	~FScopedSelectionTransaction();
+	UE_API ~FScopedSelectionTransaction();
 
 private:
 
@@ -29,3 +31,4 @@ private:
 };
 }
 
+#undef UE_API

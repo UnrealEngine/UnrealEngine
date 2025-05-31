@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FTrackEditorThumbnail;
 class ISequencer;
 
@@ -11,23 +13,23 @@ class ISequencer;
  * Track Editor Thumbnail pool, which keeps a list of thumbnails that
  * need to be drawn and draws them incrementally.
  */
-class MOVIESCENETOOLS_API FTrackEditorThumbnailPool
+class FTrackEditorThumbnailPool
 {
 public:
 
-	FTrackEditorThumbnailPool(TSharedPtr<ISequencer> InSequencer);
+	UE_API FTrackEditorThumbnailPool(TSharedPtr<ISequencer> InSequencer);
 
 public:
 
 	/** Requests that the passed in thumbnails need to be drawn */
-	void AddThumbnailsNeedingRedraw(const TArray<TSharedPtr<FTrackEditorThumbnail>>& InThumbnails);
+	UE_API void AddThumbnailsNeedingRedraw(const TArray<TSharedPtr<FTrackEditorThumbnail>>& InThumbnails);
 
 	/** Draws a small number of thumbnails that are enqueued for drawing */
 	/* @return Whether thumbnails were drawn */
-	bool DrawThumbnails();
+	UE_API bool DrawThumbnails();
 
 	/** Informs the pool that the thumbnails passed in no longer need to be drawn */
-	void RemoveThumbnailsNeedingRedraw(const TArray< TSharedPtr<FTrackEditorThumbnail>>& InThumbnails);
+	UE_API void RemoveThumbnailsNeedingRedraw(const TArray< TSharedPtr<FTrackEditorThumbnail>>& InThumbnails);
 
 private:
 
@@ -46,3 +48,5 @@ private:
 	/** Whether we need to sort */
 	bool bNeedsSort;
 };
+
+#undef UE_API

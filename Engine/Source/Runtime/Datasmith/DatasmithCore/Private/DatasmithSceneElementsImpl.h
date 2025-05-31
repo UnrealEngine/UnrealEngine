@@ -1590,16 +1590,16 @@ private:
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For Clothes - UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-class DATASMITHCORE_API FDatasmithSceneImpl : public FDatasmithElementImpl< IDatasmithScene >
+class FDatasmithSceneImpl : public FDatasmithElementImpl< IDatasmithScene >
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
-	explicit FDatasmithSceneImpl(const TCHAR* InName);
+	UE_API explicit FDatasmithSceneImpl(const TCHAR* InName);
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
-	virtual const TCHAR* GetHost() const override;
-	virtual void SetHost(const TCHAR* InHostname) override;
+	UE_API virtual const TCHAR* GetHost() const override;
+	UE_API virtual void SetHost(const TCHAR* InHostname) override;
 
 	virtual const TCHAR* GetExporterVersion() const override { return *(FString&)ExporterVersion; }
 	virtual void SetExporterVersion(const TCHAR* InVersion) override { ExporterVersion = InVersion; }
@@ -1635,50 +1635,50 @@ public:
 
 	virtual void AddMesh(const TSharedPtr< IDatasmithMeshElement >& InMesh) override { Meshes.Add(InMesh); }
 	virtual int32 GetMeshesCount() const override { return Meshes.Num(); }
-	virtual TSharedPtr< IDatasmithMeshElement > GetMesh(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithMeshElement >& GetMesh(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithMeshElement > GetMesh(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithMeshElement >& GetMesh(int32 InIndex) const override;
 	virtual void RemoveMesh(const TSharedPtr< IDatasmithMeshElement >& InMesh) override { Meshes.Remove(InMesh); }
-	virtual void RemoveMeshAt(int32 InIndex) override;
+	UE_API virtual void RemoveMeshAt(int32 InIndex) override;
 	virtual void EmptyMeshes() override { Meshes.Empty(); }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void AddCloth(const TSharedPtr< IDatasmithClothElement >& InElement) override;
+	UE_API virtual void AddCloth(const TSharedPtr< IDatasmithClothElement >& InElement) override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual int32 GetClothesCount() const override;
+	UE_API virtual int32 GetClothesCount() const override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual TSharedPtr< IDatasmithClothElement > GetCloth(int32 InIndex) override;
+	UE_API virtual TSharedPtr< IDatasmithClothElement > GetCloth(int32 InIndex) override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual const TSharedPtr< IDatasmithClothElement >& GetCloth(int32 InIndex) const override;
+	UE_API virtual const TSharedPtr< IDatasmithClothElement >& GetCloth(int32 InIndex) const override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void RemoveCloth(const TSharedPtr< IDatasmithClothElement >& InElement) override;
+	UE_API virtual void RemoveCloth(const TSharedPtr< IDatasmithClothElement >& InElement) override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void RemoveClothAt(int32 InIndex) override;
+	UE_API virtual void RemoveClothAt(int32 InIndex) override;
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void EmptyClothes() override;
+	UE_API virtual void EmptyClothes() override;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void AddActor(const TSharedPtr< IDatasmithActorElement >& InActor) override { Actors.Add(InActor);  }
 	virtual int32 GetActorsCount() const override { return Actors.Num(); }
-	virtual TSharedPtr< IDatasmithActorElement > GetActor(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithActorElement >& GetActor(int32 InIndex) const override;
-	virtual void RemoveActor(const TSharedPtr< IDatasmithActorElement >& InActor, EDatasmithActorRemovalRule RemoveRule) override;
-	virtual void RemoveActorAt(int32 InIndex, EDatasmithActorRemovalRule RemoveRule) override;
+	UE_API virtual TSharedPtr< IDatasmithActorElement > GetActor(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithActorElement >& GetActor(int32 InIndex) const override;
+	UE_API virtual void RemoveActor(const TSharedPtr< IDatasmithActorElement >& InActor, EDatasmithActorRemovalRule RemoveRule) override;
+	UE_API virtual void RemoveActorAt(int32 InIndex, EDatasmithActorRemovalRule RemoveRule) override;
 
 	virtual void AddMaterial(const TSharedPtr< IDatasmithBaseMaterialElement >& InMaterial) override { Materials.Add(InMaterial); }
 	virtual int32 GetMaterialsCount() const override { return Materials.Num(); }
-	virtual TSharedPtr< IDatasmithBaseMaterialElement > GetMaterial(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithBaseMaterialElement >& GetMaterial(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithBaseMaterialElement > GetMaterial(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithBaseMaterialElement >& GetMaterial(int32 InIndex) const override;
 	virtual void RemoveMaterial(const TSharedPtr< IDatasmithBaseMaterialElement >& InMaterial) override { Materials.Remove(InMaterial); }
-	virtual void RemoveMaterialAt(int32 InIndex) override;
+	UE_API virtual void RemoveMaterialAt(int32 InIndex) override;
 	virtual void EmptyMaterials() override { Materials.Empty(); }
 
 	virtual void AddTexture(const TSharedPtr< IDatasmithTextureElement >& InTexture) override { Textures.Add(InTexture); }
 	virtual int32 GetTexturesCount() const override { return Textures.Num(); }
-	virtual TSharedPtr< IDatasmithTextureElement > GetTexture(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithTextureElement >& GetTexture(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithTextureElement > GetTexture(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithTextureElement >& GetTexture(int32 InIndex) const override;
 	virtual void RemoveTexture(const TSharedPtr< IDatasmithTextureElement >& InTexture) override { Textures.Remove(InTexture); }
-	virtual void RemoveTextureAt(int32 InIndex) override;
+	UE_API virtual void RemoveTextureAt(int32 InIndex) override;
 	virtual void EmptyTextures() override { Textures.Empty(); }
 
 	virtual void SetPostProcess(const TSharedPtr< IDatasmithPostProcessElement >& InPostProcess) override { PostProcess.Inner = InPostProcess; }
@@ -1690,29 +1690,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void AddMetaData(const TSharedPtr< IDatasmithMetaDataElement >& InMetaData) override { MetaData.Add(InMetaData); GetElementToMetaDataCache().Add(InMetaData->GetAssociatedElement(), InMetaData); }
 	virtual int32 GetMetaDataCount() const override { return MetaData.Num(); }
-	virtual TSharedPtr< IDatasmithMetaDataElement > GetMetaData(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithMetaDataElement >& GetMetaData(int32 InIndex) const override;
-	virtual TSharedPtr< IDatasmithMetaDataElement > GetMetaData(const TSharedPtr<IDatasmithElement>& Element) override;
-	virtual const TSharedPtr< IDatasmithMetaDataElement >& GetMetaData(const TSharedPtr<IDatasmithElement>& Element) const override;
-	virtual void RemoveMetaData( const TSharedPtr<IDatasmithMetaDataElement>& Element ) override;
-	virtual void RemoveMetaDataAt(int32 InIndex) override;
+	UE_API virtual TSharedPtr< IDatasmithMetaDataElement > GetMetaData(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithMetaDataElement >& GetMetaData(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithMetaDataElement > GetMetaData(const TSharedPtr<IDatasmithElement>& Element) override;
+	UE_API virtual const TSharedPtr< IDatasmithMetaDataElement >& GetMetaData(const TSharedPtr<IDatasmithElement>& Element) const override;
+	UE_API virtual void RemoveMetaData( const TSharedPtr<IDatasmithMetaDataElement>& Element ) override;
+	UE_API virtual void RemoveMetaDataAt(int32 InIndex) override;
 
 	virtual void AddLevelSequence(const TSharedRef< IDatasmithLevelSequenceElement >& InSequence) override { LevelSequences.Add(InSequence);  }
 	virtual int32 GetLevelSequencesCount() const override { return LevelSequences.Num(); }
-	virtual TSharedPtr< IDatasmithLevelSequenceElement > GetLevelSequence(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithLevelSequenceElement >& GetLevelSequence(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithLevelSequenceElement > GetLevelSequence(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithLevelSequenceElement >& GetLevelSequence(int32 InIndex) const override;
 	virtual void RemoveLevelSequence(const TSharedRef< IDatasmithLevelSequenceElement >& InSequence) override { LevelSequences.Remove(InSequence); }
-	virtual void RemoveLevelSequenceAt(int32 InIndex) override;
+	UE_API virtual void RemoveLevelSequenceAt(int32 InIndex) override;
 
 	virtual void AddLevelVariantSets(const TSharedPtr< IDatasmithLevelVariantSetsElement >& InLevelVariantSets) override { LevelVariantSets.Add(InLevelVariantSets);  }
 	virtual int32 GetLevelVariantSetsCount() const override { return LevelVariantSets.Num(); }
-	virtual TSharedPtr< IDatasmithLevelVariantSetsElement > GetLevelVariantSets(int32 InIndex) override;
-	virtual const TSharedPtr< IDatasmithLevelVariantSetsElement >& GetLevelVariantSets(int32 InIndex) const override;
+	UE_API virtual TSharedPtr< IDatasmithLevelVariantSetsElement > GetLevelVariantSets(int32 InIndex) override;
+	UE_API virtual const TSharedPtr< IDatasmithLevelVariantSetsElement >& GetLevelVariantSets(int32 InIndex) const override;
 	virtual void RemoveLevelVariantSets(const TSharedPtr< IDatasmithLevelVariantSetsElement >& InLevelVariantSets) override { LevelVariantSets.Remove(InLevelVariantSets); }
-	virtual void RemoveLevelVariantSetsAt(int32 InIndex) override;
+	UE_API virtual void RemoveLevelVariantSetsAt(int32 InIndex) override;
 
-	virtual void AttachActor(const TSharedPtr< IDatasmithActorElement >& NewParent, const TSharedPtr< IDatasmithActorElement >& Child, EDatasmithActorAttachmentRule AttachmentRule) override;
-	virtual void AttachActorToSceneRoot(const TSharedPtr< IDatasmithActorElement >& Child, EDatasmithActorAttachmentRule AttachmentRule) override;
+	UE_API virtual void AttachActor(const TSharedPtr< IDatasmithActorElement >& NewParent, const TSharedPtr< IDatasmithActorElement >& Child, EDatasmithActorAttachmentRule AttachmentRule) override;
+	UE_API virtual void AttachActorToSceneRoot(const TSharedPtr< IDatasmithActorElement >& Child, EDatasmithActorAttachmentRule AttachmentRule) override;
 
 private:
 
@@ -1746,7 +1746,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Internal cache for faster metadata access per-element, should be accessed via GetMetaDataCache(), do not use directly.
 	mutable TMap< TSharedPtr< IDatasmithElement >, TSharedPtr< IDatasmithMetaDataElement> > ElementToMetaDataMap;
-	TMap< TSharedPtr< IDatasmithElement >, TSharedPtr< IDatasmithMetaDataElement> >& GetElementToMetaDataCache() const;
+	UE_API TMap< TSharedPtr< IDatasmithElement >, TSharedPtr< IDatasmithMetaDataElement> >& GetElementToMetaDataCache() const;
 };
 
 #undef UE_API

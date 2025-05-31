@@ -6,23 +6,26 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "TimeToPixel.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
-class SEQUENCERCORE_API FTrackAreaViewSpace
+class FTrackAreaViewSpace
 	: public FViewModel
 	, public INonLinearTimeTransform
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FTrackAreaViewSpace, FViewModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FTrackAreaViewSpace, FViewModel);
 
-	FTrackAreaViewSpace();
-	virtual ~FTrackAreaViewSpace();
+	UE_API FTrackAreaViewSpace();
+	UE_API virtual ~FTrackAreaViewSpace();
 
-	virtual double SourceToView(double Seconds) const override;
-	virtual double ViewToSource(double Source) const override;
+	UE_API virtual double SourceToView(double Seconds) const override;
+	UE_API virtual double ViewToSource(double Source) const override;
 };
 
 } // namespace UE::Sequencer
 
+#undef UE_API

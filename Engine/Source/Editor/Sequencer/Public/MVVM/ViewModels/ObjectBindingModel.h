@@ -15,6 +15,8 @@
 #include "MVVM/Extensions/IDraggableOutlinerExtension.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 
+#define UE_API SEQUENCER_API
+
 
 struct FMovieSceneBinding;
 
@@ -40,7 +42,7 @@ enum class EObjectBindingType
 	Possessable, Spawnable, Unknown
 };
 
-class SEQUENCER_API FObjectBindingModel
+class FObjectBindingModel
 	: public FEvaluableOutlinerItemModel
 	, public IObjectBindingExtension
 	, public IDraggableOutlinerExtension
@@ -52,7 +54,7 @@ class SEQUENCER_API FObjectBindingModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FObjectBindingModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FObjectBindingModel
 		, FEvaluableOutlinerItemModel
 		, IObjectBindingExtension
 		, IDraggableOutlinerExtension
@@ -62,73 +64,73 @@ public:
 		, ISortableExtension
 		, IDeletableExtension);
 
-	FObjectBindingModel(FSequenceModel* OwnerModel, const FMovieSceneBinding& InBinding);
-	~FObjectBindingModel();
+	UE_API FObjectBindingModel(FSequenceModel* OwnerModel, const FMovieSceneBinding& InBinding);
+	UE_API ~FObjectBindingModel();
 
-	static EViewModelListType GetTopLevelChildTrackAreaGroupType();
+	static UE_API EViewModelListType GetTopLevelChildTrackAreaGroupType();
 
-	void AddTrack(UMovieSceneTrack* Track);
-	void RemoveTrack(UMovieSceneTrack* Track);
+	UE_API void AddTrack(UMovieSceneTrack* Track);
+	UE_API void RemoveTrack(UMovieSceneTrack* Track);
 
 	/*~ IObjectBindingExtension */
-	FGuid GetObjectGuid() const override;
+	UE_API FGuid GetObjectGuid() const override;
 
 	/*~ IRenameableExtension */
-	bool CanRename() const override;
-	void Rename(const FText& NewName) override;
+	UE_API bool CanRename() const override;
+	UE_API void Rename(const FText& NewName) override;
 
 	/*~ IOutlinerExtension */
-	FOutlinerSizing GetOutlinerSizing() const override;
-	FText GetLabel() const override;
-	FSlateColor GetLabelColor() const override;
-	FText GetLabelToolTipText() const override;
-	const FSlateBrush* GetIconBrush() const override;
-	TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API FText GetLabel() const override;
+	UE_API FSlateColor GetLabelColor() const override;
+	UE_API FText GetLabelToolTipText() const override;
+	UE_API const FSlateBrush* GetIconBrush() const override;
+	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 
 	/*~ ITrackAreaExtension */
-	FTrackAreaParameters GetTrackAreaParameters() const override;
-	FViewModelVariantIterator GetTrackAreaModelList() const override;
-	FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
+	UE_API FTrackAreaParameters GetTrackAreaParameters() const override;
+	UE_API FViewModelVariantIterator GetTrackAreaModelList() const override;
+	UE_API FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
 
 	/*~ IGroupableExtension */
-	void GetIdentifierForGrouping(TStringBuilder<128>& OutString) const override;
+	UE_API void GetIdentifierForGrouping(TStringBuilder<128>& OutString) const override;
 
 	/*~ ISortableExtension */
-	void SortChildren() override;
-	FSortingKey GetSortingKey() const override;
-	void SetCustomOrder(int32 InCustomOrder) override;
+	UE_API void SortChildren() override;
+	UE_API FSortingKey GetSortingKey() const override;
+	UE_API void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ FOutlinerItemModel */
-	void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
-	void BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder) override;
-	bool GetDefaultExpansionState() const override;
-	void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API void BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API bool GetDefaultExpansionState() const override;
+	UE_API void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
 
 	/*~ IDraggableOutlinerExtension */
-	bool CanDrag() const override;
+	UE_API bool CanDrag() const override;
 
 	/*~ IDeletableExtension */
-	bool CanDelete(FText* OutErrorMessage) const override;
-	void Delete() override;
+	UE_API bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API void Delete() override;
 
 public:
 
-	virtual void SetParentBindingID(const FGuid& InObjectBindingID);
-	virtual FGuid GetDesiredParentBinding() const;
-	virtual EObjectBindingType GetType() const;
-	virtual FText GetTooltipForSingleObjectBinding() const;
-	virtual const UClass* FindObjectClass() const;
-	virtual bool SupportsRebinding() const;
+	UE_API virtual void SetParentBindingID(const FGuid& InObjectBindingID);
+	UE_API virtual FGuid GetDesiredParentBinding() const;
+	UE_API virtual EObjectBindingType GetType() const;
+	UE_API virtual FText GetTooltipForSingleObjectBinding() const;
+	UE_API virtual const UClass* FindObjectClass() const;
+	UE_API virtual bool SupportsRebinding() const;
 	virtual FSlateColor GetInvalidBindingLabelColor() const { return FLinearColor::Red; }
 
 public:
 
-	TSharedRef<SWidget> GetAddTrackMenuContent();
+	UE_API TSharedRef<SWidget> GetAddTrackMenuContent();
 
 protected:
 
 	/*~ FViewModel interface */
-	void OnConstruct() override;
+	UE_API void OnConstruct() override;
 
 private:
 
@@ -144,19 +146,19 @@ private:
 		}
 	};
 
-	void AddPropertyMenuItems(FMenuBuilder& AddTrackMenuBuilder, int32 NumStartingBlocks, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
-	void AddPropertyMenuItem(FMenuBuilder& AddTrackMenuBuilder, const FPropertyMenuData& KeyablePropertyMenuData);
-	void HandleAddTrackSubMenuNew(FMenuBuilder& AddTrackMenuBuilder, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
-	void HandlePropertyMenuItemExecute(FPropertyPath PropertyPath);
+	UE_API void AddPropertyMenuItems(FMenuBuilder& AddTrackMenuBuilder, int32 NumStartingBlocks, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
+	UE_API void AddPropertyMenuItem(FMenuBuilder& AddTrackMenuBuilder, const FPropertyMenuData& KeyablePropertyMenuData);
+	UE_API void HandleAddTrackSubMenuNew(FMenuBuilder& AddTrackMenuBuilder, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
+	UE_API void HandlePropertyMenuItemExecute(FPropertyPath PropertyPath);
 
-	void AddTagMenu(FMenuBuilder& MenuBuilder);
-	ECheckBoxState GetTagCheckState(FName TagName);
-	void ToggleTag(FName TagName);
-	void HandleDeleteTag(FName TagName);
-	void HandleAddTag(FName TagName);
-	void HandleTemplateActorClassPicked(UClass* ChosenClass);
+	UE_API void AddTagMenu(FMenuBuilder& MenuBuilder);
+	UE_API ECheckBoxState GetTagCheckState(FName TagName);
+	UE_API void ToggleTag(FName TagName);
+	UE_API void HandleDeleteTag(FName TagName);
+	UE_API void HandleAddTag(FName TagName);
+	UE_API void HandleTemplateActorClassPicked(UClass* ChosenClass);
 
-	void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct);
+	UE_API void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct);
 
 protected:
 
@@ -172,3 +174,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

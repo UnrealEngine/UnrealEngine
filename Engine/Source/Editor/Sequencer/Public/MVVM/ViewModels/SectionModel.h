@@ -20,6 +20,8 @@
 #include "EventHandlers/ISignedObjectEventHandler.h"
 #include "EventHandlers/ISectionEventHandler.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencerSection;
 class UMovieSceneSection;
 struct FMovieSceneChannelProxy;
@@ -36,7 +38,7 @@ struct FOverlappingSections;
 /**
  * Model for a sequencer section
  */
-class SEQUENCER_API FSectionModel
+class FSectionModel
 	: public FViewModel
 	, public FLinkedOutlinerExtension
 	, public IObjectModelExtension
@@ -52,7 +54,7 @@ class SEQUENCER_API FSectionModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FSectionModel, FViewModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FSectionModel, FViewModel
 		, FLinkedOutlinerExtension
 		, IObjectModelExtension
 		, ILayerBarExtension
@@ -69,33 +71,33 @@ public:
 	UE_DEPRECATED(5.5, "This member is no longer supported, please subscribe to UMovieSceneSignedObject::OnModifiedDirectly.")
 	FOnModelUpdated OnUpdated;
 
-	FSectionModel();
-	~FSectionModel();
+	UE_API FSectionModel();
+	UE_API ~FSectionModel();
 
-	void InitializeSection(TSharedPtr<ISequencerSection> InSectionInterface);
+	UE_API void InitializeSection(TSharedPtr<ISequencerSection> InSectionInterface);
 
 	/** Gets the time range of the section */
-	TRange<FFrameNumber> GetRange() const;
+	UE_API TRange<FFrameNumber> GetRange() const;
 
 	/** Gets the section object */
-	UMovieSceneSection* GetSection() const;
+	UE_API UMovieSceneSection* GetSection() const;
 
 	/** Gets the section interface */
-	TSharedPtr<ISequencerSection> GetSectionInterface() const;
+	UE_API TSharedPtr<ISequencerSection> GetSectionInterface() const;
 
 	/** Gets the parent track or track row model */
-	TViewModelPtr<ITrackExtension> GetParentTrackModel() const;
+	UE_API TViewModelPtr<ITrackExtension> GetParentTrackModel() const;
 
 	/** Gets the parent track or track row model as an ITrackExtension */
-	TViewModelPtr<ITrackExtension> GetParentTrackExtension() const;
+	UE_API TViewModelPtr<ITrackExtension> GetParentTrackExtension() const;
 
 	/** Gets an array of sections that underlap the specified section */
-	TArray<FOverlappingSections> GetUnderlappingSections();
+	UE_API TArray<FOverlappingSections> GetUnderlappingSections();
 	/** Gets an array of sections whose easing bounds underlap the specified section */
-	TArray<FOverlappingSections> GetEasingSegments();
+	UE_API TArray<FOverlappingSections> GetEasingSegments();
 
-	int32 GetPreRollFrames() const;
-	int32 GetPostRollFrames() const;
+	UE_API int32 GetPreRollFrames() const;
+	UE_API int32 GetPostRollFrames() const;
 
 	/** Returns whether this section model needs to be rebuilt, ie. the channel proxy is no longer valid */
 	bool NeedsLayout() const
@@ -118,48 +120,48 @@ public:
 public:
 
 	/*~ IObjectModelExtension Interface */
-	virtual void InitializeObject(TWeakObjectPtr<> InWeakObject) override;
-	virtual UObject* GetObject() const override;
+	UE_API virtual void InitializeObject(TWeakObjectPtr<> InWeakObject) override;
+	UE_API virtual UObject* GetObject() const override;
 
 	/*~ ILayerBarExtension Interface */
-	TRange<FFrameNumber> GetLayerBarRange() const override;
-	void OffsetLayerBar(FFrameNumber Amount) override;
+	UE_API TRange<FFrameNumber> GetLayerBarRange() const override;
+	UE_API void OffsetLayerBar(FFrameNumber Amount) override;
 
 	/*~ ITrackLaneExtension Interface */
-	TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
-	FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
+	UE_API TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
+	UE_API FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
 
 	/*~ ISelectableExtension Interface */
-	ESelectionIntent IsSelectable() const override;
+	UE_API ESelectionIntent IsSelectable() const override;
 
 	/*~ ISnappableExtension Interface */
-	void AddToSnapField(const ISnapCandidate& Candidate, ISnapField& SnapField) const override;
+	UE_API void AddToSnapField(const ISnapCandidate& Candidate, ISnapField& SnapField) const override;
 
 	/*~ ISignedObjectEventHandler Interface */
-	void OnModifiedDirectly(UMovieSceneSignedObject*) override;
+	UE_API void OnModifiedDirectly(UMovieSceneSignedObject*) override;
 
 	/*~ ISectionEventHandler Interface */
-	void OnRowChanged(UMovieSceneSection*) override;
+	UE_API void OnRowChanged(UMovieSceneSection*) override;
 
 	/*~ IDraggableTrackAreaExtension Interface */
-	bool CanDrag() const override;
-	void OnBeginDrag(IDragOperation& DragOperation) override;
-	void OnEndDrag(IDragOperation& DragOperation) override;
+	UE_API bool CanDrag() const override;
+	UE_API void OnBeginDrag(IDragOperation& DragOperation) override;
+	UE_API void OnEndDrag(IDragOperation& DragOperation) override;
 
 	/*~ IStretchableExtension Interface */
-	void OnInitiateStretch(IStretchOperation& StretchOperation, EStretchConstraint Constraint, FStretchParameters* InOutGlobalParameters) override;
-	EStretchResult OnBeginStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
-	void OnStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
-	void OnEndStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
+	UE_API void OnInitiateStretch(IStretchOperation& StretchOperation, EStretchConstraint Constraint, FStretchParameters* InOutGlobalParameters) override;
+	UE_API EStretchResult OnBeginStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
+	UE_API void OnStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
+	UE_API void OnEndStretch(const IStretchOperation& StretchOperation, const FStretchScreenParameters& ScreenParameters, FStretchParameters* InOutParameters) override;
 
 	/*~ IConditionableExtension Interface */
-	const UMovieSceneCondition* GetCondition() const override;
-	EConditionableConditionState GetConditionState() const override;
-	void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
+	UE_API const UMovieSceneCondition* GetCondition() const override;
+	UE_API EConditionableConditionState GetConditionState() const override;
+	UE_API void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
 
 private:
 
-	void UpdateCachedData();
+	UE_API void UpdateCachedData();
 
 private:
 
@@ -184,3 +186,4 @@ struct FOverlappingSections
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

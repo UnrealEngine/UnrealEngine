@@ -34,7 +34,7 @@ class UTypedElementDetailsInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class EDITORFRAMEWORK_API ITypedElementDetailsInterface
+class ITypedElementDetailsInterface
 {
 	GENERATED_BODY()
 

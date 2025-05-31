@@ -13,21 +13,23 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API KISMET_API
+
 class FText;
 class UBlueprint;
 class UEdGraph;
 struct FEdGraphSchemaAction;
 
 /** DragDropAction class for drag and dropping an item from the My Blueprints tree (e.g., variable or function) */
-class KISMET_API FMyBlueprintItemDragDropAction : public FGraphSchemaActionDragDropAction
+class FMyBlueprintItemDragDropAction : public FGraphSchemaActionDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FMyBlueprintItemDragDropAction, FGraphSchemaActionDragDropAction)
 
 	// FGraphEditorDragDropAction interface
-	virtual FReply DroppedOnAction(TSharedRef<FEdGraphSchemaAction> Action) override;
-	virtual FReply DroppedOnCategory(FText Category) override;
-	virtual void HoverTargetChanged() override;
+	UE_API virtual FReply DroppedOnAction(TSharedRef<FEdGraphSchemaAction> Action) override;
+	UE_API virtual FReply DroppedOnCategory(FText Category) override;
+	UE_API virtual void HoverTargetChanged() override;
 	// End of FGraphEditorDragDropAction
 
 	/** Set if operation is modified by alt */
@@ -38,7 +40,7 @@ public:
 
 protected:
 	 /** Constructor */
-	FMyBlueprintItemDragDropAction();
+	UE_API FMyBlueprintItemDragDropAction();
 
 	virtual UBlueprint* GetSourceBlueprint() const
 	{
@@ -51,8 +53,8 @@ protected:
 		return GetSourceBlueprint() == InBlueprint;
 	}
 
-	void SetFeedbackMessageError(const FText& Message);
-	void SetFeedbackMessageOK(const FText& Message);
+	UE_API void SetFeedbackMessageError(const FText& Message);
+	UE_API void SetFeedbackMessageOK(const FText& Message);
 
 protected:
 	/** Was ctrl held down at start of drag */
@@ -62,3 +64,5 @@ protected:
 	/** Analytic delegate to track node creation */
 	FNodeCreationAnalytic AnalyticCallback;
 };
+
+#undef UE_API

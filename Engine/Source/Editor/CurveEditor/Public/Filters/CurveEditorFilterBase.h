@@ -8,6 +8,8 @@
 #include "CurveEditorTypes.h"
 #include "CurveEditorFilterBase.generated.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FText;
 struct FSlateIcon;
@@ -23,22 +25,22 @@ template <typename T> class TSubclassOf;
 * The CDO is directly edited in the Curve Editor Filter panel so if you wish to save user settings between runs you can
 * add the "config" property to your UPROPERTY() and it will automatically get saved.
 */
-UCLASS(BlueprintType, config=EditorSettings)
-class CURVEEDITOR_API UCurveEditorFilterBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, config=EditorSettings)
+class UCurveEditorFilterBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** @return The value of the UCLASS(meta = (CurveEditorLabel = "value")) */
-	static FText GetLabel(const TSubclassOf<UCurveEditorFilterBase>& InClass);
+	static UE_API FText GetLabel(const TSubclassOf<UCurveEditorFilterBase>& InClass);
 	/** @return The value of the UCLASS(meta = (CurveEditorDescription = "value")) */
-	static FText GetDescription(const TSubclassOf<UCurveEditorFilterBase>& InClass);
+	static UE_API FText GetDescription(const TSubclassOf<UCurveEditorFilterBase>& InClass);
 	/**
 	 * @return The icon associated with this class. Icons can be overriden in editor styles (e.g. FStarshipEditorStyle) with "ClassIcon.ClassName".
 	 * @see FSlateIconFinder::FindIconForClass
 	 */
-	static FSlateIcon GetIcon(const TSubclassOf<UCurveEditorFilterBase>& InClass);
+	static UE_API FSlateIcon GetIcon(const TSubclassOf<UCurveEditorFilterBase>& InClass);
 
 	/**
 	 * Initialize this filter and any parameters it depends on
@@ -159,5 +161,7 @@ protected:
 	virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) {}
 
 	/** Implementation function for determining whether this filter can be applied */
-	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor);
+	UE_API virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor);
 };
+
+#undef UE_API

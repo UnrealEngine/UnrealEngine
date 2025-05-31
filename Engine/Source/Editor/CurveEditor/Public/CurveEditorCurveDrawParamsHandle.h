@@ -4,6 +4,8 @@
 
 #include "CurveEditorTypes.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveDrawParamsCache;
 struct FCurveDrawParams;
 
@@ -12,18 +14,18 @@ namespace UE::CurveEditor
 	class FCurveDrawParamsCache;
 
 	/** Handle for an entry in the draw params array */
-	struct CURVEEDITOR_API FCurveDrawParamsHandle
+	struct FCurveDrawParamsHandle
 	{
 		FCurveDrawParamsHandle() = default;
 
 		/** Constructs the handle from the index in curve draw params. */
-		FCurveDrawParamsHandle(const TSharedRef<FCurveDrawParamsCache>& InDrawParamsCache, const int32 InIndex);
+		UE_API FCurveDrawParamsHandle(const TSharedRef<FCurveDrawParamsCache>& InDrawParamsCache, const int32 InIndex);
 
 		/** 
 		 * Returns the draw params or nullptr if the draw params no longer exists. 
 		 * Does a slow lookup if the array changed.
 		 */
-		FCurveDrawParams* Get() const;
+		UE_API FCurveDrawParams* Get() const;
 
 		/** Returns the curve model ID that corresponds to these curve draw params. */
 		const FCurveModelID& GetID() const { return CurveModelID; }
@@ -39,3 +41,5 @@ namespace UE::CurveEditor
 		TWeakPtr<class FCurveDrawParamsCache> WeakDrawParamsCache;
 	};
 }
+
+#undef UE_API

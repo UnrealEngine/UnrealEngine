@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencerSection;
 class UMovieSceneSection;
 
@@ -19,20 +21,20 @@ namespace Sequencer
 class FSectionModel;
 class FSequenceModel;
 
-class SEQUENCER_API FSectionModelStorageExtension
+class FSectionModelStorageExtension
 	: public IDynamicExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FSectionModelStorageExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FSectionModelStorageExtension);
 
-	FSectionModelStorageExtension();
+	UE_API FSectionModelStorageExtension();
 
-	TSharedPtr<FSectionModel> CreateModelForSection(UMovieSceneSection* InSection, TSharedRef<ISequencerSection> SectionInterface);
+	UE_API TSharedPtr<FSectionModel> CreateModelForSection(UMovieSceneSection* InSection, TSharedRef<ISequencerSection> SectionInterface);
 
-	TSharedPtr<FSectionModel> FindModelForSection(const UMovieSceneSection* InSection) const;
+	UE_API TSharedPtr<FSectionModel> FindModelForSection(const UMovieSceneSection* InSection) const;
 
-	virtual void OnReinitialize() override;
+	UE_API virtual void OnReinitialize() override;
 
 private:
 
@@ -42,3 +44,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -18,8 +18,8 @@ struct FRenderResourceViewerTreemapFilter
 	FString DisplayName;
 };
 
-UCLASS(config = Editor, DefaultConfig, meta = (DisplayName = "Render Resource Viewer"))
-class RENDERRESOURCEVIEWER_API URenderResourceViewerSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Editor, DefaultConfig, meta = (DisplayName = "Render Resource Viewer"))
+class URenderResourceViewerSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 

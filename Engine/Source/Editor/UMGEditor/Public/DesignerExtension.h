@@ -14,6 +14,8 @@
 #include "WidgetReference.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API UMGEDITOR_API
+
 class FScopedTransaction;
 class FSlateRect;
 class FSlateWindowElementList;
@@ -50,7 +52,7 @@ enum class EExtensionLayoutLocation : uint8
 /**
  * The basic element returned for extending the design surface.
  */
-class UMGEDITOR_API FDesignerSurfaceElement : public TSharedFromThis < FDesignerSurfaceElement >
+class FDesignerSurfaceElement : public TSharedFromThis < FDesignerSurfaceElement >
 {
 public:
 	FDesignerSurfaceElement(TSharedRef<SWidget> InWidget, EExtensionLayoutLocation InLocation, TAttribute<FVector2D> InOffset = FVector2D(0, 0), TAttribute<FVector2D> InAlignment = FVector2D(0, 0))
@@ -111,18 +113,18 @@ protected:
  * The Designer extension allows developers to provide additional widgets and custom painting to the designer surface for
  * specific widgets.  Allowing for a more customized and specific editors for the different widgets.
  */
-class UMGEDITOR_API FDesignerExtension : public TSharedFromThis<FDesignerExtension>
+class FDesignerExtension : public TSharedFromThis<FDesignerExtension>
 {
 public:
 	/** Constructor */
-	FDesignerExtension();
-	virtual ~FDesignerExtension();
+	UE_API FDesignerExtension();
+	UE_API virtual ~FDesignerExtension();
 
 	/** Initializes the designer extension, this is called the first time a designer extension is registered */
-	virtual void Initialize(IUMGDesigner* InDesigner, UWidgetBlueprint* InBlueprint);
+	UE_API virtual void Initialize(IUMGDesigner* InDesigner, UWidgetBlueprint* InBlueprint);
 
 	/** Uninitializes the designer extension, this is called when the designer is removed. */
-	virtual void Uninitialize();
+	UE_API virtual void Uninitialize();
 
 	/** Returns true if the designer extension can extend the current selection. */
 	virtual bool CanExtendSelection(const TArray< FWidgetReference >& Selection) const
@@ -156,7 +158,7 @@ public:
 	}
 
 	/** Gets the ID identifying this extension. */
-	FName GetExtensionId() const;
+	UE_API FName GetExtensionId() const;
 
 	bool operator==(const FDesignerExtension& Other) const
 	{
@@ -164,9 +166,9 @@ public:
 	}
 
 protected:
-	void BeginTransaction(const FText& SessionName);
+	UE_API void BeginTransaction(const FText& SessionName);
 
-	void EndTransaction();
+	UE_API void EndTransaction();
 
 protected:
 	FName ExtensionId;
@@ -178,3 +180,5 @@ protected:
 private:
 	FScopedTransaction* ScopedTransaction;
 };
+
+#undef UE_API

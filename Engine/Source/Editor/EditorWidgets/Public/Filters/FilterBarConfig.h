@@ -14,6 +14,8 @@
 
 #include "FilterBarConfig.generated.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class FName;
 class FString;
 class UObject;
@@ -75,14 +77,14 @@ public:
 	}
 };
 
-UCLASS(EditorConfig="FilterBar")
-class EDITORWIDGETS_API UFilterBarConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="FilterBar")
+class UFilterBarConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 	
 public:
 
-	static void Initialize();
+	static UE_API void Initialize();
 	static UFilterBarConfig* Get() { return Instance; }
 	
 	UPROPERTY(meta=(EditorConfig))
@@ -90,5 +92,7 @@ public:
 	
 private:
 
-	static TObjectPtr<UFilterBarConfig> Instance;
+	static UE_API TObjectPtr<UFilterBarConfig> Instance;
 };
+
+#undef UE_API

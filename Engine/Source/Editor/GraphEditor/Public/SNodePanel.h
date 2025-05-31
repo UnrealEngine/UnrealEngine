@@ -49,6 +49,8 @@
 #include "Widgets/SWidget.h"
 #include "SNodePanel.generated.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FActiveTimerHandle;
 class FReferenceCollector;
 class FScopedTransaction;
@@ -231,7 +233,7 @@ struct FZoomLevelsContainer
 	virtual ~FZoomLevelsContainer( void ) {};
 };
 
-struct GRAPHEDITOR_API FGraphSelectionManager : public FGCObject
+struct FGraphSelectionManager : public FGCObject
 {
 	TSet<TObjectPtr<class UObject>> SelectedNodes;
 
@@ -239,13 +241,13 @@ struct GRAPHEDITOR_API FGraphSelectionManager : public FGCObject
 	SGraphEditor::FOnSelectionChanged OnSelectionChanged;
 public:
 	/** @return the set of selected nodes */
-	const FGraphPanelSelectionSet& GetSelectedNodes() const;
+	UE_API const FGraphPanelSelectionSet& GetSelectedNodes() const;
 
 	/** Select just the specified node */
-	void SelectSingleNode(SelectedItemType Node);
+	UE_API void SelectSingleNode(SelectedItemType Node);
 
 	/** Reset the selection state of all nodes */
-	void ClearSelectionSet();
+	UE_API void ClearSelectionSet();
 
 	/** Returns true if any nodes are selected */
 	bool AreAnyNodesSelected() const
@@ -254,7 +256,7 @@ public:
 	}
 
 	/** Changes the selection set to contain exactly all of the passed in nodes */
-	void SetSelectionSet(FGraphPanelSelectionSet& NewSet);
+	UE_API void SetSelectionSet(FGraphPanelSelectionSet& NewSet);
 
 	/**
 	 * Add or remove a node from the selection set
@@ -262,18 +264,18 @@ public:
 	 * @param Node      Node the affect.
 	 * @param bSelect   true to select the node; false to unselect.
 	 */
-	void SetNodeSelection(SelectedItemType Node, bool bSelect);
+	UE_API void SetNodeSelection(SelectedItemType Node, bool bSelect);
 
 	/** @return true if Node is selected; false otherwise */
-	bool IsNodeSelected(SelectedItemType Node) const;
+	UE_API bool IsNodeSelected(SelectedItemType Node) const;
 
 	// Handle the selection mechanics of starting to drag a node
-	void StartDraggingNode(SelectedItemType NodeBeingDragged, const FPointerEvent& MouseEvent);
+	UE_API void StartDraggingNode(SelectedItemType NodeBeingDragged, const FPointerEvent& MouseEvent);
 
 	// Handle the selection mechanics when a node is clicked on
-	void ClickedOnNode(SelectedItemType Node, const FPointerEvent& MouseEvent);
+	UE_API void ClickedOnNode(SelectedItemType Node, const FPointerEvent& MouseEvent);
 
-	void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FGraphSelectionManager");
@@ -309,7 +311,7 @@ namespace ENodeZone
 	};
 }
 
-class GRAPHEDITOR_API SNodePanel : public SPanel
+class SNodePanel : public SPanel
 {
 public:
 
@@ -318,7 +320,7 @@ public:
 	public:
 
 		/** A slot that support alignment of content and padding and z-order */
-		class GRAPHEDITOR_API FNodeSlot : public TSlotBase<FNodeSlot>, public TAlignmentWidgetSlotMixin<FNodeSlot>
+		class FNodeSlot : public TSlotBase<FNodeSlot>, public TAlignmentWidgetSlotMixin<FNodeSlot>
 		{
 		public:
 			friend SNode;
@@ -345,7 +347,7 @@ public:
 				SLATE_ATTRIBUTE(bool, AllowScaling)
 			SLATE_SLOT_END_ARGS()
 
-			void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+			UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
 
 		public:
 			ENodeZone::Type GetZoneType() const
@@ -795,28 +797,28 @@ public:
 
 	};
 
-	SNodePanel();
+	UE_API SNodePanel();
 
 	// SPanel interface
-	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual FChildren* GetChildren() override;
+	UE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FChildren* GetChildren() override;
 	// End of SPanel interface
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual void OnFocusLost( const FFocusEvent& InFocusEvent ) override;
-	virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& GestureEvent ) override;
-	virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
-	virtual float GetRelativeLayoutScale(int32 ChildIndex, float LayoutScaleMultiplier) const override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual void OnFocusLost( const FFocusEvent& InFocusEvent ) override;
+	UE_API virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& GestureEvent ) override;
+	UE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent ) override;
+	UE_API virtual float GetRelativeLayoutScale(int32 ChildIndex, float LayoutScaleMultiplier) const override;
 	// End of SWidget interface
 public:
 	/**
@@ -826,16 +828,16 @@ public:
 	 *
 	 * @return True if the node is being observed by some widget in this panel; false otherwise.
 	 */
-	bool Contains(UObject* Node) const;
+	UE_API bool Contains(UObject* Node) const;
 
 	/** @retun the zoom amount; e.g. a value of 0.25f results in quarter-sized nodes */
-	float GetZoomAmount() const;
+	UE_API float GetZoomAmount() const;
 	/** @return Zoom level as a pretty string */
-	FText GetZoomText() const;
-	FSlateColor GetZoomTextColorAndOpacity() const;
+	UE_API FText GetZoomText() const;
+	UE_API FSlateColor GetZoomTextColorAndOpacity() const;
 
 	/** @return the view offset in graph space */
-	UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
 
 	/** 
 	 * when a panel is scrolling/zooming to a target, this can be called to get it's destination
@@ -844,77 +846,77 @@ public:
 	 * @return true if there's a scrolling/zooming target and false if there is no destination
 	 */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	bool GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
-	bool GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const;
+	UE_API bool GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
+	UE_API bool GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const;
 
 	/** @return the current view bookmark ID */
 	const FGuid& GetViewBookmarkId() const { return CurrentBookmarkGuid; }
 
 	/** Given a coordinate in panel space (i.e. panel widget space), return the same coordinate in graph space while taking zoom and panning into account */
-	UE::Slate::FDeprecateVector2DResult PanelCoordToGraphCoord(const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate) const;
+	UE_API UE::Slate::FDeprecateVector2DResult PanelCoordToGraphCoord(const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate) const;
 
 	/** Restore the graph panel to the supplied view offset/zoom. Also, optionally set the current bookmark ID. */
-	void RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
+	UE_API void RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
 
 	/** Get the grid snap size */
-	static uint32 GetSnapGridSize();
+	static UE_API uint32 GetSnapGridSize();
 
 	/** 
 	 * Zooms out to fit either all nodes or only the selected ones.
 	 * @param bOnlySelection Whether to zoom to fit around only the current selection (if false, will zoom to the extents of all nodes)
 	 */
-	void ZoomToFit(bool bOnlySelection);
+	UE_API void ZoomToFit(bool bOnlySelection);
 
 	/** Get the bounding area for the currently selected nodes 
 		@return false if nothing is selected					*/
-	bool GetBoundsForSelectedNodes(/*out*/ class FSlateRect& Rect, float Padding = 0.0f);
+	UE_API bool GetBoundsForSelectedNodes(/*out*/ class FSlateRect& Rect, float Padding = 0.0f);
 
 	/** @return the position where where nodes should be pasted (i.e. from the clipboard) */
-	UE::Slate::FDeprecateVector2DResult GetPastePosition() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetPastePosition() const;
 
 	/** Ask panel to scroll to location */
-	void RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& TargetPosition);
+	UE_API void RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& TargetPosition);
 
 	/** If it is focusing on a particular object */
-	bool HasDeferredObjectFocus() const;
+	UE_API bool HasDeferredObjectFocus() const;
 
 	/** Query whether this graph is about to start panning/zooming towards a destination */
-	bool HasDeferredZoomDestination() const;
+	UE_API bool HasDeferredZoomDestination() const;
 
 	/** Commit transactions for any node movements */
-	void FinalizeNodeMovements();
+	UE_API void FinalizeNodeMovements();
 
 	/** Returns the current LOD level of this panel, based on the zoom factor */
 	EGraphRenderingLOD::Type GetCurrentLOD() const { return CurrentLOD; }
 
 	/** Returns if the panel has been panned or zoomed since the last update */
-	bool HasMoved() const;
+	UE_API bool HasMoved() const;
 
 	/** Returns all the panel children rather than only visible */
-	FChildren* GetAllChildren();
+	UE_API FChildren* GetAllChildren();
 
 protected:
 	/** Initialize members */
-	void Construct();
+	UE_API void Construct();
 
 	/**
 	 * Zooms to the specified target rect
 	 * @param TopLeft The top left corner of the target rect
 	 * @param BottomRight The bottom right corner of the target rect
 	 */
-	void ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight);
+	UE_API void ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight);
 
 	/** Update the new view offset location  */
-	void UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition);
+	UE_API void UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition);
 
 	/** Compute much panel needs to change to pan to location  */
-	static FVector2f ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& MouseEvent);
+	static UE_API FVector2f ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& MouseEvent);
 
 	/** Given a coordinate in graph space (e.g. a node's position), return the same coordinate in widget space while taking zoom and panning into account */
-	FVector2f GraphCoordToPanelCoord(const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate) const;
+	UE_API FVector2f GraphCoordToPanelCoord(const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate) const;
 
 	/** Given a rectangle in panel space, return a rectangle in graph space. */
-	FSlateRect PanelRectToGraphRect(const FSlateRect& PanelSpaceRect) const;
+	UE_API FSlateRect PanelRectToGraphRect(const FSlateRect& PanelSpaceRect) const;
 
 	/** 
 	 * Lets the CanvasPanel know that the user is interacting with a node.
@@ -922,18 +924,18 @@ protected:
 	 * @param InNodeToDrag   The node that the user wants to drag
 	 * @param GrabOffset     Where within the node the user grabbed relative to split between inputs and outputs.
 	 */
-	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
-	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset);
+	UE_API virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	UE_API virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset);
 
 	/** 
 	 * Lets the CanvasPanel know that the user has ended interacting with a node.
 	 * 
 	 * @param InNodeToDrag   The node that the user was to dragging
 	 */
-	virtual void OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag);
+	UE_API virtual void OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag);
 
 	/** Figure out which nodes intersect the marquee rectangle */
-	void FindNodesAffectedByMarquee(FGraphPanelSelectionSet& OutAffectedNodes) const;
+	UE_API void FindNodesAffectedByMarquee(FGraphPanelSelectionSet& OutAffectedNodes) const;
 
 	/**
 	 * Apply the marquee operation to the current selection
@@ -942,7 +944,7 @@ protected:
 	 * @param CurrentSelection     The selection before the marquee operation.
 	 * @param OutNewSelection      The selection resulting from Marquee being applied to CurrentSelection.
 	 */
-	static void ApplyMarqueeSelection(const FMarqueeOperation& InMarquee, const FGraphPanelSelectionSet& CurrentSelection, TSet<TObjectPtr<UObject>>& OutNewSelection);
+	static UE_API void ApplyMarqueeSelection(const FMarqueeOperation& InMarquee, const FGraphPanelSelectionSet& CurrentSelection, TSet<TObjectPtr<UObject>>& OutNewSelection);
 
 	/**
 	 * On the next tick, centers and selects the widget associated with the object if it exists
@@ -950,44 +952,44 @@ protected:
 	 * @param ObjectToSelect	The object to select, and potentially center on
 	 * @param bCenter			Whether or not to center the graph node
 	 */
-	void SelectAndCenterObject(const UObject* ObjectToSelect, bool bCenter);
+	UE_API void SelectAndCenterObject(const UObject* ObjectToSelect, bool bCenter);
 
 	/**
 	 * On the next tick, centers the widget associated with the object if it exists
 	 *
 	 * @param ObjectToCenter	The object to center
 	 */
-	void CenterObject(const UObject* ObjectToCenter);
+	UE_API void CenterObject(const UObject* ObjectToCenter);
 
 	/** Add a slot to the CanvasPanel dynamically */
-	virtual void AddGraphNode(const TSharedRef<SNode>& NodeToAdd);
+	UE_API virtual void AddGraphNode(const TSharedRef<SNode>& NodeToAdd);
 
 	/** Remove all nodes from the panel */
-	virtual void RemoveAllNodes();
+	UE_API virtual void RemoveAllNodes();
 	
 	/** Populate visibile children array */
-	virtual void PopulateVisibleChildren(const FGeometry& AllottedGeometry);
+	UE_API virtual void PopulateVisibleChildren(const FGeometry& AllottedGeometry);
 
 	/** Arrange child nodes - allows derived classes to supply non-node children in OnArrangeChildren */
-	virtual void ArrangeChildNodes(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
+	UE_API virtual void ArrangeChildNodes(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
 
 	// Paint the background as lines
-	void PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const;
+	UE_API void PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const;
 
 	// Paint the well shadow (around the perimeter)
-	void PaintSurroundSunkenShadow(const FSlateBrush* ShadowImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
+	UE_API void PaintSurroundSunkenShadow(const FSlateBrush* ShadowImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
 
 	// Paint the marquee selection rectangle
-	void PaintMarquee(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
+	UE_API void PaintMarquee(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
 
 	// Paint the software mouse if necessary
-	void PaintSoftwareCursor(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
+	UE_API void PaintSoftwareCursor(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId) const;
 
 	// Paint a comment bubble
-	void PaintComment(const FString& CommentText, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId, const FLinearColor& CommentTinting, float& HeightAboveNode, const FWidgetStyle& InWidgetStyle ) const;
+	UE_API void PaintComment(const FString& CommentText, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 DrawLayerId, const FLinearColor& CommentTinting, float& HeightAboveNode, const FWidgetStyle& InWidgetStyle ) const;
 
 	/** Determines if a specified node is not visually relevant. */
-	bool IsNodeCulled(const TSharedRef<SNode>& Node, const FGeometry& AllottedGeometry) const;
+	UE_API bool IsNodeCulled(const TSharedRef<SNode>& Node, const FGeometry& AllottedGeometry) const;
 
 protected:
 	///////////
@@ -1002,8 +1004,8 @@ protected:
 	 * @return True if successful
 	 */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
-	bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/**
 	 * Get the bounds of the selected nodes 
@@ -1011,34 +1013,34 @@ protected:
 	 * @return True if successful
 	 */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
-	bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
+	UE_API bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/**
 	 * Scroll the view to the desired location 
 	 * @return true when the desired location is reached
 	 */
-	bool ScrollToLocation(const FGeometry& MyGeometry, FVector2f DesiredCenterPosition, const float InDeltaTime);
+	UE_API bool ScrollToLocation(const FGeometry& MyGeometry, FVector2f DesiredCenterPosition, const float InDeltaTime);
 
 	/**
 	 * Zoom to fit the desired size 
 	 * @return true when zoom fade has completed & fits the desired size
 	 */
-	bool ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const FVector2f& DesiredSize, bool bDoneScrolling);
+	UE_API bool ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const FVector2f& DesiredSize, bool bDoneScrolling);
 
 	/**
 	 * Change zoom level by the specified zoom level delta, about the specified origin.
 	 */
-	void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
+	UE_API void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
 
 	// Should be called whenever the zoom level has changed
-	void PostChangedZoom();
+	UE_API void PostChangedZoom();
 
 	// Fires up a per-tick function to zoom the graph to fit
-	void RequestZoomToFit();
+	UE_API void RequestZoomToFit();
 
 	// Cancels any active zoom-to-fit action
-	void CancelZoomToFit();
+	UE_API void CancelZoomToFit();
 
 public:
 	
@@ -1187,7 +1189,7 @@ protected:
 
 private:
 	/** Active timer that handles deferred zooming until the target zoom is reached */
-	EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
 
 private:
 	/** The handle to the active timer */
@@ -1200,3 +1202,5 @@ private:
 	/** Current view bookmark info */
 	FGuid CurrentBookmarkGuid;
 };
+
+#undef UE_API

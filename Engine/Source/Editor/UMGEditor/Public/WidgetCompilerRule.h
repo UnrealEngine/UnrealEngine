@@ -10,18 +10,22 @@
 
 #include "WidgetCompilerRule.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class FCompilerResultsLog;
 class UWidgetBlueprint;
 
 /**
  * 
  */
-UCLASS(Abstract)
-class UMGEDITOR_API UWidgetCompilerRule : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UWidgetCompilerRule : public UObject
 {
 	GENERATED_BODY()
 public:
-	UWidgetCompilerRule();
+	UE_API UWidgetCompilerRule();
 
-	virtual void ExecuteRule(UWidgetBlueprint* WidgetBlueprint, FCompilerResultsLog& MessageLog);
+	UE_API virtual void ExecuteRule(UWidgetBlueprint* WidgetBlueprint, FCompilerResultsLog& MessageLog);
 };
+
+#undef UE_API

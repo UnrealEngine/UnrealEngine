@@ -13,13 +13,15 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CONTENTBROWSERDATA_API
+
 class UActorFactory;
 struct FAssetData;
 
 /**
  * Additional params for FContentBrowserDataDragDropOp to override the thumbnail used if dragging only folders
  */
-struct CONTENTBROWSERDATA_API FThumbnailOverrideParams
+struct FThumbnailOverrideParams
 {
 	FThumbnailOverrideParams() {}
 
@@ -33,14 +35,14 @@ struct CONTENTBROWSERDATA_API FThumbnailOverrideParams
 	FLinearColor FolderColorOverride = FLinearColor::Gray;
 };
 
-class CONTENTBROWSERDATA_API FContentBrowserDataDragDropOp : public FAssetDragDropOp
+class FContentBrowserDataDragDropOp : public FAssetDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FContentBrowserDataDragDropOp, FAssetDragDropOp)
 
-	static TSharedRef<FContentBrowserDataDragDropOp> New(TArrayView<const FContentBrowserItem> InDraggedItems, FThumbnailOverrideParams InThumbnailOverrideParams = FThumbnailOverrideParams());
+	static UE_API TSharedRef<FContentBrowserDataDragDropOp> New(TArrayView<const FContentBrowserItem> InDraggedItems, FThumbnailOverrideParams InThumbnailOverrideParams = FThumbnailOverrideParams());
 
-	static TSharedRef<FContentBrowserDataDragDropOp> Legacy_New(TArrayView<const FAssetData> InAssetData, TArrayView<const FString> InAssetPaths = TArrayView<const FString>(), UActorFactory* InActorFactory = nullptr);
+	static UE_API TSharedRef<FContentBrowserDataDragDropOp> Legacy_New(TArrayView<const FAssetData> InAssetData, TArrayView<const FString> InAssetPaths = TArrayView<const FString>(), UActorFactory* InActorFactory = nullptr);
 
 	const TArray<FContentBrowserItem>& GetDraggedItems() const
 	{
@@ -58,24 +60,24 @@ public:
 	}
 
 private:
-	void Init(TArrayView<const FContentBrowserItem> InDraggedItems);
-	void LegacyInit(TArrayView<const FAssetData> InAssetData, TArrayView<const FString> InAssetPaths, UActorFactory* ActorFactory);
-	virtual void InitThumbnail() override;
+	UE_API void Init(TArrayView<const FContentBrowserItem> InDraggedItems);
+	UE_API void LegacyInit(TArrayView<const FAssetData> InAssetData, TArrayView<const FString> InAssetPaths, UActorFactory* ActorFactory);
+	UE_API virtual void InitThumbnail() override;
 
-	virtual bool HasFiles() const override;
-	virtual bool HasFolders() const override;
+	UE_API virtual bool HasFiles() const override;
+	UE_API virtual bool HasFolders() const override;
 
-	virtual int32 GetTotalCount() const override;
-	virtual FText GetFirstItemText() const override;
+	UE_API virtual int32 GetTotalCount() const override;
+	UE_API virtual FText GetFirstItemText() const override;
 
 	/** Return whether or not it should override the thumbnail widget */
-	bool ShouldOverrideThumbnailWidget() const;
+	UE_API bool ShouldOverrideThumbnailWidget() const;
 
 	/** Return the folder widget or nullptr if the BrushName is not valid */
-	TSharedPtr<SWidget> GetFolderWidget() const;
+	UE_API TSharedPtr<SWidget> GetFolderWidget() const;
 
 	/** Return the folder widget for DragAndDrop or nullptr if there is no basic folder widget  */
-	TSharedPtr<SWidget> GetFolderWidgetDragAndDrop() const;
+	UE_API TSharedPtr<SWidget> GetFolderWidgetDragAndDrop() const;
 
 private:
 	FName FolderBrushName;
@@ -85,3 +87,5 @@ private:
 	TArray<FContentBrowserItem> DraggedFiles;
 	TArray<FContentBrowserItem> DraggedFolders;
 };
+
+#undef UE_API

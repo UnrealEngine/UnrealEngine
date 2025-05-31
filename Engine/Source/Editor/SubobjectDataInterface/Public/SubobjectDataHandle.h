@@ -11,6 +11,8 @@
 
 #include "SubobjectDataHandle.generated.h"
 
+#define UE_API SUBOBJECTDATAINTERFACE_API
+
 struct FSubobjectData;
 
 /**
@@ -20,7 +22,7 @@ struct FSubobjectData;
 * data has validated that it has a good context.
 */
 USTRUCT(BlueprintType)
-struct SUBOBJECTDATAINTERFACE_API FSubobjectDataHandle
+struct FSubobjectDataHandle
 {
 	friend struct FSubobjectData;
 	friend class USubobjectDataSubsystem;
@@ -61,7 +63,7 @@ struct SUBOBJECTDATAINTERFACE_API FSubobjectDataHandle
 	* A static representation of an invalid handle. Mostly used as a return
 	* value for functions that need to return a handle but have the risk of being invalid.
 	*/
-	static const FSubobjectDataHandle InvalidHandle;
+	static UE_API const FSubobjectDataHandle InvalidHandle;
 	
 	/** Get the hash code to use for the given FSubobjectDataHandle */
 	friend uint32 GetTypeHash(const FSubobjectDataHandle& Key)
@@ -82,3 +84,5 @@ struct TStructOpsTypeTraits<FSubobjectDataHandle> : public TStructOpsTypeTraitsB
 		WithIdenticalViaEquality = true,
 	};
 };
+
+#undef UE_API

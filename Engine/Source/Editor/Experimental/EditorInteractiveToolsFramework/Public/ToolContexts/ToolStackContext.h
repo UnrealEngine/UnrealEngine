@@ -17,6 +17,8 @@
 
 #include "ToolStackContext.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FUICommandInfo;
 class UInteractiveToolBuilder;
 struct FInteractiveToolStack;
@@ -24,12 +26,12 @@ struct FInteractiveToolStack;
 /**
  * Context needed to support tool stacks, add this to your ContextObjectStore if you want to use tool stacks
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UToolStackContext : public UObject
+UCLASS(MinimalAPI, Transient)
+class UToolStackContext : public UObject
 {
 	GENERATED_BODY()
 
-	virtual ~UToolStackContext();
+	UE_API virtual ~UToolStackContext();
 
 public:
 	/**
@@ -40,7 +42,7 @@ public:
 	 * @param	ToolStackIdentifier	Unique string identifier for the tool stack
 	 * @param	ToolScope			Scope to determine appropriate tool context for stack
 	 */
-	virtual void RegisterToolStack(TSharedPtr<FUICommandInfo> UICommand, const FString& ToolStackIdentifier, EToolsContextScope ToolScope = EToolsContextScope::Default);
+	UE_API virtual void RegisterToolStack(TSharedPtr<FUICommandInfo> UICommand, const FString& ToolStackIdentifier, EToolsContextScope ToolScope = EToolsContextScope::Default);
 
 	/**
 	 * Registers and maps the provided UI command to actions that control a tool within a tool stack
@@ -51,21 +53,21 @@ public:
 	 * @param	Builder				Builder for tool to be used by actions
 	 * @param	ToolScope			Scope to determine lifetime of tool (Editor, Mode, etc)
 	 */
-	virtual void AddToolToStack(TSharedPtr<FUICommandInfo> UICommand, const FString& ToolStackIdentifier, const FString& ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default);
+	UE_API virtual void AddToolToStack(TSharedPtr<FUICommandInfo> UICommand, const FString& ToolStackIdentifier, const FString& ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default);
 
 	/**
 	 * Unregister a Tool stack, unregistration of individual tools is handled seperately
 	 * Note: Currently this is never called since we properly free resources on destruction
 	 * @param Identifier string used to identify this stack
 	 */
-	virtual void UnregisterToolStack(const FString& Identifier);
+	UE_API virtual void UnregisterToolStack(const FString& Identifier);
 
 	/**
 	 * Access an existing tool stack
 	 * @param	Identifier string used to identify this stack
 	 * @return	Ptr to stack if it exists, nullptr otherwise
 	 */
-	virtual FInteractiveToolStack* AccessToolStack(const FString& Identifier);
+	UE_API virtual FInteractiveToolStack* AccessToolStack(const FString& Identifier);
 
 public:
 	/** EdMode owning the tools referenced by this stack */
@@ -86,3 +88,5 @@ protected:
 	/** List of Tools stacks this Mode has registered in the EditorToolsContext, to be unregistered on Mode shutdown */
 	TArray<TPair<TSharedPtr<FUICommandInfo>, FString>> RegisteredEditorToolStacks;
 };
+
+#undef UE_API

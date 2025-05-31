@@ -7,12 +7,14 @@
 #include "ISequencerNumericTypeInterface.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class IDetailLayoutBuilder;
 
 /**
  *  Customize the FFrameNumber to support conversion from seconds/frames/timecode formats.
  */
-class MOVIESCENETOOLS_API FFrameNumberDetailsCustomization : public IPropertyTypeCustomization
+class FFrameNumberDetailsCustomization : public IPropertyTypeCustomization
 {
 public:
 
@@ -37,12 +39,12 @@ public:
 
 	/** IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 private:
-	FText OnGetTimeText() const;
-	FText OnGetTimeToolTipText() const;
-	void OnTimeTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
+	UE_API FText OnGetTimeText() const;
+	UE_API FText OnGetTimeToolTipText() const;
+	UE_API void OnTimeTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
 
 	TWeakPtr<ISequencer> WeakSequencer;
 
@@ -56,3 +58,5 @@ private:
 	/** If they've used the UIMax metadata on the FFrameNumber property, we store that for use via text box callbacks. */
 	int32 UIClampMax;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "SReadOnlyHierarchyView.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class ITableRow;
 class SSearchBox;
 class STableViewBase;
@@ -33,7 +35,7 @@ enum class ERootSelectionMode : uint8
 	Self
 };
 
-class UMGEDITOR_API SReadOnlyHierarchyView : public SCompoundWidget
+class SReadOnlyHierarchyView : public SCompoundWidget
 {
 private:
 
@@ -61,37 +63,37 @@ public:
 		SLATE_ARGUMENT_DEFAULT(bool, ExpandAll) = true;
 	SLATE_END_ARGS()
 
-	virtual ~SReadOnlyHierarchyView();
+	UE_API virtual ~SReadOnlyHierarchyView();
 
-	void Construct(const FArguments& InArgs, const UWidgetBlueprint* WidgetBlueprint);
-	void Refresh();
+	UE_API void Construct(const FArguments& InArgs, const UWidgetBlueprint* WidgetBlueprint);
+	UE_API void Refresh();
 
-	void SetSelectedWidget(FName WidgetName);
-	void SetRawFilterText(const FText& Text);
+	UE_API void SetSelectedWidget(FName WidgetName);
+	UE_API void SetRawFilterText(const FText& Text);
 
-	TArray<FName> GetSelectedWidgets() const;
-	void ClearSelection();
+	UE_API TArray<FName> GetSelectedWidgets() const;
+	UE_API void ClearSelection();
 
 private:
 
-	TSharedRef<ITableRow> GenerateRow(TSharedPtr<FItem> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
+	UE_API TSharedRef<ITableRow> GenerateRow(TSharedPtr<FItem> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
 
-	void GetItemChildren(TSharedPtr<FItem> Item, TArray<TSharedPtr<FItem>>& OutChildren) const;
-	FText GetItemText(TSharedPtr<FItem> Item) const;
-	const FSlateBrush* GetIconBrush(TSharedPtr<FItem> Item) const;
-	FText GetIconToolTipText(TSharedPtr<FItem> Item) const;
-	FText GetWidgetToolTipText(TSharedPtr<FItem> Item) const;
-	void GetFilterStringsForItem(TSharedPtr<FItem> Item, TArray<FString>& OutStrings) const;
-	TSharedPtr<FItem> FindItem(const TArray<TSharedPtr<FItem>>& RootItems, FName Name) const;
-	void OnSelectionChanged(TSharedPtr<FItem> Selected, ESelectInfo::Type SelectionType);
+	UE_API void GetItemChildren(TSharedPtr<FItem> Item, TArray<TSharedPtr<FItem>>& OutChildren) const;
+	UE_API FText GetItemText(TSharedPtr<FItem> Item) const;
+	UE_API const FSlateBrush* GetIconBrush(TSharedPtr<FItem> Item) const;
+	UE_API FText GetIconToolTipText(TSharedPtr<FItem> Item) const;
+	UE_API FText GetWidgetToolTipText(TSharedPtr<FItem> Item) const;
+	UE_API void GetFilterStringsForItem(TSharedPtr<FItem> Item, TArray<FString>& OutStrings) const;
+	UE_API TSharedPtr<FItem> FindItem(const TArray<TSharedPtr<FItem>>& RootItems, FName Name) const;
+	UE_API void OnSelectionChanged(TSharedPtr<FItem> Selected, ESelectInfo::Type SelectionType);
 
-	void RebuildTree();
-	void BuildWidgetChildren(const UWidget* Widget, TSharedPtr<FItem> Parent);
+	UE_API void RebuildTree();
+	UE_API void BuildWidgetChildren(const UWidget* Widget, TSharedPtr<FItem> Parent);
 
-	void SetItemExpansionRecursive(TSharedPtr<FItem> Item, bool bShouldBeExpanded);
-	void ExpandAll();
+	UE_API void SetItemExpansionRecursive(TSharedPtr<FItem> Item, bool bShouldBeExpanded);
+	UE_API void ExpandAll();
 
-	FName GetItemName(const TSharedPtr<FItem>& Item) const;
+	UE_API FName GetItemName(const TSharedPtr<FItem>& Item) const;
 
 private:
 
@@ -116,3 +118,5 @@ private:
 
 	bool bExpandAll;
 };
+
+#undef UE_API

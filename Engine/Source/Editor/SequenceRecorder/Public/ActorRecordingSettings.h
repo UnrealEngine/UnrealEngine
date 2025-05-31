@@ -11,18 +11,20 @@
 
 #include "ActorRecordingSettings.generated.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 class UObject;
 
 USTRUCT()
-struct SEQUENCERECORDER_API FActorRecordingSettings
+struct FActorRecordingSettings
 {
 	GENERATED_BODY()
 
-	FActorRecordingSettings();
+	UE_API FActorRecordingSettings();
 
-	FActorRecordingSettings(class UObject* InOuter);
+	UE_API FActorRecordingSettings(class UObject* InOuter);
 
-	void CreateSettingsObjectsFromFactory();
+	UE_API void CreateSettingsObjectsFromFactory();
 
 	template <typename SettingsType>
 	SettingsType* GetSettingsObject() const
@@ -46,3 +48,5 @@ private:
 	/** An optional outer that settings objects should be created with. */
 	TWeakObjectPtr<UObject> Outer;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "IPropertyTypeCustomization.h"
 #include "IDetailCustomNodeBuilder.h"
 
+#define UE_API STRUCTUTILSEDITOR_API
+
 class IAssetReferenceFilter;
 class IPropertyHandle;
 class IDetailGroup;
@@ -19,27 +21,27 @@ class FInstancedStructProvider;
 /**
  * Type customization for FInstancedStruct.
  */
-class STRUCTUTILSEDITOR_API FInstancedStructDetails : public IPropertyTypeCustomization
+class FInstancedStructDetails : public IPropertyTypeCustomization
 {
 public:
-	virtual ~FInstancedStructDetails() override;
+	UE_API virtual ~FInstancedStructDetails() override;
 	
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 private:
 
-	void OnCopyInstancedStruct() const;
+	UE_API void OnCopyInstancedStruct() const;
 
-	bool CanPasteInstancedStruct() const;
-	void OnPasteInstancedStruct();
+	UE_API bool CanPasteInstancedStruct() const;
+	UE_API void OnPasteInstancedStruct();
 
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
-	void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
+	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 
 	/** Handle to the struct property being edited */
 	TSharedPtr<IPropertyHandle> StructProperty;
@@ -57,20 +59,20 @@ private:
  * OnChildRowAdded() is called right after each property is added, which allows the property row to be customizable.
  * Child properties will be grouped if they 1) have "Category" metadata, and 2) have the "EnableCategories" metadata tag.
  */
-class STRUCTUTILSEDITOR_API FInstancedStructDataDetails : public IDetailCustomNodeBuilder, public TSharedFromThis<FInstancedStructDataDetails>
+class FInstancedStructDataDetails : public IDetailCustomNodeBuilder, public TSharedFromThis<FInstancedStructDataDetails>
 {
 public:
-	FInstancedStructDataDetails(TSharedPtr<IPropertyHandle> InStructProperty);
-	virtual ~FInstancedStructDataDetails() override;
+	UE_API FInstancedStructDataDetails(TSharedPtr<IPropertyHandle> InStructProperty);
+	UE_API virtual ~FInstancedStructDataDetails() override;
 
 	//~ Begin IDetailCustomNodeBuilder interface
-	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override;
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override;
+	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual bool RequiresTick() const override { return true; }
 	virtual bool InitiallyCollapsed() const override { return false; }
-	virtual FName GetName() const override;
+	UE_API virtual FName GetName() const override;
 	//~ End IDetailCustomNodeBuilder interface
 
 	// Called when a group is added, override to customize a group row.
@@ -79,15 +81,15 @@ public:
 	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) {}
 
 private:
-	void OnUserDefinedStructReinstancedHandle(const class UUserDefinedStruct& Struct);
+	UE_API void OnUserDefinedStructReinstancedHandle(const class UUserDefinedStruct& Struct);
 
 	/** Pre/Post change notifications for struct value changes */
-	void OnStructValuePreChange();
-	void OnStructValuePostChange();
-	void OnStructHandlePostChange();
+	UE_API void OnStructValuePreChange();
+	UE_API void OnStructValuePostChange();
+	UE_API void OnStructHandlePostChange();
 
 	/** Returns type of the instanced struct for each instance/object being edited. */
-	TArray<TWeakObjectPtr<const UStruct>> GetInstanceTypes() const;
+	UE_API TArray<TWeakObjectPtr<const UStruct>> GetInstanceTypes() const;
 
 	/**
 	 * Adds groups for the specified properties. One group is created for each unique category (from property metadata) that the properties have.
@@ -95,7 +97,7 @@ private:
 	 * property, and the value is the group. If the property doesn't have a group (category), then it will not have an entry in the map. Note that
 	 * the property must opt-in to grouping by specifying the "EnableCategories" metadata tag.
 	 */
-	void GetPropertyGroups(const TArray<TSharedPtr<IPropertyHandle>>& InProperties, IDetailChildrenBuilder& InChildBuilder, TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*>& OutPropertyToGroup) const;
+	UE_API void GetPropertyGroups(const TArray<TSharedPtr<IPropertyHandle>>& InProperties, IDetailChildrenBuilder& InChildBuilder, TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*>& OutPropertyToGroup) const;
 
 	/** Cached instance types, used to invalidate the layout when types change. */
 	TArray<TWeakObjectPtr<const UStruct>> CachedInstanceTypes;
@@ -112,5 +114,7 @@ private:
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 
 protected:
-	void OnStructLayoutChanges();
+	UE_API void OnStructLayoutChanges();
 };
+
+#undef UE_API

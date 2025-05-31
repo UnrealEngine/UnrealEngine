@@ -14,6 +14,8 @@
 #include "Textures/SlateShaderResource.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class FMaterialRenderProxy;
 class FRHICommandListImmediate;
 class FSlateRect;
@@ -88,56 +90,56 @@ private:
 	bool bIsRealtime;
 };
 
-class MATERIALEDITOR_API SGraphNodeMaterialBase : public SGraphNode
+class SGraphNodeMaterialBase : public SGraphNode
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialBase){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode);
 
 	// SGraphNode interface
-	virtual void CreatePinWidgets() override;
+	UE_API virtual void CreatePinWidgets() override;
 	// End of SGraphNode interface
 
 	// SNodePanel::SNode interface
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 	// End of SNodePanel::SNode interface
 
 	UMaterialGraphNode* GetMaterialGraphNode() const {return MaterialNode;}
 
 	/* Populate a meta data tag with information about this graph node */
-	virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const override;
+	UE_API virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const override;
 
 protected:
 	// SGraphNode interface
-	virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd ) override;
-	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
-	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
-	virtual TSharedRef<SWidget> CreateNodeContentArea() override;
-	virtual void OnAdvancedViewChanged(const ECheckBoxState NewCheckedState) override;
+	UE_API virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd ) override;
+	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
+	UE_API virtual TSharedRef<SWidget> CreateNodeContentArea() override;
+	UE_API virtual void OnAdvancedViewChanged(const ECheckBoxState NewCheckedState) override;
 	// End of SGraphNode interface
 
 	/** Creates a preview viewport if necessary */
-	TSharedRef<SWidget> CreatePreviewWidget();
+	UE_API TSharedRef<SWidget> CreatePreviewWidget();
 
 	/** Returns visibility of Expression Preview viewport */
-	EVisibility ExpressionPreviewVisibility() const;
+	UE_API EVisibility ExpressionPreviewVisibility() const;
 
 	/** Returns text to over lay over the expression preview viewport */
-	FText ExpressionPreviewOverlayText() const;
+	UE_API FText ExpressionPreviewOverlayText() const;
 
 	/** Called when we click to preview node button */
-	FReply OnTogglePreviewClicked();
+	UE_API FReply OnTogglePreviewClicked();
 
 	/** Show/hide Expression Preview */
-	void OnExpressionPreviewChanged(const ECheckBoxState NewCheckedState);
+	UE_API void OnExpressionPreviewChanged(const ECheckBoxState NewCheckedState);
 
 	/** hidden == unchecked, shown == checked */
-	ECheckBoxState IsExpressionPreviewChecked() const;
+	UE_API ECheckBoxState IsExpressionPreviewChecked() const;
 
 	/** Up when shown, down when hidden */
-	const FSlateBrush* GetExpressionPreviewArrow() const;
+	UE_API const FSlateBrush* GetExpressionPreviewArrow() const;
 
 protected:
 	/** Slate viewport for rendering preview via custom slate element */
@@ -146,3 +148,5 @@ protected:
 	/** Cached material graph node pointer to avoid casting */
 	UMaterialGraphNode* MaterialNode;
 };
+
+#undef UE_API

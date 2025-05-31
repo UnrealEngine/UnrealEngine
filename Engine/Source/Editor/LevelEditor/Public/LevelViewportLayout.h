@@ -14,6 +14,8 @@
 #include "AssetEditorViewportLayout.h"
 #include "TickableEditorObject.h"
 
+#define UE_API LEVELEDITOR_API
+
 class FLevelEditorViewportClient;
 class FLevelViewportLayout;
 class FLevelViewportTabContent;
@@ -46,18 +48,18 @@ public:
  * Base class for level viewport layout configurations
  * Handles maximizing and restoring well as visibility of specific viewports.
  */
-class LEVELEDITOR_API FLevelViewportLayout : public FAssetEditorViewportLayout
+class FLevelViewportLayout : public FAssetEditorViewportLayout
 {
 public:
 	/**
 	 * Constructor
 	 */
-	FLevelViewportLayout();
+	UE_API FLevelViewportLayout();
 
 	/**
 	 * Destructor
 	 */
-	virtual ~FLevelViewportLayout();
+	UE_API virtual ~FLevelViewportLayout();
 
 	/**
 	 * Builds a viewport layout and returns the widget containing the layout
@@ -67,9 +69,9 @@ public:
 	 * @param LayoutString			The layout string loaded from file to custom build the layout with
 	 * @param InParentLevelEditor	Optional level editor parent to use for new viewports
 	 */
-	virtual TSharedRef<SWidget> BuildViewportLayout(TSharedPtr<SDockTab> InParentDockTab, TSharedPtr<FEditorViewportTabContent> InParentTab, const FString& LayoutString) override;
+	UE_API virtual TSharedRef<SWidget> BuildViewportLayout(TSharedPtr<SDockTab> InParentDockTab, TSharedPtr<FEditorViewportTabContent> InParentTab, const FString& LayoutString) override;
 
-	virtual TSharedRef<SWidget> FactoryViewport(FName InTypeName, const FAssetEditorViewportConstructionArgs& ConstructionArgs) override;
+	UE_API virtual TSharedRef<SWidget> FactoryViewport(FName InTypeName, const FAssetEditorViewportConstructionArgs& ConstructionArgs) override;
 
 	/**
 	 * Makes a request to maximize a specific viewport and hide the others in this layout
@@ -79,12 +81,12 @@ public:
 	 * @param	bWantImmersive		True to perform an "immersive" maximize, which transitions the viewport to fill the entire application window
 	 * @param	bAllowAnimation		True if an animated transition should be used
 	 */
-	void RequestMaximizeViewport( FName ViewportToMaximize, const bool bWantMaximize, const bool bWantImmersive, const bool bAllowAnimation = true );
+	UE_API void RequestMaximizeViewport( FName ViewportToMaximize, const bool bWantMaximize, const bool bWantImmersive, const bool bAllowAnimation = true );
 
 	/**
 	 * @return true if this layout is visible.  It is not visible if its parent tab is not active
 	 */
-	virtual bool IsVisible() const override;
+	UE_API virtual bool IsVisible() const override;
 
 	/**
 	 * Checks to see the specified level viewport is visible in this layout
@@ -93,7 +95,7 @@ public:
 	 * @param InViewport	The viewport within this layout that should be checked
 	 * @return true if the viewport is visible.  
 	 */
-	bool IsLevelViewportVisible( FName InViewport ) const;
+	UE_API bool IsLevelViewportVisible( FName InViewport ) const;
 
 	/**
 	* Checks to see if the specified level viewport supports maximizing one pane
@@ -113,7 +115,7 @@ public:
 	 * @param InViewport	The viewport to check
 	 * @return true if the viewport is maximized, false otherwise
 	 */
-	bool IsViewportMaximized( FName InViewport ) const;
+	UE_API bool IsViewportMaximized( FName InViewport ) const;
 
 	/** 
 	 * Checks to see if the specified level viewport is in immersive mode
@@ -121,14 +123,14 @@ public:
 	 * @param InViewport	The viewport to check
 	 * @return true if the viewport is immersive, false otherwise
 	 */
-	bool IsViewportImmersive( FName InViewport ) const;
+	UE_API bool IsViewportImmersive( FName InViewport ) const;
 
 
 
 
 	/** FTickableEditorObject interface */
-	virtual void Tick( float DeltaTime ) override;
-	virtual bool IsTickable() const override;
+	UE_API virtual void Tick( float DeltaTime ) override;
+	UE_API virtual bool IsTickable() const override;
 	virtual TStatId GetStatId() const override { return TStatId(); }
 
 
@@ -138,8 +140,8 @@ public:
 	/** Returns whether a viewport animation is currently taking place */
 	bool IsTransitioning() const { return bIsTransitioning; }
 
-	virtual void LoadConfig(const FString& LayoutString) override;
-	virtual void SaveConfig(const FString& LayoutString) const override;
+	UE_API virtual void LoadConfig(const FString& LayoutString) override;
+	UE_API virtual void SaveConfig(const FString& LayoutString) const override;
 
 protected:
 
@@ -151,7 +153,7 @@ protected:
 	 * @param	bWantImmersive		True to perform an "immersive" maximize, which transitions the viewport to fill the entire application window
 	 * @param	bAllowAnimation		True if an animated transition should be used
 	 */
-	void MaximizeViewport( FName ViewportToMaximize, const bool bWantMaximize, const bool bWantImmersive, const bool bAllowAnimation );
+	UE_API void MaximizeViewport( FName ViewportToMaximize, const bool bWantMaximize, const bool bWantImmersive, const bool bAllowAnimation );
 
 	/**
 	 * Delegate called to get the visibility of the non-maximized viewports
@@ -159,41 +161,41 @@ protected:
 	 *
 	 * @param EVisibility::Visible when visible, EVisibility::Collapsed otherwise
 	 */
-	virtual EVisibility OnGetNonMaximizedVisibility() const override;
+	UE_API virtual EVisibility OnGetNonMaximizedVisibility() const override;
 
 	/**
 	 * Returns the widget position for viewport transition animations
 	 *
 	 * @return	Viewport position on canvas
 	 */
-	FVector2D GetMaximizedViewportPositionOnCanvas() const;
+	UE_API FVector2D GetMaximizedViewportPositionOnCanvas() const;
 
 	/**
 	 * Returns the widget size for viewport transition animations
 	 *
 	 * @return	Viewport size on canvas
 	 */
-	FVector2D GetMaximizedViewportSizeOnCanvas() const;
+	UE_API FVector2D GetMaximizedViewportSizeOnCanvas() const;
 
 	/** If a viewport animation is in progress, finishes that transition immediately */
-	void FinishMaximizeTransition();
+	UE_API void FinishMaximizeTransition();
 
 	/**
 	 * Begins a draw throttle for responsiveness when animating a viewports size
 	 */
-	void BeginThrottleForAnimatedResize();
+	UE_API void BeginThrottleForAnimatedResize();
 
 	/**
 	 * Ends a draw throttle for responsiveness when animating a viewports size
 	 */
-	void EndThrottleForAnimatedResize();
+	UE_API void EndThrottleForAnimatedResize();
 
 protected:
 	/** Called in after factory of a new layout functions for derived types of layout to init values common to all types */
-	void InitCommonLayoutFromString(const FString& LayoutString, const FName PerspectiveViewportKey);
+	UE_API void InitCommonLayoutFromString(const FString& LayoutString, const FName PerspectiveViewportKey);
 
 	/** Called in SaveConfig() functions for derived types of layout to save values common to all types */
-	void SaveCommonLayoutString(const FString& SpecificLayoutString) const;
+	UE_API void SaveCommonLayoutString(const FString& SpecificLayoutString) const;
 
 	/** True if we've started an animation and are waiting for it to finish */
 	bool bIsTransitioning;
@@ -205,7 +207,7 @@ protected:
 	TWeakPtr< ILevelEditor > ParentLevelEditor;
 
 	/** Method for taking high res screen shots of viewports */
-	void TakeHighResScreenShot();
+	UE_API void TakeHighResScreenShot();
 
 	/** The current maximized viewport if any */
 	FName MaximizedViewport;
@@ -272,3 +274,5 @@ protected:
 	};
 	TArray<FMaximizeViewportCommand> DeferredMaximizeCommands;
 };
+
+#undef UE_API

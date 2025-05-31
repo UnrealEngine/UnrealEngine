@@ -4,19 +4,21 @@
 
 #include "ActorMode.h"
 
-class SCENEOUTLINER_API FActorPickingMode : public FActorMode
+#define UE_API SCENEOUTLINER_API
+
+class FActorPickingMode : public FActorMode
 {
 public:
-	FActorPickingMode(const FActorModeParams& Params, FOnSceneOutlinerItemPicked OnItemPickedDelegate);
+	UE_API FActorPickingMode(const FActorModeParams& Params, FOnSceneOutlinerItemPicked OnItemPickedDelegate);
 
 	virtual ~FActorPickingMode() {};
 public:
-	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
+	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 
 	/** Allow the user to commit their selection by pressing enter if it is valid */
-	virtual void OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType) override;
+	UE_API virtual void OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType) override;
 
-	virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
 
 	// Don't synchronize world selection
 	virtual void SynchronizeSelection() override {};
@@ -25,3 +27,5 @@ public:
 private:
 	FOnSceneOutlinerItemPicked OnItemPicked;
 };
+
+#undef UE_API

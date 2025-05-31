@@ -7,10 +7,12 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "SequenceRecorderBlueprintLibrary.generated.h"
 
+#define UE_API SEQUENCERECORDER_API
+
 class AActor;
 
-UCLASS(meta=(ScriptName="SequenceRecorderLibrary"))
-class SEQUENCERECORDER_API USequenceRecorderBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="SequenceRecorderLibrary"))
+class USequenceRecorderBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -19,13 +21,15 @@ class SEQUENCERECORDER_API USequenceRecorderBlueprintLibrary : public UBlueprint
 	 * @param	ActorsToRecord	The actors to record
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequence Recording")
-	static void StartRecordingSequence(const TArray<AActor*>& ActorsToRecord);
+	static UE_API void StartRecordingSequence(const TArray<AActor*>& ActorsToRecord);
 
 	/** Are we currently recording a sequence */
 	UFUNCTION(BlueprintPure, Category="Sequence Recording")
-	static bool IsRecordingSequence();
+	static UE_API bool IsRecordingSequence();
 
 	/** Stop recording the current sequence, if any */
 	UFUNCTION(BlueprintCallable, Category="Sequence Recording")
-	static void StopRecordingSequence();
+	static UE_API void StopRecordingSequence();
 };
+
+#undef UE_API

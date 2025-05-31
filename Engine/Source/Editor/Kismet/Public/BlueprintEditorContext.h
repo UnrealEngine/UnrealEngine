@@ -6,17 +6,21 @@
 
 #include "BlueprintEditorContext.generated.h"
 
+#define UE_API KISMET_API
+
 class UBlueprint;
 class FBlueprintEditor;
 
-UCLASS()
-class KISMET_API UBlueprintEditorToolMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UBlueprintEditorToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category="Tool Menus")
-	UBlueprint* GetBlueprintObj() const;
+	UE_API UBlueprint* GetBlueprintObj() const;
 
 	TWeakPtr<FBlueprintEditor> BlueprintEditor;
 };
+
+#undef UE_API

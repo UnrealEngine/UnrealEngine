@@ -7,9 +7,11 @@
 #include "CoreMinimal.h"
 #include "Internationalization/Text.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 class IClassViewerFilter;
 
-class PROPERTYEDITOR_API FPropertyRestriction
+class FPropertyRestriction
 {
 public:
 
@@ -20,16 +22,16 @@ public:
 
 	const FText& GetReason() const { return Reason; }
 
-	bool IsValueHidden(const FString& Value) const;
-	bool IsValueDisabled(const FString& Value) const;
-	void AddHiddenValue(FString Value);
-	void AddDisabledValue(FString Value);
-	void AddClassFilter(TSharedRef<IClassViewerFilter> ClassFilter);
+	UE_API bool IsValueHidden(const FString& Value) const;
+	UE_API bool IsValueDisabled(const FString& Value) const;
+	UE_API void AddHiddenValue(FString Value);
+	UE_API void AddDisabledValue(FString Value);
+	UE_API void AddClassFilter(TSharedRef<IClassViewerFilter> ClassFilter);
 
-	void RemoveHiddenValue(FString Value);
-	void RemoveDisabledValue(FString Value);
-	void RemoveClassFilter(TSharedRef<IClassViewerFilter> ClassFilter);
-	void RemoveAll();
+	UE_API void RemoveHiddenValue(FString Value);
+	UE_API void RemoveDisabledValue(FString Value);
+	UE_API void RemoveClassFilter(TSharedRef<IClassViewerFilter> ClassFilter);
+	UE_API void RemoveAll();
 
 	TArray<FString>::TConstIterator GetHiddenValuesIterator() const 
 	{
@@ -52,3 +54,5 @@ private:
 	TArray<TSharedRef<IClassViewerFilter>> ClassViewFilter;
 	FText Reason;
 };
+
+#undef UE_API

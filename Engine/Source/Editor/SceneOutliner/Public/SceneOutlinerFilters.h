@@ -13,6 +13,8 @@
 #include "SceneOutlinerFwd.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class FMenuBuilder;
 class FSceneOutlinerFilter;
 struct FSceneOutlinerFilters;
@@ -20,7 +22,7 @@ struct FSceneOutlinerFilters;
 /**
 	* Contains information used to create a filter which will be displayed as user toggleable filter
 	*/
-class SCENEOUTLINER_API FSceneOutlinerFilterInfo
+class FSceneOutlinerFilterInfo
 { 
 public:
 	FSceneOutlinerFilterInfo(const FText& InFilterTitle, const FText& InFilterTooltip, bool bInActive, const FCreateSceneOutlinerFilter& InFactory = FCreateSceneOutlinerFilter())
@@ -31,19 +33,19 @@ public:
 	{}
 
 	/** Initialize and apply a new filter */
-	void InitFilter(TSharedPtr<FSceneOutlinerFilters> InFilters);
+	UE_API void InitFilter(TSharedPtr<FSceneOutlinerFilters> InFilters);
 
 	/** Add menu for this filter */
-	void AddMenu(FMenuBuilder& InMenuBuilder);
+	UE_API void AddMenu(FMenuBuilder& InMenuBuilder);
 
-	bool IsFilterActive() const;
+	UE_API bool IsFilterActive() const;
 
 	DECLARE_EVENT_OneParam(FSceneOutlinerFilterInfo, FOnToggle, bool);
 	FOnToggle& OnToggle() { return OnToggleEvent; }
 
 private:
-	void ApplyFilter(bool bActive);
-	void ToggleFilterActive();
+	UE_API void ApplyFilter(bool bActive);
+	UE_API void ToggleFilterActive();
 
 	TWeakPtr<FSceneOutlinerFilters> Filters;
 
@@ -206,3 +208,5 @@ struct FSceneOutlinerFilters : public TFilterCollection<const ISceneOutlinerTree
 		Add(MakeShareable(new TSceneOutlinerPredicateFilter<T>(InFilterPred, InDefaultBehaviour, InInteractivePred)));
 	}
 };
+
+#undef UE_API

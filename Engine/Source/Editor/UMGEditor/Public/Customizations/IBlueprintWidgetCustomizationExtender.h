@@ -11,7 +11,7 @@ class FWidgetBlueprintEditor;
 /**
  * Details customization extender for UWidgets.
  */
-class UMGEDITOR_API IBlueprintWidgetCustomizationExtender : public TSharedFromThis<IBlueprintWidgetCustomizationExtender>
+class IBlueprintWidgetCustomizationExtender : public TSharedFromThis<IBlueprintWidgetCustomizationExtender>
 {
 public:
 	virtual ~IBlueprintWidgetCustomizationExtender() = default;

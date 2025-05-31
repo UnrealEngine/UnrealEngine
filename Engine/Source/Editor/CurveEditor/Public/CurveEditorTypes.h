@@ -9,6 +9,8 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CURVEEDITOR_API
+
 /**
  * Enum for representing the type of a key point in the curve editor
  */
@@ -45,7 +47,7 @@ ENUM_CLASS_FLAGS(ECurveEditorViewID);
 /**
  * A unique identifier for a curve model existing on a curve editor
  */
-struct CURVEEDITOR_API FCurveModelID
+struct FCurveModelID
 {
 	/** Default constructor is needed by e.g. TArray::operator<< */
 	FCurveModelID() : ID(0) {}
@@ -53,7 +55,7 @@ struct CURVEEDITOR_API FCurveModelID
 	/**
 	 * Generate a new curve model ID
 	 */
-	static FCurveModelID Unique();
+	static UE_API FCurveModelID Unique();
 
 	/**
 	 * @return Whether this ID is valid (was constructed with Unique)
@@ -168,3 +170,5 @@ protected:
 	friend class FCurveEditorTree;
 	uint32 Value;
 };
+
+#undef UE_API

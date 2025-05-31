@@ -27,6 +27,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API KISMET_API
+
 class ITableRow;
 class SSearchBox;
 class STableViewBase;
@@ -35,20 +37,20 @@ class SWidget;
 //////////////////////////////////////////////////////////////////////////
 // SFilterableObjectList
 
-class KISMET_API SFilterableObjectList : public SCompoundWidget
+class SFilterableObjectList : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SFilterableObjectList ){}
 	SLATE_END_ARGS()
 public:
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void InternalConstruct();
+	UE_API void InternalConstruct();
 
 protected:
 	// Interface for derived classes to implement
-	virtual void RebuildObjectList();
-	virtual FString GetSearchableText(UObject* Object);
+	UE_API virtual void RebuildObjectList();
+	UE_API virtual FString GetSearchableText(UObject* Object);
 	
 	/** Return value for GenerateRowForObject */
 	struct FListRow
@@ -66,24 +68,24 @@ protected:
 	};
 
 	/** Make a table row for the list of filterable widgets */
-	virtual FListRow GenerateRowForObject(UObject* Object);
+	UE_API virtual FListRow GenerateRowForObject(UObject* Object);
 	
 
 	// End of interface for derived classes to implement
 protected:
-	void RefilterObjectList();
+	UE_API void RefilterObjectList();
 
-	TSharedRef<ITableRow> OnGenerateTableRow(UObject* InData, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateTableRow(UObject* InData, const TSharedRef<STableViewBase>& OwnerTable);
 
-	FReply OnRefreshButtonClicked();
+	UE_API FReply OnRefreshButtonClicked();
 
-	void OnFilterTextChanged(const FText& InFilterText);
+	UE_API void OnFilterTextChanged(const FText& InFilterText);
 
-	EVisibility GetFilterStatusVisibility() const;
-	FText GetFilterStatusText() const;
+	UE_API EVisibility GetFilterStatusVisibility() const;
+	UE_API FText GetFilterStatusText() const;
 
-	bool IsFilterActive() const;
-	void ReapplyFilter();
+	UE_API bool IsFilterActive() const;
+	UE_API void ReapplyFilter();
 protected:
 	/** Widget containing the object list */
 	TSharedPtr< SListView<UObject*> > ObjectListWidget;
@@ -97,3 +99,5 @@ protected:
 	/** List of objects to show that have passed the keyword filtering */
 	TArray<UObject*> FilteredObjectList;
 };
+
+#undef UE_API

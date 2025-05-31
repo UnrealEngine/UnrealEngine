@@ -5,26 +5,26 @@
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_PlayAnimation.generated.h"
 
-UCLASS()
-class UMGEDITOR_API UK2Node_PlayAnimation : public UK2Node_BaseAsyncTask
+UCLASS(MinimalAPI)
+class UK2Node_PlayAnimation : public UK2Node_BaseAsyncTask
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class UMGEDITOR_API UK2Node_PlayAnimationTimeRange : public UK2Node_BaseAsyncTask
+UCLASS(MinimalAPI)
+class UK2Node_PlayAnimationTimeRange : public UK2Node_BaseAsyncTask
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class UMGEDITOR_API UK2Node_PlayAnimation2 : public UK2Node_BaseAsyncTask
+UCLASS(MinimalAPI)
+class UK2Node_PlayAnimation2 : public UK2Node_BaseAsyncTask
 {
 	GENERATED_UCLASS_BODY()
 };
 
-UCLASS()
-class UMGEDITOR_API UK2Node_PlayAnimationTimeRange2 : public UK2Node_BaseAsyncTask
+UCLASS(MinimalAPI)
+class UK2Node_PlayAnimationTimeRange2 : public UK2Node_BaseAsyncTask
 {
 	GENERATED_UCLASS_BODY()
 };

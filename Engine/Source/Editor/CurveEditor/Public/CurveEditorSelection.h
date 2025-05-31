@@ -14,6 +14,8 @@
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 namespace UE::CurveEditor::KeySelection { class FAddInternal; }
 namespace UE::CurveEditor::KeySelection { class FSetSerialNumber; }
@@ -24,27 +26,27 @@ struct FCurvePointHandle;
  * A set of key handles implemented as a sorted array for transparent passing to TArrayView<> APIs.
  * Lookup is achieved via binary search: O(log(n)).
  */
-struct CURVEEDITOR_API FKeyHandleSet
+struct FKeyHandleSet
 {
 	/**
 	 * Add a new key handle to this set
 	 */
-	void Add(FKeyHandle Handle, ECurvePointType PointType);
+	UE_API void Add(FKeyHandle Handle, ECurvePointType PointType);
 
 	/**
 	 * Remove a handle from this set if it already exists, otherwise add it to the set
 	 */
-	void Toggle(FKeyHandle Handle, ECurvePointType PointType);
+	UE_API void Toggle(FKeyHandle Handle, ECurvePointType PointType);
 
 	/**
 	 * Remove a handle from this set
 	 */
-	void Remove(FKeyHandle Handle, ECurvePointType PointType);
+	UE_API void Remove(FKeyHandle Handle, ECurvePointType PointType);
 
 	/**
 	 * Check whether the specified handle exists in this set
 	 */
-	bool Contains(FKeyHandle Handle, ECurvePointType PointType) const;
+	UE_API bool Contains(FKeyHandle Handle, ECurvePointType PointType) const;
 
 	/**
 	 * Retrieve the number of handles in this set
@@ -85,7 +87,7 @@ private:
  * Class responsible for tracking selections of keys.
  * Only one type of point selection is supported at a time (key, arrive tangent, or leave tangent)
  */
-struct CURVEEDITOR_API FCurveEditorSelection
+struct FCurveEditorSelection
 {
 	friend UE::CurveEditor::KeySelection::FAddInternal;
 	friend UE::CurveEditor::KeySelection::FSetSerialNumber;
@@ -93,13 +95,13 @@ struct CURVEEDITOR_API FCurveEditorSelection
 	/**
 	 * Default constructor
 	 */
-	FCurveEditorSelection();
+	UE_API FCurveEditorSelection();
 
 	/**
 	 * Constructor which takes a reference to the curve editor, 
 	 * which is used to find if a model is read only
 	 */
-	FCurveEditorSelection(TWeakPtr<FCurveEditor> InWeakCurveEditor);
+	UE_API FCurveEditorSelection(TWeakPtr<FCurveEditor> InWeakCurveEditor);
 
 	/**
 	 * Retrieve this selection's serial number. Incremented whenever a change is made to the selection.
@@ -119,87 +121,87 @@ struct CURVEEDITOR_API FCurveEditorSelection
 	/**
 	 * Retrieve a set of selected key handles for the specified curve
 	 */
-	const FKeyHandleSet* FindForCurve(FCurveModelID InCurveID) const;
+	UE_API const FKeyHandleSet* FindForCurve(FCurveModelID InCurveID) const;
 
 	/**
 	 * Count the total number of selected keys by accumulating the number of selected keys for each curve
 	 */
-	int32 Count() const;
+	UE_API int32 Count() const;
 
 	/**
 	 * Check whether the specified handle is selected
 	 */
-	bool IsSelected(FCurvePointHandle InHandle) const;
+	UE_API bool IsSelected(FCurvePointHandle InHandle) const;
 
 	/**
 	 * Check whether the specified handle and curve ID is contained in this selection.
 	 */
-	bool Contains(FCurveModelID CurveID, FKeyHandle KeyHandle, ECurvePointType PointType) const;
+	UE_API bool Contains(FCurveModelID CurveID, FKeyHandle KeyHandle, ECurvePointType PointType) const;
 
 public:
 
 	/**
 	 * Add a point handle to this selection, changing the selection type if necessary.
 	 */
-	void Add(FCurvePointHandle InHandle);
+	UE_API void Add(FCurvePointHandle InHandle);
 
 	/**
 	 * Add a key handle to this selection, changing the selection type if necessary.
 	 */
-	void Add(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
+	UE_API void Add(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
 
 	/**
 	 * Add key handles to this selection, changing the selection type if necessary.
 	 */
-	void Add(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
+	UE_API void Add(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
 public:
 
 	/**
 	 * Toggle the selection of the specified point handle, changing the selection type if necessary.
 	 */
-	void Toggle(FCurvePointHandle InHandle);
+	UE_API void Toggle(FCurvePointHandle InHandle);
 
 	/**
 	 * Toggle the selection of the specified key handle, changing the selection type if necessary.
 	 */
-	void Toggle(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
+	UE_API void Toggle(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
 
 	/**
 	 * Toggle the selection of the specified key handles, changing the selection type if necessary.
 	 */
-	void Toggle(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
+	UE_API void Toggle(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
 
 public:
 
 	/**
 	 * Remove the specified point handle from the selection
 	 */
-	void Remove(FCurvePointHandle InHandle);
+	UE_API void Remove(FCurvePointHandle InHandle);
 
 	/**
 	 * Remove the specified key handle from the selection
 	 */
-	void Remove(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
+	UE_API void Remove(FCurveModelID CurveID, ECurvePointType PointType, FKeyHandle KeyHandle);
 
 	/**
 	 * Remove the specified key handles from the selection
 	 */
-	void Remove(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
+	UE_API void Remove(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
 
 	/**
 	 * Remove all key handles associated with the specified curve ID from the selection
 	 */
-	void Remove(FCurveModelID InCurveID);
+	UE_API void Remove(FCurveModelID InCurveID);
 
 	/**
 	 * Clear the selection entirely
 	 */
-	void Clear();
+	UE_API void Clear();
 
 public:
 
 	/** Serializes the SerialNumber and CurveToSelectedKeys. */
-	void SerializeSelection(FArchive& Ar);
+	UE_API void SerializeSelection(FArchive& Ar);
 
 private:
 
@@ -213,5 +215,7 @@ private:
 	TMap<FCurveModelID, FKeyHandleSet> CurveToSelectedKeys;
 	
 	/** Adds the specified key handles from the selection without validating whether CurveId and Keys exists in the owning curve editor. */
-	void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
+	UE_API void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
 };
+
+#undef UE_API

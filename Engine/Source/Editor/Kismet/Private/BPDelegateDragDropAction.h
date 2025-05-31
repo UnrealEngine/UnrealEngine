@@ -20,12 +20,14 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API KISMET_API
+
 class SWidget;
 class UEdGraph;
 struct FEdGraphSchemaAction;
 
 /** DragDropAction class for dropping a Variable onto a graph */
-class KISMET_API FKismetDelegateDragDropAction : public FKismetVariableDragDropAction
+class FKismetDelegateDragDropAction : public FKismetVariableDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FKismetDelegateDragDropAction, FKismetVariableDragDropAction)
@@ -33,12 +35,12 @@ public:
 	// FGraphEditorDragDropAction interface
 	virtual void HoverTargetChanged() override { FMyBlueprintItemDragDropAction::HoverTargetChanged(); }
 
-	virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
+	UE_API virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 
-	virtual bool IsSupportedBySchema(const class UEdGraphSchema* Schema) const override;
+	UE_API virtual bool IsSupportedBySchema(const class UEdGraphSchema* Schema) const override;
 	// End of FGraphEditorDragDropAction
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 	
 	static TSharedRef<FKismetDelegateDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InSourceAction, FName InVariableName, UStruct* InSource, FNodeCreationAnalytic AnalyticCallback)
 	{
@@ -78,11 +80,13 @@ public:
 	}
 
 	/** Create new custom event node from construction parameters */
-	static void MakeEvent(FNodeConstructionParams Params);
+	static UE_API void MakeEvent(FNodeConstructionParams Params);
 
 	/** Assign new delegate node from construction parameters */
-	static void AssignEvent(FNodeConstructionParams Params);
+	static UE_API void AssignEvent(FNodeConstructionParams Params);
 
 protected:
 	FKismetDelegateDragDropAction() {}
 };
+
+#undef UE_API

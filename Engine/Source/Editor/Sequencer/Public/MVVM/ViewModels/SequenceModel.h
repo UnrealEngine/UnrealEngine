@@ -20,6 +20,8 @@
 #include "MVVM/Extensions/ISortableExtension.h"
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencer;
 class FSequencer;
 class FCurveEditor;
@@ -37,7 +39,7 @@ class FSequencerEditorViewModel;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInitializeSequenceModel, TSharedPtr<FEditorViewModel>, TSharedPtr<FSequenceModel>);
 
-class SEQUENCER_API FSequenceModel
+class FSequenceModel
 	: public FViewModel
 	, public ISortableExtension
 	, public IOutlinerDropTargetOutlinerExtension
@@ -46,45 +48,45 @@ class SEQUENCER_API FSequenceModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FSequenceModel, FViewModel, ISortableExtension, IOutlinerDropTargetOutlinerExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FSequenceModel, FViewModel, ISortableExtension, IOutlinerDropTargetOutlinerExtension);
 
-	static FOnInitializeSequenceModel CreateExtensionsEvent;
+	static UE_API FOnInitializeSequenceModel CreateExtensionsEvent;
 
-	FSequenceModel(TWeakPtr<FSequencerEditorViewModel> InEditorViewModel);
+	UE_API FSequenceModel(TWeakPtr<FSequencerEditorViewModel> InEditorViewModel);
 
-	void InitializeExtensions();
+	UE_API void InitializeExtensions();
 
-	FMovieSceneSequenceID GetSequenceID() const;
-	UMovieSceneSequence* GetSequence() const;
-	UMovieScene* GetMovieScene() const;
-	void SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSequenceID InSequenceID);
+	UE_API FMovieSceneSequenceID GetSequenceID() const;
+	UE_API UMovieSceneSequence* GetSequence() const;
+	UE_API UMovieScene* GetMovieScene() const;
+	UE_API void SetSequence(UMovieSceneSequence* InSequence, FMovieSceneSequenceID InSequenceID);
 
-	TSharedPtr<FSequencerEditorViewModel> GetEditor() const;
-	TSharedPtr<ISequencer> GetSequencer() const;
-	TSharedPtr<FSequencer> GetSequencerImpl() const;
+	UE_API TSharedPtr<FSequencerEditorViewModel> GetEditor() const;
+	UE_API TSharedPtr<ISequencer> GetSequencer() const;
+	UE_API TSharedPtr<FSequencer> GetSequencerImpl() const;
 
 	TSharedPtr<FViewModel> GetBottomSpacer() const { return BottomSpacer; }
 
 	/*~ ISignedObjectEventHandler */
-	void OnPostUndo() override;
-	void OnModifiedIndirectly(UMovieSceneSignedObject*) override;
-	void OnModifiedDirectly(UMovieSceneSignedObject*) override;
+	UE_API void OnPostUndo() override;
+	UE_API void OnModifiedIndirectly(UMovieSceneSignedObject*) override;
+	UE_API void OnModifiedDirectly(UMovieSceneSignedObject*) override;
 
 	/*~ ISortableExtension */
-	void SortChildren() override;
-	FSortingKey GetSortingKey() const override;
-	void SetCustomOrder(int32 InCustomOrder) override;
+	UE_API void SortChildren() override;
+	UE_API FSortingKey GetSortingKey() const override;
+	UE_API void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ Begin ISequenceDataEventHandler */
-	virtual void OnDecorationAdded(UObject* AddedDecoration) override;
-	virtual void OnDecorationRemoved(UObject* RemovedDecoration) override;
+	UE_API virtual void OnDecorationAdded(UObject* AddedDecoration) override;
+	UE_API virtual void OnDecorationRemoved(UObject* RemovedDecoration) override;
 	/*~ End ISequenceDataEventHandler */
 
 	/*~ IOutlinerDropTargetOutlinerExtension */
-	TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
-	void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+	UE_API TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+	UE_API void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
 
-	static EViewModelListType GetDecorationModelListType();
+	static UE_API EViewModelListType GetDecorationModelListType();
 
 private:
 
@@ -105,3 +107,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

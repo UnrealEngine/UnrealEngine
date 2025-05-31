@@ -4,11 +4,13 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformProcess.h"
 
+#define UE_API LOCALIZATIONCOMMANDLETEXECUTION_API
+
 class SWindow;
 
 namespace LocalizationCommandletExecution
 {
-	struct LOCALIZATIONCOMMANDLETEXECUTION_API FTask
+	struct FTask
 	{
 		FTask() {}
 
@@ -26,10 +28,10 @@ namespace LocalizationCommandletExecution
 	bool Execute(const TSharedRef<SWindow>& ParentWindow, const FText& Title, const TArray<FTask>& Tasks);
 };
 
-class LOCALIZATIONCOMMANDLETEXECUTION_API FLocalizationCommandletProcess : public TSharedFromThis<FLocalizationCommandletProcess>
+class FLocalizationCommandletProcess : public TSharedFromThis<FLocalizationCommandletProcess>
 {
 public:
-	static TSharedPtr<FLocalizationCommandletProcess> Execute(const FString& ConfigFilePath, const bool UseProjectFile = true);
+	static UE_API TSharedPtr<FLocalizationCommandletProcess> Execute(const FString& ConfigFilePath, const bool UseProjectFile = true);
 
 private:
 	FLocalizationCommandletProcess(void* const InReadPipe, void* const InWritePipe, const FProcHandle InProcessHandle, const FString& InProcessArguments)
@@ -41,7 +43,7 @@ private:
 	}
 
 public:
-	~FLocalizationCommandletProcess();
+	UE_API ~FLocalizationCommandletProcess();
 
 	void* GetReadPipe() const
 	{
@@ -64,3 +66,5 @@ private:
 	FProcHandle ProcessHandle;
 	FString ProcessArguments;
 };
+
+#undef UE_API

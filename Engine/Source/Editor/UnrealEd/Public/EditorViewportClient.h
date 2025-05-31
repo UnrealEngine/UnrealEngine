@@ -617,8 +617,8 @@ public:
 	UNREALED_API virtual void SetEnabledStats(const TArray<FString>& InEnabledStats) override;
 	UNREALED_API virtual bool IsStatEnabled(const FString& InName) const override;
 
-	UNREALED_API virtual bool BeginTransform(const FGizmoState& InState) { return false; }
-	UNREALED_API virtual bool EndTransform(const FGizmoState& InState) { return false; }
+	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
+	virtual bool EndTransform(const FGizmoState& InState) { return false; }
 	
 protected:
 
@@ -919,7 +919,7 @@ public:
 		;
 
 	UE_DEPRECATED(5.4, "Use the overload that takes FDropObjectOptions instead.")
-	UNREALED_API virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors,
+	virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors,
 		bool bOnlyDropOnTarget = false, bool bCreateDropPreview = false, bool bSelectActors = true,
 		UActorFactory* FactoryToUse = nullptr) { return false; }
 
@@ -1309,7 +1309,7 @@ public:
 
 	/** Show or hide the widget. */
 	UNREALED_API void ShowWidget(const bool bShow);
-	UNREALED_API bool GetShowWidget() const { return bShowWidget; }
+	bool GetShowWidget() const { return bShowWidget; }
 
 	/**
 	 * Returns whether or not the flight camera is active

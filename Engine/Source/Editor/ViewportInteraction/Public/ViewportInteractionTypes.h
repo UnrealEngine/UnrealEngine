@@ -7,11 +7,13 @@
 #include "Engine/EngineBaseTypes.h"
 #include "ViewportInteractionTypes.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 /**
  * Represents a generic action
 */
 USTRUCT( BlueprintType )
-struct VIEWPORTINTERACTION_API FViewportActionKeyInput
+struct FViewportActionKeyInput
 {
 	GENERATED_BODY()
 	
@@ -111,7 +113,7 @@ enum class ETransformGizmoHandleDirection
 
 /** Placement of a handle in pivot space */
 USTRUCT()
-struct VIEWPORTINTERACTION_API FTransformGizmoHandlePlacement
+struct FTransformGizmoHandlePlacement
 {
 	GENERATED_BODY()
 
@@ -124,7 +126,7 @@ struct VIEWPORTINTERACTION_API FTransformGizmoHandlePlacement
 	the index (0-2) of the axis where the handle would be facing, or INDEX_NONE for corners or edges.
 	The center axis index is valid for edges, and defines the axis perpendicular to that edge direction,
 	or INDEX_NONE if it's not an edge */
-	void GetCenterHandleCountAndFacingAxisIndex( int32& OutCenterHandleCount, int32& OutFacingAxisIndex, int32& OutCenterAxisIndex ) const;
+	UE_API void GetCenterHandleCountAndFacingAxisIndex( int32& OutCenterHandleCount, int32& OutFacingAxisIndex, int32& OutCenterAxisIndex ) const;
 };
 
 
@@ -134,3 +136,5 @@ enum class ELockedWorldDragMode
 	OnlyRotating,
 	OnlyScaling,
 };
+
+#undef UE_API

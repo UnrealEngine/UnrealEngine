@@ -7,6 +7,8 @@
 #include "WidgetBlueprintEditor.h"
 #include "BlueprintEditorModes.h"
 
+#define UE_API UMGEDITOR_API
+
 class UWidgetBlueprint;
 
 /////////////////////////////////////////////////////
@@ -14,14 +16,14 @@ class UWidgetBlueprint;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnWidgetBlueprintModeTransition, class FWidgetBlueprintApplicationMode&);
 
-class UMGEDITOR_API FWidgetBlueprintApplicationMode : public FBlueprintEditorApplicationMode
+class FWidgetBlueprintApplicationMode : public FBlueprintEditorApplicationMode
 {
 public:
-	FWidgetBlueprintApplicationMode(TSharedPtr<class FWidgetBlueprintEditor> InWidgetEditor, FName InModeName);
+	UE_API FWidgetBlueprintApplicationMode(TSharedPtr<class FWidgetBlueprintEditor> InWidgetEditor, FName InModeName);
 
 	// FApplicationMode interface
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 	// End of FApplicationMode interface
 
 	/** Called at start of PostActivateMode */
@@ -31,8 +33,8 @@ public:
 	mutable FOnWidgetBlueprintModeTransition OnPreDeactivateMode;
 
 public:
-	TSharedPtr<class FWidgetBlueprintEditor> GetBlueprintEditor() const;
-	UWidgetBlueprint* GetBlueprint() const;
+	UE_API TSharedPtr<class FWidgetBlueprintEditor> GetBlueprintEditor() const;
+	UE_API UWidgetBlueprint* GetBlueprint() const;
 
 protected:
 	TWeakPtr<class FWidgetBlueprintEditor> MyWidgetBlueprintEditor;
@@ -40,3 +42,5 @@ protected:
 	// Set of spawnable tabs in the mode
 	FWorkflowAllowedTabSet TabFactories;
 };
+
+#undef UE_API

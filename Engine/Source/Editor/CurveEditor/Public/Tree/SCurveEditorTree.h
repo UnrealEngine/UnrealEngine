@@ -19,6 +19,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class ITableRow;
 class SHeaderRow;
@@ -26,7 +28,7 @@ class STableViewBase;
 struct FGeometry;
 struct FKeyEvent;
 
-class CURVEEDITOR_API SCurveEditorTree : public STreeView<FCurveEditorTreeItemID>
+class SCurveEditorTree : public STreeView<FCurveEditorTreeItemID>
 {
 
 public:
@@ -40,32 +42,32 @@ public:
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FCurveEditor> InCurveEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FCurveEditor> InCurveEditor);
 
 	const TArray<FCurveEditorTreeItemID>& GetSourceItems() const { return RootItems; }
 
-	TSharedRef<ITableRow> GenerateRow(FCurveEditorTreeItemID ItemID, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> GenerateRow(FCurveEditorTreeItemID ItemID, const TSharedRef<STableViewBase>& OwnerTable);
 	
 private:
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 
 
-	void GetTreeItemChildren(FCurveEditorTreeItemID Parent, TArray<FCurveEditorTreeItemID>& OutChildren);
+	UE_API void GetTreeItemChildren(FCurveEditorTreeItemID Parent, TArray<FCurveEditorTreeItemID>& OutChildren);
 
-	void OnTreeSelectionChanged(FCurveEditorTreeItemID, ESelectInfo::Type);
+	UE_API void OnTreeSelectionChanged(FCurveEditorTreeItemID, ESelectInfo::Type);
 
-	void SetItemExpansionRecursive(FCurveEditorTreeItemID Model, bool bInExpansionState);
+	UE_API void SetItemExpansionRecursive(FCurveEditorTreeItemID Model, bool bInExpansionState);
 
-	void OnExpansionChanged(FCurveEditorTreeItemID Model, bool bInExpansionState);
+	UE_API void OnExpansionChanged(FCurveEditorTreeItemID Model, bool bInExpansionState);
 
-	void RefreshTree();
+	UE_API void RefreshTree();
 
-	void RefreshTreeWidgetSelection();
+	UE_API void RefreshTreeWidgetSelection();
 
-	void ToggleExpansionState(bool bRecursive);
+	UE_API void ToggleExpansionState(bool bRecursive);
 
 private:
 
@@ -84,3 +86,5 @@ private:
 	bool bUpdatingCurveEditorTreeSelection;
 
 };
+
+#undef UE_API

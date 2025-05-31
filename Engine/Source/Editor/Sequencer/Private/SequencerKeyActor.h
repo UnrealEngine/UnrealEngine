@@ -5,17 +5,19 @@
 #include "Engine/StaticMeshActor.h"
 #include "SequencerKeyActor.generated.h"
 
-UCLASS()
-class SEQUENCER_API ASequencerKeyActor : public AActor
+#define UE_API SEQUENCER_API
+
+UCLASS(MinimalAPI)
+class ASequencerKeyActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
 
-	ASequencerKeyActor();
+	UE_API ASequencerKeyActor();
 
 	/** AActor overrides */
-	virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
 	virtual bool IsEditorOnly() const final
 	{
 		return true;
@@ -23,7 +25,7 @@ public:
 	/** AActor */
 
 	/** Set the track section and time associated with this key */
-	void SetKeyData(class UMovieScene3DTransformSection* NewTrackSection, float NewKeyTime);
+	UE_API void SetKeyData(class UMovieScene3DTransformSection* NewTrackSection, float NewKeyTime);
 
 	/** Return the actor associated with this key */
 	AActor* GetAssociatedActor() const
@@ -40,7 +42,7 @@ public:
 protected:
 
 	/** Push the data from a key actor change back to Sequencer */
-	void PropagateKeyChange();
+	UE_API void PropagateKeyChange();
 
 private:
 
@@ -60,3 +62,5 @@ private:
 	UPROPERTY()
 	float KeyTime;
 };
+
+#undef UE_API

@@ -37,6 +37,8 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class FActorDragDropOp;
 class FDragDropEvent;
 class ISlateStyle;
@@ -58,7 +60,7 @@ struct FSlateBrush;
 /////////////////////////////////////////////////////
 // SNodeTitle
 
-class GRAPHEDITOR_API SNodeTitle : public SCompoundWidget
+class SNodeTitle : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SNodeTitle)
@@ -79,20 +81,20 @@ public:
 		SLATE_ATTRIBUTE(FText, Text)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphNode* InNode);
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	/** Returns the main title for the node */
-	FText GetHeadTitle() const;
+	UE_API FText GetHeadTitle() const;
 
 	/** Get the size of this title the last time it was drawn */
-	UE::Slate::FDeprecateVector2DResult GetTitleSize() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetTitleSize() const;
 
 	/** Mark the cached title dirty */
-	void MarkDirty();
+	UE_API void MarkDirty();
 
 protected:
 	TWeakObjectPtr<UEdGraphNode> GraphNode;
@@ -111,106 +113,106 @@ protected:
 
 protected:
 	// Gets the expected node title
-	FText GetNodeTitle() const;
+	UE_API FText GetNodeTitle() const;
 
 	// Rebuilds the widget if needed
-	void RebuildWidget();
+	UE_API void RebuildWidget();
 };
 
 /////////////////////////////////////////////////////
 // SGraphNode
 
-class GRAPHEDITOR_API SGraphNode : public SNodePanel::SNode
+class SGraphNode : public SNodePanel::SNode
 {
 public:
 	// SWidget interface
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
 
-	virtual TSharedPtr<IToolTip> GetToolTip() override;
-	virtual void OnToolTipClosing() override;
+	UE_API virtual TSharedPtr<IToolTip> GetToolTip() override;
+	UE_API virtual void OnToolTipClosing() override;
 
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	// SNodePanel::SNode interface
-	virtual void MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
-	virtual FVector2f GetPosition2f() const override;
-	virtual FString GetNodeComment() const override;
-	virtual UObject* GetObjectBeingDisplayed() const override;
+	UE_API virtual void MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
+	UE_API virtual FVector2f GetPosition2f() const override;
+	UE_API virtual FString GetNodeComment() const override;
+	UE_API virtual UObject* GetObjectBeingDisplayed() const override;
 	// End of SNodePanel::SNode interface
 
 	/** Set attribute for determining if widget is editable */
-	void SetIsEditable(TAttribute<bool> InIsEditable);
+	UE_API void SetIsEditable(TAttribute<bool> InIsEditable);
 
 	/** Returns if widget is editable, additionally considers if the owning graph is read only */
-	virtual bool IsNodeEditable() const;
+	UE_API virtual bool IsNodeEditable() const;
 
 	/** Set event when node is double clicked */
-	void SetDoubleClickEvent(FSingleNodeEvent InDoubleClickEvent);
+	UE_API void SetDoubleClickEvent(FSingleNodeEvent InDoubleClickEvent);
 
 	/** @param OwnerPanel  The GraphPanel that this node belongs to */
-	virtual void SetOwner( const TSharedRef<SGraphPanel>& OwnerPanel );
+	UE_API virtual void SetOwner( const TSharedRef<SGraphPanel>& OwnerPanel );
 
 	/** @return the editable title for a node */
-	FString GetEditableNodeTitle() const;
+	UE_API FString GetEditableNodeTitle() const;
 
 	/** @return the editable title for a node */
-	FText GetEditableNodeTitleAsText() const;
+	UE_API FText GetEditableNodeTitleAsText() const;
 
 	/** @return the tint for the node's title image */
-	FSlateColor GetNodeTitleColor() const;
+	UE_API FSlateColor GetNodeTitleColor() const;
 
 	/** @return the tint for the node's comment */
-	FSlateColor GetNodeCommentColor() const;
+	UE_API FSlateColor GetNodeCommentColor() const;
 
 	/** @return the tint for the node's main body */
-	FSlateColor GetNodeBodyColor() const;
+	UE_API FSlateColor GetNodeBodyColor() const;
 
 	/** @return the image brush to use for the node */
-	virtual const FSlateBrush * GetNodeBodyBrush() const;
+	UE_API virtual const FSlateBrush * GetNodeBodyBrush() const;
 
 	/** @return the tint for the node's title icon */
-	FSlateColor GetNodeTitleIconColor() const;
+	UE_API FSlateColor GetNodeTitleIconColor() const;
 
 	/** @return the tint for the node's title text */
-	FLinearColor GetNodeTitleTextColor() const;
+	UE_API FLinearColor GetNodeTitleTextColor() const;
 
 	/** @return the tooltip to display when over the node */
-	FText GetNodeTooltip() const;
+	UE_API FText GetNodeTooltip() const;
 	
 	/** @return the node being observed by this widget*/
-	UEdGraphNode* GetNodeObj() const;
+	UE_API UEdGraphNode* GetNodeObj() const;
 
 	/** @return the node under the mouse (either this node or one of its children) */
-	virtual TSharedRef<SGraphNode> GetNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual TSharedRef<SGraphNode> GetNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	TSharedPtr<SGraphPanel> GetOwnerPanel() const;
+	UE_API TSharedPtr<SGraphPanel> GetOwnerPanel() const;
 
 	/**
 	 * Update this GraphNode to match the data that it is observing
 	 */
-	virtual void UpdateGraphNode();
+	UE_API virtual void UpdateGraphNode();
 	
 	/** Create the widgets for pins on the node */
-	virtual void CreatePinWidgets();
+	UE_API virtual void CreatePinWidgets();
 
 	/** Create a single pin widget */
-	virtual void CreateStandardPinWidget(UEdGraphPin* Pin);
+	UE_API virtual void CreateStandardPinWidget(UEdGraphPin* Pin);
 
 	/**
 	 * Get all the pins found on this node.
 	 *
 	 * @param AllPins  The set of pins found on this node.
 	 */
-	void GetPins( TSet< TSharedRef<SWidget> >& AllPins ) const;
-	void GetPins( TArray< TSharedRef<SWidget> >& AllPins ) const;
+	UE_API void GetPins( TSet< TSharedRef<SWidget> >& AllPins ) const;
+	UE_API void GetPins( TArray< TSharedRef<SWidget> >& AllPins ) const;
 
 	/** 
 	 * Find the pin that is hovered.
@@ -220,29 +222,29 @@ public:
 	 *
 	 * @return A pointer to the pin widget hovered in this node, or invalid pointer if none.
 	 */
-	virtual TSharedPtr<SGraphPin> GetHoveredPin( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) const;
+	UE_API virtual TSharedPtr<SGraphPin> GetHoveredPin( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) const;
 
-	TSharedPtr<SGraphPin> FindWidgetForPin( UEdGraphPin* ThePin ) const;
+	UE_API TSharedPtr<SGraphPin> FindWidgetForPin( UEdGraphPin* ThePin ) const;
 
-	void PlaySpawnEffect();
+	UE_API void PlaySpawnEffect();
 
 	/** Given a coordinate in SGraphNode space, return the same coordinate in graph space while taking zoom and panning of the parent graph into account */
-	UE::Slate::FDeprecateVector2DResult NodeCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const;
+	UE_API UE::Slate::FDeprecateVector2DResult NodeCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const;
 
-	UE::Slate::FDeprecateVector2DResult GetContentScale() const;
-	FLinearColor GetColorAndOpacity() const;
-	FLinearColor GetPinLabelColorAndOpacity() const;	
+	UE_API UE::Slate::FDeprecateVector2DResult GetContentScale() const;
+	UE_API FLinearColor GetColorAndOpacity() const;
+	UE_API FLinearColor GetPinLabelColorAndOpacity() const;	
 
 	/** Set event when text is committed on the node */
-	void SetVerifyTextCommitEvent(FOnNodeVerifyTextCommit InOnVerifyTextCommit);
+	UE_API void SetVerifyTextCommitEvent(FOnNodeVerifyTextCommit InOnVerifyTextCommit);
 	/** Set event when text is committed on the node */
-	void SetTextCommittedEvent(FOnNodeTextCommitted InDelegate);
+	UE_API void SetTextCommittedEvent(FOnNodeTextCommitted InDelegate);
 	/** Set event when the user generates a warning tooltip because a connection was invalid */
-	void SetDisallowedPinConnectionEvent(SGraphEditor::FOnDisallowedPinConnection InOnDisallowedPinConnection);
+	UE_API void SetDisallowedPinConnectionEvent(SGraphEditor::FOnDisallowedPinConnection InOnDisallowedPinConnection);
 	/** called to replace this nodes comment text */
-	virtual void OnCommentTextCommitted(const FText& NewComment, ETextCommit::Type CommitInfo);
+	UE_API virtual void OnCommentTextCommitted(const FText& NewComment, ETextCommit::Type CommitInfo);
 	/** called when the node's comment bubble is toggled */
-	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible);
+	UE_API virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible);
 	/** returns true if a rename is pending on this node */
 	bool IsRenamePending() const { return bRenameIsPending; }
 
@@ -253,28 +255,28 @@ public:
 	}
 
 	/** flags node as rename pending if supported */
-	void RequestRename();
+	UE_API void RequestRename();
 
 	/** Sets node into rename state if supported */
-	void ApplyRename();
+	UE_API void ApplyRename();
 
 	/** return rect of the title area */
-	virtual FSlateRect GetTitleRect() const;
+	UE_API virtual FSlateRect GetTitleRect() const;
 
 	/** Called from drag drop code when a disallowed connection is hovered */
-	void NotifyDisallowedPinConnection(const class UEdGraphPin* PinA, const class UEdGraphPin* PinB) const;
+	UE_API void NotifyDisallowedPinConnection(const class UEdGraphPin* PinA, const class UEdGraphPin* PinB) const;
 
 	/** Gets the unscaled position of the node from the last tick */
 	UE::Slate::FDeprecateVector2DResult GetUnscaledPosition() const {return CachedUnscaledPosition;}
 
 	/** Returns the current Node LOD or Highest LOD if unable to query */
-	EGraphRenderingLOD::Type GetCurrentLOD() const;
+	UE_API EGraphRenderingLOD::Type GetCurrentLOD() const;
 
 	/** Called when GraphNode changes its error information, may be called when no change has actually occurred: */
-	virtual void RefreshErrorInfo();
+	UE_API virtual void RefreshErrorInfo();
 	
 	/** Called when ed graph data is cleared, indicating this widget can no longer safely access GraphNode - forwards call to owned pins: */
-	void InvalidateGraphData();
+	UE_API void InvalidateGraphData();
 
 	/** Returns true if the node is hiding its pins */
 	virtual bool IsHidingPinWidgets() const { return false; }
@@ -289,33 +291,33 @@ public:
 	virtual TOptional<FSlateColor> GetPinTextColor(const SGraphPin* InGraphPin) const { return TOptional<FSlateColor>(); }
 
 protected:
-	SGraphNode();
+	UE_API SGraphNode();
 
-	void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, UEdGraphNode* PreviousNode, UEdGraphNode* NextNode, float HeightAboveWire) const;
-	void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, TSet<UEdGraphNode*>& PreviousNodes, TSet<UEdGraphNode*>& NextNodes, float HeightAboveWire) const;
-	void PositionThisNodeBetweenOtherNodes(const FVector2f& PrevPos, const FVector2f& NextPos, float HeightAboveWire) const;
+	UE_API void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, UEdGraphNode* PreviousNode, UEdGraphNode* NextNode, float HeightAboveWire) const;
+	UE_API void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, TSet<UEdGraphNode*>& PreviousNodes, TSet<UEdGraphNode*>& NextNodes, float HeightAboveWire) const;
+	UE_API void PositionThisNodeBetweenOtherNodes(const FVector2f& PrevPos, const FVector2f& NextPos, float HeightAboveWire) const;
 
 	/**
 	 * Check whether drag and drop functionality is permitted on the given node 
 	 */
-	static bool CanAllowInteractionUsingDragDropOp( const UEdGraphNode* GraphNodePtr, const TSharedPtr<FActorDragDropOp>& DragDropOp );
+	static UE_API bool CanAllowInteractionUsingDragDropOp( const UEdGraphNode* GraphNodePtr, const TSharedPtr<FActorDragDropOp>& DragDropOp );
 
 	/**
 	 *	Function to get error description string
 	 *
 	 *	@return string to be displayed as tooltip.
 	 */
-	FText GetErrorMsgToolTip() const;
+	UE_API FText GetErrorMsgToolTip() const;
 
 	/**
 	 * Add a new pin to this graph node. The pin must be newly created.
 	 *
 	 * @param PinToAdd   A new pin to add to this GraphNode.
 	 */
-	virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd );
+	UE_API virtual void AddPin( const TSharedRef<SGraphPin>& PinToAdd );
 
 	/** Hook that allows derived classes to supply their own SGraphPin derivatives for any pin. */
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const;
 
 	/**
 	 * Override this to provide support for an 'expensive' tooltip widget that is only built on demand
@@ -332,37 +334,37 @@ protected:
 	virtual TOptional<ETextOverflowPolicy> GetNameOverflowPolicy() const { return {}; }
 
 	/* Helper function to check if node can be renamed */
-	virtual bool IsNameReadOnly () const;
+	UE_API virtual bool IsNameReadOnly () const;
 
 	/** Called when text is being committed to check for validity */
-	bool OnVerifyNameTextChanged ( const FText& InText, FText& OutErrorMessage );
+	UE_API bool OnVerifyNameTextChanged ( const FText& InText, FText& OutErrorMessage );
 
 	/* Called when text is committed on the node */
-	void OnNameTextCommited ( const FText& InText, ETextCommit::Type CommitInfo ) ;
+	UE_API void OnNameTextCommited ( const FText& InText, ETextCommit::Type CommitInfo ) ;
 
 	/* Helper function to set the error color for the node */
 	FSlateColor GetErrorColor() const	{return ErrorColor;}
 
 	/** Controls wether to show or not the visual warning message */
-	EVisibility VisualWarningVisibility() const;
+	UE_API EVisibility VisualWarningVisibility() const;
 
 	/** Function to get a visual warning description string(visual warnings does not break the build) */
-	FText GetVisualWarningMsgToolTip() const;
+	UE_API FText GetVisualWarningMsgToolTip() const;
 
 	/* Helper function to set the error color for the node */
-	FSlateColor GetVisualWarningColor() const;
+	UE_API FSlateColor GetVisualWarningColor() const;
 
 	/** Helper function to get any error text for the node */
 	FString GetErrorMessage() const {return ErrorMsg;}
 
 	/** Called to set error text on the node */
-	virtual void UpdateErrorInfo();
+	UE_API virtual void UpdateErrorInfo();
 
 	/** Set-up the error reporting widget for the node */
-	void SetupErrorReporting();
+	UE_API void SetupErrorReporting();
 
 	// Should we use low-detail node titles?
-	virtual bool UseLowDetailNodeTitles() const;
+	UE_API virtual bool UseLowDetailNodeTitles() const;
 
 public:
 	
@@ -377,31 +379,31 @@ protected:
 	///// ADVANCED VIEW FUNCTIONS /////
 
 	/** Create button to show/hide advanced pins */
-	virtual void CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox);
+	UE_API virtual void CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox);
 
 	/** Returns visibility of AdvancedViewButton */
-	virtual EVisibility AdvancedViewArrowVisibility() const;
+	UE_API virtual EVisibility AdvancedViewArrowVisibility() const;
 
 	/** Show/hide advanced view */
-	virtual void OnAdvancedViewChanged( const ECheckBoxState NewCheckedState );
+	UE_API virtual void OnAdvancedViewChanged( const ECheckBoxState NewCheckedState );
 
 	/** hidden == unchecked, shown == checked */
-	virtual ECheckBoxState IsAdvancedViewChecked() const;
+	UE_API virtual ECheckBoxState IsAdvancedViewChecked() const;
 
 	/** Up when shown, down when hidden */
-	virtual const FSlateBrush* GetAdvancedViewArrow() const;
+	UE_API virtual const FSlateBrush* GetAdvancedViewArrow() const;
 
 	/** Checks if the node is the only node selected */
-	bool IsSelectedExclusively() const;
+	UE_API bool IsSelectedExclusively() const;
 
 	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) {}
-	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle);
+	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle);
 	
 	/** Optionally create a widget to dock to the right in the title bar of the node. */
-	virtual TSharedRef<SWidget> CreateTitleRightWidget();
+	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget();
 	
 	/** Create the inner node content area, including the left/right pin boxes */
-	virtual TSharedRef<SWidget> CreateNodeContentArea();
+	UE_API virtual TSharedRef<SWidget> CreateNodeContentArea();
 
 	///// ADD PIN BUTTON FUNCTIONS /////
 
@@ -412,22 +414,22 @@ protected:
 	virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) {};
 
 	/** Creates widget for an Add pin button, which can then be added to the node */
-	TSharedRef<SWidget> AddPinButtonContent(FText PinText, FText PinTooltipText, bool bRightSide = true, FString DocumentationExcerpt = FString(), TSharedPtr<SToolTip> CustomTooltip = NULL);
+	UE_API TSharedRef<SWidget> AddPinButtonContent(FText PinText, FText PinTooltipText, bool bRightSide = true, FString DocumentationExcerpt = FString(), TSharedPtr<SToolTip> CustomTooltip = NULL);
 
 	/** Checks whether Add pin button should currently be visible */
-	virtual EVisibility IsAddPinButtonVisible() const;
+	UE_API virtual EVisibility IsAddPinButtonVisible() const;
 
 	/** Callback function executed when Add pin button is clicked */
 	virtual FReply OnAddPin() {return FReply::Handled();}
 
 	/* Populate a meta data tag with information about this graph node */
-	virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const;
+	UE_API virtual void PopulateMetaTag(class FGraphNodeMetaData* TagMeta) const;
 
 	/** Returns TRUE if the input pin should be hidden from view */
-	bool ShouldPinBeHidden(const UEdGraphPin* InPin) const;
+	UE_API bool ShouldPinBeHidden(const UEdGraphPin* InPin) const;
 
 	/** Returns the widget to use for the enabled state of the node */
-	TSharedPtr<SWidget> GetEnabledStateWidget();
+	UE_API TSharedPtr<SWidget> GetEnabledStateWidget();
 
 protected:
 	/** Input pin widgets on this node */
@@ -495,3 +497,5 @@ protected:
 private:
 	TSharedPtr<SLevelOfDetailBranchNode> TitleLODBranchNode;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Misc/FrameNumber.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 
 namespace UE
@@ -18,7 +20,7 @@ class FViewModel;
 /**
  * Interface for drag operations
  */
-class SEQUENCERCORE_API IDragOperation
+class IDragOperation
 {
 public:
 	virtual ~IDragOperation() {}
@@ -33,11 +35,11 @@ public:
 /**
  * Extension for models that can be dragged
  */
-class SEQUENCERCORE_API IDraggableTrackAreaExtension
+class IDraggableTrackAreaExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDraggableTrackAreaExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDraggableTrackAreaExtension)
 
 	virtual ~IDraggableTrackAreaExtension(){}
 
@@ -52,3 +54,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

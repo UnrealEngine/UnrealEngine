@@ -28,6 +28,8 @@
 
 #include "AssetEditorModeUILayer.generated.h"
 
+#define UE_API EDITORFRAMEWORK_API
+
 class FExtender;
 class FLayoutExtender;
 class FWorkspaceItem;
@@ -38,40 +40,40 @@ class SDockTab;
 class UObject;
 struct FSlateIcon;
 
-UCLASS()
-class EDITORFRAMEWORK_API UAssetEditorUISubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UAssetEditorUISubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	static const FName VerticalToolbarID;
-	static const FName TopLeftTabID;
-	static const FName BottomLeftTabID;
-	static const FName TopRightTabID;
-	static const FName BottomRightTabID;
+	static UE_API const FName VerticalToolbarID;
+	static UE_API const FName TopLeftTabID;
+	static UE_API const FName BottomLeftTabID;
+	static UE_API const FName TopRightTabID;
+	static UE_API const FName BottomRightTabID;
 
 protected:
 	virtual void RegisterLayoutExtensions(FLayoutExtender& Extender) {};
 };
 
-class EDITORFRAMEWORK_API FAssetEditorModeUILayer : public TSharedFromThis<FAssetEditorModeUILayer>
+class FAssetEditorModeUILayer : public TSharedFromThis<FAssetEditorModeUILayer>
 {
 public:
-	FAssetEditorModeUILayer(const IToolkitHost* InToolkitHost);
+	UE_API FAssetEditorModeUILayer(const IToolkitHost* InToolkitHost);
 	FAssetEditorModeUILayer() {};
 	virtual ~FAssetEditorModeUILayer() {};
 	/** Called by SLevelEditor to notify the toolbox about a new toolkit being hosted */
-	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit);
+	UE_API virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit);
 
 	/** Called by SLevelEditor to notify the toolbox about an existing toolkit no longer being hosted */
-	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit);
-	virtual TSharedPtr<FTabManager> GetTabManager();
-	virtual TSharedPtr<FWorkspaceItem> GetModeMenuCategory() const;
-	virtual void SetModePanelInfo(const FName InTabSpawnerID, const FMinorTabConfig& InTabInfo);
-	virtual TMap<FName, TWeakPtr<SDockTab>> GetSpawnedTabs();
+	UE_API virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit);
+	UE_API virtual TSharedPtr<FTabManager> GetTabManager();
+	UE_API virtual TSharedPtr<FWorkspaceItem> GetModeMenuCategory() const;
+	UE_API virtual void SetModePanelInfo(const FName InTabSpawnerID, const FMinorTabConfig& InTabInfo);
+	UE_API virtual TMap<FName, TWeakPtr<SDockTab>> GetSpawnedTabs();
 
 	/** Called by the Toolkit Host to set the name of the ModeToolbar this mode will extend */
-	virtual void SetSecondaryModeToolbarName(FName InName);
+	UE_API virtual void SetSecondaryModeToolbarName(FName InName);
 	
 	virtual FSimpleDelegate& ToolkitHostReadyForUI()
 	{
@@ -100,14 +102,14 @@ public:
 	}
 
 protected:
-	const FOnSpawnTab& GetStoredSpawner(const FName TabID);
-	void RegisterModeTabSpawners();
-	void RegisterModeTabSpawner(const FName TabID);
-	TSharedRef<SDockTab> SpawnStoredTab(const FSpawnTabArgs& Args, const FName TabID);
-	bool CanSpawnStoredTab(const FSpawnTabArgs& Args, const FName TabID);
-	FText GetTabSpawnerName(const FName TabID) const;
-	FText GetTabSpawnerTooltip(const FName TabID) const;
-	const FSlateIcon& GetTabSpawnerIcon(const FName TabID) const;
+	UE_API const FOnSpawnTab& GetStoredSpawner(const FName TabID);
+	UE_API void RegisterModeTabSpawners();
+	UE_API void RegisterModeTabSpawner(const FName TabID);
+	UE_API TSharedRef<SDockTab> SpawnStoredTab(const FSpawnTabArgs& Args, const FName TabID);
+	UE_API bool CanSpawnStoredTab(const FSpawnTabArgs& Args, const FName TabID);
+	UE_API FText GetTabSpawnerName(const FName TabID) const;
+	UE_API FText GetTabSpawnerTooltip(const FName TabID) const;
+	UE_API const FSlateIcon& GetTabSpawnerIcon(const FName TabID) const;
 
 protected:
 	/** The host of the toolkits created by modes */
@@ -128,3 +130,5 @@ protected:
 	/* A list of commands this ModeUILayer is aware of, currently only passed into the Mode Toolbar */
 	TSharedRef<FUICommandList> ModeCommands;
 };
+
+#undef UE_API

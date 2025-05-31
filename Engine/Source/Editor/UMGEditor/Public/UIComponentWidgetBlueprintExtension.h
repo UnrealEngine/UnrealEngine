@@ -11,6 +11,8 @@
 
 #include "UIComponentWidgetBlueprintExtension.generated.h"
 
+#define UE_API UMGEDITOR_API
+
 class UUIComponentUserWidgetExtension;
 class UUIComponentContainer;
 
@@ -18,36 +20,36 @@ UCLASS()
 /***
  * Extension to the Widget Blueprint that will save the Components and will be used in the editor for compilation.
  */
-class UMGEDITOR_API UUIComponentWidgetBlueprintExtension : public UWidgetBlueprintExtension
+class UUIComponentWidgetBlueprintExtension : public UWidgetBlueprintExtension
 {
 	GENERATED_BODY()
 	
-	explicit UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
+	UE_API explicit UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
 
 public:
-	static const FName MD_ComponentVariable;
+	static UE_API const FName MD_ComponentVariable;
 
-	UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
-	void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
-	TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
-	UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
+	UE_API UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
+	UE_API void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
+	UE_API TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
+	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 
-	UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);	
-	void RenameWidget(const FName& OldVarName, const FName& NewVarName);
+	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);	
+	UE_API void RenameWidget(const FName& OldVarName, const FName& NewVarName);
 
-	bool VerifyContainer(UUserWidget* UserWidget) const;
+	UE_API bool VerifyContainer(UUserWidget* UserWidget) const;
 
 protected:
-	virtual void HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext) override;	
-	virtual void HandleCleanAndSanitizeClass(UWidgetBlueprintGeneratedClass* ClassToClean, UObject* OldCDO) override;
-	virtual void HandlePopulateGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context) override;
-	virtual void HandleFinishCompilingClass(UWidgetBlueprintGeneratedClass* Class) override;
-	virtual bool HandleValidateGeneratedClass(UWidgetBlueprintGeneratedClass* Class) override; 
+	UE_API virtual void HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext) override;	
+	UE_API virtual void HandleCleanAndSanitizeClass(UWidgetBlueprintGeneratedClass* ClassToClean, UObject* OldCDO) override;
+	UE_API virtual void HandlePopulateGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context) override;
+	UE_API virtual void HandleFinishCompilingClass(UWidgetBlueprintGeneratedClass* Class) override;
+	UE_API virtual bool HandleValidateGeneratedClass(UWidgetBlueprintGeneratedClass* Class) override; 
 
-	virtual void HandleEndCompilation() override;
+	UE_API virtual void HandleEndCompilation() override;
 
 private:	
-	UUIComponentContainer* DuplicateContainer(UObject* Outer) const;
+	UE_API UUIComponentContainer* DuplicateContainer(UObject* Outer) const;
 
 	FWidgetBlueprintCompilerContext* CompilerContext = nullptr;
 
@@ -56,3 +58,5 @@ private:
 	TObjectPtr<UUIComponentContainer> ComponentContainer;
 #endif //WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

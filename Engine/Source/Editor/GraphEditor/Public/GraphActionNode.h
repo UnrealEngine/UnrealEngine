@@ -13,10 +13,12 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 
+#define UE_API GRAPHEDITOR_API
+
 template <typename ItemType> class STreeView;
 
 // Utility class for building menus of graph actions
-struct GRAPHEDITOR_API FGraphActionNode : TSharedFromThis<FGraphActionNode>
+struct FGraphActionNode : TSharedFromThis<FGraphActionNode>
 {
 public:
 	// We need to declare our copy constructors so that we can disable
@@ -55,7 +57,7 @@ public:
 	 *
 	 * @return A newly allocated root node (should not be displayed in the tree view).
 	 */
-	static TSharedPtr<FGraphActionNode> NewRootNode();
+	static UE_API TSharedPtr<FGraphActionNode> NewRootNode();
 
 	/**
 	 * Inserts a new action node (and any accompanying category nodes) based off
@@ -67,11 +69,11 @@ public:
 	 * @param  Action	An action that you want the node to execute when picked.
 	 * @return The new action node.
 	 */
-	TSharedPtr<FGraphActionNode> AddChild(const TSharedPtr<FEdGraphSchemaAction>& Action);
+	UE_API TSharedPtr<FGraphActionNode> AddChild(const TSharedPtr<FEdGraphSchemaAction>& Action);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "FGraphActionListBuilderBase::ActionGroup has been deprecated, use TSharedPtr<FEdGraphSchemaAction> directly")
-	TSharedPtr<FGraphActionNode> AddChild(FGraphActionListBuilderBase::ActionGroup const& ActionSet);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API TSharedPtr<FGraphActionNode> AddChild(FGraphActionListBuilderBase::ActionGroup const& ActionSet);
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Inserts a new action node (and any required category nodes) based off
@@ -83,8 +85,8 @@ public:
 	TSharedPtr<FGraphActionNode> AddChildAlphabetical(const TSharedPtr<FEdGraphSchemaAction>& Action);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "FGraphActionListBuilderBase::ActionGroup has been deprecated, use TSharedPtr<FEdGraphSchemaAction> directly")
-	TSharedPtr<FGraphActionNode> AddChildAlphabetical(FGraphActionListBuilderBase::ActionGroup const& ActionSet);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API TSharedPtr<FGraphActionNode> AddChildAlphabetical(FGraphActionListBuilderBase::ActionGroup const& ActionSet);
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TSharedPtr<FGraphActionNode> AddSection(int32 Grouping, int32 InSectionID);
 
@@ -95,7 +97,7 @@ public:
 	 * @param  bAlphabetically	Determines if we sort alphabetically on top of section/group/type.
 	 * @param  bRecursive		Determines if we should sort all decendent nodes' children ass well.
 	 */
-	void SortChildren(bool bAlphabetically = true, bool bRecursive = true);
+	UE_API void SortChildren(bool bAlphabetically = true, bool bRecursive = true);
 
 	/**
 	 * Returns a WeakPtr to the Parent Node
@@ -107,14 +109,14 @@ public:
 	 * 
 	 * @param  OutNodeArray	The array to fill out with decendent nodes.
 	 */
-	void GetAllNodes(TArray< TSharedPtr<FGraphActionNode> >& OutNodeArray) const;
+	UE_API void GetAllNodes(TArray< TSharedPtr<FGraphActionNode> >& OutNodeArray) const;
 
 	/**
 	 * Recursively collects all child/grandchild/decendent action nodes.
 	 * 
 	 * @param  OutNodeArray	The array to fill out with decendent nodes.
 	 */
-	void GetAllActionNodes(TArray<TSharedPtr<FGraphActionNode>>& OutNodeArray) const;
+	UE_API void GetAllActionNodes(TArray<TSharedPtr<FGraphActionNode>>& OutNodeArray) const;
 
 	/**
 	 * Recursively collects all decendent action/separator nodes (leaves out 
@@ -122,10 +124,10 @@ public:
 	 * 
 	 * @param  OutLeafArray	The array to fill out with decendent leaf nodes.
 	 */
-	void GetLeafNodes(TArray< TSharedPtr<FGraphActionNode> >& OutLeafArray) const;
+	UE_API void GetLeafNodes(TArray< TSharedPtr<FGraphActionNode> >& OutLeafArray) const;
 
 	/** Returns the number of leaf nodes */
-	int32 GetTotalLeafNodes() const;
+	UE_API int32 GetTotalLeafNodes() const;
 
 	/**
 	 * Takes the tree view and expands its elements for each child.
@@ -133,13 +135,13 @@ public:
 	 * @param  TreeView		The tree responsible for visualizing this node hierarchy.
 	 * @param  bRecursive	Determines if you want children/decendents to expand their children as well. 
 	 */
-	void ExpandAllChildren(TSharedPtr< STreeView< TSharedPtr<FGraphActionNode> > > TreeView, bool bRecursive = true);
+	UE_API void ExpandAllChildren(TSharedPtr< STreeView< TSharedPtr<FGraphActionNode> > > TreeView, bool bRecursive = true);
 
 	/**
 	 * Clears all children (not recursively... the TSharedPtrs should clean up 
 	 * appropriately).
 	 */
-	void ClearChildren();
+	UE_API void ClearChildren();
 
 	/**
 	 * Query to determine this node's type (there are five distinguishable node
@@ -147,11 +149,11 @@ public:
 	 *
 	 * @return True if this is the type your queried about, otherwise false.
 	 */
-	bool IsRootNode() const;
-	bool IsSectionHeadingNode() const;
-	bool IsCategoryNode() const;
-	bool IsActionNode() const;
-	bool IsGroupDividerNode() const;
+	UE_API bool IsRootNode() const;
+	UE_API bool IsSectionHeadingNode() const;
+	UE_API bool IsCategoryNode() const;
+	UE_API bool IsActionNode() const;
+	UE_API bool IsGroupDividerNode() const;
 
 	/**
 	 * Determines if this node is a menu separator of some kind (either a
@@ -159,14 +161,14 @@ public:
 	 *
 	 * @return True if this is a menu divider, otherwise false.
 	 */
-	bool IsSeparator() const;
+	UE_API bool IsSeparator() const;
 	/**
 	 * Retrieves this node's display name (for category and action nodes). The
 	 * text string will be empty for separator and root nodes.
 	 *
 	 * @return The name to present this node with in the tree view (will be an empty text string if this is a separator node)
 	 */
-	FText const& GetDisplayName() const;
+	UE_API FText const& GetDisplayName() const;
 
 	/**
 	 * Walks the node chain backwards, constructing a category path (delimited
@@ -175,14 +177,14 @@ public:
 	 *
 	 * @return A category path string, denoting the category hierarchy up to this node.
 	 */
-	FText GetCategoryPath() const;
+	UE_API FText GetCategoryPath() const;
 
 	/**
 	 * Checks to see if this node contains at least one valid action.
 	 *
 	 * @return True is the Actions array contains a valid entry, otherwise false.
 	 */
-	bool HasValidAction() const;
+	UE_API bool HasValidAction() const;
 
 	/**
 	 * Looks through this node's Actions array, and returns the first valid
@@ -190,7 +192,7 @@ public:
 	 *
 	 * @return This node's first valid action (will be an empty pointer if this is not an action node).
 	 */
-	TSharedPtr<FEdGraphSchemaAction> GetPrimaryAction() const;
+	UE_API TSharedPtr<FEdGraphSchemaAction> GetPrimaryAction() const;
 
 	/**
 	 * Accessor to the node's RenameRequestEvent (for binding purposes). Do not
@@ -207,7 +209,7 @@ public:
 	 *
 	 * @return True if the broadcast went through, false if the "pending rename request" flag was set.
 	 */
-	bool BroadcastRenameRequest();
+	UE_API bool BroadcastRenameRequest();
 
 	/**
 	 * Sometimes a call to BroadcastRenameRequest() is made before the
@@ -217,10 +219,10 @@ public:
 	 *
 	 * @return True if a call to BroadcastRenameRequest() was made without a valid RenameRequestEvent.
 	 */
-	bool IsRenameRequestPending() const;
+	UE_API bool IsRenameRequestPending() const;
 
 	/** Returns the 'linearized' index of the node, including category nodes, useful for getting displayed position */
-	int32 GetLinearizedIndex(TSharedPtr<FGraphActionNode> Node) const;
+	UE_API int32 GetLinearizedIndex(TSharedPtr<FGraphActionNode> Node) const;
 private:
 	/**
 	 *
@@ -228,7 +230,7 @@ private:
 	 * @param  Grouping
 	 * @param  SectionID
 	 */
-	FGraphActionNode(int32 Grouping, int32 SectionID);
+	UE_API FGraphActionNode(int32 Grouping, int32 SectionID);
 
 	/**
 	 * Constructor for action nodes. Private so that users go through AddChild().
@@ -237,7 +239,7 @@ private:
 	 * @param  Grouping
 	 * @param  SectionID
 	 */
-	FGraphActionNode(const TSharedPtr<FEdGraphSchemaAction>& InAction, int32 InGrouping, int32 InSectionID);
+	UE_API FGraphActionNode(const TSharedPtr<FEdGraphSchemaAction>& InAction, int32 InGrouping, int32 InSectionID);
 
 	/**
 	 *
@@ -247,7 +249,7 @@ private:
 	 * @param  SectionID
 	 * @return
 	 */
-	static TSharedPtr<FGraphActionNode> NewSectionHeadingNode(TWeakPtr<FGraphActionNode> Parent, int32 Grouping, int32 SectionID);
+	static UE_API TSharedPtr<FGraphActionNode> NewSectionHeadingNode(TWeakPtr<FGraphActionNode> Parent, int32 Grouping, int32 SectionID);
 
 	/**
 	 *
@@ -257,7 +259,7 @@ private:
 	 * @param  SectionID
 	 * @return
 	 */
-	static TSharedPtr<FGraphActionNode> NewCategoryNode(FString const& Category, int32 Grouping, int32 SectionID);
+	static UE_API TSharedPtr<FGraphActionNode> NewCategoryNode(FString const& Category, int32 Grouping, int32 SectionID);
 
 	/**
 	 *
@@ -265,7 +267,7 @@ private:
 	 * @param  ActionNode
 	 * @return
 	 */
-	static TSharedPtr<FGraphActionNode> NewActionNode(TSharedPtr<FEdGraphSchemaAction> const& ActionNode);
+	static UE_API TSharedPtr<FGraphActionNode> NewActionNode(TSharedPtr<FEdGraphSchemaAction> const& ActionNode);
 
 	/**
 	 *
@@ -274,7 +276,7 @@ private:
 	 * @param  Grouping
 	 * @return
 	 */
-	static TSharedPtr<FGraphActionNode> NewGroupDividerNode(TWeakPtr<FGraphActionNode> Parent, int32 Grouping);
+	static UE_API TSharedPtr<FGraphActionNode> NewGroupDividerNode(TWeakPtr<FGraphActionNode> Parent, int32 Grouping);
 
 	/**
 	 * Iterates the CategoryStack, adding category-nodes as needed. The
@@ -284,7 +286,7 @@ private:
 	 * @param  Idx				Current point in the category stack that we have iterated to
 	 * @param  NodeToAdd		The node you want inserted.
 	 */
-	void AddChildRecursively(const TArray<FString>& CategoryStack, int32 Idx, TSharedPtr<FGraphActionNode> NodeToAdd);
+	UE_API void AddChildRecursively(const TArray<FString>& CategoryStack, int32 Idx, TSharedPtr<FGraphActionNode> NodeToAdd);
 
 	/**
 	 * Looks through this node's children to see if a there already exists a 
@@ -294,7 +296,7 @@ private:
 	 * @param   NodeToAdd	The node that we'll be adding to this child.
 	 * @return  A child node matching the supplied parameters (will be empty if no match was found).
 	 */
-	TSharedPtr<FGraphActionNode> FindMatchingParent(FString const& ParentName, TSharedPtr<FGraphActionNode> NodeToAdd);
+	UE_API TSharedPtr<FGraphActionNode> FindMatchingParent(FString const& ParentName, TSharedPtr<FGraphActionNode> NodeToAdd);
 
 	/**
 	 * Adds the specified node directly to this node's Children array. Will
@@ -303,13 +305,13 @@ private:
 	 *
 	 * @param  NodeToAdd The node you want inserted.
 	 */
-	void InsertChild(TSharedPtr<FGraphActionNode> NodeToAdd);
+	UE_API void InsertChild(TSharedPtr<FGraphActionNode> NodeToAdd);
 
-	void AddChildGrouping(TSharedPtr<FGraphActionNode> ActionNode, TWeakPtr<FGraphActionNode> Parent, bool bInsertAlphabetically);
-	void InsertChildAlphabetical(TSharedPtr<FGraphActionNode> NodeToAdd);
+	UE_API void AddChildGrouping(TSharedPtr<FGraphActionNode> ActionNode, TWeakPtr<FGraphActionNode> Parent, bool bInsertAlphabetically);
+	UE_API void InsertChildAlphabetical(TSharedPtr<FGraphActionNode> NodeToAdd);
 
 	/** Recursive implementation helper for GetLinearizedIndex */
-	int32 GetLinearizedIndex(TSharedPtr<FGraphActionNode> Node, int32& Iter) const;
+	UE_API int32 GetLinearizedIndex(TSharedPtr<FGraphActionNode> Node, int32& Iter) const;
 private:
 	/** The category or action name (depends on what type of node this is) */
 	FText DisplayText;
@@ -332,3 +334,5 @@ private:
 	/** Root entry only, counts the total leaf entries in this tree */
 	int32 TotalLeafs;
 };
+
+#undef UE_API

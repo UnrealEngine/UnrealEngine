@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API EDITORFRAMEWORK_API
+
 /**
  * Represents the content in a viewport tab in an editor.
  * Each SDockTab holding viewports in an editor contains and owns one of these.
@@ -22,16 +24,16 @@ class FUICommandList;
 class IEditorViewportLayoutEntity;
 class SDockTab;
 
-class EDITORFRAMEWORK_API FViewportTabContent
+class FViewportTabContent
 {
 public:
 	virtual ~FViewportTabContent() {}
 
 	/** Returns whether the tab is currently shown */
-	bool IsVisible() const;
+	UE_API bool IsVisible() const;
 
 	/** @return True if this viewport belongs to the tab given */
-	bool BelongsToTab(TSharedRef<SDockTab> InParentTab) const;
+	UE_API bool BelongsToTab(TSharedRef<SDockTab> InParentTab) const;
 
 	/**
 	* Returns whether the named layout is currently selected
@@ -39,7 +41,7 @@ public:
 	* @param ConfigurationName		The name of the layout (for the names in namespace LevelViewportConfigurationNames)
 	* @return						True, if the named layout is currently active
 	*/
-	bool IsViewportConfigurationSet(const FName& ConfigurationName) const;
+	UE_API bool IsViewportConfigurationSet(const FName& ConfigurationName) const;
 
 	virtual void SetViewportConfiguration(const FName& ConfigurationName) {}
 
@@ -49,10 +51,10 @@ public:
 	 */
 	virtual void BindViewportLayoutCommands(FUICommandList& InOutCommandList, FName ViewportConfigKey) {}
 
-	const TMap< FName, TSharedPtr< IEditorViewportLayoutEntity > >* GetViewports() const;
+	UE_API const TMap< FName, TSharedPtr< IEditorViewportLayoutEntity > >* GetViewports() const;
 
 	using ViewportActionFunction = TFunction<void(FName Name, TSharedPtr<IEditorViewportLayoutEntity>)>;
-	void PerformActionOnViewports(ViewportActionFunction& TFuncPtr);
+	UE_API void PerformActionOnViewports(ViewportActionFunction& TFuncPtr);
 
 	DECLARE_EVENT(FViewportTabContent, FViewportTabContentLayoutChangedEvent);
 	virtual FViewportTabContentLayoutChangedEvent& OnViewportTabContentLayoutChanged() { return OnViewportTabContentLayoutChangedEvent; };
@@ -73,3 +75,5 @@ protected:
 
 	TOptional<FName> PreviouslyFocusedViewport;
 };
+
+#undef UE_API

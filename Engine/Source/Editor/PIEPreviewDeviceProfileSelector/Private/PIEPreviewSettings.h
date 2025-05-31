@@ -13,8 +13,8 @@
 
 #include "PIEPreviewSettings.generated.h"
 
-UCLASS(hidecategories = Object, config = PIEPreviewSettings)
-class PIEPREVIEWDEVICEPROFILESELECTOR_API UPIEPreviewSettings : public UObject
+UCLASS(MinimalAPI, hidecategories = Object, config = PIEPreviewSettings)
+class UPIEPreviewSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

@@ -12,6 +12,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
 
+#define UE_API SEQUENCER_API
+
 class IPropertyHandle;
 class UClass;
 class UObject;
@@ -22,27 +24,27 @@ enum class ESequencerKeyMode;
 /**
  * Parameters for determining if a property can be keyed.
  */
-struct SEQUENCER_API FCanKeyPropertyParams
+struct FCanKeyPropertyParams
 {
 	/**
 	 * Creates new can key property parameters.
 	 * @param InObjectClass the class of the object which has the property to be keyed.
 	 * @param InPropertyPath path get from the root object to the property to be keyed.
 	 */
-	FCanKeyPropertyParams(const UClass* InObjectClass, const FPropertyPath& InPropertyPath);
+	UE_API FCanKeyPropertyParams(const UClass* InObjectClass, const FPropertyPath& InPropertyPath);
 
 	/**
 	* Creates new can key property parameters.
 	* @param InObjectClass the class of the object which has the property to be keyed.
 	* @param InPropertyHandle a handle to the property to be keyed.
 	*/
-	FCanKeyPropertyParams(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle);
+	UE_API FCanKeyPropertyParams(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle);
 
 	/** The owner struct */
-	const UStruct* FindPropertyOwner(const FProperty* ForProperty) const;
+	UE_API const UStruct* FindPropertyOwner(const FProperty* ForProperty) const;
 
 	/** The container from which to find setter functions */
-	const UStruct* FindPropertyContainer(const FProperty* ForProperty) const;
+	UE_API const UStruct* FindPropertyContainer(const FProperty* ForProperty) const;
 
 	/** The class of the object which has the property to be keyed. */
 	const UClass* ObjectClass;
@@ -54,21 +56,21 @@ struct SEQUENCER_API FCanKeyPropertyParams
 /**
  * Parameters for keying a property.
  */
-struct SEQUENCER_API FKeyPropertyParams
+struct FKeyPropertyParams
 {
 	/**
 	* Creates new key property parameters for a manually triggered property change.
 	* @param InObjectsToKey an array of the objects who's property will be keyed.
 	* @param InPropertyPath path get from the root object to the property to be keyed.
 	*/
-	FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const FPropertyPath& InPropertyPath, ESequencerKeyMode InKeyMode);
+	UE_API FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const FPropertyPath& InPropertyPath, ESequencerKeyMode InKeyMode);
 
 	/**
 	* Creates new key property parameters from an actual property change notification with a property handle.
 	* @param InObjectsToKey an array of the objects who's property will be keyed.
 	* @param InPropertyHandle a handle to the property to be keyed.
 	*/
-	FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const IPropertyHandle& InPropertyHandle, ESequencerKeyMode InKeyMode);
+	UE_API FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const IPropertyHandle& InPropertyHandle, ESequencerKeyMode InKeyMode);
 
 	/** An array of the objects who's property will be keyed. */
 	const TArray<UObject*> ObjectsToKey;
@@ -83,10 +85,10 @@ struct SEQUENCER_API FKeyPropertyParams
 /**
  * Parameters for the property changed callback.
  */
-class SEQUENCER_API FPropertyChangedParams
+class FPropertyChangedParams
 {
 public:
-	FPropertyChangedParams(TArray<UObject*> InObjectsThatChanged, const FPropertyPath& InPropertyPath, const FPropertyPath& InStructPathToKey, ESequencerKeyMode InKeyMode);
+	UE_API FPropertyChangedParams(TArray<UObject*> InObjectsThatChanged, const FPropertyPath& InPropertyPath, const FPropertyPath& InStructPathToKey, ESequencerKeyMode InKeyMode);
 
 	/**
 	 * Gets the value of the property that changed.
@@ -146,7 +148,7 @@ public:
 	}
 
 	/** Gets the property path as a period seperated string of property names. */
-	FString GetPropertyPathString() const;
+	UE_API FString GetPropertyPathString() const;
 
 	/** An array of the objects that changed. */
 	const TArray<UObject*> ObjectsThatChanged;
@@ -172,3 +174,5 @@ private:
 
 template<> SEQUENCER_API bool FPropertyChangedParams::GetPropertyValueImpl<bool>(void* Data, const FPropertyInfo& Info);
 template<> SEQUENCER_API UObject* FPropertyChangedParams::GetPropertyValueImpl<UObject*>(void* Data, const FPropertyInfo& Info);
+
+#undef UE_API

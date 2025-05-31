@@ -172,7 +172,7 @@ public:
 	UNREALED_API virtual TSharedPtr<FTabManager> GetAssociatedTabManager() override;
 	UNREALED_API virtual double GetLastActivationTime() override;
 	UNREALED_API virtual void RemoveEditingAsset(UObject* Asset) override;
-	UNREALED_API virtual EAssetOpenMethod GetOpenMethod() const override { return OpenMethod; }
+	virtual EAssetOpenMethod GetOpenMethod() const override { return OpenMethod; }
 
 	/**
 	 * Fills in the supplied menu with commands for working with this asset file
@@ -239,7 +239,7 @@ public:
 	UNREALED_API virtual FName GetToolMenuToolbarName(FName& OutParentName) const;
 	UNREALED_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext);
 	/** Method that can be overriden by derived classes to provide a custom MenuBar to the Standalone Toolkit Host. */
-	UNREALED_API virtual TSharedPtr<SWidget> CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext) { return nullptr; }
+	virtual TSharedPtr<SWidget> CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext) { return nullptr; }
 	UNREALED_API FName GetToolMenuToolbarName() const;
 	UNREALED_API FName GetToolMenuAppName() const;
 	UNREALED_API FName GetToolMenuName() const;
@@ -447,10 +447,10 @@ protected:
 	UNREALED_API virtual void CreateEditorModeManager() override;
 
 	/** Specify the permission lists to use in read only mode */
-	UNREALED_API virtual void SetupReadOnlyMenuProfiles(FReadOnlyAssetEditorCustomization& OutReadOnlyCustomization) { }
+	virtual void SetupReadOnlyMenuProfiles(FReadOnlyAssetEditorCustomization& OutReadOnlyCustomization) { }
 
 	/** Get the name of the profile registered with UToolMenus for read only menu customizations */
-	UNREALED_API virtual FName GetReadOnlyMenuProfileName() { return ReadOnlyMenuProfileName; }
+	virtual FName GetReadOnlyMenuProfileName() { return ReadOnlyMenuProfileName; }
 
 	/** Can be overriden to prevent registering the default commands.  */
 	UNREALED_API virtual void MapToolkitCommands();

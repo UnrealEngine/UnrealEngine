@@ -62,8 +62,8 @@ struct FRotationContext
 	FTransform Offset = FTransform::Identity;
 };
 
-UINTERFACE()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmoSource : public UInterface
+UINTERFACE(MinimalAPI)
+class UTransformGizmoSource : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -71,7 +71,7 @@ class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmoSource : public UInterf
 /**
  * ITransformGizmoSource is an interface for providing gizmo mode configuration information.
  */
-class EDITORINTERACTIVETOOLSFRAMEWORK_API ITransformGizmoSource
+class ITransformGizmoSource
 {
 	GENERATED_BODY()
 public:

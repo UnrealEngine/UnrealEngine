@@ -28,6 +28,8 @@
 #include "Tree/ICurveEditorTreeItem.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API SEQUENCER_API
+
 class FCurveModel;
 class FSequencerSectionKeyAreaNode;
 class IKeyArea;
@@ -52,7 +54,7 @@ class FChannelGroupOutlinerModel;
  * Model for a single channel inside a section.
  * For instance, this represents the "Location.X" channel of a single transform section.
  */
-class SEQUENCER_API FChannelModel
+class FChannelModel
 	: public FViewModel
 	, public FLinkedOutlinerExtension
 	, public FGeometryExtensionShim
@@ -63,24 +65,24 @@ class SEQUENCER_API FChannelModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FChannelModel, FViewModel, FLinkedOutlinerExtension, IGeometryExtension, ITrackLaneExtension, IRecyclableExtension, IKeyExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FChannelModel, FViewModel, FLinkedOutlinerExtension, IGeometryExtension, ITrackLaneExtension, IRecyclableExtension, IKeyExtension);
 
-	FChannelModel(FName InChannelName, TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
-	~FChannelModel();
+	UE_API FChannelModel(FName InChannelName, TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
+	UE_API ~FChannelModel();
 
-	void Initialize(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
+	UE_API void Initialize(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
 
 	/** Returns the section object that owns the associated channel */
-	UMovieSceneSection* GetSection() const;
+	UE_API UMovieSceneSection* GetSection() const;
 
 	/** Returns the object that owns the associated channel. May return the same as GetSection(). */
-	UObject* GetOwningObject() const;
+	UE_API UObject* GetOwningObject() const;
 
 	/** Returns the associated channel object */
-	FMovieSceneChannel* GetChannel() const;
+	UE_API FMovieSceneChannel* GetChannel() const;
 
 	/** Returns whether this channel has any keyframes on it */
-	bool IsAnimated() const;
+	UE_API bool IsAnimated() const;
 
 	/** Returns the channel's name */
 	FName GetChannelName() const { return ChannelName; }
@@ -89,22 +91,22 @@ public:
 	TSharedPtr<IKeyArea> GetKeyArea() const { return KeyArea; }
 
 	/** Returns the desired sizing for the track area row */
-	FOutlinerSizing GetDesiredSizing() const;
+	UE_API FOutlinerSizing GetDesiredSizing() const;
 
-	int32 CustomPaint(const FSequencerChannelPaintArgs& CustomPaintArgs, int32 LayerId) const;
+	UE_API int32 CustomPaint(const FSequencerChannelPaintArgs& CustomPaintArgs, int32 LayerId) const;
 
 	/*~ ITrackLaneExtension */
-	TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
-	FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
+	UE_API TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) override;
+	UE_API FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const override;
 
 	/*~ IRecyclableExtension */
-	void OnRecycle() override;
+	UE_API void OnRecycle() override;
 
 	/*~ IKeyExtension */
-	bool UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) const override;
-	bool GetFixedExtents(double& OutFixedMin, double& OutFixedMax) const override;
-	void DrawKeys(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FKeyDrawParams> OutKeyDrawParams) override;
-	TUniquePtr<FCurveModel> CreateCurveModel() override;
+	UE_API bool UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) const override;
+	UE_API bool GetFixedExtents(double& OutFixedMin, double& OutFixedMax) const override;
+	UE_API void DrawKeys(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<FKeyDrawParams> OutKeyDrawParams) override;
+	UE_API TUniquePtr<FCurveModel> CreateCurveModel() override;
 
 	/*~ Begin virtual interface */
 	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder, TViewModelPtr<FChannelGroupOutlinerModel> GroupOwner) {}
@@ -112,7 +114,7 @@ public:
 	/*~ End virtual interface */
 private:
 
-	FLinearColor GetKeyBarColor() const;
+	UE_API FLinearColor GetKeyBarColor() const;
 
 private:
 
@@ -127,22 +129,22 @@ private:
  * Model for the outliner entry associated with all sections' channels of a given common name.
  * For instance, this represents the "Location.X" entry in the Sequencer outliner.
  */
-class SEQUENCER_API FChannelGroupModel
+class FChannelGroupModel
 	: public FViewModel
 	, public ITrackAreaExtension
 	, public IRecyclableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FChannelGroupModel, FViewModel, ITrackAreaExtension, IRecyclableExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FChannelGroupModel, FViewModel, ITrackAreaExtension, IRecyclableExtension);
 
-	FChannelGroupModel(FName InChannelName, const FText& InDisplayText);
-	FChannelGroupModel(FName InChannelName, const FText& InDisplayText, const FText& InTooltipText);
-	FChannelGroupModel(FName InChannelName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetTooltipTextDelegate);
-	~FChannelGroupModel();
+	UE_API FChannelGroupModel(FName InChannelName, const FText& InDisplayText);
+	UE_API FChannelGroupModel(FName InChannelName, const FText& InDisplayText, const FText& InTooltipText);
+	UE_API FChannelGroupModel(FName InChannelName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetTooltipTextDelegate);
+	UE_API ~FChannelGroupModel();
 
 	/** Returns whether any of the channels within this group have any keyframes on them */
-	bool IsAnimated() const;
+	UE_API bool IsAnimated() const;
 
 	/** Returns the common name for all channels in this group */
 	FName GetChannelName() const { return ChannelName; }
@@ -151,57 +153,57 @@ public:
 	FText GetDisplayText() const { return DisplayText; }
 
 	/** Returns the tooltip for this group */
-	FText GetTooltipText() const;
+	UE_API FText GetTooltipText() const;
 
 	/** Gets all the channel models in this group */
-	TArrayView<const TWeakViewModelPtr<FChannelModel>> GetChannels() const;
+	UE_API TArrayView<const TWeakViewModelPtr<FChannelModel>> GetChannels() const;
 	/** Adds a channel model to this group */
-	void AddChannel(TWeakViewModelPtr<FChannelModel> InChannel);
+	UE_API void AddChannel(TWeakViewModelPtr<FChannelModel> InChannel);
 
 	/** Get the key area of the channel associated with the given section */
-	TSharedPtr<IKeyArea> GetKeyArea(TSharedPtr<FSectionModel> InOwnerSection) const;
+	UE_API TSharedPtr<IKeyArea> GetKeyArea(TSharedPtr<FSectionModel> InOwnerSection) const;
 
 	/** Get the key area of the channel associated with the given section */
-	TSharedPtr<IKeyArea> GetKeyArea(const UMovieSceneSection* InOwnerSection) const;
+	UE_API TSharedPtr<IKeyArea> GetKeyArea(const UMovieSceneSection* InOwnerSection) const;
 
 	/** Get the channel model at the given index in the list of channels */
-	TSharedPtr<FChannelModel> GetChannel(int32 Index) const;
+	UE_API TSharedPtr<FChannelModel> GetChannel(int32 Index) const;
 
 	/** Get the channel model of the channel associated with the given section */
-	TSharedPtr<FChannelModel> GetChannel(TSharedPtr<FSectionModel> InOwnerSection) const;
+	UE_API TSharedPtr<FChannelModel> GetChannel(TSharedPtr<FSectionModel> InOwnerSection) const;
 
 	/** Get the channel model of the channel associated with the given section */
-	TSharedPtr<FChannelModel> GetChannel(const UMovieSceneSection* InOwnerSection) const;
+	UE_API TSharedPtr<FChannelModel> GetChannel(const UMovieSceneSection* InOwnerSection) const;
 
 	/** Get the key areas of all channels */
-	TArray<TSharedRef<IKeyArea>> GetAllKeyAreas() const;
+	UE_API TArray<TSharedRef<IKeyArea>> GetAllKeyAreas() const;
 
 	/** Gets a serial number representing if the list of channels has changed */
-	uint32 GetChannelsSerialNumber() const;
+	UE_API uint32 GetChannelsSerialNumber() const;
 
 	/** Notifies this view-model that the list of channels has changed */
-	void OnChannelOverridesChanged();
+	UE_API void OnChannelOverridesChanged();
 
 public:
 
 	/*~ ITrackAreaExtension */
-	FTrackAreaParameters GetTrackAreaParameters() const override;
-	FViewModelVariantIterator GetTrackAreaModelList() const override;
+	UE_API FTrackAreaParameters GetTrackAreaParameters() const override;
+	UE_API FViewModelVariantIterator GetTrackAreaModelList() const override;
 
 	/*~ IRecyclableExtension */
-	void OnRecycle() override;
+	UE_API void OnRecycle() override;
 
-	void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels);
-	bool HasCurves() const;
-	TOptional<FString> GetUniquePathName() const;
+	UE_API void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels);
+	UE_API bool HasCurves() const;
+	UE_API TOptional<FString> GetUniquePathName() const;
 
-	void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder);
+	UE_API void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder);
 
-	void CleanupChannels();
+	UE_API void CleanupChannels();
 
 protected:
 
-	void UpdateMutability();
+	UE_API void UpdateMutability();
 
 protected:
 
@@ -217,48 +219,48 @@ protected:
  * Model for the outliner entry associated with all sections' channels of a given common name.
  * For instance, this represents the "Location.X" entry in the Sequencer outliner.
  */
-class SEQUENCER_API FChannelGroupOutlinerModel
+class FChannelGroupOutlinerModel
 	: public TOutlinerModelMixin<FChannelGroupModel>
 	, public ICompoundOutlinerExtension
 	, public IDeletableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FChannelGroupOutlinerModel, FChannelGroupModel, FOutlinerItemModelMixin, ICompoundOutlinerExtension, IDeletableExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FChannelGroupOutlinerModel, FChannelGroupModel, FOutlinerItemModelMixin, ICompoundOutlinerExtension, IDeletableExtension);
 
-	FChannelGroupOutlinerModel(FName InChannelName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetTooltipTextDelegate);
-	~FChannelGroupOutlinerModel();
+	UE_API FChannelGroupOutlinerModel(FName InChannelName, const FText& InDisplayText, FGetMovieSceneTooltipText InGetTooltipTextDelegate);
+	UE_API ~FChannelGroupOutlinerModel();
 
 public:
 
 	/*~ ICompoundOutlinerExtension */
-	FOutlinerSizing RecomputeSizing() override;
+	UE_API FOutlinerSizing RecomputeSizing() override;
 
 	/*~ IOutlinerExtension */
-	FOutlinerSizing GetOutlinerSizing() const override;
-	FText GetLabel() const override;
-	FSlateFontInfo GetLabelFont() const override;
-	FText GetLabelToolTipText() const override;
-	TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API FText GetLabel() const override;
+	UE_API FSlateFontInfo GetLabelFont() const override;
+	UE_API FText GetLabelToolTipText() const override;
+	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 
 	/*~ ICurveEditorTreeItem */
-	void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
+	UE_API void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
 
 	/*~ IDeletableExtension */
-	bool CanDelete(FText* OutErrorMessage) const override;
-	void Delete() override;
+	UE_API bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API void Delete() override;
 
 	/*~ ICurveEditorTreeItemExtension */
-	bool HasCurves() const override;
-	void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API bool HasCurves() const override;
+	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
 	
-	void OnUpdated();
+	UE_API void OnUpdated();
 	
-	TOptional<FString> GetUniquePathName() const override;
+	UE_API TOptional<FString> GetUniquePathName() const override;
 
 private:
 
-	EVisibility GetKeyEditorVisibility() const;
+	UE_API EVisibility GetKeyEditorVisibility() const;
 	
 private:
 
@@ -270,20 +272,21 @@ private:
 /**
  * Utility class for building menus that add, edit, and remove channel overrides.
  */
-class SEQUENCER_API FChannelGroupOverrideHelper
+class FChannelGroupOverrideHelper
 {
 public:
 
-	static void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceModel> SequenceModel);
+	static UE_API void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceModel> SequenceModel);
 
 private:
 
-	static bool GetChannelsFromOutlinerSelection(TSharedPtr<FSequenceModel> SequenceModel, TArray<TViewModelPtr<FChannelModel>>& OutChannelModels);
-	static void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceModel> SequenceModel, UMovieSceneChannelOverrideContainer::FOverrideCandidates OverrideCandidates);
-	static void OverrideChannels(TSharedPtr<FSequenceModel> SequenceModel, TSubclassOf<UMovieSceneChannelOverrideContainer> OverrideClass);
-	static void RemoveChannelOverrides(TSharedPtr<FSequenceModel> SequenceModel);
+	static UE_API bool GetChannelsFromOutlinerSelection(TSharedPtr<FSequenceModel> SequenceModel, TArray<TViewModelPtr<FChannelModel>>& OutChannelModels);
+	static UE_API void BuildChannelOverrideMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FSequenceModel> SequenceModel, UMovieSceneChannelOverrideContainer::FOverrideCandidates OverrideCandidates);
+	static UE_API void OverrideChannels(TSharedPtr<FSequenceModel> SequenceModel, TSubclassOf<UMovieSceneChannelOverrideContainer> OverrideClass);
+	static UE_API void RemoveChannelOverrides(TSharedPtr<FSequenceModel> SequenceModel);
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

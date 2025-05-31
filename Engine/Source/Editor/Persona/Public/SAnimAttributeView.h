@@ -12,6 +12,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 
+#define UE_API PERSONA_API
+
 class ITableRow;
 class STableViewBase;
 class IStructureDetailsView;
@@ -95,16 +97,16 @@ private:
 	TWeakPtr<FAnimAttributeEntry> Entry;
 };
 
-class PERSONA_API SAnimAttributeView : public SCompoundWidget
+class SAnimAttributeView : public SCompoundWidget
 {
 private:	
-	static TSharedRef<IStructureDetailsView> CreateValueViewWidget();
+	static UE_API TSharedRef<IStructureDetailsView> CreateValueViewWidget();
 	
-	static TSharedRef<ITableRow> MakeTableRowWidget(
+	static UE_API TSharedRef<ITableRow> MakeTableRowWidget(
 		TSharedPtr<FAnimAttributeEntry> InItem,
 		const TSharedRef<STableViewBase>& InOwnerTable);
 
-	static FName GetSnapshotColumnDisplayName(const TArray<FName>& InSnapshotNames);
+	static UE_API FName GetSnapshotColumnDisplayName(const TArray<FName>& InSnapshotNames);
 
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(FName, FOnGetAttributeSnapshotColumnDisplayName, const TArray<FName>& /** Snapshot Names */)
@@ -119,9 +121,9 @@ public:
 		SLATE_ATTRIBUTE(FText, SnapshotColumnLabelOverride)
 	SLATE_END_ARGS()
 	
-	SAnimAttributeView();
+	UE_API SAnimAttributeView();
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	void DisplayNewAttributeContainerSnapshots(
 		const TArray<TTuple<FName, const UE::Anim::FMeshAttributeContainer&>>& InSnapshots, 
@@ -214,7 +216,7 @@ public:
 
 	void ClearListView();
 	
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 private:
 
@@ -285,22 +287,22 @@ private:
 	}
 
 	
-	void OnSelectionChanged(TSharedPtr<FAnimAttributeEntry> InEntry, ESelectInfo::Type InSelectType);
+	UE_API void OnSelectionChanged(TSharedPtr<FAnimAttributeEntry> InEntry, ESelectInfo::Type InSelectType);
 
-	void OnFilterTextChanged(const FText& InText);
+	UE_API void OnFilterTextChanged(const FText& InText);
 
-	EColumnSortMode::Type GetSortModeForColumn(FName InColumnId) const;
+	UE_API EColumnSortMode::Type GetSortModeForColumn(FName InColumnId) const;
 	
-	void OnSortAttributeEntries(
+	UE_API void OnSortAttributeEntries(
 		EColumnSortPriority::Type InPriority,
 		const FName& InColumnId,
 		EColumnSortMode::Type InSortMode);
 
-	void ExecuteSort();
+	UE_API void ExecuteSort();
 	
-	void RefreshFilteredAttributeEntries();
+	UE_API void RefreshFilteredAttributeEntries();
 
-	void RefreshValueView();
+	UE_API void RefreshValueView();
 
 private:
 	/** list view */
@@ -376,17 +378,17 @@ inline void SAnimAttributeView::ClearListView()
 	bShouldRefreshListView = true;
 }
 
-class PERSONA_API SAnimAttributeViewer : public SCompoundWidget
+class SAnimAttributeViewer : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS( SAnimAttributeViewer ) {}
 	SLATE_END_ARGS()
 	
-	void Construct( const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);	
+	UE_API void Construct( const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);	
 	virtual ~SAnimAttributeViewer() override {}	
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 protected:
-	UAnimInstance* GetAnimInstance() const;
+	UE_API UAnimInstance* GetAnimInstance() const;
 protected:
 	/** Pointer to the preview scene we are bound to */
 	TWeakPtr<class IPersonaPreviewScene> PreviewScenePtr;
@@ -394,3 +396,5 @@ protected:
 	TSharedPtr<SAnimAttributeView> AttributeView;	
 	TSharedPtr<SPoseWatchPicker> PoseWatchPicker;
 };
+
+#undef UE_API

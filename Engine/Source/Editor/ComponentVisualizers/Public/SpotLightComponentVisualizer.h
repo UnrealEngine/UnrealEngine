@@ -6,17 +6,21 @@
 #include "CoreMinimal.h"
 #include "PointLightComponentVisualizer.h"
 
+#define UE_API COMPONENTVISUALIZERS_API
+
 class FPrimitiveDrawInterface;
 class FSceneView;
 class UActorComponent;
 
-class COMPONENTVISUALIZERS_API FSpotLightComponentVisualizer : public FComponentVisualizer
+class FSpotLightComponentVisualizer : public FComponentVisualizer
 {
 public:
 	//~ Begin FComponentVisualizer Interface
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	//~ End FComponentVisualizer Interface
 
 private:
 	FTextureLightProfileVisualizer LightProfileVisualizer;
 };
+
+#undef UE_API

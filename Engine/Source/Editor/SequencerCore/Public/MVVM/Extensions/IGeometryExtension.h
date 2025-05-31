@@ -5,6 +5,8 @@
 #include "Templates/SharedPointer.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -15,7 +17,7 @@ class FViewModel;
 /**
  * Virtual bounding box information for track area elements.
  */
-struct SEQUENCERCORE_API FVirtualGeometry
+struct FVirtualGeometry
 {
 	FVirtualGeometry()
 		: Top(0.f), Height(0.f), NestedBottom(0.f)
@@ -53,24 +55,24 @@ struct SEQUENCERCORE_API FVirtualGeometry
 /**
  * Interface for data models who can store virtual geometry information
  */
-class SEQUENCERCORE_API IGeometryExtension
+class IGeometryExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IGeometryExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IGeometryExtension)
 
 	virtual ~IGeometryExtension(){}
 
 	virtual FVirtualGeometry GetVirtualGeometry() const = 0;
 	virtual void ReportVirtualGeometry(const FVirtualGeometry& VirtualGeometry) = 0;
 
-	static float UpdateVirtualGeometry(float InitialVirtualPosition, TSharedPtr<FViewModel> InInitialItem);
+	static UE_API float UpdateVirtualGeometry(float InitialVirtualPosition, TSharedPtr<FViewModel> InInitialItem);
 };
 
 /**
  * Basic utility implementation of the IGeometryExtension interface
  */
-class SEQUENCERCORE_API FGeometryExtensionShim : public IGeometryExtension
+class FGeometryExtensionShim : public IGeometryExtension
 {
 public:
 
@@ -92,3 +94,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

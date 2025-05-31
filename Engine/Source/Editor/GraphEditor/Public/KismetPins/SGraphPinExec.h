@@ -8,26 +8,30 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UEdGraphPin;
 struct FSlateBrush;
 
-class GRAPHEDITOR_API SGraphPinExec : public SGraphPin
+class SGraphPinExec : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinExec)	{}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
-	virtual const FSlateBrush* GetPinIcon() const override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual const FSlateBrush* GetPinIcon() const override;
 	//~ End SGraphPin Interface
 
-	void CachePinIcons();
+	UE_API void CachePinIcons();
 
 	const FSlateBrush* CachedImg_Pin_ConnectedHovered;
 	const FSlateBrush* CachedImg_Pin_DisconnectedHovered;
 };
+
+#undef UE_API

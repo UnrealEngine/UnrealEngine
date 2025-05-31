@@ -31,6 +31,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 
 //#include "UnrealString.h"
@@ -38,7 +40,7 @@ class SWidget;
 /**
  * A combo box that shows FName content.
  */
-class GRAPHEDITOR_API SNameComboBox : public SCompoundWidget
+class SNameComboBox : public SCompoundWidget
 {
 public:
 
@@ -79,12 +81,12 @@ public:
 		SLATE_EVENT( FGetNameComboLabel, OnGetNameLabelForItem ) 
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/** Called to create a widget for each FName */
-	TSharedRef<SWidget> MakeItemWidget( TSharedPtr<FName> StringItem );
+	UE_API TSharedRef<SWidget> MakeItemWidget( TSharedPtr<FName> StringItem );
 
-	void SetSelectedItem (TSharedPtr<FName> NewSelection);
+	UE_API void SetSelectedItem (TSharedPtr<FName> NewSelection);
 
 	/** Returns the currently selected FName */
 	TSharedPtr<FName> GetSelectedItem()
@@ -93,21 +95,21 @@ public:
 	}
 
 	/** Request to reload the name options in the combobox from the OptionsSource attribute */
-	void RefreshOptions();
+	UE_API void RefreshOptions();
 
 	/** Clears the selected item in the name combo */
-	void ClearSelection();
+	UE_API void ClearSelection();
 
 private:
 	TSharedPtr<FName> OnGetSelection() const {return SelectedItem;}
 
 	/** Called when selection changes in the combo pop-up */
-	void OnSelectionChanged(TSharedPtr<FName> Selection, ESelectInfo::Type SelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<FName> Selection, ESelectInfo::Type SelectInfo);
 
 	/** Helper method to get the text for a given item in the combo box */
-	FText GetSelectedNameLabel() const;
+	UE_API FText GetSelectedNameLabel() const;
 
-	FText GetItemNameLabel(TSharedPtr<FName> StringItem) const;
+	UE_API FText GetItemNameLabel(TSharedPtr<FName> StringItem) const;
 
 private:
 
@@ -129,3 +131,5 @@ private:
 	/** Sets the font used to draw the text */
 	TAttribute< FSlateFontInfo > Font;
 };
+
+#undef UE_API

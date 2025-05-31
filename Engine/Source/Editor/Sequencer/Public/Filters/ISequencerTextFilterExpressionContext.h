@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -12,7 +12,7 @@ enum class SEQUENCER_API ESequencerTextFilterValueType : uint8
 	Integer
 };
 
-struct SEQUENCER_API FSequencerTextFilterKeyword
+struct FSequencerTextFilterKeyword
 {
 	FString Keyword;
 	FText Description;
@@ -22,13 +22,13 @@ struct SEQUENCER_API FSequencerTextFilterKeyword
 class ISequencerTextFilterExpressionContext : public ITextFilterExpressionContext
 {
 public:
-	SEQUENCER_API virtual TSet<FName> GetKeys() const = 0;
+	virtual TSet<FName> GetKeys() const = 0;
 
-	SEQUENCER_API virtual ESequencerTextFilterValueType GetValueType() const = 0;
-	SEQUENCER_API virtual TArray<FSequencerTextFilterKeyword> GetValueKeywords() const { return {}; }
+	virtual ESequencerTextFilterValueType GetValueType() const = 0;
+	virtual TArray<FSequencerTextFilterKeyword> GetValueKeywords() const { return {}; }
 
-	SEQUENCER_API virtual FText GetDescription() const = 0;
-	SEQUENCER_API virtual FText GetCategory() const { return FText::GetEmpty(); }
+	virtual FText GetDescription() const = 0;
+	virtual FText GetCategory() const { return FText::GetEmpty(); }
 
 	static bool CompareFStringForExactBool(const FTextFilterString& InValue, const bool bInPassedFilter)
 	{

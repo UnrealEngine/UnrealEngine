@@ -14,8 +14,8 @@ class SSubobjectBlueprintEditor;
 class SSubobjectEditor;
 class SSubobjectInstanceEditor;
 
-UCLASS()
-class KISMET_API USubobjectEditorExtensionContext : public UObject
+UCLASS(MinimalAPI)
+class USubobjectEditorExtensionContext : public UObject
 {
 	GENERATED_BODY()
 

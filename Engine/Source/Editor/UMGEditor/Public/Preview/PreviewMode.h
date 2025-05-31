@@ -5,25 +5,27 @@
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API UMGEDITOR_API
+
 class UObject;
 class UUserWidget;
 
 namespace UE::UMG::Editor
 {
 
-	class UMGEDITOR_API FPreviewMode
+	class FPreviewMode
 	{
 	public:
-		void SetSelectedObject(TArray<TWeakObjectPtr<UObject>> Objects);
-		void SetSelectedObject(TArrayView<UObject*> Objects);
-		TArray<UObject*> GetSelectedObjectList() const;
+		UE_API void SetSelectedObject(TArray<TWeakObjectPtr<UObject>> Objects);
+		UE_API void SetSelectedObject(TArrayView<UObject*> Objects);
+		UE_API TArray<UObject*> GetSelectedObjectList() const;
 
 		FSimpleMulticastDelegate& OnSelectedObjectChanged()
 		{
 			return SelectedObjectChangedDelegate;
 		}
 
-		void SetPreviewWidget(UUserWidget* Widget);
+		UE_API void SetPreviewWidget(UUserWidget* Widget);
 
 		UUserWidget* GetPreviewWidget() const
 		{
@@ -43,3 +45,5 @@ namespace UE::UMG::Editor
 	};
 
 } // namespace UE::UMG
+
+#undef UE_API

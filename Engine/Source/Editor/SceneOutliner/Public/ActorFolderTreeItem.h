@@ -5,40 +5,44 @@
 #include "FolderTreeItem.h"
 #include "ActorFolder.h"
 
-struct SCENEOUTLINER_API FActorFolderTreeItem : public FFolderTreeItem
+#define UE_API SCENEOUTLINER_API
+
+struct FActorFolderTreeItem : public FFolderTreeItem
 {
 public:
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
-	FActorFolderTreeItem(const FFolder& InFolder, const TWeakObjectPtr<UWorld>& InWorld);
+	UE_API FActorFolderTreeItem(const FFolder& InFolder, const TWeakObjectPtr<UWorld>& InWorld);
 
 	/** The world which this folder belongs to */
 	TWeakObjectPtr<UWorld> World;
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return World.IsValid(); }
-	virtual void OnExpansionChanged() override;
-	virtual void Delete(const FFolder& InNewParentFolder) override;
-	virtual bool CanInteract() const override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual void OnExpansionChanged() override;
+	UE_API virtual void Delete(const FFolder& InNewParentFolder) override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	virtual bool ShouldShowPinnedState() const override { return false; }
-	virtual bool ShouldShowVisibilityState() const override;
-	virtual bool ShouldRemoveOnceLastChildRemoved() const override;
-	virtual FFolder GetFolder() const override;
-	virtual FString GetPackageName() const override;
+	UE_API virtual bool ShouldShowVisibilityState() const override;
+	UE_API virtual bool ShouldRemoveOnceLastChildRemoved() const override;
+	UE_API virtual FFolder GetFolder() const override;
+	UE_API virtual FString GetPackageName() const override;
 	/* End FFolderTreeItem Implementation */
 		
 	/* Begin FFolderTreeItem Implementation */
-	virtual void MoveTo(const FFolder& InNewParentFolder) override;
-	virtual void SetPath(const FName& InNewPath) override;
+	UE_API virtual void MoveTo(const FFolder& InNewParentFolder) override;
+	UE_API virtual void SetPath(const FName& InNewPath) override;
 	
-	bool CanChangeChildrenPinnedState() const;
+	UE_API bool CanChangeChildrenPinnedState() const;
 	const UActorFolder* GetActorFolder() const { return ActorFolder.Get(); }
 private:
-	virtual void CreateSubFolder(TWeakPtr<SSceneOutliner> WeakOutliner) override;
+	UE_API virtual void CreateSubFolder(TWeakPtr<SSceneOutliner> WeakOutliner) override;
 	/* End FFolderTreeItem Implementation */
 
 	/** The actor folder object (can be invalid) */
 	TWeakObjectPtr<UActorFolder> ActorFolder;
 };
+
+#undef UE_API

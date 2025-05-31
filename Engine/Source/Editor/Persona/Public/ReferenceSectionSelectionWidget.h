@@ -13,6 +13,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/SListView.h"
 
+#define UE_API PERSONA_API
+
 class FSkeletalMeshLODModel;
 class IEditableSkeleton;
 class SComboButton;
@@ -21,7 +23,7 @@ DECLARE_DELEGATE_OneParam(FOnSectionSelectionChanged, int32);
 DECLARE_DELEGATE_RetVal_OneParam(int32, FGetSelectedSection, bool& /*bMultipleValues*/);
 DECLARE_DELEGATE_RetVal(const FSkeletalMeshLODModel&, FGetLodModel);
 
-class PERSONA_API SReferenceSectionSelectionWidget : public SCompoundWidget
+class SReferenceSectionSelectionWidget : public SCompoundWidget
 {
 public:
 
@@ -49,21 +51,21 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 private: 
 
 	// Creates the combo button menu when clicked
-	TSharedRef<SWidget> CreateSectionListWidgetMenu();
-	TSharedRef<ITableRow> MakeIntegerDisplayWidget(const TSharedPtr<int32> SectionIndex, const TSharedRef<STableViewBase>& OwnerTable) const;
+	UE_API TSharedRef<SWidget> CreateSectionListWidgetMenu();
+	UE_API TSharedRef<ITableRow> MakeIntegerDisplayWidget(const TSharedPtr<int32> SectionIndex, const TSharedRef<STableViewBase>& OwnerTable) const;
 
 	TSharedPtr<SListView<TSharedPtr<int32>>> SectionListView;
 	// Called when the user selects a bone name
-	void OnSelectionChanged(TSharedPtr<int32> NewSectionIndex, ESelectInfo::Type SelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<int32> NewSectionIndex, ESelectInfo::Type SelectInfo);
 
-	const TArray<TSharedPtr<int32>>* GetSections() const;
+	UE_API const TArray<TSharedPtr<int32>>* GetSections() const;
 
-	FText GetCurrentSectionIndex() const;
+	UE_API FText GetCurrentSectionIndex() const;
 
 	// Base combo button 
 	TSharedPtr<SComboButton> SectionPickerButton;
@@ -76,3 +78,5 @@ private:
 	bool bHideChunkedSections = false;
 	mutable TArray<TSharedPtr<int32>> CacheSectionList;
 };
+
+#undef UE_API

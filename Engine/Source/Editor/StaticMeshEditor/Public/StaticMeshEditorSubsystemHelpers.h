@@ -15,7 +15,7 @@
 class UStaticMeshComponent;
 
 USTRUCT(BlueprintType)
-struct STATICMESHEDITOR_API FStaticMeshReductionSettings
+struct FStaticMeshReductionSettings
 {
 	GENERATED_BODY()
 
@@ -34,7 +34,7 @@ struct STATICMESHEDITOR_API FStaticMeshReductionSettings
 };
 
 USTRUCT(BlueprintType)
-struct STATICMESHEDITOR_API FStaticMeshReductionOptions
+struct FStaticMeshReductionOptions
 {
 	GENERATED_BODY()
 

@@ -9,6 +9,8 @@
 #include "ModuleDescriptor.h"
 #include "SubobjectDataSubsystem.generated.h"
 
+#define UE_API SUBOBJECTDATAINTERFACE_API
+
 class UActorComponent;
 class FScopedTransaction;
 
@@ -89,23 +91,23 @@ struct FReparentSubobjectParams
 * instance clicked on via the level editor, a UBlueprint* by opening an asset,
 * or something piped in from python or other scripting languages. 
 */
-UCLASS(Category = "SubobjectDataSubsystem")
-class SUBOBJECTDATAINTERFACE_API USubobjectDataSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, Category = "SubobjectDataSubsystem")
+class USubobjectDataSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 public:
 
 	/** Implement this for initialization of instances of the system */
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	/** Implement this for deinitialization of instances of the system */
-	virtual void Deinitialize() override;
+	UE_API virtual void Deinitialize() override;
 	
 	/**
 	* Static wrapper for getting this engine subsystem. Will return nullptr
 	* if the SubobjectDataInterface module has not been loaded yet.
 	*/
-	static USubobjectDataSubsystem* Get();
+	static UE_API USubobjectDataSubsystem* Get();
 	
 	/**
 	* Gather all subobjects that the given UObject context has. Populates an array of 
@@ -114,7 +116,7 @@ public:
 	* @param Context		Object to gather subobjects for
 	* @param OutArray		Array to populate (will be emptied first)
 	*/
-	void GatherSubobjectData(UObject* Context, TArray<FSubobjectDataHandle>& OutArray);
+	UE_API void GatherSubobjectData(UObject* Context, TArray<FSubobjectDataHandle>& OutArray);
 
 	////////////////////////////////////////////
 	// System events
@@ -132,7 +134,7 @@ public:
 	* @param OutArray		Array to populate (will be emptied first)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Gather Subobject Data For Blueprint"))
-	void K2_GatherSubobjectDataForBlueprint(UBlueprint* Context, TArray<FSubobjectDataHandle>& OutArray);
+	UE_API void K2_GatherSubobjectDataForBlueprint(UBlueprint* Context, TArray<FSubobjectDataHandle>& OutArray);
 
 	/**
 	* Gather all subobjects that the given actor instance has. Populates an array of
@@ -142,7 +144,7 @@ public:
 	* @param OutArray		Array to populate (will be emptied first)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Gather Subobject Data For Instance"))
-	void K2_GatherSubobjectDataForInstance(AActor* Context, TArray<FSubobjectDataHandle>& OutArray);
+	UE_API void K2_GatherSubobjectDataForInstance(AActor* Context, TArray<FSubobjectDataHandle>& OutArray);
 
 	/**
 	* Attempt to find the subobject data for a given handle. OutData will only 
@@ -154,7 +156,7 @@ public:
 	* @return bool		true if the data was found
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "FindSubobjectDataFromHandle"))
-	bool K2_FindSubobjectDataFromHandle(const FSubobjectDataHandle& Handle, FSubobjectData& OutData) const;
+	UE_API bool K2_FindSubobjectDataFromHandle(const FSubobjectDataHandle& Handle, FSubobjectData& OutData) const;
 
 	/**
 	* Attempt to find an existing handle for the given object. 
@@ -165,7 +167,7 @@ public:
 	* @return FSubobjectDataHandle	The subobject handle for the object, Invalid handle if not found.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	FSubobjectDataHandle FindHandleForObject(const FSubobjectDataHandle& Context, const UObject* ObjectToFind, UBlueprint* BPContext = nullptr) const;
+	UE_API FSubobjectDataHandle FindHandleForObject(const FSubobjectDataHandle& Context, const UObject* ObjectToFind, UBlueprint* BPContext = nullptr) const;
 	
 	////////////////////////////////////////////
 	// Modifying subobjects
@@ -177,7 +179,7 @@ public:
 	 * @return The new class that was created
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Create New C++ Component"))
-	static UClass* CreateNewCPPComponent(TSubclassOf<UActorComponent> ComponentClass, const FString& NewClassPath, const FString& NewClassName);
+	static UE_API UClass* CreateNewCPPComponent(TSubclassOf<UActorComponent> ComponentClass, const FString& NewClassPath, const FString& NewClassName);
 
 	/**
 	 * Creates a new Blueprint component from the specified class type
@@ -186,7 +188,7 @@ public:
 	 * @return The new class that was created
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Create New Blueprint Component"))
-	static UClass* CreateNewBPComponent(TSubclassOf<UActorComponent> ComponentClass, const FString& NewClassPath, const FString& NewClassName);
+	static UE_API UClass* CreateNewBPComponent(TSubclassOf<UActorComponent> ComponentClass, const FString& NewClassPath, const FString& NewClassName);
 	
 	/**
 	* Add a new subobject as a child to the given parent object 
@@ -196,7 +198,7 @@ public:
 	* @return FSubobjectDataHandle		Handle to the newly created subobject, Invalid handle if creation failed
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	FSubobjectDataHandle AddNewSubobject(const FAddNewSubobjectParams& Params, FText& FailReason);
+	UE_API FSubobjectDataHandle AddNewSubobject(const FAddNewSubobjectParams& Params, FText& FailReason);
 
 	/**
 	* Attempts to delete the given array of subobjects from their context 
@@ -208,7 +210,7 @@ public:
 	* @return 	The number of subobjects successfully deleted
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Delete Subobjects from Blueprint"))
-	int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext = nullptr);
+	UE_API int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext = nullptr);
 
 	/**
 	* Attempts to delete the given array of subobjects from their context 
@@ -219,7 +221,7 @@ public:
 	* @return 	The number of subobjects successfully deleted
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Delete Subobjects from Instance"))
-	int32 K2_DeleteSubobjectsFromInstance(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete);
+	UE_API int32 K2_DeleteSubobjectsFromInstance(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete);
 	
 	/**
 	* Attempts to delete the given array of subobjects from their context 
@@ -230,7 +232,7 @@ public:
 	* @param bForce					If true then this will attempt to delete a subobject even if the CanDelete function flags otherwise.
 	* @return 	The number of subobjects successfully deleted
 	*/
-	int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, FSubobjectDataHandle& OutComponentToSelect, UBlueprint* BPContext = nullptr, bool bForce = false);
+	UE_API int32 DeleteSubobjects(const FSubobjectDataHandle& ContextHandle, const TArray<FSubobjectDataHandle>& SubobjectsToDelete, FSubobjectDataHandle& OutComponentToSelect, UBlueprint* BPContext = nullptr, bool bForce = false);
 
 	/**
 	* Attempts to delete the given subobject from its blueprint context 
@@ -242,7 +244,7 @@ public:
 	* @return 	The number of subobjects successfully deleted
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Delete Subobject from Blueprint"))
-	int32 DeleteSubobject(const FSubobjectDataHandle& ContextHandle, const FSubobjectDataHandle& SubobjectToDelete, UBlueprint* BPContext = nullptr);
+	UE_API int32 DeleteSubobject(const FSubobjectDataHandle& ContextHandle, const FSubobjectDataHandle& SubobjectToDelete, UBlueprint* BPContext = nullptr);
 	
 	/**
 	* Attempts to delete the given subobject from its context 
@@ -253,7 +255,7 @@ public:
 	* @return 	The number of subobjects successfully deleted
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem", meta = (DisplayName = "Delete Subobject from Instance"))
-	int32 K2_DeleteSubobjectFromInstance(const FSubobjectDataHandle& ContextHandle, const FSubobjectDataHandle& SubobjectToDelete);
+	UE_API int32 K2_DeleteSubobjectFromInstance(const FSubobjectDataHandle& ContextHandle, const FSubobjectDataHandle& SubobjectToDelete);
 	
 	/**
 	* Attempts to rename the given subobject to the new name.
@@ -264,7 +266,7 @@ public:
 	* @return True if the rename was successful, false otherwise.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool RenameSubobject(const FSubobjectDataHandle& Handle, const FText& InNewName);
+	UE_API bool RenameSubobject(const FSubobjectDataHandle& Handle, const FText& InNewName);
 
 	/**
 	* Attempts to change the subclass of a native component
@@ -275,7 +277,7 @@ public:
 	* @return True if the class change was successful, false otherwise.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool ChangeSubobjectClass(const FSubobjectDataHandle& Handle, const UClass* NewClass);
+	UE_API bool ChangeSubobjectClass(const FSubobjectDataHandle& Handle, const UClass* NewClass);
 
 	/**
 	* Attempts to reparent the given subobject to the new parent
@@ -286,10 +288,10 @@ public:
 	* @return True if the reparent was successful, false otherwise.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-    bool ReparentSubobject(const FReparentSubobjectParams& Params, const FSubobjectDataHandle& ToReparentHandle);
+    UE_API bool ReparentSubobject(const FReparentSubobjectParams& Params, const FSubobjectDataHandle& ToReparentHandle);
 
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool MakeNewSceneRoot(const FSubobjectDataHandle& Context, const FSubobjectDataHandle& NewSceneRoot, UBlueprint* BPContext);
+	UE_API bool MakeNewSceneRoot(const FSubobjectDataHandle& Context, const FSubobjectDataHandle& NewSceneRoot, UBlueprint* BPContext);
 	
 	/**
 	* Attempts to reparent all subobjects in the HandlesToMove array to the new parent handle.
@@ -297,7 +299,7 @@ public:
 	* @param NewParentHandle		Handle of the new parent
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool ReparentSubobjects(const FReparentSubobjectParams& Params, const TArray<FSubobjectDataHandle>& HandlesToMove);
+	UE_API bool ReparentSubobjects(const FReparentSubobjectParams& Params, const TArray<FSubobjectDataHandle>& HandlesToMove);
 
 	/**
 	 * Remove the child subobject from the owner
@@ -305,7 +307,7 @@ public:
 	 * @return True if the child was successfully removed. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool DetachSubobject(const FSubobjectDataHandle& OwnerHandle, const FSubobjectDataHandle& ChildToRemove);
+	UE_API bool DetachSubobject(const FSubobjectDataHandle& OwnerHandle, const FSubobjectDataHandle& ChildToRemove);
 
 	/**
 	 * Add the given subobject to a new owner. This will remove the subobject from its previous 
@@ -317,7 +319,7 @@ public:
 	 * @return true if the child was added successfully
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-    bool AttachSubobject(const FSubobjectDataHandle& OwnerHandle, const FSubobjectDataHandle& ChildToAddHandle);
+    UE_API bool AttachSubobject(const FSubobjectDataHandle& OwnerHandle, const FSubobjectDataHandle& ChildToAddHandle);
 	
 	/**
 	 * Returns true if the given new text is a valid option to rename the
@@ -331,20 +333,20 @@ public:
 	 * @return True if the rename is valid
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool IsValidRename(const FSubobjectDataHandle& Handle, const FText& InNewText, FText& OutErrorMessage) const;
+	UE_API bool IsValidRename(const FSubobjectDataHandle& Handle, const FText& InNewText, FText& OutErrorMessage) const;
 
 	/**
 	 * Returns true if the given array of handles represents subobjects that
 	 * can be copied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
+	UE_API bool CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const;
 
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	void CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext);
+	UE_API void CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext);
 
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	bool CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext = nullptr) const;
+	UE_API bool CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext = nullptr) const;
 
 	/**
 	* Pastes the given subobjects to the PasteToContext.
@@ -355,7 +357,7 @@ public:
 	* @param OutPastedHandles	Array populated with the handles to the newly pasted subobjects
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	void PasteSubobjects(const FSubobjectDataHandle& PasteToContext, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutPastedHandles);
+	UE_API void PasteSubobjects(const FSubobjectDataHandle& PasteToContext, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutPastedHandles);
 	
 	/**
 	 * Duplicate the given array of subobjects on the context. 
@@ -366,19 +368,19 @@ public:
 	 * @param OutNewSubobjects	Array that will be populated with any newly created subobjects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	void DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutNewSubobjects);
+	UE_API void DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutNewSubobjects);
 	
-	FScopedTransaction* BeginTransaction(const TArray<FSubobjectDataHandle>& Handles, const FText& Description, UBlueprint* Blueprint);
+	UE_API FScopedTransaction* BeginTransaction(const TArray<FSubobjectDataHandle>& Handles, const FText& Description, UBlueprint* Blueprint);
 
 	/**
 	* Find the scene root for a given subobject handle.
 	* If this is an actor, then it will return the handle pointing to its DefaultSceneRoot.
 	* If this is a component, it will walk the parent chain until it finds the DefaultSceneRoot.
 	*/
-	FSubobjectDataHandle FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
+	UE_API FSubobjectDataHandle FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;
 
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
-	static void RenameSubobjectMemberVariable(UBlueprint* BPContext, const FSubobjectDataHandle& InHandle, const FName NewName);
+	static UE_API void RenameSubobjectMemberVariable(UBlueprint* BPContext, const FSubobjectDataHandle& InHandle, const FName NewName);
 	
 	/**
 	* Walk the hierarchy up to find the AActor root for the given handle
@@ -387,48 +389,50 @@ public:
 	*
 	* @return The handle of the root actor if one exists, FSubobjectDataHandle::InvalidHandle otherwise.
 	*/
-	static FSubobjectDataHandle GetActorRootHandle(const FSubobjectDataHandle& StartingHandle);
+	static UE_API FSubobjectDataHandle GetActorRootHandle(const FSubobjectDataHandle& StartingHandle);
 
 private:
 
 	/**
 	* Recursively add the attachment children of the given actor component
 	*/
-	FSubobjectDataHandle FindOrCreateAttachParentForComponent(UActorComponent* InActorComponent, const FSubobjectDataHandle& ActorRootHandle, TArray<FSubobjectDataHandle>& ExistingHandles);
+	UE_API FSubobjectDataHandle FindOrCreateAttachParentForComponent(UActorComponent* InActorComponent, const FSubobjectDataHandle& ActorRootHandle, TArray<FSubobjectDataHandle>& ExistingHandles);
 
 	/**
 	* Recursively search for an attachment parent that matches the given InActorComponent on the blueprint
 	*/
-	FSubobjectDataHandle FindAttachParentForInheritedComponent(UActorComponent* InActorComponent, const FSubobjectDataHandle& ActorRootHandle, UBlueprint* BP);
+	UE_API FSubobjectDataHandle FindAttachParentForInheritedComponent(UActorComponent* InActorComponent, const FSubobjectDataHandle& ActorRootHandle, UBlueprint* BP);
 
 	/**
 	 * Find all child subobject data related to the given root context.
 	 * Populates the OutVisited set with all data. 
 	 */
-	void FindAllSubobjectData(FSubobjectData* RootContext, TSet<FSubobjectData*>& OutVisited) const;
+	UE_API void FindAllSubobjectData(FSubobjectData* RootContext, TSet<FSubobjectData*>& OutVisited) const;
 	
 	/**
 	 * Gets a ref to subobject data that has been initialized with the given context.
 	 * It will have a unique ID, but may be reused from the FreeData array. 
 	 */
-	FSubobjectDataHandle CreateSubobjectData(UObject* Context, const FSubobjectDataHandle& ParentHandle = FSubobjectDataHandle::InvalidHandle, bool bIsInheritedSCS = false);
+	UE_API FSubobjectDataHandle CreateSubobjectData(UObject* Context, const FSubobjectDataHandle& ParentHandle = FSubobjectDataHandle::InvalidHandle, bool bIsInheritedSCS = false);
 
 	/**
 	 * Get a handle to the subobject with the given context with a specific parent.
 	 * If the context is already a known child of the parent, then it will return an existing subobject handle. 
 	 */
-	FSubobjectDataHandle FactoryCreateSubobjectDataWithParent(UObject* Context, const FSubobjectDataHandle& ParentHandle, bool bIsInheritedSCS = false);
+	UE_API FSubobjectDataHandle FactoryCreateSubobjectDataWithParent(UObject* Context, const FSubobjectDataHandle& ParentHandle, bool bIsInheritedSCS = false);
 
 	/**
 	 * Create a subobject data and handle for an inherited blueprint context.
 	 * This will populate the given array of handles recursively with all possible children
 	 * (which are USCS_Node* in this case)
 	 */
-	FSubobjectDataHandle FactoryCreateInheritedBpSubobject(UObject* Context, const FSubobjectDataHandle& ParentHandle, bool bIsInherited, TArray<FSubobjectDataHandle>& OutArray);
+	UE_API FSubobjectDataHandle FactoryCreateInheritedBpSubobject(UObject* Context, const FSubobjectDataHandle& ParentHandle, bool bIsInherited, TArray<FSubobjectDataHandle>& OutArray);
 	
 	/** Find the parent that this new subobject should attach to */
-	FSubobjectDataHandle FindParentForNewSubobject(const UObject* NewSubobject, const FSubobjectDataHandle& SelectedParent);
+	UE_API FSubobjectDataHandle FindParentForNewSubobject(const UObject* NewSubobject, const FSubobjectDataHandle& SelectedParent);
 
 	FOnNewSubobjectAdded OnNewSubobjectAdded_Delegate;
 	
 };
+
+#undef UE_API

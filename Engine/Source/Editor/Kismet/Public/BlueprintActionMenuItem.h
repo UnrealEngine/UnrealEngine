@@ -18,6 +18,8 @@
 
 #include "BlueprintActionMenuItem.generated.h"
 
+#define UE_API KISMET_API
+
 class FReferenceCollector;
 class UBlueprintNodeSpawner;
 class UEdGraph;
@@ -34,7 +36,7 @@ struct FSlateBrush;
  * invoked from this class (separated to divide ui and node-spawning).
  */
 USTRUCT()
-struct KISMET_API FBlueprintActionMenuItem : public FEdGraphSchemaAction
+struct FBlueprintActionMenuItem : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 	static FName StaticGetTypeId() { static FName const TypeId("FBlueprintActionMenuItem"); return TypeId; }
@@ -42,20 +44,20 @@ struct KISMET_API FBlueprintActionMenuItem : public FEdGraphSchemaAction
 public:	
 	/** Constructors */
 	FBlueprintActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner = nullptr) : Action(NodeSpawner), IconTint(FLinearColor::White), IconBrush(nullptr) {}
-	FBlueprintActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner, FBlueprintActionUiSpec const& UiDef, IBlueprintNodeBinder::FBindingSet const& Bindings = IBlueprintNodeBinder::FBindingSet(), FText InNodeCategory = FText(), int32 InGrouping = 0);
+	UE_API FBlueprintActionMenuItem(UBlueprintNodeSpawner const* NodeSpawner, FBlueprintActionUiSpec const& UiDef, IBlueprintNodeBinder::FBindingSet const& Bindings = IBlueprintNodeBinder::FBindingSet(), FText InNodeCategory = FText(), int32 InGrouping = 0);
 	
 	// FEdGraphSchemaAction interface
 	virtual FName         GetTypeId() const final { return StaticGetTypeId(); }
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) final;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) final;
-	virtual void          AddReferencedObjects(FReferenceCollector& Collector) final;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) final;
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) final;
+	UE_API virtual void          AddReferencedObjects(FReferenceCollector& Collector) final;
 	// End FEdGraphSchemaAction interface
 
 	/** @return */
-	UBlueprintNodeSpawner const* GetRawAction() const;
+	UE_API UBlueprintNodeSpawner const* GetRawAction() const;
 
-	void AppendBindings(const FBlueprintActionContext& Context, IBlueprintNodeBinder::FBindingSet const& BindingSet);
+	UE_API void AppendBindings(const FBlueprintActionContext& Context, IBlueprintNodeBinder::FBindingSet const& BindingSet);
 
 	/**
 	 * Retrieves the icon brush for this menu entry (to be displayed alongside
@@ -64,18 +66,18 @@ public:
 	 * @param  ColorOut	An output parameter that's filled in with the color to tint the brush with.
 	 * @return An slate brush to be used for this menu item in the action menu.
 	 */
-	FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
+	UE_API FSlateBrush const* GetMenuIcon(FSlateColor& ColorOut);
 
 	/** Utility struct for pairing documentation page names with excerpt names */
-	struct KISMET_API FDocExcerptRef
+	struct FDocExcerptRef
 	{
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
 		FString DocLink;
 		FString DocExcerptName;		
 	};
 	/**  */
-	const FDocExcerptRef& GetDocumentationExcerpt() const;
+	UE_API const FDocExcerptRef& GetDocumentationExcerpt() const;
 
 private:
 	/** Specialized node-spawner, that comprises the action portion of this menu entry. */
@@ -89,3 +91,5 @@ private:
 	/** References the documentation page/excerpt pertaining to the node this will spawn */
 	FDocExcerptRef DocExcerptRef;
 };
+
+#undef UE_API

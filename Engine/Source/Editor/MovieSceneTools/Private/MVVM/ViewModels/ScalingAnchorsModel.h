@@ -8,6 +8,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class ISequencer;
 class UMovieSceneScalingAnchors;
 class UToolMenu;
@@ -17,28 +19,28 @@ namespace UE::Sequencer
 
 class FTrackAreaViewModel;
 
-class MOVIESCENETOOLS_API FScalingAnchorsModel
+class FScalingAnchorsModel
 	: public FViewModel
 	, public IObjectModelExtension
 	, public ITrackAreaViewSpaceProviderExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FScalingAnchorsModel, FViewModel, IObjectModelExtension, ITrackAreaViewSpaceProviderExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FScalingAnchorsModel, FViewModel, IObjectModelExtension, ITrackAreaViewSpaceProviderExtension);
 
 	/*~ Begin IObjectModelExtension */
-	virtual void InitializeObject(TWeakObjectPtr<> InWeakObject) override;
-	virtual UObject* GetObject() const override;
+	UE_API virtual void InitializeObject(TWeakObjectPtr<> InWeakObject) override;
+	UE_API virtual UObject* GetObject() const override;
 	/*~ End IObjectModelExtension */
 
 	/*~ Begin ITrackAreaViewSpaceProviderExtension */
-	virtual void UpdateViewSpaces(FTrackAreaViewModel& TrackAreaViewModel) override;
+	UE_API virtual void UpdateViewSpaces(FTrackAreaViewModel& TrackAreaViewModel) override;
 	/*~ End ITrackAreaViewSpaceProviderExtension */
 
 private:
 
-	void ExtendSectionMenu(UToolMenu* InMenu);
-	void CreateScalingGroup(TWeakPtr<ISequencer> InWeakSequencer);
+	UE_API void ExtendSectionMenu(UToolMenu* InMenu);
+	UE_API void CreateScalingGroup(TWeakPtr<ISequencer> InWeakSequencer);
 
 private:
 
@@ -48,3 +50,4 @@ private:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

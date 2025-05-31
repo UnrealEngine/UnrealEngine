@@ -4,6 +4,6 @@
 
 #include "Modules/ModuleInterface.h"
 
-class CHAOSVDDATA_API FChaosVDDataModule : public IModuleInterface
+class FChaosVDDataModule : public IModuleInterface
 {
 };

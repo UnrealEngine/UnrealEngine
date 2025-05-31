@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -55,12 +55,12 @@ public:
 	//~ End FSequencerFilterBase
 
 	/** Returns whether this filter needs reevaluating any time track values have been modified, not just tree changes */
-	SEQUENCER_API virtual bool ShouldUpdateOnTrackValueChanged() const { return false; }
+	virtual bool ShouldUpdateOnTrackValueChanged() const { return false; }
 
 	/** Returns whether the filter supports the sequence type */
 	SEQUENCER_API virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 
-	SEQUENCER_API virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const { return nullptr; }
+	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const { return nullptr; }
 
 protected:
 	UMovieSceneSequence* GetFocusedMovieSceneSequence() const;

@@ -26,7 +26,7 @@ class UAssetFactoryInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class EDITORFRAMEWORK_API IAssetFactoryInterface
+class IAssetFactoryInterface
 {
 	GENERATED_BODY()
 

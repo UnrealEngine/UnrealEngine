@@ -15,6 +15,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 
+#define UE_API CURVEEDITOR_API
+
 enum class ECurveEditorTreeFilterType : uint32;
 
 class FCurveEditor;
@@ -47,13 +49,13 @@ ENUM_CLASS_FLAGS(ECurveEditorTreeFilterState);
 /**
  * Scoped guard that prevents the broadcast of tree events for the duration of its lifetime. Will trigger necessary events after the last remaining guard has been destroyed.
  */
-struct CURVEEDITOR_API FScopedCurveEditorTreeEventGuard
+struct FScopedCurveEditorTreeEventGuard
 {
-	explicit FScopedCurveEditorTreeEventGuard(FCurveEditorTree* InTree);
-	~FScopedCurveEditorTreeEventGuard();
+	UE_API explicit FScopedCurveEditorTreeEventGuard(FCurveEditorTree* InTree);
+	UE_API ~FScopedCurveEditorTreeEventGuard();
 
-	FScopedCurveEditorTreeEventGuard(FScopedCurveEditorTreeEventGuard&& RHS);
-	FScopedCurveEditorTreeEventGuard& operator=(FScopedCurveEditorTreeEventGuard&& RHS);
+	UE_API FScopedCurveEditorTreeEventGuard(FScopedCurveEditorTreeEventGuard&& RHS);
+	UE_API FScopedCurveEditorTreeEventGuard& operator=(FScopedCurveEditorTreeEventGuard&& RHS);
 
 private:
 	/** OnItemsChanged.SerialNumber cached on construction. Used to detect whether OnItemsChanged should be broadcast. */
@@ -126,7 +128,7 @@ struct FSortedCurveEditorTreeItems
  * Concrete type used as a tree item for the curve editor. No need to derive from this type - custom behaviour is implemented through ICurveEditorTreeItem.
  * Implemented in this way to ensure that all hierarchical information can be reasoned about within the curve editor itself, and allow for mixing of tree item types from any usage domain.
  */
-struct CURVEEDITOR_API FCurveEditorTreeItem
+struct FCurveEditorTreeItem
 {
 	/** @return This item's unique identifier within the tree */
 	FCurveEditorTreeItemID GetID() const
@@ -198,17 +200,17 @@ struct CURVEEDITOR_API FCurveEditorTreeItem
 	/**
 	 * Retrieve all the curves for this tree item, creating them through ICurveEditorTreeItem::CreateCurveModels if there are none
 	 */
-	TArrayView<const FCurveModelID> GetOrCreateCurves(FCurveEditor* CurveEditor);
+	UE_API TArrayView<const FCurveModelID> GetOrCreateCurves(FCurveEditor* CurveEditor);
 
 	/**
 	 * Destroy any previously constructed curve models that this tree item owns
 	 */
-	void DestroyCurves(FCurveEditor* CurveEditor);
+	UE_API void DestroyCurves(FCurveEditor* CurveEditor);
 
 	/**
 	 * Destroy any previously constructed unpinned curve models that this tree item owns
 	 */
-	void DestroyUnpinnedCurves(FCurveEditor* CurveEditor);
+	UE_API void DestroyUnpinnedCurves(FCurveEditor* CurveEditor);
 
 private:
 
@@ -359,7 +361,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurveEditorToggleExpansionState, bool);
 /** 
  * Complete implementation of a curve editor tree. Only really defines the hierarchy and selection states for tree items.
  */
-class CURVEEDITOR_API FCurveEditorTree
+class FCurveEditorTree
 {
 public:
 	/** Defines a predicate for sorting curve editor tree item implementations. */
@@ -368,44 +370,44 @@ public:
 	/** Structure containing all the events for this tree */
 	FCurveEditorTreeEvents Events;
 
-	FCurveEditorTree();
+	UE_API FCurveEditorTree();
 
 	/**
 	 * Retrieve an item from its ID, assuming it is definitely valid
 	 */
-	FCurveEditorTreeItem& GetItem(FCurveEditorTreeItemID ItemID);
+	UE_API FCurveEditorTreeItem& GetItem(FCurveEditorTreeItemID ItemID);
 
 	/**
 	 * Retrieve an item from its ID, assuming it is definitely valid
 	 */
-	const FCurveEditorTreeItem& GetItem(FCurveEditorTreeItemID ItemID) const;
+	UE_API const FCurveEditorTreeItem& GetItem(FCurveEditorTreeItemID ItemID) const;
 
 	/**
 	 * Retrieve an item from its ID or nullptr if the ID is not valid
 	 */
-	FCurveEditorTreeItem* FindItem(FCurveEditorTreeItemID ItemID);
+	UE_API FCurveEditorTreeItem* FindItem(FCurveEditorTreeItemID ItemID);
 
 	/**
 	 * Retrieve an item from its ID or nullptr if the ID is not valid
 	 */
-	const FCurveEditorTreeItem* FindItem(FCurveEditorTreeItemID ItemID) const;
+	UE_API const FCurveEditorTreeItem* FindItem(FCurveEditorTreeItemID ItemID) const;
 
 	/** 
 	 * Retrieve this curve editor's root items irrespective of filter state
 	 */
-	const TArray<FCurveEditorTreeItemID>& GetRootItems() const;
+	UE_API const TArray<FCurveEditorTreeItemID>& GetRootItems() const;
 
 	/** 
 	 * Retrieve all the items stored in this tree irrespective of filter state
 	 */
-	const TMap<FCurveEditorTreeItemID, FCurveEditorTreeItem>& GetAllItems() const;
+	UE_API const TMap<FCurveEditorTreeItemID, FCurveEditorTreeItem>& GetAllItems() const;
 
 	/**
 	 * Add a new empty item to the tree
 	 *
 	 * @param ParentID The ID of the desired parent for the new item, or FCurveEditorTreeItemID::Invalid for root nodes
 	 */
-	FCurveEditorTreeItem* AddItem(FCurveEditorTreeItemID ParentID);
+	UE_API FCurveEditorTreeItem* AddItem(FCurveEditorTreeItemID ParentID);
 
 	/**
 	 * Remove an item and all its children from this tree, destroying any curves it may have created.
@@ -413,36 +415,36 @@ public:
 	 * @param ItemID The ID of the item to remove
 	 * @param CurveEditor (required) Pointer to the curve editor that owns this tree to remove curves from
 	 */
-	void RemoveItem(FCurveEditorTreeItemID ItemID, FCurveEditor* CurveEditor);
+	UE_API void RemoveItem(FCurveEditorTreeItemID ItemID, FCurveEditor* CurveEditor);
 
 	/**
 	 * Run all the filters on this tree, updating filter state for all tree items
 	 */
-	void RunFilters();
+	UE_API void RunFilters();
 
 	/**
 	 * Add a new filter to this tree. Does not run the filter (and thus update any tree views) until RunFilters is called.
 	 *
 	 * @param NewFilter The new filter to add to this tree
 	 */
-	void AddFilter(TWeakPtr<FCurveEditorTreeFilter> NewFilter);
+	UE_API void AddFilter(TWeakPtr<FCurveEditorTreeFilter> NewFilter);
 
 	/**
 	 * Remove an existing filter from this tree. Does not re-run the filters (and thus update any tree views) until RunFilters is called.
 	 *
 	 * @param FilterToRemove The filter to remove from this tree
 	 */
-	void RemoveFilter(TWeakPtr<FCurveEditorTreeFilter> FilterToRemove);
+	UE_API void RemoveFilter(TWeakPtr<FCurveEditorTreeFilter> FilterToRemove);
 
 	/**
 	 * Direct access to all current filters (potentially including expired ones)
 	 */
-	TArrayView<const TWeakPtr<FCurveEditorTreeFilter>> GetFilters() const;
+	UE_API TArrayView<const TWeakPtr<FCurveEditorTreeFilter>> GetFilters() const;
 
 	/**
 	 * Clear all filters from the tree
 	 */
-	void ClearFilters();
+	UE_API void ClearFilters();
 
 	/**
 	 * Attempt to locate a filter by its type
@@ -450,48 +452,48 @@ public:
 	 * @param Type The type of the filter to find
 	 * @return A pointer to the filter, or nullptr if one could not be found
 	 */
-	const FCurveEditorTreeFilter* FindFilterByType(ECurveEditorTreeFilterType Type) const;
+	UE_API const FCurveEditorTreeFilter* FindFilterByType(ECurveEditorTreeFilterType Type) const;
 
 	/**
 	 * Sets a predicate which will be used to sort tree items after they're been marked as needing sort.
 	 */
-	 void SetSortPredicate(FTreeItemSortPredicate InSortPredicate);
+	 UE_API void SetSortPredicate(FTreeItemSortPredicate InSortPredicate);
 
 	 /**
 	  * Sorts all tree items which have been marked for sorting if the sort predicate has been set.
 	  */
-	void SortTreeItems();
+	UE_API void SortTreeItems();
 
 	/**
 	 * Inform this tree that the specified tree item IDs have been directly selected on the UI.
 	 * @note: This populates both implicit and explicit selection state for the supplied items and any children/parents
 	 */
-	void SetDirectSelection(TArray<FCurveEditorTreeItemID>&& TreeItems, FCurveEditor* InCurveEditor);
+	UE_API void SetDirectSelection(TArray<FCurveEditorTreeItemID>&& TreeItems, FCurveEditor* InCurveEditor);
 
 	/**
 	 * Removes tree items from the current selection.
 	 */
-	void RemoveFromSelection(TArrayView<const FCurveEditorTreeItemID> TreeItems, FCurveEditor* InCurveEditor);
+	UE_API void RemoveFromSelection(TArrayView<const FCurveEditorTreeItemID> TreeItems, FCurveEditor* InCurveEditor);
 
 	/**
 	 * Access the selection state for this tree. Items that are neither implicitly or explicitly selected are not present in the map.
 	 */
-	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& GetSelection() const;
+	UE_API const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& GetSelection() const;
 
 	/**
 	 * Check a specific tree item's selection state
 	 */
-	ECurveEditorTreeSelectionState GetSelectionState(FCurveEditorTreeItemID InTreeItemID) const;
+	UE_API ECurveEditorTreeSelectionState GetSelectionState(FCurveEditorTreeItemID InTreeItemID) const;
 
 	/**
 	 * Access the filter state for this tree. Items that are neither implicitly or explicitly filtered-in are not present in the map.
 	 */
-	const FCurveEditorFilterStates& GetFilterStates() const;
+	UE_API const FCurveEditorFilterStates& GetFilterStates() const;
 
 	/**
 	 * Check a specific tree item's filter state
 	 */
-	ECurveEditorTreeFilterState GetFilterState(FCurveEditorTreeItemID InTreeItemID) const;
+	UE_API ECurveEditorTreeFilterState GetFilterState(FCurveEditorTreeItemID InTreeItemID) const;
 
 	/**
 	 * Retrieve a scoped event guard that will block broadcast of events until the last guard on the stack goes out of scope
@@ -505,12 +507,12 @@ public:
 	/**
 	 * Compact the memory used by this tree (does not modify any meaningful state)
 	 */
-	void Compact();
+	UE_API void Compact();
 
 	/*
 	 * Toggle the expansion state of the selected nodes or all nodes if none selected
 	 */
-	void ToggleExpansionState(bool bRecursive);
+	UE_API void ToggleExpansionState(bool bRecursive);
 
 	FOnCurveEditorToggleExpansionState& GetToggleExpansionState()
 	{ 
@@ -520,12 +522,12 @@ public:
 	/*
 	* Get cached expanded items
 	*/
-	TArray<FCurveEditorTreeItemID> GetCachedExpandedItems() const;
+	UE_API TArray<FCurveEditorTreeItemID> GetCachedExpandedItems() const;
 	
 	/*
 	* Set Item expansion state
 	*/
-	void SetItemExpansion(FCurveEditorTreeItemID InTreeItemID, bool bInExpansion);
+	UE_API void SetItemExpansion(FCurveEditorTreeItemID InTreeItemID, bool bInExpansion);
 
 	/**
 	Whether or not we are are doign a direct selection, could be used to see why a curve model is being created or destroyed, by direct selection or by sequencer filtering?
@@ -538,12 +540,12 @@ public:
 	/**
 	Recreate the curve models from the existing selection, this may be needed in case of a setting change.
 	*/
-	void RecreateModelsFromExistingSelection(FCurveEditor* CurveEditor);
+	UE_API void RecreateModelsFromExistingSelection(FCurveEditor* CurveEditor);
 
 private:
 
 	// Recursively removes children without removing them from the parent (assuming the parent is also being removed)
-	void RemoveChildrenRecursive(TArray<FCurveEditorTreeItemID>&& Children, FCurveEditor* CurveEditor);
+	UE_API void RemoveChildrenRecursive(TArray<FCurveEditorTreeItemID>&& Children, FCurveEditor* CurveEditor);
 
 	/**
 	 * Run the specified filters over the specified items and their recursive children, storing the results in this instance's FilterStates struct.
@@ -553,12 +555,12 @@ private:
 	 * @param InheritedState The filter state for each item to receive if it does not directly match a filter (either ECurveEditorTreeFilterState::NoMatch or ECurveEditorTreeFilterState::InheritedChild)
 	 * @return Raised state flags which should be applied to parents of the filtered items.
 	 */
-	ECurveEditorTreeFilterState PerformFilterPass(TArrayView<const FCurveEditorTreeFilter* const> FilterPtrs, TArrayView<const FCurveEditorTreeItemID> ItemsToFilter, ECurveEditorTreeFilterState InheritedState);
+	UE_API ECurveEditorTreeFilterState PerformFilterPass(TArrayView<const FCurveEditorTreeFilter* const> FilterPtrs, TArrayView<const FCurveEditorTreeItemID> ItemsToFilter, ECurveEditorTreeFilterState InheritedState);
 
 	/** 
 	 * Recursively sorts the tree item ids using the sort predicate.
 	 */
-	void SortTreeItems(FSortedCurveEditorTreeItems& TreeItemIDsToSort);
+	UE_API void SortTreeItems(FSortedCurveEditorTreeItems& TreeItemIDsToSort);
 
 	/** Incrementing ID for the next tree item to be created */
 	FCurveEditorTreeItemID NextTreeItemID;
@@ -591,3 +593,5 @@ private:
 	/** Whether or not we are are doign a direct selection, could be used to see why a curve model is being created or destroyed, by direct selection or by sequencer filtering?*/
 	bool bIsDoingDirectSelection = false;
 };
+
+#undef UE_API

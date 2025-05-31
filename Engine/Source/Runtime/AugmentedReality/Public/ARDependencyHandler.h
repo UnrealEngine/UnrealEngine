@@ -13,6 +13,8 @@
 
 #include "ARDependencyHandler.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class UARSessionConfig;
 struct FFrame;
 
@@ -77,8 +79,8 @@ enum class EARServicePermissionRequestResult : uint8
  * 5. Call "UARBlueprintLibrary::StartARSession" to start the session.
  * Alternatively, you can also call "StartARSessionLatent" which handles dependency and permission internally.
  */
-UCLASS(BlueprintType, Abstract, Category="")
-class AUGMENTEDREALITY_API UARDependencyHandler : public UObject, public IModularFeature
+UCLASS(MinimalAPI, BlueprintType, Abstract, Category="")
+class UARDependencyHandler : public UObject, public IModularFeature
 {
 	GENERATED_BODY()
 	
@@ -94,7 +96,7 @@ public:
 	 * Can return null if the current platform doesn't support AR, or the AR system doesn't require dependency handling.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "")
-	static UARDependencyHandler* GetARDependencyHandler();
+	static UE_API UARDependencyHandler* GetARDependencyHandler();
 	
 	/** Latent action to check AR availability on the current platform. */
 	UFUNCTION(BlueprintCallable, Category = "", meta = (Latent, LatentInfo = "LatentInfo", WorldContext = "WorldContextObject"))
@@ -115,3 +117,5 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "", meta = (Latent, LatentInfo = "LatentInfo", WorldContext = "WorldContextObject"))
 	virtual void StartARSessionLatent(UObject* WorldContextObject, UARSessionConfig* SessionConfig, FLatentActionInfo LatentInfo) PURE_VIRTUAL(UARDependencyHandler::StartARSessionLatent, );
 };
+
+#undef UE_API

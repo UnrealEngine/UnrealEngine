@@ -6,8 +6,10 @@
 #include "MaterialShared.h"
 #include "Styling/SlateColor.h"
 
+#define UE_API MATERIALEDITOR_API
+
 /** custom resource material class used to mark the resource as used for shader stats extraction */
-class MATERIALEDITOR_API FMaterialResourceStats : public FMaterialResource
+class FMaterialResourceStats : public FMaterialResource
 {
 public:
 	FMaterialResourceStats() {}
@@ -30,7 +32,7 @@ public:
 	virtual bool RequiresSynchronousCompilation() const override { return false; }
 
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
-	virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const override;
+	UE_API virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const override;
 };
 
 /** enumeration used to group shader platforms */
@@ -74,7 +76,7 @@ enum class ERepresentativeShader
 class FMaterialStatsUtils
 {
 public:
-	struct MATERIALEDITOR_API FShaderInstructionsInfo
+	struct FShaderInstructionsInfo
 	{
 		ERepresentativeShader ShaderType;
 		FString ShaderDescription;
@@ -82,7 +84,7 @@ public:
 		int32 InstructionCount;
 	};
 
-	struct MATERIALEDITOR_API FRepresentativeShaderInfo
+	struct FRepresentativeShaderInfo
 	{
 		ERepresentativeShader ShaderType;
 		FName ShaderName;
@@ -125,3 +127,5 @@ public:
 	MATERIALEDITOR_API static void GetPlatformOfflineCompilerSettings(const EShaderPlatform ShaderPlatform, FExtraShaderCompilerSettings& SCSettings);
 	MATERIALEDITOR_API static bool PlatformNeedsOfflineCompiler(const EShaderPlatform ShaderPlatform);
 };
+
+#undef UE_API

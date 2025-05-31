@@ -8,7 +8,7 @@
 #include "Serialization/Archive.h"
 #include "Containers/UnrealString.h"
 
-class AUGMENTEDREALITY_API IARSessionConfigCookSupport : public IModularFeature
+class IARSessionConfigCookSupport : public IModularFeature
 {
 public:
 	static FName GetModularFeatureName()

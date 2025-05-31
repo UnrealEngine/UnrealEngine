@@ -11,6 +11,8 @@
 
 #include "LevelEditorSubsystem.generated.h"
 
+#define UE_API LEVELEDITOR_API
+
 class UTypedElementSelectionSet;
 struct FToolMenuContext;
 class FEditorModeTools;
@@ -32,66 +34,66 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLevelEditorMapOpened, const FStr
 * ULevelEditorSubsystem
 * Subsystem for exposing Level Editor related functionality to scripts
 */
-UCLASS()
-class LEVELEDITOR_API ULevelEditorSubsystem : public UEditorSubsystem, public IActorEditorContextClient
+UCLASS(MinimalAPI)
+class ULevelEditorSubsystem : public UEditorSubsystem, public IActorEditorContextClient
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
-	virtual void Deinitialize() override;
-	void ExtendQuickActionMenu();
-
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta=(DevelopmentOnly))
-	void PilotLevelActor(AActor* ActorToPilot, FName ViewportConfigKey = NAME_None);
-	void PilotLevelActor(const FToolMenuContext& InContext);
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EjectPilotLevelActor(FName ViewportConfigKey = NAME_None);
+	UE_API virtual void Deinitialize() override;
+	UE_API void ExtendQuickActionMenu();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta=(DevelopmentOnly))
-	AActor* GetPilotLevelActor(FName ViewportConfigKey = NAME_None);
+	UE_API void PilotLevelActor(AActor* ActorToPilot, FName ViewportConfigKey = NAME_None);
+	UE_API void PilotLevelActor(const FToolMenuContext& InContext);
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
+	UE_API void EjectPilotLevelActor(FName ViewportConfigKey = NAME_None);
+
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta=(DevelopmentOnly))
+	UE_API AActor* GetPilotLevelActor(FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	bool GetExactCameraView(FName ViewportConfigKey = NAME_None);
+	UE_API bool GetExactCameraView(FName ViewportConfigKey = NAME_None);
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void SetExactCameraView(bool bExactCameraView, FName ViewportConfigKey = NAME_None);
+	UE_API void SetExactCameraView(bool bExactCameraView, FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorPlaySimulate();
+	UE_API void EditorPlaySimulate();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorInvalidateViewports();
+	UE_API void EditorInvalidateViewports();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorSetViewportRealtime(bool bInRealtime, FName ViewportConfigKey = NAME_None);
+	UE_API void EditorSetViewportRealtime(bool bInRealtime, FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorSetGameView(bool bGameView, FName ViewportConfigKey = NAME_None);
+	UE_API void EditorSetGameView(bool bGameView, FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	bool EditorGetGameView(FName ViewportConfigKey = NAME_None);
+	UE_API bool EditorGetGameView(FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorRequestBeginPlay();
+	UE_API void EditorRequestBeginPlay();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void EditorRequestEndPlay();
+	UE_API void EditorRequestEndPlay();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	bool IsInPlayInEditor() const;
+	UE_API bool IsInPlayInEditor() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	TArray<FName> GetViewportConfigKeys();
+	UE_API TArray<FName> GetViewportConfigKeys();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	FName GetActiveViewportConfigKey();
+	UE_API FName GetActiveViewportConfigKey();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	void SetAllowsCinematicControl(bool bAllow, FName ViewportConfigKey = NAME_None);
+	UE_API void SetAllowsCinematicControl(bool bAllow, FName ViewportConfigKey = NAME_None);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	bool GetAllowsCinematicControl(FName ViewportConfigKey = NAME_None);
+	UE_API bool GetAllowsCinematicControl(FName ViewportConfigKey = NAME_None);
 
 	/**
 	 * Close the current Persistent Level (without saving it). Create a new blank Level and save it. Load the new created level.
@@ -101,7 +103,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool NewLevel(const FString& AssetPath, bool bIsPartitionedWorld = false);
+	UE_API bool NewLevel(const FString& AssetPath, bool bIsPartitionedWorld = false);
 
 	/**
 	 * Close the current Persistent Level (without saving it). Create a new Level base on another level and save it. Load the new created level.
@@ -112,7 +114,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
+	UE_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
 	 * Close the current Persistent Level (without saving it). Loads the specified level.
@@ -121,21 +123,21 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool LoadLevel(const FString& AssetPath);
+	UE_API bool LoadLevel(const FString& AssetPath);
 
 	/**
 	 * Saves the specified Level. Must already be saved at lease once to have a valid path.
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool SaveCurrentLevel();
+	UE_API bool SaveCurrentLevel();
 
 	/**
 	 * Saves all Level currently loaded by the World Editor.
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool SaveAllDirtyLevels();
+	UE_API bool SaveAllDirtyLevels();
 
 	/**
 	 * Set the current level used by the world editor.
@@ -144,21 +146,21 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool SetCurrentLevelByName(FName LevelName);
+	UE_API bool SetCurrentLevelByName(FName LevelName);
 
 	/**
 	* Get the current level used by the world editor.
 	* @return	The current level
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	ULevel* GetCurrentLevel();
+	UE_API ULevel* GetCurrentLevel();
 
 	/**
 	 * Get the selection set for the current world, you can use this to track
 	 * and create changes to the level editor's selection
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	UTypedElementSelectionSet* GetSelectionSet();
+	UE_API UTypedElementSelectionSet* GetSelectionSet();
 
 	/**
 	 * Build Light Maps and optionally the reflection captures.
@@ -167,21 +169,21 @@ public:
 	 * @return	True if build was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	bool BuildLightMaps(ELightingBuildQuality Quality = ELightingBuildQuality::Quality_Production, bool bWithReflectionCaptures = false);
+	UE_API bool BuildLightMaps(ELightingBuildQuality Quality = ELightingBuildQuality::Quality_Production, bool bWithReflectionCaptures = false);
 
 	/**
 	 * Gets the global level editor mode manager, if we have one.
 	 * The mode manager is not created in commandlet environments, because modes inherently imply user interactions.
 	 */
-	FEditorModeTools* GetLevelEditorModeManager();
+	UE_API FEditorModeTools* GetLevelEditorModeManager();
 
 	//~ Begin IActorEditorContextClient interface
 	virtual void OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, class AActor* InActor = nullptr) override {}
 	virtual void CaptureActorEditorContextState(UWorld* InWorld, UActorEditorContextStateCollection* InStateCollection) const override {}
 	virtual void RestoreActorEditorContextState(UWorld* InWorld, const UActorEditorContextStateCollection* InStateCollection) override {}
-	virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
+	UE_API virtual bool GetActorEditorContextDisplayInfo(UWorld* InWorld, FActorEditorContextClientDisplayInfo& OutDiplayInfo) const override;
 	virtual bool CanResetContext(UWorld* InWorld) const override { return false; };
-	virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;
+	UE_API virtual TSharedRef<SWidget> GetActorEditorContextWidget(UWorld* InWorld) const override;
 	virtual FOnActorEditorContextClientChanged& GetOnActorEditorContextClientChanged() override { return ActorEditorContextClientChanged; }
 	//~ End IActorEditorContextClient interface
 
@@ -206,24 +208,26 @@ public:
 private:
 
 	/** Called when a Level is added to a world or remove from a world */
-	void OnLevelAddedOrRemoved(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelAddedOrRemoved(ULevel* InLevel, UWorld* InWorld);
 
 	/** Called when the current level changes on a world */
-	void OnCurrentLevelChanged(ULevel* InNewLevel, ULevel* InOldLevel, UWorld* InWorld);
+	UE_API void OnCurrentLevelChanged(ULevel* InNewLevel, ULevel* InOldLevel, UWorld* InWorld);
 
 	/** Delegate used to notify changes to ActorEditorContextSubsystem */
 	FOnActorEditorContextClientChanged ActorEditorContextClientChanged;
 
 	/** Called Pre SaveWorld */
-	void HandleOnPreSaveWorldWithContext(class UWorld* World, FObjectPreSaveContext ObjectSaveContext);
+	UE_API void HandleOnPreSaveWorldWithContext(class UWorld* World, FObjectPreSaveContext ObjectSaveContext);
 	/** Called Post SaveWorld */
-	void HandleOnPostSaveWorldWithContext(class UWorld* World, FObjectPostSaveContext ObjectSaveContext);
+	UE_API void HandleOnPostSaveWorldWithContext(class UWorld* World, FObjectPostSaveContext ObjectSaveContext);
 
 	/** Called on Camera Movement*/
-	void HandleOnEditorCameraMoved(const FVector& Location, const FRotator& Rotation, ELevelViewportType ViewportType, int32 ViewIndex);
+	UE_API void HandleOnEditorCameraMoved(const FVector& Location, const FRotator& Rotation, ELevelViewportType ViewportType, int32 ViewIndex);
 
 	/** Called on Map Change */
-	void HandleOnMapChanged(uint32 MapChangeFlags);
+	UE_API void HandleOnMapChanged(uint32 MapChangeFlags);
 	/** Called on Map Open */
-	void HandleOnMapOpened(const FString& Filename, bool bAsTemplate);
+	UE_API void HandleOnMapOpened(const FString& Filename, bool bAsTemplate);
 };
+
+#undef UE_API

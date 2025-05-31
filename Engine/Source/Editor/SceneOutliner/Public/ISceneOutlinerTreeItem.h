@@ -7,11 +7,13 @@
 #include "Widgets/Views/STableRow.h"
 #include "SceneOutlinerStandaloneTypes.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class ISceneOutliner;
 class UToolMenu;
 
 /** Base tree item interface  */
-struct SCENEOUTLINER_API ISceneOutlinerTreeItem : TSharedFromThis<ISceneOutlinerTreeItem>
+struct ISceneOutlinerTreeItem : TSharedFromThis<ISceneOutlinerTreeItem>
 {
 	/** Friendship required for access to various internals */
 	friend SSceneOutliner;
@@ -62,7 +64,7 @@ protected:
 	mutable TSet<TWeakPtr<ISceneOutlinerTreeItem>> Children;
 
 	/** Static type identifier for the base class tree item */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	/** Tree item type identifier */
 	FSceneOutlinerTreeItemType TreeType;
@@ -185,3 +187,5 @@ public:
 	/** Returns (optionally) the name of the UPackage this item represents/is-part-of */
 	virtual FString GetPackageName() const { return FString(); }
 };
+
+#undef UE_API

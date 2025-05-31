@@ -525,7 +525,7 @@ class UTransactor : public UObject
 	 * @return	Number of active actions when Begin() was called;  values greater than
 	 *			0 indicate that there was already an existing undo transaction in progress.
 	 */
-	UNREALED_API virtual int32 Begin( const TCHAR* SessionContext, const FText& Description ) PURE_VIRTUAL(UTransactor::Begin,return 0;);
+	virtual int32 Begin( const TCHAR* SessionContext, const FText& Description ) PURE_VIRTUAL(UTransactor::Begin,return 0;);
 
 	/**
 	 * Attempts to close an undo transaction.  Only successful if the transaction's action
@@ -534,25 +534,25 @@ class UTransactor : public UObject
 	 * @return	Number of active actions when End() was called; a value of 1 indicates that the
 	 *			transaction was successfully closed
 	 */
-	UNREALED_API virtual int32 End() PURE_VIRTUAL(UTransactor::End,return 0;);
+	virtual int32 End() PURE_VIRTUAL(UTransactor::End,return 0;);
 
 	/**
 	 * Cancels the current transaction, no longer capture actions to be placed in the undo buffer.
 	 *
 	 * @param	StartIndex	the value of ActiveIndex when the transaction to be canceled was began. 
 	 */
-	UNREALED_API virtual void Cancel( int32 StartIndex = 0 ) PURE_VIRTUAL(UTransactor::Cancel,);
+	virtual void Cancel( int32 StartIndex = 0 ) PURE_VIRTUAL(UTransactor::Cancel,);
 
 	/**
 	 * Resets the entire undo buffer;  deletes all undo transactions.
 	 */
-	UNREALED_API virtual void Reset( const FText& Reason ) PURE_VIRTUAL(UTransactor::Reset,);
+	virtual void Reset( const FText& Reason ) PURE_VIRTUAL(UTransactor::Reset,);
 
 	/**
 	 * Returns whether there are any active actions; i.e. whether actions are currently
 	 * being captured into the undo buffer.
 	 */
-	UNREALED_API virtual bool IsActive() PURE_VIRTUAL(UTransactor::IsActive,return false;);
+	virtual bool IsActive() PURE_VIRTUAL(UTransactor::IsActive,return false;);
 
 	/**
 	 * Determines whether the undo option should be selectable.
@@ -561,7 +561,7 @@ class UTransactor : public UObject
 	 *
 	 * @return	true if the "Undo" option should be selectable.
 	 */
-	UNREALED_API virtual bool CanUndo( FText* Text=nullptr ) PURE_VIRTUAL(UTransactor::CanUndo,return false;);
+	virtual bool CanUndo( FText* Text=nullptr ) PURE_VIRTUAL(UTransactor::CanUndo,return false;);
 
 	/**
 	 * Determines whether the redo option should be selectable.
@@ -570,14 +570,14 @@ class UTransactor : public UObject
 	 *
 	 * @return	true if the "Redo" option should be selectable.
 	 */
-	UNREALED_API virtual bool CanRedo( FText* Text=nullptr ) PURE_VIRTUAL(UTransactor::CanRedo,return false;);
+	virtual bool CanRedo( FText* Text=nullptr ) PURE_VIRTUAL(UTransactor::CanRedo,return false;);
 
 	/**
 	 * Gets the current length of the transaction queue.
 	 *
 	 * @return Queue length.
 	 */
-	UNREALED_API virtual int32 GetQueueLength( ) const PURE_VIRTUAL(UTransactor::GetQueueLength,return 0;);
+	virtual int32 GetQueueLength( ) const PURE_VIRTUAL(UTransactor::GetQueueLength,return 0;);
 
 	/**
 	 * Gets the transaction queue index from its TransactionId.
@@ -586,7 +586,7 @@ class UTransactor : public UObject
 	 *
 	 * @return The queue index or INDEX_NONE if not found.
 	 */
-	UNREALED_API virtual int32 FindTransactionIndex(const FGuid& TransactionId ) const PURE_VIRTUAL(UTransactor::FindTransactionIndex, return INDEX_NONE;);
+	virtual int32 FindTransactionIndex(const FGuid& TransactionId ) const PURE_VIRTUAL(UTransactor::FindTransactionIndex, return INDEX_NONE;);
 
 	/**
 	 * Gets the transaction at the specified queue index.
@@ -595,7 +595,7 @@ class UTransactor : public UObject
 	 *
 	 * @return A read-only pointer to the transaction, or NULL if it does not exist.
 	 */
-	UNREALED_API virtual const FTransaction* GetTransaction( int32 QueueIndex ) const PURE_VIRTUAL(UTransactor::GetTransaction,return nullptr;);
+	virtual const FTransaction* GetTransaction( int32 QueueIndex ) const PURE_VIRTUAL(UTransactor::GetTransaction,return nullptr;);
 
 	/**
 	 * Returns the description of the undo action that will be performed next.
@@ -605,21 +605,21 @@ class UTransactor : public UObject
 	 *
 	 * @return	text describing the next undo transaction
 	 */
-	UNREALED_API virtual FTransactionContext GetUndoContext( bool bCheckWhetherUndoPossible = true ) PURE_VIRTUAL(UTransactor::GetUndoContext,return FTransactionContext(););
+	virtual FTransactionContext GetUndoContext( bool bCheckWhetherUndoPossible = true ) PURE_VIRTUAL(UTransactor::GetUndoContext,return FTransactionContext(););
 
 	/**
 	 * Determines the amount of data currently stored by the transaction buffer.
 	 *
 	 * @return	number of bytes stored in the undo buffer
 	 */
-	UNREALED_API virtual SIZE_T GetUndoSize() const PURE_VIRTUAL(UTransactor::GetUndoSize,return 0;);
+	virtual SIZE_T GetUndoSize() const PURE_VIRTUAL(UTransactor::GetUndoSize,return 0;);
 
 	/**
 	 * Gets the number of transactions that were undone and can be redone.
 	 *
 	 * @return Undo count.
 	 */
-	UNREALED_API virtual int32 GetUndoCount( ) const PURE_VIRTUAL(UTransactor::GetUndoCount,return 0;);
+	virtual int32 GetUndoCount( ) const PURE_VIRTUAL(UTransactor::GetUndoCount,return 0;);
 
 	/**
 	 * Returns the description of the redo action that will be performed next.
@@ -627,28 +627,28 @@ class UTransactor : public UObject
 	 * 
 	 * @return	text describing the next redo transaction
 	 */
-	UNREALED_API virtual FTransactionContext GetRedoContext() PURE_VIRTUAL(UTransactor::GetRedoContext,return FTransactionContext(););
+	virtual FTransactionContext GetRedoContext() PURE_VIRTUAL(UTransactor::GetRedoContext,return FTransactionContext(););
 
 	/**
 	 * Sets an undo barrier at the current point in the transaction buffer.
 	 * Undoing beyond this point will not be allowed until the barrier is removed.
 	 */
-	UNREALED_API virtual void SetUndoBarrier() PURE_VIRTUAL(UTransactor::SetUndoBarrier, );
+	virtual void SetUndoBarrier() PURE_VIRTUAL(UTransactor::SetUndoBarrier, );
 
 	/**
 	 * Removes the last set undo barrier from the transaction buffer.
 	 */
-	UNREALED_API virtual void RemoveUndoBarrier() PURE_VIRTUAL(UTransactor::RemoveUndoBarrier, );
+	virtual void RemoveUndoBarrier() PURE_VIRTUAL(UTransactor::RemoveUndoBarrier, );
 
 	/**
 	 * Clears all undo barriers.
 	 */
-	UNREALED_API virtual void ClearUndoBarriers() PURE_VIRTUAL(UTransactor::ClearUndoBarriers, );
+	virtual void ClearUndoBarriers() PURE_VIRTUAL(UTransactor::ClearUndoBarriers, );
 
 	/**
 	 * Gets the current undo barrier's position in transaction queue
 	 */
-	 UNREALED_API virtual int32 GetCurrentUndoBarrier() const PURE_VIRTUAL(UTransactor::GetCurrentUndoBarrier(), { return INDEX_NONE; });
+	 virtual int32 GetCurrentUndoBarrier() const PURE_VIRTUAL(UTransactor::GetCurrentUndoBarrier(), { return INDEX_NONE; });
 
 	/**
 	 * Executes an undo transaction, undoing all actions contained by that transaction.

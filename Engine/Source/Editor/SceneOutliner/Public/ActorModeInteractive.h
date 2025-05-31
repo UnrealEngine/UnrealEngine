@@ -10,7 +10,7 @@ public:
 	SCENEOUTLINER_API FActorModeInteractive(const FActorModeParams& Params);
 	SCENEOUTLINER_API virtual ~FActorModeInteractive();
 
-	SCENEOUTLINER_API virtual bool IsInteractive() const override { return true; }
+	virtual bool IsInteractive() const override { return true; }
 protected:
 	/* Events */
 

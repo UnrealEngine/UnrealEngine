@@ -18,8 +18,8 @@ public:
 	virtual void GenerateChildContent(IDetailGroup& InGroup) = 0;
 };
 
-UCLASS(Abstract)
-class DETAILCUSTOMIZATIONS_API USplineMetadataDetailsFactoryBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USplineMetadataDetailsFactoryBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

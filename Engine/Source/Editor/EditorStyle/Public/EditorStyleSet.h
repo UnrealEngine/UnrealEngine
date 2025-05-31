@@ -20,6 +20,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API EDITORSTYLE_API
+
 struct FLinearColor;
 struct FMargin;
 struct FSlateBrush;
@@ -29,7 +31,7 @@ struct FSlateSound;
 /**
  * A collection of named properties that guide the appearance of Slate.
  */
-class EDITORSTYLE_API FEditorStyle
+class FEditorStyle
 {
 public:
 
@@ -177,15 +179,17 @@ public:
 		}
 	}
 
-	static void ResetToDefault();
+	static UE_API void ResetToDefault();
 
 
 protected:
 
-	static void SetStyle( const TSharedRef< class ISlateStyle >& NewStyle );
+	static UE_API void SetStyle( const TSharedRef< class ISlateStyle >& NewStyle );
 
 private:
 
 	/** Singleton instance of the slate style */
-	static TSharedPtr< class ISlateStyle > Instance;
+	static UE_API TSharedPtr< class ISlateStyle > Instance;
 };
+
+#undef UE_API

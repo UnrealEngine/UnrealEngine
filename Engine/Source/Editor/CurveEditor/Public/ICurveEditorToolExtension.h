@@ -20,7 +20,7 @@ struct FSlateIcon;
 /**
 * A unique identifier for a tool in the curve editor
 */
-struct CURVEEDITOR_API FCurveEditorToolID
+struct FCurveEditorToolID
 {
 	/**
 	 * Generate a new tool ID
@@ -80,7 +80,7 @@ DECLARE_MULTICAST_DELEGATE(FOnOptionsRefresh);
 * these events can be bubbled to the rest of the Curve Editor to allow common functionality of selecting/deselecting
 * keys, panning, etc.
 */
-class CURVEEDITOR_API ICurveEditorToolExtension
+class ICurveEditorToolExtension
 {
 public:
 	ICurveEditorToolExtension()

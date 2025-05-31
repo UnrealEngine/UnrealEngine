@@ -20,6 +20,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API UMGEDITOR_API
+
 class FActiveTimerHandle;
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -29,7 +31,7 @@ struct FGeometry;
 struct FPointerEvent;
 struct FSlateBrush;
 
-class UMGEDITOR_API SDesignSurface : public SCompoundWidget
+class SDesignSurface : public SCompoundWidget
 {
 public:
 
@@ -43,53 +45,53 @@ public:
 		SLATE_ATTRIBUTE(bool, AllowContinousZoomInterpolation)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	// SWidget interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent) override;
-	virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent) override;
+	UE_API virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	// End of Swidget interface
 
 	/** Gets the current zoom factor. */
-	float GetZoomAmount() const;
+	UE_API float GetZoomAmount() const;
 
-	FVector2D GraphCoordToPanelCoord(const FVector2D& GraphSpaceCoordinate) const;
-	FVector2D PanelCoordToGraphCoord(const FVector2D& PanelSpaceCoordinate) const;
+	UE_API FVector2D GraphCoordToPanelCoord(const FVector2D& GraphSpaceCoordinate) const;
+	UE_API FVector2D PanelCoordToGraphCoord(const FVector2D& PanelSpaceCoordinate) const;
 
 protected:
-	virtual void OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+	UE_API virtual void OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
-	void PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const;
+	UE_API void PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const;
 
-	void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
+	UE_API void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
 	
-	void PostChangedZoom();
+	UE_API void PostChangedZoom();
 
-	bool ScrollToLocation(const FGeometry& MyGeometry, FVector2D DesiredCenterPosition, const float InDeltaTime);
+	UE_API bool ScrollToLocation(const FGeometry& MyGeometry, FVector2D DesiredCenterPosition, const float InDeltaTime);
 
-	bool ZoomToLocation(const FVector2D& CurrentSizeWithoutZoom, const FVector2D& DesiredSize, bool bDoneScrolling);
+	UE_API bool ZoomToLocation(const FVector2D& CurrentSizeWithoutZoom, const FVector2D& DesiredSize, bool bDoneScrolling);
 
-	void ZoomToFit(bool bInstantZoom);
+	UE_API void ZoomToFit(bool bInstantZoom);
 
-	FText GetZoomText() const;
-	FSlateColor GetZoomTextColorAndOpacity() const;
+	UE_API FText GetZoomText() const;
+	UE_API FSlateColor GetZoomTextColorAndOpacity() const;
 
-	FVector2D GetViewOffset() const;
+	UE_API FVector2D GetViewOffset() const;
 
-	FSlateRect ComputeSensibleBounds() const;
+	UE_API FSlateRect ComputeSensibleBounds() const;
 
 protected:
-	virtual FSlateRect ComputeAreaBounds() const;
-	virtual float GetGridScaleAmount() const;
-	virtual int32 GetGraphRulePeriod() const;
+	UE_API virtual FSlateRect ComputeAreaBounds() const;
+	UE_API virtual float GetGridScaleAmount() const;
+	UE_API virtual int32 GetGraphRulePeriod() const;
 	virtual int32 GetSnapGridSize() const = 0;
 
 protected:
@@ -154,7 +156,7 @@ protected:
 
 private:
 	/** Active timer that handles deferred zooming until the target zoom is reached */
-	EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
+	UE_API EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
 
 	/** The handle to the active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
@@ -162,3 +164,5 @@ private:
 	// A flag noting if we have a pending zoom to extents operation to perform next tick.
 	bool bDeferredZoomToExtents;
 };
+
+#undef UE_API

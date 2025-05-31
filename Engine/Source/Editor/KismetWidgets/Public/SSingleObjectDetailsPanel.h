@@ -12,6 +12,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API KISMETWIDGETS_API
+
 class IDetailsView;
 class SWidget;
 class UObject;
@@ -20,7 +22,7 @@ struct FGeometry;
 /////////////////////////////////////////////////////
 // SSingleObjectDetailsPanel
 
-class KISMETWIDGETS_API SSingleObjectDetailsPanel : public SCompoundWidget
+class SSingleObjectDetailsPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSingleObjectDetailsPanel) {}
@@ -28,21 +30,21 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<class FTabManager>, HostTabManager)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, bool bAutomaticallyObserveViaGetObjectToObserve = true, bool bAllowSearch = false);
+	UE_API void Construct(const FArguments& InArgs, bool bAutomaticallyObserveViaGetObjectToObserve = true, bool bAllowSearch = false);
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 protected:
 	// Should be implemented by derived classes to provide the object being observed
-	virtual UObject* GetObjectToObserve() const;
+	UE_API virtual UObject* GetObjectToObserve() const;
 
 	// 
-	void SetPropertyWindowContents(TArray<UObject*> Objects);
+	UE_API void SetPropertyWindowContents(TArray<UObject*> Objects);
 
 	//
-	virtual TSharedRef<SWidget> PopulateSlot(TSharedRef<SWidget> PropertyEditorWidget);
+	UE_API virtual TSharedRef<SWidget> PopulateSlot(TSharedRef<SWidget> PropertyEditorWidget);
 
 	// Property viewing widget
 	TSharedPtr<class IDetailsView> PropertyView;
@@ -57,3 +59,4 @@ private:
 };
 
 
+#undef UE_API

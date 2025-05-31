@@ -9,8 +9,8 @@
 class IDetailsView;
 class IPropertyHandle;
 
-UCLASS()
-class PROPERTYEDITOR_API UDetailRowMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UDetailRowMenuContext : public UObject
 {
 	GENERATED_BODY()
 

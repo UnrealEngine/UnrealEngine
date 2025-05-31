@@ -6,6 +6,8 @@
 #include "CurveEditorTypes.h"
 #include "Tree/ICurveEditorTreeItem.h"
 
+#define UE_API SEQUENCER_API
+
 struct FGuid;
 class FCurveEditor;
 
@@ -17,11 +19,11 @@ namespace Sequencer
 /**
  * Extension interface for view-models that want to show up in the curve editor.
  */
-class SEQUENCER_API ICurveEditorTreeItemExtension
+class ICurveEditorTreeItemExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ICurveEditorTreeItemExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ICurveEditorTreeItemExtension)
 
 	virtual ~ICurveEditorTreeItemExtension(){}
 
@@ -46,7 +48,7 @@ public:
 /**
  * Default partial implementation of ICurveEditorTreeItemExtension
  */
-class SEQUENCER_API FCurveEditorTreeItemExtensionShim : public ICurveEditorTreeItemExtension
+class FCurveEditorTreeItemExtensionShim : public ICurveEditorTreeItemExtension
 {
 public:
 
@@ -62,3 +64,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

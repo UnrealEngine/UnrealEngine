@@ -5,9 +5,11 @@
 #include "Logging/TokenizedMessage.h"
 #include "MassEntityEditor.generated.h"
 
+#define UE_API MASSENTITYEDITOR_API
+
 
 USTRUCT()
-struct MASSENTITYEDITOR_API FMassEditorNotification
+struct FMassEditorNotification
 {
 	GENERATED_BODY()
 
@@ -20,10 +22,12 @@ struct MASSENTITYEDITOR_API FMassEditorNotification
 	 */
 	bool bIncludeSeeOutputLogForDetails = false;
 
-	void Show();
+	UE_API void Show();
 };
 
 namespace UE::Mass::Editor
 {
 	const FName MessageLogPageName(TEXT("MassEntity"));
 }
+
+#undef UE_API

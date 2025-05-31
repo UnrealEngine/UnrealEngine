@@ -15,6 +15,8 @@
 
 #include "CurveEditorSettings.generated.h"
 
+#define UE_API CURVEEDITOR_API
+
 class UClass;
 
 /** Defines visibility states for the tangents in the curve editor. */
@@ -91,8 +93,8 @@ struct FCustomColorForSpaceSwitch
 };
 
 /** Serializable options for curve editor. */
-UCLASS(config=EditorPerProjectUserSettings)
-class CURVEEDITOR_API UCurveEditorSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UCurveEditorSettings : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -101,69 +103,69 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnAxisSnappingChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnShowValueIndicatorsChanged);
 
-	UCurveEditorSettings();
+	UE_API UCurveEditorSettings();
 
 	/** Gets whether or not the curve editor auto frames the selected curves. */
-	bool GetAutoFrameCurveEditor() const;
+	UE_API bool GetAutoFrameCurveEditor() const;
 	/** Sets whether or not the curve editor auto frames the selected curves. */
-	void SetAutoFrameCurveEditor(bool InbAutoFrameCurveEditor);
+	UE_API void SetAutoFrameCurveEditor(bool InbAutoFrameCurveEditor);
 
 	/** Gets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
-	bool GetShowBars() const;
+	UE_API bool GetShowBars() const;
 	/** Sets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
-	void SetShowBars(bool InShowBars);
+	UE_API void SetShowBars(bool InShowBars);
 
 	/** Gets the number of pixels to pad input framing */
-	int32 GetFrameInputPadding() const;
+	UE_API int32 GetFrameInputPadding() const;
 	/** Sets the number of pixels to pad input framing */
-	void SetFrameInputPadding(int32 InFrameInputPadding);
+	UE_API void SetFrameInputPadding(int32 InFrameInputPadding);
 
 	/** Gets the number of pixels to pad output framing */
-	int32 GetFrameOutputPadding() const;
+	UE_API int32 GetFrameOutputPadding() const;
 	/** Sets the number of pixels to pad output framing */
-	void SetFrameOutputPadding(int32 InFrameOutputPadding);
+	UE_API void SetFrameOutputPadding(int32 InFrameOutputPadding);
 
 	/** Gets whether or not to show buffered curves in the curve editor. */
-	bool GetShowBufferedCurves() const;
+	UE_API bool GetShowBufferedCurves() const;
 	/** Sets whether or not to show buffered curves in the curve editor. */
-	void SetShowBufferedCurves(bool InbShowBufferedCurves);
+	UE_API void SetShowBufferedCurves(bool InbShowBufferedCurves);
 
 	/** Gets whether or not to show curve tool tips in the curve editor. */
-	bool GetShowCurveEditorCurveToolTips() const;
+	UE_API bool GetShowCurveEditorCurveToolTips() const;
 	/** Sets whether or not to show curve tool tips in the curve editor. */
-	void SetShowCurveEditorCurveToolTips(bool InbShowCurveEditorCurveToolTips);
+	UE_API void SetShowCurveEditorCurveToolTips(bool InbShowCurveEditorCurveToolTips);
 
 	/** Gets the current tangent visibility. */
-	ECurveEditorTangentVisibility GetTangentVisibility() const;
+	UE_API ECurveEditorTangentVisibility GetTangentVisibility() const;
 	/** Sets the current tangent visibility. */
-	void SetTangentVisibility(ECurveEditorTangentVisibility InTangentVisibility);
+	UE_API void SetTangentVisibility(ECurveEditorTangentVisibility InTangentVisibility);
 
 	/** Get zoom in/out position (mouse position or current time). */
-	ECurveEditorZoomPosition GetZoomPosition() const;
+	UE_API ECurveEditorZoomPosition GetZoomPosition() const;
 	/** Set zoom in/out position (mouse position or current time). */
-	void SetZoomPosition(ECurveEditorZoomPosition InZoomPosition);
+	UE_API void SetZoomPosition(ECurveEditorZoomPosition InZoomPosition);
 
 	/** Get snap axis. */
-	ECurveEditorSnapAxis GetSnapAxis() const;
+	UE_API ECurveEditorSnapAxis GetSnapAxis() const;
 	/** Set snap axis. */
-	void SetSnapAxis(ECurveEditorSnapAxis InSnapAxis);
+	UE_API void SetSnapAxis(ECurveEditorSnapAxis InSnapAxis);
 
 	/** Get whether to snap the time to the currently selected key. */
-	bool GetSnapTimeToSelection() const;
+	UE_API bool GetSnapTimeToSelection() const;
 	/** Set whether to snap the time to the currently selected key. */
-	void SetSnapTimeToSelection(bool bInSnapTimeToSelection);
+	UE_API void SetSnapTimeToSelection(bool bInSnapTimeToSelection);
 
 	/** Set the selection color. */
-	void SetSelectionColor(const FLinearColor& InColor);
+	UE_API void SetSelectionColor(const FLinearColor& InColor);
 	/** Get the selection color. */
-	FLinearColor GetSelectionColor() const;
+	UE_API FLinearColor GetSelectionColor() const;
 
 	/** Get custom color for object and property if it exists, if it doesn't the optional won't be set */
-	TOptional<FLinearColor> GetCustomColor(UClass* InClass, const FString& InPropertyName) const;
+	UE_API TOptional<FLinearColor> GetCustomColor(UClass* InClass, const FString& InPropertyName) const;
 	/** Set Custom Color for the specified parameters. */
-	void SetCustomColor(UClass* InClass, const FString& InPropertyName, FLinearColor InColor);
+	UE_API void SetCustomColor(UClass* InClass, const FString& InPropertyName, FLinearColor InColor);
 	/** Delete Custom Color for the specified parameters. */
-	void DeleteCustomColor(UClass* InClass, const FString& InPropertyName);
+	UE_API void DeleteCustomColor(UClass* InClass, const FString& InPropertyName);
 	
 	/** Gets the multicast delegate which is run whenever custom colors have changed. */
 	FOnCustomColorsChanged& GetOnCustomColorsChanged() { return OnCustomColorsChangedEvent; }
@@ -173,33 +175,33 @@ public:
 	FOnShowValueIndicatorsChanged& OnShowValueIndicatorsChanged() { return OnShowValueIndicatorsChangedEvent; }
 
 	/** Get custom color for space name. Parent and World are reserved names and will be used instead of the specified control name. */
-	TOptional<FLinearColor> GetSpaceSwitchColor(const FString& InControlName) const;
+	UE_API TOptional<FLinearColor> GetSpaceSwitchColor(const FString& InControlName) const;
 	/** Set Custom Space SwitchColor for the specified control name. */
-	void SetSpaceSwitchColor(const FString& InControlName, FLinearColor InColor);
+	UE_API void SetSpaceSwitchColor(const FString& InControlName, FLinearColor InColor);
 	/** Delete Custom Space Switch Color for the specified control name. */
-	void DeleteSpaceSwitchColor(const FString& InControlName);
+	UE_API void DeleteSpaceSwitchColor(const FString& InControlName);
 
 	/** Helper function to get next random linear color*/
-	static FLinearColor GetNextRandomColor();
+	static UE_API FLinearColor GetNextRandomColor();
 
 	/** Gets the tree view width percentage */
 	float GetTreeViewWidth() const { return TreeViewWidth; }
 	/** Sets the tree view width percentage */
-	void SetTreeViewWidth(float InTreeViewWidth);
+	UE_API void SetTreeViewWidth(float InTreeViewWidth);
 
 	/** Gets how sensitive the selection marquee should be when selecting points. */
 	float GetMarqueePointSensitivity() const { return FMath::Clamp(MarqueePointSensitivity, 0.f, 1.f); }
 	/** Sets how sensitive the selection marquee should be when selecting points. */
-	void SetMarqueePointSensitivity(float InMarqueePointSensitivity);
+	UE_API void SetMarqueePointSensitivity(float InMarqueePointSensitivity);
 
 	/** @return Whether to draw a value indicator line for the minimum and maximum key in the selected key range. */
 	bool GetShowValueIndicators() const { return bShowValueIndicators; }
 	/** Sets whether to draw a value indicator line for the minimum and maximum key in the selected key range. */
-	void SetShowValueIndicators(bool bValue);
+	UE_API void SetShowValueIndicators(bool bValue);
 
 protected:
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY( config, EditAnywhere, Category="Curve Editor" )
 	bool bAutoFrameCurveEditor;
@@ -270,3 +272,5 @@ private:
 	FOnAxisSnappingChanged OnAxisSnappingChangedEvent;
 	FOnShowValueIndicatorsChanged OnShowValueIndicatorsChangedEvent;
 };
+
+#undef UE_API

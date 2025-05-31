@@ -7,7 +7,7 @@
 class FMenuBuilder;
 class FWidgetBlueprintEditor;
 
-class UMGEDITOR_API IWidgetContextMenuExtension
+class IWidgetContextMenuExtension
 {
 public:
 	virtual ~IWidgetContextMenuExtension() { }
@@ -18,7 +18,7 @@ public:
 /**
  * Widget Context Menu extensibility manager holds a list of registered widget context menu extensions.
  */
-class UMGEDITOR_API FWidgetContextMenuExtensibilityManager
+class FWidgetContextMenuExtensibilityManager
 {
 public:
 	void AddExtension(const TSharedRef<IWidgetContextMenuExtension>& Extension)

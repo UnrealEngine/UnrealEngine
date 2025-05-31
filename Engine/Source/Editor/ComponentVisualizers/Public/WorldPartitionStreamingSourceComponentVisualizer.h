@@ -5,14 +5,18 @@
 #include "ComponentVisualizer.h"
 #include "CoreMinimal.h"
 
+#define UE_API COMPONENTVISUALIZERS_API
+
 class FPrimitiveDrawInterface;
 class FSceneView;
 class UActorComponent;
 
-class COMPONENTVISUALIZERS_API FWorldPartitionStreamingSourceComponentVisualizer : public FComponentVisualizer
+class FWorldPartitionStreamingSourceComponentVisualizer : public FComponentVisualizer
 {
 public:
 	//~ Begin FComponentVisualizer Interface
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	//~ End FComponentVisualizer Interface
 };
+
+#undef UE_API

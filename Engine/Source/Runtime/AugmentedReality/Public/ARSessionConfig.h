@@ -10,6 +10,8 @@
 
 #include "ARSessionConfig.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class UMaterialInterface;
 
 /** Options for how the scene’s coordinate system is constructed. This feature is used by ARKit. */
@@ -176,149 +178,149 @@ enum class EARSceneReconstruction : uint8
 /**
  * An Unreal Data Asset that defines what features are used in the AR session.
  */
-UCLASS(BlueprintType, Category="AR Settings")
-class AUGMENTEDREALITY_API UARSessionConfig : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, Category="AR Settings")
+class UARSessionConfig : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
 	/** The constructor for the AR Session Config Data Asset. */
-	UARSessionConfig();
+	UE_API UARSessionConfig();
 	
 public:
 	/** @see EARWorldAlignment */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARWorldAlignment GetWorldAlignment() const;
+	UE_API EARWorldAlignment GetWorldAlignment() const;
 
 	/** @see SessionType */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARSessionType GetSessionType() const;
+	UE_API EARSessionType GetSessionType() const;
 
 	/** @see PlaneDetectionMode */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARPlaneDetectionMode GetPlaneDetectionMode() const;
+	UE_API EARPlaneDetectionMode GetPlaneDetectionMode() const;
 
 	/** @see LightEstimationMode */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARLightEstimationMode GetLightEstimationMode() const;
+	UE_API EARLightEstimationMode GetLightEstimationMode() const;
 
 	/** @see FrameSyncMode */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARFrameSyncMode GetFrameSyncMode() const;
+	UE_API EARFrameSyncMode GetFrameSyncMode() const;
 
 	/** @see bEnableAutomaticCameraOverlay */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	bool ShouldRenderCameraOverlay() const;
+	UE_API bool ShouldRenderCameraOverlay() const;
 
 	/** @see bEnableAutomaticCameraTracking */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	bool ShouldEnableCameraTracking() const;
+	UE_API bool ShouldEnableCameraTracking() const;
 
 	/** @see bEnableAutoFocus */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	bool ShouldEnableAutoFocus() const;
+	UE_API bool ShouldEnableAutoFocus() const;
 
 	/** @see bEnableAutoFocus */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetEnableAutoFocus(bool bNewValue);
+	UE_API void SetEnableAutoFocus(bool bNewValue);
 
 	/** @see bResetCameraTracking */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	bool ShouldResetCameraTracking() const;
+	UE_API bool ShouldResetCameraTracking() const;
 	
 	/** @see bResetCameraTracking */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetResetCameraTracking(bool bNewValue);
+	UE_API void SetResetCameraTracking(bool bNewValue);
 
 	/** @see bResetTrackedObjects */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	bool ShouldResetTrackedObjects() const;
+	UE_API bool ShouldResetTrackedObjects() const;
 
 	/** @see bResetTrackedObjects */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetResetTrackedObjects(bool bNewValue);
+	UE_API void SetResetTrackedObjects(bool bNewValue);
 	
 	/** @see CandidateImages */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	const TArray<UARCandidateImage*>& GetCandidateImageList() const;
+	UE_API const TArray<UARCandidateImage*>& GetCandidateImageList() const;
 
 	// Add a new CandidateImage to the ARSessionConfig.
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void AddCandidateImage(UARCandidateImage* NewCandidateImage);
+	UE_API void AddCandidateImage(UARCandidateImage* NewCandidateImage);
     
 	// Remove a candidate image from the ARSessionConfig, by pointer, note the image object must match, not the content of the image.
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void RemoveCandidateImage(UARCandidateImage* CandidateImage);
+	UE_API void RemoveCandidateImage(UARCandidateImage* CandidateImage);
 
 	// Remove a candidate image from the ARSessionConfig, by index.
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void RemoveCandidateImageAtIndex(int Index);
+	UE_API void RemoveCandidateImageAtIndex(int Index);
 
 	// Remove all candidate images from the ARSessionConfig
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void ClearCandidateImages();
+	UE_API void ClearCandidateImages();
 
 	/** @see MaxNumSimultaneousImagesTracked */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-    int32 GetMaxNumSimultaneousImagesTracked() const;
+    UE_API int32 GetMaxNumSimultaneousImagesTracked() const;
 	
 	/** @see EnvironmentCaptureProbeType */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EAREnvironmentCaptureProbeType GetEnvironmentCaptureProbeType() const;
+	UE_API EAREnvironmentCaptureProbeType GetEnvironmentCaptureProbeType() const;
 	
 	/** @see WorldMapData */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	const TArray<uint8>& GetWorldMapData() const;
+	UE_API const TArray<uint8>& GetWorldMapData() const;
 	/** @see WorldMapData */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetWorldMapData(TArray<uint8> WorldMapData);
+	UE_API void SetWorldMapData(TArray<uint8> WorldMapData);
 
 	/** @see CandidateObjects */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	const TArray<UARCandidateObject*>& GetCandidateObjectList() const;
+	UE_API const TArray<UARCandidateObject*>& GetCandidateObjectList() const;
 	/** @see CandidateObjects */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetCandidateObjectList(const TArray<UARCandidateObject*>& InCandidateObjects);
+	UE_API void SetCandidateObjectList(const TArray<UARCandidateObject*>& InCandidateObjects);
 	/** @see CandidateObjects */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void AddCandidateObject(UARCandidateObject* CandidateObject);
+	UE_API void AddCandidateObject(UARCandidateObject* CandidateObject);
 
 	/** @see DesiredVideoFormat */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	FARVideoFormat GetDesiredVideoFormat() const;
+	UE_API FARVideoFormat GetDesiredVideoFormat() const;
 	/** @see DesiredVideoFormat */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetDesiredVideoFormat(FARVideoFormat NewFormat);
+	UE_API void SetDesiredVideoFormat(FARVideoFormat NewFormat);
 
 	/** @see FaceTrackingDirection */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARFaceTrackingDirection GetFaceTrackingDirection() const;
+	UE_API EARFaceTrackingDirection GetFaceTrackingDirection() const;
 	/** @see FaceTrackingDirection */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetFaceTrackingDirection(EARFaceTrackingDirection InDirection);
+	UE_API void SetFaceTrackingDirection(EARFaceTrackingDirection InDirection);
 	
 	/** @see FaceTrackingUpdate */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARFaceTrackingUpdate GetFaceTrackingUpdate() const;
+	UE_API EARFaceTrackingUpdate GetFaceTrackingUpdate() const;
 	/** @see FaceTrackingUpdate */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetFaceTrackingUpdate(EARFaceTrackingUpdate InUpdate);
+	UE_API void SetFaceTrackingUpdate(EARFaceTrackingUpdate InUpdate);
 
 	/** @see EnabledSessionTrackingFeatures */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARSessionTrackingFeature GetEnabledSessionTrackingFeature() const;
+	UE_API EARSessionTrackingFeature GetEnabledSessionTrackingFeature() const;
 	
 	/** @see SceneReconstructionMethod */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	EARSceneReconstruction GetSceneReconstructionMethod() const;
+	UE_API EARSceneReconstruction GetSceneReconstructionMethod() const;
 	
 	/** @see EnabledSessionTrackingFeatures */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetSessionTrackingFeatureToEnable(EARSessionTrackingFeature InSessionTrackingFeature);
+	UE_API void SetSessionTrackingFeatureToEnable(EARSessionTrackingFeature InSessionTrackingFeature);
 	
 	/** @see SceneReconstructionMethod */
 	UFUNCTION(BlueprintCallable, Category = "AR Settings")
-	void SetSceneReconstructionMethod(EARSceneReconstruction InSceneReconstructionMethod);
+	UE_API void SetSceneReconstructionMethod(EARSceneReconstruction InSceneReconstructionMethod);
 
 	/** @see bHorizontalPlaneDetection */
 	bool ShouldDoHorizontalPlaneDetection() const { return bHorizontalPlaneDetection; }
@@ -326,28 +328,28 @@ public:
 	bool ShouldDoVerticalPlaneDetection() const { return bVerticalPlaneDetection; }
 	
 	/** @see  SerializedARCandidateImageDatabase */
-	const TArray<uint8>& GetSerializedARCandidateImageDatabase() const;
+	UE_API const TArray<uint8>& GetSerializedARCandidateImageDatabase() const;
 
 	/** @see PlaneComponentClass */
-	UClass* GetPlaneComponentClass(void) const;
+	UE_API UClass* GetPlaneComponentClass(void) const;
 	/** @see PointComponentClass */
-	UClass* GetPointComponentClass(void) const;
+	UE_API UClass* GetPointComponentClass(void) const;
 	/** @see FaceComponentClass */
-	UClass* GetFaceComponentClass(void) const;
+	UE_API UClass* GetFaceComponentClass(void) const;
 	/** @see ImageComponentClass */
-	UClass* GetImageComponentClass(void) const;
+	UE_API UClass* GetImageComponentClass(void) const;
 	/** @see QRCodeComponentClass */
-	UClass* GetQRCodeComponentClass(void) const;
+	UE_API UClass* GetQRCodeComponentClass(void) const;
 	/** @see PoseComponentClass */
-	UClass* GetPoseComponentClass(void) const;
+	UE_API UClass* GetPoseComponentClass(void) const;
 	/** @see EnvironmentProbeComponentClass */
-	UClass* GetEnvironmentProbeComponentClass(void) const;
+	UE_API UClass* GetEnvironmentProbeComponentClass(void) const;
 	/** @see ObjectComponentClass */
-	UClass* GetObjectComponentClass(void) const;
+	UE_API UClass* GetObjectComponentClass(void) const;
 	/** @see MeshComponentClass */
-	UClass* GetMeshComponentClass(void) const;
+	UE_API UClass* GetMeshComponentClass(void) const;
 	/** @see GeoAnchorComponentClass */
-	UClass* GetGeoAnchorComponentClass(void) const;
+	UE_API UClass* GetGeoAnchorComponentClass(void) const;
 	
 	/** @see DefaultMeshMaterial */
 	UMaterialInterface* GetDefaultMeshMaterial() const { return DefaultMeshMaterial; }
@@ -398,11 +400,11 @@ public:
 	bool bUseStandardOnboardingUX = false;
 	
 	/** @see bUseOptimalVideoFormat */
-	bool ShouldUseOptimalVideoFormat() const;
+	UE_API bool ShouldUseOptimalVideoFormat() const;
 
 private:
 	//~ UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ UObject interface
 
 protected:
@@ -557,3 +559,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "AR Settings | World Mapping")
 	TObjectPtr<UMaterialInterface> DefaultWireframeMeshMaterial;
 };
+
+#undef UE_API

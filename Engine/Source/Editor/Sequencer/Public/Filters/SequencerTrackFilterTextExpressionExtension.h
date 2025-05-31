@@ -10,8 +10,8 @@ class ISequencerTrackFilters;
 /**
  * Derive from this class to make additional track filter text expressions available in Sequencer.
  */
-UCLASS(Abstract)
-class SEQUENCER_API USequencerTrackFilterTextExpressionExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USequencerTrackFilterTextExpressionExtension : public UObject
 {
 	GENERATED_BODY()
 

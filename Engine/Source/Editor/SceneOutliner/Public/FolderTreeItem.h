@@ -6,6 +6,8 @@
 #include "Folder.h"
 #include "ISceneOutlinerTreeItem.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class UToolMenu;
 
 namespace SceneOutliner
@@ -18,11 +20,11 @@ namespace SceneOutliner
 
 
 /** A tree item that represents a folder in the world */
-struct SCENEOUTLINER_API FFolderTreeItem : ISceneOutlinerTreeItem
+struct FFolderTreeItem : ISceneOutlinerTreeItem
 {
 public:
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const FFolder&);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FInteractivePredicate, const FFolder&);
@@ -43,24 +45,24 @@ public:
 	/** The leaf name of this folder */
 	FName LeafName;
 
-	FFolderTreeItem(const FFolder& InFolder, FSceneOutlinerTreeItemType InType);
-	FFolderTreeItem(const FFolder& InFolder);
+	UE_API FFolderTreeItem(const FFolder& InFolder, FSceneOutlinerTreeItemType InType);
+	UE_API FFolderTreeItem(const FFolder& InFolder);
 	/** Constructor that takes a path to this folder (including leaf-name) */
-	FFolderTreeItem(FName InPath);
+	UE_API FFolderTreeItem(FName InPath);
 	/** Constructor that takes a path to this folder and a subclass tree item type (used for subclassing FFolderTreeItem) */
-	FFolderTreeItem(FName InPath, FSceneOutlinerTreeItemType Type);
+	UE_API FFolderTreeItem(FName InPath, FSceneOutlinerTreeItemType Type);
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return true; }
-	virtual FSceneOutlinerTreeItemID GetID() const override;
-	virtual FFolder::FRootObject GetRootObject() const override;
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	UE_API virtual FFolder::FRootObject GetRootObject() const override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
 	/** Delete this folder, children will be reparented to provided new parent path */
 	virtual void Delete(const FFolder& InNewParentFolder) {}
 	
-	virtual void SetPath(const FName& InNewPath);
+	UE_API virtual void SetPath(const FName& InNewPath);
 	const FName& GetPath() const { return Path; }
 	const FName& GetLeafName() const { return LeafName; }
 	virtual FFolder GetFolder() const { return FFolder(RootObject, Path); }
@@ -75,8 +77,10 @@ private:
 	/** Create a new folder as a child of this one */
 	virtual void CreateSubFolder(TWeakPtr<SSceneOutliner> WeakOutliner) {}
 	/** Duplicate folder hierarchy */
-	void DuplicateHierarchy(TWeakPtr<SSceneOutliner> WeakOutliner);
+	UE_API void DuplicateHierarchy(TWeakPtr<SSceneOutliner> WeakOutliner);
 
 	/** Folder's root object (can be null) */
 	FFolder::FRootObject RootObject;
 };
+
+#undef UE_API

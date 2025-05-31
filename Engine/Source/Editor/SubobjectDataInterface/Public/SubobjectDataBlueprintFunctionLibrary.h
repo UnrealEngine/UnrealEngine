@@ -13,6 +13,8 @@
 
 #include "SubobjectDataBlueprintFunctionLibrary.generated.h"
 
+#define UE_API SUBOBJECTDATAINTERFACE_API
+
 class UBlueprint;
 class UObject;
 struct FFrame;
@@ -21,8 +23,8 @@ struct FFrame;
  * A function library with wrappers around the getter/setter functions for FSubobjectData
  * that will make it easier to use within blueprint contexts.
  */
-UCLASS()
-class SUBOBJECTDATAINTERFACE_API USubobjectDataBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class USubobjectDataBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -33,7 +35,7 @@ public:
 	static bool IsHandleValid(const FSubobjectDataHandle& DataHandle) { return DataHandle.IsValid(); }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
-    static void GetData(const FSubobjectDataHandle& DataHandle, FSubobjectData& OutData);
+    static UE_API void GetData(const FSubobjectDataHandle& DataHandle, FSubobjectData& OutData);
 	
 	/**
 	* @return Get the handle for this subobject data
@@ -91,13 +93,13 @@ public:
 	static bool CanRename(const FSubobjectData& Data) { return Data.CanRename(); }
 	
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data", meta = (DeprecatedFunction="Note", DeprecationMessage = "Use GetAssociatedObject - it will not return template objects for instances"))
-	static const UObject* GetObject(const FSubobjectData& Data, bool bEvenIfPendingKill = false);
+	static UE_API const UObject* GetObject(const FSubobjectData& Data, bool bEvenIfPendingKill = false);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
-	static const UObject* GetAssociatedObject(const FSubobjectData& Data);
+	static UE_API const UObject* GetAssociatedObject(const FSubobjectData& Data);
 
 	UFUNCTION(BlueprintCallable, Category="Subobject Data")
-	static const UObject* GetObjectForBlueprint(const FSubobjectData& Data, UBlueprint* Blueprint);
+	static UE_API const UObject* GetObjectForBlueprint(const FSubobjectData& Data, UBlueprint* Blueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
 	static UBlueprint* GetBlueprint(const FSubobjectData& Data) { return Data.GetBlueprint(); }
@@ -136,3 +138,5 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
 	static bool IsActor(const FSubobjectData& Data) { return Data.IsActor(); }
 };
+
+#undef UE_API

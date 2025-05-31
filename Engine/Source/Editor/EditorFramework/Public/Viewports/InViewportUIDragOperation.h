@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API EDITORFRAMEWORK_API
+
 struct FPointerEvent;
 
 DECLARE_DELEGATE_OneParam(FOnInViewportUIDropped, const FVector2D DropLocation)
@@ -18,7 +20,7 @@ DECLARE_DELEGATE_OneParam(FOnInViewportUIDropped, const FVector2D DropLocation)
 class SDockingTabStack;
 
 /** A Sample implementation of IDragDropOperation */
-class EDITORFRAMEWORK_API FInViewportUIDragOperation : public FDragDropOperation
+class FInViewportUIDragOperation : public FDragDropOperation
 {
 public:
 
@@ -29,14 +31,14 @@ public:
 	*
 	* @param bDropWasHandled   true when the drop was handled by some widget; false otherwise
 	*/
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * Called when the mouse was moved during a drag and drop operation
 	 *
 	 * @param DragDropEvent    The event that describes this drag drop operation.
 	 */
-	virtual void OnDragged(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragged(const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Create this Drag and Drop Content
@@ -47,18 +49,18 @@ public:
 	 *
 	 * @return a new FDockingDragOperation
 	 */
-	static TSharedRef<FInViewportUIDragOperation> New(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffset, const FVector2D& OwnerAreaSize, FOnInViewportUIDropped& InDropDelegate);
+	static UE_API TSharedRef<FInViewportUIDragOperation> New(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffset, const FVector2D& OwnerAreaSize, FOnInViewportUIDropped& InDropDelegate);
 
-	virtual ~FInViewportUIDragOperation();
+	UE_API virtual ~FInViewportUIDragOperation();
 
 	/** @return The offset into the tab where the user grabbed in Slate Units. */
-	const FVector2f GetDecoratorOffsetFromCursor();
+	UE_API const FVector2f GetDecoratorOffsetFromCursor();
 
-	void BroadcastDropEvent(const FVector2D InLocation);
+	UE_API void BroadcastDropEvent(const FVector2D InLocation);
 
 protected:
 	/** The constructor is protected, so that this class can only be instantiated as a shared pointer. */
-	FInViewportUIDragOperation(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffsetFromCursor, const FVector2D& OwnerAreaSize, FOnInViewportUIDropped& InDropDelegate);
+	UE_API FInViewportUIDragOperation(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffsetFromCursor, const FVector2D& OwnerAreaSize, FOnInViewportUIDropped& InDropDelegate);
 
 	/** What is actually being dragged in this operation */
 	TSharedPtr<class SWidget> UIBeingDragged;
@@ -74,3 +76,5 @@ protected:
 
 	FOnInViewportUIDropped DropDelegate;
 };
+
+#undef UE_API

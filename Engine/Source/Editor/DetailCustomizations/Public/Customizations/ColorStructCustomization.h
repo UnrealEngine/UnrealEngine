@@ -17,6 +17,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class FDetailWidgetRow;
 class IPropertyHandle;
 class IPropertyTypeCustomization;
@@ -31,13 +33,13 @@ struct FPointerEvent;
 /**
  * Base class for color struct customization (FColor,FLinearColor).
  */
-class DETAILCUSTOMIZATIONS_API FColorStructCustomization
+class FColorStructCustomization
 	: public FMathStructCustomization
 {
 public:
 
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	~FColorStructCustomization();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	UE_API ~FColorStructCustomization();
 
 protected:
 
@@ -58,7 +60,7 @@ protected:
 	 * @param InColor To be filled with the color value used by this struct, or white if this struct is being used to edit multiple values
 	 * @return The result of trying to get the color value
 	 */
-	virtual FPropertyAccess::Result GetColorAsLinear(FLinearColor& InColor) const;
+	UE_API virtual FPropertyAccess::Result GetColorAsLinear(FLinearColor& InColor) const;
 
 	/**
 	 * Does the type have Alpha Support
@@ -69,30 +71,30 @@ protected:
 	/**
 	 * Stores the colors from the property into SavedPreColorPickerColors
 	*/
-	virtual void GatherSavedPreColorPickerColors();
+	UE_API virtual void GatherSavedPreColorPickerColors();
 
 	/**
 	 * Stores the color as a string in LastPickerColorString
 	*/
-	virtual void SetLastPickerColorString(const FLinearColor NewColor);
+	UE_API virtual void SetLastPickerColorString(const FLinearColor NewColor);
 
 	/**
 	 * Converts Colors into strings
 	 * @param Colors Array of colors to convert
 	 * @return Array of colors converted to string
 	*/
-	virtual TArray<FString> ConvertToPerObjectColors(const TArray<FLinearOrSrgbColor>& Colors) const;
+	UE_API virtual TArray<FString> ConvertToPerObjectColors(const TArray<FLinearOrSrgbColor>& Colors) const;
 
 protected:
 
 	/** Creates the color widget that when clicked spawns the color picker window. */
-	TSharedRef<SWidget> CreateColorWidget(TWeakPtr<IPropertyHandle>);
+	UE_API TSharedRef<SWidget> CreateColorWidget(TWeakPtr<IPropertyHandle>);
 
 	/**
 	 * Does this struct have multiple values?
 	 * @return EVisibility::Visible if it does, EVisibility::Collapsed otherwise
 	 */
-	EVisibility GetMultipleValuesTextVisibility() const;
+	UE_API EVisibility GetMultipleValuesTextVisibility() const;
 
 	/**
 	 * Creates a new color picker for interactively selecting the color
@@ -100,22 +102,22 @@ protected:
 	 * @param bUseAlpha If true alpha will be displayed, otherwise it is ignored
 	 * @param bOnlyRefreshOnOk If true the value of the property will only be refreshed when the user clicks OK in the color picker
 	 */
-	void CreateColorPicker(bool bUseAlpha);
+	UE_API void CreateColorPicker(bool bUseAlpha);
 	
 	/** Creates a new color picker for interactively selecting color */
-	TSharedRef<SColorPicker> CreateInlineColorPicker(TWeakPtr<IPropertyHandle>);
+	UE_API TSharedRef<SColorPicker> CreateInlineColorPicker(TWeakPtr<IPropertyHandle>);
 
 	/**
 	 * Called when the property is set from the color picker 
 	 * 
 	 * @param NewColor The new color value
 	 */
-	void OnSetColorFromColorPicker(FLinearColor NewColor);
+	UE_API void OnSetColorFromColorPicker(FLinearColor NewColor);
 	
 	/**
 	 * Called to reset all colors to before the color picker spawned
 	 */
-	void ResetColors();
+	UE_API void ResetColors();
 
 	/**
 	 * Called when the user clicks cancel in the color picker
@@ -123,52 +125,52 @@ protected:
 	 *
 	 * @param OriginalColor Original color of the property
 	 */
-	void OnColorPickerCancelled(FLinearColor OriginalColor);
+	UE_API void OnColorPickerCancelled(FLinearColor OriginalColor);
 
 	/**
 	 * Called when the color picker window is clsoed
 	 */
-	void OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window);
+	UE_API void OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window);
 
 	/**
 	 * Called when the user enters an interactive color change (dragging something in the picker)
 	 */
-	void OnColorPickerInteractiveBegin();
+	UE_API void OnColorPickerInteractiveBegin();
 
 	/**
 	 * Called when the user completes an interactive color change (dragging something in the picker)
 	 */
-	void OnColorPickerInteractiveEnd();
+	UE_API void OnColorPickerInteractiveEnd();
 
 	/**
 	 * @return The color that should be displayed in the color block                                                              
 	 */
-	FLinearColor OnGetColorForColorBlock() const;
+	UE_API FLinearColor OnGetColorForColorBlock() const;
 	
 	/**
 	 * @return The color that should be displayed in the color block in slate color format                                                           
 	 */
-	FSlateColor  OnGetSlateColorForBlock() const;
+	UE_API FSlateColor  OnGetSlateColorForBlock() const;
 
 	/**
 	 * @return The border color encompassing the entire color block                                                         
 	 */
-	FSlateColor GetColorWidgetBorderColor() const;
+	UE_API FSlateColor GetColorWidgetBorderColor() const;
 	/**
 	 * Called when the user clicks in the color block (opens inline color picker)
 	 */
-	FReply OnMouseButtonDownColorBlock(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply OnMouseButtonDownColorBlock(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	
 	/** Called when the user clicks on the the button to get the full color picker */
-	FReply OnOpenFullColorPickerClicked();
+	UE_API FReply OnOpenFullColorPickerClicked();
 
 protected:
 
 	// FMathStructCustomization interface
 
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
-	virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray< TSharedRef<IPropertyHandle> >& OutChildren) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	UE_API virtual void MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
+	UE_API virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray< TSharedRef<IPropertyHandle> >& OutChildren) override;
 
 protected:
 	/** Stores a linear or srb color without converting between the two. Only one is valid at a time */
@@ -224,3 +226,5 @@ protected:
 
 	TOptional<int32> TransactionIndex;	
 };
+
+#undef UE_API

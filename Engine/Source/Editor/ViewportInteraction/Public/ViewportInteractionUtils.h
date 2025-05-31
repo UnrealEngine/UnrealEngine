@@ -6,13 +6,15 @@
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 namespace ViewportInteractionUtils
 {
 	/************************************************************************/
 	/* 1 Euro filter smoothing algorithm									*/
 	/* http://cristal.univ-lille.fr/~casiez/1euro/							*/
 	/************************************************************************/
-	class VIEWPORTINTERACTION_API FOneEuroFilter
+	class FOneEuroFilter
 	{
 	private:
 
@@ -44,27 +46,27 @@ namespace ViewportInteractionUtils
 	public:
 
 		/** Default constructor */
-		FOneEuroFilter();
+		UE_API FOneEuroFilter();
 
-		FOneEuroFilter(const double InMinCutoff, const double InCutoffSlope, const double InDeltaCutoff);
+		UE_API FOneEuroFilter(const double InMinCutoff, const double InCutoffSlope, const double InDeltaCutoff);
 
 		/** Smooth vector */
-		FVector Filter(const FVector& InRaw, const double InDeltaTime);
+		UE_API FVector Filter(const FVector& InRaw, const double InDeltaTime);
 
 		/** Set the minimum cutoff */
-		void SetMinCutoff(const double InMinCutoff);
+		UE_API void SetMinCutoff(const double InMinCutoff);
 
 		/** Set the cutoff slope */
-		void SetCutoffSlope(const double InCutoffSlope);
+		UE_API void SetCutoffSlope(const double InCutoffSlope);
 
 		/** Set the delta slope */
-		void SetDeltaCutoff(const double InDeltaCutoff);
+		UE_API void SetDeltaCutoff(const double InDeltaCutoff);
 
 	private:
 
-		const FVector CalculateCutoff(const FVector& InValue);
-		const FVector CalculateAlpha(const FVector& InCutoff, const double InDeltaTime) const;
-		const double CalculateAlpha(const double InCutoff, const double InDeltaTime) const;
+		UE_API const FVector CalculateCutoff(const FVector& InValue);
+		UE_API const FVector CalculateAlpha(const FVector& InCutoff, const double InDeltaTime) const;
+		UE_API const double CalculateAlpha(const double InCutoff, const double InDeltaTime) const;
 
 		double MinCutoff;
 		double CutoffSlope;
@@ -73,3 +75,5 @@ namespace ViewportInteractionUtils
 		FLowpassFilter DeltaFilter;
 	};
 }
+
+#undef UE_API

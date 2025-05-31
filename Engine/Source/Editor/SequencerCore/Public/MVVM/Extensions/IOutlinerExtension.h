@@ -17,6 +17,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FDragDropEvent;
 class FText;
 class ISequencer;
@@ -56,7 +58,7 @@ enum class EOutlinerSizingFlags
 };
 ENUM_CLASS_FLAGS(EOutlinerSizingFlags);
 
-struct SEQUENCERCORE_API FOutlinerSizing
+struct FOutlinerSizing
 {
 	FOutlinerSizing() = default;
 
@@ -115,7 +117,7 @@ struct SEQUENCERCORE_API FOutlinerSizing
 };
 
 /** Facade class to allow SOutlinerViewRow to be passed around publicly */
-class SEQUENCERCORE_API ISequencerTreeViewRow : public STableRow<TWeakViewModelPtr<IOutlinerExtension>>
+class ISequencerTreeViewRow : public STableRow<TWeakViewModelPtr<IOutlinerExtension>>
 {
 public:
 	virtual bool IsColumnVisible(const FName& InColumnName) const = 0;
@@ -145,11 +147,11 @@ struct FCreateOutlinerContextMenuWidgetParams
 /**
  * Extension interface for models that can be displayed in the outliner view.
  */
-class SEQUENCERCORE_API IOutlinerExtension
+class IOutlinerExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IOutlinerExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerExtension)
 
 	virtual ~IOutlinerExtension(){}
 
@@ -180,60 +182,60 @@ public:
 	virtual void SetSelectionState(EOutlinerSelectionState InState) = 0;
 
 	/** Toggles a bit in the outliner item's selection state */
-	virtual void ToggleSelectionState(EOutlinerSelectionState InState, bool bInValue);
+	UE_API virtual void ToggleSelectionState(EOutlinerSelectionState InState, bool bInValue);
 
 	/** (deprecated) Create the outliner view for the label column */
-	virtual TSharedRef<SWidget> CreateOutlinerView(const FCreateOutlinerViewParams& InParams);
+	UE_API virtual TSharedRef<SWidget> CreateOutlinerView(const FCreateOutlinerViewParams& InParams);
 
 	/** Create the visual outliner widget for the specified column */
-	virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName);
+	UE_API virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName);
 
 	/** Build the context menu widget for this outliner item */
 	virtual TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) = 0;
 
 	/** Gets the label for the outliner item */
-	virtual FText GetLabel() const;
+	UE_API virtual FText GetLabel() const;
 
 	/** Gets the font for the outliner item */
-	virtual FSlateFontInfo GetLabelFont() const;
+	UE_API virtual FSlateFontInfo GetLabelFont() const;
 
 	/** Gets the color for the outliner item label */
-	virtual FSlateColor GetLabelColor() const;
+	UE_API virtual FSlateColor GetLabelColor() const;
 
 	/** Gets the tooltip text for the outliner item */
-	virtual FText GetLabelToolTipText() const;
+	UE_API virtual FText GetLabelToolTipText() const;
 
 	/** Gets the icon for the outliner item */
-	virtual const FSlateBrush* GetIconBrush() const;
+	UE_API virtual const FSlateBrush* GetIconBrush() const;
 
 	/** Gets the icon tint color for the outliner item */
-	virtual FSlateColor GetIconTint() const;
+	UE_API virtual FSlateColor GetIconTint() const;
 
 	/** Gets the overlay icon for the outliner item */
-	virtual const FSlateBrush* GetIconOverlayBrush() const;
+	UE_API virtual const FSlateBrush* GetIconOverlayBrush() const;
 
 	/** Gets the tooltip text for the outliner item icon */
-	virtual FText GetIconToolTipText() const;
+	UE_API virtual FText GetIconToolTipText() const;
 
 	/** Gets whether the outliner item has a background */
-	virtual bool HasBackground() const;
+	UE_API virtual bool HasBackground() const;
 
 	/** Utility method to get the full path name of the given model */
-	static FString GetPathName(const FViewModel& Item);
+	static UE_API FString GetPathName(const FViewModel& Item);
 	/** Utility method to get the full path name of the given model */
-	static FString GetPathName(const TSharedPtr<FViewModel> Item);
+	static UE_API FString GetPathName(const TSharedPtr<FViewModel> Item);
 	/** Utility method to get the full path name of the given model */
-	static FString GetPathName(const TSharedPtr<const FViewModel> Item);
+	static UE_API FString GetPathName(const TSharedPtr<const FViewModel> Item);
 	/** Utility method to get the full path name of the given model */
-	static FString GetPathName(const TWeakPtr<const FViewModel> Item);
+	static UE_API FString GetPathName(const TWeakPtr<const FViewModel> Item);
 	/** Utility method to get the full path name of the given model */
-	static void GetPathName(const FViewModel& Item, FStringBuilderBase& OutString);
+	static UE_API void GetPathName(const FViewModel& Item, FStringBuilderBase& OutString);
 };
 
 /**
  * Default implementation for some of the outliner extension API.
  */
-class SEQUENCERCORE_API FOutlinerExtensionShim : public IOutlinerExtension
+class FOutlinerExtensionShim : public IOutlinerExtension
 {
 public:
 
@@ -255,11 +257,11 @@ protected:
 /**
  * Extension for outliner items that accept drag and drop.
  */
-class SEQUENCERCORE_API IOutlinerDropTargetOutlinerExtension
+class IOutlinerDropTargetOutlinerExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IOutlinerDropTargetOutlinerExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerDropTargetOutlinerExtension)
 
 	virtual ~IOutlinerDropTargetOutlinerExtension(){}
 
@@ -270,11 +272,11 @@ public:
 /**
  * Extension for outliner models that want to compute their and their children's sizing.
  */
-class SEQUENCERCORE_API ICompoundOutlinerExtension
+class ICompoundOutlinerExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ICompoundOutlinerExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ICompoundOutlinerExtension)
 
 	virtual ~ICompoundOutlinerExtension(){}
 
@@ -284,3 +286,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

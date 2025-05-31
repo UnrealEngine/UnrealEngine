@@ -4,6 +4,8 @@
 
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCER_API
+
 struct FGuid;
 
 namespace UE
@@ -11,11 +13,11 @@ namespace UE
 namespace Sequencer
 {
 
-class SEQUENCER_API IObjectBindingExtension
+class IObjectBindingExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IObjectBindingExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IObjectBindingExtension)
 
 	virtual ~IObjectBindingExtension(){}
 
@@ -25,3 +27,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

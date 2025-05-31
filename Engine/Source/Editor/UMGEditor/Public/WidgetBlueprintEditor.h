@@ -16,6 +16,8 @@
 #include "WidgetReference.h"
 #include "Blueprint/UserWidget.h"
 
+#define UE_API UMGEDITOR_API
+
 class FMenuBuilder;
 class FWidgetBlueprintEditorToolbar;
 class IMessageLogListing;
@@ -36,7 +38,7 @@ struct FNamedSlotSelection
 /**
  * widget blueprint editor (extends Blueprint editor)
  */
-class UMGEDITOR_API FWidgetBlueprintEditor : public FBlueprintEditor
+class FWidgetBlueprintEditor : public FBlueprintEditor
 {
 private:
 	using Super = FBlueprintEditor;
@@ -60,109 +62,109 @@ public:
 	DECLARE_EVENT(FWidgetBlueprintEditor, FOnEnterWidgetDesigner)
 
 public:
-	FWidgetBlueprintEditor();
+	UE_API FWidgetBlueprintEditor();
 
-	virtual ~FWidgetBlueprintEditor();
+	UE_API virtual ~FWidgetBlueprintEditor();
 
-	void InitWidgetBlueprintEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode);
+	UE_API void InitWidgetBlueprintEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode);
 
 	//~ Begin FBlueprintEditor interface
-	virtual void Tick(float DeltaTime) override;
-	virtual void PostUndo(bool bSuccessful) override;
-	virtual void PostRedo(bool bSuccessful) override;
-	virtual void Compile() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual void PostUndo(bool bSuccessful) override;
+	UE_API virtual void PostRedo(bool bSuccessful) override;
+	UE_API virtual void Compile() override;
 	//~ End FBlueprintEditor interface
 	
 	//~ Begin FAssetEditorToolkit Interface
-	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	UE_API virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
 	// End of FAssetEditorToolkit 
 
 	//~ Begin FGCObjectInterface interface
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	//~ End FGCObjectInterface interface
 
 	//~ Begin IToolkit interface
-	virtual FName GetToolkitContextFName() const override;
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
-	void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
-	void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API virtual FName GetToolkitContextFName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	UE_API void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
 	//~ End IToolkit interface
 
 	/** @return The widget blueprint currently being edited in this editor */
-	class UWidgetBlueprint* GetWidgetBlueprintObj() const;
+	UE_API class UWidgetBlueprint* GetWidgetBlueprintObj() const;
 
 	/** @return The preview widget. */
-	UUserWidget* GetPreview() const;
+	UE_API UUserWidget* GetPreview() const;
 
 	/** @return The preview scene that owns the preview widget. */
-	FPreviewScene* GetPreviewScene();
+	UE_API FPreviewScene* GetPreviewScene();
 
 	/**  */
-	bool IsSimulating() const;
+	UE_API bool IsSimulating() const;
 
 	/**  */
-	void SetIsSimulating(bool bSimulating);
+	UE_API void SetIsSimulating(bool bSimulating);
 
 	/** Causes the preview to be destroyed and a new one to be created next tick */
-	void InvalidatePreview(bool bViewOnly = false);
+	UE_API void InvalidatePreview(bool bViewOnly = false);
 
 	/** Immediately rebuilds the preview widget. */
-	void RefreshPreview();
+	UE_API void RefreshPreview();
 
 	/** Creates a widget reference using the template. */
-	FWidgetReference GetReferenceFromTemplate(UWidget* TemplateWidget);
+	UE_API FWidgetReference GetReferenceFromTemplate(UWidget* TemplateWidget);
 
 	/** Creates a widget reference using the preview.  Which is used to lookup the stable template pointer. */
-	FWidgetReference GetReferenceFromPreview(UWidget* PreviewWidget);
+	UE_API FWidgetReference GetReferenceFromPreview(UWidget* PreviewWidget);
 
 	/** @return The currently active sequencer used to create widget animations */
-	TSharedPtr<ISequencer>& GetSequencer();
+	UE_API TSharedPtr<ISequencer>& GetSequencer();
 
 	/** @return The sequencer used to create widget animations */
-	TSharedPtr<ISequencer>& GetTabSequencer();
+	UE_API TSharedPtr<ISequencer>& GetTabSequencer();
 
 	/** @return The sequencer used to create widget animations in drawer */
-	TSharedPtr<ISequencer>& GetDrawerSequencer();
+	UE_API TSharedPtr<ISequencer>& GetDrawerSequencer();
 
 	/** Callback to dock anim tab into layout */
-	void DockInLayoutClicked();
+	UE_API void DockInLayoutClicked();
 
 	/** Changes the currently viewed animation in Sequencer to the new one*/
-	void ChangeViewedAnimation( UWidgetAnimation& InAnimationToView );
+	UE_API void ChangeViewedAnimation( UWidgetAnimation& InAnimationToView );
 
 	/** Get the current animation*/
 	UWidgetAnimation* GetCurrentAnimation() { return CurrentAnimation.Get(); }
 
 	/** Updates the current animation if it is invalid */
-	const UWidgetAnimation* RefreshCurrentAnimation();
+	UE_API const UWidgetAnimation* RefreshCurrentAnimation();
 
 	/** Sets the currently selected set of widgets */
-	void SelectWidgets(const TSet<FWidgetReference>& Widgets, bool bAppendOrToggle);
+	UE_API void SelectWidgets(const TSet<FWidgetReference>& Widgets, bool bAppendOrToggle);
 
 	/** Sets the currently selected set of objects */
-	void SelectObjects(const TSet<UObject*>& Objects);
+	UE_API void SelectObjects(const TSet<UObject*>& Objects);
 
 	/** Called to determine whether a binding is selected in the tree view */
-	bool IsBindingSelected(const FMovieSceneBinding& InBinding);
+	UE_API bool IsBindingSelected(const FMovieSceneBinding& InBinding);
 
 	/** Sets the selected named slot */
-	void SetSelectedNamedSlot(TOptional<FNamedSlotSelection> SelectedNamedSlot);
+	UE_API void SetSelectedNamedSlot(TOptional<FNamedSlotSelection> SelectedNamedSlot);
 
 	/** Removes removed widgets from the selection set. */
-	void CleanSelection();
+	UE_API void CleanSelection();
 
 	/** @return The selected set of widgets */
-	const TSet<FWidgetReference>& GetSelectedWidgets() const;
+	UE_API const TSet<FWidgetReference>& GetSelectedWidgets() const;
 
 	/** @return The selected named slot */
-	TOptional<FNamedSlotSelection> GetSelectedNamedSlot() const;
+	UE_API TOptional<FNamedSlotSelection> GetSelectedNamedSlot() const;
 
 	/** @return The selected set of Objects */
-	const TSet< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
+	UE_API const TSet< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
 
 	/** @return the selected template widget */
 	const TWeakObjectPtr<UClass> GetSelectedTemplate() const { return SelectedTemplate; }
@@ -179,84 +181,84 @@ public:
 	TSharedPtr<class FWidgetBlueprintEditorToolbar> GetWidgetToolbarBuilder() { return WidgetToolbar; }
 
 	/** Migrate a property change from the preview GUI to the template GUI. */
-	void MigrateFromChain(FEditPropertyChain* PropertyThatChanged, bool bIsModify);
+	UE_API void MigrateFromChain(FEditPropertyChain* PropertyThatChanged, bool bIsModify);
 
 	/** Event called when an undo/redo transaction occurs */
 	DECLARE_EVENT(FWidgetBlueprintEditor, FOnWidgetBlueprintTransaction)
 	FOnWidgetBlueprintTransaction& GetOnWidgetBlueprintTransaction() { return OnWidgetBlueprintTransaction; }
 
 	/** Creates a sequencer widget */
-	TSharedRef<SWidget> CreateSequencerTabWidget();
+	UE_API TSharedRef<SWidget> CreateSequencerTabWidget();
 
 	/** Creates a sequencer widget, for anim drawer */
-	TSharedRef<SWidget> CreateSequencerDrawerWidget();
+	UE_API TSharedRef<SWidget> CreateSequencerDrawerWidget();
 
 	/** Gets sequencer widget, for anim drawer */
-	TSharedRef<SWidget> OnGetWidgetAnimSequencer();
+	UE_API TSharedRef<SWidget> OnGetWidgetAnimSequencer();
 
 	/** Adds external widget whose lifetime should be managed by this editor */
-	void AddExternalEditorWidget(FName ID, TSharedRef<SWidget> InExternalWidget);
+	UE_API void AddExternalEditorWidget(FName ID, TSharedRef<SWidget> InExternalWidget);
 
 	/** Removes external widget whose lifetime should be managed by this editor */
-	int32 RemoveExternalEditorWidget(FName ID);
+	UE_API int32 RemoveExternalEditorWidget(FName ID);
 
 	/** Gets external widget whose lifetime should be managed by this editor, NullWidget if not found */
-	TSharedPtr<SWidget> GetExternalEditorWidget(FName ID);
+	UE_API TSharedPtr<SWidget> GetExternalEditorWidget(FName ID);
 
 	/** Toggles Anim Drawer, only used for keyboard shortcut */
-	void ToggleAnimDrawer();
+	UE_API void ToggleAnimDrawer();
 
 	/** Callback for when widget animation list has been updated */
-	void NotifyWidgetAnimListChanged();
+	UE_API void NotifyWidgetAnimListChanged();
 
 	UE_DEPRECATED(5.2, "OnWidgetAnimSequencerOpened is deprecated, please use OnWidgetAnimDrawerSequencerOpened instead.")
-	void OnWidgetAnimSequencerOpened(FName StatusBarWithDrawerName);
+	UE_API void OnWidgetAnimSequencerOpened(FName StatusBarWithDrawerName);
 
 	UE_DEPRECATED(5.2, "OnWidgetAnimSequencerDismissed is deprecated, please use OnWidgetAnimDrawerSequencerDismissed instead.")
-	void OnWidgetAnimSequencerDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
+	UE_API void OnWidgetAnimSequencerDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 
 	/** Callback for anim drawer opening */
-	void OnWidgetAnimDrawerSequencerOpened(FName StatusBarWithDrawerName);
+	UE_API void OnWidgetAnimDrawerSequencerOpened(FName StatusBarWithDrawerName);
 
 	/** Callback for anim drawer closing */
-	void OnWidgetAnimDrawerSequencerDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
+	UE_API void OnWidgetAnimDrawerSequencerDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 
 	/** Callback for anim tab closing */
-	void OnWidgetAnimTabSequencerClosed(TSharedRef<SDockTab> ClosedTab);
+	UE_API void OnWidgetAnimTabSequencerClosed(TSharedRef<SDockTab> ClosedTab);
 
 	/** Callback for anim tab opening */
-	void OnWidgetAnimTabSequencerOpened();
+	UE_API void OnWidgetAnimTabSequencerOpened();
 
 	/**
 	 * The widget we're now hovering over in any particular context, allows multiple views to 
 	 * synchronize feedback on where that widget is in their representation.
 	 */
-	void SetHoveredWidget(FWidgetReference& InHoveredWidget);
+	UE_API void SetHoveredWidget(FWidgetReference& InHoveredWidget);
 
-	void ClearHoveredWidget();
+	UE_API void ClearHoveredWidget();
 
 	/** @return The widget that is currently being hovered over (either in the designer or hierarchy) */
-	const FWidgetReference& GetHoveredWidget() const;
+	UE_API const FWidgetReference& GetHoveredWidget() const;
 
-	void AddPostDesignerLayoutAction(TFunction<void()> Action);
+	UE_API void AddPostDesignerLayoutAction(TFunction<void()> Action);
 
-	void OnEnteringDesigner();
+	UE_API void OnEnteringDesigner();
 
-	TArray< TFunction<void()> >& GetQueuedDesignerActions();
+	UE_API TArray< TFunction<void()> >& GetQueuedDesignerActions();
 
 	/** Get the current designer flags that are in effect for the current user widget we're editing. */
-	EWidgetDesignFlags GetCurrentDesignerFlags() const;
+	UE_API EWidgetDesignFlags GetCurrentDesignerFlags() const;
 
-	bool GetShowDashedOutlines() const;
-	void SetShowDashedOutlines(bool Value);
+	UE_API bool GetShowDashedOutlines() const;
+	UE_API void SetShowDashedOutlines(bool Value);
 
-	bool GetIsRespectingLocks() const;
-	void SetIsRespectingLocks(bool Value);
+	UE_API bool GetIsRespectingLocks() const;
+	UE_API void SetIsRespectingLocks(bool Value);
 
 	TSharedPtr<FPaletteViewModel> GetPaletteViewModel() { return PaletteViewModel; };
 	TSharedPtr<FLibraryViewModel> GetLibraryViewModel() { return LibraryViewModel; };
 
-	void CreateEditorModeManager() override;
+	UE_API void CreateEditorModeManager() override;
 
 	/** Get the relative info for the Debug mode. */
 	TSharedPtr<UE::UMG::Editor::FPreviewMode> GetPreviewMode() const { return PreviewMode; }
@@ -296,135 +298,135 @@ public:
 	FVector2D PasteDropLocation;
 
 protected:
-	virtual void InitalizeExtenders() override;
-	TSharedPtr<FExtender> CreateMenuExtender();
-	void FillFileMenu(FMenuBuilder& MenuBuilder);
-	void FillAssetMenu(FMenuBuilder& MenuBuilder);
-	void BindToolkitCommands();
+	UE_API virtual void InitalizeExtenders() override;
+	UE_API TSharedPtr<FExtender> CreateMenuExtender();
+	UE_API void FillFileMenu(FMenuBuilder& MenuBuilder);
+	UE_API void FillAssetMenu(FMenuBuilder& MenuBuilder);
+	UE_API void BindToolkitCommands();
 
-	void TakeSnapshot();
-	void CaptureThumbnail();
-	void ClearThumbnail();
-	bool IsImageUsedAsThumbnail();
-	bool IsPreviewWidgetInitialized();
+	UE_API void TakeSnapshot();
+	UE_API void CaptureThumbnail();
+	UE_API void ClearThumbnail();
+	UE_API bool IsImageUsedAsThumbnail();
+	UE_API bool IsPreviewWidgetInitialized();
 
-	void CustomizeWidgetCompileOptions(FMenuBuilder& InMenuBuilder);
+	UE_API void CustomizeWidgetCompileOptions(FMenuBuilder& InMenuBuilder);
 
-	static void AddCreateCompileTabSubMenu(FMenuBuilder& InMenuBuilder);
-	static void AddDismissCompileTabSubMenu(FMenuBuilder& InMenuBuilder);
-	static void SetDismissOnCompileSetting(EDisplayOnCompile InDismissOnCompile);
-	static void SetCreateOnCompileSetting(EDisplayOnCompile InCreateOnCompile);
-	static bool IsDismissOnCompileSet(EDisplayOnCompile InDismissOnCompile);
-	static bool IsCreateOnCompileSet(EDisplayOnCompile InCreateOnCompile);
+	static UE_API void AddCreateCompileTabSubMenu(FMenuBuilder& InMenuBuilder);
+	static UE_API void AddDismissCompileTabSubMenu(FMenuBuilder& InMenuBuilder);
+	static UE_API void SetDismissOnCompileSetting(EDisplayOnCompile InDismissOnCompile);
+	static UE_API void SetCreateOnCompileSetting(EDisplayOnCompile InCreateOnCompile);
+	static UE_API bool IsDismissOnCompileSet(EDisplayOnCompile InDismissOnCompile);
+	static UE_API bool IsCreateOnCompileSet(EDisplayOnCompile InCreateOnCompile);
 
-	void OpenCreateNativeBaseClassDialog();
-	void OnCreateNativeBaseClassSuccessfully(const FString& InClassName, const FString& InClassPath, const FString& InModuleName);
-	TSharedPtr<ISequencer> CreateSequencerWidgetInternal();
+	UE_API void OpenCreateNativeBaseClassDialog();
+	UE_API void OnCreateNativeBaseClassSuccessfully(const FString& InClassName, const FString& InClassPath, const FString& InModuleName);
+	UE_API TSharedPtr<ISequencer> CreateSequencerWidgetInternal();
 
 	//~ Begin FBlueprintEditor interface
-	virtual void RegisterApplicationModes(const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode, bool bNewlyCreated = false) override;
-	virtual FGraphAppearanceInfo GetGraphAppearance(class UEdGraph* InGraph) const override;
-	virtual TSubclassOf<UEdGraphSchema> GetDefaultSchemaClass() const override;
+	UE_API virtual void RegisterApplicationModes(const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode, bool bNewlyCreated = false) override;
+	UE_API virtual FGraphAppearanceInfo GetGraphAppearance(class UEdGraph* InGraph) const override;
+	UE_API virtual TSubclassOf<UEdGraphSchema> GetDefaultSchemaClass() const override;
 	//~ End FBlueprintEditor interface
 
 private:
-	bool CanDeleteSelectedWidgets();
-	void DeleteSelectedWidgets();
+	UE_API bool CanDeleteSelectedWidgets();
+	UE_API void DeleteSelectedWidgets();
 
-	bool CanCopySelectedWidgets();
-	void CopySelectedWidgets();
+	UE_API bool CanCopySelectedWidgets();
+	UE_API void CopySelectedWidgets();
 
-	bool CanPasteWidgets();
-	void PasteWidgets();
+	UE_API bool CanPasteWidgets();
+	UE_API void PasteWidgets();
 
-	bool CanCutSelectedWidgets();
-	void CutSelectedWidgets();
+	UE_API bool CanCutSelectedWidgets();
+	UE_API void CutSelectedWidgets();
 
-	bool CanDuplicateSelectedWidgets();
-	void DuplicateSelectedWidgets();
+	UE_API bool CanDuplicateSelectedWidgets();
+	UE_API void DuplicateSelectedWidgets();
 
-	void OnFindWidgetReferences(bool bSearchAllBlueprints, const EGetFindReferenceSearchStringFlags Flags);
-	bool CanFindWidgetReferences() const;
+	UE_API void OnFindWidgetReferences(bool bSearchAllBlueprints, const EGetFindReferenceSearchStringFlags Flags);
+	UE_API bool CanFindWidgetReferences() const;
 
 	/** Is creating a native base class for the current widget blueprint allowed */
-	bool CanCreateNativeBaseClass() const;
+	UE_API bool CanCreateNativeBaseClass() const;
 
 	/** Whether menu to create a native base class is visible */
-	bool IsCreateNativeBaseClassVisible() const;
+	UE_API bool IsCreateNativeBaseClassVisible() const;
 
 private:
 	/** Called whenever the blueprint is structurally changed. */
-	virtual void OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled = false ) override;
+	UE_API virtual void OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled = false ) override;
 
 	/** Called when objects need to be swapped out for new versions, like after a blueprint recompile. */
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 	/** Destroy the current preview GUI object */
-	void DestroyPreview();
+	UE_API void DestroyPreview();
 
 	/** Tick the current preview GUI object */
-	void UpdatePreview(UBlueprint* InBlueprint, bool bInForceFullUpdate);
+	UE_API void UpdatePreview(UBlueprint* InBlueprint, bool bInForceFullUpdate);
 
 	/** Populates the sequencer add menu. */
-	void OnGetAnimationAddMenuContent(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer);
+	UE_API void OnGetAnimationAddMenuContent(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer);
 
 	/** Populates sequencer menu when added with objects. Used to handle case where widget is deleted so it's 
 	    Object * is null.*/
-	void OnBuildCustomContextMenuForGuid(FMenuBuilder& MenuBuilder,FGuid ObjectBinding);
+	UE_API void OnBuildCustomContextMenuForGuid(FMenuBuilder& MenuBuilder,FGuid ObjectBinding);
 
 	/** Populates the sequencer add submenu for the big list of widgets. */
-	void OnGetAnimationAddMenuContentAllWidgets(FMenuBuilder& MenuBuilder);
+	UE_API void OnGetAnimationAddMenuContentAllWidgets(FMenuBuilder& MenuBuilder);
 
 	/** Adds the supplied UObject to the current animation. */
-	void AddObjectToAnimation(UObject* ObjectToAnimate);
+	UE_API void AddObjectToAnimation(UObject* ObjectToAnimate);
 
 	/** Gets the extender to use for sequencers context sensitive menus and toolbars. */
-	TSharedRef<FExtender> GetAddTrackSequencerExtender(const TSharedRef<FUICommandList> CommandList, const TArray<UObject*> ContextSensitiveObjects);
+	UE_API TSharedRef<FExtender> GetAddTrackSequencerExtender(const TSharedRef<FUICommandList> CommandList, const TArray<UObject*> ContextSensitiveObjects);
 
 	/** Extends the sequencer add track menu. */
-	void ExtendSequencerAddTrackMenu( FMenuBuilder& AddTrackMenuBuilder, const TArray<UObject*> ContextObjects );
+	UE_API void ExtendSequencerAddTrackMenu( FMenuBuilder& AddTrackMenuBuilder, const TArray<UObject*> ContextObjects );
 
 	/** Binds additional widgets to a track of the same type */
-	void AddWidgetsToTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
+	UE_API void AddWidgetsToTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
 
 	/** Unbind widgets from a track*/
-	void RemoveWidgetsFromTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
+	UE_API void RemoveWidgetsFromTrack(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
 
 	/** Remove all bindings from a track */
-	void RemoveAllWidgetsFromTrack(FGuid ObjectId);
+	UE_API void RemoveAllWidgetsFromTrack(FGuid ObjectId);
 
 	/** Remove any missing bindings from a track */
-	void RemoveMissingWidgetsFromTrack(FGuid ObjectId);
+	UE_API void RemoveMissingWidgetsFromTrack(FGuid ObjectId);
 	
 	/** Replace current widget bindings on a track with new widget bindings */
-	void ReplaceTrackWithWidgets(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
+	UE_API void ReplaceTrackWithWidgets(const TArray<FWidgetReference> Widgets, FGuid ObjectId);
 
 	/** Dynamic binding */
-	void AddDynamicPossessionMenu(FMenuBuilder& MenuBuilder, FGuid ObjectId);
+	UE_API void AddDynamicPossessionMenu(FMenuBuilder& MenuBuilder, FGuid ObjectId);
 
 	/** Add an animation track for the supplied slot to the current animation. */
-	void AddSlotTrack( UPanelSlot* Slot );
+	UE_API void AddSlotTrack( UPanelSlot* Slot );
 
 	/** Add an animation track for the supplied slot to the current animation. */
 	void AddSlotTrack(TObjectPtr<UPanelSlot> Slot) { return AddSlotTrack(Slot.Get()); }
 
 	/** Add an animation track for the supplied material property path to the current animation. */
-	void AddMaterialTrack( UWidget* Widget, TArray<FProperty*> MaterialPropertyPath, FText MaterialPropertyDisplayName );
+	UE_API void AddMaterialTrack( UWidget* Widget, TArray<FProperty*> MaterialPropertyPath, FText MaterialPropertyDisplayName );
 
 	/** Handler which is called whenever sequencer movie scene data changes. */
-	void OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType);
+	UE_API void OnMovieSceneDataChanged(EMovieSceneDataChangeType DataChangeType);
 
 	/** Handler which is called whenever sequencer binding is pasted. */
-	void OnMovieSceneBindingsPasted(const TArray<FMovieSceneBinding>& BindingsPasted);
+	UE_API void OnMovieSceneBindingsPasted(const TArray<FMovieSceneBinding>& BindingsPasted);
 
 	/** Fire off when sequencer selection changed */
-	void SyncSelectedWidgetsWithSequencerSelection(TArray<FGuid> ObjectGuids);
+	UE_API void SyncSelectedWidgetsWithSequencerSelection(TArray<FGuid> ObjectGuids);
 
 	/** Tell sequencer the selected widgets changed */
-	void SyncSequencerSelectionToSelectedWidgets();
+	UE_API void SyncSequencerSelectionToSelectedWidgets();
 
 	/** Tell sequencers movie data changed */
-	void SyncSequencersMovieSceneData();
+	UE_API void SyncSequencersMovieSceneData();
 
 	/** Get the animation playback context */
 	UObject* GetAnimationPlaybackContext() const { return GetPreview(); }
@@ -433,10 +435,10 @@ private:
 	TArray<UObject*> GetAnimationEventContexts() const { TArray<UObject*> EventContexts; EventContexts.Add(GetPreview()); return EventContexts; }
 	
 	/** Update the name of a track to reflect changes in bindings */
-	void UpdateTrackName(FGuid ObjectId);
+	UE_API void UpdateTrackName(FGuid ObjectId);
 
 	/* Called after changing dynamic binding properties*/
-	void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct, FGuid ObjectId);
+	UE_API void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct, FGuid ObjectId);
 
 private:
 	/** The preview scene that owns the preview GUI */
@@ -550,3 +552,5 @@ private:
 	/** True when the selected object is the preview widget. Used to restore selection after refreshing the preview.*/
 	bool bIsPreviewWidgetSelected;
 };
+
+#undef UE_API

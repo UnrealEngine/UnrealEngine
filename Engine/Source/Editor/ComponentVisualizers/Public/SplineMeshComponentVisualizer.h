@@ -13,6 +13,8 @@
 #include "Math/UnrealMathSSE.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API COMPONENTVISUALIZERS_API
+
 class AActor;
 class FEditorViewportClient;
 class FPrimitiveDrawInterface;
@@ -26,7 +28,7 @@ struct FViewportClick;
 /** Base class for clickable spline mesh component editing proxies */
 struct HSplineMeshVisProxy : public HComponentVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineMeshVisProxy(const UActorComponent* InComponent)
 	: HComponentVisProxy(InComponent, HPP_Wireframe)
@@ -36,7 +38,7 @@ struct HSplineMeshVisProxy : public HComponentVisProxy
 /** Proxy for a spline mesh component key */
 struct HSplineMeshKeyProxy : public HSplineMeshVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineMeshKeyProxy(const UActorComponent* InComponent, int32 InKeyIndex) 
 		: HSplineMeshVisProxy(InComponent)
@@ -49,7 +51,7 @@ struct HSplineMeshKeyProxy : public HSplineMeshVisProxy
 /** Proxy for a tangent handle */
 struct HSplineMeshTangentHandleProxy : public HSplineMeshVisProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( UE_API );
 
 	HSplineMeshTangentHandleProxy(const UActorComponent* InComponent, int32 InKeyIndex, bool bInArriveTangent)
 		: HSplineMeshVisProxy(InComponent)
@@ -62,34 +64,34 @@ struct HSplineMeshTangentHandleProxy : public HSplineMeshVisProxy
 };
 
 /** SplineMeshComponent visualizer/edit functionality */
-class COMPONENTVISUALIZERS_API FSplineMeshComponentVisualizer : public FComponentVisualizer
+class FSplineMeshComponentVisualizer : public FComponentVisualizer
 {
 public:
-	FSplineMeshComponentVisualizer();
-	virtual ~FSplineMeshComponentVisualizer();
+	UE_API FSplineMeshComponentVisualizer();
+	UE_API virtual ~FSplineMeshComponentVisualizer();
 
 	//~ Begin FComponentVisualizer Interface
-	virtual void OnRegister() override;
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
-	virtual void EndEditing() override;
-	virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
-	virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
-	virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
-	virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
-	virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
+	UE_API virtual void EndEditing() override;
+	UE_API virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
+	UE_API virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const override;
+	UE_API virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
+	UE_API virtual bool HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
+	UE_API virtual TSharedPtr<SWidget> GenerateContextMenu() const override;
 	//~ End FComponentVisualizer Interface
 
 	/** Get the spline component we are currently editing */
-	USplineMeshComponent* GetEditedSplineMeshComponent() const;
+	UE_API USplineMeshComponent* GetEditedSplineMeshComponent() const;
 
 protected:
 
 	/** Get a spline object for the specified spline mesh component */
-	FInterpCurveVector GetSpline(const USplineMeshComponent* SplineMeshComp) const;
+	UE_API FInterpCurveVector GetSpline(const USplineMeshComponent* SplineMeshComp) const;
 
 	/** Syncs changes made by the visualizer in the actual component */
-	void NotifyComponentModified();
+	UE_API void NotifyComponentModified();
 
 	/** Property path from the parent actor to the component */
 	FComponentPropertyPath SplineMeshPropertyPath;
@@ -113,3 +115,5 @@ protected:
 	/** The type of the selected tangent handle */
 	ESelectedTangentHandle::Type SelectedTangentHandleType;
 };
+
+#undef UE_API

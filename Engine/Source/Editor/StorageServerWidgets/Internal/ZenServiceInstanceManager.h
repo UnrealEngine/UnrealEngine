@@ -4,15 +4,17 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API STORAGESERVERWIDGETS_API
+
 namespace UE::Zen { class FZenServiceInstance; }
 
 namespace UE::Zen
 {
 
-class STORAGESERVERWIDGETS_API FServiceInstanceManager
+class FServiceInstanceManager
 {
 public:
-	TSharedPtr<FZenServiceInstance> GetZenServiceInstance() const;
+	UE_API TSharedPtr<FZenServiceInstance> GetZenServiceInstance() const;
 private:
 	mutable uint16 CurrentPort = 0;
 	mutable TSharedPtr<FZenServiceInstance> CurrentInstance;
@@ -20,3 +22,4 @@ private:
 
 } // namespace UE::Zen
 
+#undef UE_API

@@ -285,17 +285,17 @@ public:
 	/** 
 	 * Regenerates the parameter arrays. 
 	 */
-	virtual	UNREALED_API void RegenerateArrays() {}
+	virtual	void RegenerateArrays() {}
 
 #if WITH_EDITOR
 	/** Sets back to zero the overrides for any parameters copied out of the layer stack */
-	UNREALED_API virtual void CleanParameterStack(int32 Index, EMaterialParameterAssociation MaterialType) { }
+	virtual void CleanParameterStack(int32 Index, EMaterialParameterAssociation MaterialType) { }
 
 	/** Copies the overrides for any parameters copied out of the layer stack from the layer or blend */
-	UNREALED_API virtual void ResetOverrides(int32 Index, EMaterialParameterAssociation MaterialType) {}
+	virtual void ResetOverrides(int32 Index, EMaterialParameterAssociation MaterialType) {}
 	
 	/** Copies the parameter array values back to the source instance. */
-	UNREALED_API virtual void CopyToSourceInstance(const bool bForceStaticPermutationUpdate = false) {}
+	virtual void CopyToSourceInstance(const bool bForceStaticPermutationUpdate = false) {}
 	
 #endif
 };

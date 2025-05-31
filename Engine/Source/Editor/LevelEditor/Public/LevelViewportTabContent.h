@@ -6,6 +6,8 @@
 #include "LevelViewportLayout.h"
 #include "EditorViewportTabContent.h"
 
+#define UE_API LEVELEDITOR_API
+
 class ILevelEditor;
 class FEditorViewportLayout;
 
@@ -13,28 +15,30 @@ class FEditorViewportLayout;
  * Represents the content in a viewport tab in the level editor.
  * Each SDockTab holding viewports in the level editor contains and owns one of these.
  */
-class LEVELEDITOR_API FLevelViewportTabContent : public FEditorViewportTabContent
+class FLevelViewportTabContent : public FEditorViewportTabContent
 {
 public:
-	~FLevelViewportTabContent();
+	UE_API ~FLevelViewportTabContent();
 
 	/** Starts the tab content object and creates the initial layout based on the layout string */
-	virtual void Initialize(AssetEditorViewportFactoryFunction Func, TSharedPtr<SDockTab> InParentTab, const FString& InLayoutString) override;
+	UE_API virtual void Initialize(AssetEditorViewportFactoryFunction Func, TSharedPtr<SDockTab> InParentTab, const FString& InLayoutString) override;
 
-	virtual void BindViewportLayoutCommands(FUICommandList& InOutCommandList, FName ViewportConfigKey) override;
+	UE_API virtual void BindViewportLayoutCommands(FUICommandList& InOutCommandList, FName ViewportConfigKey) override;
 
 protected:
-	virtual TSharedPtr<FEditorViewportLayout> FactoryViewportLayout(bool bIsSwitchingLayouts) override;
-	virtual FName GetLayoutTypeNameFromLayoutString() const override;
+	UE_API virtual TSharedPtr<FEditorViewportLayout> FactoryViewportLayout(bool bIsSwitchingLayouts) override;
+	UE_API virtual FName GetLayoutTypeNameFromLayoutString() const override;
 
-	void OnLayoutStartChange(bool bSwitchingLayouts);
-	void OnLayoutChanged();
+	UE_API void OnLayoutStartChange(bool bSwitchingLayouts);
+	UE_API void OnLayoutChanged();
 
 private:
-	void OnUIActionSetViewportConfiguration(FName InConfigurationName);
-	FName GetViewportTypeWithinLayout(FName InConfigKey) const;
-	void OnUIActionSetViewportTypeWithinLayout(FName InConfigKey, FName InLayoutType);
-	bool IsViewportTypeWithinLayoutEqual(FName InConfigName, FName InLayoutType) const;
-	bool IsViewportConfigurationChecked(FName InLayoutType) const;
-	bool IsLayoutMaximized() const;
+	UE_API void OnUIActionSetViewportConfiguration(FName InConfigurationName);
+	UE_API FName GetViewportTypeWithinLayout(FName InConfigKey) const;
+	UE_API void OnUIActionSetViewportTypeWithinLayout(FName InConfigKey, FName InLayoutType);
+	UE_API bool IsViewportTypeWithinLayoutEqual(FName InConfigName, FName InLayoutType) const;
+	UE_API bool IsViewportConfigurationChecked(FName InLayoutType) const;
+	UE_API bool IsLayoutMaximized() const;
 };
+
+#undef UE_API

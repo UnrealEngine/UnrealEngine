@@ -16,19 +16,21 @@
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+#define UE_API KISMET_API
+
 class AActor;
 class FBlueprintEditor;
 class FTabManager;
 class UActorComponent;
 
-struct KISMET_API FBlueprintEditorApplicationModes
+struct FBlueprintEditorApplicationModes
 {
 	// Mode identifiers
-	static const FName StandardBlueprintEditorMode;
-	static const FName BlueprintDefaultsMode;
-	static const FName BlueprintComponentsMode;
-	static const FName BlueprintInterfaceMode;
-	static const FName BlueprintMacroMode;
+	static UE_API const FName StandardBlueprintEditorMode;
+	static UE_API const FName BlueprintDefaultsMode;
+	static UE_API const FName BlueprintComponentsMode;
+	static UE_API const FName BlueprintInterfaceMode;
+	static UE_API const FName BlueprintMacroMode;
 	static FText GetLocalizedMode( const FName InMode )
 	{
 		static TMap< FName, FText > LocModes;
@@ -53,14 +55,14 @@ private:
 
 
 
-class KISMET_API FBlueprintEditorApplicationMode : public FApplicationMode
+class FBlueprintEditorApplicationMode : public FApplicationMode
 {
 public:
-	FBlueprintEditorApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName, FText(*GetLocalizedMode)(const FName), const bool bRegisterViewport = true, const bool bRegisterDefaultsTab = true);
+	UE_API FBlueprintEditorApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName, FText(*GetLocalizedMode)(const FName), const bool bRegisterViewport = true, const bool bRegisterDefaultsTab = true);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 public:
 
 protected:
@@ -77,13 +79,13 @@ protected:
 };
 
 
-class KISMET_API FBlueprintDefaultsApplicationMode : public FApplicationMode
+class FBlueprintDefaultsApplicationMode : public FApplicationMode
 {
 public:
-	FBlueprintDefaultsApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
+	UE_API FBlueprintDefaultsApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PostActivateMode() override;
 public:
 
 protected:
@@ -94,17 +96,17 @@ protected:
 };
 
 
-class KISMET_API FBlueprintComponentsApplicationMode : public FApplicationMode
+class FBlueprintComponentsApplicationMode : public FApplicationMode
 {
 public:
-	FBlueprintComponentsApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
+	UE_API FBlueprintComponentsApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 
 	TSharedPtr<FBlueprintEditor> GetBlueprintEditor() const { return MyBlueprintEditor.Pin(); }
-	AActor* GetPreviewActor() const;
+	UE_API AActor* GetPreviewActor() const;
 protected:
 	TWeakPtr<FBlueprintEditor> MyBlueprintEditor;
 
@@ -114,14 +116,14 @@ protected:
 	TArray<TWeakObjectPtr<const UActorComponent>> CachedComponentSelection;
 };
 
-class KISMET_API FBlueprintInterfaceApplicationMode : public FApplicationMode
+class FBlueprintInterfaceApplicationMode : public FApplicationMode
 {
 public:
-	FBlueprintInterfaceApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName = FBlueprintEditorApplicationModes::BlueprintInterfaceMode, FText(*GetLocalizedMode)(const FName) = FBlueprintEditorApplicationModes::GetLocalizedMode);
+	UE_API FBlueprintInterfaceApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName = FBlueprintEditorApplicationModes::BlueprintInterfaceMode, FText(*GetLocalizedMode)(const FName) = FBlueprintEditorApplicationModes::GetLocalizedMode);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 public:
 
 protected:
@@ -131,14 +133,14 @@ protected:
 	FWorkflowAllowedTabSet BlueprintInterfaceTabFactories;
 };
 
-class KISMET_API FBlueprintMacroApplicationMode : public FApplicationMode
+class FBlueprintMacroApplicationMode : public FApplicationMode
 {
 public:
-	FBlueprintMacroApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
+	UE_API FBlueprintMacroApplicationMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 public:
 
 protected:
@@ -148,14 +150,14 @@ protected:
 	FWorkflowAllowedTabSet BlueprintMacroTabFactories;
 };
 
-class KISMET_API FBlueprintEditorUnifiedMode : public FApplicationMode
+class FBlueprintEditorUnifiedMode : public FApplicationMode
 {
 public:
-	FBlueprintEditorUnifiedMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName, FText(*GetLocalizedMode)( const FName ), const bool bRegisterViewport = true);
+	UE_API FBlueprintEditorUnifiedMode(TSharedPtr<class FBlueprintEditor> InBlueprintEditor, FName InModeName, FText(*GetLocalizedMode)( const FName ), const bool bRegisterViewport = true);
 
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	virtual void PreDeactivateMode() override;
-	virtual void PostActivateMode() override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void PreDeactivateMode() override;
+	UE_API virtual void PostActivateMode() override;
 public:
 
 protected:
@@ -170,3 +172,5 @@ protected:
 	// Set of spawnable tabs only usable in blueprint editing mode (not useful in Persona, etc...)
 	FWorkflowAllowedTabSet BlueprintEditorOnlyTabFactories;
 };
+
+#undef UE_API

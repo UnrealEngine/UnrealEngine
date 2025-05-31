@@ -35,7 +35,7 @@ struct FCreateOutlinerColumnParams
 /**
 * Interface for sequencer outliner columns.
 */
-class SEQUENCERCORE_API IOutlinerColumn : public TSharedFromThis<IOutlinerColumn>
+class IOutlinerColumn : public TSharedFromThis<IOutlinerColumn>
 {
 
 public:

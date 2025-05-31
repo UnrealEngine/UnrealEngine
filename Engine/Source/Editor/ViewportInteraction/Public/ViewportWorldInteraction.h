@@ -19,6 +19,8 @@
 #include "GenericPlatform/ICursor.h"
 #include "ViewportWorldInteraction.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 namespace ViewportWorldActionTypes
 {
 	static const FName NoAction( "NoAction" );
@@ -43,37 +45,37 @@ enum class EViewportWorldInteractionType : uint8
 	Legacy = 1
 };
 
-UCLASS(BlueprintType, Transient)
-class VIEWPORTINTERACTION_API UViewportWorldInteraction : public UEditorWorldExtension
+UCLASS(MinimalAPI, BlueprintType, Transient)
+class UViewportWorldInteraction : public UEditorWorldExtension
 {
 	GENERATED_BODY()
 
 public:
 
-	UViewportWorldInteraction();
+	UE_API UViewportWorldInteraction();
 	// UEditorExtension overrides
-	virtual void Init() override;
-	virtual void Shutdown() override;
-	virtual void Tick( float DeltaSeconds ) override;
+	UE_API virtual void Init() override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Tick( float DeltaSeconds ) override;
 
 	/** Initialize colors */
-	void InitColors();
+	UE_API void InitColors();
 
 	/** Adds interactor to the worldinteraction */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void AddInteractor( UViewportInteractor* Interactor );
+	UE_API void AddInteractor( UViewportInteractor* Interactor );
 
 	/** Removes interactor from the worldinteraction and removes the interactor from its paired interactor if any */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void RemoveInteractor( UViewportInteractor* Interactor );
+	UE_API void RemoveInteractor( UViewportInteractor* Interactor );
 
 	/** Creates an interactor for the mouse cursor.  If one already exists, this will add a reference to it.  Remember to
 	    call ReleaseMouseCursorInteractor() when you're done. */
-	void AddMouseCursorInteractor();
+	UE_API void AddMouseCursorInteractor();
 
 	/** When you're finished with the mouse cursor interactor, call this to release it.  It will be destroyed unless
 	    another system is still using it */
-	void ReleaseMouseCursorInteractor();
+	UE_API void ReleaseMouseCursorInteractor();
 
 	/** Gets the event for hovering update which is broadcasted for each interactor */
 	DECLARE_EVENT_ThreeParams( UViewportWorldInteraction, FOnVIHoverUpdate, class UViewportInteractor* /* Interactor */, FVector& /* OutHoverImpactPoint */, bool& /* bWasHandled */ );
@@ -117,7 +119,7 @@ public:
 
 	/** Sets the system that should be used to transform objects in the scene.  Only one can be active at a time.  If you pass
 	    nullptr, a default transformer for actors/components will be enabled */
-	void SetTransformer( class UViewportTransformer* NewTransformer );
+	UE_API void SetTransformer( class UViewportTransformer* NewTransformer );
 
 	/** @return	Gets the currently active transformer object */
 	const UViewportTransformer* GetTransformer() const
@@ -127,13 +129,13 @@ public:
 
 	/** Sets the list of objects that this system will be responsible for transforming when interacting using the
 	    gizmo or directly on the objects */
-	void SetTransformables( TArray< TUniquePtr< FViewportTransformable > >&& NewTransformables, const bool bNewObjectsSelected );
+	UE_API void SetTransformables( TArray< TUniquePtr< FViewportTransformable > >&& NewTransformables, const bool bNewObjectsSelected );
 
 	/** When using VR, this sets the viewport client that's been "possessed" by the head mounted display.  Only valid when VR is enabled. */
-	void SetDefaultOptionalViewportClient( const TSharedPtr<class FEditorViewportClient>& InEditorViewportClient );
+	UE_API void SetDefaultOptionalViewportClient( const TSharedPtr<class FEditorViewportClient>& InEditorViewportClient );
 
 	/** Pairs to interactors by setting	the other interactor for each interactor */
-	void PairInteractors( UViewportInteractor* FirstInteractor, UViewportInteractor* SecondInteractor );
+	UE_API void PairInteractors( UViewportInteractor* FirstInteractor, UViewportInteractor* SecondInteractor );
 
 	/**
 	 * Adds an actor to the list of actors to never allow an interactor to hit in the scene.  No selection.  No hover.
@@ -142,7 +144,7 @@ public:
 	 * @param	ActorToExcludeFromHitTests	The actor that should be forever excluded from hit tests
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void AddActorToExcludeFromHitTests( AActor* ActorToExcludeFromHitTests );
+	UE_API void AddActorToExcludeFromHitTests( AActor* ActorToExcludeFromHitTests );
 
 	/** @return	Returns the list of actors that should never be included in interctor hit tests (hovering or selection) */
 	const TArray<TWeakObjectPtr<AActor>>& GetActorsToExcludeFromHitTest() const
@@ -154,48 +156,48 @@ public:
 	// Input
  	//
 
-	virtual bool InputKey( FEditorViewportClient* InViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event ) override;
-	virtual bool InputAxis( FEditorViewportClient* InViewportClient, FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime ) override;
+	UE_API virtual bool InputKey( FEditorViewportClient* InViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event ) override;
+	UE_API virtual bool InputAxis( FEditorViewportClient* InViewportClient, FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime ) override;
 
 	/** Handles the key input from the Input Preprocessor*/
-	bool PreprocessedInputKey( const FKey Key, const EInputEvent Event );
+	UE_API bool PreprocessedInputKey( const FKey Key, const EInputEvent Event );
 
 	/** Handles the axis input from the Input Preprocessor*/
-	bool PreprocessedInputAxis( const int32 ControllerId, const FKey Key, const float Delta, const double DeltaTime );
+	UE_API bool PreprocessedInputAxis( const int32 ControllerId, const FKey Key, const float Delta, const double DeltaTime );
 
 	/** Gets the world space transform of the calibrated VR room origin.  When using a seated VR device, this will feel like the
 	camera's world transform (before any HMD positional or rotation adjustments are applied.) */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	FTransform GetRoomTransform() const;
+	UE_API FTransform GetRoomTransform() const;
 
 	/** Gets the transform of the viewport / user's HMD in room space */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	FTransform GetRoomSpaceHeadTransform() const;
+	UE_API FTransform GetRoomSpaceHeadTransform() const;
 
 	/** Gets the transform of the viewport / user's HMD in world space */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	FTransform GetHeadTransform() const;
+	UE_API FTransform GetHeadTransform() const;
 
 	/** Sets a new transform for the room so that the HMD is aligned to the new transform.
 		The Head is kept level to the ground and only rotated on the yaw */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void SetHeadTransform( const FTransform& NewHeadTransform );
+	UE_API void SetHeadTransform( const FTransform& NewHeadTransform );
 
 	/** Returns true if we actually are using VR and have a valid head location, meaning a call to GetHeadTransform() is valid */
-	bool HaveHeadTransform() const;
+	UE_API bool HaveHeadTransform() const;
 
 	/** Sets a new transform for the room, in world space.  This is basically setting the editor's camera transform for the viewport */
-	void SetRoomTransform( const FTransform& NewRoomTransform );
+	UE_API void SetRoomTransform( const FTransform& NewRoomTransform );
 
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void SetRoomTransformForNextFrame(const FTransform& NewRoomTransform);
+	UE_API void SetRoomTransformForNextFrame(const FTransform& NewRoomTransform);
 
 	/** Gets the world scale factor, which can be multiplied by a scale vector to convert to room space */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	float GetWorldScaleFactor() const;
+	UE_API float GetWorldScaleFactor() const;
 
 	/** Gets the currently used viewport */
-	FEditorViewportClient* GetDefaultOptionalViewportClient() const;
+	UE_API FEditorViewportClient* GetDefaultOptionalViewportClient() const;
 
 	/** Returns the Unreal controller ID for the motion controllers we're using */
 	int32 GetMotionControllerID() const
@@ -204,50 +206,50 @@ public:
 	}
 
 	/** Invokes the editor's undo system to undo the last change */
-	void Undo();
+	UE_API void Undo();
 
 	/** Redoes the last change */
-	void Redo();
+	UE_API void Redo();
 
 	/** Deletes all the selected objects */
-	void DeleteSelectedObjects();
+	UE_API void DeleteSelectedObjects();
 
 	/** Copies selected objects to the clipboard */
-	void Copy();
+	UE_API void Copy();
 
 	/** Pastes the clipboard contents into the scene */
-	void Paste();
+	UE_API void Paste();
 
 	/** Duplicates the selected objects */
-	void Duplicate();
+	UE_API void Duplicate();
 
 	/** Deselects all the current selected objects */
-	void Deselect();
+	UE_API void Deselect();
 
 	/** Called to finish a drag action with the specified interactor */
-	void StopDragging( class UViewportInteractor* Interactor );
+	UE_API void StopDragging( class UViewportInteractor* Interactor );
 
 	/** Starts dragging selected objects around.  Called when clicking and dragging on actors/gizmos in the world, or when placing new objects. */
-	void StartDragging( UViewportInteractor* Interactor, UActorComponent* ClickedTransformGizmoComponent, const FVector& HitLocation, const bool bIsPlacingNewObjects, const bool bAllowInterpolationWhenPlacing, const bool bShouldUseLaserImpactDrag, const bool bStartTransaction, const bool bWithGrabberSphere );
+	UE_API void StartDragging( UViewportInteractor* Interactor, UActorComponent* ClickedTransformGizmoComponent, const FVector& HitLocation, const bool bIsPlacingNewObjects, const bool bAllowInterpolationWhenPlacing, const bool bShouldUseLaserImpactDrag, const bool bStartTransaction, const bool bWithGrabberSphere );
 
 	DECLARE_EVENT_OneParam( UViewportWorldInteraction, FOnWorldScaleChanged, const float /* NewWorldToMetersScale */);
 	virtual FOnWorldScaleChanged& OnWorldScaleChanged() { return OnWorldScaleChangedEvent; };
 
 	/** Sets which transform gizmo coordinate space is used */
-	void SetTransformGizmoCoordinateSpace( const ECoordSystem NewCoordSystem );
+	UE_API void SetTransformGizmoCoordinateSpace( const ECoordSystem NewCoordSystem );
 
 	/** Returns which transform gizmo coordinate space we're using, world or local */
-	ECoordSystem GetTransformGizmoCoordinateSpace() const;
+	UE_API ECoordSystem GetTransformGizmoCoordinateSpace() const;
 
 	/** Returns the maximum user scale */
-	float GetMaxScale();
+	UE_API float GetMaxScale();
 
 	/** Returns the minimum user scale */
-	float GetMinScale();
+	UE_API float GetMinScale();
 
 	/** Sets GNewWorldToMetersScale */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	void SetWorldToMetersScale( const float NewWorldToMetersScale, const bool bCompensateRoomWorldScale = false );
+	UE_API void SetWorldToMetersScale( const float NewWorldToMetersScale, const bool bCompensateRoomWorldScale = false );
 
 	/** Tells the world interaction system to skip updates of world movement this frame.  This is useful if you've called
 	    SetWorldToMetersScale() yourself to set a static world scale, and the cached room-space transforms for the last
@@ -258,67 +260,67 @@ public:
 	}
 
 	/** Checks to see if we're allowed to interact with the specified component */
-	bool IsInteractableComponent( const UActorComponent* Component ) const;
+	UE_API bool IsInteractableComponent( const UActorComponent* Component ) const;
 
 	/** Gets the transform gizmo actor, or returns null if we currently don't have one */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	class ABaseTransformGizmo* GetTransformGizmoActor();
+	UE_API class ABaseTransformGizmo* GetTransformGizmoActor();
 
 	/** Sets whether the transform gizmo should be visible at all */
-	void SetTransformGizmoVisible( const bool bShouldBeVisible );
+	UE_API void SetTransformGizmoVisible( const bool bShouldBeVisible );
 
 	/** Returns whether the transform gizmo should be visible */
-	bool ShouldTransformGizmoBeVisible() const;
+	UE_API bool ShouldTransformGizmoBeVisible() const;
 
 	/** Returns whether the transform gizmo is actually visible right now.  This is different than whether it 'should' be
 	    visible, as the gizmo can be implicitly hidden if there are no selected objects, for example. */
-	bool IsTransformGizmoVisible() const;
+	UE_API bool IsTransformGizmoVisible() const;
 
 	/** Sets how large the transform gizmo is */
-	void SetTransformGizmoScale( const float NewScale );
+	UE_API void SetTransformGizmoScale( const float NewScale );
 
 	/** Returns the current transform gizmo scale */
-	float GetTransformGizmoScale() const;
+	UE_API float GetTransformGizmoScale() const;
 
 	/** Sets if objects are dragged with either hand since last time selecting something */
-	void SetDraggedSinceLastSelection( const bool bNewDraggedSinceLastSelection );
+	UE_API void SetDraggedSinceLastSelection( const bool bNewDraggedSinceLastSelection );
 
 	/** Sets the transform of the gizmo when starting drag */
-	void SetLastDragGizmoStartTransform( const FTransform NewLastDragGizmoStartTransform );
+	UE_API void SetLastDragGizmoStartTransform( const FTransform NewLastDragGizmoStartTransform );
 
 	/** Gets all the interactors */
 	UFUNCTION(BlueprintCallable, Category = "ViewportWorldInteraction")
-	const TArray<UViewportInteractor*>& GetInteractors() const;
+	UE_API const TArray<UViewportInteractor*>& GetInteractors() const;
 
 	/** Given a world space velocity vector, applies inertial damping to it to slow it down */
-	void ApplyVelocityDamping( FVector& Velocity, const bool bVelocitySensitive );
+	UE_API void ApplyVelocityDamping( FVector& Velocity, const bool bVelocitySensitive );
 
 	/** Gets the current Gizmo handle type */
-	EGizmoHandleTypes GetCurrentGizmoType() const;
+	UE_API EGizmoHandleTypes GetCurrentGizmoType() const;
 
 	/** Sets the current gizmo handle type */
-	void SetGizmoHandleType( const EGizmoHandleTypes InGizmoHandleType );
+	UE_API void SetGizmoHandleType( const EGizmoHandleTypes InGizmoHandleType );
 
 	/** Changes the transform gizmo class that it will change to next refresh */
-	void SetTransformGizmoClass( const TSubclassOf<ABaseTransformGizmo>& NewTransformGizmoClass );
+	UE_API void SetTransformGizmoClass( const TSubclassOf<ABaseTransformGizmo>& NewTransformGizmoClass );
 
 	/** Sets the currently dragged interactavle */
-	void SetDraggedInteractable( IViewportInteractableInterface* InDraggedInteractable, UViewportInteractor* Interactor );
+	UE_API void SetDraggedInteractable( IViewportInteractableInterface* InDraggedInteractable, UViewportInteractor* Interactor );
 
 	/** Check if there is another interactor hovering over the component */
-	bool IsOtherInteractorHoveringOverComponent( UViewportInteractor* Interactor, UActorComponent* Component ) const;
+	UE_API bool IsOtherInteractorHoveringOverComponent( UViewportInteractor* Interactor, UActorComponent* Component ) const;
 
 	/** Switch which transform gizmo coordinate space we're using. */
-	void CycleTransformGizmoCoordinateSpace();
+	UE_API void CycleTransformGizmoCoordinateSpace();
 
 	/** Figures out where to place an object when tracing it against the scene using a laser pointer */
-	bool FindPlacementPointUnderLaser( UViewportInteractor* Interactor, FVector& OutHitLocation );
+	UE_API bool FindPlacementPointUnderLaser( UViewportInteractor* Interactor, FVector& OutHitLocation );
 
 	/** Gets the tracking transactions */
-	FTrackingTransaction& GetTrackingTransaction();
+	UE_API FTrackingTransaction& GetTrackingTransaction();
 
 	/** Sets whether we should allow input events from the input preprocessor or not */
-	void SetUseInputPreprocessor( bool bInUseInputPreprocessor );
+	UE_API void SetUseInputPreprocessor( bool bInUseInputPreprocessor );
 
 	/** Gets a list of all of the objects we're currently interacting with, such as selected actors */
 	TArray< TUniquePtr< FViewportTransformable > >& GetTransformables()
@@ -327,72 +329,72 @@ public:
 	}
 
 	/** The ability to move and scale the world */
-	void AllowWorldMovement( bool bAllow );
+	UE_API void AllowWorldMovement( bool bAllow );
 
 	/** For other systems to check if the Viewport World Interaction system is currently aligning transformables to actors*/
-	bool AreAligningToActors() const;
+	UE_API bool AreAligningToActors() const;
 	/** For other systems to check if the Viewport World Interaction system currently has candidate actors selected */
-	bool HasCandidatesSelected();
+	UE_API bool HasCandidatesSelected();
 	/** If there are no currently selected candidates, use the currently selected actors as candidates. Otherwise, reset the candidates */
-	void SetSelectionAsCandidates();
+	UE_API void SetSelectionAsCandidates();
 
 	/** Gets the current delta time, so functions that don't get the delta time passed can still get it */
-	float GetCurrentDeltaTime() const;
+	UE_API float GetCurrentDeltaTime() const;
 
 	/** Getters and setters for whether or not to show the cursor on the viewport */
-	bool ShouldSuppressExistingCursor() const;
+	UE_API bool ShouldSuppressExistingCursor() const;
 	void SetShouldSuppressExistingCursor(const bool bInShouldSuppressCursor)
 	{
 		bShouldSuppressCursor = bInShouldSuppressCursor;
 	};
 
 	/** Getters and setters for whether or not to show the cursor on the viewport */
-	bool ShouldForceCursor() const;
-	void SetForceCursor(const bool bInShouldForceCursor);
+	UE_API bool ShouldForceCursor() const;
+	UE_API void SetForceCursor(const bool bInShouldForceCursor);
 
 	/** Gets the container for all the assets of ViewportInteraction. */
-	const UViewportInteractionAssetContainer& GetAssetContainer() const;
+	UE_API const UViewportInteractionAssetContainer& GetAssetContainer() const;
 
 	/** Static function to load the asset container */
-	static const UViewportInteractionAssetContainer* LoadAssetContainer();
+	static UE_API const UViewportInteractionAssetContainer* LoadAssetContainer();
 
 	/** Plays sound at location. */
-	void PlaySound(USoundBase* SoundBase, const FVector& InWorldLocation, const float InVolume = 1.0f);
+	UE_API void PlaySound(USoundBase* SoundBase, const FVector& InWorldLocation, const float InVolume = 1.0f);
 
 	/** Set if this world interaction is in VR. */
-	void SetInVR(const bool bInVR);
+	UE_API void SetInVR(const bool bInVR);
 
 	/** Get if this world interaction is in VR. */
-	bool IsInVR() const;
+	UE_API bool IsInVR() const;
 
-	FVector SnapLocation(const bool bLocalSpaceSnapping, const FVector& DesiredGizmoLocation, const FTransform &GizmoStartTransform, const FVector SnapGridBase, const bool bShouldConstrainMovement, const FVector AlignAxes);
+	UE_API FVector SnapLocation(const bool bLocalSpaceSnapping, const FVector& DesiredGizmoLocation, const FTransform &GizmoStartTransform, const FVector SnapGridBase, const bool bShouldConstrainMovement, const FVector AlignAxes);
 
 	/** Forces the VWI to fall back to standard desktop interactions */
-	void UseLegacyInteractions();
+	UE_API void UseLegacyInteractions();
 
 	/** Sets the VWI to use its own interactions */
-	void UseVWInteractions();
+	UE_API void UseVWInteractions();
 
 protected:
 
-	virtual void TransitionWorld(UWorld* NewWorld, EEditorWorldExtensionTransitionState TransitionState) override;
-	virtual void EnteredSimulateInEditor() override;
-	virtual void LeftSimulateInEditor(UWorld* SimulateWorld) override;
+	UE_API virtual void TransitionWorld(UWorld* NewWorld, EEditorWorldExtensionTransitionState TransitionState) override;
+	UE_API virtual void EnteredSimulateInEditor() override;
+	UE_API virtual void LeftSimulateInEditor(UWorld* SimulateWorld) override;
 
 private:
 
 	/** Called when the editor is closed */
-	void OnEditorClosed();
+	UE_API void OnEditorClosed();
 
 	/** Called every frame to update hover state */
-	void HoverTick( const float DeltaTime );
+	UE_API void HoverTick( const float DeltaTime );
 
 	/** Updates the interaction */
-	void InteractionTick( const float DeltaTime );
+	UE_API void InteractionTick( const float DeltaTime );
 
 	/** Called by the world interaction system when one of our components is dragged by the user.  If null is
 	    passed in then we'll treat it as dragging the whole object (rather than a specific axis/handle) */
-	void UpdateDragging(
+	UE_API void UpdateDragging(
 		const float DeltaTime,
 		bool& bIsFirstDragUpdate,
 		UViewportInteractor* Interactor,
@@ -426,7 +428,7 @@ private:
 		FVector& OutUnsnappedDraggedTo);
 
 	/** Given a drag delta from a starting point, contrains that delta based on a gizmo handle axis */
-	FVector ComputeConstrainedDragDeltaFromStart(
+	UE_API FVector ComputeConstrainedDragDeltaFromStart(
 		const bool bIsFirstDragUpdate,
 		const bool bOnPlane,
 		const TOptional<FTransformGizmoHandlePlacement> OptionalHandlePlacement,
@@ -442,10 +444,10 @@ private:
 
 	/** Called after dragging has finished with one or both hands and all inertial movement and interpolation has finished with
 	    the set of transformables we were working with.  Will also be called if the drag was interrupted. */
-	void FinishedMovingTransformables();
+	UE_API void FinishedMovingTransformables();
 
 	/** Checks to see if smooth snapping is currently enabled */
-	bool IsSmoothSnappingEnabled() const;
+	UE_API bool IsSmoothSnappingEnabled() const;
 
 	/** Returns the time since this was last entered */
 	inline FTimespan GetTimeSinceEntered() const
@@ -454,19 +456,19 @@ private:
 	}
 
 	/** Conditionally polls input from interactors, if we haven't done that already this frame */
-	void PollInputIfNeeded();
+	UE_API void PollInputIfNeeded();
 
 	/** Refreshes the transform gizmo to match the currently selected actor set */
-	void RefreshTransformGizmo( const bool bNewObjectsSelected );
+	UE_API void RefreshTransformGizmo( const bool bNewObjectsSelected );
 
 	/** Spawn new transform gizmo when refreshing and at start if there is none yet or the current one is different from the TransformGizmoClass */
-	void SpawnTransformGizmoIfNeeded();
+	UE_API void SpawnTransformGizmoIfNeeded();
 
 	/** Gets the inertie contribution of another interactor */
-	UViewportInteractor* GetOtherInteractorIntertiaContribute( UViewportInteractor* Interactor );
+	UE_API UViewportInteractor* GetOtherInteractorIntertiaContribute( UViewportInteractor* Interactor );
 
 	/** Destroys the actors */
-	void DestroyActors();
+	UE_API void DestroyActors();
 
 	/** Gets the snap grid mesh MID */
 	class UMaterialInstanceDynamic* GetSnapGridMID()
@@ -476,23 +478,23 @@ private:
 	}
 
 	/** Spawns the grid actor */
-	void SpawnGridMeshActor();
+	UE_API void SpawnGridMeshActor();
 
 	/** Average location of all the current transformables */
-	FVector CalculateAverageLocationOfTransformables();
+	UE_API FVector CalculateAverageLocationOfTransformables();
 
 	/** Location the transformable should snap to if aligning to other transformables*/
-	FVector FindTransformGizmoAlignPoint(const FTransform& GizmoStartTransform, const FTransform& DesiredGizmoTransform, const bool bShouldConstrainMovement, FVector ConstraintAxes);
-	void DrawBoxBrackets(const FBox InActor, const FTransform LocalToWorld, const FLinearColor BracketColor);
+	UE_API FVector FindTransformGizmoAlignPoint(const FTransform& GizmoStartTransform, const FTransform& DesiredGizmoTransform, const bool bShouldConstrainMovement, FVector ConstraintAxes);
+	UE_API void DrawBoxBrackets(const FBox InActor, const FTransform LocalToWorld, const FLinearColor BracketColor);
 
 	/** Calculate a new room transform location according to the world to meters scale */
-	void CompensateRoomTransformForWorldScale(FTransform& InOutRoomTransform, const float InNewWorldToMetersScale, const FVector& InRoomPivotLocation);
+	UE_API void CompensateRoomTransformForWorldScale(FTransform& InOutRoomTransform, const float InNewWorldToMetersScale, const FVector& InRoomPivotLocation);
 
 	/** If there is a transformable with velocity in simulate */
-	bool HasTransformableWithVelocityInSimulate() const;
+	UE_API bool HasTransformableWithVelocityInSimulate() const;
 
 	/** Get mode tools from the viewport client. */
-	class FEditorModeTools& GetModeTools() const;
+	UE_API class FEditorModeTools& GetModeTools() const;
 
 	//
 	// Colors
@@ -510,12 +512,12 @@ public:
 	};
 
 	/** Gets the color from color type */
-	FLinearColor GetColor(const EColors Color, const float Multiplier = 1.f) const;
+	UE_API FLinearColor GetColor(const EColors Color, const float Multiplier = 1.f) const;
 
 private:
 
 	/** The path of the asset container */
-	static const TCHAR* AssetContainerPath;
+	static UE_API const TCHAR* AssetContainerPath;
 
 	// All the colors for this mode
 	TArray<FLinearColor> Colors;
@@ -761,3 +763,5 @@ private:
 	/** Slate Input Processor */
 	TSharedPtr<class FViewportInteractionInputProcessor> InputProcessor;
 };
+
+#undef UE_API

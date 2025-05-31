@@ -13,8 +13,8 @@ class UStaticMesh;
 /**
  * Asset container for viewport interaction.
  */
-UCLASS()
-class VIEWPORTINTERACTION_API UViewportInteractionAssetContainer : public UDataAsset
+UCLASS(MinimalAPI)
+class UViewportInteractionAssetContainer : public UDataAsset
 {
 	GENERATED_BODY()
 

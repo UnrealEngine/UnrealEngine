@@ -13,6 +13,8 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FDragDropOperation;
 class SWidget;
 
@@ -23,19 +25,19 @@ class FEditorViewModel;
 class FViewModel;
 class IOutlinerExtension;
 
-class SEQUENCERCORE_API FOutlinerViewModel
+class FOutlinerViewModel
 	: public FViewModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FOutlinerViewModel, FViewModel);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FOutlinerViewModel, FViewModel);
 
 	FSimpleMulticastDelegate OnRefreshed;
 
 	/**
 	 * Constructor
 	 */
-	FOutlinerViewModel();
+	UE_API FOutlinerViewModel();
 
 	/**
 	 * Destructor
@@ -45,57 +47,57 @@ public:
 	/**
 	 * Initialize the view model with a given root model
 	 */
-	void Initialize(const FWeakViewModelPtr& InWeakRootDataModel);
+	UE_API void Initialize(const FWeakViewModelPtr& InWeakRootDataModel);
 
 	/**
 	 * Get the editor view-model provided by the creation context
 	 */
-	TSharedPtr<FEditorViewModel> GetEditor() const;
+	UE_API TSharedPtr<FEditorViewModel> GetEditor() const;
 
 	/**
 	 * Get the logical root item of the outliner hierarchy
 	 */
-	FViewModelPtr GetRootItem() const;
+	UE_API FViewModelPtr GetRootItem() const;
 
 	/**
 	 * Retrieve a flat list of the root items in this outliner model
 	 */
-	TArrayView<const TWeakViewModelPtr<IOutlinerExtension>> GetTopLevelItems() const;
+	UE_API TArrayView<const TWeakViewModelPtr<IOutlinerExtension>> GetTopLevelItems() const;
 
 	/**
 	 * Set the single hovered model in the tree
 	 */
-	void SetHoveredItem(TViewModelPtr<IOutlinerExtension> InHoveredModel);
+	UE_API void SetHoveredItem(TViewModelPtr<IOutlinerExtension> InHoveredModel);
 
 	/**
 	 * Get the single hovered model in the tree, possibly nullptr
 	 */
-	TViewModelPtr<IOutlinerExtension> GetHoveredItem() const;
+	UE_API TViewModelPtr<IOutlinerExtension> GetHoveredItem() const;
 
 	/**
 	 * Unpins any pinned nodes in this tree
 	 */
-	void UnpinAllNodes();
+	UE_API void UnpinAllNodes();
 
 	/**
 	 * Called when the default context menu is opened
 	 */
-	virtual TSharedPtr<SWidget> CreateContextMenuWidget();
+	UE_API virtual TSharedPtr<SWidget> CreateContextMenuWidget();
 
 	/**
 	 * Initate a new drag operation from the specified dragged models.
 	 */
-	virtual TSharedRef<FDragDropOperation> InitiateDrag(TArray<TWeakViewModelPtr<IOutlinerExtension>>&& InDraggedModels);
+	UE_API virtual TSharedRef<FDragDropOperation> InitiateDrag(TArray<TWeakViewModelPtr<IOutlinerExtension>>&& InDraggedModels);
 
 	/**
 	 * Request that this tree be updated
 	 */
-	virtual void RequestUpdate();
+	UE_API virtual void RequestUpdate();
 
 
 private:
 
-	void HandleDataHierarchyChanged();
+	UE_API void HandleDataHierarchyChanged();
 
 private:
 
@@ -113,3 +115,4 @@ private:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

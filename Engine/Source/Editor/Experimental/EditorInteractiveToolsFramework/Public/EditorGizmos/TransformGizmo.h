@@ -30,6 +30,8 @@
 
 #include "TransformGizmo.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class IGizmoAxisSource;
 class IGizmoStateTarget;
 class IGizmoTransformSource;
@@ -163,8 +165,8 @@ struct FGizmosParameters
  * applied to a UTransformProxy target object. By default the Gizmo will be
  * a standard XYZ translate/rotate Gizmo (axis and plane translation).
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget, public IClickDragBehaviorTarget
+UCLASS(MinimalAPI)
+class UTransformGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -241,26 +243,26 @@ public:
 	 *
 	 * TODO: Should this affect uniform scaling too?
 	 */
-	virtual void SetDisallowNegativeScaling(bool bDisallow);
+	UE_API virtual void SetDisallowNegativeScaling(bool bDisallow);
 
 	// UInteractiveGizmo overrides
-	virtual void Setup() override;
-	virtual void Shutdown() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& DevicePos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 	// IClickDragBehaviorTarget implementation
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 
 	/**
 	 * Set the active target object for the Gizmo
@@ -268,38 +270,38 @@ public:
 	 * @param TransactionProvider optional IToolContextTransactionProvider implementation to use - by default uses GizmoManager
 	 * @param InStateTarget optional IGizmoStateTarget implementation to use - will create a new UGizmoObjectModifyStateTarget none provided
 	 */
-	virtual void SetActiveTarget(UTransformProxy* Target, IToolContextTransactionProvider* TransactionProvider = nullptr, IGizmoStateTarget* InStateTarget = nullptr);
+	UE_API virtual void SetActiveTarget(UTransformProxy* Target, IToolContextTransactionProvider* TransactionProvider = nullptr, IGizmoStateTarget* InStateTarget = nullptr);
 
 	/**
 	 * Clear the active target object for the Gizmo
 	 */
-	virtual void ClearActiveTarget();
+	UE_API virtual void ClearActiveTarget();
 
 	/**
 	 * Explicitly set the child scale. Mainly useful to "reset" the child scale to (1,1,1) when re-using Gizmo across multiple transform actions.
 	 * @warning does not generate change/modify events!!
 	 */
-	virtual void SetNewChildScale(const FVector& NewChildScale);
+	UE_API virtual void SetNewChildScale(const FVector& NewChildScale);
 
 	/**
 	 * Set visibility for this Gizmo
 	 */
-	virtual void SetVisibility(bool bVisible);
+	UE_API virtual void SetVisibility(bool bVisible);
 
 	/**
 	 * Set customization function for this Gizmo
 	 */
-	void SetCustomizationFunction(const TFunction<const FGizmoCustomization()>& InFunction);
+	UE_API void SetCustomizationFunction(const TFunction<const FGizmoCustomization()>& InFunction);
 
 	/**
 	 * Handle widget mode changed.
 	 */
-	void HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
+	UE_API void HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
 
 	/**
 	 * Handle user parameters changes
 	 */
-	void OnParametersChanged(const FGizmosParameters& InParameters);
+	UE_API void OnParametersChanged(const FGizmosParameters& InParameters);
 	
 public:
 
@@ -472,7 +474,7 @@ protected:
 	TObjectPtr<UGizmoConstantFrameAxisSource> CameraAxisSource;
 
 	// internal function that updates CameraAxisSource by getting current view state from GizmoManager
-	void UpdateCameraAxisSource();
+	UE_API void UpdateCameraAxisSource();
 
 	/** The state target is created internally during SetActiveTarget() if no one is provided. */
 	UPROPERTY()
@@ -493,250 +495,250 @@ protected:
 	void RenderDebug(IToolsContextRenderAPI* RenderAPI);
 
 	/** Setup behaviors */
-	virtual void SetupBehaviors();
+	UE_API virtual void SetupBehaviors();
 
 	/** Setup indirect behaviors */
-	void SetupIndirectBehaviors();
+	UE_API void SetupIndirectBehaviors();
 
 	/** Setup materials */
-	virtual void SetupMaterials();
+	UE_API virtual void SetupMaterials();
 
 	/** Setup on click functions */
-	virtual void SetupOnClickFunctions();
+	UE_API virtual void SetupOnClickFunctions();
 
 	/** Update current gizmo mode based on transform source */
-	virtual void UpdateMode();
+	UE_API virtual void UpdateMode();
 
 	/** Update current gizmo rotation mode (default or gimbal)*/
-	void UpdateRotationMode();
+	UE_API void UpdateRotationMode();
 
 	/** Enable the given mode with the specified axes, EAxisList::Type::None will hide objects associated with mode */
-	virtual void EnableMode(EGizmoTransformMode InGizmoMode, EAxisList::Type InAxisListToDraw);
+	UE_API virtual void EnableMode(EGizmoTransformMode InGizmoMode, EAxisList::Type InAxisListToDraw);
 
 	/** Enable translate using specified axis list */
-	virtual void EnableTranslate(EAxisList::Type InAxisListToDraw);
+	UE_API virtual void EnableTranslate(EAxisList::Type InAxisListToDraw);
 
 	/** Enable rotate using specified axis list */
-	virtual void EnableRotate(EAxisList::Type InAxisListToDraw);
+	UE_API virtual void EnableRotate(EAxisList::Type InAxisListToDraw);
 
 	/** Enable scale using specified axis list */
-	virtual void EnableScale(EAxisList::Type InAxisListToDraw);
+	UE_API virtual void EnableScale(EAxisList::Type InAxisListToDraw);
 
 	/** Enable planar handles used by translate and scale */
-	virtual void EnablePlanarObjects(bool bTranslate, bool bEnableX, bool bEnableY, bool bEnableZ);
+	UE_API virtual void EnablePlanarObjects(bool bTranslate, bool bEnableX, bool bEnableY, bool bEnableZ);
 
 	/** Construct translate axis handle */
-	virtual UGizmoElementArrow* MakeTranslateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
+	UE_API virtual UGizmoElementArrow* MakeTranslateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
 
 	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement);
+	UE_API virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement);
 
 	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
+	UE_API virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
 
 	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
+	UE_API virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
 
 	/** Construct scale axis handle */
-	virtual UGizmoElementArrow* MakeScaleAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
+	UE_API virtual UGizmoElementArrow* MakeScaleAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
 
 	/**	Updates the given scale axis handle with the current parameters (ie. size coefficient). */
-	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement);
+	UE_API virtual void UpdateScaleAxis(UGizmoElementArrow* InElement);
 
 	/**	Updates the given scale axis handle with the current parameters (ie. size coefficient). */
-	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
+	UE_API virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
 
 	/**
 	 * Updates the given scale axis handle with the current parameters (ie. size coefficient).
 	 */
-	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
+	UE_API virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
 
 	/** Updates all scale axis handles with the current parameters (ie. size coefficient) */
-	virtual void UpdateAllScaleAxis();
+	UE_API virtual void UpdateAllScaleAxis();
 
 	/** Construct the default rotate axis handle based on the ETransformGizmoPartIdentifier. */
-	UGizmoElementTorus* MakeDefaultRotateAxis(const ETransformGizmoPartIdentifier InPartId);
+	UE_API UGizmoElementTorus* MakeDefaultRotateAxis(const ETransformGizmoPartIdentifier InPartId);
 
 	/** Construct rotate axis handle */
-	virtual UGizmoElementTorus* MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1,
+	UE_API virtual UGizmoElementTorus* MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1,
 		UMaterialInterface* InMaterial, UMaterialInterface* InCurrentMaterial);
 
 	/** Updates the given rotate axis handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateRotateAxis(UGizmoElementTorus* InElement);
+	UE_API virtual void UpdateRotateAxis(UGizmoElementTorus* InElement);
 
 	/** Construct uniform scale handle */
-	virtual UGizmoElementBox* MakeUniformScaleHandle();
+	UE_API virtual UGizmoElementBox* MakeUniformScaleHandle();
 
 	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateUniformScaleHandle(UGizmoElementBox* InElement);
+	UE_API virtual void UpdateUniformScaleHandle(UGizmoElementBox* InElement);
 
 	/** Construct planar axis handle */
-	virtual UGizmoElementBox* MakePlanarHandle(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
+	UE_API virtual UGizmoElementBox* MakePlanarHandle(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
 		UMaterialInterface* InMaterial);
 
 	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
-	virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection);
+	UE_API virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection);
 
 	/** Construct translate screen space handle */
-	virtual UGizmoElementRectangle* MakeTranslateScreenSpaceHandle();
+	UE_API virtual UGizmoElementRectangle* MakeTranslateScreenSpaceHandle();
 
 	/** Updates the given translate screen space handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* InElement);
+	UE_API virtual void UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* InElement);
 
 	/** Construct arcball screen space handle */
-	virtual UGizmoElementCircle* MakeArcballCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor);
+	UE_API virtual UGizmoElementCircle* MakeArcballCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor);
 
 	/** Construct rotate screen space handle */
-	virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor,
+	UE_API virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor,
 		const EGizmoElementDrawType InDrawType = EGizmoElementDrawType::Fill, const TOptional<FLinearColor>& InLineColorOverride = TOptional<FLinearColor>());
 
 	/** Updates the given rotate screen space handle with the current parameters (ie. size coefficient) */
-	virtual void UpdateRotateCircleHandle(UGizmoElementCircle* InElement, float InRadius);
+	UE_API virtual void UpdateRotateCircleHandle(UGizmoElementCircle* InElement, float InRadius);
 
 	/** Updates all gizmo elements based on current parameters */
-	virtual void UpdateElements();
+	UE_API virtual void UpdateElements();
 
 	/** Get gizmo transform based on cached current transform. */
-	virtual FTransform GetGizmoTransform() const;
+	UE_API virtual FTransform GetGizmoTransform() const;
 
 	/** Determine hit part and update hover state based on current input ray */
-	virtual FInputRayHit UpdateHoveredPart(const FInputDeviceRay& DevicePos);
+	UE_API virtual FInputRayHit UpdateHoveredPart(const FInputDeviceRay& DevicePos);
 
 	/** Get current interaction axis */
-	virtual FVector GetWorldAxis(const FVector& InAxis) const;
+	UE_API virtual FVector GetWorldAxis(const FVector& InAxis) const;
 
 	/** Get gimbal rotation axis (InAxis is expected to be in [0,2] range) */
-	FVector GetGimbalRotationAxis(const int32 InAxis) const;
+	UE_API FVector GetGimbalRotationAxis(const int32 InAxis) const;
 
 	/** Get nearest param along input ray to the current interaction axis */
-	virtual float GetNearestRayParamToInteractionAxis(const FInputDeviceRay& InRay);
+	UE_API virtual float GetNearestRayParamToInteractionAxis(const FInputDeviceRay& InRay);
 
 	/** Return true if input ray intersects current interaction plane and return param along ray in OutHitParam */
-	virtual bool GetRayParamIntersectionWithInteractionPlane(const FInputDeviceRay& InRay, FVector::FReal& OutHitParam);
+	UE_API virtual bool GetRayParamIntersectionWithInteractionPlane(const FInputDeviceRay& InRay, FVector::FReal& OutHitParam);
 
 	/** Update hover state for given part id */
-	virtual void UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InPartId);
+	UE_API virtual void UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InPartId);
 
 	/** Reset all hover states related to the transform mode to false */
-	void ResetHoverStates(const EGizmoTransformMode InMode);
+	UE_API void ResetHoverStates(const EGizmoTransformMode InMode);
 
 	/** Update interacting state for given part id */
-	virtual void UpdateInteractingState(const bool bInInteracting, const ETransformGizmoPartIdentifier InPartId, const bool bIdOnly = false);
+	UE_API virtual void UpdateInteractingState(const bool bInInteracting, const ETransformGizmoPartIdentifier InPartId, const bool bIdOnly = false);
 
 	/** Reset all interacting states related to the transform mode to false */
-	void ResetInteractingStates(const EGizmoTransformMode InMode);
+	UE_API void ResetInteractingStates(const EGizmoTransformMode InMode);
 
 	/** Called at the start of a sequence of gizmo transform edits */
-	virtual void BeginTransformEditSequence();
+	UE_API virtual void BeginTransformEditSequence();
 
 	/** Called at the end of a sequence of gizmo transform edits. */
-	virtual void EndTransformEditSequence();
+	UE_API virtual void EndTransformEditSequence();
 	
 	/**
 	 * Translate axis click-drag handling methods 
 	 */ 
 
 	/** Handle click press for translate X axis */
-	virtual void OnClickPressTranslateXAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateXAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for translate Y axis */
-	virtual void OnClickPressTranslateYAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateYAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for translate Z axis */
-	virtual void OnClickPressTranslateZAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateZAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for translate axes */
-	virtual void OnClickPressAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for translate axes */
-	virtual void OnClickDragTranslateAxis(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragTranslateAxis(const FInputDeviceRay& DragPos);
 
 	/** Handle click release for translate axes */
-	virtual void OnClickReleaseTranslateAxis(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseTranslateAxis(const FInputDeviceRay& ReleasePos);
 
 	/**
 	 * Translate and scale planar click-drag handling methods
 	 */
 
 	 /** Handle click press for translate XY planar */
-	virtual void OnClickPressTranslateXYPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateXYPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for translate YZ planar */
-	virtual void OnClickPressTranslateYZPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateYZPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for translate XZ planar */
-	virtual void OnClickPressTranslateXZPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressTranslateXZPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for generic planar */
-	virtual void OnClickPressPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for translate planar */
-	virtual void OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos);
 
 	/** Handle click release for translate planar */
-	virtual void OnClickReleaseTranslatePlanar(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseTranslatePlanar(const FInputDeviceRay& ReleasePos);
 
 	/** Compute translate axis delta based on start/end params */
-	virtual FVector ComputeAxisTranslateDelta(double InStartParam, double InEndParam);
+	UE_API virtual FVector ComputeAxisTranslateDelta(double InStartParam, double InEndParam);
 
 	/** Compute translate planar delta based on world space start/end points */
-	virtual FVector ComputePlanarTranslateDelta(const FVector& InStartPoint, const FVector& InEndPoint);
+	UE_API virtual FVector ComputePlanarTranslateDelta(const FVector& InStartPoint, const FVector& InEndPoint);
 
 	/**
 	 * Screen-space translate interaction methods
 	 */
 
 	 /** Handle click press for screen-space translate */
-	virtual void OnClickPressScreenSpaceTranslate(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScreenSpaceTranslate(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for screen-space translate */
-	virtual void OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos);
 
 	/** Handle click release for screen-space translate */
-	virtual void OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& ReleasePos);
 
 	/**
 	 * Rotate interaction methods
 	 */
 
 	/** Handle click press for rotate X axis */
-	virtual void OnClickPressRotateXAxis(const FInputDeviceRay& InPressPos);
+	UE_API virtual void OnClickPressRotateXAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click press for rotate Y axis */
-	virtual void OnClickPressRotateYAxis(const FInputDeviceRay& InPressPos);
+	UE_API virtual void OnClickPressRotateYAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click press for rotate Z axis */
-	virtual void OnClickPressRotateZAxis(const FInputDeviceRay& InPressPos);
+	UE_API virtual void OnClickPressRotateZAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click press for any rotate axis */
-	void OnClickPressRotateAxis(const FInputDeviceRay& InPressPos);
+	UE_API void OnClickPressRotateAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click drag for rotate axis */
-	virtual void OnClickDragRotateAxis(const FInputDeviceRay& InDragPos);
+	UE_API virtual void OnClickDragRotateAxis(const FInputDeviceRay& InDragPos);
 
 	/** Handle click release for rotate axes */
-	virtual void OnClickReleaseRotateAxis(const FInputDeviceRay& InReleasePos);
+	UE_API virtual void OnClickReleaseRotateAxis(const FInputDeviceRay& InReleasePos);
 
 	/** Get screen-space axis for rotation drag */
-	FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
 	
 	/** Get screen-space axis for gimbal rotation drag */
-	FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
+	UE_API FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
 
 	/** Get screen-space axis based on a world space axis */
-	FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
+	UE_API FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
 
 	/** Compute angle (degrees) delta based on screen-space start/end positions. Intended to be used in combination with ComputeAxisRotateDelta */
-	virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
+	UE_API virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
 
 	/** Compute rotate delta based on screen-space angle delta (in degrees) */
-	virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
+	UE_API virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
 
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
+	UE_API FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
-	bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
+	UE_API bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
 		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2);
 
 	/**
@@ -745,141 +747,141 @@ protected:
 	 */
 
 	/** Handle click press for any gimbal rotate axis */
-	void OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos);
+	UE_API void OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click drag for gimbal rotate axis */
-	virtual void OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos);
+	UE_API virtual void OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos);
 	
 	/**
 	 * Screen-space rotate interaction methods
 	 */
 
 	 /** Handle click press for screen-space rotate */
-	virtual void OnClickPressScreenSpaceRotate(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScreenSpaceRotate(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for screen-space rotate */
-	virtual void OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDragPos);
+	UE_API virtual void OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDragPos);
 
 	/** Handle click release for screen-space rotate */
-	virtual void OnClickReleaseScreenSpaceRotate(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseScreenSpaceRotate(const FInputDeviceRay& ReleasePos);
 
 	/** Compute rotate delta based on start/end angles */
-	virtual FQuat ComputeAngularRotateDelta(FQuat::FReal InStartAngle, FQuat::FReal InEndAngle);
+	UE_API virtual FQuat ComputeAngularRotateDelta(FQuat::FReal InStartAngle, FQuat::FReal InEndAngle);
 	
 	/**
 	 * Arc ball rotate interaction methods
 	 */
 
 	/** Handle click press for arc ball rotate */
-	virtual void OnClickPressArcBallRotate(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressArcBallRotate(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for arc ball rotate */
-	virtual void OnClickDragArcBallRotate(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragArcBallRotate(const FInputDeviceRay& DragPos);
 
 	/** Handle click release for arc ball rotate */
-	virtual void OnClickReleaseArcBallRotate(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseArcBallRotate(const FInputDeviceRay& ReleasePos);
 
 	/** Get the arc ball sphere world radius */
-	float GetWorldRadius(const float InRadius) const;
+	UE_API float GetWorldRadius(const float InRadius) const;
 
 	/** */
-	float GetSizeCoefficient() const;
+	UE_API float GetSizeCoefficient() const;
 	
 	/**
 	* Scale click-drag handling methods
 	*/
 
 	/** Handle click press for scale X axis */
-	virtual void OnClickPressScaleXAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleXAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for scale Y axis */
-	virtual void OnClickPressScaleYAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleYAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for scale Z axis */
-	virtual void OnClickPressScaleZAxis(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleZAxis(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for scale XY planar */
-	virtual void OnClickPressScaleXYPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleXYPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for scale YZ planar */
-	virtual void OnClickPressScaleYZPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleYZPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for scale XZ planar */
-	virtual void OnClickPressScaleXZPlanar(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleXZPlanar(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for uniform scale */
-	virtual void OnClickPressScaleXYZ(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScaleXYZ(const FInputDeviceRay& PressPos);
 
 	/** Handle click press for all scale methods */
-	virtual void OnClickPressScale(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPressScale(const FInputDeviceRay& PressPos);
 
 	/** Handle click drag for scale axes */
-	virtual void OnClickDragScaleAxis(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragScaleAxis(const FInputDeviceRay& DragPos);
 
 	/** Handle click drag for scale planar */
-	virtual void OnClickDragScalePlanar(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragScalePlanar(const FInputDeviceRay& DragPos);
 
 	/** Handle click drag for uniform scale */
-	virtual void OnClickDragScaleXYZ(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragScaleXYZ(const FInputDeviceRay& DragPos);
 
 	/** Handle click drag for all scale */
-	virtual void OnClickDragScale(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickDragScale(const FInputDeviceRay& DragPos);
 
 	/** Handle click release for scale axes */
-	virtual void OnClickReleaseScaleAxis(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseScaleAxis(const FInputDeviceRay& ReleasePos);
 
 	/** Handle click release for scale planar */
-	virtual void OnClickReleaseScalePlanar(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseScalePlanar(const FInputDeviceRay& ReleasePos);
 
 	/** Handle click release for uniform scale */
-	virtual void OnClickReleaseScaleXYZ(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnClickReleaseScaleXYZ(const FInputDeviceRay& ReleasePos);
 
 	/** Compute scale delta based on screen space start/end positions */
-	virtual FVector ComputeScaleDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, FVector2D& OutScreenDelta);
+	UE_API virtual FVector ComputeScaleDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, FVector2D& OutScreenDelta);
 
 	/**
 	 * Screen-space helper method
 	 */
 
 	/** Returns 2D vector projection of input axis onto input view plane */
-	static FVector2D GetScreenProjectedAxis(const UGizmoViewContext* View, const FVector& InLocalAxis, const FTransform& InLocalToWorld = FTransform::Identity);
+	static UE_API FVector2D GetScreenProjectedAxis(const UGizmoViewContext* View, const FVector& InLocalAxis, const FTransform& InLocalToWorld = FTransform::Identity);
 
 	/**
 	 * Apply transform delta methods
 	 */
 	 
 	/** Apply translate delta to transform proxy */
-	virtual void ApplyTranslateDelta(const FVector& InTranslateDelta);
+	UE_API virtual void ApplyTranslateDelta(const FVector& InTranslateDelta);
 
 	/** Apply rotate delta to transform proxy */
-	virtual void ApplyRotateDelta(const FQuat& InRotateDelta);
+	UE_API virtual void ApplyRotateDelta(const FQuat& InRotateDelta);
 
 	/** Apply scale delta to transform proxy */
-	virtual void ApplyScaleDelta(const FVector& InScaleDelta);
+	UE_API virtual void ApplyScaleDelta(const FVector& InScaleDelta);
 
 	// Axis and Plane TransformSources use this function to execute worldgrid snap queries
-	bool PositionSnapFunction(const FVector& WorldPosition, FVector& SnappedPositionOut) const;
-	FQuat RotationSnapFunction(const FQuat& DeltaRotation) const;
+	UE_API bool PositionSnapFunction(const FVector& WorldPosition, FVector& SnappedPositionOut) const;
+	UE_API FQuat RotationSnapFunction(const FQuat& DeltaRotation) const;
 
-	void SnapTranslateDelta(FVector& InOutWorldDelta) const;
-	void SnapRotateDelta(FQuat& InOutWorldDelta) const;
-	void SnapRotateAngleDelta(double& InOutAngleDelta) const;
-	void SnapScaleDelta(FVector& InOutLocalScaleDelta) const;
+	UE_API void SnapTranslateDelta(FVector& InOutWorldDelta) const;
+	UE_API void SnapRotateDelta(FQuat& InOutWorldDelta) const;
+	UE_API void SnapRotateAngleDelta(double& InOutAngleDelta) const;
+	UE_API void SnapScaleDelta(FVector& InOutLocalScaleDelta) const;
 
 	// Get max part identifier.
-	virtual uint32 GetMaxPartIdentifier() const;
+	UE_API virtual uint32 GetMaxPartIdentifier() const;
 
 	// Verify part identifier is within recognized range of transform gizmo part ids
-	virtual bool VerifyPartIdentifier(uint32 InPartIdentifier) const;
+	UE_API virtual bool VerifyPartIdentifier(uint32 InPartIdentifier) const;
 
 	// Returns whether the gizmo is visible in the viewport.
-	bool IsVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API bool IsVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns whether the gizmo can interact. Note that this can be true even if the gizmo is not visible to support indirect manipulation.
-	bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns the current rotation context.
-	const FRotationContext& GetRotationContext() const;
+	UE_API const FRotationContext& GetRotationContext() const;
 	
 protected:
 
@@ -938,8 +940,8 @@ protected:
 	/** Last hit part per mode */
 	ETransformGizmoPartIdentifier LastHitPartPerMode[static_cast<uint8>(EGizmoTransformMode::Max)];
 	
-	ETransformGizmoPartIdentifier GetCurrentModeLastHitPart() const;
-	void SetModeLastHitPart(const EGizmoTransformMode InMode, const ETransformGizmoPartIdentifier InIdentifier);
+	UE_API ETransformGizmoPartIdentifier GetCurrentModeLastHitPart() const;
+	UE_API void SetModeLastHitPart(const EGizmoTransformMode InMode, const ETransformGizmoPartIdentifier InIdentifier);
 	
 	//
 	// The values below are used in the context of a single click-drag interaction, ie if bInInteraction = true
@@ -1093,3 +1095,5 @@ private:
 		double InteractionRadius;
 	} DebugData;
 };
+
+#undef UE_API

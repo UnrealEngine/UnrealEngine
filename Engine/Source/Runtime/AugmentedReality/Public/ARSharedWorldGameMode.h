@@ -9,9 +9,11 @@
 
 #include "ARSharedWorldGameMode.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 /** Per player information about what data has been sent to them */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARSharedWorldReplicationState
+struct FARSharedWorldReplicationState
 {
 	GENERATED_BODY()
 	
@@ -29,8 +31,8 @@ struct AUGMENTEDREALITY_API FARSharedWorldReplicationState
 	int32 ARWorldOffset;
 };
 
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API AARSharedWorldGameMode :
+UCLASS(MinimalAPI, BlueprintType)
+class AARSharedWorldGameMode :
 	public AGameMode
 {
 	GENERATED_UCLASS_BODY()
@@ -46,7 +48,7 @@ public:
 	 * @param ImageData the blob to use as the image data
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, meta=(DisplayName="Set AR Preview Image Data"), Category="AR Shared World")
-	void SetPreviewImageData(TArray<uint8> ImageData);
+	UE_API void SetPreviewImageData(TArray<uint8> ImageData);
 	
 	/**
 	 * Sets the image data for the shared world game session
@@ -54,23 +56,23 @@ public:
 	 * @param ARWorldData the blob to use as the AR world data
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, meta=(DisplayName="Set AR Shared World Data"), Category="AR Shared World")
-	void SetARSharedWorldData(TArray<uint8> ARWorldData);
+	UE_API void SetARSharedWorldData(TArray<uint8> ARWorldData);
 	
 	/**
 	 * Tells the game mode that the AR data is ready and should be replicated to all connected clients
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, meta=(DisplayName="Set AR World Sharing Is Ready"), Category="AR Shared World")
-	void SetARWorldSharingIsReady();
+	UE_API void SetARWorldSharingIsReady();
 	
 	/**
 	 * @return the game state for this game mode
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="AR Shared World")
-	AARSharedWorldGameState* GetARSharedWorldGameState();
+	UE_API AARSharedWorldGameState* GetARSharedWorldGameState();
 	
 private:
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void Logout(AController* Exiting) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Logout(AController* Exiting) override;
 
 	/** Tracks whether the data should be sent to all clients or not */
 	bool bShouldSendSharedWorldData;
@@ -81,3 +83,5 @@ private:
 	/** Scratch buffer for sending chunks, cached to avoid allocation churn */
 	TArray<uint8> SendBuffer;
 };
+
+#undef UE_API

@@ -6,12 +6,14 @@
 #include "ClassViewerFilter.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API UMGEDITOR_API
+
 class UUIComponent;
 class UWidgetBlueprint;
 class FWidgetBlueprintEditor;
 /**  */
 
-class UMGEDITOR_API FUIComponentUtils
+class FUIComponentUtils
 {
 public:
 	class FUIComponentClassFilter : public IClassViewerFilter
@@ -29,10 +31,12 @@ public:
 		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
 	};
 
-	static FClassViewerInitializationOptions CreateClassViewerInitializationOptions();
+	static UE_API FClassViewerInitializationOptions CreateClassViewerInitializationOptions();
 
-	static void OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
-	static void AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);	
-	static void RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);
+	static UE_API void OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName);
+	static UE_API void AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);	
+	static UE_API void RemoveComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName);
 	
 };
+
+#undef UE_API

@@ -45,12 +45,12 @@ public:
 	UNREALED_API virtual UObject* GetReinstancedCDO(UObject* CDO) override;
 	UNREALED_API virtual const UObject* GetReinstancedCDO(const UObject* CDO) override;
 
-	UNREALED_API virtual const TMap<UClass*, UClass*>& GetReinstancedClasses() override
+	virtual const TMap<UClass*, UClass*>& GetReinstancedClasses() override
 	{
 		return ReinstancedClasses;
 	}
 
-	UNREALED_API const TArray<UClass*>& GetNewClasses() override
+	const TArray<UClass*>& GetNewClasses() override
 	{
 		return NewClasses;
 	}

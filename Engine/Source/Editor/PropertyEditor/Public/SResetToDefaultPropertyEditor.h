@@ -11,12 +11,14 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API PROPERTYEDITOR_API
+
 // Forward decl
 class FResetToDefaultOverride;
 struct FGeometry;
 
 /** Widget showing the reset to default value button */
-class PROPERTYEDITOR_API SResetToDefaultPropertyEditor : public SCompoundWidget
+class SResetToDefaultPropertyEditor : public SCompoundWidget
 {
 public:
 
@@ -27,20 +29,20 @@ public:
 		SLATE_ARGUMENT( TOptional<FResetToDefaultOverride>, CustomResetToDefault )
 	SLATE_END_ARGS()
 
-	~SResetToDefaultPropertyEditor();
+	UE_API ~SResetToDefaultPropertyEditor();
 
-	void Construct( const FArguments& InArgs, const TSharedPtr< class IPropertyHandle>& InPropertyHandle );
+	UE_API void Construct( const FArguments& InArgs, const TSharedPtr< class IPropertyHandle>& InPropertyHandle );
 
 private:
-	FText GetResetToolTip() const;
+	UE_API FText GetResetToolTip() const;
 
-	EVisibility GetDiffersFromDefaultAsVisibility() const;
+	UE_API EVisibility GetDiffersFromDefaultAsVisibility() const;
 
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
+	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
 
-	FReply OnResetClicked();
+	UE_API FReply OnResetClicked();
 
-	void UpdateDiffersFromDefaultState();
+	UE_API void UpdateDiffersFromDefaultState();
 
 private:
 	TOptional<FResetToDefaultOverride> OptionalCustomResetToDefault;
@@ -51,3 +53,5 @@ private:
 
 	bool bValueDiffersFromDefault;
 };
+
+#undef UE_API

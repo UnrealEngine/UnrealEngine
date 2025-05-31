@@ -12,6 +12,8 @@
 #include "ViewportInteractionUtils.h"
 #include "ViewportInteractor.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 class AActor;
 
 /** Filter mode for GetHitResultFromLaserPointer*/
@@ -26,55 +28,55 @@ enum class EHitResultGizmoFilterMode : uint8
 /**
  * Represents the interactor in the world
  */
-UCLASS( Abstract, Blueprintable, BlueprintType)
-class VIEWPORTINTERACTION_API UViewportInteractor : public UObject
+UCLASS(MinimalAPI,  Abstract, Blueprintable, BlueprintType)
+class UViewportInteractor : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor */
-	UViewportInteractor();
+	UE_API UViewportInteractor();
 
 	/** Gets the private data for this interactor */
-	struct FViewportInteractorData& GetInteractorData();
+	UE_API struct FViewportInteractorData& GetInteractorData();
 
 	/** Gets the private data for this interactor (const) */
-	const struct FViewportInteractorData& GetInteractorData() const;
+	UE_API const struct FViewportInteractorData& GetInteractorData() const;
 
 	/** Sets the world interaction */
-	void SetWorldInteraction( class UViewportWorldInteraction* InWorldInteraction );
+	UE_API void SetWorldInteraction( class UViewportWorldInteraction* InWorldInteraction );
 
 	/** Gets the world interaction */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	UViewportWorldInteraction* GetWorldInteraction() const;
+	UE_API UViewportWorldInteraction* GetWorldInteraction() const;
 
 	/** Sets the other interactor */
-	void SetOtherInteractor( UViewportInteractor* InOtherInteractor ); //@todo ViewportInteraction: This should not be public to other modules and should only be called from the world interaction.
+	UE_API void SetOtherInteractor( UViewportInteractor* InOtherInteractor ); //@todo ViewportInteraction: This should not be public to other modules and should only be called from the world interaction.
 
 	/** Removes the other interactor reference for this interactor */
-	void RemoveOtherInteractor();
+	UE_API void RemoveOtherInteractor();
 
 	/** Gets the paired interactor assigned by the world interaction, can return null when there is no other interactor */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	UViewportInteractor* GetOtherInteractor() const;
+	UE_API UViewportInteractor* GetOtherInteractor() const;
 
 	/** Whenever the ViewportWorldInteraction is shut down, the interacts will shut down as well */
 	UFUNCTION(BlueprintNativeEvent, CallInEditor, Category = "Interactor")
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/** Update for this interactor called by the ViewportWorldInteraction */
 	UFUNCTION(BlueprintNativeEvent, CallInEditor, Category = "Interactor")
-	void Tick( const float DeltaTime );
+	UE_API void Tick( const float DeltaTime );
 
 	/** Gets the last component hovered on by the interactor laser. */
-	virtual class UActorComponent* GetLastHoverComponent();
+	UE_API virtual class UActorComponent* GetLastHoverComponent();
 
 	/** Adds a new action to the KeyToActionMap */
-	void AddKeyAction( const FKey& Key, const FViewportActionKeyInput& Action );
+	UE_API void AddKeyAction( const FKey& Key, const FViewportActionKeyInput& Action );
 
 	/** Removes an action from the KeyToActionMap */
-	void RemoveKeyAction( const FKey& Key );
+	UE_API void RemoveKeyAction( const FKey& Key );
 
 	/** Base classes need to implement getting the input for the input devices for that interactor */
 	virtual void PollInput() {}
@@ -85,7 +87,7 @@ public:
 	 *  BP will have there "Receive" versions called from within these function and do not have to call
 	 *  there parents.  They simply need to return if they handled the input or not.
 	 */
-	bool HandleInputKey( class FEditorViewportClient& ViewportClient, const FKey Key, const EInputEvent Event );
+	UE_API bool HandleInputKey( class FEditorViewportClient& ViewportClient, const FKey Key, const EInputEvent Event );
 
 	/**
 	 * Handles axis input and translates it to actions
@@ -93,7 +95,7 @@ public:
 	 *  BP will have there "Receive" versions called from within these function and do not have to call
 	 *  there parents.They simply need to return if they handled the input or not.
 	 */
-	bool HandleInputAxis( class FEditorViewportClient& ViewportClient, const FKey Key, const float Delta, const float DeltaTime );
+	UE_API bool HandleInputAxis( class FEditorViewportClient& ViewportClient, const FKey Key, const float Delta, const float DeltaTime );
 
 	/** @return	Returns true if this interactor's designated 'modifier button' is currently held down.  Some interactors may not support this */
 	virtual bool IsModifierPressed() const
@@ -103,32 +105,32 @@ public:
 
 	/** Gets the world transform of this interactor */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	FTransform GetTransform() const;
+	UE_API FTransform GetTransform() const;
 
 	/** Gets the hand transform of the interactor, in the local tracking space */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	FTransform GetRoomSpaceTransform() const;
+	UE_API FTransform GetRoomSpaceTransform() const;
 
 	/** Gets the last world transform of this interactor */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	FTransform GetLastTransform() const;
+	UE_API FTransform GetLastTransform() const;
 
 	/** Gets the last hand transform of the interactor, in the local tracking space */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	FTransform GetLastRoomSpaceTransform() const;
+	UE_API FTransform GetLastRoomSpaceTransform() const;
 
 	/** Gets the current interactor data dragging mode */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	EViewportInteractionDraggingMode GetDraggingMode() const;
+	UE_API EViewportInteractionDraggingMode GetDraggingMode() const;
 
 	/** Gets the interactor data previous dragging mode */
-	EViewportInteractionDraggingMode GetLastDraggingMode() const;
+	UE_API EViewportInteractionDraggingMode GetLastDraggingMode() const;
 
 	/** Gets the interactor data drag velocity */
-	FVector GetDragTranslationVelocity() const;
+	UE_API FVector GetDragTranslationVelocity() const;
 
 	/** Sets the hover location */
-	void SetHoverLocation(const FVector& InHoverLocation);
+	UE_API void SetHoverLocation(const FVector& InHoverLocation);
 
 	/**
 	 * Gets the start and end point of the laser pointer for the specified hand
@@ -141,7 +143,7 @@ public:
 	 * @return	True if we have motion controller data for this hand and could return a valid result
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	bool GetLaserPointer( FVector& LaserPointerStart, FVector& LaserPointerEnd, const bool bEvenIfBlocked = false, const float LaserLengthOverride = 0.0f );
+	UE_API bool GetLaserPointer( FVector& LaserPointerStart, FVector& LaserPointerEnd, const bool bEvenIfBlocked = false, const float LaserLengthOverride = 0.0f );
 
 	/**
 	 * Gets a sphere on this interactor that can be used to interact with objects in close proximity
@@ -151,10 +153,10 @@ public:
 	 *
 	 * @return	True if the sphere is available and valid, or false is the interactor was busy or we could not determine a valid position for the interactor
 	 */
-	bool GetGrabberSphere( FSphere& OutGrabberSphere, const bool bEvenIfBlocked = false );
+	UE_API bool GetGrabberSphere( FSphere& OutGrabberSphere, const bool bEvenIfBlocked = false );
 
 	/** Gets the maximum length of a laser pointer */
-	float GetLaserPointerMaxLength() const;
+	UE_API float GetLaserPointerMaxLength() const;
 
 	/** Triggers a force feedback effect on device if possible */
 	virtual void PlayHapticEffect( const float Strength ) {};
@@ -186,10 +188,10 @@ public:
 	 *
 	 * @return What the laster pointer hit
 	 */
-	virtual FHitResult GetHitResultFromLaserPointer( TArray<AActor*>* OptionalListOfIgnoredActors = nullptr, const EHitResultGizmoFilterMode GizmoFilterMode = EHitResultGizmoFilterMode::All, TArray<UClass*>* ObjectsInFrontOfGizmo = nullptr, const bool bEvenIfBlocked = false, const float LaserLengthOverride = 0.0f );
+	UE_API virtual FHitResult GetHitResultFromLaserPointer( TArray<AActor*>* OptionalListOfIgnoredActors = nullptr, const EHitResultGizmoFilterMode GizmoFilterMode = EHitResultGizmoFilterMode::All, TArray<UClass*>* ObjectsInFrontOfGizmo = nullptr, const bool bEvenIfBlocked = false, const float LaserLengthOverride = 0.0f );
 
 	/** Reset the values before checking the hover actions */
-	virtual void ResetHoverState();
+	UE_API virtual void ResetHoverState();
 
 	/** Needs to be implemented by the base to calculate drag ray length and the velocity for the ray */
 	virtual void CalculateDragRay( double& InOutDragRayLength, double& InOutDragRayVelocity ) {};
@@ -206,60 +208,60 @@ public:
 	 * @return	True if we have motion controller data for this hand and could return a valid result
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	virtual bool GetTransformAndForwardVector( FTransform& OutHandTransform, FVector& OutForwardVector ) const;
+	UE_API virtual bool GetTransformAndForwardVector( FTransform& OutHandTransform, FVector& OutForwardVector ) const;
 
 	/** Called by StartDragging in world interaction to give the interactor a chance of acting upon starting a drag operation */
-	virtual void OnStartDragging( const FVector& HitLocation, const bool bIsPlacingNewObjects );
+	UE_API virtual void OnStartDragging( const FVector& HitLocation, const bool bIsPlacingNewObjects );
 
 	/** Gets the interactor laser hover location */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	FVector GetHoverLocation();
+	UE_API FVector GetHoverLocation();
 
 	/** If the interactor laser is currently hovering */
-	bool IsHovering() const;
+	UE_API bool IsHovering() const;
 
 	/** If the interactor laser is currently hovering over a gizmo handle */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	bool IsHoveringOverGizmo() const;
+	UE_API bool IsHoveringOverGizmo() const;
 
 	/** Sets the current dragging mode for this interactor */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	void SetDraggingMode( const EViewportInteractionDraggingMode NewDraggingMode );
+	UE_API void SetDraggingMode( const EViewportInteractionDraggingMode NewDraggingMode );
 
 	/** To be overridden by base class. Called by GetLaserPointer to give the derived interactor a chance to disable the laser. By default it is not blocked */
 	virtual bool GetIsLaserBlocked() const { return false; }
 
 	/** Gets a certain action by iterating through the map looking for the same ActionType */
 	// @todo ViewportInteractor: This should be changed to return a const pointer, but we need to fix up some dragging code in WorldInteraction first
-	FViewportActionKeyInput* GetActionWithName( const FName InActionName );
+	UE_API FViewportActionKeyInput* GetActionWithName( const FName InActionName );
 
 	/** Gets the drag haptic feedback strength console variable */
-	float GetDragHapticFeedbackStrength() const;
+	UE_API float GetDragHapticFeedbackStrength() const;
 
 	/** If this interactor is hovering over a type that has priority from GetHitResultFromLaserPointer */
-	bool IsHoveringOverPriorityType() const;
+	UE_API bool IsHoveringOverPriorityType() const;
 
 	/** Returns true if currently hovering over selected actor */
-	bool IsHoveringOverSelectedActor() const;
+	UE_API bool IsHoveringOverSelectedActor() const;
 
 	/** Reset the stored laser end location at the end of tick */
-	void ResetLaserEnd();
+	UE_API void ResetLaserEnd();
 
 	/** Sets the current gizmo filter mode used for Interaction*/
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	void SetHitResultGizmoFilterMode(EHitResultGizmoFilterMode newFilter);
+	UE_API void SetHitResultGizmoFilterMode(EHitResultGizmoFilterMode newFilter);
 
 	/** Gets current gizmo filter mode used for Interaction*/
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	EHitResultGizmoFilterMode GetHitResultGizmoFilterMode() const;
+	UE_API EHitResultGizmoFilterMode GetHitResultGizmoFilterMode() const;
 
 	/** Sets if the interactor can carry an object */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	void SetCanCarry(const bool bInCanCarry);
+	UE_API void SetCanCarry(const bool bInCanCarry);
 
 	/** Gets if the interactor can carry an object */
 	UFUNCTION(BlueprintCallable, Category = "Interactor")
-	bool CanCarry() const;
+	UE_API bool CanCarry() const;
 
 protected:
 
@@ -274,17 +276,17 @@ protected:
 
 	/** To be overridden. Called by HandleInputKey before delegates and default input implementation */
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, meta = (DisplayName = "HandleInputKey"), Category = "Interactor")
-	void HandleInputKey_BP( const FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled);
+	UE_API void HandleInputKey_BP( const FViewportActionKeyInput& Action, const FKey Key, const EInputEvent Event, bool& bOutWasHandled);
 
 	/** To be overridden. Called by HandleInputAxis before delegates and default input implementation */
 	virtual void HandleInputAxis( class FEditorViewportClient& ViewportClient, FViewportActionKeyInput& Action, const FKey Key, const float Delta, const float DeltaTime, bool& bOutWasHandled ) {};
 
 	/** To be overridden. Called by HandleInputAxis before delegates and default input implementation */
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, meta = (DisplayName = "HandleInputAxis"), Category = "Interactor")
-	void HandleInputAxis_BP( const FViewportActionKeyInput& Action, const FKey Key, const float Delta, const float DeltaTime, bool& bOutWasHandled);
+	UE_API void HandleInputAxis_BP( const FViewportActionKeyInput& Action, const FKey Key, const float Delta, const float DeltaTime, bool& bOutWasHandled);
 
 	/** If this interactors allows to smooth the laser. Default is true. */
-	virtual bool AllowLaserSmoothing() const;
+	UE_API virtual bool AllowLaserSmoothing() const;
 
 protected:
 
@@ -325,3 +327,5 @@ private:
 	/** Smoothing filter for laser */
 	ViewportInteractionUtils::FOneEuroFilter SmoothingOneEuroFilter;
 };
+
+#undef UE_API

@@ -21,6 +21,8 @@
 #include "IAssetViewport.h"
 #include "LevelEditorViewport.h"
 
+#define UE_API LEVELEDITOR_API
+
 class SLevelViewportToolBar;
 class FLevelEditorViewportClient;
 class FLevelViewportLayout;
@@ -38,7 +40,7 @@ enum ELabelAnchorMode : int;
 /**
  * Encapsulates an SViewport and an SLevelViewportToolBar
  */
-class LEVELEDITOR_API SLevelViewport : public SAssetEditorViewport, public IAssetViewport
+class SLevelViewport : public SAssetEditorViewport, public IAssetViewport
 {
 public:
 	SLATE_BEGIN_ARGS( SLevelViewport )
@@ -48,32 +50,32 @@ public:
 		SLATE_ARGUMENT( TSharedPtr<FLevelEditorViewportClient>, LevelEditorViewportClient )
 	SLATE_END_ARGS()
 
-	SLevelViewport();
-	~SLevelViewport();
+	UE_API SLevelViewport();
+	UE_API ~SLevelViewport();
 
 
 	/**
 	 * Constructs the viewport widget                   
 	 */
-	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InConstructionArgs);
+	UE_API void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InConstructionArgs);
 
 	/**
 	 * Constructs the widgets for the viewport overlay
 	 */
-	void ConstructViewportOverlayContent();
+	UE_API void ConstructViewportOverlayContent();
 
 	/**
 	 * Constructs the level editor viewport client
 	 */
-	void ConstructLevelEditorViewportClient(FLevelEditorViewportInstanceSettings& ViewportInstanceSettings);
+	UE_API void ConstructLevelEditorViewportClient(FLevelEditorViewportInstanceSettings& ViewportInstanceSettings);
 
 	/**
 	 * @return true if the viewport is visible. false otherwise                  
 	 */
-	virtual bool IsVisible() const override;
+	UE_API virtual bool IsVisible() const override;
 
 	/** @return true if this viewport is in a foregrounded tab */
-	bool IsInForegroundTab() const;
+	UE_API bool IsInForegroundTab() const;
 
 	/**
 	 * @return The editor client for this viewport
@@ -96,7 +98,7 @@ public:
 	/**
 	 * Sets Slate keyboard focus to this viewport
 	 */
-	void SetKeyboardFocusToThisViewport();
+	UE_API void SetKeyboardFocusToThisViewport();
 
 	/**
 	 * @return The list of commands on the viewport that are bound to delegates                    
@@ -104,60 +106,60 @@ public:
 	const TSharedPtr<FUICommandList>& GetCommandList() const { return CommandList; }
 
 	/** Saves this viewport's config to ULevelEditorViewportSettings */
-	void SaveConfig(const FString& ConfigName) const;
+	UE_API void SaveConfig(const FString& ConfigName) const;
 
 	/** IAssetViewport Interface */
-	virtual void StartPlayInEditorSession( UGameViewportClient* PlayClient, const bool bInSimulateInEditor ) override;
-	virtual void EndPlayInEditorSession() override;
-	virtual void SwapViewportsForSimulateInEditor() override;
-	virtual void SwapViewportsForPlayInEditor() override;
-	virtual void OnSimulateSessionStarted() override;
-	virtual void OnSimulateSessionFinished() override;
-	virtual void RegisterGameViewportIfPIE() override;
-	virtual bool HasPlayInEditorViewport() const override; 
-	virtual FViewport* GetActiveViewport() override;
+	UE_API virtual void StartPlayInEditorSession( UGameViewportClient* PlayClient, const bool bInSimulateInEditor ) override;
+	UE_API virtual void EndPlayInEditorSession() override;
+	UE_API virtual void SwapViewportsForSimulateInEditor() override;
+	UE_API virtual void SwapViewportsForPlayInEditor() override;
+	UE_API virtual void OnSimulateSessionStarted() override;
+	UE_API virtual void OnSimulateSessionFinished() override;
+	UE_API virtual void RegisterGameViewportIfPIE() override;
+	UE_API virtual bool HasPlayInEditorViewport() const override; 
+	UE_API virtual FViewport* GetActiveViewport() override;
 	TSharedPtr<FSceneViewport> GetSharedActiveViewport() const override {return ActiveViewport;};
 	virtual TSharedRef< const SWidget> AsWidget() const override { return AsShared(); }
 	virtual TSharedRef< SWidget> AsWidget() override { return AsShared(); }
 	virtual TWeakPtr< SViewport > GetViewportWidget() override { return ViewportWidget; }
-	virtual void AddOverlayWidget( TSharedRef<SWidget> OverlaidWidget, int32 ZOrder=INDEX_NONE ) override;
-	virtual void RemoveOverlayWidget( TSharedRef<SWidget> OverlaidWidget ) override;
+	UE_API virtual void AddOverlayWidget( TSharedRef<SWidget> OverlaidWidget, int32 ZOrder=INDEX_NONE ) override;
+	UE_API virtual void RemoveOverlayWidget( TSharedRef<SWidget> OverlaidWidget ) override;
 
 
 
 	/** SEditorViewport Interface */
-	virtual void OnFocusViewportToSelection() override;
-	virtual EVisibility GetTransformToolbarVisibility() const override;
-	virtual UWorld* GetWorld() const override;
-	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
-	virtual void ToggleInViewportContextMenu() override;
+	UE_API virtual void OnFocusViewportToSelection() override;
+	UE_API virtual EVisibility GetTransformToolbarVisibility() const override;
+	UE_API virtual UWorld* GetWorld() const override;
+	UE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	UE_API virtual void ToggleInViewportContextMenu() override;
 
-	virtual void HideInViewportContextMenu() override;
-	virtual bool CanToggleInViewportContextMenu() override;
+	UE_API virtual void HideInViewportContextMenu() override;
+	UE_API virtual bool CanToggleInViewportContextMenu() override;
 
-	static void EnableInViewportMenu();
-	FMargin GetContextMenuPadding() const;
+	static UE_API void EnableInViewportMenu();
+	UE_API FMargin GetContextMenuPadding() const;
 	/**
 	 * Called when the maximize command is executed                   
 	 */
-	FReply OnToggleMaximize();
+	UE_API FReply OnToggleMaximize();
 
 	/**
 	 * @return true if this viewport is maximized, false otherwise
 	 */
-	bool IsMaximized() const;
+	UE_API bool IsMaximized() const;
 
 	/**
 	 * @return true if this viewport can be maximized, false otherwise
 	 */
-	bool CanMaximize() const;
+	UE_API bool CanMaximize() const;
 
 	/**
 	 * Attempt to switch this viewport into a maximized or normal mode
 	 * @param bWantMaximized Whether to witch to maximized or normal
 	 * @param bAllowAnimation True to allow animation when transitioning, otherwise false
 	 */
-	void MakeMaximized(bool bWantMaximized, bool bAllowAnimation = true);
+	UE_API void MakeMaximized(bool bWantMaximized, bool bAllowAnimation = true);
 
 	/**
 	 * Attempts to switch this viewport into immersive mode
@@ -165,39 +167,39 @@ public:
 	 * @param	bWantImmersive Whether to switch to immersive mode, or switch back to normal mode
 	 * @param	bAllowAnimation	True to allow animation when transitioning, otherwise false
 	 */
-	void MakeImmersive( const bool bWantImmersive, const bool bAllowAnimation ) override;
+	UE_API void MakeImmersive( const bool bWantImmersive, const bool bAllowAnimation ) override;
 
 	/**
 	 * @return true if this viewport is in immersive mode, false otherwise
 	 */
-	bool IsImmersive () const override;
+	UE_API bool IsImmersive () const override;
 	
 	/**
 	 * Called to get the visibility of the viewport's 'Restore from Immersive' button. Returns EVisibility::Collapsed when not in immersive mode
 	 */
-	EVisibility GetCloseImmersiveButtonVisibility() const;
+	UE_API EVisibility GetCloseImmersiveButtonVisibility() const;
 		
 	/**
 	 * Called to get the visibility of the viewport's maximize/minimize toggle button. Returns EVisibility::Collapsed when in immersive mode
 	 */
-	EVisibility GetMaximizeToggleVisibility() const;
+	UE_API EVisibility GetMaximizeToggleVisibility() const;
 
 	/**
 	 * @return true if the active viewport is currently being used for play in editor
 	 */
-	bool IsPlayInEditorViewportActive() const;
+	UE_API bool IsPlayInEditorViewportActive() const;
 
 	/**
 	 * @return The active play client, if any 
 	 */
-	UGameViewportClient* GetPlayClient() const;
+	UE_API UGameViewportClient* GetPlayClient() const;
 
 	/**
 	 * Called on all viewports, when actor selection changes.
 	 * 
 	 * @param NewSelection	List of objects that are now selected
 	 */
-	void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh=false);
+	UE_API void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh=false);
 
 	/**
 	 * Called on all viewports, when element selection changes.
@@ -205,140 +207,140 @@ public:
 	 * @param SelectionSet  New selection
 	 * @param bForceRefresh Force refresh
 	 */
-	void OnElementSelectionChanged(const UTypedElementSelectionSet* SelectionSet, bool bForceRefresh);
+	UE_API void OnElementSelectionChanged(const UTypedElementSelectionSet* SelectionSet, bool bForceRefresh);
 
 	/**
 	 * Called when game view should be toggled
 	 */
-	void ToggleGameView() override;
+	UE_API void ToggleGameView() override;
 
 	/**
 	 * @return true if we can toggle game view
 	 */
-	bool CanToggleGameView() const;
+	UE_API bool CanToggleGameView() const;
 
 	/**
 	 * @return true if we are in game view                   
 	 */
-	bool IsInGameView() const override;
+	UE_API bool IsInGameView() const override;
 
 	/**
 	 * Toggles layer visibility in this viewport
 	 *
 	 * @param LayerID					Index of the layer
 	 */
-	void ToggleShowLayer( FName LayerName );
+	UE_API void ToggleShowLayer( FName LayerName );
 
 	/**
 	 * Checks if a layer is visible in this viewport
 	 *
 	 * @param LayerID					Index of the layer
 	 */
-	bool IsLayerVisible( FName LayerName ) const;
+	UE_API bool IsLayerVisible( FName LayerName ) const;
 
 	/**
 	 * Toggles foliage type visibility in this viewport
 	 *
 	 * @param FoliageType	Target foliage type
 	 */
-	void ToggleShowFoliageType(TWeakObjectPtr<class UFoliageType> FoliageType);
+	UE_API void ToggleShowFoliageType(TWeakObjectPtr<class UFoliageType> FoliageType);
 
 	/**
 	 * Toggles all foliage types visibility
 	 *
 	 * @param Visible	true if foliage types should be visible, false otherwise
 	 */
-	void ToggleAllFoliageTypes(bool bVisible);
+	UE_API void ToggleAllFoliageTypes(bool bVisible);
 
 	/**
 	 * Checks if a foliage type is visible in this viewport
 	 *
 	 * @param FoliageType	Target foliage type
 	 */
-	bool IsFoliageTypeVisible(TWeakObjectPtr<class UFoliageType> FoliageType) const;
+	UE_API bool IsFoliageTypeVisible(TWeakObjectPtr<class UFoliageType> FoliageType) const;
 
 
 	/** Called to lock/unlock the actor from the viewport's context menu */
-	void OnActorLockToggleFromMenu(AActor* Actor);
+	UE_API void OnActorLockToggleFromMenu(AActor* Actor);
 
 	/** Called to unlock the actor from the viewport's context menu */
-	void OnActorLockToggleFromMenu();
+	UE_API void OnActorLockToggleFromMenu();
 
 	/**
 	 * @return true if the actor is locked to the viewport
 	 */
-	bool IsActorLocked(const TWeakObjectPtr<AActor> Actor) const;
+	UE_API bool IsActorLocked(const TWeakObjectPtr<AActor> Actor) const;
 
 	/**
 	 * @return true if an actor is locked to the viewport
 	 */
-	bool IsAnyActorLocked() const;
+	UE_API bool IsAnyActorLocked() const;
 
 	/**
 	 * @return true if the viewport is locked to selected actor
 	 */
-	bool IsSelectedActorLocked() const;
+	UE_API bool IsSelectedActorLocked() const;
 
 	/**
 	 * Toggles enabling the exact camera view when locking a viewport to a camera
 	 */
-	void ToggleActorPilotCameraView();
+	UE_API void ToggleActorPilotCameraView();
 
 	/**
 	 * Check whether locked camera view is enabled
 	 */
-	bool IsLockedCameraViewEnabled() const;
+	UE_API bool IsLockedCameraViewEnabled() const;
 
 	/**
 	 * Sets whether the viewport should allow cinematic control
 	 * 
 	 * @param Whether the viewport should allow cinematic control.
      */
-	void SetAllowsCinematicControl(bool bAllow);
+	UE_API void SetAllowsCinematicControl(bool bAllow);
 
 	/**
 	 * @return Whether the viewport allows cinematic control.
      */
-	bool GetAllowsCinematicControl() const;
+	UE_API bool GetAllowsCinematicControl() const;
 
 	/**
 	 * @return the fixed width that a column returned by CreateActorLockSceneOutlinerColumn expects to be
 	 */
-	static float GetActorLockSceneOutlinerColumnWidth();
+	static UE_API float GetActorLockSceneOutlinerColumnWidth();
 
 	/**
 	 * @return a new custom column for a scene outliner that indicates whether each actor is locked to this viewport
 	 */
-	TSharedRef< class ISceneOutlinerColumn > CreateActorLockSceneOutlinerColumn( class ISceneOutliner& SceneOutliner ) const;
+	UE_API TSharedRef< class ISceneOutlinerColumn > CreateActorLockSceneOutlinerColumn( class ISceneOutliner& SceneOutliner ) const;
 
 	/** Called when Preview Selected Cameras preference is changed.*/
-	void OnPreviewSelectedCamerasChange();
+	UE_API void OnPreviewSelectedCamerasChange();
 
 	/**
 	 * Set the device profile name
 	 *
 	 * @param ProfileName The profile name to set
 	 */
-	void SetDeviceProfileString( const FString& ProfileName );
+	UE_API void SetDeviceProfileString( const FString& ProfileName );
 
 	/**
 	 * @return true if the in profile name matches the set profile name
 	 */
-	bool IsDeviceProfileStringSet( FString ProfileName ) const;
+	UE_API bool IsDeviceProfileStringSet( FString ProfileName ) const;
 
 	/**
 	 * @return the name of the selected device profile
 	 */
-	FString GetDeviceProfileString( ) const;
+	UE_API FString GetDeviceProfileString( ) const;
 
 	/** Get the parent level editor for this viewport */
 	TWeakPtr<ILevelEditor> GetParentLevelEditor() const { return ParentLevelEditor; }
 
 	/** @return whether the the actor editor context should be displayed for this viewport */
-	virtual bool IsActorEditorContextVisible() const;
+	UE_API virtual bool IsActorEditorContextVisible() const;
 
 	/** Called to get the screen percentage preview text */
-	FText GetCurrentScreenPercentageText() const;
+	UE_API FText GetCurrentScreenPercentageText() const;
 
 	UE_DEPRECATED(5.1, "GetCurrentLevelTextVisibility not used anymore.")
 	virtual EVisibility GetCurrentLevelTextVisibility() const { return EVisibility::Collapsed; }
@@ -346,21 +348,21 @@ public:
 	virtual EVisibility GetCurrentLevelButtonVisibility() const { return EVisibility::Collapsed; }
 
 	/** @return The visibility of the current level text display */
-	virtual EVisibility GetSelectedActorsCurrentLevelTextVisibility() const;
+	UE_API virtual EVisibility GetSelectedActorsCurrentLevelTextVisibility() const;
 
 	/** Called to get the text for the level the currently selected actor or actors are in. */
-	FText GetSelectedActorsCurrentLevelText(bool bDrawOnlyLabel) const;
+	UE_API FText GetSelectedActorsCurrentLevelText(bool bDrawOnlyLabel) const;
 
 	/** @return The visibility of the current screen percentage text display */
-	EVisibility GetCurrentScreenPercentageVisibility() const;
+	UE_API EVisibility GetCurrentScreenPercentageVisibility() const;
 
 	/** @return The visibility of the viewport controls popup */
-	virtual EVisibility GetViewportControlsVisibility() const;
+	UE_API virtual EVisibility GetViewportControlsVisibility() const;
 
 	/**
 	 * Called to get the visibility of the level viewport toolbar
 	 */
-	virtual EVisibility GetToolBarVisibility() const;
+	UE_API virtual EVisibility GetToolBarVisibility() const;
 
 	/**
 	 * Sets the current layout on the parent tab that this viewport belongs to.
@@ -368,7 +370,7 @@ public:
 	 * @param ConfigurationName		The name of the layout (for the names in namespace LevelViewportConfigurationNames)
 	 */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	void OnSetViewportConfiguration(FName ConfigurationName);
+	UE_API void OnSetViewportConfiguration(FName ConfigurationName);
 
 	/**
 	 * Returns whether the named layout is currently selected on the parent tab that this viewport belongs to.
@@ -377,94 +379,94 @@ public:
 	 * @return						True, if the named layout is currently active
 	 */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	bool IsViewportConfigurationSet(FName ConfigurationName) const;
+	UE_API bool IsViewportConfigurationSet(FName ConfigurationName) const;
 
 	/** Get this level viewport widget's type within its parent layout */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	FName GetViewportTypeWithinLayout() const;
+	UE_API FName GetViewportTypeWithinLayout() const;
 
 	/** Set this level viewport widget's type within its parent layout */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	void SetViewportTypeWithinLayout(FName InLayoutType);
+	UE_API void SetViewportTypeWithinLayout(FName InLayoutType);
 
 	/** Activates the specified viewport type in the layout, if it's not already, or reverts to default if it is. */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	void ToggleViewportTypeActivationWithinLayout(FName InLayoutType);
+	UE_API void ToggleViewportTypeActivationWithinLayout(FName InLayoutType);
 
 	/** Checks if the specified layout type matches our current viewport type. */
 	UE_DEPRECATED(5.1, "Moved to internal handling by FViewportTabContent. See FViewportTabContent::BindCommonViewportCommands")
-	bool IsViewportTypeWithinLayoutEqual(FName InLayoutType);
+	UE_API bool IsViewportTypeWithinLayoutEqual(FName InLayoutType);
 
 	/** For the specified actor, See if we're forcing a preview */
-	bool IsActorAlwaysPreview(TWeakObjectPtr<AActor> Actor) const;
+	UE_API bool IsActorAlwaysPreview(TWeakObjectPtr<AActor> Actor) const;
 
 	/** For the specified actor, toggle Pinned/Unpinned of it's ActorPreview */
-	void SetActorAlwaysPreview(TWeakObjectPtr<AActor> PreviewActor, bool bAlwaysPreview = true);
+	UE_API void SetActorAlwaysPreview(TWeakObjectPtr<AActor> PreviewActor, bool bAlwaysPreview = true);
 
 	/** For the specified actor, toggle Pinned/Unpinned of it's ActorPreview */
-	void ToggleActorPreviewIsPinned(TWeakObjectPtr<AActor> PreviewActor);
+	UE_API void ToggleActorPreviewIsPinned(TWeakObjectPtr<AActor> PreviewActor);
 
 	/** For the specified actor, toggle whether the panel is detached from it*/
-	void ToggleActorPreviewIsPanelDetached(TWeakObjectPtr<AActor> PreviewActor);
+	UE_API void ToggleActorPreviewIsPanelDetached(TWeakObjectPtr<AActor> PreviewActor);
 
 	/** See if the specified actor's ActorPreview is pinned or not */
-	bool IsActorPreviewPinned(TWeakObjectPtr<AActor> PreviewActor);
+	UE_API bool IsActorPreviewPinned(TWeakObjectPtr<AActor> PreviewActor);
 
 	/** See if the specified actor's ActorPreview is detached from actor */
-	bool IsActorPreviewDetached(TWeakObjectPtr<AActor> PreviewActor);
+	UE_API bool IsActorPreviewDetached(TWeakObjectPtr<AActor> PreviewActor);
 
 	/** Actions to perform whenever the viewports floating buttons are pressed */
-	void OnFloatingButtonClicked();
+	UE_API void OnFloatingButtonClicked();
 
 	UE_DEPRECATED(5.6, "Call GetOptionsMenuVisibility() instead.")
-	EVisibility GetToolbarVisibility() const;
+	UE_API EVisibility GetToolbarVisibility() const;
 
 	/** Get the visibility for viewport toolbar's options menu. */
-	EVisibility GetOptionsMenuVisibility() const;
+	UE_API EVisibility GetOptionsMenuVisibility() const;
 
 	/** Get the visibility for items considered to be part of the 'full' viewport toolbar */
 	EVisibility GetFullToolbarVisibility() const { return (bShowToolbarAndControls && bShowEditorToolbar) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }
 
 	/** Unpin and close all actor preview windows */
-	void RemoveAllPreviews(const bool bRemoveFromDesktopViewport = true);
+	UE_API void RemoveAllPreviews(const bool bRemoveFromDesktopViewport = true);
 
 	/**
 	 * Called to set a bookmark
 	 *
 	 * @param BookmarkIndex	The index of the bookmark to set
 	 */
-	void OnSetBookmark( int32 BookmarkIndex );
+	UE_API void OnSetBookmark( int32 BookmarkIndex );
 
 	/**
 	 * Called to check if a bookmark is set
 	 *
 	 * @param BookmarkIndex	The index of the bookmark to check
 	 */
-	bool OnHasBookmarkSet(int32 BookmarkIndex);
+	UE_API bool OnHasBookmarkSet(int32 BookmarkIndex);
 
 	/**
 	 * Called to jump to a bookmark
 	 *
 	 * @param BookmarkIndex	The index of the bookmark to jump to
 	 */
-	void OnJumpToBookmark( int32 BookmarkIndex );
+	UE_API void OnJumpToBookmark( int32 BookmarkIndex );
 
 	/**
 	 * Called to clear a bookmark
 	 *
 	 * @param BookmarkIndex The index of the bookmark to clear
 	 */
-	void OnClearBookmark( int32 BookmarkIndex );
+	UE_API void OnClearBookmark( int32 BookmarkIndex );
 
 	/**
 	 * Called to clear all bookmarks
 	 */
-	void OnClearAllBookmarks();
+	UE_API void OnClearAllBookmarks();
 
 	/**
 	 * Called to Compact Bookmarks.
 	 */
-	void OnCompactBookmarks();
+	UE_API void OnCompactBookmarks();
 
 	/** 
 	 * Returns the config key associated with this viewport. 
@@ -476,211 +478,211 @@ public:
 	/**
 	 * Toggles the current viewport toolbar visibility. 
 	 */
-	void ToggleViewportToolbarVisibility();
+	UE_API void ToggleViewportToolbarVisibility();
 
 	/**
 	 * Whether the viewport toolbar is currently visible.
 	 */
-	bool IsViewportToolbarVisible() const; 
+	UE_API bool IsViewportToolbarVisible() const; 
 
 protected:
 	/** SEditorViewport interface */
-	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
-	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	TSharedRef<SWidget> BuildPIEViewportToolbar();
+	UE_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+	UE_API virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	UE_API TSharedRef<SWidget> BuildPIEViewportToolbar();
 
-	virtual void OnIncrementPositionGridSize() override;
-	virtual void OnDecrementPositionGridSize() override;
-	virtual void OnIncrementRotationGridSize() override;
-	virtual void OnDecrementRotationGridSize() override;
-	virtual const FSlateBrush* OnGetViewportBorderBrush() const override;
-	virtual FSlateColor OnGetViewportBorderColorAndOpacity() const override;
-	virtual EVisibility OnGetViewportContentVisibility() const override;
-	virtual EVisibility OnGetFocusedViewportIndicatorVisibility() const override;
-	virtual void BindCommands() override;
+	UE_API virtual void OnIncrementPositionGridSize() override;
+	UE_API virtual void OnDecrementPositionGridSize() override;
+	UE_API virtual void OnIncrementRotationGridSize() override;
+	UE_API virtual void OnDecrementRotationGridSize() override;
+	UE_API virtual const FSlateBrush* OnGetViewportBorderBrush() const override;
+	UE_API virtual FSlateColor OnGetViewportBorderColorAndOpacity() const override;
+	UE_API virtual EVisibility OnGetViewportContentVisibility() const override;
+	UE_API virtual EVisibility OnGetFocusedViewportIndicatorVisibility() const override;
+	UE_API virtual void BindCommands() override;
 private:
 	/** Flag to know if we need to update the previews which is handled in the tick. */
 	bool bNeedToUpdatePreviews;
 
 	/** Loads this viewport's config from the ini file */
-	FLevelEditorViewportInstanceSettings LoadLegacyConfigFromIni(const FString& ConfigKey, const FLevelEditorViewportInstanceSettings& InDefaultSettings);
+	UE_API FLevelEditorViewportInstanceSettings LoadLegacyConfigFromIni(const FString& ConfigKey, const FLevelEditorViewportInstanceSettings& InDefaultSettings);
 
 	/** Called when a property is changed */
-	void HandleViewportSettingChanged(FName PropertyName);
+	UE_API void HandleViewportSettingChanged(FName PropertyName);
 
 	/**
 	 * Handles which viewport toolbar is active.
 	 */
-	int32 GetViewportToolbarIndex() const;
+	UE_API int32 GetViewportToolbarIndex() const;
 
 	/**
 	 * Called when the advanced settings should be opened.
 	 */
-	void OnAdvancedSettings();
+	UE_API void OnAdvancedSettings();
 
 	/**
 	 * Called when the play settings should be opened.
 	 */
-	void OnPlaySettings();
+	UE_API void OnPlaySettings();
 
 	/**
 	 * Called when immersive mode is toggled by the user
 	 */
-	void OnToggleImmersive();
+	UE_API void OnToggleImmersive();
 
 	/** Called when moving tabs in and out of a sidebar is activated by the user */
-	void OnToggleSidebarTabs();
+	UE_API void OnToggleSidebarTabs();
 
 	/**
 	* Called to determine whether the maximize mode of current viewport can be toggled
 	*/
-	bool CanToggleMaximizeMode() const;
+	UE_API bool CanToggleMaximizeMode() const;
 
 	/**
 	* Called to toggle maximize mode of current viewport
 	*/
-	void OnToggleMaximizeMode();
+	UE_API void OnToggleMaximizeMode();
 
 	/** Starts previewing any selected camera actors using live "PIP" sub-views */
-	void PreviewSelectedCameraActors(const bool bPreviewInDesktopViewport = true);
+	UE_API void PreviewSelectedCameraActors(const bool bPreviewInDesktopViewport = true);
 
 	/**
 	 * Called to create a cameraActor in the currently selected perspective viewport
 	 */
-	void OnCreateCameraActor(UClass *InClass);
+	UE_API void OnCreateCameraActor(UClass *InClass);
 
 	/**
 	 * Called to bring up the screenshot UI
 	 */
-	void OnTakeHighResScreenshot();
+	UE_API void OnTakeHighResScreenshot();
 
 	/**
 	 * Returns whether this level viewport is the active level viewport 
 	 */
-	bool IsActiveLevelViewport() const;
+	UE_API bool IsActiveLevelViewport() const;
 
 	/**
 	 * Called to check currently selected editor viewport is a perspective one
 	 */
-	bool IsPerspectiveViewport() const;
+	UE_API bool IsPerspectiveViewport() const;
 
 	/**
 	 * Toggles all volume classes visibility
 	 *
 	 * @param Visible					true if volumes should be visible, false otherwise
 	 */
-	void OnToggleAllVolumeActors( bool bVisible );
+	UE_API void OnToggleAllVolumeActors( bool bVisible );
 
 	/**
 	 * Toggles volume classes visibility
 	 *
 	 * @param VolumeID					Index of the volume class
 	 */
-	void ToggleShowVolumeClass( int32 VolumeID );
+	UE_API void ToggleShowVolumeClass( int32 VolumeID );
 
 	/**
 	 * Checks if volume class is visible in this viewport
 	 *
 	 * @param VolumeID					Index of the volume class
 	 */
-	bool IsVolumeVisible( int32 VolumeID ) const;
+	UE_API bool IsVolumeVisible( int32 VolumeID ) const;
 
 	/**
 	 * Toggles all layers visibility
 	 *
 	 * @param Visible					true if layers should be visible, false otherwise
 	 */
-	void OnToggleAllLayers( bool bVisible );
+	UE_API void OnToggleAllLayers( bool bVisible );
 
 	/**
 	 * Toggles all sprite categories visibility
 	 *
 	 * @param Visible					true if sprites should be visible, false otherwise
 	 */
-	void OnToggleAllSpriteCategories( bool bVisible );
+	UE_API void OnToggleAllSpriteCategories( bool bVisible );
 
 	/**
 	 * Toggles sprite category visibility in this viewport
 	 *
 	 * @param CategoryID				Index of the category
 	 */
-	void ToggleSpriteCategory( int32 CategoryID );
+	UE_API void ToggleSpriteCategory( int32 CategoryID );
 
 	/**
 	 * Checks if sprite category is visible in this viewport
 	 *
 	 * @param CategoryID				Index of the category
 	 */
-	bool IsSpriteCategoryVisible( int32 CategoryID ) const;
+	UE_API bool IsSpriteCategoryVisible( int32 CategoryID ) const;
 
 	/**
 	 * Toggles all Stat commands visibility
 	 *
 	 * @param Visible					true if Stats should be visible, false otherwise
 	 */
-	void OnToggleAllStatCommands(bool bVisible);
+	UE_API void OnToggleAllStatCommands(bool bVisible);
 
 	/**
 	 * Called when show flags for this viewport should be reset to default, or the saved settings
 	 */
-	void OnUseDefaultShowFlags(bool bUseSavedDefaults = false);
+	UE_API void OnUseDefaultShowFlags(bool bUseSavedDefaults = false);
 
 	/**
 	 * Called to toggle allowing sequencer to use this viewport to preview in
 	 */
-	void OnToggleAllowCinematicPreview();
+	UE_API void OnToggleAllowCinematicPreview();
 
 	/**
 	 * @return true if this viewport allows cinematics to be previewed in it                   
 	 */
-	bool AllowsCinematicPreview() const;
+	UE_API bool AllowsCinematicPreview() const;
 
 	/** Find currently selected actor in the level script.  */
-	void FindSelectedInLevelScript();
+	UE_API void FindSelectedInLevelScript();
 	
 	/** Can we find the currently selected actor in the level script. */
-	bool CanFindSelectedInLevelScript() const;
+	UE_API bool CanFindSelectedInLevelScript() const;
 
 	/** Called to select the currently locked actor */
-	void OnSelectLockedActor();
+	UE_API void OnSelectLockedActor();
 
 	/**
 	 * @return true if the currently locked actor is selectable
 	 */
-	bool CanExecuteSelectLockedActor() const;
+	UE_API bool CanExecuteSelectLockedActor() const;
 
 	/** Called to clear the current actor lock */
-	void OnActorUnlock();
+	UE_API void OnActorUnlock();
 
 	/**
 	 * @return true if clearing the current actor lock is a valid input
 	 */
-	bool CanExecuteActorUnlock() const;
+	UE_API bool CanExecuteActorUnlock() const;
 
 	/** Called to lock the viewport to the currently selected actor */
-	void OnActorLockSelected();
+	UE_API void OnActorLockSelected();
 
 	/**
 	 * @return true if clearing the setting the actor lock to the selected actor is a valid input
 	 */
-	bool CanExecuteActorLockSelected() const;
+	UE_API bool CanExecuteActorLockSelected() const;
 
 	/**
 	 * Called when the viewport should be redrawn
 	 *
 	 * @param bInvalidateHitProxies	Whether or not to invalidate hit proxies
 	 */
-	void RedrawViewport( bool bInvalidateHitProxies );
+	UE_API void RedrawViewport( bool bInvalidateHitProxies );
 
 	/** An internal handler for dagging dropable objects into the viewport. */
-	bool HandleDragObjects(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UE_API bool HandleDragObjects(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	/** An internal handler for dropping objects into the viewport. 
 	 *	@param DragDropEvent		The drag event.
 	 *	@param bCreateDropPreview	If true, a drop preview actor will be spawned instead of a normal actor.
 	 */
-	bool HandlePlaceDraggedObjects(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCreateDropPreview);
+	UE_API bool HandlePlaceDraggedObjects(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCreateDropPreview);
 
 	/**
 	 * Tries to get assets from a drag and drop event.
@@ -688,50 +690,50 @@ private:
 	 * @param DragDropEvent		Event to get assets from.
 	 * @param AssetDataArray	Asets will be added here.
 	 */
-	void GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArray<FAssetData>& AssetDataArray);
+	UE_API void GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArray<FAssetData>& AssetDataArray);
 
 	/** SWidget Interface */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	/** End of SWidget interface */
 
 	/**
 	 * Bound event Triggered via FLevelViewportCommands::ApplyMaterialToActor, attempts to apply a material selected in the content browser
 	 * to an actor being hovered over in the Editor viewport.
 	 */ 
-	void OnApplyMaterialToViewportTarget();
+	UE_API void OnApplyMaterialToViewportTarget();
 
 	/**
 	 * Binds commands for our toolbar options menu
 	 *
 	 * @param CommandList	The list to bind commands to
 	 */
-	void BindOptionCommands( FUICommandList& CommandList );
+	UE_API void BindOptionCommands( FUICommandList& CommandList );
 
 	/**
 	 * Binds commands for our toolbar view menu
 	 *
 	 * @param CommandList	The list to bind commands to
 	 */
-	void BindViewCommands( FUICommandList& CommandList );
+	UE_API void BindViewCommands( FUICommandList& CommandList );
 
 	/**
 	 * Binds commands for our toolbar show menu
 	 *
 	 * @param CommandList	The list to bind commands to
 	 */
-	void BindShowCommands( FUICommandList& CommandList ) override;
+	UE_API void BindShowCommands( FUICommandList& CommandList ) override;
 
 	/**
 	 * Binds commands for our drag-drop context menu
 	 *
 	 * @param CommandList	The list to bind commands to
 	 */
-	void BindDropCommands( FUICommandList& CommandList );
+	UE_API void BindDropCommands( FUICommandList& CommandList );
 
 	/**
 	* Binds commands for our stat menu, also used as a delegate listener
@@ -739,140 +741,140 @@ private:
 	* @param InMenuItem		The menu item we need to bind
 	* @param InCommandName	The command used by the functions
 	*/
-	void BindStatCommand(const TSharedPtr<FUICommandInfo> InMenuItem, const FString& InCommandName);
+	UE_API void BindStatCommand(const TSharedPtr<FUICommandInfo> InMenuItem, const FString& InCommandName);
 
 	/**
 	 * Binds commands for PIE-specific behavior
 	 * @param OutCommandList	The list to bind commands to
 	 */
-	void BindPIECommands( FUICommandList& OutCommandList );
+	UE_API void BindPIECommands( FUICommandList& OutCommandList );
 
 	/**
 	 * Resets the PIE show flags to default.
 	 */
-	void ResetPIEShowFlags();
+	UE_API void ResetPIEShowFlags();
 	
 	/**
 	 * Toggles a PIE show flag on or off.
 	 */
-	void TogglePIEShowFlag(FEngineShowFlags::EShowFlag Flag);
+	UE_API void TogglePIEShowFlag(FEngineShowFlags::EShowFlag Flag);
 
 	/**
 	 * Returns whether a show flag is on in PIE.
 	 */
-	bool IsPIEShowFlagEnabled(FEngineShowFlags::EShowFlag Flag) const;
+	UE_API bool IsPIEShowFlagEnabled(FEngineShowFlags::EShowFlag Flag) const;
 
 	/**
 	 * Sets the view mode on the PIE viewport.
 	 */
-	void SetPIEViewMode(EViewModeIndex ViewMode);
+	UE_API void SetPIEViewMode(EViewModeIndex ViewMode);
 
 	/**
 	 * Gets whether the view mode is enabled in the PIE Viewport
 	 */
-	bool IsPIEViewModeEnabled(EViewModeIndex ViewMode) const;
+	UE_API bool IsPIEViewModeEnabled(EViewModeIndex ViewMode) const;
 
 	/**
 	 * Refreshes the PIE viewport.
 	 */
-	void RefreshPIEViewport();
+	UE_API void RefreshPIEViewport();
 
 	/**
 	 * A handler for processing input events before gameplay does.
 	 */
-	bool OnPIEViewportInputOverride(FInputKeyEventArgs& Input);
+	UE_API bool OnPIEViewportInputOverride(FInputKeyEventArgs& Input);
 	
 	/**
 	 * Called to build the viewport context menu when the user is Drag Dropping from the Content Browser
 	 */
-	TSharedRef< SWidget > BuildViewportDragDropContextMenu();
+	UE_API TSharedRef< SWidget > BuildViewportDragDropContextMenu();
 
 	/**
 	 * Called when a map is changed (loaded,saved,new map, etc)
 	 */
-	void OnMapChanged( UWorld* World, EMapChangeType MapChangeType );
+	UE_API void OnMapChanged( UWorld* World, EMapChangeType MapChangeType );
 
 	/** Called in response to an actor being deleted in the level */
-	void OnLevelActorsRemoved(AActor* InActor);
+	UE_API void OnLevelActorsRemoved(AActor* InActor);
 	
-	void OnEditorClose();
+	UE_API void OnEditorClose();
 
 	/** Gets whether the locked icon should be shown in the viewport because it is locked to an actor */
-	EVisibility GetLockedIconVisibility() const;
+	UE_API EVisibility GetLockedIconVisibility() const;
 
 	/** Gets the locked icon tooltip text showing the meaning of the icon and the name of the locked actor */
-	FText GetLockedIconToolTip() const;
+	UE_API FText GetLockedIconToolTip() const;
 
 	/**
 	 * Starts previewing the specified actors.  If the supplied list of actors is empty, turns off the preview.
 	 *
 	 * @param	ActorsToPreview		List of actors to draw previews for
 	 */
-	void PreviewActors( const TArray< AActor* >& ActorsToPreview, const bool bPreviewInDesktopViewport = true);
+	UE_API void PreviewActors( const TArray< AActor* >& ActorsToPreview, const bool bPreviewInDesktopViewport = true);
 
 	/** Called every frame to update any actor preview viewports we may have */
-	void UpdateActorPreviewViewports();
+	UE_API void UpdateActorPreviewViewports();
 
 	/**
 	 * Removes a specified actor preview from the list
 	 *
 	 * @param PreviewIndex Array index of the preview to remove.
 	 */
-	void RemoveActorPreview( int32 PreviewIndex, AActor* Actor = nullptr, const bool bRemoveFromDesktopViewport = true);
+	UE_API void RemoveActorPreview( int32 PreviewIndex, AActor* Actor = nullptr, const bool bRemoveFromDesktopViewport = true);
 	
 	/** Returns true if this viewport is the active viewport and can process UI commands */
-	bool CanProduceActionForCommand(const TSharedRef<const FUICommandInfo>& Command) const;
+	UE_API bool CanProduceActionForCommand(const TSharedRef<const FUICommandInfo>& Command) const;
 
 	/** Called when undo is executed */
-	void OnUndo();
+	UE_API void OnUndo();
 
 	/** Called when undo is executed */
-	void OnRedo();
+	UE_API void OnRedo();
 
 	/** @return Whether or not undo can be executed */
-	bool CanExecuteUndo() const;
+	UE_API bool CanExecuteUndo() const;
 
 	/** @return Whether or not redo can be executed */
-	bool CanExecuteRedo() const;
+	UE_API bool CanExecuteRedo() const;
 
 	/** @return Whether the mouse capture label is visible */
-	EVisibility GetMouseCaptureLabelVisibility() const;
+	UE_API EVisibility GetMouseCaptureLabelVisibility() const;
 
 	/** @return The current color & opacity for the mouse capture label */
-	FLinearColor GetMouseCaptureLabelColorAndOpacity() const;
+	UE_API FLinearColor GetMouseCaptureLabelColorAndOpacity() const;
 
 	/** @return The current text for the mouse capture label */
-	FText GetMouseCaptureLabelText() const;
+	UE_API FText GetMouseCaptureLabelText() const;
 
 	/** Show the mouse capture label with the specified vertical and horizontal alignment */
-	void ShowMouseCaptureLabel(ELabelAnchorMode AnchorMode);
+	UE_API void ShowMouseCaptureLabel(ELabelAnchorMode AnchorMode);
 	
 	/** Build the mouse capture label widget */
-	TSharedRef<SWidget> BuildMouseCaptureWidget();
+	UE_API TSharedRef<SWidget> BuildMouseCaptureWidget();
 
 	/** Hide the mouse capture label */
-	void HideMouseCaptureLabel();
+	UE_API void HideMouseCaptureLabel();
 
 	/** Resets view flags when a new level is created or opened */
-	void ResetNewLevelViewFlags();
+	UE_API void ResetNewLevelViewFlags();
 
 	/** Gets the active scene viewport for the game */
-	FSceneViewport* GetGameSceneViewport() const;
+	UE_API FSceneViewport* GetGameSceneViewport() const;
 	
 	/** Handle any level viewport changes on entering PIE or simulate */
-	void TransitionToPIE(bool bIsSimulating);
+	UE_API void TransitionToPIE(bool bIsSimulating);
 
 	/** Handle any level viewport changes on leaving PIE or simulate */
-	void TransitionFromPIE(bool bIsSimulating);
+	UE_API void TransitionFromPIE(bool bIsSimulating);
 
 	/** Get the stretch type of the viewport */
-	EStretch::Type OnGetScaleBoxStretch() const;
+	UE_API EStretch::Type OnGetScaleBoxStretch() const;
 
 	/** Get the SViewport size */
-	FVector2D GetSViewportSize() const;
+	UE_API FVector2D GetSViewportSize() const;
 
 	/** Updates the real-time overrride applied to the viewport */
-	void OnPerformanceSettingsChanged(UObject* Obj, struct FPropertyChangedEvent& ChangeEvent);
+	UE_API void OnPerformanceSettingsChanged(UObject* Obj, struct FPropertyChangedEvent& ChangeEvent);
 
 private:
 	/** Tab which this viewport is located in */
@@ -1060,7 +1062,7 @@ private:
 	bool bIsInViewportMenuShowing;
 	bool bIsInViewportMenuInitialized;
 	TSharedPtr<class SInViewportDetails> InViewportMenu;
-	static bool bInViewportMenuEnabled;
+	static UE_API bool bInViewportMenuEnabled;
 
 	TSharedPtr<SWorldPartitionViewportWidget> WorldPartitionViewportWidget;
 
@@ -1074,13 +1076,15 @@ private:
 	FViewportCameraTransform CachedPerspectiveCameraTransform;
 
 protected:
-	void LockActorInternal(AActor* NewActorToLock);
+	UE_API void LockActorInternal(AActor* NewActorToLock);
 
 	/** Can be overriden by derived classes to add new context objects to the new toolbar */
 	virtual void ExtendToolbarContext(FToolMenuContext& InToolMenuContext) {};
 
 public:
-	static bool GetCameraInformationFromActor(AActor* Actor, FMinimalViewInfo& out_CameraInfo);
+	static UE_API bool GetCameraInformationFromActor(AActor* Actor, FMinimalViewInfo& out_CameraInfo);
 
-	static bool CanGetCameraInformationFromActor(AActor* Actor);
+	static UE_API bool CanGetCameraInformationFromActor(AActor* Actor);
 };
+
+#undef UE_API

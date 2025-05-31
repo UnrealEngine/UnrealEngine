@@ -21,6 +21,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SMultiLineEditableTextBox;
 class UEdGraphNode;
 struct FGeometry;
@@ -29,7 +31,7 @@ struct FPointerEvent;
 DECLARE_DELEGATE_RetVal( bool, FIsGraphNodeHovered );
 DECLARE_DELEGATE_OneParam( FOnCommentBubbleToggled, bool );
 
-class GRAPHEDITOR_API SCommentBubble : public SCompoundWidget
+class SCommentBubble : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS( SCommentBubble )
 		: _GraphNode( NULL )
@@ -87,85 +89,85 @@ class GRAPHEDITOR_API SCommentBubble : public SCompoundWidget
 	 *
 	 * @param	InArgs				Declaration used by the SNew() macro to construct this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 
 	//~ Begin SWidget Interface
-	virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	//~ End SWidget Interface
 
 	/** Updates the comment Visibility */
-	void TickVisibility(const double InCurrentTime, const float InDeltaTime);
+	UE_API void TickVisibility(const double InCurrentTime, const float InDeltaTime);
 
 	/** Returns the offset from the SNode center slot */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	FVector2D GetOffset() const;
-	FVector2f GetOffset2f() const;
+	UE_API FVector2D GetOffset() const;
+	UE_API FVector2f GetOffset2f() const;
 
 	/** Returns the offset to the arrow center accounting for zoom on either the comment bubble or the title bar button based on current state */
-	float GetArrowCenterOffset() const;
+	UE_API float GetArrowCenterOffset() const;
 
 	/** Returns the bubble size */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
-	FVector2D GetSize() const;
-	FVector2f GetSize2f() const;
+	UE_API FVector2D GetSize() const;
+	UE_API FVector2f GetSize2f() const;
 
 	/** Returns if comment bubble is visible */
-	bool IsBubbleVisible() const;
+	UE_API bool IsBubbleVisible() const;
 
 	/** Returns if graph scaling can be applied to this bubble */
-	bool IsScalingAllowed() const;
+	UE_API bool IsScalingAllowed() const;
 
 	/** Called to display/hide the comment bubble */
-	void OnCommentBubbleToggle( ECheckBoxState State );
+	UE_API void OnCommentBubbleToggle( ECheckBoxState State );
 
 	/** Directly sets the bubble's visibility, without assuming it was from a user action (no undo transaction, or OnToggled callback)*/
-	void SetCommentBubbleVisibility(bool bVisible);
+	UE_API void SetCommentBubbleVisibility(bool bVisible);
 
 	/** Called when a node's comment bubble pinned state is changed */
-	void OnPinStateToggle( ECheckBoxState State ) const;
+	UE_API void OnPinStateToggle( ECheckBoxState State ) const;
 
 	/** Called to update the bubble widget layout */
-	void UpdateBubble();
+	UE_API void UpdateBubble();
 
 	/** Returns if the text block currently has keyboard focus*/
-	bool TextBlockHasKeyboardFocus() const;
+	UE_API bool TextBlockHasKeyboardFocus() const;
 
 protected:
 
 	/** Returns the current scale button tooltip */
-	FText GetScaleButtonTooltip() const;
+	UE_API FText GetScaleButtonTooltip() const;
 
 	/** Called to determine if the comment bubble's current visibility */
-	EVisibility GetBubbleVisibility() const;
+	UE_API EVisibility GetBubbleVisibility() const;
 
 	/** Called to determine if the toggle button's current visibility */
-	EVisibility GetToggleButtonVisibility() const;
+	UE_API EVisibility GetToggleButtonVisibility() const;
 
 	/** Returns the color for the toggle bubble including the opacity value */
-	FSlateColor GetToggleButtonColor() const;
+	UE_API FSlateColor GetToggleButtonColor() const;
 
 	/** Returns the color of the main bubble */
-	FSlateColor GetBubbleColor() const;
+	UE_API FSlateColor GetBubbleColor() const;
 
 	/** Returns the foreground color for the text and buttons, taking into account the bubble color */
 	FSlateColor GetForegroundColor() const override { return CalculatedForegroundColor; }
 
 	/** Called when the comment text is committed */
-	void OnCommentTextCommitted( const FText& NewText, ETextCommit::Type CommitInfo );
+	UE_API void OnCommentTextCommitted( const FText& NewText, ETextCommit::Type CommitInfo );
 
-	FSlateColor GetTextBackgroundColor() const;
-	FSlateColor GetTextForegroundColor() const;
-	FSlateColor GetReadOnlyTextForegroundColor() const;
+	UE_API FSlateColor GetTextBackgroundColor() const;
+	UE_API FSlateColor GetTextForegroundColor() const;
+	UE_API FSlateColor GetReadOnlyTextForegroundColor() const;
 	/** Returns bubble toggle check state */
-	ECheckBoxState GetToggleButtonCheck() const;
+	UE_API ECheckBoxState GetToggleButtonCheck() const;
 
 	/** Returns pinned check state */
-	ECheckBoxState GetPinnedButtonCheck() const;
+	UE_API ECheckBoxState GetPinnedButtonCheck() const;
 
 	/** Called to determine if the comment bubble is readonly */
-	bool IsReadOnly() const;
+	UE_API bool IsReadOnly() const;
 
 protected:
 
@@ -212,3 +214,5 @@ protected:
 	FText CachedCommentText;
 
 };
+
+#undef UE_API

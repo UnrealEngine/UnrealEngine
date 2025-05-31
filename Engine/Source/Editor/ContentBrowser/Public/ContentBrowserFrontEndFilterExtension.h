@@ -9,8 +9,8 @@
 #include "ContentBrowserFrontEndFilterExtension.generated.h"
 
 // Override this class in order to make an additional front-end filter available in the Content Browser
-UCLASS(Abstract)
-class CONTENTBROWSER_API UContentBrowserFrontEndFilterExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UContentBrowserFrontEndFilterExtension : public UObject
 {
 	GENERATED_BODY()
 

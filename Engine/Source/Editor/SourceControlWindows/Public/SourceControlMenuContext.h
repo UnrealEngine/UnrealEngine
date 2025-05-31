@@ -11,8 +11,8 @@
 /**
  * Source control window menu context providing information for menu extenders.
  */
-UCLASS()
-class SOURCECONTROLWINDOWS_API USourceControlMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USourceControlMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:

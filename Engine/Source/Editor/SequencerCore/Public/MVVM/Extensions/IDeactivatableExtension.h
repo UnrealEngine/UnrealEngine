@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/Extensions/HierarchicalCacheExtension.h"
+
+#define UE_API SEQUENCERCORE_API
 
 namespace UE::Sequencer
 {
@@ -18,10 +20,10 @@ enum class EDeactivatableState
 /**
  * An extension for outliner nodes that can be deactivated
  */
-class SEQUENCERCORE_API IDeactivatableExtension
+class IDeactivatableExtension
 {
 public:
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDeactivatableExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDeactivatableExtension);
 
 	virtual ~IDeactivatableExtension() {}
 
@@ -55,15 +57,17 @@ ENUM_CLASS_FLAGS(ECachedDeactiveState)
 
 SEQUENCERCORE_API ECachedDeactiveState CombinePropagatedChildFlags(const ECachedDeactiveState ParentFlags, ECachedDeactiveState CombinedChildFlags);
 
-class SEQUENCERCORE_API FDeactiveStateCacheExtension
+class FDeactiveStateCacheExtension
 	: public TFlagStateCacheExtension<ECachedDeactiveState>
 {
 public:
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FDeactiveStateCacheExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FDeactiveStateCacheExtension);
 
 private:
-	ECachedDeactiveState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
-	void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedDeactiveState& OutThisModelFlags, ECachedDeactiveState& OutPropagateToParentFlags) override;
+	UE_API ECachedDeactiveState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
+	UE_API void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedDeactiveState& OutThisModelFlags, ECachedDeactiveState& OutPropagateToParentFlags) override;
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

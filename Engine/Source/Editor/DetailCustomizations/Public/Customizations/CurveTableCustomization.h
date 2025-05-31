@@ -40,6 +40,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class ITableRow;
 class STableViewBase;
 class SWidget;
@@ -49,7 +51,7 @@ struct FRealCurve;
 /**
  * Customizes a DataTable asset to use a dropdown
  */
-class DETAILCUSTOMIZATIONS_API FCurveTableCustomizationLayout : public IPropertyTypeCustomization
+class FCurveTableCustomizationLayout : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance() 
@@ -173,7 +175,7 @@ protected:
 	}
 
 	/** Returns the ListView for the ComboButton */
-	TSharedRef<SWidget> GetListContent();
+	UE_API TSharedRef<SWidget> GetListContent();
 
 	/** Initial refresh, will not modify data */
 	void OnInitialRefresh()
@@ -282,3 +284,5 @@ protected:
 	/** A cached copy of strings to populate the combo box */
 	TArray<TSharedPtr<FString> > RowNames;
 };
+
+#undef UE_API

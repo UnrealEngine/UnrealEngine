@@ -6,6 +6,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -16,11 +18,11 @@ class FViewModel;
 /**
  * An extension for outliner nodes that can be pinned at the top
  */
-class SEQUENCERCORE_API IPinnableExtension
+class IPinnableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IPinnableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IPinnableExtension)
 
 	virtual ~IPinnableExtension(){}
 
@@ -36,13 +38,13 @@ public:
  * Default implementation for IPinnableExtension, with helper method to cache pinned
  * states for children of a pinned branch
  */
-class SEQUENCERCORE_API FPinnableExtensionShim : public IPinnableExtension
+class FPinnableExtensionShim : public IPinnableExtension
 {
 public:
 
-	virtual bool IsPinned() const override;
-	virtual void SetPinned(bool bInIsPinned) override;
-	virtual void ReportPinnedParent(bool bInIsInPinnedBranch) override;
+	UE_API virtual bool IsPinned() const override;
+	UE_API virtual void SetPinned(bool bInIsPinned) override;
+	UE_API virtual void ReportPinnedParent(bool bInIsInPinnedBranch) override;
 
 public:
 	
@@ -50,7 +52,7 @@ public:
 	 * Looks for any direct child of RootModel that is pinnable, and reports all their descendants
 	 * that they are in a pinned branch, to make that lookup faster
 	 */
-	static void UpdateCachedPinnedState(TSharedPtr<FViewModel> RootModel);
+	static UE_API void UpdateCachedPinnedState(TSharedPtr<FViewModel> RootModel);
 
 private:
 
@@ -61,3 +63,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -4,14 +4,16 @@
 
 #include "ISceneOutlinerTreeItem.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class ULevel;
 
 /** A tree item that represents a level in the world */
-struct SCENEOUTLINER_API FLevelTreeItem : ISceneOutlinerTreeItem
+struct FLevelTreeItem : ISceneOutlinerTreeItem
 {
 public:
 	/** Static type identifier for this tree item class */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const ULevel*);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FInteractivePredicate, const ULevel*);
@@ -33,14 +35,16 @@ public:
 	const FObjectKey ID;
 
 	/** Construct this item from a level */
-	FLevelTreeItem(ULevel* InLevel);
+	UE_API FLevelTreeItem(ULevel* InLevel);
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return Level.IsValid(); }
 	virtual FSceneOutlinerTreeItemID GetID() const override { return ID; }
-	virtual FString GetDisplayString() const override;
-	virtual bool CanInteract() const override;
-	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
-	virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
+	UE_API virtual FString GetDisplayString() const override;
+	UE_API virtual bool CanInteract() const override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
+	UE_API virtual void GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner) override;
 	/* End ISceneOutlinerTreeItem Implementation */
 };
+
+#undef UE_API

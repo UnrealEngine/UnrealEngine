@@ -4,6 +4,8 @@
 
 #include "Filters/GenericFilter.h"
 
+#define UE_API LEVELEDITOR_API
+
 struct ISceneOutlinerTreeItem;
 
 namespace SceneOutliner
@@ -35,13 +37,13 @@ struct FLevelEditorOutlinerBuiltInCategories
  *  Use AddCustomFilter/AddCustomClass Filter to register new filters in the Outliner.
  *  Make sure that the filters you attach have a category, otherwise they will not show up
  */
-class LEVELEDITOR_API FLevelEditorOutlinerSettings :  public TSharedFromThis<class FLevelEditorOutlinerSettings>
+class FLevelEditorOutlinerSettings :  public TSharedFromThis<class FLevelEditorOutlinerSettings>
 {
 public:
 	FLevelEditorOutlinerSettings(){}
-	~FLevelEditorOutlinerSettings();
+	UE_API ~FLevelEditorOutlinerSettings();
 	
-	void Initialize();
+	UE_API void Initialize();
 	
 	/** Delegate to create a Filter for the Outliner */
 	DECLARE_DELEGATE_RetVal(TSharedPtr<FFilterBase<const ISceneOutlinerTreeItem&>>, FOutlinerFilterFactory);
@@ -53,46 +55,46 @@ public:
 	 */
 
 	UE_DEPRECATED(5.2, "Use the AddCustomFilter override that takes in a factory instead so each Outliner can have a unique instance of the filter")
-	void AddCustomFilter(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter);
+	UE_API void AddCustomFilter(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter);
 
 	/**  Add a custom filter to the outliner filter bar. These are all AND'd together
 	 *   This function takes in a delegate that will be called to create an instance of the custom filter for each Outliner that
 	 *   the level editor creates.
 	 *   @see FGenericFilter on how to create generic filters
 	 */
-	void AddCustomFilter(FOutlinerFilterFactory InCreateCustomFilter);
+	UE_API void AddCustomFilter(FOutlinerFilterFactory InCreateCustomFilter);
 
 	/**  Add a custom class filter to the outliner filter bar. These represent asset/actor type filters and are OR'd
 	 *   Can be created using IAssetTypeActions or UClass (@see constructor)
 	 */
-	void AddCustomClassFilter(TSharedRef<FCustomClassFilterData> InCustomClassFilterData);
+	UE_API void AddCustomClassFilter(TSharedRef<FCustomClassFilterData> InCustomClassFilterData);
 
 	// Creates the default filters that the level editor outliner has
-	void CreateDefaultFilters();
+	UE_API void CreateDefaultFilters();
 
 	// Setup the built in filter categories
-	void SetupBuiltInCategories();
+	UE_API void SetupBuiltInCategories();
 
 	// Append the init options stored in this class to the given Outliner init options
-	void GetOutlinerFilters(FSceneOutlinerFilterBarOptions& OutFilterBarOptions);
+	UE_API void GetOutlinerFilters(FSceneOutlinerFilterBarOptions& OutFilterBarOptions);
 
 	// Get the FFilterCategory attached to the given category name. Use this to add filters to the built in categories
-	TSharedPtr<FFilterCategory> GetFilterCategory(const FName& CategoryName);
+	UE_API TSharedPtr<FFilterCategory> GetFilterCategory(const FName& CategoryName);
 
 private:
 
-	void CreateSCCFilters();
+	UE_API void CreateSCCFilters();
 
-	bool DoesActorPassUnsavedFilter(const ISceneOutlinerTreeItem& InItem);
-	bool DoesActorPassUncontrolledFilter(const ISceneOutlinerTreeItem& InItem);
+	UE_API bool DoesActorPassUnsavedFilter(const ISceneOutlinerTreeItem& InItem);
+	UE_API bool DoesActorPassUncontrolledFilter(const ISceneOutlinerTreeItem& InItem);
 
-	void OnUnsavedAssetAdded(const FString& InAsset);
-	void OnUnsavedAssetRemoved(const FString& InAsset);
+	UE_API void OnUnsavedAssetAdded(const FString& InAsset);
+	UE_API void OnUnsavedAssetRemoved(const FString& InAsset);
 
-	void OnUncontrolledChangelistModuleChanged();
+	UE_API void OnUncontrolledChangelistModuleChanged();
 	
 	// Refresh any Outliners that have the given filter active
-	void RefreshOutlinersWithActiveFilter(bool bFullRefresh, const FString& InFilterName);
+	UE_API void RefreshOutlinersWithActiveFilter(bool bFullRefresh, const FString& InFilterName);
 private:
 
 	/** These are the custom filters that the Scene Outliner will have. All active filters will be AND'd together to test
@@ -125,6 +127,8 @@ private:
 	// List of currently uncontrolled packages. Using a set here because it can grow a lot and impact performances when looking up in the list.
 	TSet<FName> UncontrolledPackages;
 
-	static const FString UnsavedAssetsFilterName;
-	static const FString UncontrolledAssetsFilterName;
+	static UE_API const FString UnsavedAssetsFilterName;
+	static UE_API const FString UncontrolledAssetsFilterName;
 };
+
+#undef UE_API

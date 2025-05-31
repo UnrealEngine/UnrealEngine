@@ -5,16 +5,18 @@
 #include "CoreMinimal.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API IDimmableExtension
+class IDimmableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDimmableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDimmableExtension)
 
 	virtual ~IDimmableExtension(){}
 
@@ -24,3 +26,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

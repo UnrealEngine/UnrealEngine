@@ -6,6 +6,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/Extensions/HierarchicalCacheExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -21,11 +23,11 @@ enum class ELockableLockState
 /**
  * An extension for models that can be locked
  */
-class SEQUENCERCORE_API ILockableExtension
+class ILockableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ILockableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ILockableExtension)
 
 	virtual ~ILockableExtension(){}
 
@@ -50,19 +52,20 @@ enum class ECachedLockState
 };
 ENUM_CLASS_FLAGS(ECachedLockState)
 
-class SEQUENCERCORE_API FLockStateCacheExtension
+class FLockStateCacheExtension
 	: public TFlagStateCacheExtension<ECachedLockState>
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FLockStateCacheExtension);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FLockStateCacheExtension);
 
 private:
 
-	ECachedLockState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
-	void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedLockState& OutThisModelFlags, ECachedLockState& OutPropagateToParentFlags) override;
+	UE_API ECachedLockState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
+	UE_API void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedLockState& OutThisModelFlags, ECachedLockState& OutPropagateToParentFlags) override;
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

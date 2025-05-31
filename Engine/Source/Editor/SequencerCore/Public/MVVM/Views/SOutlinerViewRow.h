@@ -6,6 +6,8 @@
 #include "SequencerCoreFwd.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
@@ -14,7 +16,7 @@ class STrackLane;
 /**
  * Widget that represents a row in the sequencer's tree control.
  */
-class SEQUENCERCORE_API SOutlinerViewRow
+class SOutlinerViewRow
 	: public ISequencerTreeViewRow
 {
 public:
@@ -36,13 +38,13 @@ public:
 	SLATE_END_ARGS()
 
 	/** Construct function for this widget */
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
 
 	/** Destroy this widget */
-	~SOutlinerViewRow();
+	UE_API ~SOutlinerViewRow();
 
 	/** Get the model to which this row relates */
-	TViewModelPtr<IOutlinerExtension> GetDataModel() const;
+	UE_API TViewModelPtr<IOutlinerExtension> GetDataModel() const;
 
 	/**
 	 * Gets the track lane we relate to
@@ -50,50 +52,50 @@ public:
 	 *							 by our own outliner item view-model 
 	 * @return The track lane for this row
 	 */
-	TSharedPtr<STrackLane> GetTrackLane(bool bOnlyOwnTrackLane = false) const;
+	UE_API TSharedPtr<STrackLane> GetTrackLane(bool bOnlyOwnTrackLane = false) const;
 
 	/**
 	 * Adds a reference to track lane, either because:
 	 *  - It is a parent row's track lane that we want to be kept alive when the parent row disappears out of view, or
 	 *  - It is a track lane that was created by our outliner view-model
 	 */
-	void SetTrackLane(const TSharedPtr<STrackLane>& InTrackLane);
+	UE_API void SetTrackLane(const TSharedPtr<STrackLane>& InTrackLane);
 
 	/** Whether the underlying data model is selectable */
-	bool IsSelectable() const;
+	UE_API bool IsSelectable() const;
 
-	virtual const FSlateBrush* GetBorder() const override;
+	UE_API virtual const FSlateBrush* GetBorder() const override;
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
-	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	UE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
-	virtual int32 OnPaintDropIndicator(EItemDropZone InItemDropZone, const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaintDropIndicator(EItemDropZone InItemDropZone, const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
-	virtual void ConstructChildren(ETableViewMode::Type InOwnerTableMode, const TAttribute<FMargin>& InPadding, const TSharedRef<SWidget>& InContent) override;
+	UE_API virtual void ConstructChildren(ETableViewMode::Type InOwnerTableMode, const TAttribute<FMargin>& InPadding, const TSharedRef<SWidget>& InContent) override;
 
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
-	virtual bool IsColumnVisible(const FName& InColumnName) const override;
+	UE_API virtual bool IsColumnVisible(const FName& InColumnName) const override;
 
 	/** Called whenever a drag is detected by the tree view. */
-	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	UE_API FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 
 	/** Called to determine whether a current drag operation is valid for this row. */
-	TOptional<EItemDropZone> OnCanAcceptDrop( const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
+	UE_API TOptional<EItemDropZone> OnCanAcceptDrop( const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
 
 	/** Called to complete a drag and drop onto this drop. */
-	FReply OnAcceptDrop( const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
+	UE_API FReply OnAcceptDrop( const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TWeakViewModelPtr<IOutlinerExtension> InDataModel);
 
 protected:
 
-	TSharedPtr<SWidget> GenerateWidgetForColumn(const FName& ColumnId);
+	UE_API TSharedPtr<SWidget> GenerateWidgetForColumn(const FName& ColumnId);
 
-	FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	UE_API FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
 protected:
 
@@ -122,3 +124,4 @@ protected:
 
 } // namespace UE::Sequencer
 
+#undef UE_API

@@ -10,8 +10,8 @@ class SSCSEditor;
 class SSubobjectEditor;
 
 class UE_DEPRECATED(5.0, "USSCSEditorMenuContext has been deprecated, use USubobjectEditorMenuContext instead.") USSCSEditorMenuContext;
-UCLASS()
-class KISMET_API USSCSEditorMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USSCSEditorMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:

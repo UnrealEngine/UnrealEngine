@@ -24,7 +24,7 @@ namespace ETransformMode
  * The public interface implemented by the UMG Designer to allow extensions to call methods
  * on the designer.
  */
-class UMGEDITOR_API IUMGDesigner
+class IUMGDesigner
 {
 public:
 	/** @return the effective preview scale after both the DPI and Zoom scale has been applied. */

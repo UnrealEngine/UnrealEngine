@@ -20,6 +20,8 @@
 
 #include "ContentBrowserDataFilter.generated.h"
 
+#define UE_API CONTENTBROWSERDATA_API
+
 class FNamePermissionList;
 class FPathPermissionList;
 class UContentBrowserDataSource;
@@ -74,7 +76,7 @@ ENUM_CLASS_FLAGS(EContentBrowserItemAttributeFilter);
  * Structure used to filter folders by their path
  * @note All implementations of this filter should copy all dependent data on creation such that all calls to HideFolderIfEmpty for a given path return the same value for a instance of the implementation.
  */
-class CONTENTBROWSERDATA_API IContentBrowserHideFolderIfEmptyFilter
+class IContentBrowserHideFolderIfEmptyFilter
 {
 public:
 	IContentBrowserHideFolderIfEmptyFilter() = default;
@@ -87,15 +89,15 @@ public:
  * A list of typed filter structs and their associated data.
  * This allows systems to add new filter types that the core Content Browser data module doesn't know about.
  */
-struct CONTENTBROWSERDATA_API FContentBrowserDataFilterList
+struct FContentBrowserDataFilterList
 {
 public:
 	/** Constructor */
 	FContentBrowserDataFilterList() = default;
 
 	/** Copy support */
-	FContentBrowserDataFilterList(const FContentBrowserDataFilterList& InOther);
-	FContentBrowserDataFilterList& operator=(const FContentBrowserDataFilterList& InOther);
+	UE_API FContentBrowserDataFilterList(const FContentBrowserDataFilterList& InOther);
+	UE_API FContentBrowserDataFilterList& operator=(const FContentBrowserDataFilterList& InOther);
 
 	/** Move support */
 	FContentBrowserDataFilterList(FContentBrowserDataFilterList&&) = default;
@@ -107,7 +109,7 @@ public:
 	{
 		return *static_cast<T*>(FindOrAddFilter(TBaseStructure<T>::Get()));
 	}
-	void* FindOrAddFilter(const UScriptStruct* InFilterType);
+	UE_API void* FindOrAddFilter(const UScriptStruct* InFilterType);
 
 	/** Set the filter associated with the given type, replacing any instance of this type that may exist in the list */
 	template <typename T>
@@ -115,7 +117,7 @@ public:
 	{
 		SetFilter(TBaseStructure<T>::Get(), &InFilter);
 	}
-	void SetFilter(const UScriptStruct* InFilterType, const void* InFilterData);
+	UE_API void SetFilter(const UScriptStruct* InFilterType, const void* InFilterData);
 
 	/** Find the filter associated with the given type, if it exists in the list */
 	template <typename T>
@@ -123,7 +125,7 @@ public:
 	{
 		return static_cast<const T*>(FindFilter(TBaseStructure<T>::Get()));
 	}
-	const void* FindFilter(const UScriptStruct* InFilterType) const;
+	UE_API const void* FindFilter(const UScriptStruct* InFilterType) const;
 
 	/** Find the filter associated with the given type, if it exists in the list */
 	template <typename T>
@@ -154,22 +156,22 @@ public:
 	{
 		RemoveFilter(TBaseStructure<T>::Get());
 	}
-	void RemoveFilter(const UScriptStruct* InFilterType);
+	UE_API void RemoveFilter(const UScriptStruct* InFilterType);
 
 	/** Remove all filters in the list */
-	void ClearFilters();
+	UE_API void ClearFilters();
 	
-	TArray<const UScriptStruct*> GetFilterTypes() const;
+	UE_API TArray<const UScriptStruct*> GetFilterTypes() const;
 
 private:
 	/** Set the contents of this list to be a deep copy of the contents of the other list */
-	void SetTo(const FContentBrowserDataFilterList& InOther);
+	UE_API void SetTo(const FContentBrowserDataFilterList& InOther);
 
 	/** Array of typed filter structs */
 	TArray<FStructOnScope> TypedFilters;
 };
 
-struct CONTENTBROWSERDATA_API FContentBrowserDataFilterCacheID
+struct FContentBrowserDataFilterCacheID
 {
 public:
 	operator bool() const
@@ -198,7 +200,7 @@ private:
  * @note The compiled version of this, FContentBrowserDataCompiledFilter, is produced via UContentBrowserDataSubsystem::CompileFilter.
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserDataFilter
+struct FContentBrowserDataFilter
 {
 	GENERATED_BODY()
 
@@ -230,7 +232,7 @@ public:
  * A filter used to control what is returned from Content Browser data queries.
  * @note The source version of this, FContentBrowserDataFilter, is used with UContentBrowserDataSubsystem::CompileFilter to produce a compiled filter.
  */
-struct CONTENTBROWSERDATA_API FContentBrowserDataCompiledFilter
+struct FContentBrowserDataCompiledFilter
 {
 	/** Flags controlling which item types should be included in this query */
 	EContentBrowserItemTypeFilter ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeAll;
@@ -250,7 +252,7 @@ struct CONTENTBROWSERDATA_API FContentBrowserDataCompiledFilter
  * @note This will typically limit your query to returning assets.
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserDataObjectFilter
+struct FContentBrowserDataObjectFilter
 {
 	GENERATED_BODY()
 
@@ -279,7 +281,7 @@ public:
  * @note This will typically limit your query to returning assets.
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserDataPackageFilter
+struct FContentBrowserDataPackageFilter
 {
 	GENERATED_BODY()
 
@@ -317,7 +319,7 @@ public:
  * @note This will typically limit your query to returning assets.
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserDataClassFilter
+struct FContentBrowserDataClassFilter
 {
 	GENERATED_BODY()
 
@@ -347,7 +349,7 @@ public:
  * @note This will typically limit your query to items that support being inside a collection.
  */
 USTRUCT(BlueprintType)
-struct CONTENTBROWSERDATA_API FContentBrowserDataCollectionFilter
+struct FContentBrowserDataCollectionFilter
 {
 	GENERATED_BODY()
 
@@ -378,7 +380,7 @@ public:
 /*
  * Structure used to optionally filter folders by their broad contents
  */
-struct CONTENTBROWSERDATA_API FContentBrowserFolderContentsFilter
+struct FContentBrowserFolderContentsFilter
 {
 public:
 	EContentBrowserItemTypeFilter ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeAll;
@@ -399,7 +401,7 @@ public:
  * @note This will restrict user interaction with those asset in the content browser and only affect the asset in the folders specified in the permission list
  */
 USTRUCT()
-struct CONTENTBROWSERDATA_API FContentBrowserDataUnsupportedClassFilter
+struct FContentBrowserDataUnsupportedClassFilter
 {
 	GENERATED_BODY()
 
@@ -416,7 +418,7 @@ public:
  * 2) When compiling the filters pass the Cache ID Owner to the cacheID of the ContentBrowserDataFilter.
  * 3) When the filter settings change call RemoveUnusedCachedData to clean the cache and to remove the potential invalid data.
  */
-struct CONTENTBROWSERDATA_API FContentBrowserDataFilterCacheIDOwner
+struct FContentBrowserDataFilterCacheIDOwner
 {
 public:
 	operator FContentBrowserDataFilterCacheID() const
@@ -454,13 +456,13 @@ public:
 	FContentBrowserDataFilterCacheIDOwner(const FContentBrowserDataFilterCacheIDOwner&) = delete;
 	FContentBrowserDataFilterCacheIDOwner& operator=(const FContentBrowserDataFilterCacheIDOwner&) = delete;
 
-	void Initialaze(UContentBrowserDataSubsystem* InContentBrowserDataSubsystem);
+	UE_API void Initialaze(UContentBrowserDataSubsystem* InContentBrowserDataSubsystem);
 
-	void RemoveUnusedCachedData(TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) const;
+	UE_API void RemoveUnusedCachedData(TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) const;
 
-	void ClearCachedData() const;
+	UE_API void ClearCachedData() const;
 
-	void Reset();
+	UE_API void Reset();
 
 private:
 	friend UContentBrowserDataSubsystem;
@@ -468,3 +470,5 @@ private:
 	int64 ID = INDEX_NONE;
 	TWeakObjectPtr<UContentBrowserDataSubsystem> DataSource;
 };
+
+#undef UE_API

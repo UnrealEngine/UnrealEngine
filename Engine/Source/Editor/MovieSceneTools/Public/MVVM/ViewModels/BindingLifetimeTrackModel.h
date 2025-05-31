@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "MVVM/Extensions/IBindingLifetimeExtension.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class UMovieSceneBindingLifetimeTrack;
 class UMovieSceneTrack;
 namespace UE::Sequencer { template <typename T> struct TAutoRegisterViewModelTypeID; }
@@ -17,30 +19,30 @@ namespace UE
 	namespace Sequencer
 	{
 
-		class MOVIESCENETOOLS_API FBindingLifetimeTrackModel
+		class FBindingLifetimeTrackModel
 			: public FTrackModel
 			, public IBindingLifetimeExtension
 		{
 		public:
 
-			UE_SEQUENCER_DECLARE_CASTABLE(FBindingLifetimeTrackModel, FTrackModel, IBindingLifetimeExtension);
+			UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FBindingLifetimeTrackModel, FTrackModel, IBindingLifetimeExtension);
 
-			static TSharedPtr<FTrackModel> CreateTrackModel(UMovieSceneTrack* Track);
+			static UE_API TSharedPtr<FTrackModel> CreateTrackModel(UMovieSceneTrack* Track);
 
-			explicit FBindingLifetimeTrackModel(UMovieSceneBindingLifetimeTrack* Track);
+			UE_API explicit FBindingLifetimeTrackModel(UMovieSceneBindingLifetimeTrack* Track);
 
-			FSortingKey GetSortingKey() const override;
+			UE_API FSortingKey GetSortingKey() const override;
 
-			void OnDeferredModifyFlush() override;
+			UE_API void OnDeferredModifyFlush() override;
 
 			// IBindingLifetimeExtension
 			const TArray<FFrameNumberRange>& GetInverseLifetimeRange() const override { return InverseLifetimeRange; }
 		
 		protected:
-			virtual void OnConstruct() override;
+			UE_API virtual void OnConstruct() override;
 
 		private:
-			void RecalculateInverseLifetimeRange();
+			UE_API void RecalculateInverseLifetimeRange();
 
 			// The inverse of the range created by all of our binding lifetime sections
 			// In other words, the ranges where the object binding should be deactivated.
@@ -51,3 +53,4 @@ namespace UE
 	} // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

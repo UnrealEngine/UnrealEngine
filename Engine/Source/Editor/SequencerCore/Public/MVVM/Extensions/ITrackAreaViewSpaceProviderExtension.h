@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE::Sequencer
 {
 
@@ -14,11 +16,11 @@ class FTrackAreaViewModel;
  * An extension that supplies view spaces to a track area.
  * Must exist as an immediate child of the root model to be effective.
  */
-class SEQUENCERCORE_API ITrackAreaViewSpaceProviderExtension
+class ITrackAreaViewSpaceProviderExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ITrackAreaViewSpaceProviderExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackAreaViewSpaceProviderExtension)
 
 	virtual ~ITrackAreaViewSpaceProviderExtension(){}
 
@@ -26,3 +28,5 @@ public:
 };
 
 } // namespace UE::Sequencer
+
+#undef UE_API

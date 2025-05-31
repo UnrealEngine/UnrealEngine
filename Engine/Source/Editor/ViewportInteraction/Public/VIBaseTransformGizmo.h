@@ -9,6 +9,8 @@
 #include "ViewportInteractionTypes.h"
 #include "VIBaseTransformGizmo.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 class UMaterialInterface;
 
 UENUM()
@@ -37,15 +39,15 @@ struct FTransformGizmoMeasurement
 /**
  * Base class for transform gizmo
  */
-UCLASS( Abstract, NotPlaceable )
-class VIEWPORTINTERACTION_API ABaseTransformGizmo : public AActor
+UCLASS(MinimalAPI,  Abstract, NotPlaceable )
+class ABaseTransformGizmo : public AActor
 {
 	GENERATED_BODY()
 
 public:
 	
 	/** Default constructor that sets up CDO properties */
-	ABaseTransformGizmo();
+	UE_API ABaseTransformGizmo();
 
 	//~ Begin AActor interface
 	virtual bool IsEditorOnly() const final
@@ -55,21 +57,21 @@ public:
 	//~ End AActor interface
 
 	/** Call this when new objects become selected.  This triggers an animation transition. */
-	void OnNewObjectsSelected();
+	UE_API void OnNewObjectsSelected();
 
 	/** Called by the world interaction system when one of our components is dragged by the user to find out
 	    what type of interaction to do.  If null is passed in then we'll treat it as dragging the whole object 
 		(rather than a specific axis/handle) */
-	class UViewportDragOperationComponent* GetInteractionType( UActorComponent* DraggedComponent, TOptional<FTransformGizmoHandlePlacement>& OutHandlePlacement );
+	UE_API class UViewportDragOperationComponent* GetInteractionType( UActorComponent* DraggedComponent, TOptional<FTransformGizmoHandlePlacement>& OutHandlePlacement );
 
 	/** Updates the animation with the current time and selected time */
-	float GetAnimationAlpha();
+	UE_API float GetAnimationAlpha();
 
 	/** Sets the owner */
-	void SetOwnerWorldInteraction( class UViewportWorldInteraction* InWorldInteraction );
+	UE_API void SetOwnerWorldInteraction( class UViewportWorldInteraction* InWorldInteraction );
 
 	/** Gets the owner */
-	class UViewportWorldInteraction* GetOwnerWorldInteraction() const;
+	UE_API class UViewportWorldInteraction* GetOwnerWorldInteraction() const;
 
 	/** Called by the world interaction system after we've been spawned into the world, to allow
 	    us to create components and set everything up nicely for the selected objects that we'll be
@@ -79,18 +81,18 @@ public:
 
 
 	/** Gets the current gizmo handle type */
-	EGizmoHandleTypes GetGizmoType() const;
+	UE_API EGizmoHandleTypes GetGizmoType() const;
 
 protected:
 
 	/** Static: Given a bounding box and information about which edge to query, returns the vertex positions of that edge */
-	static void GetBoundingBoxEdge( const FBox& Box, const int32 AxisIndex, const int32 EdgeIndex, FVector& OutVertex0, FVector& OutVertex1 );
+	static UE_API void GetBoundingBoxEdge( const FBox& Box, const int32 AxisIndex, const int32 EdgeIndex, FVector& OutVertex0, FVector& OutVertex1 );
 
 	/** Updates the visibility of all the handles */
-	void UpdateHandleVisibility(const EGizmoHandleTypes InGizmoType, const ECoordSystem InGizmoCoordinateSpace, bool bInAllHandlesVisible, UActorComponent* DraggingHandle);
+	UE_API void UpdateHandleVisibility(const EGizmoHandleTypes InGizmoType, const ECoordSystem InGizmoCoordinateSpace, bool bInAllHandlesVisible, UActorComponent* DraggingHandle);
 
 	/** Gets if the gizmo shows measurement texts */
-	bool GetShowMeasurementText() const;
+	UE_API bool GetShowMeasurementText() const;
 
 	/** Real time that the gizmo was last attached to a selected set of objects.  This is used for animation transitions */
 	FTimespan SelectedAtTime;
@@ -110,3 +112,5 @@ protected:
 	/** Current gizmo type */
 	EGizmoHandleTypes GizmoType;
 };	
+
+#undef UE_API

@@ -8,9 +8,11 @@
 #include "HAL/Platform.h"
 #include "ShowFlags.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FShowFlagData;
 
-class COMMONMENUEXTENSIONS_API FShowFlagFilter
+class FShowFlagFilter
 {
 public:
 	enum EDefaultMode
@@ -60,7 +62,7 @@ public:
 		TArray<uint32> GroupedIndices[SFG_Max];
 	};
 
-	explicit FShowFlagFilter(EDefaultMode InDefaultMode);
+	UE_API explicit FShowFlagFilter(EDefaultMode InDefaultMode);
 
 	// Operations (earlier = higher priority):
 	// - Include all explicitly included flags.
@@ -68,16 +70,16 @@ public:
 	// - Include all flags in the include groups.
 	// - Exclude all flags in the exclude groups.
 	// - Include or exclude remaining flags depending on the default mode.
-	FShowFlagFilter& IncludeFlag(FEngineShowFlags::EShowFlag Flag);
-	FShowFlagFilter& ExcludeFlag(FEngineShowFlags::EShowFlag Flag);
-	FShowFlagFilter& IncludeGroup(EShowFlagGroup Group);
-	FShowFlagFilter& ExcludeGroup(EShowFlagGroup Group);
+	UE_API FShowFlagFilter& IncludeFlag(FEngineShowFlags::EShowFlag Flag);
+	UE_API FShowFlagFilter& ExcludeFlag(FEngineShowFlags::EShowFlag Flag);
+	UE_API FShowFlagFilter& IncludeGroup(EShowFlagGroup Group);
+	UE_API FShowFlagFilter& ExcludeGroup(EShowFlagGroup Group);
 
-	const FGroupedShowFlagIndices& GetFilteredIndices(bool bForceRebuild = false) const;
+	UE_API const FGroupedShowFlagIndices& GetFilteredIndices(bool bForceRebuild = false) const;
 
 private:
-	bool ShouldIncludeFlag(const FShowFlagData& Flag) const;
-	void RebuildIndexArray() const;
+	UE_API bool ShouldIncludeFlag(const FShowFlagData& Flag) const;
+	UE_API void RebuildIndexArray() const;
 
 	EDefaultMode DefaultMode;
 
@@ -94,3 +96,5 @@ private:
 	mutable FGroupedShowFlagIndices AllowedFlagIndices;
 	mutable bool bHaveFiltered;
 };
+
+#undef UE_API

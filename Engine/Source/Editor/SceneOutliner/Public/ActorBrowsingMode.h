@@ -32,19 +32,19 @@ public:
 	SCENEOUTLINER_API virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	SCENEOUTLINER_API virtual FText GetStatusText() const override;
 	SCENEOUTLINER_API virtual FSlateColor GetStatusTextColor() const override;
-	SCENEOUTLINER_API virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
-	SCENEOUTLINER_API virtual bool SupportsKeyboardFocus() const override { return true; }
-	SCENEOUTLINER_API virtual bool ShouldShowFolders() const override { return true; }
-	SCENEOUTLINER_API virtual bool SupportsCreateNewFolder() const override { return true; }
-	SCENEOUTLINER_API virtual bool ShowStatusBar() const override { return true; }
-	SCENEOUTLINER_API virtual bool ShowViewButton() const override { return true; }
-	SCENEOUTLINER_API virtual bool ShowFilterOptions() const override { return true; }
+	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual bool ShouldShowFolders() const override { return true; }
+	virtual bool SupportsCreateNewFolder() const override { return true; }
+	virtual bool ShowStatusBar() const override { return true; }
+	virtual bool ShowViewButton() const override { return true; }
+	virtual bool ShowFilterOptions() const override { return true; }
 	SCENEOUTLINER_API virtual bool CanDelete() const override;
 	SCENEOUTLINER_API virtual bool CanRename() const override;
 	SCENEOUTLINER_API virtual bool CanCut() const override;
 	SCENEOUTLINER_API virtual bool CanCopy() const override;
 	SCENEOUTLINER_API virtual bool CanPaste() const override;
-	SCENEOUTLINER_API virtual bool CanSupportDragAndDrop() const { return true; }
+	virtual bool CanSupportDragAndDrop() const { return true; }
 	SCENEOUTLINER_API virtual bool HasErrors() const;
 	SCENEOUTLINER_API virtual FText GetErrorsText() const;
 	SCENEOUTLINER_API virtual void RepairErrors() const;	

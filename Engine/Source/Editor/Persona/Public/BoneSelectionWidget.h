@@ -11,6 +11,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API PERSONA_API
+
 class IEditableSkeleton;
 class SComboButton;
 
@@ -19,7 +21,7 @@ DECLARE_DELEGATE_RetVal_OneParam(FName, FGetSelectedBone, bool& /*bMultipleValue
 DECLARE_DELEGATE_RetVal(const struct FReferenceSkeleton&, FGetReferenceSkeleton);
 DECLARE_DELEGATE_RetVal(const TArray<class USkeletalMeshSocket*>&, FGetSocketList);
 
-class PERSONA_API SBoneTreeMenu : public SCompoundWidget
+class SBoneTreeMenu : public SCompoundWidget
 {
 public:
 	// Storage object for bone hierarchy
@@ -56,32 +58,32 @@ public:
 	*
 	* @param	InArgs	The declaration data for this widget
 	*/
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Get the filter text widget, e.g. for focus */
-	TSharedPtr<SWidget> GetFilterTextWidget();
+	UE_API TSharedPtr<SWidget> GetFilterTextWidget();
 
 private:
 	// SWidget interface
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	// Using the current filter, repopulate the tree view
-	void RebuildBoneList(const FName& SelectedBone);
+	UE_API void RebuildBoneList(const FName& SelectedBone);
 
 	// Make a single tree row widget
-	TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FBoneNameInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(TSharedPtr<FBoneNameInfo> InInfo, const TSharedRef<STableViewBase>& OwnerTable);
 
 	// Get the children for the provided bone info
-	void GetChildrenForInfo(TSharedPtr<FBoneNameInfo> InInfo, TArray< TSharedPtr<FBoneNameInfo> >& OutChildren);
+	UE_API void GetChildrenForInfo(TSharedPtr<FBoneNameInfo> InInfo, TArray< TSharedPtr<FBoneNameInfo> >& OutChildren);
 
 	// Called when the user changes the search filter
-	void OnFilterTextChanged(const FText& InFilterText);
+	UE_API void OnFilterTextChanged(const FText& InFilterText);
 
 	// Handle the tree view selection changing
-	void OnSelectionChanged(TSharedPtr<SBoneTreeMenu::FBoneNameInfo> BoneInfo, ESelectInfo::Type SelectInfo);
+	UE_API void OnSelectionChanged(TSharedPtr<SBoneTreeMenu::FBoneNameInfo> BoneInfo, ESelectInfo::Type SelectInfo);
 
 	// Select a specific bone, helper for UI handler functions
-	void SelectBone(TSharedPtr<SBoneTreeMenu::FBoneNameInfo> BoneInfo);
+	UE_API void SelectBone(TSharedPtr<SBoneTreeMenu::FBoneNameInfo> BoneInfo);
 	
 	// Tree info entries for bone picker
 	TArray<TSharedPtr<FBoneNameInfo>> SkeletonTreeInfo;
@@ -106,7 +108,7 @@ private:
 	bool bShowNone;
 };
 
-class PERSONA_API SBoneSelectionWidget : public SCompoundWidget
+class SBoneSelectionWidget : public SCompoundWidget
 {
 public: 
 
@@ -147,19 +149,19 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 private: 
 
 	// Creates the combo button menu when clicked
-	TSharedRef<SWidget> CreateSkeletonWidgetMenu();
+	UE_API TSharedRef<SWidget> CreateSkeletonWidgetMenu();
 	// Called when the user selects a bone name
-	void OnSelectionChanged(FName BoneName);
+	UE_API void OnSelectionChanged(FName BoneName);
 
 	// Gets the current bone name, used to get the right name for the combo button
-	FText GetCurrentBoneName() const;
+	UE_API FText GetCurrentBoneName() const;
 
-	FText GetFinalToolTip() const;
+	UE_API FText GetFinalToolTip() const;
 
 	// Base combo button 
 	TSharedPtr<SComboButton> BonePickerButton;
@@ -176,3 +178,5 @@ private:
 	// Cache supplied tooltip
 	FText SuppliedToolTip;
 };
+
+#undef UE_API

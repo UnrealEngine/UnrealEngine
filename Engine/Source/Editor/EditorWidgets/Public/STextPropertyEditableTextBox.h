@@ -36,6 +36,8 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Views/SListView.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class SComboButton;
 class SEditableTextBox;
 class SMultiLineEditableTextBox;
@@ -103,7 +105,7 @@ protected:
 };
 
 /** A widget that can be used for editing the string table referenced for FText instances */
-class EDITORWIDGETS_API STextPropertyEditableStringTableReference : public SCompoundWidget
+class STextPropertyEditableStringTableReference : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(STextPropertyEditableStringTableReference)
 		: _ComboStyle(&FCoreStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox"))
@@ -121,7 +123,7 @@ class EDITORWIDGETS_API STextPropertyEditableStringTableReference : public SComp
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& Arguments, const TSharedRef<IEditableTextProperty>& InEditableTextProperty);
+	UE_API void Construct(const FArguments& Arguments, const TSharedRef<IEditableTextProperty>& InEditableTextProperty);
 
 private:
 	struct FAvailableStringTable
@@ -130,29 +132,29 @@ private:
 		FText DisplayName;
 	};
 
-	void GetTableIdAndKey(FName& OutTableId, FString& OutKey) const;
-	void SetTableIdAndKey(const FName InTableId, const FString& InKey);
+	UE_API void GetTableIdAndKey(FName& OutTableId, FString& OutKey) const;
+	UE_API void SetTableIdAndKey(const FName InTableId, const FString& InKey);
 
-	void OnOptionsFilterTextChanged(const FText& InNewText);
-	void OnKeysFilterTextChanged(const FText& InNewText);
+	UE_API void OnOptionsFilterTextChanged(const FText& InNewText);
+	UE_API void OnKeysFilterTextChanged(const FText& InNewText);
 
-	TSharedRef<SWidget> OnGetStringTableComboOptions();
-	TSharedRef<class ITableRow> OnGenerateStringTableComboOption(TSharedPtr<FAvailableStringTable> InItem, const TSharedRef<class STableViewBase>& OwnerTable);
-	TSharedRef<SWidget> OnGetStringTableKeyOptions();
-	TSharedRef<class ITableRow> OnGenerateStringTableKeyOption(TSharedPtr<FString> InItem, const TSharedRef<class STableViewBase>& OwnerTable);
+	UE_API TSharedRef<SWidget> OnGetStringTableComboOptions();
+	UE_API TSharedRef<class ITableRow> OnGenerateStringTableComboOption(TSharedPtr<FAvailableStringTable> InItem, const TSharedRef<class STableViewBase>& OwnerTable);
+	UE_API TSharedRef<SWidget> OnGetStringTableKeyOptions();
+	UE_API TSharedRef<class ITableRow> OnGenerateStringTableKeyOption(TSharedPtr<FString> InItem, const TSharedRef<class STableViewBase>& OwnerTable);
 
-	void OnStringTableComboChanged(TSharedPtr<FAvailableStringTable> NewSelection, ESelectInfo::Type SelectInfo);
-	void UpdateStringTableComboOptions();
-	FText GetStringTableComboContent() const;
-	FText GetStringTableComboToolTip() const;
+	UE_API void OnStringTableComboChanged(TSharedPtr<FAvailableStringTable> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void UpdateStringTableComboOptions();
+	UE_API FText GetStringTableComboContent() const;
+	UE_API FText GetStringTableComboToolTip() const;
 
-	void OnKeyComboChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
-	void UpdateStringTableKeyOptions();
-	FText GetKeyComboContent() const;
-	FText GetKeyComboToolTip() const;
+	UE_API void OnKeyComboChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	UE_API void UpdateStringTableKeyOptions();
+	UE_API FText GetKeyComboContent() const;
+	UE_API FText GetKeyComboToolTip() const;
 
-	bool IsUnlinkEnabled() const;
-	FReply OnUnlinkClicked();
+	UE_API bool IsUnlinkEnabled() const;
+	UE_API FReply OnUnlinkClicked();
 
 	TSharedPtr<IEditableTextProperty> EditableTextProperty;
 
@@ -174,7 +176,7 @@ private:
 };
 
 /** A widget that can be used for editing FText instances */
-class EDITORWIDGETS_API STextPropertyEditableTextBox : public SCompoundWidget
+class STextPropertyEditableTextBox : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(STextPropertyEditableTextBox)
 		: _Style(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
@@ -202,44 +204,44 @@ class EDITORWIDGETS_API STextPropertyEditableTextBox : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& Arguments, const TSharedRef<IEditableTextProperty>& InEditableTextProperty);
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	UE_API void Construct(const FArguments& Arguments, const TSharedRef<IEditableTextProperty>& InEditableTextProperty);
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
 private:
-	void GetDesiredWidth(float& OutMinDesiredWidth, float& OutMaxDesiredWidth);
-	bool CanEdit() const;
-	bool IsCultureInvariantFlagEnabled() const;
-	bool IsSourceTextReadOnly() const;
-	bool IsIdentityReadOnly() const;
-	FText GetToolTipText() const;
-	bool IsTextLocalizable() const;
+	UE_API void GetDesiredWidth(float& OutMinDesiredWidth, float& OutMaxDesiredWidth);
+	UE_API bool CanEdit() const;
+	UE_API bool IsCultureInvariantFlagEnabled() const;
+	UE_API bool IsSourceTextReadOnly() const;
+	UE_API bool IsIdentityReadOnly() const;
+	UE_API FText GetToolTipText() const;
+	UE_API bool IsTextLocalizable() const;
 
-	FText GetTextValue() const;
-	void OnTextChanged(const FText& NewText);
-	void OnTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
-	void SetTextError(const FText& InErrorMsg);
+	UE_API FText GetTextValue() const;
+	UE_API void OnTextChanged(const FText& NewText);
+	UE_API void OnTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+	UE_API void SetTextError(const FText& InErrorMsg);
 
-	FText GetNamespaceValue() const;
-	void OnNamespaceChanged(const FText& NewText);
-	void OnNamespaceCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+	UE_API FText GetNamespaceValue() const;
+	UE_API void OnNamespaceChanged(const FText& NewText);
+	UE_API void OnNamespaceCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
 
-	FText GetKeyValue() const;
+	UE_API FText GetKeyValue() const;
 #if USE_STABLE_LOCALIZATION_KEYS
-	void OnKeyChanged(const FText& NewText);
-	void OnKeyCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+	UE_API void OnKeyChanged(const FText& NewText);
+	UE_API void OnKeyCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
 
-	FText GetPackageValue() const;
+	UE_API FText GetPackageValue() const;
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
-	ECheckBoxState GetLocalizableCheckState() const;
+	UE_API ECheckBoxState GetLocalizableCheckState() const;
 
-	void HandleLocalizableCheckStateChanged(ECheckBoxState InCheckboxState);
+	UE_API void HandleLocalizableCheckStateChanged(ECheckBoxState InCheckboxState);
 
-	FText GetAdvancedTextSettingsComboToolTip() const;
-	const FSlateBrush* GetAdvancedTextSettingsComboImage() const;
+	UE_API FText GetAdvancedTextSettingsComboToolTip() const;
+	UE_API const FSlateBrush* GetAdvancedTextSettingsComboImage() const;
 
-	bool IsValidIdentity(const FText& InIdentity, FText* OutReason = nullptr, const FText* InErrorCtx = nullptr) const;
+	UE_API bool IsValidIdentity(const FText& InIdentity, FText* OutReason = nullptr, const FText* InErrorCtx = nullptr) const;
 
 	TSharedPtr<IEditableTextProperty> EditableTextProperty;
 
@@ -255,5 +257,7 @@ private:
 
 	bool bIsMultiLine = false;
 
-	static FText MultipleValuesText;
+	static UE_API FText MultipleValuesText;
 };
+
+#undef UE_API

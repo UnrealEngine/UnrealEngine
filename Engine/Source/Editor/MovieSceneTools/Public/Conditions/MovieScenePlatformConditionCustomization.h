@@ -6,20 +6,24 @@
 #include "Templates/SharedPointer.h"
 #include "PropertyHandle.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class IDetailLayoutBuilder;
 class SCheckBoxList;
 
-class MOVIESCENETOOLS_API FMovieScenePlatformConditionCustomization : public IDetailCustomization
+class FMovieScenePlatformConditionCustomization : public IDetailCustomization
 {
 public:
-	static TSharedRef<IDetailCustomization> MakeInstance();
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
 
-	void OnPlatformCheckChanged(int32 Index);
-	TArray<FName> GetCurrentValidPlatformNames();
+	UE_API void OnPlatformCheckChanged(int32 Index);
+	UE_API TArray<FName> GetCurrentValidPlatformNames();
 
 	TSharedPtr<IPropertyHandle> ValidPlatformsPropertyHandle;
 	TSharedPtr<SCheckBoxList> CheckBoxList;
 };
+
+#undef UE_API

@@ -12,7 +12,7 @@ class UExporter;
 class UWidget;
 class UWidgetBlueprint;
 
-class UMGEDITOR_API IClipboardExtension
+class IClipboardExtension
 {
 public:
 	struct FExportArgs
@@ -40,7 +40,7 @@ public:
 /**
  * Clipboard extensibility manager holds a list of registered clipboard extensions.
  */
-class UMGEDITOR_API FClipboardExtensibilityManager
+class FClipboardExtensibilityManager
 {
 public:
 	void AddExtension(const TSharedRef<IClipboardExtension>& Extension)

@@ -9,8 +9,10 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
+#define UE_API CONTENTBROWSER_API
+
 /** Represents an Asset Type within a menu. */
-class CONTENTBROWSER_API SAssetMenuIcon : public SCompoundWidget
+class SAssetMenuIcon : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAssetMenuIcon)
@@ -22,5 +24,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const UClass* InAssetClass, const FName InIconOverride = NAME_None);
+	UE_API void Construct(const FArguments& InArgs, const UClass* InAssetClass, const FName InIconOverride = NAME_None);
 };
+
+#undef UE_API

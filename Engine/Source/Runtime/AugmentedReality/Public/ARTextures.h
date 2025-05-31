@@ -26,8 +26,8 @@ enum class EARTextureType : uint8
  * Derived from UTexture instead of UTexture2D because UTexture2D is all about streaming and source art
  * ? probably should have been UTexture2DDynamic
  */
-UCLASS(Abstract, BlueprintType)
-class AUGMENTEDREALITY_API UARTexture : public UTexture
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UARTexture : public UTexture
 {
 	GENERATED_UCLASS_BODY()
 
@@ -73,8 +73,8 @@ public:
 /**
  * Base class for all AR textures that represent the camera image data
  */
-UCLASS(Abstract, BlueprintType)
-class AUGMENTEDREALITY_API UARTextureCameraImage : public UARTexture
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UARTextureCameraImage : public UARTexture
 {
 	GENERATED_UCLASS_BODY()
 };
@@ -102,8 +102,8 @@ enum class EARDepthAccuracy : uint8
 /**
  * Base class for all AR textures that represent the camera depth data
  */
-UCLASS(Abstract, BlueprintType)
-class AUGMENTEDREALITY_API UARTextureCameraDepth : public UARTexture
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UARTextureCameraDepth : public UARTexture
 {
 	GENERATED_UCLASS_BODY()
 
@@ -124,8 +124,8 @@ public:
 /**
  * Base class for all AR textures that represent the environment for lighting and reflection
  */
-UCLASS(Abstract, BlueprintType)
-class AUGMENTEDREALITY_API UAREnvironmentCaptureProbeTexture : public UTextureCube
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UAREnvironmentCaptureProbeTexture : public UTextureCube
 {
 	GENERATED_UCLASS_BODY()
 	

@@ -23,6 +23,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API KISMET_API
+
 class FDetailWidgetRow;
 class FEditableTextUserDefinedEnum;
 class FEditableTextUserDefinedEnumTooltip;
@@ -32,13 +34,13 @@ class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
 class SDockTab;
 
-class KISMET_API FUserDefinedEnumEditor : public IUserDefinedEnumEditor
+class FUserDefinedEnumEditor : public IUserDefinedEnumEditor
 {
 	/** App Identifier.*/
-	static const FName UserDefinedEnumEditorAppIdentifier;
+	static UE_API const FName UserDefinedEnumEditorAppIdentifier;
 
 	/**	The tab ids for all the tabs used */
-	static const FName EnumeratorsTabId;
+	static UE_API const FName EnumeratorsTabId;
 	
 	/** Property viewing widget */
 	TSharedPtr<class IDetailsView> PropertyView;
@@ -51,30 +53,30 @@ public:
 	 * @param	InitToolkitHost			When Mode is WorldCentric, this is the level editor instance to spawn this editor within
 	 * @param	EnumToEdit				The user defined enum to edit
 	 */
-	void InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UUserDefinedEnum* EnumToEdit);
+	UE_API void InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UUserDefinedEnum* EnumToEdit);
 
 	/** Destructor */
-	virtual ~FUserDefinedEnumEditor();
+	UE_API virtual ~FUserDefinedEnumEditor();
 
 	/** IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FText GetToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
 protected:
-	TSharedRef<SDockTab> SpawnEnumeratorsTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnEnumeratorsTab(const FSpawnTabArgs& Args);
 
 private:
-	void FillToolbar(FToolBarBuilder& ToolbarBuilder);
+	UE_API void FillToolbar(FToolBarBuilder& ToolbarBuilder);
 
 	/** Handles new enum element request */
-	FReply OnAddNewEnumerator();
+	UE_API FReply OnAddNewEnumerator();
 
 private:
 	TWeakObjectPtr<UUserDefinedEnum> TargetEnum;
@@ -189,3 +191,5 @@ private:
 	/** The editable text interface for the tooltip data */
 	TSharedPtr<FEditableTextUserDefinedEnumTooltip> TooltipEditor;
 };
+
+#undef UE_API

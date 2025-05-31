@@ -7,10 +7,12 @@
 #include "Input/DragAndDrop.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API LAYERS_API
+
 class FDragDropEvent;
 
 /** Drag/drop operation for dragging layers in the editor */
-class LAYERS_API FLayersDragDropOp : public FDecoratedDragDropOp
+class FLayersDragDropOp : public FDecoratedDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FLayersDragDropOp, FDragDropOperation)
@@ -18,5 +20,7 @@ public:
 	/** The names of the layers being dragged */
 	TArray<FName> Layers;
 
-	virtual void Construct() override;
+	UE_API virtual void Construct() override;
 };
+
+#undef UE_API

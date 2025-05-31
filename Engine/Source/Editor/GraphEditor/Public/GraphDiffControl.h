@@ -7,13 +7,15 @@
 #include "DiffResults.h"
 #include "Internationalization/Text.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class UEdGraph;
 class UEdGraphNode;
 struct FDiffResults;
 struct FDiffSingleResult;
 
 /** Used to find differences between revisions of a graph. */
-class GRAPHEDITOR_API FGraphDiffControl
+class FGraphDiffControl
 {
 public:
 	/** What kind of diff are we performing */
@@ -46,7 +48,7 @@ public:
 	};
 
 	/** A struct holding the context data for a node diff */
-	struct GRAPHEDITOR_API FNodeDiffContext
+	struct FNodeDiffContext
 	{
 		FNodeDiffContext()
 			: DiffMode(EDiffMode::Additive)
@@ -70,7 +72,7 @@ public:
 	};
 
 	/** A struct to represent a found pair of nodes that match each other (for comparisons sake) */
-	struct GRAPHEDITOR_API FNodeMatch
+	struct FNodeMatch
 	{
 		FNodeMatch()
 			: NewNode(nullptr)
@@ -88,14 +90,14 @@ public:
 		 * @param  DiffsArrayOut	If supplied, this will be filled out with all the differences that were found.
 		 * @return True if there were differences found, false if the two nodes are identical.
 		 */
-		bool Diff(const FNodeDiffContext& DiffContext, TArray<FDiffSingleResult>* DiffsResultsOut = nullptr) const;
-		bool Diff(const FNodeDiffContext& DiffContext, FDiffResults& DiffsOut) const;
+		UE_API bool Diff(const FNodeDiffContext& DiffContext, TArray<FDiffSingleResult>* DiffsResultsOut = nullptr) const;
+		UE_API bool Diff(const FNodeDiffContext& DiffContext, FDiffResults& DiffsOut) const;
 
 		/**
 		 * Checks to see if this is a valid match.
 		 * @return False if NewNode or OldNode is nullptr, true if both are valid.
 		 */
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 	};
 
 	/**
@@ -109,7 +111,7 @@ public:
 	 * @param  PriorMatches	Previous made matches to exclude from our search.
 	 * @return A pair of nodes (including the supplied one) that best match each other (one may be nullptr if no match was found).
 	 */
-	static FNodeMatch FindNodeMatch(UEdGraph* OldGraph, UEdGraphNode* NewNode, TArray<FNodeMatch> const& PriorMatches);
+	static UE_API FNodeMatch FindNodeMatch(UEdGraph* OldGraph, UEdGraphNode* NewNode, TArray<FNodeMatch> const& PriorMatches);
 
 	/** 
 	 * Returns true if the two Nodes are the same 
@@ -118,7 +120,7 @@ public:
 	 * @param  Node2		Second node
 	 * @param  Exclusions	Previous made matches to exclude from our search.
 	 */
-	static bool IsNodeMatch(UEdGraphNode* Node1, UEdGraphNode* Node2, bool bExactOnly = false, TArray<FGraphDiffControl::FNodeMatch> const* Exclusions = nullptr);
+	static UE_API bool IsNodeMatch(UEdGraphNode* Node1, UEdGraphNode* Node2, bool bExactOnly = false, TArray<FGraphDiffControl::FNodeMatch> const* Exclusions = nullptr);
 
 	/**
 	 * Looks for node differences between the two supplied graphs. Diffs will be
@@ -129,8 +131,10 @@ public:
 	 * @param  DiffsOut		All the differences that were found between the two.
 	 * @return True if any differences were found, false if both graphs are identical.
 	 */
-	static bool DiffGraphs(UEdGraph* const OldGraph, UEdGraph* const NewGraph, TArray<FDiffSingleResult>& DiffsOut);
+	static UE_API bool DiffGraphs(UEdGraph* const OldGraph, UEdGraph* const NewGraph, TArray<FDiffSingleResult>& DiffsOut);
 
 	/** Computes an object path for a specific graph, relative to the blueprint/asset root */
-	static FString GetGraphPath(UEdGraph* Graph);
+	static UE_API FString GetGraphPath(UEdGraph* Graph);
 };
+
+#undef UE_API

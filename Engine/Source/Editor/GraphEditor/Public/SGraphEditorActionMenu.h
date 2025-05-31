@@ -26,7 +26,7 @@ struct FGraphActionListBuilderBase;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////
 
-class GRAPHEDITOR_API SGraphEditorActionMenu : public SBorder
+class SGraphEditorActionMenu : public SBorder
 {
 public:
 	SLATE_BEGIN_ARGS( SGraphEditorActionMenu )
@@ -43,13 +43,13 @@ public:
 		SLATE_EVENT( SGraphActionMenu::FOnCreateWidgetForAction, OnCreateWidgetForAction )
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	GRAPHEDITOR_API void Construct( const FArguments& InArgs );
 
-	~SGraphEditorActionMenu();
+	GRAPHEDITOR_API ~SGraphEditorActionMenu();
 
-	void RefreshAllActions();
+	GRAPHEDITOR_API void RefreshAllActions();
 
-	TSharedRef<SEditableTextBox> GetFilterTextBox();
+	GRAPHEDITOR_API TSharedRef<SEditableTextBox> GetFilterTextBox();
 
 protected:
 	UEdGraph* GraphObj;
@@ -62,8 +62,8 @@ protected:
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 
-	void OnActionSelected( const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedAction, ESelectInfo::Type InSelectionType );
+	GRAPHEDITOR_API void OnActionSelected( const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedAction, ESelectInfo::Type InSelectionType );
 
 	/** Callback used to populate all actions list in SGraphActionMenu */
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
+	GRAPHEDITOR_API void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
 };

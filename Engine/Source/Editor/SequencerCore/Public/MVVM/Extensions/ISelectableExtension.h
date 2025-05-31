@@ -6,6 +6,8 @@
 #include "Misc/EnumClassFlags.h"
 #include "MVVM/ViewModelTypeID.h"
 
+#define UE_API SEQUENCERCORE_API
+
 struct FGuid;
 
 namespace UE
@@ -36,11 +38,11 @@ enum class ESelectionIntent
 };
 ENUM_CLASS_FLAGS(ESelectionIntent);
 
-class SEQUENCERCORE_API ISelectableExtension
+class ISelectableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ISelectableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISelectableExtension)
 
 	virtual ~ISelectableExtension(){}
 
@@ -51,3 +53,4 @@ public:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

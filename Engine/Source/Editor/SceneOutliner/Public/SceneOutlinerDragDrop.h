@@ -16,6 +16,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class SWidget;
 struct FSlateBrush;
 struct ISceneOutlinerTreeItem;
@@ -169,11 +171,11 @@ struct FSceneOutlinerDragValidationInfo
 };
 
 /** A drag/drop operation that was started from the scene outliner */
-struct SCENEOUTLINER_API FSceneOutlinerDragDropOp : public FCompositeDragDropOp
+struct FSceneOutlinerDragDropOp : public FCompositeDragDropOp
 {
 	DRAG_DROP_OPERATOR_TYPE(FSceneOutlinerDragDropOp, FCompositeDragDropOp);
 		
-	FSceneOutlinerDragDropOp();
+	UE_API FSceneOutlinerDragDropOp();
 
 	using FDragDropOperation::Construct;
 
@@ -189,12 +191,12 @@ struct SCENEOUTLINER_API FSceneOutlinerDragDropOp : public FCompositeDragDropOp
 		OverrideIcon = InOverrideIcon;
 	}
 
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+	UE_API virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
 private:
 
-	EVisibility GetOverrideVisibility() const;
-	EVisibility GetDefaultVisibility() const;
+	UE_API EVisibility GetOverrideVisibility() const;
+	UE_API EVisibility GetDefaultVisibility() const;
 
 	FText OverrideText;
 	FText GetOverrideText() const { return OverrideText; }
@@ -202,3 +204,5 @@ private:
 	const FSlateBrush* OverrideIcon;
 	const FSlateBrush* GetOverrideIcon() const { return OverrideIcon; }
 };
+
+#undef UE_API

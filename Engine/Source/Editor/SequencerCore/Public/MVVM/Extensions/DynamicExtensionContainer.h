@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/InlineValue.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -30,11 +32,11 @@ struct TDynamicExtensionContainerIteratorProxy;
 /**
  * Base class for dynamic extensions that can be added to sequence data models and participate in dynamic casting.
  */
-class SEQUENCERCORE_API IDynamicExtension : public TSharedFromThis<IDynamicExtension>
+class IDynamicExtension : public TSharedFromThis<IDynamicExtension>
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IDynamicExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDynamicExtension)
 
 	virtual ~IDynamicExtension(){}
 
@@ -259,3 +261,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

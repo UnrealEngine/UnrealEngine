@@ -8,6 +8,8 @@
 #include "MovieSceneDirectorBlueprintUtils.h"
 #include "Types/SlateEnums.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class UK2Node;
 class UBlueprint;
 class UEdGraphPin;
@@ -43,13 +45,13 @@ DECLARE_DELEGATE_FourParams(FOnQuickBindActionSelected, const TArray<TSharedPtr<
 /**
  * Base class for details view customizations that operate on sequence director blueprint endpoints.
  */
-class MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointCustomization : public IPropertyTypeCustomization
+class FMovieSceneDirectorBlueprintEndpointCustomization : public IPropertyTypeCustomization
 {
 public:
 
 	// IPropertyTypeCustomization interface
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 
 	// These functions exposed below so this customization can act as a helper to another
@@ -57,20 +59,20 @@ public:
 	/**
 	 * Creates a single new endpoint represented by this property handle.
 	 */
-	void CreateEndpoint();
+	UE_API void CreateEndpoint();
 
 	/**
 	 * Generate the content of the quick bind sub-menu dropdown (shown if the endpoint is not already bound)
 	 */
-	void PopulateQuickBindSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSequence* Sequence, FOnQuickBindActionSelected InOnQuickBindActionSelected);
+	UE_API void PopulateQuickBindSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSequence* Sequence, FOnQuickBindActionSelected InOnQuickBindActionSelected);
 
 	/*
 	* Called when a quick bind action has been selected
 	*/
-	void HandleQuickBindActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction, ESelectInfo::Type InSelectionType, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
+	UE_API void HandleQuickBindActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction, ESelectInfo::Type InSelectionType, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
 
 	/* Set the property handle to use for customization. Used when using the customization class as a helper. */
-	void SetPropertyHandle(TSharedPtr<IPropertyHandle> InPropertyHandle);
+	UE_API void SetPropertyHandle(TSharedPtr<IPropertyHandle> InPropertyHandle);
 
 	/* Set the raw data to use for customization. Used when the customization class is used as a helper without a details view. */
 	void SetRawData(const TArray<void*>& InRawData) { PropertyRawData = InRawData; }
@@ -186,7 +188,7 @@ protected:
 	 * Get all the objects that the endpoints reside within.
 	 * By default, this gets the outer objects of the property handle.
      */
-	virtual void GetEditObjects(TArray<UObject*>& OutObjects) const;
+	UE_API virtual void GetEditObjects(TArray<UObject*>& OutObjects) const;
 
 	/**
 	 * Collect blueprint actions for quick-binding a non-connected endpoint.
@@ -206,38 +208,38 @@ protected:
 	 * Clear the endpoint represented by this property handle.
 	 * @note: Does not delete the endpoint in the blueprint itself.
 	 */
-	void ClearEndpoint();
+	UE_API void ClearEndpoint();
 
 
 	/**
 	 * Find the endpoint node in the director blueprint.
 	 */
-	UK2Node* FindEndpoint(UObject* EditObject, void* RawData) const;
+	UE_API UK2Node* FindEndpoint(UObject* EditObject, void* RawData) const;
 
 	/**
 	 * Assigns the specified function entry to this property handle.
 	 */
-	void SetEndpoint(const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition, UK2Node* NewEndpoint, UK2Node* PayloadTemplate, EAutoCreatePayload AutoCreatePayload);
+	UE_API void SetEndpoint(const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition, UK2Node* NewEndpoint, UK2Node* PayloadTemplate, EAutoCreatePayload AutoCreatePayload);
 
 	/**
 	 * Navigate to the definition of the endpoint represented by this property handle.
 	 */
-	void NavigateToDefinition();
+	UE_API void NavigateToDefinition();
 
 	/**
 	 * Generate the content of the main combo button menu dropdown
 	 */
-	TSharedRef<SWidget> GetMenuContent();
+	UE_API TSharedRef<SWidget> GetMenuContent();
 
 	/**
 	 * Generate the content of the rebind sub-menu dropdown (shown if the endpoint is already bound)
 	 */
-	void PopulateRebindSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSequence* Sequence);
+	UE_API void PopulateRebindSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSequence* Sequence);
 
 	/**
 	 * Called when a payload variable property value is changed on the details panel
 	 */
-	void OnPayloadVariableChanged(TSharedRef<FStructOnScope> InStructData, TSharedPtr<IPropertyHandle> LocalVariableProperty);
+	UE_API void OnPayloadVariableChanged(TSharedRef<FStructOnScope> InStructData, TSharedPtr<IPropertyHandle> LocalVariableProperty);
 
 protected:
 
@@ -252,7 +254,7 @@ protected:
 	/**
 	 * Gather data for the sequences being edited.
 	 */
-	void GatherSequenceData(FSequenceDataMap& AllSequenceData);
+	UE_API void GatherSequenceData(FSequenceDataMap& AllSequenceData);
 
 	/**
 	 * Get the property handle for this customization.
@@ -267,22 +269,22 @@ protected:
 	/**
 	 * Get the sequence that is common to all the values in our property handle, or nullptr if they are not all the same.
 	 */
-	UMovieSceneSequence* GetCommonSequence() const;
+	UE_API UMovieSceneSequence* GetCommonSequence() const;
 
 	/**
 	 * Get the endpoint that is common to all the values in our property handle, or nullptr if they are not all the same.
 	 */
-	UK2Node* GetCommonEndpoint() const;
+	UE_API UK2Node* GetCommonEndpoint() const;
 
 	/**
 	 * Get all the endpoints of all the values in our property handle.
 	 */
-	TArray<UK2Node*> GetAllValidEndpoints() const;
+	UE_API TArray<UK2Node*> GetAllValidEndpoints() const;
 
 	/**
 	 * Invoke a callback on all the endpoints.
 	 */
-	void IterateEndpoints(TFunctionRef<bool(UK2Node*)> Callback) const;
+	UE_API void IterateEndpoints(TFunctionRef<bool(UK2Node*)> Callback) const;
 
 
 	/** The property handle we're reflecting */
@@ -296,31 +298,33 @@ protected:
 
 private:
 
-	void CollectQuickBindActions(FGraphActionListBuilderBase& OutAllActions, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
-	void CollectAllRebindActions(FGraphActionListBuilderBase& OutAllActions, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
+	UE_API void CollectQuickBindActions(FGraphActionListBuilderBase& OutAllActions, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
+	UE_API void CollectAllRebindActions(FGraphActionListBuilderBase& OutAllActions, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
 
 private:
 
 	/** Get the name of the endpoint to display on the main combo button */
-	FText GetEndpointName() const;
+	UE_API FText GetEndpointName() const;
 	/** Get the icon of the endpoint to display on the main combo button */
-	const FSlateBrush* GetEndpointIcon() const;
+	UE_API const FSlateBrush* GetEndpointIcon() const;
 
-	void HandleRebindActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction, ESelectInfo::Type InSelectionType, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
+	UE_API void HandleRebindActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction, ESelectInfo::Type InSelectionType, UBlueprint* Blueprint, FMovieSceneDirectorBlueprintEndpointDefinition EndpointDefinition);
 	
-	void OnBlueprintCompiled(UBlueprint*);
+	UE_API void OnBlueprintCompiled(UBlueprint*);
 
-	ECheckBoxState GetCallInEditorCheckState() const;
-	void OnSetCallInEditorCheckState(ECheckBoxState NewCheckBoxState);
+	UE_API ECheckBoxState GetCallInEditorCheckState() const;
+	UE_API void OnSetCallInEditorCheckState(ECheckBoxState NewCheckBoxState);
 
-	TSharedRef<SWidget> GetWellKnownParameterPinMenuContent(int32 ParameterIndex);
-	const FSlateBrush* GetWellKnownParameterPinIcon(int32 ParameterIndex) const;
-	FText GetWellKnownParameterPinText(int32 ParameterIndex) const;
-	bool CompareWellKnownParameterPinName(int32 ParameterIndex, FName InPinName) const;
-	void SetWellKnownParameterPinName(int32 ParameterIndex, FName InNewWellKnownParameterPinName);
+	UE_API TSharedRef<SWidget> GetWellKnownParameterPinMenuContent(int32 ParameterIndex);
+	UE_API const FSlateBrush* GetWellKnownParameterPinIcon(int32 ParameterIndex) const;
+	UE_API FText GetWellKnownParameterPinText(int32 ParameterIndex) const;
+	UE_API bool CompareWellKnownParameterPinName(int32 ParameterIndex, FName InPinName) const;
+	UE_API void SetWellKnownParameterPinName(int32 ParameterIndex, FName InNewWellKnownParameterPinName);
 
 private:
 
 	/** A cache of the common endpoint that is only used when the menu is open to avoid re-computing it every frame. */
 	TWeakObjectPtr<UK2Node_FunctionEntry> CachedCommonEndpoint;
 };
+
+#undef UE_API

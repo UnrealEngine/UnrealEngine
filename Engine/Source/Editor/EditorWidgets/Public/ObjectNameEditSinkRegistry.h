@@ -6,25 +6,27 @@
 #include "IObjectNameEditSink.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API EDITORWIDGETS_API
+
 class UClass;
 
 namespace UE::EditorWidgets
 {
 class IObjectNameEditSink;
 
-class EDITORWIDGETS_API FObjectNameEditSinkRegistry
+class FObjectNameEditSinkRegistry
 {
 public:
-	FObjectNameEditSinkRegistry();
+	UE_API FObjectNameEditSinkRegistry();
 
 	/** Registers an object name edit sink so it can provide a name editing interface for an object type. */
-	void RegisterObjectNameEditSink(const TSharedRef<IObjectNameEditSink>& NewSink);
+	UE_API void RegisterObjectNameEditSink(const TSharedRef<IObjectNameEditSink>& NewSink);
 
 	/** Unregisters a name edit sink. It will no longer provide a name editing interface for an object type. */
-	void UnregisterObjectNameEditSink(const TSharedRef<IObjectNameEditSink>& SinkToRemove);
+	UE_API void UnregisterObjectNameEditSink(const TSharedRef<IObjectNameEditSink>& SinkToRemove);
 
 	/** Gets the appropriate ObjectNameEditSink for the supplied class */
-	TSharedPtr<IObjectNameEditSink> GetObjectNameEditSinkForClass(const UClass* Class) const;
+	UE_API TSharedPtr<IObjectNameEditSink> GetObjectNameEditSinkForClass(const UClass* Class) const;
 
 private:
 	/** The list of all registered ObjectNameEditSinks */
@@ -32,3 +34,5 @@ private:
 };
 
 } // end namespace UE::EditorWidgets
+
+#undef UE_API

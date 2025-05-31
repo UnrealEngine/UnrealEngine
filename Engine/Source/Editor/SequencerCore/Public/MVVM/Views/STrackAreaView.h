@@ -22,6 +22,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SPanel.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FArrangedChildren;
 class FChildren;
 class FDragDropEvent;
@@ -74,7 +76,7 @@ struct FTrackAreaViewLayers
 /**
  * The area where tracks( rows of sections ) are displayed.
  */
-class SEQUENCERCORE_API STrackAreaView
+class STrackAreaView
 	: public SPanel
 	, public ITrackLaneWidgetSpace
 {
@@ -86,32 +88,32 @@ public:
 	}
 	SLATE_END_ARGS()
 
-	STrackAreaView();
-	~STrackAreaView();
+	UE_API STrackAreaView();
+	UE_API ~STrackAreaView();
 
 	/** Construct this widget */
-	void Construct(const FArguments& InArgs, TWeakPtr<FTrackAreaViewModel> InWeakViewModel);
+	UE_API void Construct(const FArguments& InArgs, TWeakPtr<FTrackAreaViewModel> InWeakViewModel);
 
-	TSharedPtr<FTrackAreaViewModel> GetViewModel() const;
+	UE_API TSharedPtr<FTrackAreaViewModel> GetViewModel() const;
 	
-	void SetVirtualPosition(float InVirtualTop);
+	UE_API void SetVirtualPosition(float InVirtualTop);
 
-	TSharedPtr<FTimeToPixel> GetFallbackTimeToPixel() const;
-	TSharedPtr<FTimeToPixel> GetTimeToPixel(const FGuid& InViewSpaceID = FGuid()) const;
+	UE_API TSharedPtr<FTimeToPixel> GetFallbackTimeToPixel() const;
+	UE_API TSharedPtr<FTimeToPixel> GetTimeToPixel(const FGuid& InViewSpaceID = FGuid()) const;
 
 public:
 
 	/** Empty the track area */
-	void Empty();
+	UE_API void Empty();
 
 	/** Add a new track slot to this area for the given node. The slot will be automatically cleaned up when all external references to the supplied slot are removed. */
-	void AddTrackSlot(const TViewModelPtr<IOutlinerExtension>& InDataModel, const TSharedPtr<STrackLane>& InSlot);
+	UE_API void AddTrackSlot(const TViewModelPtr<IOutlinerExtension>& InDataModel, const TSharedPtr<STrackLane>& InSlot);
 
 	/** Attempt to find an existing slot relating to the given node */
-	TSharedPtr<STrackLane> FindTrackSlot(const TViewModelPtr<IOutlinerExtension>& InDataModel);
+	UE_API TSharedPtr<STrackLane> FindTrackSlot(const TViewModelPtr<IOutlinerExtension>& InDataModel);
 
 	/** Assign a tree view to this track area. */
-	void SetOutliner(const TSharedPtr<SOutlinerView>& InOutliner);
+	UE_API void SetOutliner(const TSharedPtr<SOutlinerView>& InOutliner);
 	TWeakPtr<SOutlinerView> GetOutliner() const { return WeakOutliner.Pin(); }
 
 	/** Set whether this TrackArea should show only pinned nodes or only non-pinned nodes  */
@@ -122,36 +124,36 @@ public:
 	void SetIsPinned(bool bInIsPinned) { bIsPinned = bInIsPinned; }
 	bool IsPinned() const { return bIsPinned; }
 
-	const FTrackAreaViewLayers& GetPaintLayers() const;
-	static FLinearColor BlendDefaultTrackColor(FLinearColor InColor);
+	UE_API const FTrackAreaViewLayers& GetPaintLayers() const;
+	static UE_API FLinearColor BlendDefaultTrackColor(FLinearColor InColor);
 
 public:
 
 	/*~ SWidget interface */
-	FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	FReply OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
-	FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
-	FVector2D ComputeDesiredSize(float) const override;
-	FChildren* GetChildren() override;
-	void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API FReply OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	UE_API void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
+	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
+	UE_API FVector2D ComputeDesiredSize(float) const override;
+	UE_API FChildren* GetChildren() override;
+	UE_API void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/*~ Begin ITrackLaneWidgetSpace Interface */
-	virtual FTimeToPixel GetScreenSpace(const FGuid& InViewSpaceID = FGuid()) const override;
+	UE_API virtual FTimeToPixel GetScreenSpace(const FGuid& InViewSpaceID = FGuid()) const override;
 	/*~ End ITrackLaneWidgetSpace Interface */
 
 protected:
@@ -159,12 +161,12 @@ protected:
 	virtual void OnResized(const FVector2D& OldSize, const FVector2D& NewSize){}
 
 	/** Update any hover state required for the track area */
-	virtual void UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API virtual void UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 private:
 
-	void HandleViewSpaceAdded(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
-	void HandleViewSpaceRemoved(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
+	UE_API void HandleViewSpaceAdded(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
+	UE_API void HandleViewSpaceRemoved(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
 
 private:
 
@@ -214,3 +216,4 @@ protected:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

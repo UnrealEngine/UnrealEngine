@@ -4,19 +4,21 @@
 
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+#define UE_API PERSONA_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAttachToolkit, const TSharedRef<IToolkit>&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDetachToolkit, const TSharedRef<IToolkit>&);
 
 /** Persona asset editor toolkit wrapper, used to auto inject the persona editor mode manager */
-class PERSONA_API FPersonaAssetEditorToolkit : public FWorkflowCentricApplication
+class FPersonaAssetEditorToolkit : public FWorkflowCentricApplication
 {
 public:
 	/** FAssetEditorToolkit interface  */
-	virtual void CreateEditorModeManager() override;
+	UE_API virtual void CreateEditorModeManager() override;
 
 	// IToolkitHost Interface
-	virtual void OnToolkitHostingStarted(const TSharedRef<class IToolkit>& Toolkit) override;
-	virtual void OnToolkitHostingFinished(const TSharedRef<class IToolkit>& Toolkit) override;
+	UE_API virtual void OnToolkitHostingStarted(const TSharedRef<class IToolkit>& Toolkit) override;
+	UE_API virtual void OnToolkitHostingFinished(const TSharedRef<class IToolkit>& Toolkit) override;
 
 	// Returns the currently hosted toolkit. Can be invalid if no toolkit is being hosted.
 	TSharedPtr<IToolkit> GetHostedToolkit() const { return HostedToolkit; }
@@ -24,7 +26,7 @@ public:
 	FOnDetachToolkit& GetOnDetachToolkit() { return OnDetachToolkit; }
 	
 protected:
-	virtual void OnEditorModeIdChanged(const FEditorModeID& ModeChangedID, bool bIsEnteringMode);
+	UE_API virtual void OnEditorModeIdChanged(const FEditorModeID& ModeChangedID, bool bIsEnteringMode);
 	
 protected:
 	FOnAttachToolkit OnAttachToolkit;
@@ -34,3 +36,5 @@ protected:
 	TSharedPtr<IToolkit> HostedToolkit;
 		
 };
+
+#undef UE_API

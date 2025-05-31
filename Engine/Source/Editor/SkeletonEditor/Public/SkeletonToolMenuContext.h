@@ -8,8 +8,8 @@
 
 class ISkeletonEditor;
 
-UCLASS()
-class SKELETONEDITOR_API USkeletonToolMenuContext : public UObject
+UCLASS(MinimalAPI)
+class USkeletonToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 

@@ -11,34 +11,38 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API GRAPHEDITOR_API
+
 class SWidget;
 class UEdGraphPin;
 struct FGeometry;
 struct FPointerEvent;
 
-class GRAPHEDITOR_API SGraphPinColor : public SGraphPin
+class SGraphPinColor : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinColor) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 	/** Return the current color value stored in the pin */
-	FLinearColor GetColor () const;
+	UE_API FLinearColor GetColor () const;
 
 protected:
 	//~ Begin SGraphPin Interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
+	UE_API virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
 	//~ End SGraphPin Interface
 
 	/** Called when clicking on the color button */
-	FReply OnColorBoxClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply OnColorBoxClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/** Called when the color picker commits a color value */
-	void OnColorCommitted(FLinearColor color);
+	UE_API void OnColorCommitted(FLinearColor color);
 
 
 private:
 	TSharedPtr<SWidget> DefaultValueWidget;
 };
+
+#undef UE_API

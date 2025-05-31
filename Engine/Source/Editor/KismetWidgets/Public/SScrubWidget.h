@@ -16,6 +16,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API KISMETWIDGETS_API
+
 class FPaintArgs;
 class FSlateRect;
 class FSlateWindowElementList;
@@ -37,7 +39,7 @@ DECLARE_DELEGATE_TwoParams( FOnScrubBarDrag, int32, float)
 DECLARE_DELEGATE_TwoParams( FOnScrubBarCommit, int32, float)
 DECLARE_DELEGATE_OneParam( FOnReZeroAnimSequence, int32 )
 
-class KISMETWIDGETS_API SScrubWidget : public SCompoundWidget
+class SScrubWidget : public SCompoundWidget
 {
 public:
 
@@ -94,20 +96,20 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	// SWidget interface
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 
 	UE_DEPRECATED(5.6, "Use the helper function accepting FVector2f instead of FVector2D")
-	static int32 GetDivider(float InputMinX, float InputMaxX, FVector2D WidgetSize, float SequenceLength, int32 NumFrames);
-	static int32 GetDivider(float InputMinX, float InputMaxX, FVector2f WidgetSize, float SequenceLength, int32 NumFrames);
+	static UE_API int32 GetDivider(float InputMinX, float InputMaxX, FVector2D WidgetSize, float SequenceLength, int32 NumFrames);
+	static UE_API int32 GetDivider(float InputMinX, float InputMaxX, FVector2f WidgetSize, float SequenceLength, int32 NumFrames);
 protected:
 
 	/**
@@ -117,27 +119,27 @@ protected:
 	 * @param bSliderClamp			true to clamp the slider value to the nearest delta value
 	 * @param bCommittedFromText	true if the value was committed from the text box and not the slider	
 	 */
-	void CommitValue( float NewValue, bool bSliderClamp, bool bCommittedFromText );
+	UE_API void CommitValue( float NewValue, bool bSliderClamp, bool bCommittedFromText );
 
 private:
 
 	/** Function to create context menu to display anim sequence editing options */
-	void CreateContextMenu( float CurrentFrameTime, const FPointerEvent& MouseEvent );
+	UE_API void CreateContextMenu( float CurrentFrameTime, const FPointerEvent& MouseEvent );
 
 	/** Function to crop animation sequence before/after selected frame */
-	void OnSequenceCroppedCalled( bool bFromStart, float CurrentFrameTime );
+	UE_API void OnSequenceCroppedCalled( bool bFromStart, float CurrentFrameTime );
 
 	/** Function to crop animation sequence before/after selected frame */
-	void OnSequenceAddedCalled(bool bBefore, int32 CurrentFrameNumber);
+	UE_API void OnSequenceAddedCalled(bool bBefore, int32 CurrentFrameNumber);
 
 	/** Function to append frames in the beginning or at the end*/
-	void OnSequenceAppendedCalled(const FText & InNewGroupText, ETextCommit::Type CommitInfo, bool bBegin);
+	UE_API void OnSequenceAppendedCalled(const FText & InNewGroupText, ETextCommit::Type CommitInfo, bool bBegin);
 
 	/** Function to ask how many frames to append */
-	void OnShowPopupOfAppendAnimation(bool bBegin);
+	UE_API void OnShowPopupOfAppendAnimation(bool bBegin);
 
 	/** Function to zero out translation of the selected frame */
-	void OnReZeroCalled(int32 FrameIndex);
+	UE_API void OnReZeroCalled(int32 FrameIndex);
 
 	TAttribute<float> ValueAttribute;
 	FOnFloatValueChanged OnValueChanged;
@@ -176,3 +178,4 @@ private:
 	bool DraggingBar;
 };
 
+#undef UE_API

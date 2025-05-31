@@ -6,6 +6,8 @@
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/Extensions/HierarchicalCacheExtension.h"
 
+#define UE_API SEQUENCERCORE_API
+
 namespace UE
 {
 namespace Sequencer
@@ -14,11 +16,11 @@ namespace Sequencer
 /**
  * An extension for outliner nodes that can be made 'solo'
  */
-class SEQUENCERCORE_API ISoloableExtension
+class ISoloableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(ISoloableExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISoloableExtension)
 
 	virtual ~ISoloableExtension(){}
 
@@ -43,12 +45,12 @@ enum class ECachedSoloState
 };
 ENUM_CLASS_FLAGS(ECachedSoloState)
 
-class SEQUENCERCORE_API FSoloStateCacheExtension
+class FSoloStateCacheExtension
 	: public TFlagStateCacheExtension<ECachedSoloState>
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FSoloStateCacheExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FSoloStateCacheExtension)
 
 	using Implements = TImplements<IDynamicExtension, IHierarchicalCache>;
 
@@ -56,10 +58,11 @@ public:
 
 private:
 
-	ECachedSoloState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
-	void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedSoloState& OutThisModelFlags, ECachedSoloState& OutPropagateToParentFlags) override;
+	UE_API ECachedSoloState ComputeFlagsForModel(const FViewModelPtr& ViewModel) override;
+	UE_API void PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedSoloState& OutThisModelFlags, ECachedSoloState& OutPropagateToParentFlags) override;
 };
 
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

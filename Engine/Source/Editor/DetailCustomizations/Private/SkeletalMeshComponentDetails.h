@@ -13,6 +13,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API DETAILCUSTOMIZATIONS_API
+
 class FDelegateHandle;
 class IDetailLayoutBuilder;
 class IPropertyHandle;
@@ -23,72 +25,72 @@ class UObject;
 class USkeleton;
 struct FAssetData;
 
-class DETAILCUSTOMIZATIONS_API FSkeletalMeshComponentDetails : public IDetailCustomization
+class FSkeletalMeshComponentDetails : public IDetailCustomization
 {
 public:
-	FSkeletalMeshComponentDetails();
-	~FSkeletalMeshComponentDetails();
+	UE_API FSkeletalMeshComponentDetails();
+	UE_API ~FSkeletalMeshComponentDetails();
 
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	static UE_API TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
+	UE_API virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
 
-	static TSharedRef<SWidget> CreateAsyncSceneValueWidgetWithWarning(const TSharedPtr<IPropertyHandle>& AsyncScenePropertyHandle);
+	static UE_API TSharedRef<SWidget> CreateAsyncSceneValueWidgetWithWarning(const TSharedPtr<IPropertyHandle>& AsyncScenePropertyHandle);
 
 private:
-	void UpdateAnimationCategory(IDetailLayoutBuilder& DetailBuilder);
-	void UpdatePhysicsCategory(IDetailLayoutBuilder& DetailBuilder);
+	UE_API void UpdateAnimationCategory(IDetailLayoutBuilder& DetailBuilder);
+	UE_API void UpdatePhysicsCategory(IDetailLayoutBuilder& DetailBuilder);
 
 	/** Function that returns whether the specified animation mode should be visible */
-	EVisibility VisibilityForAnimationMode(EAnimationMode::Type AnimationMode) const;
+	UE_API EVisibility VisibilityForAnimationMode(EAnimationMode::Type AnimationMode) const;
 
 	/** Helper wrapper functions for VisibilityForAnimationMode */
-	EVisibility VisibilityForBlueprintMode() const;
+	UE_API EVisibility VisibilityForBlueprintMode() const;
 	EVisibility VisibilityForSingleAnimMode() const { return VisibilityForAnimationMode(EAnimationMode::AnimationSingleNode); }
-	bool AnimPickerIsEnabled() const;
+	UE_API bool AnimPickerIsEnabled() const;
 
-	EVisibility VisibilityForAnimModeProperty() const;
+	UE_API EVisibility VisibilityForAnimModeProperty() const;
 
 	/** Handler for filtering animation assets in the UI picker when asset mode is selected */
-	bool OnShouldFilterAnimAsset(const FAssetData& AssetData);
+	UE_API bool OnShouldFilterAnimAsset(const FAssetData& AssetData);
 
 	/** Delegate called when a skeletal mesh property is changed on a selected object */
 	USkeletalMeshComponent::FOnSkeletalMeshPropertyChanged OnSkeletalMeshPropertyChanged;
 	
 	/** Register/Unregister the mesh changed delegate to TargetComponent */
-	void PerformInitialRegistrationOfSkeletalMeshes(IDetailLayoutBuilder& DetailBuilder);
-	void RegisterSkeletalMeshPropertyChanged(TWeakObjectPtr<USkeletalMeshComponent> Mesh);
-	void UnregisterSkeletalMeshPropertyChanged(TWeakObjectPtr<USkeletalMeshComponent> Mesh);
-	void UnregisterAllMeshPropertyChangedCallers();
+	UE_API void PerformInitialRegistrationOfSkeletalMeshes(IDetailLayoutBuilder& DetailBuilder);
+	UE_API void RegisterSkeletalMeshPropertyChanged(TWeakObjectPtr<USkeletalMeshComponent> Mesh);
+	UE_API void UnregisterSkeletalMeshPropertyChanged(TWeakObjectPtr<USkeletalMeshComponent> Mesh);
+	UE_API void UnregisterAllMeshPropertyChangedCallers();
 
 	/**
 	* Iterates over registered meshes and returns a pointer to the common skeleton used by all of them.
 	* If the meshes use more than one different skeleton, NULL is returned.
 	*/
-	USkeleton* GetValidSkeletonFromRegisteredMeshes() const;
+	UE_API USkeleton* GetValidSkeletonFromRegisteredMeshes() const;
 
 	/** Bound to the delegate used to detect changes in skeletal mesh properties */
-	void SkeletalMeshPropertyChanged();
+	UE_API void SkeletalMeshPropertyChanged();
 
 	/** Generates menu content for the class picker when it is clicked */
-	TSharedRef<SWidget> GetClassPickerMenuContent();
+	UE_API TSharedRef<SWidget> GetClassPickerMenuContent();
 
 	/** Gets the currently selected blueprint name to display on the class picker combo button */
-	FText GetSelectedAnimBlueprintName() const;
+	UE_API FText GetSelectedAnimBlueprintName() const;
 
 	/** Callback from the class picker when the user selects a class */
-	void OnClassPicked(UClass* PickedClass);
+	UE_API void OnClassPicked(UClass* PickedClass);
 
 	/** Callback from the detail panel to browse to the selected anim asset */
-	void OnBrowseToAnimBlueprint();
+	UE_API void OnBrowseToAnimBlueprint();
 
 	/** Callback from the details panel to use the currently selected asset in the content browser */
-	void UseSelectedAnimBlueprint();
+	UE_API void UseSelectedAnimBlueprint();
 
 	/** Called when a skeletal mesh property changes. */
-	void UpdateSkeletonNameAndPickerVisibility();
+	UE_API void UpdateSkeletonNameAndPickerVisibility();
 
 	/** Cached layout builder for use after customization */
 	IDetailLayoutBuilder* CurrentDetailBuilder;
@@ -123,3 +125,5 @@ private:
 	/** Per-mesh handles to registered OnSkeletalMeshPropertyChanged delegates */
 	TMap<USkeletalMeshComponent*, FDelegateHandle> OnSkeletalMeshPropertyChangedDelegateHandles;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 
 #include "CurveEditorBakeFilter.generated.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class UObject;
 struct FCurveModelID;
@@ -30,8 +32,8 @@ struct FCurveEditorBakeFilterRange
 	FFrameNumber Max = FFrameNumber(10);
 };
 
-UCLASS(DisplayName="Bake")
-class CURVEEDITOR_API UCurveEditorBakeFilter : public UCurveEditorFilterBase
+UCLASS(MinimalAPI, DisplayName="Bake")
+class UCurveEditorBakeFilter : public UCurveEditorFilterBase
 {
 	GENERATED_BODY()
 public:
@@ -46,9 +48,9 @@ public:
 		BakeInterval = FFrameNumber(1);
 	}
 protected:
-	virtual void InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditoro) override;
-	virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
-	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
+	UE_API virtual void InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditoro) override;
+	UE_API virtual void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
+	UE_API virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 
 public:
 
@@ -84,3 +86,5 @@ private:
 	FFrameRate InitialDisplayRate;
 	FFrameRate InitialTickResolution;
 };
+
+#undef UE_API

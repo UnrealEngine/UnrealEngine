@@ -5,33 +5,35 @@
 #include "ARTypes.h"
 #include "ARTraceResult.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class FARSupportInterface ;
 
 /**
  * A result of an intersection found during a hit-test.
  */
 USTRUCT( BlueprintType, Category="AR AugmentedReality", meta=(Experimental))
-struct AUGMENTEDREALITY_API FARTraceResult
+struct FARTraceResult
 {
 	GENERATED_BODY();
 	
-	FARTraceResult();
+	UE_API FARTraceResult();
 	
-	FARTraceResult( const TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe>& InARSystem, float InDistanceFromCamera, EARLineTraceChannels InTraceChannel, const FTransform& InLocalToTrackingTransform, UARTrackedGeometry* InTrackedGeometry );
+	UE_API FARTraceResult( const TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe>& InARSystem, float InDistanceFromCamera, EARLineTraceChannels InTraceChannel, const FTransform& InLocalToTrackingTransform, UARTrackedGeometry* InTrackedGeometry );
 	
-	float GetDistanceFromCamera() const;
+	UE_API float GetDistanceFromCamera() const;
 
-	void SetLocalToWorldTransform(const FTransform& LocalToWorldTransform);
+	UE_API void SetLocalToWorldTransform(const FTransform& LocalToWorldTransform);
 	
-	FTransform GetLocalToTrackingTransform() const;
+	UE_API FTransform GetLocalToTrackingTransform() const;
 	
-	FTransform GetLocalToWorldTransform() const;
+	UE_API FTransform GetLocalToWorldTransform() const;
 	
-	FTransform GetLocalTransform() const;
+	UE_API FTransform GetLocalTransform() const;
 	
-	UARTrackedGeometry* GetTrackedGeometry() const;
+	UE_API UARTrackedGeometry* GetTrackedGeometry() const;
 	
-	EARLineTraceChannels GetTraceChannel() const;
+	UE_API EARLineTraceChannels GetTraceChannel() const;
 
 	struct FARTraceResultComparer
 	{
@@ -73,3 +75,5 @@ class UARTraceResultDummy : public UObject
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

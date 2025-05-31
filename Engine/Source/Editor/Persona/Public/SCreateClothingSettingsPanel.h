@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Engine/SkeletalMesh.h"
 
+#define UE_API PERSONA_API
+
 DECLARE_DELEGATE_OneParam(FOnCreateClothingRequested, FSkeletalMeshClothBuildParams&);
 
 class FClothCreateSettingsCustomization : public IDetailCustomization
@@ -43,7 +45,7 @@ protected:
 	FSkeletalMeshClothBuildParams* ParamsStruct;
 };
 
-class PERSONA_API SCreateClothingSettingsPanel : public SCompoundWidget
+class SCreateClothingSettingsPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCreateClothingSettingsPanel)
@@ -67,7 +69,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
@@ -78,13 +80,15 @@ private:
 	bool bIsSubImport;
 
 	// Create button functionality
-	FText GetCreateButtonTooltip() const;
-	bool CanCreateClothing() const;
+	UE_API FText GetCreateButtonTooltip() const;
+	UE_API bool CanCreateClothing() const;
 
 	// Handlers for panel buttons
-	FReply OnCreateClicked();
+	UE_API FReply OnCreateClicked();
 
 	// Called when the create button is clicked, so external caller can handle the request
 	FOnCreateClothingRequested OnCreateDelegate;
 
 };
+
+#undef UE_API

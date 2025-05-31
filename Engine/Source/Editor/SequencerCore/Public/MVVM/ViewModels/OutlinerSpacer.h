@@ -14,6 +14,8 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/Views/STableRow.h"
 
+#define UE_API SEQUENCERCORE_API
+
 class FDragDropEvent;
 class SWidget;
 namespace UE::Sequencer { template <typename T> struct TAutoRegisterViewModelTypeID; }
@@ -23,7 +25,7 @@ namespace UE
 namespace Sequencer
 {
 
-class SEQUENCERCORE_API FOutlinerSpacer
+class FOutlinerSpacer
 	: public FViewModel
 	, public FGeometryExtensionShim
 	, public FOutlinerExtensionShim
@@ -32,10 +34,10 @@ class SEQUENCERCORE_API FOutlinerSpacer
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FOutlinerSpacer, FViewModel, IGeometryExtension, IOutlinerExtension, ISortableExtension, IOutlinerDropTargetOutlinerExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FOutlinerSpacer, FViewModel, IGeometryExtension, IOutlinerExtension, ISortableExtension, IOutlinerDropTargetOutlinerExtension);
 
-	FOutlinerSpacer(float InDesiredSpacerHeight);
-	~FOutlinerSpacer();
+	UE_API FOutlinerSpacer(float InDesiredSpacerHeight);
+	UE_API ~FOutlinerSpacer();
 
 	void SetDesiredHeight(float InDesiredSpacerHeight)
 	{
@@ -45,19 +47,19 @@ public:
 public:
 
 	/*~ IOutlinerExtension */
-	bool HasBackground() const override;
-	FName GetIdentifier() const override;
-	FOutlinerSizing GetOutlinerSizing() const override;
-	TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) override;
+	UE_API bool HasBackground() const override;
+	UE_API FName GetIdentifier() const override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) override;
 
 	/*~ ISortableExtension */
-	virtual void SortChildren() override;
-	virtual FSortingKey GetSortingKey() const override;
-	virtual void SetCustomOrder(int32 InCustomOrder) override;
+	UE_API virtual void SortChildren() override;
+	UE_API virtual FSortingKey GetSortingKey() const override;
+	UE_API virtual void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ IOutlinerDropTargetOutlinerExtension */
-	TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
-	void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+	UE_API TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+	UE_API void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
 
 private:
 
@@ -68,3 +70,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

@@ -254,7 +254,7 @@ public:
 	/** Set the curve that is being edited by this track widget. Also provide an option to enable/disable editing */
 	UNREALED_API void SetCurveOwner(FCurveOwnerInterface* InCurveOwner, bool bCanEdit = true);
 	
-	UNREALED_API void SetPropertyUtils(const TSharedPtr<IPropertyUtilities>& InPropertyUtils)
+	void SetPropertyUtils(const TSharedPtr<IPropertyUtilities>& InPropertyUtils)
 	{
 		PropertyUtilitiesWeak = InPropertyUtils;
 	}

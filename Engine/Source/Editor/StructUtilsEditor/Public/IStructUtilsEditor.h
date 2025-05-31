@@ -6,7 +6,7 @@
 
 
 /** StructUtils Editor public interface */
-class STRUCTUTILSEDITOR_API IStructUtilsEditor : public FAssetEditorToolkit
+class IStructUtilsEditor : public FAssetEditorToolkit
 {
 public:
 

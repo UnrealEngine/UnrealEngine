@@ -9,6 +9,8 @@
 #include "Folder.h"
 #include "SceneOutlinerFwd.h"
 
+#define UE_API SCENEOUTLINER_API
+
 struct FFolderKey
 {
 	FFolderKey(const FName& InPath, const FFolder::FRootObject& InRootObject)
@@ -179,7 +181,7 @@ private:
 	mutable uint8 Data[MaxSize];
 };
 	
-struct SCENEOUTLINER_API FSceneOutlinerTreeItemType
+struct FSceneOutlinerTreeItemType
 {
 public:
 	explicit FSceneOutlinerTreeItemType(const FSceneOutlinerTreeItemType* Parent = nullptr) : ID(++NextUniqueID), ParentType(Parent) {}
@@ -195,19 +197,19 @@ public:
 	}
 
 private:
-	static uint32 NextUniqueID;
+	static UE_API uint32 NextUniqueID;
 	uint32 ID;
 	const FSceneOutlinerTreeItemType* ParentType;
 };
 
-struct SCENEOUTLINER_API FSceneOutlinerCommonLabelData
+struct FSceneOutlinerCommonLabelData
 {
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
-	static const FLinearColor DarkColor;
+	static UE_API const FLinearColor DarkColor;
 
-	TOptional<FLinearColor> GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const;
+	UE_API TOptional<FLinearColor> GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const;
 
-	bool CanExecuteRenameRequest(const ISceneOutlinerTreeItem& Item) const;
+	UE_API bool CanExecuteRenameRequest(const ISceneOutlinerTreeItem& Item) const;
 };
 
 /**
@@ -236,3 +238,5 @@ struct FSceneOutlinerHierarchyChangedData
 	/** Actions to apply to items */
 	uint8 ItemActions = 0;
 };
+
+#undef UE_API

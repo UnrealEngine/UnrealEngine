@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,6 +8,8 @@
 #include "Widgets/SNullWidget.h"
 #include "Templates/SubclassOf.h"
 #include "AnimAssetFindReplace.generated.h"
+
+#define UE_API PERSONA_API
 
 class SAnimAssetFindReplace;
 struct FToolMenuSection;
@@ -32,8 +34,8 @@ enum class EAnimAssetFindReplaceMode : int32
 };
 
 /** Processor base class to allow systems to add their own find/replace functionality */
-UCLASS(Abstract)
-class PERSONA_API UAnimAssetFindReplaceProcessor : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UAnimAssetFindReplaceProcessor : public UObject
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ class PERSONA_API UAnimAssetFindReplaceProcessor : public UObject
 
 private:
 	/** Initially setup the processor, binding it to the specified widget */
-	void Initialize(TSharedRef<SAnimAssetFindReplace> InWidget);
+	UE_API void Initialize(TSharedRef<SAnimAssetFindReplace> InWidget);
 
 public:
 	/** Whether this processor supports the specified mode */
@@ -91,13 +93,13 @@ protected:
 	void RequestUIRefresh() { RequestRefreshUI(); }
 
 	/** Requests the entire find UI to be refreshed */
-	void RequestRefreshUI();
+	UE_API void RequestRefreshUI();
 
 	/** Requests cached data and search results */
-	void RequestRefreshCachedData();
+	UE_API void RequestRefreshCachedData();
 
 	/** Requests search results to be refreshed */
-	void RequestRefreshSearchResults();
+	UE_API void RequestRefreshSearchResults();
 
 private:
 	/** Weak ptr to the find/replace widget */
@@ -105,8 +107,8 @@ private:
 };
 
 /** Processor for string-based animation asset operations */
-UCLASS(Abstract)
-class PERSONA_API UAnimAssetFindReplaceProcessor_StringBase : public UAnimAssetFindReplaceProcessor
+UCLASS(MinimalAPI, Abstract)
+class UAnimAssetFindReplaceProcessor_StringBase : public UAnimAssetFindReplaceProcessor
 {
 	GENERATED_BODY()
 
@@ -116,7 +118,7 @@ public:
 	{}
 
 	/** Set the current find string */
-	void SetFindString(const FString& InString);
+	UE_API void SetFindString(const FString& InString);
 
 	/** Get the current find string */
 	FStringView GetFindString() const { return FindString; }
@@ -125,7 +127,7 @@ public:
 	const FString& GetFindStringRef() const { return FindString; }
 
 	/** Set the current replace string */
-	void SetReplaceString(const FString& InString);
+	UE_API void SetReplaceString(const FString& InString);
 
 	/** Get the current replace string */
 	FStringView GetReplaceString() const { return ReplaceString; }
@@ -134,19 +136,19 @@ public:
 	const FString& GetReplaceStringRef() const { return ReplaceString; }
 	
 	/** Set the current skeleton filter */
-	void SetSkeletonFilter(const FAssetData& InSkeletonFilter);
+	UE_API void SetSkeletonFilter(const FAssetData& InSkeletonFilter);
 
 	/** Get the current skeleton filter **/
 	const FAssetData& GetSkeletonFilter() const { return SkeletonFilter; }
 
 	/** Sets whether to match whole words when searching strings */
-	void SetFindWholeWord(bool bInFindWholeWord);
+	UE_API void SetFindWholeWord(bool bInFindWholeWord);
 
 	/** Gets whether to match whole words when searching strings */
 	bool GetFindWholeWord() const { return bFindWholeWord; }
 
 	/** Sets case comparison to use when searching */
-	void SetSearchCase(ESearchCase::Type InSearchCase);
+	UE_API void SetSearchCase(ESearchCase::Type InSearchCase);
 
 	/** Gets case comparison to use when searching */
 	ESearchCase::Type GetSearchCase() const { return SearchCase; }
@@ -157,16 +159,16 @@ public:
 protected:
 	/** UAnimAssetFindReplaceProcessor interface */
 	virtual bool SupportsMode(EAnimAssetFindReplaceMode InMode) const override { return true; }
-	virtual void ExtendToolbar(FToolMenuSection& InSection) override;
-	virtual TSharedRef<SWidget> MakeFindReplaceWidget() override;
-	virtual void FocusInitialWidget() override;
-	virtual bool CanCurrentlyReplace() const override;
-	virtual bool CanCurrentlyRemove() const override;
-	virtual void RefreshCachedData() override;
+	UE_API virtual void ExtendToolbar(FToolMenuSection& InSection) override;
+	UE_API virtual TSharedRef<SWidget> MakeFindReplaceWidget() override;
+	UE_API virtual void FocusInitialWidget() override;
+	UE_API virtual bool CanCurrentlyReplace() const override;
+	UE_API virtual bool CanCurrentlyRemove() const override;
+	UE_API virtual void RefreshCachedData() override;
 
 protected:
 	/** Check if the supplied string matches the find parameters */
-	bool NameMatches(FStringView InNameStringView) const;
+	UE_API bool NameMatches(FStringView InNameStringView) const;
 
 private:
 	/** The find string */
@@ -252,3 +254,5 @@ public:
 		return Cast<ProcessorType>(GetProcessor(ProcessorType::StaticClass()));
 	}
 };
+
+#undef UE_API

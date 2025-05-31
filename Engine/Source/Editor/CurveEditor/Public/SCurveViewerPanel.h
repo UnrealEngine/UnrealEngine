@@ -14,6 +14,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class FPaintArgs;
 class FSlateRect;
@@ -24,7 +26,7 @@ struct FGeometry;
 /**
  * Curve viewer widget that reflects the state of an FCurveEditor
  */
-class CURVEEDITOR_API SCurveViewerPanel : public SCurveEditorView
+class SCurveViewerPanel : public SCurveEditorView
 {
 	SLATE_BEGIN_ARGS(SCurveViewerPanel) {}
 
@@ -35,7 +37,7 @@ class CURVEEDITOR_API SCurveViewerPanel : public SCurveEditorView
 	/**
 	 * Construct a new curve editor panel widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
 
 	/**
 	 * Access the draw parameters that this curve editor has cached for this frame
@@ -47,15 +49,15 @@ class CURVEEDITOR_API SCurveViewerPanel : public SCurveEditorView
 
 private:
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 public:
 
 	/**
 	 * Draw curve data
 	 */
-	void DrawCurves(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
+	UE_API void DrawCurves(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
 
 private:
 	/** Curve draw parameters that are re-generated on tick */
@@ -64,3 +66,5 @@ private:
 	/** Thickness of the displayed curve */
 	TAttribute<float> CurveThickness;
 };
+
+#undef UE_API

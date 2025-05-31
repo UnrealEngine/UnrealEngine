@@ -11,6 +11,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 
+#define UE_API KISMET_API
+
 class FName;
 class UObject;
 struct FAssetData;
@@ -19,30 +21,30 @@ struct FBlueprintNamespacePathTree;
 /**
  * A shared utility class that keeps track of registered Blueprint namespace identifiers sourced from objects and assets in the editor.
  */
-class KISMET_API FBlueprintNamespaceRegistry
+class FBlueprintNamespaceRegistry
 {
 public:
-	~FBlueprintNamespaceRegistry();
+	UE_API ~FBlueprintNamespaceRegistry();
 
 	/**
 	 * Provides public singleton access.
 	 */
-	static FBlueprintNamespaceRegistry& Get();
+	static UE_API FBlueprintNamespaceRegistry& Get();
 
 	/**
 	 * One-time initialization method; separated from the ctor so it can be called explicitly.
 	 */
-	void Initialize();
+	UE_API void Initialize();
 
 	/**
 	 * One-time shutdown method; separated from the dtor so it can be called explicitly.
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/**
 	 * @return TRUE if the given path identifier is currently registered.
 	 */
-	bool IsRegisteredPath(const FString& InPath) const;
+	UE_API bool IsRegisteredPath(const FString& InPath) const;
 	
 	/**
 	 * @return TRUE if the given path identifier is inclusive of any registered paths.
@@ -52,52 +54,52 @@ public:
 	 * Also note if a registered path is removed, inclusive paths may still be valid. For instance, if both "MyProject.MyNamespace" and
 	 * "MyProject.MyNamespace_2" are registered paths, and "MyProject.MyNamespace_2" is removed, "MyProject" is still an inclusive path.
 	 */
-	bool IsInclusivePath(const FString& InPath) const;
+	UE_API bool IsInclusivePath(const FString& InPath) const;
 
 	/**
 	 * @param InPath	Path identifier string (e.g. "X.Y" or "X.Y.").
 	 * @param OutNames	On output, an array containing the set of names rooted to the given path (e.g. "Z" in "X.Y.Z").
 	 */
-	void GetNamesUnderPath(const FString& InPath, TArray<FName>& OutNames) const;
+	UE_API void GetNamesUnderPath(const FString& InPath, TArray<FName>& OutNames) const;
 
 	/**
 	 * @param OutPaths	On output, contains the full set of all currently-registered namespace identifier paths.
 	 */
-	void GetAllRegisteredPaths(TArray<FString>& OutPaths) const;
+	UE_API void GetAllRegisteredPaths(TArray<FString>& OutPaths) const;
 
 	/**
 	 * Adds an explicit namespace identifier to the registry if not already included.
 	 * 
 	 * @param InPath	Path identifier string (e.g. "X.Y").
 	 */
-	void RegisterNamespace(const FString& InPath);
+	UE_API void RegisterNamespace(const FString& InPath);
 
 	/**
 	 * Recreates the namespace registry.
 	 */
-	void Rebuild();
+	UE_API void Rebuild();
 
 protected:
-	FBlueprintNamespaceRegistry();
+	UE_API FBlueprintNamespaceRegistry();
 
 	/** Asset registry event handler methods. */
-	void OnAssetAdded(const FAssetData& AssetData);
-	void OnAssetRemoved(const FAssetData& AssetData);
-	void OnAssetRenamed(const FAssetData& AssetData, const FString& InOldName);
-	void OnAssetRegistryFilesLoaded();
+	UE_API void OnAssetAdded(const FAssetData& AssetData);
+	UE_API void OnAssetRemoved(const FAssetData& AssetData);
+	UE_API void OnAssetRenamed(const FAssetData& AssetData, const FString& InOldName);
+	UE_API void OnAssetRegistryFilesLoaded();
 
 	/** Namespace identifier registration methods. */
-	void FindAndRegisterAllNamespaces();
-	void RegisterNamespace(const UObject* InObject);
-	void RegisterNamespace(const FAssetData& AssetData);
+	UE_API void FindAndRegisterAllNamespaces();
+	UE_API void RegisterNamespace(const UObject* InObject);
+	UE_API void RegisterNamespace(const FAssetData& AssetData);
 
 	/** Console command implementations (debugging/testing). */
-	void ToggleDefaultNamespace();
-	void DumpAllRegisteredPaths();
-	void OnDefaultNamespaceTypeChanged();
+	UE_API void ToggleDefaultNamespace();
+	UE_API void DumpAllRegisteredPaths();
+	UE_API void OnDefaultNamespaceTypeChanged();
 
 	/** Handler for hot reload / live coding completion events. */
-	void OnReloadComplete(EReloadCompleteReason InReason);
+	UE_API void OnReloadComplete(EReloadCompleteReason InReason);
 
 private:
 	/** Indicates whether the registry has been initialized. */
@@ -117,3 +119,5 @@ private:
 	/** Internal set of objects to exclude during namespace registration. */
 	TSet<FSoftObjectPath> ExcludedObjectPaths;
 };
+
+#undef UE_API

@@ -10,14 +10,16 @@
 
 #include "WidgetPaletteFavorites.generated.h"
 
-UCLASS(config = EditorPerProjectUserSettings)
-class UMGEDITOR_API UWidgetPaletteFavorites : public UObject
+#define UE_API UMGEDITOR_API
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UWidgetPaletteFavorites : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
 
-	void Add(const FString& InWidgetTemplateName);
-	void Remove(const FString& InWidgetTemplateName);
+	UE_API void Add(const FString& InWidgetTemplateName);
+	UE_API void Remove(const FString& InWidgetTemplateName);
 
 	TArray<FString> GetFavorites() const { return Favorites; }
 	
@@ -30,3 +32,5 @@ private:
 	UPROPERTY(config)
 	TArray<FString> Favorites;
 };
+
+#undef UE_API

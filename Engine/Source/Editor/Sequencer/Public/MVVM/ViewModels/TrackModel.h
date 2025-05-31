@@ -24,6 +24,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API SEQUENCER_API
+
 class ISequencer;
 class ISequencerSection;
 class ISequencerTrackEditor;
@@ -36,7 +38,7 @@ namespace Sequencer
 
 class FSectionModel;
 
-class SEQUENCER_API FTrackModel
+class FTrackModel
 	: public FEvaluableOutlinerItemModel
 	, public IRenameableExtension
 	, public IResizableExtension
@@ -53,7 +55,7 @@ class SEQUENCER_API FTrackModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FTrackModel
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FTrackModel
 		, FEvaluableOutlinerItemModel
 		, IRenameableExtension
 		, IResizableExtension
@@ -66,97 +68,97 @@ public:
 		, IDeletableExtension
 		, IConditionableExtension);
 
-	explicit FTrackModel(UMovieSceneTrack* Track);
-	~FTrackModel();
+	UE_API explicit FTrackModel(UMovieSceneTrack* Track);
+	UE_API ~FTrackModel();
 
-	FViewModelChildren GetTopLevelChannels();
+	UE_API FViewModelChildren GetTopLevelChannels();
 
 public:
 
-	static EViewModelListType GetTopLevelChannelType();
-	static EViewModelListType GetTopLevelChannelGroupType();
+	static UE_API EViewModelListType GetTopLevelChannelType();
+	static UE_API EViewModelListType GetTopLevelChannelGroupType();
 
 	/*~ ITrackExtension */
-	UMovieSceneTrack* GetTrack() const override;
-	int32 GetRowIndex() const override;
-	FViewModelChildren GetSectionModels() override;
+	UE_API UMovieSceneTrack* GetTrack() const override;
+	UE_API int32 GetRowIndex() const override;
+	UE_API FViewModelChildren GetSectionModels() override;
 
-	TSharedPtr<ISequencerTrackEditor> GetTrackEditor() const override;
+	UE_API TSharedPtr<ISequencerTrackEditor> GetTrackEditor() const override;
 
 	/*~ ISignedObjectEventHandler */
-	void OnModifiedDirectly(UMovieSceneSignedObject*) override;
-	void OnModifiedIndirectly(UMovieSceneSignedObject*) override;
+	UE_API void OnModifiedDirectly(UMovieSceneSignedObject*) override;
+	UE_API void OnModifiedIndirectly(UMovieSceneSignedObject*) override;
 
 	/* IDeferredSignedObjectFlushSignal */
-	virtual void OnDeferredModifyFlush() override;
+	UE_API virtual void OnDeferredModifyFlush() override;
 
 	/*~ IOutlinerExtension */
-	FOutlinerSizing GetOutlinerSizing() const override;
-	TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
-	FSlateFontInfo GetLabelFont() const override;
-	const FSlateBrush* GetIconBrush() const override;
-	FText GetLabel() const override;
-	FSlateColor GetLabelColor() const override;
-	FText GetLabelToolTipText() const override;
+	UE_API FOutlinerSizing GetOutlinerSizing() const override;
+	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API FSlateFontInfo GetLabelFont() const override;
+	UE_API const FSlateBrush* GetIconBrush() const override;
+	UE_API FText GetLabel() const override;
+	UE_API FSlateColor GetLabelColor() const override;
+	UE_API FText GetLabelToolTipText() const override;
 	
 	/*~ IDimmableExtension */
-	bool IsDimmed() const override;
+	UE_API bool IsDimmed() const override;
 
 	/*~ IResizableExtension */
-	bool IsResizable() const override;
-	void Resize(float NewSize) override;
+	UE_API bool IsResizable() const override;
+	UE_API void Resize(float NewSize) override;
 
 	/*~ ILockableExtension Interface */
-	ELockableLockState GetLockState() const override;
-	void SetIsLocked(bool bIsLocked) override;
+	UE_API ELockableLockState GetLockState() const override;
+	UE_API void SetIsLocked(bool bIsLocked) override;
 
 	/*~ IConditionableExtension Interface */
-	const UMovieSceneCondition* GetCondition() const override;
-	EConditionableConditionState GetConditionState() const override;
-	void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
+	UE_API const UMovieSceneCondition* GetCondition() const override;
+	UE_API EConditionableConditionState GetConditionState() const override;
+	UE_API void SetConditionEditorForceTrue(bool bEditorForceTrue) override;
 
 	/*~ ITrackAreaExtension */
-	FTrackAreaParameters GetTrackAreaParameters() const override;
-	FViewModelVariantIterator GetTrackAreaModelList() const override;
-	FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
+	UE_API FTrackAreaParameters GetTrackAreaParameters() const override;
+	UE_API FViewModelVariantIterator GetTrackAreaModelList() const override;
+	UE_API FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
 
 	/*~ ICurveEditorTreeItem */
-	void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
+	UE_API void CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels) override;
 
 	/*~ IGroupableIdentifier */
-	void GetIdentifierForGrouping(TStringBuilder<128>& OutString) const override;
+	UE_API void GetIdentifierForGrouping(TStringBuilder<128>& OutString) const override;
 
 	/*~ IRenameableExtension */
-	bool CanRename() const override;
-	void Rename(const FText& NewName) override;
-	bool IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const override;
+	UE_API bool CanRename() const override;
+	UE_API void Rename(const FText& NewName) override;
+	UE_API bool IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const override;
 
 	/*~ ISortableExtension */
-	void SortChildren() override;
-	FSortingKey GetSortingKey() const override;
-	void SetCustomOrder(int32 InCustomOrder) override;
+	UE_API void SortChildren() override;
+	UE_API FSortingKey GetSortingKey() const override;
+	UE_API void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ IDraggableOutlinerExtension */
-	bool CanDrag() const override;
+	UE_API bool CanDrag() const override;
 
 	/*~ FOutlinerItemModel */
-	bool HasCurves() const override;
-	void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
-	bool GetDefaultExpansionState() const override;
-	void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API bool HasCurves() const override;
+	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API bool GetDefaultExpansionState() const override;
+	UE_API void BuildSidebarMenu(FMenuBuilder& MenuBuilder) override;
 
 	/*~ IDeletableExtension */
-	bool CanDelete(FText* OutErrorMessage) const override;
-	void Delete() override;
+	UE_API bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API void Delete() override;
 
 	/*~ FViewModel interface */
-	virtual void OnConstruct() override;
+	UE_API virtual void OnConstruct() override;
 
 private:
 
-	void ForceUpdate();
+	UE_API void ForceUpdate();
 
-	bool FindBoundObjects(TArray<UObject*>& OutBoundObjects) const;
+	UE_API bool FindBoundObjects(TArray<UObject*>& OutBoundObjects) const;
 
 	/** A second children list for the sections inside this track */
 	FViewModelListHead SectionList;
@@ -176,3 +178,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API

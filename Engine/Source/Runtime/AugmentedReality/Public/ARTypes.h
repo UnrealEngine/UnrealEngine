@@ -6,6 +6,8 @@
 #include "HAL/ThreadSafeBool.h"
 #include "ARTypes.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class USceneComponent;
 class UARPin;
 class UARTrackedGeometry;
@@ -250,7 +252,7 @@ enum class EARAltitudeSource : uint8
 
 /** The current state of the AR subsystem including an optional explanation string. */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARSessionStatus
+struct FARSessionStatus
 {
 public:
 	
@@ -305,8 +307,8 @@ enum class EARCandidateImageOrientation : uint8
 };
 
 /** An asset that points to an image to be detected in a scene and provides the size of the object in real life */
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARCandidateImage :
+UCLASS(MinimalAPI, BlueprintType)
+class UARCandidateImage :
 	public UDataAsset
 {
 	GENERATED_BODY()
@@ -348,7 +350,7 @@ public:
 protected:
 #if WITH_EDITOR
 	/** Used to enforce physical sizes matching the aspect ratio of the images */
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 	/** The image to detect in scenes */
@@ -373,8 +375,8 @@ protected:
 };
 
 /** An asset that points to an object to be detected in a scene */
-UCLASS(BlueprintType)
-class AUGMENTEDREALITY_API UARCandidateObject :
+UCLASS(MinimalAPI, BlueprintType)
+class UARCandidateObject :
 	public UDataAsset
 {
 	GENERATED_BODY()
@@ -417,17 +419,17 @@ private:
 /**
  * Base class for async AR requests
  */
-class AUGMENTEDREALITY_API FARAsyncTask
+class FARAsyncTask
 {
 public:
 	virtual ~FARAsyncTask() {}
 	
 	/** @return whether the task succeeded or not */
-	bool HadError() const;
+	UE_API bool HadError() const;
 	/** @return information about the error if there was one */
-	FString GetErrorString() const;
+	UE_API FString GetErrorString() const;
 	/** @return whether the task has completed or not */
-	bool IsDone() const;
+	UE_API bool IsDone() const;
 	
 protected:
 	FThreadSafeBool bIsDone;
@@ -436,19 +438,19 @@ protected:
 };
 
 /** Async task that saves the world data into a buffer */
-class AUGMENTEDREALITY_API FARSaveWorldAsyncTask :
+class FARSaveWorldAsyncTask :
 	public FARAsyncTask
 {
 public:
 	/** @return the byte array that the world was saved into. Note uses MoveTemp() for efficiency so only valid once */
-	TArray<uint8> GetSavedWorldData();
+	UE_API TArray<uint8> GetSavedWorldData();
 	
 protected:
 	TArray<uint8> WorldData;
 };
 
 /** Async task that builds a candidate object used for detection from the ar session */
-class AUGMENTEDREALITY_API FARGetCandidateObjectAsyncTask :
+class FARGetCandidateObjectAsyncTask :
 	public FARAsyncTask
 {
 public:
@@ -483,7 +485,7 @@ public:
 
 /** A specific AR video format */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARVideoFormat
+struct FARVideoFormat
 {
 	GENERATED_BODY()
 
@@ -531,7 +533,7 @@ public:
 
 /** Represents a hierarchy of a human pose skeleton tracked by the AR system */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARSkeletonDefinition
+struct FARSkeletonDefinition
 {
 	GENERATED_BODY()
 
@@ -551,7 +553,7 @@ public:
 
 /** Represents a human pose tracked in the 2D space */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARPose2D
+struct FARPose2D
 {
 	GENERATED_BODY()
 
@@ -571,7 +573,7 @@ public:
 
 /** Represents a human pose tracked in the 3D space */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARPose3D
+struct FARPose3D
 {
 	GENERATED_BODY()
 
@@ -595,7 +597,7 @@ public:
 
 /** AR camera intrinsics */
 USTRUCT(BlueprintType)
-struct AUGMENTEDREALITY_API FARCameraIntrinsics
+struct FARCameraIntrinsics
 {
 	GENERATED_BODY()
 
@@ -613,3 +615,4 @@ public:
 	FVector2D PrincipalPoint = FVector2D::ZeroVector;
 };
 
+#undef UE_API

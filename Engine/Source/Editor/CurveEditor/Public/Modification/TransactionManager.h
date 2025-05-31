@@ -7,17 +7,19 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 class UCurveEditorTransactionObject;
 
 namespace UE::CurveEditor
 {
 /** Interacts with the transaction system to enable command-based actions for curve editor. */
-class CURVEEDITOR_API FTransactionManager : public FNoncopyable, public FGCObject
+class FTransactionManager : public FNoncopyable, public FGCObject
 {
 public:
 
-	explicit FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor);
+	UE_API explicit FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor);
 	
 	/**
 	 * Appends a change to the current transaction.
@@ -28,15 +30,15 @@ public:
 	 * 
 	 * @param InChange The change to associate with the currently open transaction
 	 */
-	void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange) const;
+	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange) const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommandAppended, const FCurveEditorCommandChange&);
 	/** Invoked after a command has been appended to the undo stack. */
 	FOnCommandAppended& OnCommandAppended() { return OnCommandAppendedDelegate; }
 
 	//~ Begin FGCObject Interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	//~ End FGCObject Interface
 
 private:
@@ -49,3 +51,4 @@ private:
 };
 }
 
+#undef UE_API

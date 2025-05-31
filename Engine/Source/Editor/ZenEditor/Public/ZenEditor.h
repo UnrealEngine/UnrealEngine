@@ -9,6 +9,8 @@
 #include "Templates/UniquePtr.h"
 #include "IDerivedDataCacheNotifications.h"
 
+#define UE_API ZENEDITOR_API
+
 class FSpawnTabArgs;
 class SDerivedDataCacheSettingsDialog;
 class IDerivedDataCacheNotifications;
@@ -19,39 +21,39 @@ class SWindow;
 /**
  * The module holding all of the UI related pieces for DerivedData
  */
-class ZENEDITOR_API FZenEditor : public IModuleInterface
+class FZenEditor : public IModuleInterface
 {
 public:
 
 	/**
 	 * Called right after the module DLL has been loaded and the module object has been created
 	 */
-	virtual void StartupModule() override;
+	UE_API virtual void StartupModule() override;
 
 	/**
 	 * Called before the module is unloaded, right before the module object is destroyed.
 	 */
-	virtual void ShutdownModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	bool IsZenEnabled() const;
-	TSharedRef<SWidget>	CreateStatusBarWidget();
+	UE_API bool IsZenEnabled() const;
+	UE_API TSharedRef<SWidget>	CreateStatusBarWidget();
 
-	void ShowResourceUsageTab();
-	void ShowCacheStatisticsTab();
-	void ShowZenServerStatusTab();
-	void StartZenServer();
-	void StopZenServer();
-	void RestartZenServer();
+	UE_API void ShowResourceUsageTab();
+	UE_API void ShowCacheStatisticsTab();
+	UE_API void ShowZenServerStatusTab();
+	UE_API void StartZenServer();
+	UE_API void StopZenServer();
+	UE_API void RestartZenServer();
 
 private:
 
-	TSharedPtr<SWidget> CreateResourceUsageDialog();
-	TSharedPtr<SWidget> CreateCacheStatisticsDialog();
-	TSharedPtr<SWidget> CreateZenStoreDialog();
+	UE_API TSharedPtr<SWidget> CreateResourceUsageDialog();
+	UE_API TSharedPtr<SWidget> CreateCacheStatisticsDialog();
+	UE_API TSharedPtr<SWidget> CreateZenStoreDialog();
 
-	TSharedRef<SDockTab> CreateResourceUsageTab(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> CreateCacheStatisticsTab(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> CreateZenServerStatusTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> CreateResourceUsageTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> CreateCacheStatisticsTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> CreateZenServerStatusTab(const FSpawnTabArgs& Args);
 
 	TWeakPtr<SDockTab> ResourceUsageTab;
 	TWeakPtr<SDockTab> CacheStatisticsTab;
@@ -63,3 +65,4 @@ private:
 };
 
 
+#undef UE_API

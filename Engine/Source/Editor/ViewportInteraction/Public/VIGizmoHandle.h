@@ -9,13 +9,15 @@
 #include "ViewportInteractionTypes.h"
 #include "VIGizmoHandle.generated.h"
 
+#define UE_API VIEWPORTINTERACTION_API
+
 class UMaterialInterface;
 class UStaticMesh;
 enum class EGizmoHandleTypes : uint8;
 class UActorComponent;
 
 USTRUCT()
-struct VIEWPORTINTERACTION_API FGizmoHandle
+struct FGizmoHandle
 {
 	GENERATED_BODY()
 
@@ -30,51 +32,51 @@ struct VIEWPORTINTERACTION_API FGizmoHandle
 /**
  * Base class for gizmo handles
  */
-UCLASS( ABSTRACT )
-class VIEWPORTINTERACTION_API UGizmoHandleGroup : public USceneComponent
+UCLASS(MinimalAPI,  ABSTRACT )
+class UGizmoHandleGroup : public USceneComponent
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Default constructor that sets up CDO properties */
-	UGizmoHandleGroup();
+	UE_API UGizmoHandleGroup();
 	
 	/** Given the unique index, makes a handle */
-	FTransformGizmoHandlePlacement MakeHandlePlacementForIndex( const int32 HandleIndex ) const;
+	UE_API FTransformGizmoHandlePlacement MakeHandlePlacementForIndex( const int32 HandleIndex ) const;
 
 	/** Makes a unique index for a handle */
-	int32 MakeHandleIndex( const FTransformGizmoHandlePlacement HandlePlacement ) const;
+	UE_API int32 MakeHandleIndex( const FTransformGizmoHandlePlacement HandlePlacement ) const;
 
 	/** Makes up a name string for a handle */
-	FString MakeHandleName( const FTransformGizmoHandlePlacement HandlePlacement ) const;
+	UE_API FString MakeHandleName( const FTransformGizmoHandlePlacement HandlePlacement ) const;
 
 	/** Static: Given an axis (0-2) and a facing direction, returns the vector normal for that axis */
-	static FVector GetAxisVector( const int32 AxisIndex, const ETransformGizmoHandleDirection HandleDirection );
+	static UE_API FVector GetAxisVector( const int32 AxisIndex, const ETransformGizmoHandleDirection HandleDirection );
 
 	/** Updates the Gizmo handles, needs to be implemented by derived classes */
-	virtual void UpdateGizmoHandleGroup( const FTransform& LocalToWorld, const FBox& LocalBounds, const FVector ViewLocation, const bool bAllHandlesVisible, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles, 
+	UE_API virtual void UpdateGizmoHandleGroup( const FTransform& LocalToWorld, const FBox& LocalBounds, const FVector ViewLocation, const bool bAllHandlesVisible, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles, 
 		float AnimationAlpha, float GizmoScale, const float GizmoHoverScale, const float GizmoHoverAnimationDuration, bool& bOutIsHoveringOrDraggingThisHandleGroup );
 
 	/** Default setting the visibility and collision for all the handles in this group */
-	void UpdateVisibilityAndCollision(const EGizmoHandleTypes GizmoType, const ECoordSystem GizmoCoordinateSpace, const bool bAllHandlesVisible, const bool bAllowRotationAndScaleHandles, UActorComponent* DraggingHandle);
+	UE_API void UpdateVisibilityAndCollision(const EGizmoHandleTypes GizmoType, const ECoordSystem GizmoCoordinateSpace, const bool bAllHandlesVisible, const bool bAllowRotationAndScaleHandles, UActorComponent* DraggingHandle);
 
-	class UViewportDragOperationComponent* GetDragOperationComponent();
+	UE_API class UViewportDragOperationComponent* GetDragOperationComponent();
 
 	/** Finds the index of DraggedMesh in HandleMeshes */
-	virtual int32 GetDraggedHandleIndex( class UStaticMeshComponent* DraggedMesh );
+	UE_API virtual int32 GetDraggedHandleIndex( class UStaticMeshComponent* DraggedMesh );
 
 	/** Sets the Gizmo material */
-	void SetGizmoMaterial( UMaterialInterface* Material );
+	UE_API void SetGizmoMaterial( UMaterialInterface* Material );
 	
 	/** Sets the translucent Gizmo material */
-	void SetTranslucentGizmoMaterial( UMaterialInterface* Material );
+	UE_API void SetTranslucentGizmoMaterial( UMaterialInterface* Material );
 
 	/** Gets all the handles */
-	TArray< FGizmoHandle >& GetHandles();
+	UE_API TArray< FGizmoHandle >& GetHandles();
 
 	/** Gets the GizmoType for this Gizmo handle */
-	virtual EGizmoHandleTypes GetHandleType() const;
+	UE_API virtual EGizmoHandleTypes GetHandleType() const;
 
 	/** Returns true if this type of handle is allowed with world space gizmos */
 	virtual bool SupportsWorldCoordinateSpace() const
@@ -83,29 +85,29 @@ public:
 	}
 
 	/** Sets if this handlegroup will be visible with the universal gizmo */
-	void SetShowOnUniversalGizmo( const bool bShowHandleUniversal );
+	UE_API void SetShowOnUniversalGizmo( const bool bShowHandleUniversal );
 	
 	/** Gets if this handlegroup will be visible with the universal gizmo */
-	bool GetShowOnUniversalGizmo() const;
+	UE_API bool GetShowOnUniversalGizmo() const;
 
 	/** Sets the owning transform gizmo for this handle group*/
-	void SetOwningTransformGizmo(class ABaseTransformGizmo* TransformGizmo); 
+	UE_API void SetOwningTransformGizmo(class ABaseTransformGizmo* TransformGizmo); 
 
 protected:
 	/** Updates the colors of the dynamic material instances for the handle passed using its axis index */	
-	void UpdateHandleColor( const int32 AxisIndex, FGizmoHandle& Handle, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles );
+	UE_API void UpdateHandleColor( const int32 AxisIndex, FGizmoHandle& Handle, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles );
 
 	/** Helper function to create gizmo handle meshes */
-	class UGizmoHandleMeshComponent* CreateMeshHandle( class UStaticMesh* HandleMesh, const FString& ComponentName );
+	UE_API class UGizmoHandleMeshComponent* CreateMeshHandle( class UStaticMesh* HandleMesh, const FString& ComponentName );
 
 	/** Creates handle meshcomponent and adds it to the Handles list */
-	class UGizmoHandleMeshComponent* CreateAndAddMeshHandle( class UStaticMesh* HandleMesh, const FString& ComponentName, const FTransformGizmoHandlePlacement& HandlePlacement );
+	UE_API class UGizmoHandleMeshComponent* CreateAndAddMeshHandle( class UStaticMesh* HandleMesh, const FString& ComponentName, const FTransformGizmoHandlePlacement& HandlePlacement );
 
 	/** Adds the HandleMeshComponent to the Handles list */
-	void AddMeshToHandles( class UGizmoHandleMeshComponent* HandleMeshComponent, const FTransformGizmoHandlePlacement& HandlePlacement );
+	UE_API void AddMeshToHandles( class UGizmoHandleMeshComponent* HandleMeshComponent, const FTransformGizmoHandlePlacement& HandlePlacement );
 
 	/** Gets the handleplacement axes */
-	FTransformGizmoHandlePlacement GetHandlePlacement( const int32 X, const int32 Y, const int32 Z ) const;
+	UE_API FTransformGizmoHandlePlacement GetHandlePlacement( const int32 X, const int32 Y, const int32 Z ) const;
 
 	/** Gizmo material (opaque) */
 	UPROPERTY()
@@ -129,7 +131,7 @@ protected:
 private:
 
 	/** Updates the hover animation for the HoveringOverHandles */
-	void UpdateHoverAnimation( class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles, const float GizmoHoverAnimationDuration, bool& bOutIsHoveringOrDraggingThisHandleGroup );
+	UE_API void UpdateHoverAnimation( class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles, const float GizmoHoverAnimationDuration, bool& bOutIsHoveringOrDraggingThisHandleGroup );
 
 	/** If this handlegroup will be visible with the universal gizmo */
 	bool bShowOnUniversalGizmo;
@@ -138,20 +140,22 @@ private:
 /**
  * Base class for gizmo handles on axis
  */
-UCLASS(ABSTRACT)
-class VIEWPORTINTERACTION_API UAxisGizmoHandleGroup : public UGizmoHandleGroup
+UCLASS(MinimalAPI, ABSTRACT)
+class UAxisGizmoHandleGroup : public UGizmoHandleGroup
 {
 	GENERATED_BODY()
 
 protected:
 
 	/** Creates mesh for every axis */
-	void CreateHandles(UStaticMesh* HandleMesh, const FString& HandleComponentName);
+	UE_API void CreateHandles(UStaticMesh* HandleMesh, const FString& HandleComponentName);
 	
 	/** 
 	 * Calculates the transforms of meshes of this handlegroup 
 	 * @param HandleToCenter - The offset from the center of the gizmo in roomspace
 	 */
-	void UpdateHandlesRelativeTransformOnAxis( const FTransform& HandleToCenter, const float AnimationAlpha, const float GizmoScale, const float GizmoHoverScale, 
+	UE_API void UpdateHandlesRelativeTransformOnAxis( const FTransform& HandleToCenter, const float AnimationAlpha, const float GizmoScale, const float GizmoHoverScale, 
 		const FVector& ViewLocation, class UActorComponent* DraggingHandle, const TArray< UActorComponent* >& HoveringOverHandles );
 };
+
+#undef UE_API

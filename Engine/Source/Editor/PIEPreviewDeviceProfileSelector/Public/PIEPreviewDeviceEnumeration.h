@@ -9,11 +9,13 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API PIEPREVIEWDEVICEPROFILESELECTOR_API
+
 /**
 * 
 */
 
-class PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewDeviceContainerCategory
+class FPIEPreviewDeviceContainerCategory
 {
 public:
 	FPIEPreviewDeviceContainerCategory(const FString& InSubDirectoryPath, FText DisplayName) : 
@@ -22,8 +24,8 @@ public:
 	{
 	}
 
-	FName GetCategoryName();
-	FText GetCategoryToolTip();
+	UE_API FName GetCategoryName();
+	UE_API FText GetCategoryToolTip();
 	const FText& GetCategoryDisplayName() const { return CategoryDisplayName; }
 	const FString& GetSubDirectoryPath() const { return SubDirectoryPath; }
 	const TArray<TSharedPtr<FPIEPreviewDeviceContainerCategory>>& GetSubCategories() const {return SubCategories;}
@@ -38,12 +40,12 @@ protected:
 	friend class FPIEPreviewDeviceContainer;
 };
 
-class PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewDeviceContainer
+class FPIEPreviewDeviceContainer
 {
 public:
 	// Recursively iterate through 'RootDir' for all device json files.
 	// Sub directories are recorded as categories.
-	void EnumerateDeviceSpecifications(const FString& RootDir);
+	UE_API void EnumerateDeviceSpecifications(const FString& RootDir);
 
 	const TSharedPtr<FPIEPreviewDeviceContainerCategory> GetRootCategory() const { return RootCategory; }
 
@@ -52,7 +54,7 @@ public:
 	const TArray<FString>& GetDeviceSpecificationsLocalizedName() const { return DeviceSpecificationsLocalizedName; }
 
 	// return the category that contains DeviceIndex.
-	const TSharedPtr<FPIEPreviewDeviceContainerCategory> FindDeviceContainingCategory(int32 DeviceIndex) const;
+	UE_API const TSharedPtr<FPIEPreviewDeviceContainerCategory> FindDeviceContainingCategory(int32 DeviceIndex) const;
 
 private:
 	FString DeviceSpecificationRootDir;
@@ -62,6 +64,8 @@ private:
 	// All device specifications found.
 	TArray<FString> DeviceSpecifications;
 	TArray<FString> DeviceSpecificationsLocalizedName;
-	void EnumerateDeviceSpecifications(TSharedPtr<FPIEPreviewDeviceContainerCategory> SubCategory);
-	void EnumerateDeviceLocalizedNames();
+	UE_API void EnumerateDeviceSpecifications(TSharedPtr<FPIEPreviewDeviceContainerCategory> SubCategory);
+	UE_API void EnumerateDeviceLocalizedNames();
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "IPersonaPreviewScene.h"
 #include "BoneProxy.generated.h"
 
+#define UE_API SKELETONEDITOR_API
+
 class UDebugSkelMeshComponent;
 enum class ETransformType : uint8;
 namespace ESlateTransformComponent { enum Type : int; }
@@ -18,13 +20,13 @@ namespace ESlateTransformSubComponent { enum Type : int; }
 namespace ETextCommit { enum Type : int; }
 
 /** Proxy object used to display/edit bone transforms */
-UCLASS()
-class SKELETONEDITOR_API UBoneProxy : public UObject, public FTickableEditorObject
+UCLASS(MinimalAPI)
+class UBoneProxy : public UObject, public FTickableEditorObject
 {
 	GENERATED_BODY()
 
 public:
-	UBoneProxy();
+	UE_API UBoneProxy();
 
 	enum ETransformType
 	{
@@ -41,17 +43,17 @@ public:
 
 	
 	/** UObject interface */
-	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// overload based on a property name
-	void OnPreEditChange(FName PropertyName);
-	void OnPostEditChangeProperty(FName PropertyName);
+	UE_API void OnPreEditChange(FName PropertyName);
+	UE_API void OnPostEditChangeProperty(FName PropertyName);
 	
 	/** FTickableEditorObject interface */
-	virtual void Tick(float DeltaTime) override;
-	virtual bool IsTickable() const override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual TStatId GetStatId() const override;
 
 	/** The name of the bone we have selected */
 	UPROPERTY(VisibleAnywhere, Category = "Bone")
@@ -123,14 +125,14 @@ public:
 	bool bIsTransformEditable;
 
 	/** Method to react to retrieval of numeric values for the widget */
-	TOptional<FVector::FReal> GetNumericValue(
+	UE_API TOptional<FVector::FReal> GetNumericValue(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
 		ETransformType TransformType) const;
 
 	/** Static method to retrieve a value for a list of proxies */
-	static TOptional<FVector::FReal> GetMultiNumericValue(
+	static UE_API TOptional<FVector::FReal> GetMultiNumericValue(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
@@ -138,14 +140,14 @@ public:
 		TArrayView<UBoneProxy*> BoneProxies);
 
 	/** Method to react to changes of numeric values in the widget */
-	void OnNumericValueChanged(
+	UE_API void OnNumericValueChanged(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
 		FVector::FReal Value,
 		ETransformType TransformType);
 
-	static void OnSliderMovementStateChanged(
+	static UE_API void OnSliderMovementStateChanged(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
@@ -154,7 +156,7 @@ public:
 		TArrayView<UBoneProxy*> BoneProxies);
 
 	/** Method to react to changes of numeric values in the widget */
-	static void OnMultiNumericValueChanged(
+	static UE_API void OnMultiNumericValueChanged(
 		ESlateTransformComponent::Type Component,
 		ESlateRotationRepresentation::Type Representation,
 		ESlateTransformSubComponent::Type SubComponent,
@@ -165,12 +167,14 @@ public:
 		TArrayView<UBoneProxy*> BoneProxies);
 
 	// Returns true if a given transform component differs from the reference
-	bool DiffersFromDefault(ESlateTransformComponent::Type Component, ETransformType TransformType) const;
+	UE_API bool DiffersFromDefault(ESlateTransformComponent::Type Component, ETransformType TransformType) const;
 
 	// Resets the bone transform's component to its reference
-	void ResetToDefault(ESlateTransformComponent::Type InComponent, ETransformType TransformType);
+	UE_API void ResetToDefault(ESlateTransformComponent::Type InComponent, ETransformType TransformType);
 
 private:
-	static void BeginSetValueTransaction(ESlateTransformComponent::Type InComponent, TArrayView<UBoneProxy*> BoneProxies);
-	static void EndTransaction();
+	static UE_API void BeginSetValueTransaction(ESlateTransformComponent::Type InComponent, TArrayView<UBoneProxy*> BoneProxies);
+	static UE_API void EndTransaction();
 };
+
+#undef UE_API

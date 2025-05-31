@@ -7,32 +7,34 @@
 #include "Engine/GameEngine.h"
 #include "ARActor.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class UARComponent;
 
-UCLASS(BlueprintType, Experimental, Category="AR Gameplay")
-class AUGMENTEDREALITY_API AARActor: public AActor
+UCLASS(MinimalAPI, BlueprintType, Experimental, Category="AR Gameplay")
+class AARActor: public AActor
 {
 	GENERATED_BODY()
 	
 public:
-	AARActor();
+	UE_API AARActor();
 	
 	UFUNCTION(BlueprintCallable, Category="AR Gameplay")
-	UARComponent* AddARComponent(TSubclassOf<UARComponent> InComponentClass, const FGuid& NativeID);
+	UE_API UARComponent* AddARComponent(TSubclassOf<UARComponent> InComponentClass, const FGuid& NativeID);
 	
-	static void RequestSpawnARActor(FGuid NativeID, UClass* InComponentClass);
-	static void RequestDestroyARActor(AARActor* InActor);
+	static UE_API void RequestSpawnARActor(FGuid NativeID, UClass* InComponentClass);
+	static UE_API void RequestDestroyARActor(AARActor* InActor);
 };
 
 USTRUCT()
-struct AUGMENTEDREALITY_API FTrackedGeometryGroup
+struct FTrackedGeometryGroup
 {
 public:
 	GENERATED_USTRUCT_BODY()
 	
 	FTrackedGeometryGroup() = default;
 	
-	FTrackedGeometryGroup(UARTrackedGeometry* InTrackedGeometry);
+	UE_API FTrackedGeometryGroup(UARTrackedGeometry* InTrackedGeometry);
 	
 	UPROPERTY()
 	TObjectPtr<AARActor> ARActor = nullptr;
@@ -43,3 +45,5 @@ public:
 	UPROPERTY()
 	TObjectPtr<UARTrackedGeometry> TrackedGeometry = nullptr;
 };
+
+#undef UE_API

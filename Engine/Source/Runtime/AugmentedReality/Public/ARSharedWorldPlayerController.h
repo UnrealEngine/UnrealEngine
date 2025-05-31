@@ -5,10 +5,12 @@
 #include "GameFramework/PlayerController.h"
 #include "ARSharedWorldPlayerController.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 class AARSharedWorldGameState;
 
-UCLASS()
-class AUGMENTEDREALITY_API AARSharedWorldPlayerController :
+UCLASS(MinimalAPI)
+class AARSharedWorldPlayerController :
 	public APlayerController
 {
 	GENERATED_UCLASS_BODY()
@@ -18,7 +20,7 @@ public:
 	 * Tells the server it is ready for receiving any shared world data
 	 */
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerMarkReadyForReceiving();
+	UE_API void ServerMarkReadyForReceiving();
 	
 	/**
 	 * Used to setup the initial values and size the arrays (client)
@@ -27,7 +29,7 @@ public:
 	 * @param ARWorldDataSize the total size in bytes of the AR world data that will be sent
 	 */
 	UFUNCTION(Reliable, Client, WithValidation)
-	void ClientInitSharedWorld(int32 PreviewImageSize, int32 ARWorldDataSize);
+	UE_API void ClientInitSharedWorld(int32 PreviewImageSize, int32 ARWorldDataSize);
 
 	/**
 	 * Copies the buffer into the image data (client)
@@ -37,7 +39,7 @@ public:
 	 * @param BufferSize the amount of data to copy
 	 */
 	UFUNCTION(Reliable, Client, WithValidation)
-	void ClientUpdatePreviewImageData(int32 Offset, const TArray<uint8>& Buffer);
+	UE_API void ClientUpdatePreviewImageData(int32 Offset, const TArray<uint8>& Buffer);
 	
 	/**
 	 * Copies the buffer into the AR world data (client)
@@ -47,16 +49,18 @@ public:
 	 * @param BufferSize the amount of data to copy
 	 */
 	UFUNCTION(Reliable, Client, WithValidation)
-	void ClientUpdateARWorldData(int32 Offset, const TArray<uint8>& Buffer);
+	UE_API void ClientUpdateARWorldData(int32 Offset, const TArray<uint8>& Buffer);
 	
 	/** @return whether this player can start receiving the ar world data */
 	bool IsReadyToReceive() const { return bIsReadyToReceive; }
 
 private:
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
-	AARSharedWorldGameState* GetGameState();
-	bool IsGameStateReady();
+	UE_API AARSharedWorldGameState* GetGameState();
+	UE_API bool IsGameStateReady();
 
 	bool bIsReadyToReceive;
 };
+
+#undef UE_API

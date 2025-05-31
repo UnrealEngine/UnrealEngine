@@ -24,6 +24,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API INTERNATIONALIZATIONSETTINGS_API
+
 class FText;
 class ITableRow;
 class SComboButton;
@@ -52,7 +54,7 @@ struct FCultureEntry
 	}
 };
 
-class INTERNATIONALIZATIONSETTINGS_API SCulturePicker : public SCompoundWidget
+class SCulturePicker : public SCompoundWidget
 {
 public:
 	/** A delegate type invoked when a selection changes somewhere. */
@@ -100,26 +102,26 @@ public:
 	, SuppressSelectionCallback(false)
 	{}
 
-	void Construct( const FArguments& InArgs );
-	void RequestTreeRefresh();
+	UE_API void Construct( const FArguments& InArgs );
+	UE_API void RequestTreeRefresh();
 
 private:
-	TSharedPtr<FCultureEntry> FindEntryForCulture(FCulturePtr Culture) const;
-	TSharedPtr<FCultureEntry> FindEntryForCultureImpl(FCulturePtr Culture, const TArray<TSharedPtr<FCultureEntry>>& Entries) const;
+	UE_API TSharedPtr<FCultureEntry> FindEntryForCulture(FCulturePtr Culture) const;
+	UE_API TSharedPtr<FCultureEntry> FindEntryForCultureImpl(FCulturePtr Culture, const TArray<TSharedPtr<FCultureEntry>>& Entries) const;
 
-	void AutoExpandEntries();
-	void AutoExpandEntriesImpl(const TArray<TSharedPtr<FCultureEntry>>& Entries);
+	UE_API void AutoExpandEntries();
+	UE_API void AutoExpandEntriesImpl(const TArray<TSharedPtr<FCultureEntry>>& Entries);
 
-	void BuildStockEntries();
-	void RebuildEntries();
+	UE_API void BuildStockEntries();
+	UE_API void RebuildEntries();
 
-	void OnFilterStringChanged(const FText& InFilterString);
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FCultureEntry> Entry, const TSharedRef<STableViewBase>& Table);
-	void OnGetChildren(TSharedPtr<FCultureEntry> Entry, TArray< TSharedPtr<FCultureEntry> >& Children);
-	void OnSelectionChanged(TSharedPtr<FCultureEntry> Entry, ESelectInfo::Type SelectInfo);
+	UE_API void OnFilterStringChanged(const FText& InFilterString);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FCultureEntry> Entry, const TSharedRef<STableViewBase>& Table);
+	UE_API void OnGetChildren(TSharedPtr<FCultureEntry> Entry, TArray< TSharedPtr<FCultureEntry> >& Children);
+	UE_API void OnSelectionChanged(TSharedPtr<FCultureEntry> Entry, ESelectInfo::Type SelectInfo);
 
 private:
-	FString GetCultureDisplayName(const FCultureRef& Culture, const bool bIsRootItem) const;
+	UE_API FString GetCultureDisplayName(const FCultureRef& Culture, const bool bIsRootItem) const;
 
 	TSharedPtr< STreeView< TSharedPtr<FCultureEntry> > > TreeView;
 
@@ -151,7 +153,7 @@ private:
 	bool SuppressSelectionCallback;
 };
 
-class INTERNATIONALIZATIONSETTINGS_API SCulturePickerCombo : public SCompoundWidget
+class SCulturePickerCombo : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCulturePickerCombo)
@@ -168,11 +170,11 @@ public:
 		SLATE_ARGUMENT(bool, CanSelectNone)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
-	FText GetSelectedCultureDisplayName() const;
-	void OnSelectedCultureChanged(FCulturePtr NewSelectedCulture, ESelectInfo::Type SelectInfo);
+	UE_API FText GetSelectedCultureDisplayName() const;
+	UE_API void OnSelectedCultureChanged(FCulturePtr NewSelectedCulture, ESelectInfo::Type SelectInfo);
 
 	TAttribute<FCulturePtr> SelectedCulture;
 	SCulturePicker::FOnSelectionChanged OnSelectionChanged;
@@ -180,3 +182,5 @@ private:
 
 	TSharedPtr<SComboButton> ComboButton;
 };
+
+#undef UE_API

@@ -11,18 +11,20 @@
 #include "ISceneOutlinerColumn.h"
 #include "ISceneOutlinerTreeItem.h"
 
+#define UE_API SCENEOUTLINER_API
+
 class ISceneOutliner;
 template<typename ItemType> class STableRow;
 
 /**
  * A gutter for the SceneOutliner which handles setting and visualizing item visibility
  */
-class SCENEOUTLINER_API FSceneOutlinerGutter : public ISceneOutlinerColumn
+class FSceneOutlinerGutter : public ISceneOutlinerColumn
 {
 public:
 
 	/**	Constructor */
-	FSceneOutlinerGutter(ISceneOutliner& Outliner);
+	UE_API FSceneOutlinerGutter(ISceneOutliner& Outliner);
 
 	virtual ~FSceneOutlinerGutter() {}
 
@@ -32,17 +34,17 @@ public:
 
 	// -----------------------------------------
 	// ISceneOutlinerColumn Implementation
-	virtual FName GetColumnID() override;
+	UE_API virtual FName GetColumnID() override;
 
-	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
+	UE_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
 
-	virtual const TSharedRef< SWidget > ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
+	UE_API virtual const TSharedRef< SWidget > ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 
-	virtual void Tick(double InCurrentTime, float InDeltaTime) override;
+	UE_API virtual void Tick(double InCurrentTime, float InDeltaTime) override;
 
 	virtual bool SupportsSorting() const override { return true; }
 
-	virtual void SortItems(TArray<FSceneOutlinerTreeItemPtr>& RootItems, const EColumnSortMode::Type SortMode) const override;
+	UE_API virtual void SortItems(TArray<FSceneOutlinerTreeItemPtr>& RootItems, const EColumnSortMode::Type SortMode) const override;
 	// -----------------------------------------
 
 	/** Check whether the specified item is visible */
@@ -61,14 +63,14 @@ protected:
 };
 
 /** Widget responsible for managing the visibility for a single item */
-class SCENEOUTLINER_API SVisibilityWidget : public SImage
+class SVisibilityWidget : public SImage
 {
 public:
 	SLATE_BEGIN_ARGS(SVisibilityWidget) {}
 	SLATE_END_ARGS()
 
 		/** Construct this widget */
-		void Construct(const FArguments& InArgs, TWeakPtr<FSceneOutlinerGutter> InWeakColumn, TWeakPtr<ISceneOutliner> InWeakOutliner, TWeakPtr<ISceneOutlinerTreeItem> InWeakTreeItem, const STableRow<FSceneOutlinerTreeItemPtr>* InRow);
+		UE_API void Construct(const FArguments& InArgs, TWeakPtr<FSceneOutlinerGutter> InWeakColumn, TWeakPtr<ISceneOutliner> InWeakOutliner, TWeakPtr<ISceneOutlinerTreeItem> InWeakTreeItem, const STableRow<FSceneOutlinerTreeItemPtr>* InRow);
 
 protected:
 
@@ -76,43 +78,43 @@ protected:
 	virtual bool IsEnabled() const { return true; }
 
 	/** Get the brush for this widget */
-	virtual const FSlateBrush* GetBrush() const;
+	UE_API virtual const FSlateBrush* GetBrush() const;
 
 	/** Start a new drag/drop operation for this widget */
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** If a visibility drag drop operation has entered this widget, set its item to the new visibility state */
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
-	FReply HandleClick();
+	UE_API FReply HandleClick();
 
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	/** Called when the mouse button is pressed down on this widget */
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Process a mouse up message */
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/** Called when visibility change happens on an Item. */
-	virtual void OnSetItemVisibility(ISceneOutlinerTreeItem& Item, const bool bNewVisibility);
+	UE_API virtual void OnSetItemVisibility(ISceneOutlinerTreeItem& Item, const bool bNewVisibility);
 
 	/** Whether visibility change should propagate down to children. */
 	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return true; }
 
-	virtual FSlateColor GetForegroundColor() const;
+	UE_API virtual FSlateColor GetForegroundColor() const;
 
 	/** Check if the specified item is visible */
-	static bool IsVisible(const FSceneOutlinerTreeItemPtr& Item, const TSharedPtr<FSceneOutlinerGutter>& Column);
+	static UE_API bool IsVisible(const FSceneOutlinerTreeItemPtr& Item, const TSharedPtr<FSceneOutlinerGutter>& Column);
 
 	/** Check if our wrapped tree item is visible */
-	bool IsVisible() const;
+	UE_API bool IsVisible() const;
 
 	/** Set the item this widget is responsible for to be hidden or shown */
-	void SetIsVisible(const bool bVisible);
+	UE_API void SetIsVisible(const bool bVisible);
 
 	/** The tree item we relate to */
 	TWeakPtr<ISceneOutlinerTreeItem> WeakTreeItem;
@@ -135,3 +137,5 @@ protected:
 	const FSlateBrush* NotVisibleHoveredBrush;
 	const FSlateBrush* NotVisibleNotHoveredBrush;
 };
+
+#undef UE_API

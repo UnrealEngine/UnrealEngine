@@ -8,6 +8,8 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CURVEEDITOR_API
+
 enum class ECurveEditorTreeFilterType : uint32;
 
 class FCurveEditor;
@@ -22,7 +24,7 @@ struct FCurveEditorTreeItemID;
 /**
  * Optional implementation interface for any tree item to be shown on the curve editor tree.
  */
-struct CURVEEDITOR_API ICurveEditorTreeItem
+struct ICurveEditorTreeItem
 {
 	virtual ~ICurveEditorTreeItem() {}
 
@@ -65,5 +67,7 @@ struct CURVEEDITOR_API ICurveEditorTreeItem
 		CURVEEDITOR_API FColumnNames();
 	};
 
-	static const FColumnNames ColumnNames;
+	static UE_API const FColumnNames ColumnNames;
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API KISMETWIDGETS_API
+
 class SWidget;
 struct FGeometry;
 
@@ -18,7 +20,7 @@ struct FGeometry;
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGetActiveDetailSlotContent, bool);
 
-class KISMETWIDGETS_API SLevelOfDetailBranchNode : public SCompoundWidget
+class SLevelOfDetailBranchNode : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLevelOfDetailBranchNode)
 		: _UseLowDetailSlot(false)
@@ -37,16 +39,16 @@ class KISMETWIDGETS_API SLevelOfDetailBranchNode : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	SLevelOfDetailBranchNode();
+	UE_API SLevelOfDetailBranchNode();
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	// Determine whether we need to show the low-detail slot or high-detail slot
-	void RefreshLODSlotContent();
+	UE_API void RefreshLODSlotContent();
 
 protected:
 	// What kind of slot was shown last frame
@@ -64,3 +66,5 @@ protected:
 	FOnGetActiveDetailSlotContent OnGetActiveDetailSlotContent;
 
 };
+
+#undef UE_API

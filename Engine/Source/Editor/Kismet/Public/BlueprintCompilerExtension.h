@@ -10,6 +10,8 @@
 
 #include "BlueprintCompilerExtension.generated.h"
 
+#define UE_API KISMET_API
+
 class FKismetCompilerContext;
 class UEdGraph;
 
@@ -22,14 +24,14 @@ struct FBlueprintCompiledData
 	TArray<TObjectPtr<UEdGraph>> IntermediateGraphs;
 };
 
-UCLASS(Abstract)
-class KISMET_API UBlueprintCompilerExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UBlueprintCompilerExtension : public UObject
 {
 	GENERATED_BODY()
 public:
-	UBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer);
+	UE_API UBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer);
 
-	void BlueprintCompiled(const FKismetCompilerContext& CompilationContext, const FBlueprintCompiledData& Data);
+	UE_API void BlueprintCompiled(const FKismetCompilerContext& CompilationContext, const FBlueprintCompiledData& Data);
 
 protected:
 	/** 
@@ -38,3 +40,5 @@ protected:
 	 */
 	virtual void ProcessBlueprintCompiled(const FKismetCompilerContext& CompilationContext, const FBlueprintCompiledData& Data) {}
 };
+
+#undef UE_API

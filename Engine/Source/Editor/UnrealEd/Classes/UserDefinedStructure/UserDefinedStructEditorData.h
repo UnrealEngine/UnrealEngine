@@ -14,18 +14,20 @@
 #include "StructUtils/UserDefinedStructEditorUtils.h"
 #include "UserDefinedStructEditorData.generated.h"
 
+#define UE_API UNREALED_API
+
 class ITransactionObjectAnnotation;
 
-struct UNREALED_API FStructVariableMetaData
+struct FStructVariableMetaData
 {
-	static const FName ClampMin;
-	static const FName ClampMax;
-	static const FName UIMin;
-	static const FName UIMax;
+	static UE_API const FName ClampMin;
+	static UE_API const FName ClampMax;
+	static UE_API const FName UIMin;
+	static UE_API const FName UIMax;
 
 private:
 	// This struct should never be instantiated
-	FStructVariableMetaData();
+	UE_API FStructVariableMetaData();
 };
 
 USTRUCT()
@@ -182,3 +184,5 @@ private:
 	UNREALED_API void ConsolidatedPostEditUndo(FStructureEditorUtils::EStructureEditorChangeInfo ActiveChange);
 
 };
+
+#undef UE_API

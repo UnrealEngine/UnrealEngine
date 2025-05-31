@@ -32,7 +32,7 @@ class ISlateStyle;
  *    to be called when widgets are interacted with to automatically add the custom widget to 
  *    the pinned commands list.
  */
-class PINNEDCOMMANDLIST_API IPinnedCommandList : public SCompoundWidget
+class IPinnedCommandList : public SCompoundWidget
 {
 public:
 	/** Delegate used to generate custom widgets */

@@ -7,21 +7,25 @@
 #include "SNodePanel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class UMaterialGraphNode_Comment;
 
-class MATERIALEDITOR_API SGraphNodeMaterialComment : public SGraphNodeComment
+class SGraphNodeMaterialComment : public SGraphNodeComment
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialComment){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, class UMaterialGraphNode_Comment* InNode);
+	UE_API void Construct(const FArguments& InArgs, class UMaterialGraphNode_Comment* InNode);
 
 	// SNodePanel::SNode interface
-	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	UE_API virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 	// End of SNodePanel::SNode interface
 
 private:
 	/** Cached material graph node pointer to avoid casting */
 	UMaterialGraphNode_Comment* CommentNode;
 };
+
+#undef UE_API

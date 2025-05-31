@@ -15,6 +15,8 @@
 
 #include "ARBlueprintLibrary.generated.h"
 
+#define UE_API AUGMENTEDREALITY_API
+
 
 #define DEFINE_AR_BPLIB_DELEGATE_FUNCS(DelegateName) \
 public: \
@@ -46,8 +48,8 @@ public: \
 		} \
 	}
 
-UCLASS(meta=(ScriptName="ARLibrary"))
-class AUGMENTEDREALITY_API UARBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="ARLibrary"))
+class UARBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -58,7 +60,7 @@ public:
 	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (DisplayName="Is AR Supported", Keywords = "ar augmentedreality augmented reality session start run running"))
-	static bool IsARSupported();
+	static UE_API bool IsARSupported();
 	
 	/**
 	 * Begin a new Augmented Reality session. Subsequently, use the \c GetARSessionStatus() function to figure out the status of the session.
@@ -66,15 +68,15 @@ public:
 	 * @param SessionConfig    Describes the tracking method to use, what kind of geometry to detect in the world, etc.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (DisplayName="Start AR Session", Keywords = "ar augmentedreality augmented reality session start run running"))
-	static void StartARSession(UARSessionConfig* SessionConfig);
+	static UE_API void StartARSession(UARSessionConfig* SessionConfig);
 
 	/** Pause a running Augmented Reality session without clearing existing state. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (DisplayName="Pause AR Session", Keywords = "ar augmentedreality augmented reality session stop run running"))
-	static void PauseARSession();
+	static UE_API void PauseARSession();
 
 	/** Stop a running Augmented Reality session and clear any state. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (DisplayName="Stop AR Session", Keywords = "ar augmentedreality augmented reality session stop run running"))
-	static void StopARSession();
+	static UE_API void StopARSession();
 	
 	/**
 	 * It is intended that you check the status of the Augmented Reality session on every frame and take action accordingly.
@@ -83,23 +85,23 @@ public:
 	 * @return The status of a current Augmented Reality session: e.g. Running or Not running for a specific reason.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Session", meta = (DisplayName="Get AR Session Status", Keywords = "ar augmentedreality augmented reality session start stop run running"))
-	static FARSessionStatus GetARSessionStatus();
+	static UE_API FARSessionStatus GetARSessionStatus();
 
 	/** @return the configuration that the current session was started with. */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Session", meta = (DisplayName="Get AR Session Config", Keywords = "ar augmentedreality augmented reality session"))
-	static UARSessionConfig* GetSessionConfig();
+	static UE_API UARSessionConfig* GetSessionConfig();
 
 	/** Starts or stops a battery intensive service on device. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (Keywords = "ar augmentedreality augmented reality capture start stop"))
-	static bool ToggleARCapture(const bool bOnOff, const EARCaptureType CaptureType);
+	static UE_API bool ToggleARCapture(const bool bOnOff, const EARCaptureType CaptureType);
 
 	/** Enable or disable Mixed Reality Capture camera. */
 	UFUNCTION(BlueprintCallable, Category = "AR", meta = (Keywords = "ar all"))
-	static void SetEnabledXRCamera(bool bOnOff);
+	static UE_API void SetEnabledXRCamera(bool bOnOff);
 
 	/** Change screen size of Mixed Reality Capture camera. */
 	UFUNCTION(BlueprintCallable, Category = "AR", meta = (Keywords = "ar all"))
-	static FIntPoint ResizeXRCamera(const FIntPoint& InSize);
+	static UE_API FIntPoint ResizeXRCamera(const FIntPoint& InSize);
 
 	
 	/**
@@ -115,7 +117,7 @@ public:
 	 * \see PinComponentToTraceResult
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Alignment", meta = (DisplayName="Set AR Alignment Transform", Keywords = "ar augmentedreality augmented reality tracking alignment"))
-	static void SetAlignmentTransform( const FTransform& InAlignmentTransform );
+	static UE_API void SetAlignmentTransform( const FTransform& InAlignmentTransform );
 	
 	
 	/**
@@ -126,7 +128,7 @@ public:
 	 * @return a list of \c FARTraceResult sorted by distance from camera.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Trace Result", meta = (AdvancedDisplay="1", Keywords = "ar augmentedreality augmented reality tracking tracing linetrace"))
-	static TArray<FARTraceResult> LineTraceTrackedObjects( const FVector2D ScreenCoord, bool bTestFeaturePoints = true, bool bTestGroundPlane = true, bool bTestPlaneExtents = true, bool bTestPlaneBoundaryPolygon = true );
+	static UE_API TArray<FARTraceResult> LineTraceTrackedObjects( const FVector2D ScreenCoord, bool bTestFeaturePoints = true, bool bTestGroundPlane = true, bool bTestPlaneExtents = true, bool bTestPlaneBoundaryPolygon = true );
 	
 	/**
 	 * Perform a line trace against any real-world geometry as tracked by the AR system.
@@ -137,43 +139,43 @@ public:
 	 * @return a list of \c FARTraceResult sorted by distance from camera.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Trace Result", meta = (AdvancedDisplay = "1", Keywords = "ar augmentedreality augmented reality tracking tracing linetrace"))
-	static TArray<FARTraceResult> LineTraceTrackedObjects3D(const FVector Start, const FVector End, bool bTestFeaturePoints = true, bool bTestGroundPlane = true, bool bTestPlaneExtents = true, bool bTestPlaneBoundaryPolygon = true);
+	static UE_API TArray<FARTraceResult> LineTraceTrackedObjects3D(const FVector Start, const FVector End, bool bTestFeaturePoints = true, bool bTestGroundPlane = true, bool bTestPlaneExtents = true, bool bTestPlaneBoundaryPolygon = true);
 	
 	/** @return how well the tracking system is performing at the moment */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get AR Tracking Quality", Keywords = "ar augmentedreality augmented reality tracking quality"))
-	static EARTrackingQuality GetTrackingQuality();
+	static UE_API EARTrackingQuality GetTrackingQuality();
 	
 	/** @return The reason for the current limited tracking state */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get AR Tracking Quality Reason", Keywords = "ar augmentedreality augmented reality tracking quality reason"))
-	static EARTrackingQualityReason GetTrackingQualityReason();
+	static UE_API EARTrackingQualityReason GetTrackingQualityReason();
 	
 	/** @return a list of all the real-world geometry as currently seen by the Augmented Reality system */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get All AR Geometries", Keywords = "ar augmentedreality augmented reality tracking geometry anchor"))
-	static TArray<UARTrackedGeometry*> GetAllGeometries();
+	static UE_API TArray<UARTrackedGeometry*> GetAllGeometries();
 	
 	/** @return a list of all the real-world geometry of the specified class as currently seen by the Augmented Reality system */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get All AR Geometries By Class", Keywords = "ar augmentedreality augmented reality tracking geometry anchor", DeterminesOutputType = "GeometryClass"))
-	static TArray<UARTrackedGeometry*> GetAllGeometriesByClass(TSubclassOf<UARTrackedGeometry> GeometryClass);
+	static UE_API TArray<UARTrackedGeometry*> GetAllGeometriesByClass(TSubclassOf<UARTrackedGeometry> GeometryClass);
 	
 	/** @return the AR texture for the specified type */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Texture", meta = (DisplayName="Get AR Texture", Keywords = "ar augmentedreality augmented reality texture"))
-	static UARTexture* GetARTexture(EARTextureType TextureType);
+	static UE_API UARTexture* GetARTexture(EARTextureType TextureType);
 	
 	/**
 	 * Test whether this type of session is supported by the current Augmented Reality platform.
 	 * e.g. is your device capable of doing positional tracking or orientation only?
 	 */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Is AR Session Type Supported", Keywords = "ar augmentedreality augmented reality tracking"))
-	static bool IsSessionTypeSupported(EARSessionType SessionType);
+	static UE_API bool IsSessionTypeSupported(EARSessionType SessionType);
 	
 	
 	/** Given some real-world geometry being tracked by the Augmented Reality system, draw it on the screen for debugging purposes (rudimentary)*/
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Debug", meta = (WorldContext = "WorldContextObject", AdvancedDisplay="1", Keywords = "ar augmentedreality augmented reality tracked geometry debug draw"))
-	static void DebugDrawTrackedGeometry( UARTrackedGeometry* TrackedGeometry, UObject* WorldContextObject, FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.0f, 0.75f), float OutlineThickness=5.0f, float PersistForSeconds = 0.0f );
+	static UE_API void DebugDrawTrackedGeometry( UARTrackedGeometry* TrackedGeometry, UObject* WorldContextObject, FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.0f, 0.75f), float OutlineThickness=5.0f, float PersistForSeconds = 0.0f );
 	
 	/** Given a \c UARPin, draw it for debugging purposes. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Debug", meta = (WorldContext = "WorldContextObject", AdvancedDisplay="1", Keywords = "ar augmentedreality augmented reality pin debug draw"))
-	static void DebugDrawPin( UARPin* ARPin, UObject* WorldContextObject, FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.0f, 0.75f), float Scale=5.0f, float PersistForSeconds = 0.0f );
+	static UE_API void DebugDrawPin( UARPin* ARPin, UObject* WorldContextObject, FLinearColor Color = FLinearColor(1.0f, 1.0f, 0.0f, 0.75f), float Scale=5.0f, float PersistForSeconds = 0.0f );
 	
 	
 	/**
@@ -186,7 +188,7 @@ public:
 	 * @return a \c UARLighEstimate that can be cast to a derived class.
 	 */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Light Estimate" )
-	static UARLightEstimate* GetCurrentLightEstimate();
+	static UE_API UARLightEstimate* GetCurrentLightEstimate();
 	
 	
 	/**
@@ -205,14 +207,14 @@ public:
 	 *         location and optionally to the \c TrackedGeometry.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (AdvancedDisplay="3", Keywords = "ar augmentedreality augmented reality tracking arpin tracked geometry pinning anchor"))
-	static UARPin* PinComponent( USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None );
+	static UE_API UARPin* PinComponent( USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None );
 	
 	/**
 	 * A convenient version of \c PinComponent() that can be used in conjunction
 	 * with a result of a \c LineTraceTrackedObjects call.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (AdvancedDisplay="2", Keywords = "ar augmentedreality augmented reality tracking arpin tracked geometry pinning anchor"))
-	static UARPin* PinComponentToTraceResult( USceneComponent* ComponentToPin, const FARTraceResult& TraceResult, const FName DebugName = NAME_None );
+	static UE_API UARPin* PinComponentToTraceResult( USceneComponent* ComponentToPin, const FARTraceResult& TraceResult, const FName DebugName = NAME_None );
 	
 	/**
 	 * Associate a component with an ARPin, so that its transform will be updated by the pin.  Any previously associated component will be detached.
@@ -223,19 +225,19 @@ public:
 	 * @return					True if the operation was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin tracked geometry pinning anchor"))
-	static bool PinComponentToARPin(USceneComponent* ComponentToPin, UARPin* Pin);
+	static UE_API bool PinComponentToARPin(USceneComponent* ComponentToPin, UARPin* Pin);
 
 	/** Given a pinned \c ComponentToUnpin, remove its attachment to the real world. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin tracked geometry pinning anchor"))
-	static void UnpinComponent( USceneComponent* ComponentToUnpin );
+	static UE_API void UnpinComponent( USceneComponent* ComponentToUnpin );
 	
 	/** Remove a pin such that it no longer updates the associated component. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin tracked geometry pinning anchor"))
-	static void RemovePin( UARPin* PinToRemove );
+	static UE_API void RemovePin( UARPin* PinToRemove );
 	
 	/** Get a list of all the \c UARPin objects that the Augmented Reality session is currently using to connect virtual objects to real-world, tracked locations. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor"))
-	static TArray<UARPin*> GetAllPins();
+	static UE_API TArray<UARPin*> GetAllPins();
 
 	/**
 	 * Is ARPin Local Store Supported
@@ -243,7 +245,7 @@ public:
 	 * @return					True if Local Pin saving is supported by the device/platform.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static bool IsARPinLocalStoreSupported();
+	static UE_API bool IsARPinLocalStoreSupported();
 
 	/**
 	 * Is ARPin Local Store Ready
@@ -251,7 +253,7 @@ public:
 	 * @return					True if local store is ready for use.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static bool IsARPinLocalStoreReady();
+	static UE_API bool IsARPinLocalStoreReady();
 
 	/**
 	 * Load all ARPins from local save
@@ -260,7 +262,7 @@ public:
 	 * @return					Map of SaveName:ARPin.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static TMap<FName, UARPin*> LoadARPinsFromLocalStore();
+	static UE_API TMap<FName, UARPin*> LoadARPinsFromLocalStore();
 	
 	/**
 	 * Save an ARPin to local store
@@ -270,39 +272,39 @@ public:
 	 * @return					True if saved successfully.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static bool SaveARPinToLocalStore(FName InSaveName, UARPin* InPin);
+	static UE_API bool SaveARPinToLocalStore(FName InSaveName, UARPin* InPin);
 	
 	/**
 	 * Remove an ARPin from the local store
 	 * @param InName			The save name to remove.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static void RemoveARPinFromLocalStore(FName InSaveName);
+	static UE_API void RemoveARPinFromLocalStore(FName InSaveName);
 
 	/**
 	 * Remove all ARPins from the local store
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|ARPin", meta = (Keywords = "ar augmentedreality augmented reality tracking arpin anchor LocalStore"))
-	static void RemoveAllARPinsFromLocalStore();
+	static UE_API void RemoveAllARPinsFromLocalStore();
 
 	/** Adds an environment capture probe to the ar world */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Add AR Environment Probe", Keywords = "ar augmentedreality augmented reality tracking anchor"))
-	static bool AddManualEnvironmentCaptureProbe(FVector Location, FVector Extent);
+	static UE_API bool AddManualEnvironmentCaptureProbe(FVector Location, FVector Extent);
 
 	/** @return the current world mapping status for the AR world */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get AR World Mapping Status", Keywords = "ar augmentedreality augmented reality tracking anchor"))
-	static EARWorldMappingState GetWorldMappingStatus();
+	static UE_API EARWorldMappingState GetWorldMappingStatus();
 	
 	/** @return the raw point cloud view of the AR scene */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Tracking", meta = (DisplayName="Get AR Point Cloud", Keywords = "ar augmentedreality augmented reality tracking point cloud"))
-	static TArray<FVector> GetPointCloud();
+	static UE_API TArray<FVector> GetPointCloud();
 
 	/** @return The list of supported video formats for this device */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Capabilities", meta = (DisplayName="Get Supported AR Video Formats", Keywords = "ar augmentedreality augmented reality config video formats"))
-	static TArray<FARVideoFormat> GetSupportedVideoFormats(EARSessionType SessionType);
+	static UE_API TArray<FARVideoFormat> GetSupportedVideoFormats(EARSessionType SessionType);
 
-	static TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> SaveWorld();
-	static TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> GetCandidateObject(FVector Location, FVector Extent);
+	static UE_API TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> SaveWorld();
+	static UE_API TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> GetCandidateObject(FVector Location, FVector Extent);
 	
 	/**
 	 * Create an ARCandidateImage object and add it to the ARCandidateImageList of the given \c UARSessionConfig object.
@@ -317,19 +319,19 @@ public:
 	 *		  Return nullptr otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Session", meta = (Keywords = "ar augmentedreality augmented reality candidate image"))
-	static UARCandidateImage* AddRuntimeCandidateImage(UARSessionConfig* SessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth);
+	static UE_API UARCandidateImage* AddRuntimeCandidateImage(UARSessionConfig* SessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth);
 
 	/** @return if a particular session feature is supported with the specified session type on the current platform */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Session", meta = (DisplayName="Is AR Session Tracking Feature Supported", Keywords = "ar augmentedreality augmented reality session tracking feature"))
-	static bool IsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature);
+	static UE_API bool IsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature);
 	
 	/** @return if a particular scene reconstruction method is supported with the specified session type on the current platform */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Session", meta = (DisplayName="Is AR Scene Reconstruction Supported", Keywords = "ar augmentedreality augmented reality session scene reconstruction"))
-	static bool IsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod);
+	static UE_API bool IsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod);
 	
 	/** @return all the 2D poses tracked by the AR system */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Pose Tracking", meta = (DisplayName="Get All AR Tracked 2D Poses", Keywords = "ar augmentedreality augmented reality pose tracking"))
-	static TArray<FARPose2D> GetAllTracked2DPoses();
+	static UE_API TArray<FARPose2D> GetAllTracked2DPoses();
 	
 	/**
 	 * Try to determine the classification of the object at a world space location
@@ -340,7 +342,7 @@ public:
 	 * @return: whether a valid classification result is calculated
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Classification")
-	static bool GetObjectClassificationAtLocation(const FVector& InWorldLocation, EARObjectClassification& OutClassification, FVector& OutClassificationLocation, float MaxLocationDiff = 10.f);
+	static UE_API bool GetObjectClassificationAtLocation(const FVector& InWorldLocation, EARObjectClassification& OutClassification, FVector& OutClassificationLocation, float MaxLocationDiff = 10.f);
 	
 	/**
 	 * For a point P in the AR local space, whose location and rotation are "OriginLocation" and "OriginRotation" in the world space
@@ -349,7 +351,7 @@ public:
 	 * @bMaintainUpDirection: if set, only the yaw roation of the alignment transform will be modified, pitch and roll will be zeroed out.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Alignment", meta = (DisplayName="Set AR World Origin Location and Rotation", Keywords = "ar augmentedreality augmented reality world origin"))
-	static void SetARWorldOriginLocationAndRotation(FVector OriginLocation, FRotator OriginRotation, bool bIsTransformInWorldSpace = true, bool bMaintainUpDirection = true);
+	static UE_API void SetARWorldOriginLocationAndRotation(FVector OriginLocation, FRotator OriginRotation, bool bIsTransformInWorldSpace = true, bool bMaintainUpDirection = true);
 	
 	/**
 	 * Helper function that modifies the alignment transform scale so that virtual content in the world space appears to be "scaled".
@@ -357,15 +359,15 @@ public:
 	 * moving the camera further away from the origin makes objects appear to be smaller, and vice versa.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Alignment", meta = (DisplayName="Set AR World Scale", Keywords = "ar augmentedreality augmented reality world scale"))
-	static void SetARWorldScale(float InWorldScale);
+	static UE_API void SetARWorldScale(float InWorldScale);
 	
 	/** @return the AR world scale, see "SetARWorldScale" */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Alignment", meta = (DisplayName="Get AR World Scale", Keywords = "ar augmentedreality augmented reality world scale"))
-	static float GetARWorldScale();
+	static UE_API float GetARWorldScale();
 	
 	/** @return the alignment transform, see "SetAlignmentTransform" */
 	UFUNCTION(BlueprintPure, Category = "AR AugmentedReality|Alignment", meta = (DisplayName="Get Alignment Transform", Keywords = "ar augmentedreality augmented reality alignment transform"))
-	static FTransform GetAlignmentTransform();
+	static UE_API FTransform GetAlignmentTransform();
 	
 	/**
 	 * Manually add a tracked point with name and world transform.
@@ -376,11 +378,11 @@ public:
 	 * Note that this is an async operation - the added point won't be available until a few frames later.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality", meta = (Keywords = "ar augmentedreality augmented reality add point"))
-	static bool AddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName = true);
+	static UE_API bool AddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName = true);
 	
 	/** @return a list of the tracked points with the given name */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality", meta = (Keywords = "ar augmentedreality augmented reality find point"))
-	static TArray<UARTrackedPoint*> FindTrackedPointsByName(const FString& PointName);
+	static UE_API TArray<UARTrackedPoint*> FindTrackedPointsByName(const FString& PointName);
 	
 	// Static helpers to create the methods needed to add/remove delegates from the AR system
 	DEFINE_AR_BPLIB_DELEGATE_FUNCS(OnTrackableAdded)
@@ -390,19 +392,19 @@ public:
 
 	//Alignment helpers
 	UFUNCTION(BlueprintCallable, Category = Alignment)
-	static void CalculateClosestIntersection(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, FVector& ClosestIntersection);
+	static UE_API void CalculateClosestIntersection(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, FVector& ClosestIntersection);
 
 	// Computes a transform that aligns two coordinate systems. Requires the transform of the same known point in each coordinate system.
 	UFUNCTION(BlueprintCallable, Category = Alignment)
-	static void CalculateAlignmentTransform(const FTransform& TransformInFirstCoordinateSystem, const FTransform& TransformInSecondCoordinateSystem, FTransform& AlignmentTransform);
+	static UE_API void CalculateAlignmentTransform(const FTransform& TransformInFirstCoordinateSystem, const FTransform& TransformInSecondCoordinateSystem, FTransform& AlignmentTransform);
 	
 	/** @return the max number of faces can be tracked at the same time */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Face Tracking")
-	static int32 GetNumberOfTrackedFacesSupported();
+	static UE_API int32 GetNumberOfTrackedFacesSupported();
 	
 	/** @return the intrinsics of the AR camera. */
 	UFUNCTION(BlueprintCallable, Category = "AR AugmentedReality|Geo Tracking")
-	static bool GetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics);
+	static UE_API bool GetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics);
 	
 	/** @return a list of all the real-world geometry of the specified class as currently seen by the Augmented Reality system */
 	template<class T>
@@ -420,16 +422,16 @@ public:
 	}
 	
 public:
-	static void RegisterAsARSystem(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& NewArSystem);
+	static UE_API void RegisterAsARSystem(const TSharedRef<FARSupportInterface , ESPMode::ThreadSafe>& NewArSystem);
 	
 private:
-	static const TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe>& GetARSystem();
-	static TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe> RegisteredARSystem;
+	static UE_API const TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe>& GetARSystem();
+	static UE_API TWeakPtr<FARSupportInterface , ESPMode::ThreadSafe> RegisteredARSystem;
 };
 
 
-UCLASS(meta=(ScriptName="ARTraceResultLibrary"))
-class AUGMENTEDREALITY_API UARTraceResultLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="ARTraceResultLibrary"))
+class UARTraceResultLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	
@@ -437,7 +439,7 @@ class AUGMENTEDREALITY_API UARTraceResultLibrary : public UBlueprintFunctionLibr
 	
 	/** @return  the distance from the camera to the traced location in Unreal Units. */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static float GetDistanceFromCamera( const FARTraceResult& TraceResult );
+	static UE_API float GetDistanceFromCamera( const FARTraceResult& TraceResult );
 	
 	/**
 	 * @return The transform of the trace result in tracking space (after it is modified by the \c AlignmentTransform).
@@ -445,21 +447,23 @@ class AUGMENTEDREALITY_API UARTraceResultLibrary : public UBlueprintFunctionLibr
 	 * \see SetAlignmentTransform()
 	 */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static FTransform GetLocalToTrackingTransform( const FARTraceResult& TraceResult );
+	static UE_API FTransform GetLocalToTrackingTransform( const FARTraceResult& TraceResult );
 	
 	/** @return Get the transform of the trace result in Unreal World Space. */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static FTransform GetLocalToWorldTransform( const FARTraceResult& TraceResult );
+	static UE_API FTransform GetLocalToWorldTransform( const FARTraceResult& TraceResult );
 	
 	/** @return Get the transform of the trace result in the AR system's local space. */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static FTransform GetLocalTransform( const FARTraceResult& TraceResult );
+	static UE_API FTransform GetLocalTransform( const FARTraceResult& TraceResult );
 	
 	/** @return Get the real-world object (as observed by the Augmented Reality system) that was intersected by the line trace. */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static UARTrackedGeometry* GetTrackedGeometry( const FARTraceResult& TraceResult );
+	static UE_API UARTrackedGeometry* GetTrackedGeometry( const FARTraceResult& TraceResult );
 	
 	/** @return  Get the type of the tracked object (if any) that effected this trace result. */
 	UFUNCTION( BlueprintPure, Category = "AR AugmentedReality|Trace Result" )
-	static EARLineTraceChannels GetTraceChannel( const FARTraceResult& TraceResult );
+	static UE_API EARLineTraceChannels GetTraceChannel( const FARTraceResult& TraceResult );
 };
+
+#undef UE_API

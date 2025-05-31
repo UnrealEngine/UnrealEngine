@@ -37,8 +37,8 @@ struct FPropertyColorCustomProperty
 /**
 * Implements the settings for Property Color.
 */
-UCLASS(config = EditorSettings)
-class UNREALED_API UPropertyColorSettings : public UObject
+UCLASS(MinimalAPI, config = EditorSettings)
+class UPropertyColorSettings : public UObject
 {
 	GENERATED_BODY()
 

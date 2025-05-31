@@ -7,6 +7,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CURVEEDITOR_API
+
 class FCurveEditor;
 // Forward Declare
 class IPropertyRowGenerator;
@@ -15,7 +17,7 @@ class SWidget;
 /**
  * Inline details panel that lets you edit the Time and Value of a generic FCurveEditor Key
  */
-class CURVEEDITOR_API SCurveKeyDetailPanel : public SCompoundWidget
+class SCurveKeyDetailPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SCurveKeyDetailPanel)
@@ -23,12 +25,12 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor);
 	TSharedPtr<IPropertyRowGenerator> GetPropertyRowGenerator() const { return PropertyRowGenerator; }
 
 private:
-	void PropertyRowsRefreshed();
-	void ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, TSharedPtr<SWidget> ValueWidget);
+	UE_API void PropertyRowsRefreshed();
+	UE_API void ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, TSharedPtr<SWidget> ValueWidget);
 
 private:
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
@@ -36,3 +38,5 @@ private:
 	TSharedPtr<SWidget> TempTimeWidget;
 	TSharedPtr<SWidget> TempValueWidget;
 };
+
+#undef UE_API

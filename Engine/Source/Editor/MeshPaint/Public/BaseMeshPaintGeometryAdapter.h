@@ -11,24 +11,26 @@
 #include "TMeshPaintOctree.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API MESHPAINT_API
+
 /** Base mesh paint geometry adapter, handles basic sphere intersection using a Octree */
-class MESHPAINT_API FBaseMeshPaintGeometryAdapter : public IMeshPaintGeometryAdapter
+class FBaseMeshPaintGeometryAdapter : public IMeshPaintGeometryAdapter
 {
 public:
 	/** Start IMeshPaintGeometryAdapter Overrides */
-	virtual bool Initialize() override;
-	virtual const TArray<FVector>& GetMeshVertices() const override;
-	virtual const TArray<uint32>& GetMeshIndices() const override;
-	virtual void GetVertexPosition(int32 VertexIndex, FVector& OutVertex) const override;
-	virtual TArray<uint32> SphereIntersectTriangles(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const override;
-	virtual void GetInfluencedVertexIndices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TSet<int32> &InfluencedVertices) const override;
-	virtual void GetInfluencedVertexData(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TArray<TPair<int32, FVector>>& OutData) const override;
-	virtual TArray<FVector> SphereIntersectVertices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const override;
+	UE_API virtual bool Initialize() override;
+	UE_API virtual const TArray<FVector>& GetMeshVertices() const override;
+	UE_API virtual const TArray<uint32>& GetMeshIndices() const override;
+	UE_API virtual void GetVertexPosition(int32 VertexIndex, FVector& OutVertex) const override;
+	UE_API virtual TArray<uint32> SphereIntersectTriangles(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const override;
+	UE_API virtual void GetInfluencedVertexIndices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TSet<int32> &InfluencedVertices) const override;
+	UE_API virtual void GetInfluencedVertexData(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TArray<TPair<int32, FVector>>& OutData) const override;
+	UE_API virtual TArray<FVector> SphereIntersectVertices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const override;
 	/** End IMeshPaintGeometryAdapter Overrides */
 
 	virtual bool InitializeVertexData() = 0;
 protected:
-	bool BuildOctree();
+	UE_API bool BuildOctree();
 protected:
 	/** Index and Vertex data populated by derived classes in InitializeVertexData */
 	TArray<FVector> MeshVertices;
@@ -36,3 +38,5 @@ protected:
 	/** Octree used for reducing the cost of sphere intersecting with triangles / vertices */
 	TUniquePtr<FMeshPaintTriangleOctree> MeshTriOctree;
 };
+
+#undef UE_API

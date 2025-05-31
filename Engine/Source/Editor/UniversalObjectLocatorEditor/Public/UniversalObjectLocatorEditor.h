@@ -6,6 +6,8 @@
 #include "Internationalization/Text.h"
 #include "Textures/SlateIcon.h"
 
+#define UE_API UNIVERSALOBJECTLOCATOREDITOR_API
+
 class UObject;
 class SWidget;
 class FDragDropOperation;
@@ -30,7 +32,7 @@ enum class ELocatorFragmentEditorType : uint8
 	Absolute,
 };
 
-class UNIVERSALOBJECTLOCATOREDITOR_API ILocatorFragmentEditor : public TSharedFromThis<ILocatorFragmentEditor>
+class ILocatorFragmentEditor : public TSharedFromThis<ILocatorFragmentEditor>
 {
 public:
 	virtual ~ILocatorFragmentEditor() = default;
@@ -69,7 +71,7 @@ public:
 	// Make the editor UI for this fragment (displayed in a context menu)
 	// @param InParameters     Parameters used to create the UI
 	// @return the editing widget
-	virtual TSharedPtr<SWidget> MakeEditUI(const FEditUIParameters& InParameters);
+	UE_API virtual TSharedPtr<SWidget> MakeEditUI(const FEditUIParameters& InParameters);
 
 	UE_DEPRECATED(5.5, "Please use MakeEditUI that takes a FEditUIParameters struct")
 	virtual TSharedPtr<SWidget> MakeEditUI(TSharedPtr<IUniversalObjectLocatorCustomization> Customization) { return nullptr; }
@@ -99,17 +101,19 @@ public:
 	// @param InFragment       The fragment to resolve the class of
 	// @param InContext        The context to resolve the class against
 	// @return the class that was resolved from the fragment
-	virtual UClass* ResolveClass(const FUniversalObjectLocatorFragment& InFragment, UObject* InContext) const;
+	UE_API virtual UClass* ResolveClass(const FUniversalObjectLocatorFragment& InFragment, UObject* InContext) const;
 
 	// Make a default fragment for the fragment type that this editor UI manipulates
 	// @return a default fragment for this locator editor to use
 	virtual FUniversalObjectLocatorFragment MakeDefaultLocatorFragment() const = 0;
 
 	UE_DEPRECATED(5.5, "No longer required. Please override MakeDefaultLocatorFragment")
-	virtual FUniversalObjectLocator MakeDefaultLocator() const;
+	UE_API virtual FUniversalObjectLocator MakeDefaultLocator() const;
 };
 
 UE_DEPRECATED(5.5, "Please use ILocatorFragmentEditor")
 typedef ILocatorFragmentEditor ILocatorEditor;
 
 } // namespace UE::UniversalObjectLocator
+
+#undef UE_API

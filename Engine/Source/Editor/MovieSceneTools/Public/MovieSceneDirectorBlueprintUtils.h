@@ -12,6 +12,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MOVIESCENETOOLS_API
+
 class FKismetCompilerContext;
 class UBlueprint;
 class UClass;
@@ -41,20 +43,20 @@ enum class EMovieSceneDirectorBlueprintEndpointType
 /**
  * Structure for creating extra parameter pins on an enpdoint
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointParameter
+struct FMovieSceneDirectorBlueprintEndpointParameter
 {
 	FString PinName;
 	EEdGraphPinDirection PinDirection;
 	FName PinTypeCategory;
 	TWeakObjectPtr<UObject> PinTypeClass;
 
-	static FString SanitizePinName(const FString& InPinName);
+	static UE_API FString SanitizePinName(const FString& InPinName);
 };
 
 /*
 * Structure for holding value of a blueprint variable 
 */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintVariableValue
+struct FMovieSceneDirectorBlueprintVariableValue
 {
 	/* In the case the variable is a UObject, reference to the UObject */
 	FSoftObjectPath ObjectValue;
@@ -66,7 +68,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintVariableValue
 /**
  * Parameters for creating a blueprint endpoint
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointDefinition
+struct FMovieSceneDirectorBlueprintEndpointDefinition
 {
 	/** Type of endpoint */
 	EMovieSceneDirectorBlueprintEndpointType EndpointType;
@@ -112,7 +114,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointDefinition
 };
 
 /** Parameters for endpoint call customization callback */
-struct MOVIESCENETOOLS_API FMovieSceneCustomizeDirectorBlueprintEndpointCallParams
+struct FMovieSceneCustomizeDirectorBlueprintEndpointCallParams
 {
 	UEdGraph* FunctionGraph = nullptr;
 	UK2Node_FunctionEntry* FunctionEntryNode = nullptr;
@@ -125,7 +127,7 @@ DECLARE_DELEGATE_OneParam(FMovieSceneCustomizeDirectorBlueprintEndpointCallDeleg
 /**
  * Parameters for creating an entry point, i.e. a call to an endpoint
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointCall
+struct FMovieSceneDirectorBlueprintEndpointCall
 {
 	/** The endpoint node to call */
 	UEdGraphNode* Endpoint = nullptr;
@@ -143,7 +145,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEndpointCall
 /**
  * Result structure for a created blueprint entry point, i.e. a call to an endpoint
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEntrypointResult
+struct FMovieSceneDirectorBlueprintEntrypointResult
 {
 	/** The name of the function that calls the endpoint */
 	FName CompiledFunctionName;
@@ -166,7 +168,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintEntrypointResult
 /**
  * Static utility library for dealing with movie-scene blueprint endpoints at edit/cook-time
  */
-struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
+struct FMovieSceneDirectorBlueprintUtils
 {
 	/**
 	 * Create a new endpoint for the specified sequence.
@@ -175,7 +177,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
 	 * @param EndpointDefinition  The end point definition
 	 * @return A valid pointer to the blueprint node for the endpoint
 	 */
-	static UK2Node* CreateEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
+	static UE_API UK2Node* CreateEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
 
 	/**
 	 * Create a new event endpoint for the specified sequence.
@@ -186,7 +188,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
 	 * @param EndpointDefinition  The end point definition
 	 * @return A valid pointer to the blueprint node for the endpoint
 	 */
-	static UK2Node_CustomEvent* CreateEventEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
+	static UE_API UK2Node_CustomEvent* CreateEventEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
 	
 	/**
 	 * Create a new function endpoint for the specified sequence.
@@ -195,7 +197,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
 	 * @param EndpointDefinition  The end point definition
 	 * @return A valid pointer to the blueprint node for the endpoint
 	 */
-	static UK2Node_FunctionEntry* CreateFunctionEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
+	static UE_API UK2Node_FunctionEntry* CreateFunctionEndpoint(UBlueprint* Blueprint, const FMovieSceneDirectorBlueprintEndpointDefinition& EndpointDefinition);
 
 	/**
 	 * Main generation function for creating the necessary function graph for calling an event endpoint with 
@@ -205,7 +207,7 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
 	 * @param Compiler               (Required, non-null) The kismet compiler context for generation
 	 * @param Endpoint               (Required, non-null) The endpoint node that the event is bound to
 	 */
-	static FMovieSceneDirectorBlueprintEntrypointResult GenerateEntryPoint(const FMovieSceneDirectorBlueprintEndpointCall& EndpointCall, FKismetCompilerContext* Compiler);
+	static UE_API FMovieSceneDirectorBlueprintEntrypointResult GenerateEntryPoint(const FMovieSceneDirectorBlueprintEndpointCall& EndpointCall, FKismetCompilerContext* Compiler);
 
 	/**
 	 * Attempt to locate an output pin on the specified endpoint node that matches the specified pin class
@@ -214,14 +216,15 @@ struct MOVIESCENETOOLS_API FMovieSceneDirectorBlueprintUtils
 	 * @param BoundObjectPinClass    (Required, non-null) The class of the object pin to locate
 	 * @return An output pin that is of type PC_Object with the specified class as its PinSubCategoryObject, or nullptr if one was not found
 	 */
-	static UEdGraphPin* FindCallTargetPin(UK2Node* InEndpoint, UClass* CallTargetClass);
+	static UE_API UEdGraphPin* FindCallTargetPin(UK2Node* InEndpoint, UClass* CallTargetClass);
 
 private:
 
-	static UEdGraph* FindOrCreateEventGraph(UBlueprint* Blueprint, const FString& GraphName);
+	static UE_API UEdGraph* FindOrCreateEventGraph(UBlueprint* Blueprint, const FString& GraphName);
 
-	static bool GenerateEntryPointRawActorParameter(
+	static UE_API bool GenerateEntryPointRawActorParameter(
 			FKismetCompilerContext* Compiler, UEdGraph* Graph, UEdGraphNode* Endpoint, 
 			UK2Node* OriginNode, UEdGraphPin* DestPin, const FMovieSceneDirectorBlueprintVariableValue& PayloadValue);
 };
 
+#undef UE_API

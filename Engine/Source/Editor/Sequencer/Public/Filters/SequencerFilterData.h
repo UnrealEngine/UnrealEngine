@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MovieSceneTrack.h"
 #include "MVVM/ViewModelPtr.h"
+
+#define UE_API SEQUENCER_API
 
 class ISequencer;
 
@@ -17,40 +19,40 @@ namespace UE::Sequencer
 using FSequencerTrackFilterType = UE::Sequencer::FViewModelPtr;
 
 /** Represents a cache between nodes for a filter operation. */
-struct SEQUENCER_API FSequencerFilterData
+struct FSequencerFilterData
 {
-	FSequencerFilterData(const FString& InRawFilterText);
+	UE_API FSequencerFilterData(const FString& InRawFilterText);
 
-	bool operator==(const FSequencerFilterData& InRhs) const;
-	bool operator!=(const FSequencerFilterData& InRhs) const;
+	UE_API bool operator==(const FSequencerFilterData& InRhs) const;
+	UE_API bool operator!=(const FSequencerFilterData& InRhs) const;
 
-	void Reset();
+	UE_API void Reset();
 
-	FString GetRawFilterText() const;
+	UE_API FString GetRawFilterText() const;
 
-	uint32 GetDisplayNodeCount() const;
-	uint32 GetTotalNodeCount() const;
+	UE_API uint32 GetDisplayNodeCount() const;
+	UE_API uint32 GetTotalNodeCount() const;
 
-	uint32 GetFilterInCount() const;
-	uint32 GetFilterOutCount() const;
+	UE_API uint32 GetFilterInCount() const;
+	UE_API uint32 GetFilterOutCount() const;
 
-	void IncrementTotalNodeCount();
+	UE_API void IncrementTotalNodeCount();
 
-	void FilterInNode(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension> InNodeWeak);
-	void FilterOutNode(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension> InNodeWeak);
+	UE_API void FilterInNode(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension> InNodeWeak);
+	UE_API void FilterOutNode(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension> InNodeWeak);
 
-	void FilterInParentChildNodes(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode
+	UE_API void FilterInParentChildNodes(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode
 		, const bool bInIncludeSelf, const bool bInIncludeParents, const bool bInIncludeChildren = false);
 
-	void FilterInNodeWithAncestors(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
+	UE_API void FilterInNodeWithAncestors(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 
-	bool ContainsFilterInNodes(const FSequencerFilterData& InOtherData) const;
+	UE_API bool ContainsFilterInNodes(const FSequencerFilterData& InOtherData) const;
 
-	bool IsFilteredOut(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode) const;
+	UE_API bool IsFilteredOut(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode) const;
 
-	UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> ResolveTrack(FSequencerTrackFilterType InNode);
-	UMovieSceneTrack* ResolveMovieSceneTrackObject(FSequencerTrackFilterType InNode);
-	UObject* ResolveTrackBoundObject(ISequencer& InSequencer, FSequencerTrackFilterType InNode);
+	UE_API UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> ResolveTrack(FSequencerTrackFilterType InNode);
+	UE_API UMovieSceneTrack* ResolveMovieSceneTrackObject(FSequencerTrackFilterType InNode);
+	UE_API UObject* ResolveTrackBoundObject(ISequencer& InSequencer, FSequencerTrackFilterType InNode);
 
 	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension>> ResolvedTracks;
 	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>, TWeakObjectPtr<UMovieSceneTrack>> ResolvedTrackObjects;
@@ -64,3 +66,5 @@ protected:
 	/** Nodes to be displayed in the UI */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> FilterInNodes;
 };
+
+#undef UE_API

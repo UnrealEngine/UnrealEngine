@@ -21,7 +21,7 @@ public:
 	/**
 	 * destructor
 	 */
-	PROPERTYEDITOR_API virtual ~FDetailsNameWidgetOverrideCustomization() = default;
+	virtual ~FDetailsNameWidgetOverrideCustomization() = default;
 
 	/**
 	 * @param InnerNameContent the unaltered content of the Name widget. It shows what would
