@@ -7,25 +7,27 @@
 
 #include "UVEditorModularFeature.h"
 
+#define UE_API UVEDITOR_API
+
 class FLayoutExtender;
 
 /**
  * Besides the normal module things, the module class is also responsible for hooking the 
  * UV editor into existing menus.
  */
-class UVEDITOR_API FUVEditorModule : public IModuleInterface
+class FUVEditorModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	DECLARE_EVENT_OneParam(FUVEditorModule, FOnRegisterLayoutExtensions, FLayoutExtender&);
 	virtual FOnRegisterLayoutExtensions& OnRegisterLayoutExtensions() { return RegisterLayoutExtensions; }
 
 protected:
-	void RegisterMenus();
+	UE_API void RegisterMenus();
 
 private:
 	FOnRegisterLayoutExtensions	RegisterLayoutExtensions;
@@ -35,3 +37,5 @@ private:
 
 	TSharedPtr<UE::Geometry::FUVEditorModularFeature> UVEditorAssetEditor;
 };
+
+#undef UE_API

@@ -9,8 +9,8 @@
 /**
 * Visualization settings for the UUVEditorMode's Unwrapped Visualization
  */
-UCLASS()
-class UVEDITOR_API UUVEditorUnwrappedUXProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorUnwrappedUXProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -28,8 +28,8 @@ public:
 /**
  * Visualization settings for the UUVEditorMode's properties in the Live Preview (3d) Viewport
  */
-UCLASS()
-class UVEDITOR_API UUVEditorLivePreviewUXProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorLivePreviewUXProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

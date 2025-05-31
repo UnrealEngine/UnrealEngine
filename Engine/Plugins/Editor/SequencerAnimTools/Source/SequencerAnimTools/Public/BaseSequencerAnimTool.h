@@ -6,6 +6,8 @@
 #include "UObject/Interface.h"
 #include "BaseSequencerAnimTool.generated.h"
 
+#define UE_API SEQUENCERANIMTOOLS_API
+
 class UInteractiveToolManager;
 class UTransformProxy;
 class UCombinedTransformGizmo;
@@ -18,14 +20,14 @@ class UBaseSequencerAnimTool : public UInterface
 	GENERATED_UINTERFACE_BODY()
 };
 
-class SEQUENCERANIMTOOLS_API IBaseSequencerAnimTool
+class IBaseSequencerAnimTool
 {
 	GENERATED_IINTERFACE_BODY()
 	virtual bool ProcessCommandBindings(const FKey Key, const bool bRepeat) const { return false; }
 
 };
 
-struct SEQUENCERANIMTOOLS_API FSequencerAnimToolHelpers
+struct FSequencerAnimToolHelpers
 {
 	struct FGizmoData
 	{
@@ -35,5 +37,7 @@ struct SEQUENCERANIMTOOLS_API FSequencerAnimToolHelpers
 		UInteractiveGizmoManager* GizmoManager= nullptr;
 		FString InstanceIdentifier;
 	};
-	static void CreateGizmo(const FGizmoData& InData, TObjectPtr <UCombinedTransformGizmo>& OutCombinedGizmo, TObjectPtr<UTransformGizmo>& OutTRSGizmo);
+	static UE_API void CreateGizmo(const FGizmoData& InData, TObjectPtr <UCombinedTransformGizmo>& OutCombinedGizmo, TObjectPtr<UTransformGizmo>& OutTRSGizmo);
 };
+
+#undef UE_API

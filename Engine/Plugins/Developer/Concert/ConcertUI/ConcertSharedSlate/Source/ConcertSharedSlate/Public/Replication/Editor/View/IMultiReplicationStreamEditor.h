@@ -15,7 +15,7 @@ namespace UE::ConcertSharedSlate
 	 * Widget which edits multiple replication stream.
 	 * @see ReplicationWidgetFactories.h
 	 */
-	class CONCERTSHAREDSLATE_API IMultiReplicationStreamEditor : public SCompoundWidget
+	class IMultiReplicationStreamEditor : public SCompoundWidget
 	{
 	public:
 

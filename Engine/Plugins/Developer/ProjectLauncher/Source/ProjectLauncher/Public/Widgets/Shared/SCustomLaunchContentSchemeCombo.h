@@ -10,7 +10,9 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Model/ProjectLauncherModel.h"
 
-class PROJECTLAUNCHER_API SCustomLaunchContentSchemeCombo
+#define UE_API PROJECTLAUNCHER_API
+
+class SCustomLaunchContentSchemeCombo
 	: public SCompoundWidget
 {
 public:
@@ -28,15 +30,17 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs);
+	UE_API void Construct(	const FArguments& InArgs);
 
 protected:
 	TAttribute<ProjectLauncher::EContentScheme> SelectedContentScheme;
 	FOnSelectionChanged OnSelectionChanged;
 	FGetContentSchemeAvailability IsContentSchemeAvailable;
 
-	TSharedRef<SWidget> MakeContentSchemeSelectionWidget();
+	UE_API TSharedRef<SWidget> MakeContentSchemeSelectionWidget();
 
-	FText GetContentSchemeName() const;
-	void SetContentScheme(ProjectLauncher::EContentScheme ContentScheme);
+	UE_API FText GetContentSchemeName() const;
+	UE_API void SetContentScheme(ProjectLauncher::EContentScheme ContentScheme);
 };
+
+#undef UE_API

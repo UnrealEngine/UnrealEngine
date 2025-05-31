@@ -9,8 +9,8 @@
 
 #include "LightMixerObjectFilter.generated.h"
 
-UCLASS(BlueprintType, EditInlineNew)
-class LIGHTMIXER_API ULightMixerObjectFilter : public UObjectMixerObjectFilter
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew)
+class ULightMixerObjectFilter : public UObjectMixerObjectFilter
 {
 	GENERATED_BODY()
 public:

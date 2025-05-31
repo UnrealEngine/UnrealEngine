@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 #include "Widgets/Shared/SCustomLaunchDeviceWidgetBase.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 template<typename ItemType> class SComboBox;
 
-class PROJECTLAUNCHER_API SCustomLaunchDeviceCombo
+class SCustomLaunchDeviceCombo
 	: public SCustomLaunchDeviceWidgetBase
 {
 public:
@@ -22,16 +24,18 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs );
+	UE_API void Construct(	const FArguments& InArgs );
 
 protected:
 
-	TSharedRef<SWidget> GenerateDeviceProxyListWidget(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
-	void OnDeviceProxySelectionChangedChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo);
-	const FSlateBrush* GetSelectedDeviceProxyBrush() const;
-	FText GetSelectedDeviceProxyName() const;
+	UE_API TSharedRef<SWidget> GenerateDeviceProxyListWidget(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
+	UE_API void OnDeviceProxySelectionChangedChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo);
+	UE_API const FSlateBrush* GetSelectedDeviceProxyBrush() const;
+	UE_API FText GetSelectedDeviceProxyName() const;
 
 private:
 	TSharedPtr<SComboBox<TSharedPtr<ITargetDeviceProxy>> > DeviceProxyComboBox;
 
 };
+
+#undef UE_API

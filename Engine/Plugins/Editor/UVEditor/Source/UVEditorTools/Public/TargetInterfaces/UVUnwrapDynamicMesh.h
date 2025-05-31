@@ -11,8 +11,8 @@
 
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
-UINTERFACE()
-class UVEDITORTOOLS_API UUVUnwrapDynamicMesh : public UInterface
+UINTERFACE(MinimalAPI)
+class UUVUnwrapDynamicMesh : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -22,7 +22,7 @@ class UVEDITORTOOLS_API UUVUnwrapDynamicMesh : public UInterface
  * representing a given layer, and to bake a modified such mesh back to the UV's of
  * the target provided that the triangle id's have all stayed the same.
  */
-class UVEDITORTOOLS_API IUVUnwrapDynamicMesh
+class IUVUnwrapDynamicMesh
 {
 	GENERATED_BODY()
 

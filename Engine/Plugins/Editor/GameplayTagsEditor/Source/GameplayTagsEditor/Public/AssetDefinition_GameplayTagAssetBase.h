@@ -6,12 +6,14 @@
 
 #include "AssetDefinition_GameplayTagAssetBase.generated.h"
 
+#define UE_API GAMEPLAYTAGSEDITOR_API
+
 struct FToolMenuSection;
 struct FGameplayTagContainer;
 
 /** Base asset type actions for any classes with gameplay tagging */
-UCLASS(Abstract)
-class GAMEPLAYTAGSEDITOR_API UAssetDefinition_GameplayTagAssetBase : public UAssetDefinitionDefault
+UCLASS(MinimalAPI, Abstract)
+class UAssetDefinition_GameplayTagAssetBase : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
@@ -20,7 +22,7 @@ public:
 
 	/** Traditionally these are implemented in a MenuExtension namespace. However, UAssetDefinition_GameplayTagAssetBase is an abstract class,
 	* and the derived classes need to invoke this in their static MenuExtension functions**/
-	static void AddGameplayTagsEditMenuExtension(FToolMenuSection& InSection, TArray<UObject*> InObjects, const FName& OwnedGameplayTagPropertyName);
+	static UE_API void AddGameplayTagsEditMenuExtension(FToolMenuSection& InSection, TArray<UObject*> InObjects, const FName& OwnedGameplayTagPropertyName);
 
 	// UAssetDefinition Begin
 	/** Overridden to specify misc category */
@@ -37,5 +39,7 @@ private:
 	 *
 	 * @param TagAssets	Assets to open the editor with
 	 */
-	static void OpenGameplayTagEditor(TArray<UObject*> Objects, TArray<FGameplayTagContainer> Containers, const FName& OwnedGameplayTagPropertyName);
+	static UE_API void OpenGameplayTagEditor(TArray<UObject*> Objects, TArray<FGameplayTagContainer> Containers, const FName& OwnedGameplayTagPropertyName);
 };
+
+#undef UE_API

@@ -80,8 +80,8 @@ struct FEditorScriptingCreateProxyMeshActorOptions_Deprecated : public FEditorSc
  * Utility class to do most of the common functionalities in the World Editor.
  * The editor should not be in play in editor mode.
  */
-UCLASS()
-class EDITORSCRIPTINGUTILITIES_API UEditorLevelLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UEditorLevelLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -92,7 +92,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static TArray<class AActor*> GetAllLevelActors();
+	static EDITORSCRIPTINGUTILITIES_API TArray<class AActor*> GetAllLevelActors();
 
 	/**
 	 * Find all loaded ActorComponent own by an actor in the world editor. Exclude actor that are pending kill, in PIE, PreviewEditor, ...
@@ -100,7 +100,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static TArray<class UActorComponent*> GetAllLevelActorsComponents();
+	static EDITORSCRIPTINGUTILITIES_API TArray<class UActorComponent*> GetAllLevelActorsComponents();
 
 	/**
 	 * Find all loaded Actors that are selected in the world editor. Exclude actor that are pending kill, in PIE, PreviewEditor, ...
@@ -109,7 +109,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static TArray<class AActor*> GetSelectedLevelActors();
+	static EDITORSCRIPTINGUTILITIES_API TArray<class AActor*> GetSelectedLevelActors();
 
 	/**
 	 * Clear the current world editor selection and select the provided actors. Exclude actor that are pending kill, in PIE, PreviewEditor, ...
@@ -117,35 +117,35 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static void SetSelectedLevelActors(const TArray<class AActor*>& ActorsToSelect);
+	static EDITORSCRIPTINGUTILITIES_API void SetSelectedLevelActors(const TArray<class AActor*>& ActorsToSelect);
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta=(DevelopmentOnly, DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static void PilotLevelActor(AActor* ActorToPilot);
+	static EDITORSCRIPTINGUTILITIES_API void PilotLevelActor(AActor* ActorToPilot);
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta=(DevelopmentOnly, DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static void EjectPilotLevelActor();
+	static EDITORSCRIPTINGUTILITIES_API void EjectPilotLevelActor();
 
 #if WITH_EDITOR
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly, DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static void EditorPlaySimulate();
+	static EDITORSCRIPTINGUTILITIES_API void EditorPlaySimulate();
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
-	static void EditorEndPlay();
+	static EDITORSCRIPTINGUTILITIES_API void EditorEndPlay();
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly, DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static void EditorInvalidateViewports();
+	static EDITORSCRIPTINGUTILITIES_API void EditorInvalidateViewports();
 
 	/**
 	 * Replaces the selected Actors with the same number of a different kind of Actor using the specified factory to spawn the new Actors
 	 * note that only Location, Rotation, Drawscale, Drawscale3D, Tag, and Group are copied from the old Actors
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	static void ReplaceSelectedActors(const FString& InAssetPath);
+	static EDITORSCRIPTINGUTILITIES_API void ReplaceSelectedActors(const FString& InAssetPath);
 
 #endif
 
@@ -158,7 +158,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem")
 	UFUNCTION(BlueprintPure, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem"))
-	static bool GetLevelViewportCameraInfo(FVector& CameraLocation, FRotator& CameraRotation);
+	static EDITORSCRIPTINGUTILITIES_API bool GetLevelViewportCameraInfo(FVector& CameraLocation, FRotator& CameraRotation);
 
 	/**
 	* Sets information about the camera position for the primary level editor viewport.
@@ -168,22 +168,22 @@ public:
 	*/
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem"))
-	static void SetLevelViewportCameraInfo(FVector CameraLocation, FRotator CameraRotation);
+	static EDITORSCRIPTINGUTILITIES_API void SetLevelViewportCameraInfo(FVector CameraLocation, FRotator CameraRotation);
 
 	// Remove all actors from the selection set
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static void ClearActorSelectionSet();
+	static EDITORSCRIPTINGUTILITIES_API void ClearActorSelectionSet();
 
 	// Selects nothing in the editor (another way to clear the selection)
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static void SelectNothing();
+	static EDITORSCRIPTINGUTILITIES_API void SelectNothing();
 
 	// Set the selection state for the selected actor
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static void SetActorSelectionState(AActor* Actor, bool bShouldBeSelected);
+	static EDITORSCRIPTINGUTILITIES_API void SetActorSelectionState(AActor* Actor, bool bShouldBeSelected);
 
 	/**
 	* Attempts to find the actor specified by PathToActor in the current editor world
@@ -192,11 +192,11 @@ public:
 	*/
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintPure, Category = "Development|Editor", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static AActor* GetActorReference(FString PathToActor);
+	static EDITORSCRIPTINGUTILITIES_API AActor* GetActorReference(FString PathToActor);
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly, DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static void EditorSetGameView(bool bGameView);
+	static EDITORSCRIPTINGUTILITIES_API void EditorSetGameView(bool bGameView);
 
 	/**
 	 * Create an actor and place it in the world editor. The Actor can be created from a Factory, Archetype, Blueprint, Class or an Asset.
@@ -207,7 +207,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (KeyWords = "Transient"))
-	static AActor* SpawnActorFromObject(class UObject* ObjectToUse, FVector Location, FRotator Rotation = FRotator::ZeroRotator, bool bTransient = false);
+	static EDITORSCRIPTINGUTILITIES_API AActor* SpawnActorFromObject(class UObject* ObjectToUse, FVector Location, FRotator Rotation = FRotator::ZeroRotator, bool bTransient = false);
 
 	/**
 	 * Create an actor and place it in the world editor. Can be created from a Blueprint or a Class.
@@ -218,7 +218,7 @@ public:
 	 */
     UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeterminesOutputType = "ActorClass", KeyWords = "Transient"))
-	static AActor* SpawnActorFromClass(TSubclassOf<class AActor> ActorClass, FVector Location, FRotator Rotation = FRotator::ZeroRotator, bool bTransient = false);
+	static EDITORSCRIPTINGUTILITIES_API AActor* SpawnActorFromClass(TSubclassOf<class AActor> ActorClass, FVector Location, FRotator Rotation = FRotator::ZeroRotator, bool bTransient = false);
 
 	/**
 	 * Destroy the actor from the world editor. Notify the Editor that the actor got destroyed.
@@ -227,7 +227,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static bool DestroyActor(class AActor* ActorToDestroy);
+	static EDITORSCRIPTINGUTILITIES_API bool DestroyActor(class AActor* ActorToDestroy);
 
 	/**
 	 * Find the World in the world editor. It can then be used as WorldContext by other libraries like GameplayStatics.
@@ -235,14 +235,14 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem"))
-	static UWorld* GetEditorWorld();
+	static EDITORSCRIPTINGUTILITIES_API UWorld* GetEditorWorld();
 
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Unreal Editor Subsystem"))
-	static UWorld* GetGameWorld();
+	static EDITORSCRIPTINGUTILITIES_API UWorld* GetGameWorld();
 	
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	static TArray<UWorld*> GetPIEWorlds(bool bIncludeDedicatedServer);
+	static EDITORSCRIPTINGUTILITIES_API TArray<UWorld*> GetPIEWorlds(bool bIncludeDedicatedServer);
 
 public:
 	/**
@@ -253,7 +253,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool NewLevel(const FString& AssetPath);
+	static EDITORSCRIPTINGUTILITIES_API bool NewLevel(const FString& AssetPath);
 
 	/**
 	 * Close the current Persistent Level (without saving it). Create a new Level base on another level and save it. Load the new created level.
@@ -265,7 +265,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
+	static EDITORSCRIPTINGUTILITIES_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
 	 * Close the current Persistent Level (without saving it). Loads the specified level.
@@ -275,7 +275,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool LoadLevel(const FString& AssetPath);
+	static EDITORSCRIPTINGUTILITIES_API bool LoadLevel(const FString& AssetPath);
 
 	/**
 	 * Saves the specified Level. Must already be saved at lease once to have a valid path.
@@ -283,7 +283,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool SaveCurrentLevel();
+	static EDITORSCRIPTINGUTILITIES_API bool SaveCurrentLevel();
 
 	/**
 	 * Saves all Level currently loaded by the World Editor.
@@ -291,7 +291,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool SaveAllDirtyLevels();
+	static EDITORSCRIPTINGUTILITIES_API bool SaveAllDirtyLevels();
 
 	/**
 	 * Set the current level used by the world editor.
@@ -301,7 +301,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem"))
-	static bool SetCurrentLevelByName(FName LevelName);
+	static EDITORSCRIPTINGUTILITIES_API bool SetCurrentLevelByName(FName LevelName);
 
 public:
 	/**
@@ -312,7 +312,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static void ReplaceMeshComponentsMaterials(const TArray<class UMeshComponent*>& MeshComponents, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
+	static EDITORSCRIPTINGUTILITIES_API void ReplaceMeshComponentsMaterials(const TArray<class UMeshComponent*>& MeshComponents, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
 
 	/**
 	 * Find the references of the material MaterialToReplaced on all the MeshComponents of all the Actors provided and replace it by NewMaterial.
@@ -322,7 +322,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static void ReplaceMeshComponentsMaterialsOnActors(const TArray<class AActor*>& Actors, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
+	static EDITORSCRIPTINGUTILITIES_API void ReplaceMeshComponentsMaterialsOnActors(const TArray<class AActor*>& Actors, class UMaterialInterface* MaterialToBeReplaced, class UMaterialInterface* NewMaterial);
 
 	/**
 	 * Find the references of the mesh MeshToBeReplaced on all the MeshComponents provided and replace it by NewMesh.
@@ -333,7 +333,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static void ReplaceMeshComponentsMeshes(const TArray<class UStaticMeshComponent*>& MeshComponents, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
+	static EDITORSCRIPTINGUTILITIES_API void ReplaceMeshComponentsMeshes(const TArray<class UStaticMeshComponent*>& MeshComponents, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
 
 	/**
 	 * Find the references of the mesh MeshToBeReplaced on all the MeshComponents of all the Actors provided and replace it by NewMesh.
@@ -343,7 +343,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static void ReplaceMeshComponentsMeshesOnActors(const TArray<class AActor*>& Actors, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
+	static EDITORSCRIPTINGUTILITIES_API void ReplaceMeshComponentsMeshesOnActors(const TArray<class AActor*>& Actors, class UStaticMesh* MeshToBeReplaced, class UStaticMesh* NewMesh);
 
 	/**
 	 * Replace in the level all Actors provided with a new actor of type ActorClass. Destroy all Actors provided.
@@ -353,7 +353,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeterminesOutputType = "ActorClass", DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Editor Actor Utilities Subsystem"))
-	static TArray<class AActor*> ConvertActors(const TArray<class AActor*>& Actors, TSubclassOf<class AActor> ActorClass, const FString& StaticMeshPackagePath);
+	static EDITORSCRIPTINGUTILITIES_API TArray<class AActor*> ConvertActors(const TArray<class AActor*>& Actors, TSubclassOf<class AActor> ActorClass, const FString& StaticMeshPackagePath);
 
 public:
 	/**
@@ -365,7 +365,7 @@ public:
 	 * @return The new created actor.
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
-	static class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FEditorScriptingJoinStaticMeshActorsOptions_Deprecated& JoinOptions);
+	static EDITORSCRIPTINGUTILITIES_API class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FEditorScriptingJoinStaticMeshActorsOptions_Deprecated& JoinOptions);
 
 	/**
 	 * Merge the meshes into a unique mesh with the provided StaticMeshActors. There are multiple options on how to merge the meshes and their materials.
@@ -377,7 +377,7 @@ public:
 	 * @return	if the operation is successful.
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
-	static bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FEditorScriptingMergeStaticMeshActorsOptions_Deprecated& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	static EDITORSCRIPTINGUTILITIES_API bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FEditorScriptingMergeStaticMeshActorsOptions_Deprecated& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 
 	/**
 	 * Build a proxy mesh actor that can replace a set of mesh actors.
@@ -387,7 +387,7 @@ public:
 	 * @return  Success of the proxy creation
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
-	static bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FEditorScriptingCreateProxyMeshActorOptions_Deprecated& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	static EDITORSCRIPTINGUTILITIES_API bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FEditorScriptingCreateProxyMeshActorOptions_Deprecated& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 
 
 
@@ -407,7 +407,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FJoinStaticMeshActorsOptions& JoinOptions);
+	static EDITORSCRIPTINGUTILITIES_API class AActor* JoinStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToJoin, const FJoinStaticMeshActorsOptions& JoinOptions);
 
 	/**
 	 * Merge the meshes into a unique mesh with the provided StaticMeshActors. There are multiple options on how to merge the meshes and their materials.
@@ -420,7 +420,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FMergeStaticMeshActorsOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	static EDITORSCRIPTINGUTILITIES_API bool MergeStaticMeshActors(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FMergeStaticMeshActorsOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 
 	/**
 	 * Build a proxy mesh actor that can replace a set of mesh actors.
@@ -431,7 +431,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Dataprep", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
-	static bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
+	static EDITORSCRIPTINGUTILITIES_API bool CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor);
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5

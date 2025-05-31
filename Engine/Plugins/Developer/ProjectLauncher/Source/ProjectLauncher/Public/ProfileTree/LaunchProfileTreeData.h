@@ -7,6 +7,8 @@
 #include "Templates/SharedPointer.h"
 #include "ILauncherProfile.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 
 class SWidget;
 struct EVisibility;
@@ -25,11 +27,11 @@ namespace ProjectLauncher
 	typedef TSharedRef<FLaunchProfileTreeNode> FLaunchProfileTreeNodeRef;
 
 
-	class PROJECTLAUNCHER_API FLaunchProfileTreeNode : public TSharedFromThis<FLaunchProfileTreeNode>
+	class FLaunchProfileTreeNode : public TSharedFromThis<FLaunchProfileTreeNode>
 	{
 	public:
 		// construction
-		FLaunchProfileTreeNode( FLaunchProfileTreeData* InTreeData );
+		UE_API FLaunchProfileTreeNode( FLaunchProfileTreeData* InTreeData );
 
 		typedef TFunction<void()> FFunction;
 		typedef TFunction<bool()> FGetBool;
@@ -45,8 +47,8 @@ namespace ProjectLauncher
 			FGetBool IsVisible = nullptr;
 			FGetBool IsEnabled = nullptr;
 		};
-		FLaunchProfileTreeNode& AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget );
-		FLaunchProfileTreeNode& AddWidget( FText InName, TSharedRef<SWidget> InValueWidget );
+		UE_API FLaunchProfileTreeNode& AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget );
+		UE_API FLaunchProfileTreeNode& AddWidget( FText InName, TSharedRef<SWidget> InValueWidget );
 
 
 		struct FBooleanCallbacks
@@ -57,7 +59,7 @@ namespace ProjectLauncher
 			FGetBool IsVisible = nullptr;
 			FGetBool IsEnabled = nullptr;
 		};
-		FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks );
+		UE_API FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks );
 
 		struct FStringCallbacks
 		{
@@ -68,9 +70,9 @@ namespace ProjectLauncher
 			FGetBool IsEnabled = nullptr;
 
 		};
-		FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks );
-		FLaunchProfileTreeNode& AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks );
-		FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks );
+		UE_API FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks );
+		UE_API FLaunchProfileTreeNode& AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks );
+		UE_API FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks );
 
 
 
@@ -90,17 +92,17 @@ namespace ProjectLauncher
 
 
 
-	class PROJECTLAUNCHER_API FLaunchProfileTreeData : public TSharedFromThis<FLaunchProfileTreeData>
+	class FLaunchProfileTreeData : public TSharedFromThis<FLaunchProfileTreeData>
 	{
 	public:
 		// construction
-		FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder);
+		UE_API FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder);
 
 		// node creation
-		FLaunchProfileTreeNode& AddHeading( FText InName );
-		void CreateExtensionsUI();
+		UE_API FLaunchProfileTreeNode& AddHeading( FText InName );
+		UE_API void CreateExtensionsUI();
 
-		void RequestTreeRefresh();
+		UE_API void RequestTreeRefresh();
 
 		// member variables
 		ILauncherProfilePtr Profile;
@@ -115,3 +117,4 @@ namespace ProjectLauncher
 
 }
 
+#undef UE_API

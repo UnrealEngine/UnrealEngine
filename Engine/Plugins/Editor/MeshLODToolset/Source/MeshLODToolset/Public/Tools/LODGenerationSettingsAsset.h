@@ -15,8 +15,8 @@
  * The Tool uses these serialized settings as a 'Preset', ie the user can save a set
  * of configured settings, or load previously-saved settings. 
  */
-UCLASS(Blueprintable)
-class MESHLODTOOLSET_API UStaticMeshLODGenerationSettings : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UStaticMeshLODGenerationSettings : public UObject
 {
 	GENERATED_BODY()
 

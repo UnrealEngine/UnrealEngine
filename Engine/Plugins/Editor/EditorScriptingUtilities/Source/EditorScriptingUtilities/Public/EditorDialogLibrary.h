@@ -5,6 +5,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "EditorDialogLibrary.generated.h"
 
+#define UE_API EDITORSCRIPTINGUTILITIES_API
+
 
 USTRUCT(BlueprintType, Category = "Editor Scripting | Object Dialog")
 struct FEditorDialogLibraryObjectDetailsViewOptions
@@ -37,8 +39,8 @@ struct FEditorDialogLibraryObjectDetailsViewOptions
  * Utility class to create simple pop-up dialogs to notify the user of task completion, 
  * or to ask them to make simple Yes/No/Retry/Cancel type decisions.
  */
-UCLASS(meta=(ScriptName="EditorDialog"))
-class EDITORSCRIPTINGUTILITIES_API UEditorDialogLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="EditorDialog"))
+class UEditorDialogLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -55,7 +57,7 @@ public:
 	 * @return The result of the users decision, or DefaultValue if running in unattended mode.
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = "Show Message Dialog", Category = "Editor Scripting | Message Dialog")
-	static TEnumAsByte<EAppReturnType::Type> ShowMessage(const FText& Title, const FText& Message, TEnumAsByte<EAppMsgType::Type> MessageType, TEnumAsByte<EAppReturnType::Type> DefaultValue = EAppReturnType::Type::No, EAppMsgCategory MessageCategory = EAppMsgCategory::Warning);
+	static UE_API TEnumAsByte<EAppReturnType::Type> ShowMessage(const FText& Title, const FText& Message, TEnumAsByte<EAppMsgType::Type> MessageType, TEnumAsByte<EAppReturnType::Type> DefaultValue = EAppReturnType::Type::No, EAppMsgCategory MessageCategory = EAppMsgCategory::Warning);
 
 	/**
 	* Open a modal suppressable warning window, if suppressed will return the default value
@@ -67,7 +69,7 @@ public:
 	* @return The result of the users decision, or DefaultValue if suppressed.
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = "Show Suppressable Warning Dialog", Category = "Editor Scripting | Supressable Warning Dialog")
-	static bool ShowSuppressableWarningDialog(const FText& Title, const FText& Message, const FString& InIniSettingName, const FString& InIniSettingFileNameOverride = TEXT(""), bool bDefaultValue = true);
+	static UE_API bool ShowSuppressableWarningDialog(const FText& Title, const FText& Message, const FString& InIniSettingName, const FString& InIniSettingFileNameOverride = TEXT(""), bool bDefaultValue = true);
 	
 	/**
 	 * Open a modal message box dialog containing a details view for inspecting / modifying a UObject. 
@@ -77,7 +79,7 @@ public:
 	 * @return The result of the users decision, true=Ok, false=Cancel, or false if running in unattended mode.
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = "Show Object Dialog", Category = "Editor Scripting | Object Dialog")
-	static bool ShowObjectDetailsView(const FText& Title, UObject* InOutObject, const FEditorDialogLibraryObjectDetailsViewOptions& Options = FEditorDialogLibraryObjectDetailsViewOptions());
+	static UE_API bool ShowObjectDetailsView(const FText& Title, UObject* InOutObject, const FEditorDialogLibraryObjectDetailsViewOptions& Options = FEditorDialogLibraryObjectDetailsViewOptions());
 
 	/**
 	 * Open a modal message box dialog containing a details view for inspecting / modifying multiples UObjects. 
@@ -87,6 +89,7 @@ public:
 	 * @return The result of the users decision, true=Ok, false=Cancel, or false if running in unattended mode.
 	*/
 	UFUNCTION(BlueprintCallable, DisplayName = "Show Objects Dialog", Category = "Editor Scripting | Objects Dialog")
-	static bool ShowObjectsDetailsView(const FText& Title, const TArray<UObject*>& InOutObjects, const FEditorDialogLibraryObjectDetailsViewOptions& Options = FEditorDialogLibraryObjectDetailsViewOptions());
+	static UE_API bool ShowObjectsDetailsView(const FText& Title, const TArray<UObject*>& InOutObjects, const FEditorDialogLibraryObjectDetailsViewOptions& Options = FEditorDialogLibraryObjectDetailsViewOptions());
 };
 
+#undef UE_API

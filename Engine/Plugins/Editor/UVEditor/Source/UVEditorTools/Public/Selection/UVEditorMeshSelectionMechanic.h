@@ -16,6 +16,8 @@
 
 #include "UVEditorMeshSelectionMechanic.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class APreviewGeometryActor;
 struct FCameraRectangle;
 class ULineSetComponent;
@@ -30,8 +32,8 @@ class ULocalMouseHoverBehavior;
  * Mechanic for selecting elements of a dynamic mesh in the UV editor. Interacts
  * heavily with UUVToolSelectionAPI, which actually stores selections.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorMeshSelectionMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UUVEditorMeshSelectionMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 
@@ -41,17 +43,17 @@ public:
 
 	virtual ~UUVEditorMeshSelectionMechanic() {}
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
 
 	// Initialization functions.
 	// The selection API is provided as a parameter rather than being grabbed out of the context
 	// store mainly because UVToolSelectionAPI itself sets up a selection mechanic, and is not 
 	// yet in the context store when it does this. 
-	void Initialize(UWorld* World, UWorld* LivePreviewWorld, UUVToolSelectionAPI* SelectionAPI);
-	void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
+	UE_API void Initialize(UWorld* World, UWorld* LivePreviewWorld, UUVToolSelectionAPI* SelectionAPI);
+	UE_API void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
 
-	void SetIsEnabled(bool bIsEnabled);
+	UE_API void SetIsEnabled(bool bIsEnabled);
 	bool IsEnabled() { return bIsEnabled; };
 
 	struct FRaycastResult
@@ -66,37 +68,37 @@ public:
 	 *  keeps aabb trees for them. The mechanic does not need to be enabled to use this (and typically
 	 *  will not be, if a tool is doing its own raycasting).
 	 */
-	bool RaycastCanonicals(const FRay& WorldRay, bool bRaycastIsForUnwrap,
+	UE_API bool RaycastCanonicals(const FRay& WorldRay, bool bRaycastIsForUnwrap,
 		bool bPreferSelected, FRaycastResult& HitOut) const;
 
-	TArray<FUVToolSelection> GetAllCanonicalTrianglesInUnwrapRadius(const FVector2d& UnwrapWorldHitPoint, double Radius) const;
+	UE_API TArray<FUVToolSelection> GetAllCanonicalTrianglesInUnwrapRadius(const FVector2d& UnwrapWorldHitPoint, double Radius) const;
 
-	void SetShowHoveredElements(bool bShow);
+	UE_API void SetShowHoveredElements(bool bShow);
 
 	using ESelectionMode = UUVToolSelectionAPI::EUVEditorSelectionMode;
 	using FModeChangeOptions = UUVToolSelectionAPI::FSelectionMechanicModeChangeOptions;
 	/**
 	 * Sets selection mode for the mechanic.
 	 */
-	void SetSelectionMode(ESelectionMode TargetMode,
+	UE_API void SetSelectionMode(ESelectionMode TargetMode,
 		const FModeChangeOptions& Options = FModeChangeOptions());
 	
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
-	virtual void LivePreviewRender(IToolsContextRenderAPI* RenderAPI);
-	virtual void LivePreviewDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void LivePreviewRender(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void LivePreviewDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos, bool bSourceIsLivePreview);
-	virtual void OnClicked(const FInputDeviceRay& ClickPos, bool bSourceIsLivePreview);
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos, bool bSourceIsLivePreview);
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos, bool bSourceIsLivePreview);
 
 	// IModifierToggleBehaviorTarget implementation
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos, bool bSourceIsLivePreview);
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos, bool bSourceIsLivePreview);
-	virtual void OnEndHover();
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos, bool bSourceIsLivePreview);
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos, bool bSourceIsLivePreview);
+	UE_API virtual void OnEndHover();
 
 	/**
 	 * Broadcasted whenever the marquee mechanic rectangle is changed, since these changes
@@ -162,7 +164,7 @@ protected:
 	TWeakObjectPtr<UPointSetComponent> LivePreviewHoverPointSet = nullptr;
 
 	// Should be the same as the mode-level targets array, indexed by AssetID
-	TSharedPtr<FDynamicMeshAABBTree3> GetMeshSpatial(int32 TargetId, bool bUseUnwrap) const;
+	UE_API TSharedPtr<FDynamicMeshAABBTree3> GetMeshSpatial(int32 TargetId, bool bUseUnwrap) const;
 	TArray<TObjectPtr<UUVEditorToolMeshInput>> Targets;
 	TArray<TSharedPtr<FDynamicMeshAABBTree3>> UnwrapMeshSpatials; // 1:1 with Targets
 	TArray<TSharedPtr<FDynamicMeshAABBTree3>> AppliedMeshSpatials; // 1:1 with Targets
@@ -171,9 +173,9 @@ protected:
 	bool bIsEnabled = false;
 	bool bShowHoveredElements = true;
 
-	bool GetHitTid(const FInputDeviceRay& ClickPos, int32& TidOut,
+	UE_API bool GetHitTid(const FInputDeviceRay& ClickPos, int32& TidOut,
 		int32& AssetIDOut, bool bUseUnwrap, int32* ExistingSelectionObjectIndexOut = nullptr);
-	void ModifyExistingSelection(TSet<int32>& SelectionSetToModify, const TArray<int32>& SelectedIDs);
+	UE_API void ModifyExistingSelection(TSet<int32>& SelectionSetToModify, const TArray<int32>& SelectedIDs);
 
 	FViewCameraState CameraState;
 
@@ -189,9 +191,9 @@ protected:
 	bool ShouldRestartSelection() const { return !bCtrlToggle && !bShiftToggle; }
 
 	// For marquee mechanic
-	void OnDragRectangleStarted();
-	void OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle, bool bSourceIsLivePreview);
-	void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled, bool bSourceIsLivePreview);
+	UE_API void OnDragRectangleStarted();
+	UE_API void OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle, bool bSourceIsLivePreview);
+	UE_API void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled, bool bSourceIsLivePreview);
 
 	TArray<FUVToolSelection> PreDragSelections;
 	TArray<FUVToolSelection> PreDragUnsetSelections;
@@ -201,3 +203,4 @@ protected:
 	TArray<const FUVToolSelection*> AssetIDToPreDragUnsetSelection;
 };
 
+#undef UE_API

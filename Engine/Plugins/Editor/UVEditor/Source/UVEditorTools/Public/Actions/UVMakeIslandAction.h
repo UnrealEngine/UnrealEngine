@@ -6,6 +6,8 @@
 
 #include "UVMakeIslandAction.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 /**
  * Action that takes the currently selected triangles and makes a separate UV island out of them,
  *  i.e. any interior seams are removed, and seams are added around the boundary of the selection.
@@ -15,12 +17,14 @@
  *  the created islands.
  * An unwrap operation on the island is typically a good thing to follow this action.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVMakeIslandAction : public UUVToolAction
+UCLASS(MinimalAPI)
+class UUVMakeIslandAction : public UUVToolAction
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanExecuteAction() const override;
-	virtual bool ExecuteAction() override;
+	UE_API virtual bool CanExecuteAction() const override;
+	UE_API virtual bool ExecuteAction() override;
 };
+
+#undef UE_API

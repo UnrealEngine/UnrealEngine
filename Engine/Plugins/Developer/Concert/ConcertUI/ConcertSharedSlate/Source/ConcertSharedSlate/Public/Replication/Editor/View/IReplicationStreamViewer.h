@@ -5,13 +5,15 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 namespace UE::ConcertSharedSlate
 {
 	/**
 	 * Widget which views a replication stream.
 	 * @see ReplicationWidgetFactories.h
 	 */
-	class CONCERTSHAREDSLATE_API IReplicationStreamViewer : public SCompoundWidget
+	class IReplicationStreamViewer : public SCompoundWidget
 	{
 	public:
 
@@ -31,7 +33,7 @@ namespace UE::ConcertSharedSlate
 
 		/** @return The objects for which the properties are being edited / displayed. */
 		UE_DEPRECATED(5.5, "Use GetSelectedObjects instead.")
-		virtual TArray<FSoftObjectPath> GetObjectsBeingPropertyEdited() const;
+		UE_API virtual TArray<FSoftObjectPath> GetObjectsBeingPropertyEdited() const;
 
 		/** Selects the objects in the outliner and deselects all others. Only actors can be selected. Invalid entries are filtered out. */
 		virtual void SetSelectedObjects(TConstArrayView<TSoftObjectPtr<>> Objects) = 0;
@@ -41,3 +43,5 @@ namespace UE::ConcertSharedSlate
 		virtual ~IReplicationStreamViewer() = default;
 	};
 }
+
+#undef UE_API

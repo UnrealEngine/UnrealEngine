@@ -8,6 +8,8 @@
 
 #include "UVEditor.generated.h"
 
+#define UE_API UVEDITOR_API
+
 
 class FUICommandList;
 class UEdModeInteractiveToolsContext;
@@ -31,23 +33,23 @@ class IAssetEditorInstance;
  * the asset editor toolkit, though the mode toolkit has most of the things that deal with the toolbar
  * on the left.
  */
-UCLASS()
-class UVEDITOR_API UUVEditor : public UAssetEditor
+UCLASS(MinimalAPI)
+class UUVEditor : public UAssetEditor
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(const TArray<TObjectPtr<UObject>>& InObjects);
-	void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TArray<FTransform3d>& InTransforms);
+	UE_API void Initialize(const TArray<TObjectPtr<UObject>>& InObjects);
+	UE_API void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TArray<FTransform3d>& InTransforms);
 
-	void GetWorldspaceRelativeTransforms(TArray<FTransform3d>& OutTransforms);
+	UE_API void GetWorldspaceRelativeTransforms(TArray<FTransform3d>& OutTransforms);
 
 	/** Returns the asset editor instance interface, so that its window can be focused, for example. */
-	IAssetEditorInstance* GetInstanceInterface();
+	UE_API IAssetEditorInstance* GetInstanceInterface();
 
 	// UAssetEditor overrides
-	void GetObjectsToEdit(TArray<UObject*>& OutObjects) override;
-	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
+	UE_API void GetObjectsToEdit(TArray<UObject*>& OutObjects) override;
+	UE_API virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
 	// Note that things like CloseWindow, FocusWindow, and IsPrimaryEditor seem to be called
 	// on the toolkit, not the editor class, so they are overriden there.
@@ -62,3 +64,5 @@ protected:
 
 	friend class UUVEditorSubsystem;
 };
+
+#undef UE_API

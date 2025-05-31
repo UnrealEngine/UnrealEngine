@@ -10,7 +10,7 @@
  * is to keep the UI code as decoupled as possible from the API used to query it. It encapsulate the asynchronous code and provide a
  * simpler API to the UI.
  */
-class CONCERTSHAREDSLATE_API IConcertSessionBrowserController
+class IConcertSessionBrowserController
 {
 public:
 

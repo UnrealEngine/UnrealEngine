@@ -6,6 +6,8 @@
 #include "EngineAnalytics.h"
 #include "ToolTargets/UVEditorToolMeshInput.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 namespace UE
 {
 namespace Geometry
@@ -24,7 +26,7 @@ FAnalyticsEventAttribute AnalyticsEventAttributeEnum(const FString& AttributeNam
 
 UVEDITORTOOLS_API FString UVEditorAnalyticsEventName(const FString& ToolEventName);
 
-struct UVEDITORTOOLS_API FTargetAnalytics
+struct FTargetAnalytics
 {
 	int64 AllAssetsNumVertices = 0;
 	int64 AllAssetsNumTriangles = 0;
@@ -37,7 +39,7 @@ struct UVEDITORTOOLS_API FTargetAnalytics
 	TArray<int32> PerAssetActiveUVChannelNumVertices;
 	TArray<int32> PerAssetActiveUVChannelNumTriangles;
 
-	void AppendToAttributes(TArray<FAnalyticsEventAttribute>& Attributes, FString Prefix = "") const;
+	UE_API void AppendToAttributes(TArray<FAnalyticsEventAttribute>& Attributes, FString Prefix = "") const;
 };
 
 UVEDITORTOOLS_API FTargetAnalytics CollectTargetAnalytics(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& Targets);
@@ -46,3 +48,5 @@ UVEDITORTOOLS_API FTargetAnalytics CollectTargetAnalytics(const TArray<TObjectPt
 	
 } // end namespace Geometry
 } // end namespace UE
+
+#undef UE_API

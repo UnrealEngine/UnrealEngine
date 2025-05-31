@@ -13,6 +13,8 @@
 
 #include "UVEditorToolMeshInput.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UMaterialInterface;
 class UMeshOpPreviewWithBackgroundCompute;
 class UMeshElementsVisualizer;
@@ -33,8 +35,8 @@ PREDECLARE_GEOMETRY(class FDynamicMeshChange);
  * 
  * It's arguable whether this should even inherit from UToolTarget.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorToolMeshInput : public UToolTarget
+UCLASS(MinimalAPI)
+class UUVEditorToolMeshInput : public UToolTarget
 {
 	GENERATED_BODY()
 
@@ -125,7 +127,7 @@ public:
 	TFunction<FVector3d(const FVector2f&)> UVToVertPosition;
 	TFunction<FVector2f(const FVector3d&)> VertPositionToUV;
 
-	bool InitializeMeshes(UToolTarget* Target, 
+	UE_API bool InitializeMeshes(UToolTarget* Target, 
 		TSharedPtr<UE::Geometry::FDynamicMesh3> AppliedCanonicalIn,
 		UMeshOpPreviewWithBackgroundCompute* AppliedPreviewIn,
 		int32 AssetID, int32 UVLayerIndex,
@@ -134,7 +136,7 @@ public:
 		TFunction<FVector3d(const FVector2f&)> UVToVertPositionFuncIn,
 		TFunction<FVector2f(const FVector3d&)> VertPositionToUVFuncIn);
 
-	void Shutdown();
+	UE_API void Shutdown();
 
 	// Notes above the below convenience functions:
 	// 1. Passing nullptr for ChangedVids/ChagnedElementIDs/ChangedConnectivityTids means that all vids/elements/tids
@@ -158,13 +160,13 @@ public:
 
 	// Can be passed in as a ChangedVids/ChangedElements/ChangedConnectivityTids arguments as an equivalent of
 	// passing a pointer to an empty array.
-	static const TArray<int32>* const NONE_CHANGED_ARG;
+	static UE_API const TArray<int32>* const NONE_CHANGED_ARG;
 
 	/**
 	 * Updates UnwrapPreview UV Overlay from UnwrapPreview vert positions. Issues a NotifyDeferredEditCompleted
 	 * for both positions and UVs.
 	 */
-	void UpdateUnwrapPreviewOverlayFromPositions(const TArray<int32>* ChangedVids = nullptr, 
+	UE_API void UpdateUnwrapPreviewOverlayFromPositions(const TArray<int32>* ChangedVids = nullptr, 
 		const TArray<int32>* ChangedConnectivityTids = nullptr, const TArray<int32>* FastRenderUpdateTids = nullptr);
 
 	/**
@@ -174,7 +176,7 @@ public:
 	 * Doesn't broadcast because it is expected that this call is followed by another call that updates the rest of 
 	 * the input object.
 	 */
-	void UpdateUnwrapCanonicalOverlayFromPositions(const TArray<int32>* ChangedVids = nullptr, 
+	UE_API void UpdateUnwrapCanonicalOverlayFromPositions(const TArray<int32>* ChangedVids = nullptr, 
 		const TArray<int32>* ChangedConnectivityTids = nullptr);
 
 	/**
@@ -182,14 +184,14 @@ public:
 	 * a drag, etc, when we only care about updating the visible items.
 	 * Assumes that the overlay in UnwrapPreview is already updated.
 	 */
-	void UpdateAppliedPreviewFromUnwrapPreview(const TArray<int32>* ChangedVids = nullptr, 
+	UE_API void UpdateAppliedPreviewFromUnwrapPreview(const TArray<int32>* ChangedVids = nullptr, 
 		const TArray<int32>* ChangedConnectivityTids = nullptr, const TArray<int32>* FastRenderUpdateTids = nullptr);
 
 	/**
 	 * Updates only the UnwrapPreview from AppliedPreview, without updating the non-preview meshes. Useful for transient
 	 * updates when we only care about updating the visible items.
 	 */
-	void UpdateUnwrapPreviewFromAppliedPreview(
+	UE_API void UpdateUnwrapPreviewFromAppliedPreview(
 		const TArray<int32>* ChangedElementIDs = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
 		const TArray<int32>* FastRenderUpdateTids = nullptr);
 
@@ -197,13 +199,13 @@ public:
 	 * Updates the non-preview meshes from their preview counterparts. Useful, for instance, after the completion of a drag
 	 * to update the canonical objects.
 	 */
-	void UpdateCanonicalFromPreviews(const TArray<int32>* ChangedVids = nullptr, 
+	UE_API void UpdateCanonicalFromPreviews(const TArray<int32>* ChangedVids = nullptr, 
 		const TArray<int32>* ChangedConnectivityTids = nullptr, bool bBroadcast = true);
 
 	/**
 	 * Updates the preview meshes from their canonical counterparts. Useful mainly as a way to reset the previews.
 	 */
-	void UpdatePreviewsFromCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr,
+	UE_API void UpdatePreviewsFromCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr,
 		const TArray<int32>* FastRenderUpdateTids = nullptr);
 
 	/**
@@ -211,73 +213,75 @@ public:
 	 * Used to update everything when the applied preview was not being updated in tandem with the unwrap preview (otherwise one 
 	 * would use UpdateCanonicalFromPreviews).
 	 */
-	void UpdateAllFromUnwrapPreview(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
+	UE_API void UpdateAllFromUnwrapPreview(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
 		const TArray<int32>* FastRenderUpdateTids = nullptr, bool bBroadcast = true);
 
 	/**
 	 * Updates the other meshes using the mesh in UnwrapCanonical. Useful when immediately applying an operation that
 	 * operates directly on the unwrap mesh.
 	 */
-	void UpdateAllFromUnwrapCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
+	UE_API void UpdateAllFromUnwrapCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
 		const TArray<int32>* FastRenderUpdateTids = nullptr, bool bBroadcast = true);
 
 	/**
 	 * Updates the other meshes using the mesh in AppliedCanonical. Useful when switching UV layer indices or otherwise
 	 * resetting the collection from the "original" data.
 	 */
-	void UpdateAllFromAppliedCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
+	UE_API void UpdateAllFromAppliedCanonical(const TArray<int32>* ChangedVids = nullptr, const TArray<int32>* ChangedConnectivityTids = nullptr, 
 		const TArray<int32>* FastRenderUpdateTids = nullptr, bool bBroadcast = true);
 
 	/**
 	 * Updates the other meshes using the UV overlay in the live preview.
 	 */
-	void UpdateAllFromAppliedPreview(const TArray<int32>* ChangedElementIDs = nullptr, 
+	UE_API void UpdateAllFromAppliedPreview(const TArray<int32>* ChangedElementIDs = nullptr, 
 		const TArray<int32>* ChangedConnectivityTids = nullptr, const TArray<int32>* FastRenderUpdateTids = nullptr, bool bBroadcast = true);
 
 	/**
 	 * Uses the stored triangles/vertices in the mesh change to update everything from the canonical unwrap. 
 	 * Assumes the change has already been applied to the canonical unwrap.
 	 */
-	void UpdateFromCanonicalUnwrapUsingMeshChange(const UE::Geometry::FDynamicMeshChange& UnwrapCanonicalMeshChange, bool bBroadcast = true);
+	UE_API void UpdateFromCanonicalUnwrapUsingMeshChange(const UE::Geometry::FDynamicMeshChange& UnwrapCanonicalMeshChange, bool bBroadcast = true);
 
 	/**
 	 * Convert a vid in the unwrap mesh to the corresponding vid in the applied mesh (i.e., parent vertex of the
 	 * element corresponding to the unwrap vertex).
 	 */
-	int32 UnwrapVidToAppliedVid(int32 UnwrapVid);
+	UE_API int32 UnwrapVidToAppliedVid(int32 UnwrapVid);
 
 	/**
 	 * Get the unwrap vids corresponding to a given applied vid. These will be multiple if the vertex is
 	 * a seam vertex and therefore has multiple UV elements associated with it.
 	 */
-	void AppliedVidToUnwrapVids(int32 AppliedVid, TArray<int32>& UnwrapVidsOut);
+	UE_API void AppliedVidToUnwrapVids(int32 AppliedVid, TArray<int32>& UnwrapVidsOut);
 
 	/**
 	 * Returns whether or not the underlying source ToolTarget is still valid.
 	 * This is separated from IsValid, which also checks the ToolTarget, in case
 	 * we are interested in the status of just the ToolTarget.
 	*/
-	virtual bool IsToolTargetValid() const;
+	UE_API virtual bool IsToolTargetValid() const;
 
 	/**
 	 * Returns whether or not the canonical and preview meshes are still valid.
 	 * This is separated from IsValid, in case we are interested in the status
 	 * of just the canonical and preview meshes.
 	 */
-	virtual bool AreMeshesValid() const;
+	UE_API virtual bool AreMeshesValid() const;
 
 	// UToolTarget
-	virtual bool IsValid() const override;
+	UE_API virtual bool IsValid() const override;
 
 protected:	
 
 	/** 
 	* Returns the currently configured mesh attribute buffer flags enabled on this target for updating the unwrap previews
 	*/
-	virtual EMeshRenderAttributeFlags GetUnwrapUpdateAttributeFlags() const;
+	UE_API virtual EMeshRenderAttributeFlags GetUnwrapUpdateAttributeFlags() const;
 
 	/**
 	* Returns the currently configured mesh attribute buffer flags enabled on this target for updating the applied previews
 	*/
-	virtual EMeshRenderAttributeFlags GetAppliedUpdateAttributeFlags() const;
+	UE_API virtual EMeshRenderAttributeFlags GetAppliedUpdateAttributeFlags() const;
 };
+
+#undef UE_API

@@ -9,10 +9,12 @@
 
 #include "ObjectMixerEditorListMenuContext.generated.h"	
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 class UToolMenu;
 
-UCLASS()
-class OBJECTMIXEREDITOR_API UObjectMixerEditorListMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UObjectMixerEditorListMenuContext : public UObject
 {
 
 	GENERATED_BODY()
@@ -25,25 +27,27 @@ public:
 		TWeakPtr<class FObjectMixerEditorList> ListModelPtr;
 	};
 
-	static void RegisterFoldersOnlyContextMenu();
-	static void RegisterObjectMixerDynamicCollectionsContextMenuExtension(const FName& MenuName);
+	static UE_API void RegisterFoldersOnlyContextMenu();
+	static UE_API void RegisterObjectMixerDynamicCollectionsContextMenuExtension(const FName& MenuName);
 
 	FObjectMixerEditorListMenuContextData Data;
 
 private:
 
-	static bool DoesSelectionHaveType(const FObjectMixerEditorListMenuContextData& InData, UClass* Type);
-	static void AddCollectionWidget(const FName& Key, const FObjectMixerEditorListMenuContextData& ContextData, UToolMenu* Menu);
-	static void CreateSelectCollectionsSubMenu(UToolMenu* Menu, FObjectMixerEditorListMenuContextData ContextData);
-	static void AddCollectionsMenuItem(UToolMenu* InMenu, const FObjectMixerEditorListMenuContextData& ContextData);
-	static void OnTextCommitted(const FText& InText, ETextCommit::Type InCommitType, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API bool DoesSelectionHaveType(const FObjectMixerEditorListMenuContextData& InData, UClass* Type);
+	static UE_API void AddCollectionWidget(const FName& Key, const FObjectMixerEditorListMenuContextData& ContextData, UToolMenu* Menu);
+	static UE_API void CreateSelectCollectionsSubMenu(UToolMenu* Menu, FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API void AddCollectionsMenuItem(UToolMenu* InMenu, const FObjectMixerEditorListMenuContextData& ContextData);
+	static UE_API void OnTextCommitted(const FText& InText, ETextCommit::Type InCommitType, const FObjectMixerEditorListMenuContextData ContextData);
 	
-	static void OnCollectionMenuEntryCheckStateChanged(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
-	static void AddObjectsToCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
-	static void RemoveObjectsFromCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
-	static bool AreAllObjectsInCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
-	static ECheckBoxState GetCheckStateForCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API void OnCollectionMenuEntryCheckStateChanged(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API void AddObjectsToCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API void RemoveObjectsFromCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API bool AreAllObjectsInCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
+	static UE_API ECheckBoxState GetCheckStateForCollection(const FName Key, const FObjectMixerEditorListMenuContextData ContextData);
 
-	static FToolMenuEntry MakeCustomEditMenu(const FObjectMixerEditorListMenuContextData& ContextData);
-	static void ReplaceEditSubMenu(const FObjectMixerEditorListMenuContextData& ContextData);
+	static UE_API FToolMenuEntry MakeCustomEditMenu(const FObjectMixerEditorListMenuContextData& ContextData);
+	static UE_API void ReplaceEditSubMenu(const FObjectMixerEditorListMenuContextData& ContextData);
 };
+
+#undef UE_API

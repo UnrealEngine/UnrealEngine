@@ -10,7 +10,7 @@
 DECLARE_MULTICAST_DELEGATE(FOnBeginEditConcertSessionNameRequest)
 
 /** An item that represents a session, i.e. has session info. */
-class CONCERTSHAREDSLATE_API FConcertSessionTreeItem : public FConcertTreeItem
+class FConcertSessionTreeItem : public FConcertTreeItem
 {
 public:
 	enum class EType

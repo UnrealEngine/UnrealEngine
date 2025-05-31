@@ -7,10 +7,12 @@
 #include "SceneOutlinerDragDrop.h"
 #include "Templates/SubclassOf.h"
 
+#define UE_API COLORGRADINGEDITOR_API
+
 class UClass;
 
 /** Interface to configure how an object is displayed in the Color Grading panel's outliner */
-struct COLORGRADINGEDITOR_API IColorGradingMixerObjectHierarchyConfig : public TSharedFromThis<IColorGradingMixerObjectHierarchyConfig>
+struct IColorGradingMixerObjectHierarchyConfig : public TSharedFromThis<IColorGradingMixerObjectHierarchyConfig>
 {
 public:
 	virtual ~IColorGradingMixerObjectHierarchyConfig() {}
@@ -49,7 +51,7 @@ DECLARE_DELEGATE_RetVal(TSharedRef<IColorGradingMixerObjectHierarchyConfig>, FGe
 /**
  * Contains functions for controlling which classes can be managed from the Color Grading panel's ObjectMixer-based hierarchy panel
  */
-struct COLORGRADINGEDITOR_API FColorGradingMixerObjectFilterRegistry
+struct FColorGradingMixerObjectFilterRegistry
 {
 public:
 
@@ -81,18 +83,20 @@ public:
 	static const TSet<TSubclassOf<AActor>>& GetActorClassesToPlace() { return ActorClassesToPlace; }
 
 	/** Get the hierarchy configuration for a class, or null if none was provided */
-	static const IColorGradingMixerObjectHierarchyConfig* GetClassHierarchyConfig(TSubclassOf<AActor> Class);
+	static UE_API const IColorGradingMixerObjectHierarchyConfig* GetClassHierarchyConfig(TSubclassOf<AActor> Class);
 
 private:
 	/** Set of classes that can be seen in the object panel */
-	inline static TSet<UClass*> ObjectClassesToFilter;
+	UE_API inline static TSet<UClass*> ObjectClassesToFilter;
 
 	/** Set of classes that can be placed from the object panel */
-	inline static TSet<TSubclassOf<AActor>> ActorClassesToPlace;
+	UE_API inline static TSet<TSubclassOf<AActor>> ActorClassesToPlace;
 
 	/** Map from object class to hierarchy configuration, if provided */
-	inline static TMap<TWeakObjectPtr<UClass>, FGetObjectHierarchyConfig> HierarchyConfigs;
+	UE_API inline static TMap<TWeakObjectPtr<UClass>, FGetObjectHierarchyConfig> HierarchyConfigs;
 
 	/** Map from object class to hierarchy configuration instance. If null, none exist for the class */
-	inline static TMap<TWeakObjectPtr<UClass>, TSharedPtr<IColorGradingMixerObjectHierarchyConfig>> HierarchyConfigInstances;
+	UE_API inline static TMap<TWeakObjectPtr<UClass>, TSharedPtr<IColorGradingMixerObjectHierarchyConfig>> HierarchyConfigInstances;
 };
+
+#undef UE_API

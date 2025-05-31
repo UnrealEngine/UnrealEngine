@@ -5,9 +5,11 @@
 #include "ContentBrowserItemData.h"
 #include "AssetRegistry/AssetData.h"
 
+#define UE_API CONTENTBROWSERCLASSDATASOURCE_API
+
 class FAssetThumbnail;
 
-class CONTENTBROWSERCLASSDATASOURCE_API FContentBrowserClassFolderItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserClassFolderItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	explicit FContentBrowserClassFolderItemDataPayload(const FName InInternalPath)
@@ -20,7 +22,7 @@ public:
 		return InternalPath;
 	}
 
-	const FString& GetFilename() const;
+	UE_API const FString& GetFilename() const;
 
 private:
 	FName InternalPath;
@@ -29,10 +31,10 @@ private:
 	mutable FString CachedFilename;
 };
 
-class CONTENTBROWSERCLASSDATASOURCE_API FContentBrowserClassFileItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserClassFileItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
-	FContentBrowserClassFileItemDataPayload(const FName InInternalPath, UClass* InClass);
+	UE_API FContentBrowserClassFileItemDataPayload(const FName InInternalPath, UClass* InClass);
 
 	FName GetInternalPath() const
 	{
@@ -49,9 +51,9 @@ public:
 		return AssetData;
 	}
 
-	const FString& GetFilename() const;
+	UE_API const FString& GetFilename() const;
 
-	void UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
+	UE_API void UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
 
 private:
 	FName InternalPath;
@@ -63,3 +65,5 @@ private:
 	mutable bool bHasCachedFilename = false;
 	mutable FString CachedFilename;
 };
+
+#undef UE_API

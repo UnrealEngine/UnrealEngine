@@ -11,6 +11,8 @@
 #include "Engine/AssetManagerTypes.h"
 #include "CollectionManagerTypes.h"
 
+#define UE_API ASSETMANAGEREDITOR_API
+
 class ICollectionContainer;
 class FUICommandList;
 class FUICommandInfo;
@@ -52,7 +54,7 @@ class SWidget;
 struct FAssetData;
 
 /** Struct containing the information about currently investigated asset context */
-struct ASSETMANAGEREDITOR_API FAssetManagerEditorRegistrySource
+struct FAssetManagerEditorRegistrySource
 {
 	/** Display name of the source, equal to target Platform, Editor, or Custom */
 	FString SourceName;
@@ -86,10 +88,10 @@ public:
 	TMap<int32, FAssetManagerChunkInfo> ChunkAssignments;
 
 	/** If SourceName matches this, this is the editor */
-	static const FString EditorSourceName;
+	static UE_API const FString EditorSourceName;
 
 	/** If SourceName matches this, this is the custom source loaded from an arbitrary path */
-	static const FString CustomSourceName;
+	static UE_API const FString CustomSourceName;
 
 	FAssetManagerEditorRegistrySource()
 		: TargetPlatform(nullptr)
@@ -198,7 +200,7 @@ public:
 	}
 
 	// grabs the SourceTimestamp from the asset registry file changed times.
-	void LoadRegistryTimestamp();
+	UE_API void LoadRegistryTimestamp();
 
 	// Functions to forward on to the RegistryState, either the owned one or the editor's global State.
 	FAssetData GetAssetByObjectPath(const FSoftObjectPath& ObjectPath) const
@@ -295,7 +297,7 @@ public:
 /**
  * The Asset Manager Editor module handles creating UI for asset management and exposes several commands
  */
-class ASSETMANAGEREDITOR_API IAssetManagerEditorModule : public IModuleInterface
+class IAssetManagerEditorModule : public IModuleInterface
 {
 public:
 	/**
@@ -326,7 +328,7 @@ public:
 	 * @param bAllowClear If true, add None option to top
 	 * @param bAlowAll If true, add All Types option to bottom, returns AllPrimaryAssetTypes if selected
 	 */
-	static TSharedRef<SWidget> MakePrimaryAssetTypeSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetType OnSetType, bool bAllowClear = true, bool bAllowAll = false);
+	static UE_API TSharedRef<SWidget> MakePrimaryAssetTypeSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetType OnSetType, bool bAllowClear = true, bool bAllowAll = false);
 
 	/** 
 	 * Creates a simple version of a Primary Asset Id selector, not bound to a PropertyHandle
@@ -334,49 +336,49 @@ public:
 	 * @param OnSetId Delegate called when id is changed
 	 * @param bAllowClear If true, add None option to top
 	 */
-	static TSharedRef<SWidget> MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear = true, 
+	static UE_API TSharedRef<SWidget> MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear = true, 
 		TArray<FPrimaryAssetType> AllowedTypes = TArray<FPrimaryAssetType>(), TArray<const UClass*> AllowedClasses = TArray<const UClass*>(), TArray<const UClass*> DisallowedClasses = TArray<const UClass*>()
 	);
 
 	/** Called to get list of valid primary asset types */
-	static void GeneratePrimaryAssetTypeComboBoxStrings(TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems, bool bAllowClear, bool bAllowAll);
+	static UE_API void GeneratePrimaryAssetTypeComboBoxStrings(TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems, bool bAllowClear, bool bAllowAll);
 
 	/** Called for asset picker to see rather to show asset */
-	static bool OnShouldFilterPrimaryAsset(const FAssetData& InAssetData, TArray<FPrimaryAssetType> AllowedTypes);
+	static UE_API bool OnShouldFilterPrimaryAsset(const FAssetData& InAssetData, TArray<FPrimaryAssetType> AllowedTypes);
 
 	/** Creates fake AssetData to represent chunks */
-	static FAssetData CreateFakeAssetDataFromChunkId(int32 ChunkID);
+	static UE_API FAssetData CreateFakeAssetDataFromChunkId(int32 ChunkID);
 
 	/** Returns >= 0 if this is a fake chunk AssetData, otherwise INDEX_NONE */
-	static int32 ExtractChunkIdFromFakeAssetData(const FAssetData& InAssetData);
+	static UE_API int32 ExtractChunkIdFromFakeAssetData(const FAssetData& InAssetData);
 
 	/** Creates fake AssetData to represent a primary asset */
-	static FAssetData CreateFakeAssetDataFromPrimaryAssetId(const FPrimaryAssetId& PrimaryAssetId);
+	static UE_API FAssetData CreateFakeAssetDataFromPrimaryAssetId(const FPrimaryAssetId& PrimaryAssetId);
 
 	/** Returns valid PrimaryAssetId if this is a fake AssetData for a primary asset */
-	static FPrimaryAssetId ExtractPrimaryAssetIdFromFakeAssetData(const FAssetData& InAssetData);
+	static UE_API FPrimaryAssetId ExtractPrimaryAssetIdFromFakeAssetData(const FAssetData& InAssetData);
 
 	/** Parses a list of AssetData and extracts AssetIdentifiers, handles the fake asset data */
-	static void ExtractAssetIdentifiersFromAssetDataList(const TArray<FAssetData>& AssetDataList, TArray<FAssetIdentifier>& OutAssetIdentifiers);
+	static UE_API void ExtractAssetIdentifiersFromAssetDataList(const TArray<FAssetData>& AssetDataList, TArray<FAssetIdentifier>& OutAssetIdentifiers);
 
 	/** Fake package path used by placeholder asset data, has primary asset ID added to it to set package name */
-	static const FName PrimaryAssetFakeAssetDataPackagePath;
+	static UE_API const FName PrimaryAssetFakeAssetDataPackagePath;
 
 	/** Specific package path inside PrimaryAssetFakeAssetDataPackagePath representing chunks */
-	static const FName ChunkFakeAssetDataPackageName;
+	static UE_API const FName ChunkFakeAssetDataPackageName;
 	
 	/** Fake type returned from type combo box to mean all types */
-	static const FPrimaryAssetType AllPrimaryAssetTypes;
+	static UE_API const FPrimaryAssetType AllPrimaryAssetTypes;
 
 	/** Custom column names */
-	static const FName ResourceSizeName;
-	static const FName DiskSizeName;
-	static const FName ManagedResourceSizeName;
-	static const FName ManagedDiskSizeName;
-	static const FName TotalUsageName;
-	static const FName CookRuleName;
-	static const FName ChunksName;
-	static const FName PluginName;
+	static UE_API const FName ResourceSizeName;
+	static UE_API const FName DiskSizeName;
+	static UE_API const FName ManagedResourceSizeName;
+	static UE_API const FName ManagedDiskSizeName;
+	static UE_API const FName TotalUsageName;
+	static UE_API const FName CookRuleName;
+	static UE_API const FName ChunksName;
+	static UE_API const FName PluginName;
 
 	/** Gets the value of a "virtual" column for an asset data, this will query the AssetManager for you and takes current platform into account. Returns true and sets out parameter if found */
 	virtual bool GetStringValueForCustomColumn(const FAssetData& AssetData, FName ColumnName, FString& OutValue, const FAssetManagerEditorRegistrySource* OverrideRegistrySource = nullptr) = 0;
@@ -454,3 +456,5 @@ public:
 	/* Return a UToolsMenu generated widget containing the asset source control context menu. */
 	virtual TSharedRef<SWidget> CreateAssetSourceControlContextMenu(const TArray<FAssetData>& SelectedAssets) = 0;
 };
+
+#undef UE_API

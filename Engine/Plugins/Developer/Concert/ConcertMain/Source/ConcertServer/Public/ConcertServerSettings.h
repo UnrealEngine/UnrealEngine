@@ -12,6 +12,8 @@
 #include "ConcertVersion.h"
 #include "ConcertServerSettings.generated.h"
 
+#define UE_API CONCERTSERVER_API
+
 USTRUCT()
 struct FConcertServerSettings
 {
@@ -26,12 +28,12 @@ struct FConcertServerSettings
 	int32 SessionTickFrequencySeconds = 1;
 };
 
-UCLASS(config=Engine)
-class CONCERTSERVER_API UConcertServerConfig : public UObject
+UCLASS(MinimalAPI, config=Engine)
+class UConcertServerConfig : public UObject
 {
 	GENERATED_BODY()
 public:
-	UConcertServerConfig();
+	UE_API UConcertServerConfig();
 
 	/**
 	 * If true, instruct the server to auto-archive sessions that were left in the working directory because the server did not exit properly rather than
@@ -123,3 +125,5 @@ public:
 	UPROPERTY(config)
 	bool bMountDefaultSessionRepository = true;
 };
+
+#undef UE_API

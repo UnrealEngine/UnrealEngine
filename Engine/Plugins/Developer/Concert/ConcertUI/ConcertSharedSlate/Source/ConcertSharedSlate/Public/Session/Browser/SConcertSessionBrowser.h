@@ -12,6 +12,8 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class FConcertActiveGroupTreeItem;
 class FConcertArchivedGroupTreeItem;
 class FConcertTreeItem;
@@ -37,24 +39,24 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FCanRemoveSessions, const TArray<TSharedP
  * Enables the user to browse/search/filter/sort active and archived sessions, create new session,
  * archive active sessions, restore archived sessions, join a session and open the settings dialog.
  */
-class CONCERTSHAREDSLATE_API SConcertSessionBrowser : public SCompoundWidget
+class SConcertSessionBrowser : public SCompoundWidget
 {
 public:
 	
-	struct CONCERTSHAREDSLATE_API ControlButtonExtensionHooks
+	struct ControlButtonExtensionHooks
 	{
 		/** Contains: Create Session */
-		static const FName BeforeSeparator;
+		static UE_API const FName BeforeSeparator;
 		/** Just separates the two */
-		static const FName Separator;
+		static UE_API const FName Separator;
 		/** Contains: Restore, Archive, Delete */
-		static const FName AfterSeparator;
+		static UE_API const FName AfterSeparator;
 	};
 
-	struct CONCERTSHAREDSLATE_API SessionContextMenuExtensionHooks
+	struct SessionContextMenuExtensionHooks
 	{
 		/** Contains: Archive (ActiveSession), Restore (ArchivedSession), Rename, Delete  */
-		static const FName ManageSession;
+		static UE_API const FName ManageSession;
 	};
 	
 	SLATE_BEGIN_ARGS(SConcertSessionBrowser) { }
@@ -98,16 +100,16 @@ public:
 	* @param InController The controller used to send queries from the UI - represents controller in mode-view-controller pattern.
 	* @param[in,out] InSearchText The text to set in the search box and to remember (as output). Cannot be null.
 	*/
-	void Construct(const FArguments& InArgs, TSharedRef<IConcertSessionBrowserController> InController, TSharedPtr<FText> InSearchText);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<IConcertSessionBrowserController> InController, TSharedPtr<FText> InSearchText);
 
 	//~ Begin SWidget Interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 	
-	void RefreshSessionList();
+	UE_API void RefreshSessionList();
 	bool HasAnySessions() const { return Sessions.Num() > 0; }
-	TArray<TSharedPtr<FConcertSessionTreeItem>> GetSelectedItems() const;
+	UE_API TArray<TSharedPtr<FConcertSessionTreeItem>> GetSelectedItems() const;
 
 	bool IsNewButtonEnabled() const { return IsNewButtonEnabledInternal(); }
 	bool IsRestoreButtonEnabled() const { return IsRestoreButtonEnabledInternal(); }
@@ -129,83 +131,83 @@ private:
 	};
 	
 	// Layout the 'session|details' split view.
-	TSharedRef<SWidget> MakeBrowserContent(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> MakeBrowserContent(const FArguments& InArgs);
 	
-	void OnGetChildren(TSharedPtr<FConcertTreeItem> InItem, TArray<TSharedPtr<FConcertTreeItem>>& OutChildren);
+	UE_API void OnGetChildren(TSharedPtr<FConcertTreeItem> InItem, TArray<TSharedPtr<FConcertTreeItem>>& OutChildren);
 
 	// Layout the sessions view and controls.
-	TSharedRef<SWidget> MakeControlBar(const FArguments& InArgs);
-	TSharedRef<SWidget> MakeButtonBar(const FArguments& InArgs);
-	TSharedRef<SWidget> MakeSessionTableView(const FArguments& InArgs);
-	TSharedRef<SWidget> MakeSessionTableFooter();
-	TSharedRef<ITableRow> OnGenerateSessionRowWidget(TSharedPtr<FConcertTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<SWidget> MakeControlBar(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> MakeButtonBar(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> MakeSessionTableView(const FArguments& InArgs);
+	UE_API TSharedRef<SWidget> MakeSessionTableFooter();
+	UE_API TSharedRef<ITableRow> OnGenerateSessionRowWidget(TSharedPtr<FConcertTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 
 	// Creates row widgets for session list view, validates user inputs and forward user requests for processing to a delegate function implemented by this class.
-	TSharedRef<ITableRow> MakeActiveSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> MakeArchivedSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> MakeNewSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& NewItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> MakeRestoreSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& RestoreItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> MakeSaveSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> MakeGroupRowWidget(const TSharedPtr<FConcertTreeItem>& GroupItem, const TSharedRef<STableViewBase>& OwnerTable); 
+	UE_API TSharedRef<ITableRow> MakeActiveSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeArchivedSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeNewSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& NewItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeRestoreSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& RestoreItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeSaveSessionRowWidget(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeGroupRowWidget(const TSharedPtr<FConcertTreeItem>& GroupItem, const TSharedRef<STableViewBase>& OwnerTable); 
 
 	// Creates the contextual menu when right clicking a session list view row.
-	TSharedPtr<SWidget> MakeTableContextualMenu();
-	TSharedRef<SWidget> MakeViewOptionsComboButtonMenu();
+	UE_API TSharedPtr<SWidget> MakeTableContextualMenu();
+	UE_API TSharedRef<SWidget> MakeViewOptionsComboButtonMenu();
 
 	// The buttons above the session view.
-	bool IsNewButtonEnabledInternal() const;
-	bool IsRestoreButtonEnabledInternal() const;
-	bool IsArchiveButtonEnabledInternal() const;
-	bool IsRenameButtonEnabledInternal() const;
-	bool IsDeleteButtonEnabledInternal() const;
-	FReply OnNewButtonClicked();
-	FReply OnRestoreButtonClicked();
-	FReply OnArchiveButtonClicked();
-	FReply OnDeleteButtonClicked();
-	void OnBeginEditingSessionName(TSharedPtr<FConcertSessionTreeItem> Item);
+	UE_API bool IsNewButtonEnabledInternal() const;
+	UE_API bool IsRestoreButtonEnabledInternal() const;
+	UE_API bool IsArchiveButtonEnabledInternal() const;
+	UE_API bool IsRenameButtonEnabledInternal() const;
+	UE_API bool IsDeleteButtonEnabledInternal() const;
+	UE_API FReply OnNewButtonClicked();
+	UE_API FReply OnRestoreButtonClicked();
+	UE_API FReply OnArchiveButtonClicked();
+	UE_API FReply OnDeleteButtonClicked();
+	UE_API void OnBeginEditingSessionName(TSharedPtr<FConcertSessionTreeItem> Item);
 
 	// Manipulates the sessions view (the array and the UI).
-	void OnSessionSelectionChanged(TSharedPtr<FConcertTreeItem> SelectedSession, ESelectInfo::Type SelectInfo);
-	void OnSessionSelectionChanged(TSharedPtr<FConcertSessionTreeItem> SelectedSession, ESelectInfo::Type SelectInfo);
-	void InsertNewSessionEditableRowInternal();
-	void InsertRestoreSessionAsEditableRowInternal(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem);
-	void InsertArchiveSessionAsEditableRow(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem);
-	void InsertEditableSessionRow(TSharedPtr<FConcertSessionTreeItem> EditableItem, TSharedPtr<FConcertSessionTreeItem> ParentItem);
-	void RemoveSessionRow(const TSharedPtr<FConcertSessionTreeItem>& Item);
+	UE_API void OnSessionSelectionChanged(TSharedPtr<FConcertTreeItem> SelectedSession, ESelectInfo::Type SelectInfo);
+	UE_API void OnSessionSelectionChanged(TSharedPtr<FConcertSessionTreeItem> SelectedSession, ESelectInfo::Type SelectInfo);
+	UE_API void InsertNewSessionEditableRowInternal();
+	UE_API void InsertRestoreSessionAsEditableRowInternal(const TSharedPtr<FConcertSessionTreeItem>& ArchivedItem);
+	UE_API void InsertArchiveSessionAsEditableRow(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem);
+	UE_API void InsertEditableSessionRow(TSharedPtr<FConcertSessionTreeItem> EditableItem, TSharedPtr<FConcertSessionTreeItem> ParentItem);
+	UE_API void RemoveSessionRow(const TSharedPtr<FConcertSessionTreeItem>& Item);
 
 	// Sessions sorting. (Sorts the session view)
-	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
-	EColumnSortPriority::Type GetColumnSortPriority(const FName ColumnId) const;
-	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
-	void EnsureEditableParentChildOrder();
+	UE_API EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	UE_API EColumnSortPriority::Type GetColumnSortPriority(const FName ColumnId) const;
+	UE_API void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+	UE_API void EnsureEditableParentChildOrder();
 
 	// Sessions filtering. (Filters the session view)
-	void OnSearchTextChanged(const FText& InFilterText);
-	void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
-	void OnFilterMenuChecked(const FName MenuName);
-	void PopulateSearchStrings(const FConcertSessionTreeItem& Item, TArray<FString>& OutSearchStrings) const;
-	bool IsFilteredOut(const FConcertSessionTreeItem& Item) const;
-	FText HighlightSearchText() const;
+	UE_API void OnSearchTextChanged(const FText& InFilterText);
+	UE_API void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
+	UE_API void OnFilterMenuChecked(const FName MenuName);
+	UE_API void PopulateSearchStrings(const FConcertSessionTreeItem& Item, TArray<FString>& OutSearchStrings) const;
+	UE_API bool IsFilteredOut(const FConcertSessionTreeItem& Item) const;
+	UE_API FText HighlightSearchText() const;
 
 	// Passes the user requests to FConcertBrowserController.
-	void RequestCreateSession(const TSharedPtr<FConcertSessionTreeItem>& NewItem);
-	void RequestArchiveSession(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem, const FString& ArchiveName);
-	void RequestRestoreSession(const TSharedPtr<FConcertSessionTreeItem>& RestoreItem, const FString& SessionName);
-	void RequestRenameSession(const TSharedPtr<FConcertSessionTreeItem>& RenamedItem, const FString& NewName);
-	void RequestDeleteSessions(const TArray<TSharedPtr<FConcertSessionTreeItem>>& ItemsToDelete);
+	UE_API void RequestCreateSession(const TSharedPtr<FConcertSessionTreeItem>& NewItem);
+	UE_API void RequestArchiveSession(const TSharedPtr<FConcertSessionTreeItem>& ActiveItem, const FString& ArchiveName);
+	UE_API void RequestRestoreSession(const TSharedPtr<FConcertSessionTreeItem>& RestoreItem, const FString& SessionName);
+	UE_API void RequestRenameSession(const TSharedPtr<FConcertSessionTreeItem>& RenamedItem, const FString& NewName);
+	UE_API void RequestDeleteSessions(const TArray<TSharedPtr<FConcertSessionTreeItem>>& ItemsToDelete);
 
-	TSharedPtr<IConcertSessionBrowserController> GetController() const;
+	UE_API TSharedPtr<IConcertSessionBrowserController> GetController() const;
 
-	bool IsGroupItem(const TSharedPtr<FConcertTreeItem>& TreeItem) const;
+	UE_API bool IsGroupItem(const TSharedPtr<FConcertTreeItem>& TreeItem) const;
 
 	// Modifying sessions arrays
-	void ResetSessions();
-	void AddSession(TSharedPtr<FConcertSessionTreeItem> Session);
-	void InsertSessionAtBeginning(TSharedPtr<FConcertSessionTreeItem> NewSession);
-	void InsertSessionAfterParent(TSharedPtr<FConcertSessionTreeItem> NewSession, TSharedPtr<FConcertSessionTreeItem> Parent);
-	EInsertPosition InsertSessionAfterParentIfAvailableOrAtBeginning(TSharedPtr<FConcertSessionTreeItem> NewSession, TSharedPtr<FConcertSessionTreeItem> Parent);
-	void RemoveSession(TSharedPtr<FConcertSessionTreeItem> Session);
-	void SortSessionList();
+	UE_API void ResetSessions();
+	UE_API void AddSession(TSharedPtr<FConcertSessionTreeItem> Session);
+	UE_API void InsertSessionAtBeginning(TSharedPtr<FConcertSessionTreeItem> NewSession);
+	UE_API void InsertSessionAfterParent(TSharedPtr<FConcertSessionTreeItem> NewSession, TSharedPtr<FConcertSessionTreeItem> Parent);
+	UE_API EInsertPosition InsertSessionAfterParentIfAvailableOrAtBeginning(TSharedPtr<FConcertSessionTreeItem> NewSession, TSharedPtr<FConcertSessionTreeItem> Parent);
+	UE_API void RemoveSession(TSharedPtr<FConcertSessionTreeItem> Session);
+	UE_API void SortSessionList();
 
 private:
 	
@@ -266,3 +268,5 @@ private:
 	TArray<TSharedPtr<FConcertSessionClientInfo>> Clients;
 	TSharedPtr<SExpandableArea> ClientsArea;
 };
+
+#undef UE_API

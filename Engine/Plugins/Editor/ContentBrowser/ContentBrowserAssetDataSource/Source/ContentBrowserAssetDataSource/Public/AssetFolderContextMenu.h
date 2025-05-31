@@ -4,13 +4,15 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API CONTENTBROWSERASSETDATASOURCE_API
+
 class UToolMenu;
 
-class CONTENTBROWSERASSETDATASOURCE_API FAssetFolderContextMenu : public TSharedFromThis<FAssetFolderContextMenu>
+class FAssetFolderContextMenu : public TSharedFromThis<FAssetFolderContextMenu>
 {
 public:
 	UE_DEPRECATED(5.1, "Use the new overload.")
-	void MakeContextMenu(
+	UE_API void MakeContextMenu(
 		UToolMenu* InMenu,
 		const TArray<FString>& InSelectedPackagePaths
 	);
@@ -21,7 +23,7 @@ public:
 	 * @param InSelectedPackagePaths The path of the selected folders
 	 * @param InSelectedPackages The package names of the selected asset item. Empty if the selection is only some folder items.
 	 */
-	void MakeContextMenu(
+	UE_API void MakeContextMenu(
 		UToolMenu* InMenu,
 		const TArray<FString>& InSelectedPackagePaths,
 		const TArray<FString>& InSelectedPackages
@@ -29,16 +31,16 @@ public:
 
 private:
 	/** Makes the asset tree context menu widget */
-	void AddMenuOptions(UToolMenu* Menu);
+	UE_API void AddMenuOptions(UToolMenu* Menu);
 
 	/** Handler for when "Migrate Folder" is selected */
-	void ExecuteMigrateFolder();
+	UE_API void ExecuteMigrateFolder();
 
 	/** Handler for when "Fix up Redirectors in Folder" is selected */
-	void ExecuteFixUpRedirectorsInFolder();
+	UE_API void ExecuteFixUpRedirectorsInFolder();
 
 	/** Gets the first selected path, if it exists */
-	FString GetFirstSelectedPath() const;
+	UE_API FString GetFirstSelectedPath() const;
 
 private:
 	TArray<FString> SelectedPaths;
@@ -46,3 +48,5 @@ private:
 	// Not null if the selection contained some assets also
 	TArray<FString> SelectedPackages;
 };
+
+#undef UE_API

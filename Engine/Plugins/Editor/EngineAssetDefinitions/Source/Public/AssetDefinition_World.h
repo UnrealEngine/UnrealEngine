@@ -8,14 +8,16 @@
 #include "Styling/AppStyle.h"
 #include "AssetDefinition_World.generated.h"
 
+#define UE_API ENGINEASSETDEFINITIONS_API
+
 enum class EAssetCommandResult : uint8;
 struct FAssetActivateArgs;
 struct FAssetCategoryPath;
 struct FAssetOpenArgs;
 struct FAssetSupportResponse;
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_World : public UAssetDefinitionDefault
+UCLASS(MinimalAPI)
+class UAssetDefinition_World : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
@@ -24,18 +26,20 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_World", "Level"); }
 	virtual FLinearColor GetAssetColor() const override { return FAppStyle::Get().GetColor("LevelEditor.AssetColor"); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UWorld::StaticClass(); }
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
+	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 
-	virtual TArray<FAssetData> PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const override;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
-	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
+	UE_API virtual TArray<FAssetData> PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const override;
+	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	UE_API virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
 	
-	virtual FAssetSupportResponse CanRename(const FAssetData& InAsset) const override;
-	virtual FAssetSupportResponse CanDuplicate(const FAssetData& InAsset) const override;
+	UE_API virtual FAssetSupportResponse CanRename(const FAssetData& InAsset) const override;
+	UE_API virtual FAssetSupportResponse CanDuplicate(const FAssetData& InAsset) const override;
 
-	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAsset) const override;
+	UE_API virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAsset) const override;
 	// UAssetDefinition End
 	
 public:
-	bool IsPartitionWorldInUse(const FAssetData& InAsset) const;
+	UE_API bool IsPartitionWorldInUse(const FAssetData& InAsset) const;
 };
+
+#undef UE_API

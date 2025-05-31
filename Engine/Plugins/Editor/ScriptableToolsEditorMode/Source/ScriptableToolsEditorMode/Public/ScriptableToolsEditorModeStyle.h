@@ -6,19 +6,21 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyle.h"
 
-class SCRIPTABLETOOLSEDITORMODE_API FScriptableToolsEditorModeStyle
+#define UE_API SCRIPTABLETOOLSEDITORMODE_API
+
+class FScriptableToolsEditorModeStyle
 {
 public:
-	static void Initialize();
+	static UE_API void Initialize();
 
-	static void Shutdown();
+	static UE_API void Shutdown();
 
-	static TSharedPtr< class ISlateStyle > Get();
+	static UE_API TSharedPtr< class ISlateStyle > Get();
 
-	static FName GetStyleSetName();
+	static UE_API FName GetStyleSetName();
 
 	// use to access icons defined by the style set by name, eg GetBrush("BrushFalloffIcons.Smooth")
-	static const FSlateBrush* GetBrush(FName PropertyName, const ANSICHAR* Specifier = NULL);
+	static UE_API const FSlateBrush* GetBrush(FName PropertyName, const ANSICHAR* Specifier = NULL);
 
 
 	// Try to find a png or svg icon at FileNameWithPath and register it in the style set with the given StyleIconIdentifier,
@@ -31,12 +33,14 @@ public:
 	// the user enters as (eg) a property/etc. To help with debugging, this path can be provided as ExternalRelativePath,
 	// and it will be printed out instead of the absolute path as part of the log error message.
 	//
-	static bool TryRegisterCustomIcon(FName StyleIconIdentifier, FString FileNameWithPath, FString ExternalRelativePath);
+	static UE_API bool TryRegisterCustomIcon(FName StyleIconIdentifier, FString FileNameWithPath, FString ExternalRelativePath);
 
 
 private:
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
 
 private:
-	static TSharedPtr< class FSlateStyleSet > StyleSet;
+	static UE_API TSharedPtr< class FSlateStyleSet > StyleSet;
 };
+
+#undef UE_API

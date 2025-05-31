@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ConcertMessageData.h"
 
+#define UE_API CONCERTSYNCCLIENT_API
+
 struct FConcertSessionActivity;
 class IConcertClient;
 
@@ -12,7 +14,7 @@ class IConcertClient;
  * Streams an archived session activities asynchronously and caches them until the client poll and consume them synchronously. The
  * streams also caches the corresponding client info for lookup.
  */
-class CONCERTSYNCCLIENT_API FConcertActivityStream
+class FConcertActivityStream
 {
 public:
 	/**
@@ -24,7 +26,7 @@ public:
 	 * @param InBufferSize The stream buffer cache size. The stream will fill its buffer and stop pulling them from the server until some activities are consumed.
 	 * @see FConcertClientSessionActivity
 	 */
-	FConcertActivityStream(TWeakPtr<IConcertClient, ESPMode::ThreadSafe> InConcertClient, const FGuid& InAdminEndpointId, const FGuid& InSessionId, bool bInIncludeActivityDetails, uint32 InBufferSize = 1024);
+	UE_API FConcertActivityStream(TWeakPtr<IConcertClient, ESPMode::ThreadSafe> InConcertClient, const FGuid& InAdminEndpointId, const FGuid& InSessionId, bool bInIncludeActivityDetails, uint32 InBufferSize = 1024);
 
 	/**
 	 * Reads all buffered activities. Call this function periodically (between frames, not in a tight loop). Every times this function is called,
@@ -35,14 +37,14 @@ public:
 	 * @param OutErrorMsg Contains the last error message, if any or an empty text.
 	 * @return True if all activities were consumed, false otherwise.
 	 */
-	bool Read(TArray<TSharedPtr<FConcertSessionActivity>>& InOutActivities, int32& OutReadCount, FText& OutErrorMsg);
+	UE_API bool Read(TArray<TSharedPtr<FConcertSessionActivity>>& InOutActivities, int32& OutReadCount, FText& OutErrorMsg);
 
 	/** Returns the client info corresponding to an activities. The stream maintains this state as an optimization. */
 	const FConcertClientInfo* GetActivityClientInfo(const FGuid& ActivityEndpointId) const { return EndpointClientInfoMap.Find(ActivityEndpointId); }
 
 private:
 	/** Run asynchronous requests in background and caches the activities until consumed.*/
-	void Fetch(int64 ActivityCount);
+	UE_API void Fetch(int64 ActivityCount);
 
 	/** Returns how many activities should be requested per request. */
 	constexpr int64 GetRequestBatchSize() { return BufferSize; }
@@ -62,3 +64,5 @@ private:
 	bool bFetching = false;
 	bool bIncludeActivityDetails = false;
 };
+
+#undef UE_API

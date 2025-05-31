@@ -8,6 +8,8 @@
 
 #include "ObjectMixerEditorObjectFilter.generated.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 struct FToolMenuContext;
 
 UENUM(BlueprintType)
@@ -46,8 +48,8 @@ enum class EObjectMixerTreeViewMode : uint8
  * Native class for filtering object types to Object Mixer.
  * Native C++ classes should inherit directly from this class.
  */
-UCLASS(Abstract, BlueprintType) 
-class OBJECTMIXEREDITOR_API UObjectMixerObjectFilter : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UObjectMixerObjectFilter : public UObject
 {
 	GENERATED_BODY()
 	
@@ -56,7 +58,7 @@ public:
 	UObjectMixerObjectFilter() = default;
 
 	/** Begin UObject overrides */
-	virtual void PostCDOCompiled(const FPostCDOCompiledContext& Context) override;
+	UE_API virtual void PostCDOCompiled(const FPostCDOCompiledContext& Context) override;
 	/** End UObject overrides */
 	
 	/**
@@ -77,31 +79,31 @@ public:
 	/**
 	 * Determines if transient objects (such as Sequencer Spawnables) should be shown in the list. False by default.
 	 */
-	virtual bool GetShowTransientObjects() const;
+	UE_API virtual bool GetShowTransientObjects() const;
 
 	/**
 	 * Determines if hybrid rows should be used when enabled in user settings. True by default.
 	 */
-	virtual bool ShouldAllowHybridRows() const;
+	UE_API virtual bool ShouldAllowHybridRows() const;
 
 	/**
 	 * Determines if the user should be able to change which columns are displayed. True by default.
 	 */
-	virtual bool ShouldAllowColumnCustomizationByUser() const;
+	UE_API virtual bool ShouldAllowColumnCustomizationByUser() const;
 
 	/**
 	 * Specify a list of property names corresponding to columns you want to show by default.
 	 * For example, you can specify "Intensity" and "LightColor" to show only those property columns by default in the UI.
 	 * Columns not specified will not be shown by default but can be enabled by the user in the UI.
 	 */
-	virtual TSet<FName> GetColumnsToShowByDefault() const;
+	UE_API virtual TSet<FName> GetColumnsToShowByDefault() const;
 
 	/**
 	 * Specify a list of property names corresponding to columns you don't want to ever show.
 	 * For example, you can specify "Intensity" and "LightColor" to ensure that they can't be enabled or shown in the UI.
 	 * Columns not specified can be enabled by the user in the UI.
 	 */
-	virtual TSet<FName> GetColumnsToExclude() const;
+	UE_API virtual TSet<FName> GetColumnsToExclude() const;
 
 	/**
 	 * Specify a list of property names found in parent classes you want to show that aren't in the specified classes.
@@ -120,55 +122,55 @@ public:
 	 * Defaults to 'None' which only considers the properties of the specified classes.
 	 * If you're not seeing all the properties you expected, try overloading this function.
 	 */
-	virtual EObjectMixerInheritanceInclusionOptions GetObjectMixerPropertyInheritanceInclusionOptions() const;
+	UE_API virtual EObjectMixerInheritanceInclusionOptions GetObjectMixerPropertyInheritanceInclusionOptions() const;
 
 	/**
 	 * Specify whether we should return only the specified classes or the parent and child classes in placement mode.
 	 * Defaults to 'None' which only considers the specified classes.
 	 */
-	virtual EObjectMixerInheritanceInclusionOptions GetObjectMixerPlacementClassInclusionOptions() const;
+	UE_API virtual EObjectMixerInheritanceInclusionOptions GetObjectMixerPlacementClassInclusionOptions() const;
 
 	/**
 	 * If true, properties that are not visible in the details panel and properties not supported by SSingleProperty will be selectable.
 	 * Defaults to false.
 	 */
-	virtual bool ShouldIncludeUnsupportedProperties() const;
+	UE_API virtual bool ShouldIncludeUnsupportedProperties() const;
 
 	/**
 	 * If a property is changed that has a name found in this set, the panel will be refreshed.
 	 * Add a property name to this list if you expect the list to change in some way after changing that property.
 	 */
-	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const;
+	UE_API virtual TSet<FName> GetPropertiesThatRequireListRefresh() const;
 
 	/**
 	 * Fills OutAssociatedActors with additional actors to include as children in the ObjectMixer hierarchy for the given actor.
 	 */
-	virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const;
+	UE_API virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const;
 
 	/**
 	 * Returns true if AssociatedActor is associated with Actor.
 	 * This should return true if the actor would be included in FindAssociatedActors, but is a separate function to avoid allocating an array every time.
 	 */
-	virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const;
+	UE_API virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const;
 
 	/** 
 	 * Returns true if the given tree item should override the Object Mixer's standard handling for drop operations (ValidateDrop/OnDrop)
 	 */
-	virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const;
+	UE_API virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const;
 
 	/** Test whether the specified payload can be dropped onto a tree item */
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
+	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
 
 	/** Called when a payload is dropped onto a target */
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
+	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
 
 	/** Called when a context menu is being created from in the hierarchy. Allows subclasses to inject additonal context data. */
 	virtual void OnContextMenuContextCreated(FToolMenuContext& Context) const {}
 
-	static TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
+	static UE_API TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
 		const TSet<UClass*>& InSpecifiedClasses, EObjectMixerInheritanceInclusionOptions Options);
 
-	static TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
+	static UE_API TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
 		const TSet<TSubclassOf<AActor>>& InSpecifiedClasses, EObjectMixerInheritanceInclusionOptions Options);
 };
 
@@ -176,8 +178,8 @@ public:
  * Script class for filtering object types to Object Mixer.
  * Blueprint classes should inherit directly from this class.
  */
-UCLASS(Abstract, Blueprintable)
-class OBJECTMIXEREDITOR_API UObjectMixerBlueprintObjectFilter : public UObjectMixerObjectFilter
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UObjectMixerBlueprintObjectFilter : public UObjectMixerObjectFilter
 {
 	GENERATED_BODY()
 public:
@@ -189,7 +191,7 @@ public:
 	 * override the GetObjectMixerPropertyInheritanceInclusionOptions and GetForceAddedColumns functions.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<UClass*> GetObjectClassesToFilter() const override;
+	UE_API TSet<UClass*> GetObjectClassesToFilter() const override;
 
 	TSet<UClass*> GetObjectClassesToFilter_Implementation() const
 	{
@@ -202,7 +204,7 @@ public:
 	 * This includes most engine actor types.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
+	UE_API TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
 
 	TSet<TSubclassOf<AActor>> GetObjectClassesToPlace_Implementation() const
 	{
@@ -213,7 +215,7 @@ public:
 	 * Determines if transient objects (such as Sequencer Spawnables) should be shown in the list. False by default.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	bool GetShowTransientObjects() const;
+	UE_API bool GetShowTransientObjects() const;
 
 	bool GetShowTransientObjects_Implementation() const
 	{
@@ -226,7 +228,7 @@ public:
 	 * Columns not specified will not be shown by default but can be enabled by the user in the UI.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<FName> GetColumnsToShowByDefault() const override;
+	UE_API TSet<FName> GetColumnsToShowByDefault() const override;
 	
 	TSet<FName> GetColumnsToShowByDefault_Implementation() const
 	{
@@ -239,7 +241,7 @@ public:
 	 * Columns not specified can be enabled by the user in the UI.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<FName> GetColumnsToExclude() const override;
+	UE_API TSet<FName> GetColumnsToExclude() const override;
 
 	TSet<FName> GetColumnsToExclude_Implementation() const
 	{
@@ -256,7 +258,7 @@ public:
 	 * the property is accessible to one of the specified classes regardless of which parent class it comes from.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<FName> GetForceAddedColumns() const override;
+	UE_API TSet<FName> GetForceAddedColumns() const override;
 	
 	TSet<FName> GetForceAddedColumns_Implementation() const
 	{
@@ -269,7 +271,7 @@ public:
 	 * If you're not seeing all the properties you expected, try overloading this function.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	EObjectMixerInheritanceInclusionOptions GetObjectMixerPropertyInheritanceInclusionOptions() const override;
+	UE_API EObjectMixerInheritanceInclusionOptions GetObjectMixerPropertyInheritanceInclusionOptions() const override;
 
 	EObjectMixerInheritanceInclusionOptions GetObjectMixerPropertyInheritanceInclusionOptions_Implementation() const
 	{
@@ -281,7 +283,7 @@ public:
 	 * Defaults to 'None' which only considers the specified classes.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	EObjectMixerInheritanceInclusionOptions GetObjectMixerPlacementClassInclusionOptions() const override;
+	UE_API EObjectMixerInheritanceInclusionOptions GetObjectMixerPlacementClassInclusionOptions() const override;
 
 	EObjectMixerInheritanceInclusionOptions GetObjectMixerPlacementClassInclusionOptions_Implementation() const
 	{
@@ -293,7 +295,7 @@ public:
 	 * Defaults to false.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	bool ShouldIncludeUnsupportedProperties() const override;
+	UE_API bool ShouldIncludeUnsupportedProperties() const override;
 
 	bool ShouldIncludeUnsupportedProperties_Implementation() const
 	{
@@ -305,7 +307,7 @@ public:
 	 * Add a property name to this list if you expect the list to change in some way after changing that property.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	TSet<FName> GetPropertiesThatRequireListRefresh() const override;
+	UE_API TSet<FName> GetPropertiesThatRequireListRefresh() const override;
 
 	TSet<FName> GetPropertiesThatRequireListRefresh_Implementation() const
 	{
@@ -313,3 +315,5 @@ public:
 	}
 
 };
+
+#undef UE_API

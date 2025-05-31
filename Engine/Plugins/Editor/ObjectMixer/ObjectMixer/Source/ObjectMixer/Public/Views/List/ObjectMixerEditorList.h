@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 class FObjectMixerEditorModule;
 class SObjectMixerEditorList;
 class UObjectMixerEditorSerializedData;
@@ -16,56 +18,56 @@ DECLARE_MULTICAST_DELEGATE(FOnPreFilterChange)
 DECLARE_MULTICAST_DELEGATE(FOnPostFilterChange)
 
 
-class OBJECTMIXEREDITOR_API FObjectMixerEditorList : public TSharedFromThis<FObjectMixerEditorList>, public FGCObject
+class FObjectMixerEditorList : public TSharedFromThis<FObjectMixerEditorList>, public FGCObject
 {
 public:
 
-	FObjectMixerEditorList(const FName InModuleName, TSharedPtr<IObjectMixerSelectionInterface> InSelectionInterface = nullptr);
+	UE_API FObjectMixerEditorList(const FName InModuleName, TSharedPtr<IObjectMixerSelectionInterface> InSelectionInterface = nullptr);
 
-	virtual ~FObjectMixerEditorList();
+	UE_API virtual ~FObjectMixerEditorList();
 
-	void Initialize();
+	UE_API void Initialize();
 	
-	void RegisterAndMapContextMenuCommands();
+	UE_API void RegisterAndMapContextMenuCommands();
 
 	/** Creates a new widget only if one does not already exist. Otherwise returns the existing widget. */
-	TSharedRef<SWidget> GetOrCreateWidget();
+	UE_API TSharedRef<SWidget> GetOrCreateWidget();
 
 	/** Creates a new widget, replacing the existing one's pointer. Not useful to call alone, use RequestRegenerateListWidget */
-	TSharedRef<SWidget> CreateWidget();
+	UE_API TSharedRef<SWidget> CreateWidget();
 
 	/** Calls back to the module to replace the widget in the dock tab. Call when columns or the object filters have changed. */
-	void RequestRegenerateListWidget();
+	UE_API void RequestRegenerateListWidget();
 
 	/** Rebuild the list items and refresh the list. Call when adding or removing items. */
-	void RequestRebuildList() const;
+	UE_API void RequestRebuildList() const;
 
 	/**
 	 * Refresh list filters and sorting.
 	 * Useful for when the list state has gone stale but the variable count has not changed.
 	 */
-	void RefreshList() const;
+	UE_API void RefreshList() const;
 
 	/** Get the selection interface used to synchronize this with the rest of the editor */
 	TSharedPtr<IObjectMixerSelectionInterface> GetSelectionInterface() const { return SelectionInterface; }
 
-	void BuildPerformanceCache();
+	UE_API void BuildPerformanceCache();
 
-	bool ShouldShowTransientObjects() const;
+	UE_API bool ShouldShowTransientObjects() const;
 
 	/** Called when the Rename command is executed from the UI or hotkey. */
-	void OnRenameCommand();
+	UE_API void OnRenameCommand();
 	
-	void RebuildCollectionSelector();
+	UE_API void RebuildCollectionSelector();
 
-	void SetDefaultFilterClass(UClass* InNewClass);
-	bool IsClassSelected(UClass* InClass) const;
+	UE_API void SetDefaultFilterClass(UClass* InNewClass);
+	UE_API bool IsClassSelected(UClass* InClass) const;
 
-	const TArray<TObjectPtr<UObjectMixerObjectFilter>>& GetObjectFilterInstances();
+	UE_API const TArray<TObjectPtr<UObjectMixerObjectFilter>>& GetObjectFilterInstances();
 
-	const UObjectMixerObjectFilter* GetMainObjectFilterInstance();
+	UE_API const UObjectMixerObjectFilter* GetMainObjectFilterInstance();
 
-	void CacheObjectFilterInstances();
+	UE_API void CacheObjectFilterInstances();
 
 	/** Get the style of the tree (flat list or hierarchy) */
 	EObjectMixerTreeViewMode GetTreeViewMode()
@@ -83,22 +85,22 @@ public:
 	 * Force returns result from Filter->ForceGetObjectClassesToFilter.
 	 * Generally, you want to get this from the public performance cache.
 	 */
-	TSet<UClass*> ForceGetObjectClassesToFilter();
+	UE_API TSet<UClass*> ForceGetObjectClassesToFilter();
 
 	/**
 	 * Force returns result from Filter->ForceGetObjectClassesToPlace.
 	 * Generally, you want to get this from the public performance cache.
 	 */
-	TSet<TSubclassOf<AActor>> ForceGetObjectClassesToPlace();
+	UE_API TSet<TSubclassOf<AActor>> ForceGetObjectClassesToPlace();
 
 	const TArray<TSubclassOf<UObjectMixerObjectFilter>>& GetObjectFilterClasses() const
 	{
 		return ObjectFilterClasses;
 	}
 
-	void AddObjectFilterClass(UClass* InObjectFilterClass, const bool bShouldRebuild = true);
+	UE_API void AddObjectFilterClass(UClass* InObjectFilterClass, const bool bShouldRebuild = true);
 
-	void RemoveObjectFilterClass(UClass* InObjectFilterClass, const bool bCacheAndRebuild = true);
+	UE_API void RemoveObjectFilterClass(UClass* InObjectFilterClass, const bool bCacheAndRebuild = true);
 
 	void ResetObjectFilterClasses(const bool bCacheAndRebuild = true)
 	{
@@ -129,30 +131,30 @@ public:
 		return ModuleName;
 	}
 
-	FObjectMixerEditorModule* GetModulePtr() const;
+	UE_API FObjectMixerEditorModule* GetModulePtr() const;
 
 	// User Collections
 
 	/** Get a pointer to the UObjectMixerEditorSerializedData object along with the name of the filter represented by this ListModel instance. */
-	UObjectMixerEditorSerializedData* GetSerializedData() const;
-	bool RequestAddObjectsToCollection(const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToAdd) const;
-	bool RequestRemoveObjectsFromCollection(const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToRemove) const;
-	bool RequestRemoveCollection(const FName& CollectionName) const;
-	bool RequestDuplicateCollection(const FName& CollectionToDuplicateName, FName& DesiredDuplicateName) const;
-	bool RequestReorderCollection(const FName& CollectionToMoveName, const FName& CollectionInsertBeforeName) const;
-	bool RequestRenameCollection(const FName& CollectionNameToRename, const FName& NewCollectionName) const;
-	bool DoesCollectionExist(const FName& CollectionName) const;
-	bool IsObjectInCollection(const FName& CollectionName, const FSoftObjectPath& InObject) const;
-	TSet<FName> GetCollectionsForObject(const FSoftObjectPath& InObject) const;
-	TArray<FName> GetAllCollectionNames() const;
+	UE_API UObjectMixerEditorSerializedData* GetSerializedData() const;
+	UE_API bool RequestAddObjectsToCollection(const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToAdd) const;
+	UE_API bool RequestRemoveObjectsFromCollection(const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToRemove) const;
+	UE_API bool RequestRemoveCollection(const FName& CollectionName) const;
+	UE_API bool RequestDuplicateCollection(const FName& CollectionToDuplicateName, FName& DesiredDuplicateName) const;
+	UE_API bool RequestReorderCollection(const FName& CollectionToMoveName, const FName& CollectionInsertBeforeName) const;
+	UE_API bool RequestRenameCollection(const FName& CollectionNameToRename, const FName& NewCollectionName) const;
+	UE_API bool DoesCollectionExist(const FName& CollectionName) const;
+	UE_API bool IsObjectInCollection(const FName& CollectionName, const FSoftObjectPath& InObject) const;
+	UE_API TSet<FName> GetCollectionsForObject(const FSoftObjectPath& InObject) const;
+	UE_API TArray<FName> GetAllCollectionNames() const;
 
 	/**
 	 * This is the filter class used to initialize the ListModel.
 	 * This filter class cannot be turned off by the end user.
 	 */
-	const TSubclassOf<UObjectMixerObjectFilter>& GetDefaultFilterClass() const;
+	UE_API const TSubclassOf<UObjectMixerObjectFilter>& GetDefaultFilterClass() const;
 
-	void OnPostFilterChange();
+	UE_API void OnPostFilterChange();
 
 	FOnPreFilterChange OnPreFilterChangeDelegate;
 	FOnPostFilterChange OnPostFilterChangeDelegate;
@@ -160,28 +162,28 @@ public:
 	TSharedPtr<FUICommandList> ObjectMixerElementEditCommands;
 	TSharedPtr<FUICommandList> ObjectMixerFolderEditCommands;
 
-	void FlushWidget();
+	UE_API void FlushWidget();
 
-	[[nodiscard]] TArray<TSharedPtr<ISceneOutlinerTreeItem>> GetSelectedTreeViewItems() const;
-	int32 GetSelectedTreeViewItemCount() const;
+	[[nodiscard]] UE_API TArray<TSharedPtr<ISceneOutlinerTreeItem>> GetSelectedTreeViewItems() const;
+	UE_API int32 GetSelectedTreeViewItemCount() const;
 
-	TSet<TSharedPtr<ISceneOutlinerTreeItem>> GetSoloRows() const;
-	void ClearSoloRows();
+	UE_API TSet<TSharedPtr<ISceneOutlinerTreeItem>> GetSoloRows() const;
+	UE_API void ClearSoloRows();
 
 	/** Returns true if at least one row is set to Solo. */
-	bool IsListInSoloState() const;
+	UE_API bool IsListInSoloState() const;
 
 	/**
 	 * Determines whether rows' objects should be temporarily hidden in editor based on each row's visibility rules,
 	 * then sets each object's visibility in editor.
 	 */
-	void EvaluateAndSetEditorVisibilityPerRow();
+	UE_API void EvaluateAndSetEditorVisibilityPerRow();
 	
 	/** Represents the collections the user has selected in the UI. If empty, "All" is considered as selected. */
-	[[nodiscard]] const TSet<FName>& GetSelectedCollections() const;
-	[[nodiscard]] bool IsCollectionSelected(const FName& CollectionName) const;
-	void SetSelectedCollections(const TSet<FName> InSelectedCollections);
-	void SetCollectionSelected(const FName& CollectionName, const bool bNewSelected);
+	[[nodiscard]] UE_API const TSet<FName>& GetSelectedCollections() const;
+	[[nodiscard]] UE_API bool IsCollectionSelected(const FName& CollectionName) const;
+	UE_API void SetSelectedCollections(const TSet<FName> InSelectedCollections);
+	UE_API void SetCollectionSelected(const FName& CollectionName, const bool bNewSelected);
 
 	// Performance cache
 	TSet<UClass*> ObjectClassesToFilterCache;
@@ -195,13 +197,13 @@ public:
 protected:
 
 	/** Bind delegates to refresh the list when editor state changes. */
-	virtual void BindRefreshDelegates();
+	UE_API virtual void BindRefreshDelegates();
 
 	/** Unbind delegates to refresh the list when editor state changes. */
-	virtual void UnbindRefreshDelegates();
+	UE_API virtual void UnbindRefreshDelegates();
 
 	/** If a property is changed that has a name found in this set, the list will be refreshed. */
-	TSet<FName> GetPropertiesThatRequireRefresh();
+	UE_API TSet<FName> GetPropertiesThatRequireRefresh();
 	
 	virtual void AddReferencedObjects( FReferenceCollector& Collector )  override
 	{
@@ -246,3 +248,5 @@ protected:
 	/** Handles for delegates registered to refresh the list */
 	TSet<FDelegateHandle> DelegateHandles;
 };
+
+#undef UE_API

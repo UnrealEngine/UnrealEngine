@@ -7,6 +7,8 @@
 #include "ILauncherProfile.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 namespace ProjectLauncher
 {
 	class FLaunchExtension;
@@ -22,7 +24,7 @@ namespace ProjectLauncher
 	 *     return MakeShared<FMyLaunchExtensionInstance>(InArgs);
 	 * }
 	 */
-	class PROJECTLAUNCHER_API FLaunchExtensionInstance : public TSharedFromThis<FLaunchExtensionInstance>
+	class FLaunchExtensionInstance : public TSharedFromThis<FLaunchExtensionInstance>
 	{
 	public:
 		struct FArgs
@@ -33,28 +35,28 @@ namespace ProjectLauncher
 			TSharedRef<FLaunchExtension> Extension;
 		};
 
-		FLaunchExtensionInstance( FArgs& InArgs );
-		virtual ~FLaunchExtensionInstance();
+		UE_API FLaunchExtensionInstance( FArgs& InArgs );
+		UE_API virtual ~FLaunchExtensionInstance();
 
 		/**
 		 * Returns the parameters that this extension provides. They will be added to the submenu.
 		 */
-		virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
+		UE_API virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
 
 		/**
 		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
 		 */
-		virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
+		UE_API virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
 
 		/**
 		 * Returns the user facing variables that this extension provides, in "$(name)" format
 		 */
-		virtual bool GetExtensionVariables( TArray<FString>& OutVariables ) const;
+		UE_API virtual bool GetExtensionVariables( TArray<FString>& OutVariables ) const;
 
 		/**
 		 * Returns the current value for the given variable
 		 */
-		virtual bool GetExtensionVariableValue( const FString& InParameter, FString& OutValue ) const;
+		UE_API virtual bool GetExtensionVariableValue( const FString& InParameter, FString& OutValue ) const;
 
 		/**
 		 * Hook to allow the extension to extend the extension parameters menu
@@ -97,7 +99,7 @@ namespace ProjectLauncher
 		 * @param InParameter the parameter to test, e.g. -key=value or -param
 		 * @returns whether the parameter is being used
 		 */
-		bool IsParameterUsed( const FString& InParameter ) const;
+		UE_API bool IsParameterUsed( const FString& InParameter ) const;
 
 		/** 
 		 * Add or remove the given parameter on the command line
@@ -105,21 +107,21 @@ namespace ProjectLauncher
 		 * @param InParameter the parameter to add or remove, e.g. -key=value or -param
 		 * @param bUsed whether to add or remove the parameter
 		 */
-		void SetParameterUsed( const FString& InParameter, bool bUsed );
+		UE_API void SetParameterUsed( const FString& InParameter, bool bUsed );
 
 		/** 
 		 * Add the given parameter to the command line
 		 * 
 		 * @param InParameter the parameter to add, e.g. -key=value or -param
 		 */
-		void AddParameter( const FString& InParameter );
+		UE_API void AddParameter( const FString& InParameter );
 
 		/** 
 		 * Remove the given parameter from the command line
 		 * 
 		 * @param InParameter the parameter to remove, e.g. -key=value or -param
 		 */
-		void RemoveParameter( const FString& InParameter );
+		UE_API void RemoveParameter( const FString& InParameter );
 
 		/** 
 		 * Retrieve the current value for the given command line parameter
@@ -127,7 +129,7 @@ namespace ProjectLauncher
 		 * @param InParameter the parameter to query, e.g. -key=value
 		 * @returns the value of the parameter
 		 */
-		FString GetParameterValue( const FString& InParameter ) const;
+		UE_API FString GetParameterValue( const FString& InParameter ) const;
 
 		/** 
 		 * Update the value of the given command line parameter
@@ -136,7 +138,7 @@ namespace ProjectLauncher
 		 * @param InNewValue the new value to use
 		 * @returns true unless InParameter is not a key/value property
 		 */
-		bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
+		UE_API bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
 
 		/** 
 		 * Get the current state of the given command line parameter, allowing for user-changed values
@@ -144,7 +146,7 @@ namespace ProjectLauncher
 		 * @param InParameter the parameter to test, e.g. -key=value
 		 * @returns The parameter as it is now, allowing for user modifications, e.g. -key=value or -key=some_new_value
 		 */
-		FString GetFinalParameter( const FString& InParameter ) const;
+		UE_API FString GetFinalParameter( const FString& InParameter ) const;
 
 		/** 
 		 * Get the current command line
@@ -152,7 +154,7 @@ namespace ProjectLauncher
 		 *
 		 * @returns the current command line string
 		 */
-		FString GetCommandLine() const;
+		UE_API FString GetCommandLine() const;
 
 		/** 
 		 * Update the current command line
@@ -160,7 +162,7 @@ namespace ProjectLauncher
 		 * 
 		 * @param CommandLine the new command line
 		 */
-		void SetCommandLine( const FString& CommandLine );
+		UE_API void SetCommandLine( const FString& CommandLine );
 
 		/** 
 		 * Get the profile we were instantiated for
@@ -195,7 +197,7 @@ namespace ProjectLauncher
 		 * @param DefaultValue value to return if the value isn't found
 		 * @returns the value of the string, or DefaultValue if it isn't found
 		 */
-		FString GetConfigString( EConfig Config, const TCHAR* Name, const TCHAR* DefaultValue = TEXT("") ) const;
+		UE_API FString GetConfigString( EConfig Config, const TCHAR* Name, const TCHAR* DefaultValue = TEXT("") ) const;
 
 		/**
 		 * Read a configuration bool value
@@ -205,7 +207,7 @@ namespace ProjectLauncher
 		 * @param DefaultValue value to return if the value isn't found
 		 * @returns the value of the bool, or DefaultValue if it isn't found
 		 */
-		bool GetConfigBool( EConfig Config, const TCHAR* Name, bool DefaultValue = false ) const;
+		UE_API bool GetConfigBool( EConfig Config, const TCHAR* Name, bool DefaultValue = false ) const;
 
 		/**
 		 * Write a configuration string value
@@ -214,7 +216,7 @@ namespace ProjectLauncher
 		 * @param Name name of the value to write
 		 * @param Value value to write
 		 */
-		void SetConfigString( EConfig Config, const TCHAR* Name, const FString& Value ) const;
+		UE_API void SetConfigString( EConfig Config, const TCHAR* Name, const FString& Value ) const;
 
 		/**
 		 * Write a configuration bool value
@@ -223,7 +225,7 @@ namespace ProjectLauncher
 		 * @param Name name of the value to write
 		 * @param Value value to write
 		 */
-		void SetConfigBool( EConfig Config, const TCHAR* Name, const bool& Value ) const;
+		UE_API void SetConfigBool( EConfig Config, const TCHAR* Name, const bool& Value ) const;
 
 		/**
 		 * Get the final key name to use for reading & writing a configuration value
@@ -233,13 +235,13 @@ namespace ProjectLauncher
 		 * 
 		 * @returns namespaced version of Name
 		 */
-		FString GetConfigKeyName( EConfig Config, const TCHAR* Name ) const;
+		UE_API FString GetConfigKeyName( EConfig Config, const TCHAR* Name ) const;
 
 
 
 	private:
-		bool IsParameterGroup( const FString& InParameter ) const;
-		bool TryRemoveParameterGroup( const FString& InParameter );
+		UE_API bool IsParameterGroup( const FString& InParameter ) const;
+		UE_API bool TryRemoveParameterGroup( const FString& InParameter );
 
 
 		ILauncherProfileRef Profile;
@@ -248,7 +250,7 @@ namespace ProjectLauncher
 		TSharedRef<FLaunchExtension> Extension;
 
 		friend class FLaunchProfileTreeNode;
-		void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
+		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
 
 	};
 
@@ -262,7 +264,7 @@ namespace ProjectLauncher
 	 *   TSharedPtr<FMyLaunchExtension> MyExtension = MakeShared<FMyLaunchExtension>();
 	 *   IProjectLauncherModule::Get().RegisterExtension( MyExtension.ToSharedRef() );
 	 */
-	class PROJECTLAUNCHER_API FLaunchExtension : public TSharedFromThis<FLaunchExtension>
+	class FLaunchExtension : public TSharedFromThis<FLaunchExtension>
 	{
 	public:
 		virtual ~FLaunchExtension() = default;
@@ -293,9 +295,10 @@ namespace ProjectLauncher
 		 * @param InModel helper class
 		 * @returns array of all compatible extensions
 		 */
-		static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder );
+		static UE_API TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder );
 	};
 
 
 };
 
+#undef UE_API

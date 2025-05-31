@@ -7,7 +7,7 @@
 #include "ConcertSessionTreeItem.h"
 
 /** Groups several active sessions */
-class CONCERTSHAREDSLATE_API FConcertActiveGroupTreeItem : public FConcertGroupTreeItem
+class FConcertActiveGroupTreeItem : public FConcertGroupTreeItem
 {
 	using Super = FConcertGroupTreeItem;
 public:

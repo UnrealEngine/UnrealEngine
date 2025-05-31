@@ -5,17 +5,19 @@
 #include "AssetTypeCategories.h"
 #include "Framework/Commands/UIAction.h"
 
+#define UE_API CONTENTBROWSERASSETDATASOURCE_API
+
 class UToolMenu;
 struct FCategorySubMenuItem;
 
-class CONTENTBROWSERASSETDATASOURCE_API FNewAssetContextMenu
+class FNewAssetContextMenu
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnImportAssetRequested, const FName /*SelectedPath*/);
 	DECLARE_DELEGATE_TwoParams(FOnNewAssetRequested, const FName /*SelectedPath*/, TWeakObjectPtr<UClass> /*FactoryClass*/);
 
 	/** Makes the context menu widget */
-	static void MakeContextMenu(
+	static UE_API void MakeContextMenu(
 		UToolMenu* Menu,
 		const TArray<FName>& InSelectedAssetPaths,
 		const FOnImportAssetRequested& InOnImportAssetRequested,
@@ -24,12 +26,14 @@ public:
 
 private:
 	/** Handle creating a new asset from an asset category */
-	static void CreateNewAssetMenuCategory(UToolMenu* Menu, FName SectionName, EAssetTypeCategories::Type AssetTypeCategory, FName InPath, FOnNewAssetRequested InOnNewAssetRequested, FCanExecuteAction InCanExecuteAction);
-	static void CreateNewAssetMenus(UToolMenu* Menu, FName SectionName, TSharedPtr<FCategorySubMenuItem> SubMenuData, FName InPath, FOnNewAssetRequested InOnNewAssetRequested, FCanExecuteAction InCanExecuteAction);
+	static UE_API void CreateNewAssetMenuCategory(UToolMenu* Menu, FName SectionName, EAssetTypeCategories::Type AssetTypeCategory, FName InPath, FOnNewAssetRequested InOnNewAssetRequested, FCanExecuteAction InCanExecuteAction);
+	static UE_API void CreateNewAssetMenus(UToolMenu* Menu, FName SectionName, TSharedPtr<FCategorySubMenuItem> SubMenuData, FName InPath, FOnNewAssetRequested InOnNewAssetRequested, FCanExecuteAction InCanExecuteAction);
 
 	/** Handle when the "Import" button is clicked */
-	static void ExecuteImportAsset(FOnImportAssetRequested InOnImportAssetRequested, FName InPath);
+	static UE_API void ExecuteImportAsset(FOnImportAssetRequested InOnImportAssetRequested, FName InPath);
 
 	/** Create a new asset using the specified factory at the specified path */
-	static void ExecuteNewAsset(FOnNewAssetRequested InOnNewAssetRequested, FName InPath, TWeakObjectPtr<UClass> FactoryClass);
+	static UE_API void ExecuteNewAsset(FOnNewAssetRequested InOnNewAssetRequested, FName InPath, TWeakObjectPtr<UClass> FactoryClass);
 };
+
+#undef UE_API

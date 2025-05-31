@@ -6,19 +6,23 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyle.h"
 
-class CONCERTSHAREDSLATE_API FConcertFrontendStyle
+#define UE_API CONCERTSHAREDSLATE_API
+
+class FConcertFrontendStyle
 {
 public:
 	
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 
-	static TSharedPtr< class ISlateStyle > Get();
+	static UE_API TSharedPtr< class ISlateStyle > Get();
 
-	static FName GetStyleSetName();
+	static UE_API FName GetStyleSetName();
 	
 private:
 	
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
-	static TSharedPtr< class FSlateStyleSet > StyleSet;
+	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API TSharedPtr< class FSlateStyleSet > StyleSet;
 };
+
+#undef UE_API

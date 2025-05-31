@@ -20,7 +20,7 @@ namespace UE::ConcertSharedSlate
 	 * - the set of readable streams includes the set of editable streams, but
 	 * - the number of editable streams can be less than or equal to the number of read-only streams.
 	 */
-	class CONCERTSHAREDSLATE_API IEditableMultiReplicationStreamModel : public IMultiReplicationStreamModel
+	class IEditableMultiReplicationStreamModel : public IMultiReplicationStreamModel
 	{
 	public:
 

@@ -6,6 +6,8 @@
 
 #include "EditorViewportClient.h"
 
+#define UE_API UVEDITOR_API
+
 class UUVToolViewportButtonsAPI;
 
 // Types of camera motion for the UV Editor 3D viewport
@@ -18,21 +20,21 @@ enum EUVEditor3DViewportClientCameraMode {
  * Viewport client for the 3d live preview in the UV editor. Currently same as editor viewport
  * client but doesn't allow editor gizmos/widgets, and alters orbit camera control.
  */
-class UVEDITOR_API FUVEditor3DViewportClient : public FEditorViewportClient
+class FUVEditor3DViewportClient : public FEditorViewportClient
 {
 public:
 
-	FUVEditor3DViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene = nullptr,
+	UE_API FUVEditor3DViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene = nullptr,
 		const TWeakPtr<SEditorViewport>& InEditorViewportWidget = nullptr, UUVToolViewportButtonsAPI* ViewportButtonsAPI = nullptr);
 
 	virtual ~FUVEditor3DViewportClient() {}
 
 	// FEditorViewportClient
-	virtual bool ShouldOrbitCamera() const override;
+	UE_API virtual bool ShouldOrbitCamera() const override;
 	bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override {	return false; }
 	void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override {}
 	UE::Widget::EWidgetMode GetWidgetMode() const override { return UE::Widget::EWidgetMode::WM_None; }
-	void FocusCameraOnSelection();
+	UE_API void FocusCameraOnSelection();
 public:
 
 	void SetCameraMode(EUVEditor3DViewportClientCameraMode CameraModeIn) { CameraMode = CameraModeIn; };
@@ -46,3 +48,5 @@ protected:
 	UUVToolViewportButtonsAPI* ViewportButtonsAPI;
 
 };
+
+#undef UE_API

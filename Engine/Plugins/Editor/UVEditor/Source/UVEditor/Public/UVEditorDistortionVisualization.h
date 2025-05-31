@@ -11,6 +11,8 @@
 
 #include "UVEditorDistortionVisualization.generated.h"
 
+#define UE_API UVEDITOR_API
+
 UENUM()
 enum class EDistortionMetric : uint8
 {
@@ -27,8 +29,8 @@ enum class EDistortionMetric : uint8
 /**
  * Visualization settings for the UUVEditorDistortionVisualization
  */
-UCLASS()
-class UVEDITOR_API UUVEditorDistortionVisualizationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorDistortionVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -71,8 +73,8 @@ public:
   This class contains the logic for handling distortion visualization within the UV Editor. It manages the setting
   of triangle color and computing the potential metrics used to describe the amount of distortion present in the UVs.
  */
-UCLASS(Transient)
-class UVEDITOR_API UUVEditorDistortionVisualization : public UObject
+UCLASS(MinimalAPI, Transient)
+class UUVEditorDistortionVisualization : public UObject
 {
 	GENERATED_BODY()
 
@@ -81,17 +83,17 @@ public:
 	/**
 	 * Client must call this after construction and parameter configuration to complete setup.
 	 */
-	void Initialize();
+	UE_API void Initialize();
 
 	/**
 	 * Client must call this before destruction to clean up state.
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/**
 	 * Client must call this every frame for changes to .Settings to be reflected in rendered result.
 	 */
-	void OnTick(float DeltaTime);
+	UE_API void OnTick(float DeltaTime);
 
 
 	
@@ -109,10 +111,11 @@ protected:
 	TArray<double> PerTargetAverageTexelDensity;
 	int32 MaximumTileTextureResolution;
 
-	void UpdateVisibility();
-	void ConfigureMeshColorsForTarget(int32 TargetIndex);
-	FColor GetDistortionColorForTriangle(const UE::Geometry::FDynamicMesh3& Mesh, int UVChannel, int Tid, double TargetAverageTexelDensity);
-	void ComputeInitialMeshSurfaceAreas();
+	UE_API void UpdateVisibility();
+	UE_API void ConfigureMeshColorsForTarget(int32 TargetIndex);
+	UE_API FColor GetDistortionColorForTriangle(const UE::Geometry::FDynamicMesh3& Mesh, int UVChannel, int Tid, double TargetAverageTexelDensity);
+	UE_API void ComputeInitialMeshSurfaceAreas();
 
 };
 
+#undef UE_API

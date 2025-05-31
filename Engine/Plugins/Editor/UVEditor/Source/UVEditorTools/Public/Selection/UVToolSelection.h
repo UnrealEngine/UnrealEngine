@@ -9,13 +9,15 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Util/IndexUtil.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 namespace UE {
 namespace Geometry {
 
 /**
  * Class that represents a selection in the canonical unwrap of a UV editor input object.
  */
-class UVEDITORTOOLS_API FUVToolSelection
+class FUVToolSelection
 {
 public:
 	enum class EType
@@ -36,9 +38,9 @@ public:
 		StableEdgeIDs.Reset();
 	}
 
-	void SelectAll(const FDynamicMesh3& Mesh, EType TypeIn);
+	UE_API void SelectAll(const FDynamicMesh3& Mesh, EType TypeIn);
 
-	bool IsAllSelected(const FDynamicMesh3& Mesh) const;
+	UE_API bool IsAllSelected(const FDynamicMesh3& Mesh) const;
 
 	bool IsEmpty() const
 	{
@@ -64,32 +66,32 @@ public:
 		return !(*this == Other);
 	}
 
-	void SaveStableEdgeIdentifiers(const FDynamicMesh3& Mesh);
+	UE_API void SaveStableEdgeIdentifiers(const FDynamicMesh3& Mesh);
 
-	void RestoreFromStableEdgeIdentifiers(const FDynamicMesh3& Mesh);
+	UE_API void RestoreFromStableEdgeIdentifiers(const FDynamicMesh3& Mesh);
 
-	bool AreElementsPresentInMesh(const FDynamicMesh3& Mesh) const;
+	UE_API bool AreElementsPresentInMesh(const FDynamicMesh3& Mesh) const;
 
-	FAxisAlignedBox3d ToBoundingBox(const FDynamicMesh3& Mesh, const FTransform Transform = FTransform3d::Identity) const;
+	UE_API FAxisAlignedBox3d ToBoundingBox(const FDynamicMesh3& Mesh, const FTransform Transform = FTransform3d::Identity) const;
 
 	/**
 	 * Utility method to construct a new selection from an existing reference selection, only with a new geometry type.
 	 */
-	FUVToolSelection GetConvertedSelection(const FDynamicMesh3& Mesh, FUVToolSelection::EType ExpectedSelectionType) const;
+	UE_API FUVToolSelection GetConvertedSelection(const FDynamicMesh3& Mesh, FUVToolSelection::EType ExpectedSelectionType) const;
 
 	/** 
 	* Utility method to construct a new selection from an existing reference Applied mesh selection, only for the equivalent Unwrap mesh geometry.
 	* 
 	* If the target for this selection is currently invalid or unset, this will return an empty selection.
 	*/
-	FUVToolSelection GetConvertedSelectionForUnwrappedMesh() const;
+	UE_API FUVToolSelection GetConvertedSelectionForUnwrappedMesh() const;
 
 	/**
 	* Utility method to construct a new selection from an existing reference Unwrap mesh selection, only for the equivalent Applied mesh geometry.
 	*
 	* If the target for this selection is currently invalid or unset, this will return an empty selection.
 	*/
-	FUVToolSelection GetConvertedSelectionForAppliedMesh() const;
+	UE_API FUVToolSelection GetConvertedSelectionForAppliedMesh() const;
 
 	/**
 	 * Utility method to convert element ids from those belonging to the unwrapped mesh to those belonging to equivalent ids on the applied mesh
@@ -100,7 +102,7 @@ public:
 	 * @param UVOverlay An overlay representing the current UV mapping linking the unwrapped and applied mesh
 	 * @param IDsIn The ids of the elements from the unwrapped mesh to convert to applied element ids
 	 */
-	static TArray<int32> ConvertUnwrappedElementIdsToAppliedElementIds(EType SelectionMode, const FDynamicMesh3& UnwrapMesh,
+	static UE_API TArray<int32> ConvertUnwrappedElementIdsToAppliedElementIds(EType SelectionMode, const FDynamicMesh3& UnwrapMesh,
 		const FDynamicMesh3& AppliedMesh, const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& IDsIn);
 
 	/**
@@ -113,7 +115,7 @@ public:
 	 * @param IDsIn The ids of the elements from the unwrapped mesh to convert to applied element ids
 	 * @param AppliedOnlyElementIds The ids of any remaining elements that have no direct mappings, due to unset UVs, in the unwrapped mesh
 	 */
-	static TArray<int32> ConvertAppliedElementIdsToUnwrappedElementIds(EType SelectionMode, const FDynamicMesh3& AppliedMesh,
+	static UE_API TArray<int32> ConvertAppliedElementIdsToUnwrappedElementIds(EType SelectionMode, const FDynamicMesh3& AppliedMesh,
 		const FDynamicMesh3& UnwrapMesh, const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& IDsIn, TArray<int32>& AppliedOnlyElementIds);
 
 protected:
@@ -122,3 +124,5 @@ protected:
 };
 
 }} //end namespace UE::Geometry
+
+#undef UE_API

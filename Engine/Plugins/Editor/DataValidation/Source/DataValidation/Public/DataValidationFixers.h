@@ -7,6 +7,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API DATAVALIDATION_API
+
 namespace UE::DataValidation
 {
 
@@ -64,68 +66,68 @@ TSharedRef<TLambdaFixer<FFixAlwaysApplicable, ApplyFixT>> MakeFix(ApplyFixT&& Ap
  * IFixer which wraps another fixer and makes it single use only.
  * All fixers which are not idempotent will want to use this.
  */
-struct DATAVALIDATION_API FSingleUseFixer : IFixer
+struct FSingleUseFixer : IFixer
 {
 	TSharedPtr<IFixer> Inner;
 	TSet<int32> UsedFixes;
 
-	virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
-	virtual FFixResult ApplyFix(int32 FixIndex) override;
+	UE_API virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
+	UE_API virtual FFixResult ApplyFix(int32 FixIndex) override;
 
-	static TSharedRef<FSingleUseFixer> Create(TSharedRef<IFixer> Inner);
+	static UE_API TSharedRef<FSingleUseFixer> Create(TSharedRef<IFixer> Inner);
 };
 
 /** IFixer which wraps another fixer in a set of dependencies. */
-struct DATAVALIDATION_API FObjectSetDependentFixer : IFixer
+struct FObjectSetDependentFixer : IFixer
 {
 	TSharedPtr<IFixer> Inner;
 	TArray<TWeakObjectPtr<>> Dependencies;
 
-	virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
-	virtual FFixResult ApplyFix(int32 FixIndex) override;
+	UE_API virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
+	UE_API virtual FFixResult ApplyFix(int32 FixIndex) override;
 
-	static TSharedRef<FObjectSetDependentFixer> Create(TSharedRef<IFixer> Inner, TArray<TWeakObjectPtr<>> Dependencies);
+	static UE_API TSharedRef<FObjectSetDependentFixer> Create(TSharedRef<IFixer> Inner, TArray<TWeakObjectPtr<>> Dependencies);
 };
 
 /** IFixer which wraps another fixer and makes it auto-save the asset after the fix is applied. */
-struct DATAVALIDATION_API FAutoSavingFixer : IFixer
+struct FAutoSavingFixer : IFixer
 {
 	TSharedPtr<IFixer> Inner;
 
-	virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
-	virtual FFixResult ApplyFix(int32 FixIndex) override;
+	UE_API virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
+	UE_API virtual FFixResult ApplyFix(int32 FixIndex) override;
 
-	static TSharedRef<FAutoSavingFixer> Create(TSharedRef<IFixer> Inner);
+	static UE_API TSharedRef<FAutoSavingFixer> Create(TSharedRef<IFixer> Inner);
 };
 
 /** IFixer which wraps another fixer and makes it validate any assets touched by the fix. */
-struct DATAVALIDATION_API FValidatingFixer : IFixer
+struct FValidatingFixer : IFixer
 {
 	TSharedPtr<IFixer> Inner;
 
-	virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
-	virtual FFixResult ApplyFix(int32 FixIndex) override;
+	UE_API virtual EFixApplicability GetApplicability(int32 FixIndex) const override;
+	UE_API virtual FFixResult ApplyFix(int32 FixIndex) override;
 
-	static TSharedRef<FValidatingFixer> Create(TSharedRef<IFixer> Inner);
+	static UE_API TSharedRef<FValidatingFixer> Create(TSharedRef<IFixer> Inner);
 };
 
 /**
  * IFixer made out of many smaller fixers. Only one of the fixes in the set may be applied.
  * Once applied, the remaining fixers become non-applicable.
  */
-struct DATAVALIDATION_API FMutuallyExclusiveFixSet
+struct FMutuallyExclusiveFixSet
 {
-	FMutuallyExclusiveFixSet();
+	UE_API FMutuallyExclusiveFixSet();
 
 	/** Add a fixer to the set. */
-	void Add(const FText& Label, TSharedRef<IFixer> Inner);
+	UE_API void Add(const FText& Label, TSharedRef<IFixer> Inner);
 	/**
 	 * Transform all fixes.
 	 * The callback will be called for each fix and should return a new, transformed fix.
 	 */
-	void Transform(const TFunctionRef<TSharedRef<IFixer>(TSharedRef<IFixer>)>& Callback);
+	UE_API void Transform(const TFunctionRef<TSharedRef<IFixer>(TSharedRef<IFixer>)>& Callback);
 	/** Generate FFixTokens from the set. These tokens can then be added to a message. */
-	void CreateTokens(const TFunctionRef<void(TSharedRef<FFixToken>)>& Callback) const;
+	UE_API void CreateTokens(const TFunctionRef<void(TSharedRef<FFixToken>)>& Callback) const;
 
 private:
 	struct FSharedData
@@ -159,3 +161,4 @@ private:
 
 }
 
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "UVEditorMode.generated.h"
 
+#define UE_API UVEDITOR_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 class FAssetEditorModeManager;
@@ -41,8 +43,8 @@ class UUVEditorLivePreviewUXProperties;
 /**
  * Visualization settings for the UUVEditorMode's Grid
  */
-UCLASS()
-class UVEDITOR_API UUVEditorGridProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorGridProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -97,22 +99,22 @@ enum class EUVEditorModeActions
 /**
  * Settings for UDIMs in the UVEditor
  */
-UCLASS()
-class UVEDITOR_API UUVEditorUDIMProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorUDIMProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 	void Initialize(UUVEditorMode* ParentModeIn) { ParentMode = ParentModeIn; }
-	void PostAction(EUVEditorModeActions Action);
+	UE_API void PostAction(EUVEditorModeActions Action);
 
 	UPROPERTY(EditAnywhere, Transient, Category = "UDIM", meta = (DisplayName = "UDIM Source Mesh", GetOptions = GetAssetNames))
 	FString UDIMSourceAsset;
 
 	UFUNCTION()
-	const TArray<FString>& GetAssetNames();
+	UE_API const TArray<FString>& GetAssetNames();
 
 	UFUNCTION()
-	int32 AssetByIndex() const;
+	UE_API int32 AssetByIndex() const;
 
 	/** Set UDIM Layout from selected asset's UVs */
 	UFUNCTION(CallInEditor, Category = UDIM)
@@ -131,11 +133,11 @@ public:
 	TArray<FUDIMSpecifier> ActiveUDIMs;
 
 public:
-	void InitializeAssets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
+	UE_API void InitializeAssets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
 
 private:
-	void UpdateActiveUDIMsFromTexture();
-	void UpdateActiveUDIMsFromAsset();
+	UE_API void UpdateActiveUDIMsFromTexture();
+	UE_API void UpdateActiveUDIMsFromAsset();
 
 	TWeakObjectPtr<UUVEditorMode> ParentMode;
 	TArray<FString> UVAssetNames;
@@ -416,3 +418,4 @@ private:
 	TArray<FString> ToolsThatAllowActions;
 };
 
+#undef UE_API

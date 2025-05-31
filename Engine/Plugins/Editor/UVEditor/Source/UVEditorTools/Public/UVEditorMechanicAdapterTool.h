@@ -16,8 +16,8 @@ class UInteractiveToolManager;
  * If necessary, the behaviors can be extracted via GetInputBehaviors() to be placed into 
  * an input router.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorMechanicAdapterTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UUVEditorMechanicAdapterTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 

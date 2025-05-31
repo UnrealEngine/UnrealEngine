@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class IConcertClient;
 
 namespace UE::ConcertSharedSlate
@@ -18,7 +20,7 @@ namespace UE::ConcertSharedSlate
 	 * The name will look like "Client Name (me)".
 	 * @see SRemoteClientName
 	 */
-	class CONCERTSHAREDSLATE_API SLocalClientName : public SCompoundWidget
+	class SLocalClientName : public SCompoundWidget
 	{
 	public:
 
@@ -37,6 +39,8 @@ namespace UE::ConcertSharedSlate
 			SLATE_ARGUMENT(FSlateFontInfo, Font)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 	};
 }
+
+#undef UE_API

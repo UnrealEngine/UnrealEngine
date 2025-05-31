@@ -6,6 +6,8 @@
 
 #include "PackageFileValidator.generated.h"
 
+#define UE_API DATAVALIDATION_API
+
 struct FPackageFileSummary;
 
 /**
@@ -15,23 +17,25 @@ struct FPackageFileSummary;
  * To disable validation of payload hashes (which is much slower than the rest of the validation) set 
  * ini:Editor:[/Script/DataValidation.PackageFileValidator]:bValidatePayloadHashes=true
  */
-UCLASS()
-class DATAVALIDATION_API UPackageFileValidator : public UEditorValidatorBase
+UCLASS(MinimalAPI)
+class UPackageFileValidator : public UEditorValidatorBase
 {
 	GENERATED_BODY()
 
 protected:
 
-	virtual bool CanValidateAsset_Implementation(const FAssetData& AssetData, UObject* Asset, FDataValidationContext& Context) const override;
-	virtual EDataValidationResult ValidateLoadedAsset_Implementation(const FAssetData& AssetData, UObject* Asset, FDataValidationContext& Context) override;
+	UE_API virtual bool CanValidateAsset_Implementation(const FAssetData& AssetData, UObject* Asset, FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult ValidateLoadedAsset_Implementation(const FAssetData& AssetData, UObject* Asset, FDataValidationContext& Context) override;
 
 private:
 
-	bool ValidatePackageSummary(FName PackageName, FArchive& Ar, FDataValidationContext& Context, FPackageFileSummary& OutSummary);
-	bool ValidatePackageTrailer(FName PackageName, FArchive& Ar, FDataValidationContext& Context);
+	UE_API bool ValidatePackageSummary(FName PackageName, FArchive& Ar, FDataValidationContext& Context, FPackageFileSummary& OutSummary);
+	UE_API bool ValidatePackageTrailer(FName PackageName, FArchive& Ar, FDataValidationContext& Context);
 
-	bool TryResolvePackagePath(FName PackageName, FPackagePath& OutPackagePath) const;
+	UE_API bool TryResolvePackagePath(FName PackageName, FPackagePath& OutPackagePath) const;
 
 	UPROPERTY(Config)
 	bool bValidatePayloadHashes = true;
 };
+
+#undef UE_API

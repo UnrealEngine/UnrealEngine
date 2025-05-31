@@ -7,12 +7,14 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/SlateDelegates.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class SScrollBox;
 class SButton;
 class SScrollBar;
 
 
-class CONCERTSHAREDSLATE_API SConcertScrollBox : public SCompoundWidget
+class SConcertScrollBox : public SCompoundWidget
 {
 public:
 
@@ -35,36 +37,36 @@ public:
 	* @param InArgs The Slate argument list.
 	* @param ConstructUnderMajorTab The major tab which will contain the Session History widget.
 	*/
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** SWidget interface. */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	/** End of SWidget interface. */
 
 	/**
 	 * @return a new slot. Slots contain children for SScrollBox 
 	 */
-	static FSlot::FSlotArguments Slot();
+	static UE_API FSlot::FSlotArguments Slot();
 
 private:
 	
 	/** Delegate called to handle a user scrolling. */
-	void HandleUserScrolled(float);
+	UE_API void HandleUserScrolled(float);
 
 	/** Checks if the scrollbar is currently at the bottom of its track. */
-	bool IsAtBottom();
+	UE_API bool IsAtBottom();
 
 	/** Callback for scrolling to the start of the list. */
-	FReply HandleScrollToStart();
+	UE_API FReply HandleScrollToStart();
 
 	/** Callback for scrolling to the end of the list. */
-	FReply HandleScrollToEnd();
+	UE_API FReply HandleScrollToEnd();
 
 	/** Callback for getting the ScrollBar buttons visibility. */
-	EVisibility HandleScrollButtonsVisibility() const;
+	UE_API EVisibility HandleScrollButtonsVisibility() const;
 
 	/** Creates a button with the FontAwesome font. */
-	TSharedRef<SButton> CreateScrollBarButton(const FText& InToolTip, const FString& InIcon, FOnClicked OnClickedDelegate) const;
+	UE_API TSharedRef<SButton> CreateScrollBarButton(const FText& InToolTip, const FString& InIcon, FOnClicked OnClickedDelegate) const;
 
 private:
 	
@@ -80,3 +82,5 @@ private:
 	/** Holds the inner ScrollBox. */
 	TSharedPtr<SScrollBox> ScrollBox;
 };
+
+#undef UE_API

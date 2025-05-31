@@ -11,6 +11,8 @@
 
 #include "UVEditorBrushSelectTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UBrushStampIndicator;
 class ULocalMouseHoverBehavior;
 class ULocalClickDragInputBehavior;
@@ -53,8 +55,8 @@ public:
  * The brush select tool allows for brush selection of triangles on the unwrap or the live
  *  preview. 
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorBrushSelectTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UUVEditorBrushSelectTool : public UInteractiveTool
 	, public IInteractiveToolNestedAcceptCancelAPI
 	, public IUVToolSupportsSelection
 	, public IUVEditorGenericBuildableTool
@@ -64,18 +66,18 @@ class UVEDITORTOOLS_API UUVEditorBrushSelectTool : public UInteractiveTool
 public:
 	
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	// IInteractiveToolNestedAcceptCancelAPI
 	virtual bool SupportsNestedCancelCommand() override { return true; }
-	virtual bool CanCurrentlyNestedCancel() override;
-	virtual bool ExecuteNestedCancelCommand() override;
+	UE_API virtual bool CanCurrentlyNestedCancel() override;
+	UE_API virtual bool ExecuteNestedCancelCommand() override;
 
 	// IUVEditorGenericBuildableTool
 	virtual void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn)
@@ -121,10 +123,10 @@ private:
 	TArray<FVector2d> PendingUnwrapHits;
 
 	// Updates internal structures in addition to the actual selection api
-	void ClearSelections(bool bBroadcastAndEmit = false);
+	UE_API void ClearSelections(bool bBroadcastAndEmit = false);
 
-	void ProcessPendingUnwrapHits();
-	void ProcessPendingLivePreviewHits();
+	UE_API void ProcessPendingUnwrapHits();
+	UE_API void ProcessPendingLivePreviewHits();
 
 	bool bHavePendingUnwrapHit = false;
 	bool bHavePendingLivePreviewHit = false;
@@ -154,8 +156,10 @@ private:
 	bool bHoveringLivePreview = false;
 	bool bDraggingUnwrap = false;
 	bool bDraggingLivePreview = false;
-	void UpdateViewportStateFromHoverOrDragEvent(bool bFromUnwrap, bool bIsEndEvent, bool bDragging);
+	UE_API void UpdateViewportStateFromHoverOrDragEvent(bool bFromUnwrap, bool bIsEndEvent, bool bDragging);
 	
-	void IncreaseBrushRadiusAction();
-	void DecreaseBrushRadiusAction();
+	UE_API void IncreaseBrushRadiusAction();
+	UE_API void DecreaseBrushRadiusAction();
 };
+
+#undef UE_API

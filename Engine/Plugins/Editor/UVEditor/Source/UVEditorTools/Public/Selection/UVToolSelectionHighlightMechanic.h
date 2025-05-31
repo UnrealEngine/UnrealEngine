@@ -9,6 +9,8 @@
 
 #include "UVToolSelectionHighlightMechanic.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 PREDECLARE_GEOMETRY(class FUVToolSelection);
 
@@ -25,8 +27,8 @@ class UWorld;
 /**
  * Mechanic for highlighting mesh elements (usually selection) in the UV editor.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolSelectionHighlightMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UUVToolSelectionHighlightMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 
@@ -34,10 +36,10 @@ class UVEDITORTOOLS_API UUVToolSelectionHighlightMechanic : public UInteractionM
 
 public:
 
-	void Initialize(UWorld* UnwrapWorld, UWorld* LivePreviewWorld);
-	void Shutdown() override;
+	UE_API void Initialize(UWorld* UnwrapWorld, UWorld* LivePreviewWorld);
+	UE_API void Shutdown() override;
 
-	void SetIsVisible(bool bUnwrapHighlightVisible, bool bLivePreviewHighlightVisible);
+	UE_API void SetIsVisible(bool bUnwrapHighlightVisible, bool bLivePreviewHighlightVisible);
 
 	/**
 	 * Rebuilds the unwrap mesh highlights.
@@ -47,7 +49,7 @@ public:
 	 * @param bUsePreviews If true, the selected element positions will be gotten from the UnwrapPreview
 	 *   of each selection target rather than UnwrapCanonical.
 	 */
-	void RebuildUnwrapHighlight(const TArray<FUVToolSelection>& Selections, 
+	UE_API void RebuildUnwrapHighlight(const TArray<FUVToolSelection>& Selections, 
 		const FTransform& StartTransform, bool bUsePreviews = false);
 
 	/**
@@ -60,13 +62,13 @@ public:
 	 * @param bUsePreviews If bRebuildStaticPairedEdges is true, this will prefer to use the
 	 *   previews rather than the unwrap canonical.
 	 */
-	void SetUnwrapHighlightTransform(const FTransform& Transform, bool bRebuildStaticPairedEdges = true, 
+	UE_API void SetUnwrapHighlightTransform(const FTransform& Transform, bool bRebuildStaticPairedEdges = true, 
 		bool bUsePreviews = false);
 
 	/**
 	 * Get the current transform of the unwrap highlight.
 	 */
-	FTransform GetUnwrapHighlightTransform();
+	UE_API FTransform GetUnwrapHighlightTransform();
 
 	/**
 	 * Convert the unwrap selections to elements in the applied mesh, then highlight those there.
@@ -74,7 +76,7 @@ public:
 	 * @param bUsePreviews If true, the previews are used rather than the canonicals both for converting
 	 *   over to applied mesh elements and to finding the highlight positions.
 	 */
-	void RebuildAppliedHighlightFromUnwrapSelection(const TArray<FUVToolSelection>& UnwrapSelections, bool bUsePreviews = false);
+	UE_API void RebuildAppliedHighlightFromUnwrapSelection(const TArray<FUVToolSelection>& UnwrapSelections, bool bUsePreviews = false);
 
 	/**
 	 * Adds additional highlighting elements based on selection information. This is used to extend selection
@@ -82,29 +84,29 @@ public:
 	 *
 	 * @param bUsePreviews If true, the previews are used rather than the canonicals for finding the highlight positions.
 	 */
-	void AppendAppliedHighlight(const TArray<FUVToolSelection>& AppliedSelections, bool bUsePreviews = false);
+	UE_API void AppendAppliedHighlight(const TArray<FUVToolSelection>& AppliedSelections, bool bUsePreviews = false);
 
 	/**
 	 * When true, edge selections also highlight the edge pairings (i.e. edges that could weld with the
 	 * selected edges). Note that the call itself controls visibility and the next rebuild call, but 
 	 * won't cause an immediate rebuild on its own.
 	 */
-	void SetEnablePairedEdgeHighlights(bool bEnable);
+	UE_API void SetEnablePairedEdgeHighlights(bool bEnable);
 
 	/**
 	 * Directly set the Color property of the selection line and point set.
 	 */
-	void SetColor(const FColor Color) const;
+	UE_API void SetColor(const FColor Color) const;
 
 	/**
 	 * Directly set the Size/Thickness property of the selection line set.
 	 */
-	void SetLineThickness(const float LineSize) const;
+	UE_API void SetLineThickness(const float LineSize) const;
 
 	/**
 	 * directly set the Size property of the selection point set.
 	 */
-	void SetPointSize(const float PointSize) const;
+	UE_API void SetPointSize(const float PointSize) const;
 
 protected:
 
@@ -136,3 +138,5 @@ protected:
 
 	bool bPairedEdgeHighlightsEnabled = true;
 };
+
+#undef UE_API

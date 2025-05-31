@@ -10,7 +10,7 @@ class SHeaderRow;
 class SWidget;
 
 USTRUCT()
-struct CONCERTSHAREDSLATE_API FColumnVisibilitySnapshot
+struct FColumnVisibilitySnapshot
 {
 	GENERATED_BODY()
 

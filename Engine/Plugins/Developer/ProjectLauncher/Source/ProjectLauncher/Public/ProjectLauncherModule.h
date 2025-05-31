@@ -14,7 +14,7 @@ namespace ProjectLauncher
 /*
  * Interface for ProjectLauncher module
  */
-class PROJECTLAUNCHER_API IProjectLauncherModule : public IModuleInterface
+class IProjectLauncherModule : public IModuleInterface
 {
 public:
 	/**

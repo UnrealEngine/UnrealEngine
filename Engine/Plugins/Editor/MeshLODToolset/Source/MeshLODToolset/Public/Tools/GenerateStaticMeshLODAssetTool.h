@@ -7,6 +7,8 @@
 #include "Graphs/GenerateStaticMeshLODProcess.h"
 #include "GenerateStaticMeshLODAssetTool.generated.h"
 
+#define UE_API MESHLODTOOLSET_API
+
 class UCollisionGeometryVisualizationProperties;
 class UPhysicsObjectToolPropertySet;
 class UPreviewGeometry;
@@ -35,8 +37,8 @@ enum class EGenerateLODAssetOutputMode : uint8
 /**
  * Tool builder
  */
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
@@ -44,17 +46,17 @@ public:
 	bool bUseAssetEditorMode = false;
 	bool bInRestrictiveMode = false;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetToolOutputProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetToolOutputProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -90,15 +92,15 @@ enum class EGenerateLODAssetToolPresetAction : uint8
 };
 
 
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetToolPresetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetToolPresetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
 	TWeakObjectPtr<UGenerateStaticMeshLODAssetTool> ParentTool;
 	void Initialize(UGenerateStaticMeshLODAssetTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	virtual void PostAction(EGenerateLODAssetToolPresetAction Action);
+	UE_API virtual void PostAction(EGenerateLODAssetToolPresetAction Action);
 
 public:
 	/** Preset Asset represents a set of Saved Settings for this Tool */
@@ -125,8 +127,8 @@ public:
 /**
  * Standard properties
  */
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -201,7 +203,7 @@ enum class EGenerateStaticMeshLOD_BakeConstraint
 };
 
 USTRUCT()
-struct MESHLODTOOLSET_API FGenerateStaticMeshLOD_TextureConfig
+struct FGenerateStaticMeshLOD_TextureConfig
 {
 	GENERATED_BODY()
 
@@ -219,7 +221,7 @@ struct MESHLODTOOLSET_API FGenerateStaticMeshLOD_TextureConfig
 
 
 USTRUCT()
-struct MESHLODTOOLSET_API FGenerateStaticMeshLOD_MaterialConfig
+struct FGenerateStaticMeshLOD_MaterialConfig
 {
 	GENERATED_BODY()
 
@@ -237,8 +239,8 @@ struct MESHLODTOOLSET_API FGenerateStaticMeshLOD_MaterialConfig
 
 
 
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetToolTextureProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetToolTextureProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -258,29 +260,29 @@ public:
 /**
  * Simple tool to combine multiple meshes into a single mesh asset
  */
-UCLASS()
-class MESHLODTOOLSET_API UGenerateStaticMeshLODAssetTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UGenerateStaticMeshLODAssetTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
 
 	// Enable UI Customization for running this Tool in the Static Mesh Asset Editor. Must be called before Setup.
-	virtual void SetUseAssetEditorMode(bool bEnable);
+	UE_API virtual void SetUseAssetEditorMode(bool bEnable);
 
 	// Enable restrictive mode. Must be called before Setup.
-	virtual void SetRestrictiveMode(bool bEnable);
+	UE_API virtual void SetRestrictiveMode(bool bEnable);
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime);
+	UE_API virtual void OnTick(float DeltaTime);
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void RequestPresetAction(EGenerateLODAssetToolPresetAction ActionType);
+	UE_API virtual void RequestPresetAction(EGenerateLODAssetToolPresetAction ActionType);
 
 protected:
 
@@ -332,12 +334,14 @@ protected:
 
 	TUniquePtr<UE::Geometry::IDynamicMeshOperatorFactory> OpFactory;
 
-	void OnSettingsModified();
+	UE_API void OnSettingsModified();
 
-	void CreateNewAsset();
-	void UpdateExistingAsset();
+	UE_API void CreateNewAsset();
+	UE_API void UpdateExistingAsset();
 
-	void OnPresetSelectionChanged();
+	UE_API void OnPresetSelectionChanged();
 
-	bool ValidateSettings() const;
+	UE_API bool ValidateSettings() const;
 };
+
+#undef UE_API

@@ -11,7 +11,7 @@ struct FAssetData;
 /**
  * The public interface to this module
  */
-class DATAVALIDATION_API IDataValidationModule : public IModuleInterface
+class IDataValidationModule : public IModuleInterface
 {
 
 public:

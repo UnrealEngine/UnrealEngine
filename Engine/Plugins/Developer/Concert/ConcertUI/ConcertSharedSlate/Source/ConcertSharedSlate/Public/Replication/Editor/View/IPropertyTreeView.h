@@ -31,7 +31,7 @@ namespace UE::ConcertSharedSlate
 	};
 	
 	/** Represents a tree view displaying properties from a single class. */
-	class CONCERTSHAREDSLATE_API IPropertyTreeView
+	class IPropertyTreeView
 	{
 	public:
 		

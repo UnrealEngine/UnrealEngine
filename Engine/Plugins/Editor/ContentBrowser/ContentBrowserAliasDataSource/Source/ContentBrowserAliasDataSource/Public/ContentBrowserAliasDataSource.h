@@ -12,6 +12,8 @@
 #include "UObject/Package.h"
 #include "ContentBrowserAliasDataSource.generated.h"
 
+#define UE_API CONTENTBROWSERALIASDATASOURCE_API
+
 class IAssetRegistry;
 struct FPropertyChangedEvent;
 
@@ -23,7 +25,7 @@ struct FContentBrowserCompiledAssetDataFilter;
 /** A unique alias is a pair of SourceObjectPath:AliasPath, eg /Game/MyAsset.MyAsset:/Game/SomeFolder/MyAlias */
 typedef TPair<FSoftObjectPath, FName> FContentBrowserUniqueAlias;
 
-class CONTENTBROWSERALIASDATASOURCE_API FContentBrowserAliasItemDataPayload : public FContentBrowserAssetFileItemDataPayload
+class FContentBrowserAliasItemDataPayload : public FContentBrowserAssetFileItemDataPayload
 {
 public:
 	FContentBrowserAliasItemDataPayload(const FAssetData& InAssetData, const FContentBrowserUniqueAlias& InAlias)
@@ -42,77 +44,77 @@ public:
  * or manually managed by calling AddAlias and RemoveAlias. ReconcileAliasesForAsset is provided as a helper function to automatically update new/removed aliases for an existing asset.
  *
  */
-UCLASS()
-class CONTENTBROWSERALIASDATASOURCE_API UContentBrowserAliasDataSource : public UContentBrowserDataSource
+UCLASS(MinimalAPI)
+class UContentBrowserAliasDataSource : public UContentBrowserDataSource
 {
 	GENERATED_BODY()
 
 public:
 	/** The metadata tag to set for the AliasDataSource to automatically create aliases for an asset */
-	static FName AliasTagName;
+	static UE_API FName AliasTagName;
 
 	// ~ Begin UContentBrowserDataSource interface
-	void Initialize(const bool InAutoRegister = true);
-	virtual void Shutdown() override;
+	UE_API void Initialize(const bool InAutoRegister = true);
+	UE_API virtual void Shutdown() override;
 
-	virtual void CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter) override;
-	virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
-	virtual void EnumerateItemsAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+	UE_API virtual void CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter) override;
+	UE_API virtual void EnumerateItemsMatchingFilter(const FContentBrowserDataCompiledFilter& InFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+	UE_API virtual void EnumerateItemsAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
 
-	virtual bool IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags, const FContentBrowserFolderContentsFilter& ContentsFilter) override;
+	UE_API virtual bool IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags, const FContentBrowserFolderContentsFilter& ContentsFilter) override;
 
-	virtual bool DoesItemPassFilter(const FContentBrowserItemData& InItem, const FContentBrowserDataCompiledFilter& InFilter) override;
+	UE_API virtual bool DoesItemPassFilter(const FContentBrowserItemData& InItem, const FContentBrowserDataCompiledFilter& InFilter) override;
 
 	using UContentBrowserDataSource::GetAliasesForPath;
-	virtual TArray<FContentBrowserItemPath> GetAliasesForPath(const FSoftObjectPath& InInternalPath) const override;
+	UE_API virtual TArray<FContentBrowserItemPath> GetAliasesForPath(const FSoftObjectPath& InInternalPath) const override;
 
-	bool HasAliasesForPath(const FSoftObjectPath& InInternalPath) const;
+	UE_API bool HasAliasesForPath(const FSoftObjectPath& InInternalPath) const;
 
-	virtual bool GetItemAttribute(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue) override;
-	virtual bool GetItemAttributes(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues) override;
-	virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath) override;
-	virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool GetItemAttribute(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue) override;
+	UE_API virtual bool GetItemAttributes(const FContentBrowserItemData& InItem, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues) override;
+	UE_API virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath) override;
+	UE_API virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
 
-	virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
-	virtual bool EditItem(const FContentBrowserItemData& InItem) override;
-	virtual bool BulkEditItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool EditItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool BulkEditItems(TArrayView<const FContentBrowserItemData> InItems) override;
 	
-	virtual bool CanViewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
-	virtual bool ViewItem(const FContentBrowserItemData& InItem) override;
-	virtual bool BulkViewItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool CanViewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool ViewItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool BulkViewItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanPreviewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
-	virtual bool PreviewItem(const FContentBrowserItemData& InItem) override;
-	virtual bool BulkPreviewItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	UE_API virtual bool CanPreviewItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool PreviewItem(const FContentBrowserItemData& InItem) override;
+	UE_API virtual bool BulkPreviewItems(TArrayView<const FContentBrowserItemData> InItems) override;
 
-	virtual bool CanSaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg) override;
-	virtual bool SaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags) override;
-	virtual bool BulkSaveItems(TArrayView<const FContentBrowserItemData> InItems, const EContentBrowserItemSaveFlags InSaveFlags) override;
+	UE_API virtual bool CanSaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags, FText* OutErrorMsg) override;
+	UE_API virtual bool SaveItem(const FContentBrowserItemData& InItem, const EContentBrowserItemSaveFlags InSaveFlags) override;
+	UE_API virtual bool BulkSaveItems(TArrayView<const FContentBrowserItemData> InItems, const EContentBrowserItemSaveFlags InSaveFlags) override;
 
-	virtual bool CanPrivatizeItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
-	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
-	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
+	UE_API virtual bool CanPrivatizeItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
+	UE_API virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
+	UE_API virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
 
-	virtual bool AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr) override;
-	virtual bool AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr) override;
-	virtual bool AppendItemPackageName(const FContentBrowserItemData& InItem, FString& InOutStr) override;
-	virtual bool UpdateThumbnail(const FContentBrowserItemData& InItem, FAssetThumbnail& InThumbnail) override;
+	UE_API virtual bool AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool AppendItemPackageName(const FContentBrowserItemData& InItem, FString& InOutStr) override;
+	UE_API virtual bool UpdateThumbnail(const FContentBrowserItemData& InItem, FAssetThumbnail& InThumbnail) override;
 
-	virtual bool TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId) override;
+	UE_API virtual bool TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId) override;
 
 	virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier) override;
 	virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
 
 	// Legacy functions seem necessary for FrontendFilters to work
-	virtual bool Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath) override;
-	virtual bool Legacy_TryGetAssetData(const FContentBrowserItemData& InItem, FAssetData& OutAssetData) override;
-	virtual bool Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath) override;
-	virtual bool Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath) override;
+	UE_API virtual bool Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath) override;
+	UE_API virtual bool Legacy_TryGetAssetData(const FContentBrowserItemData& InItem, FAssetData& OutAssetData) override;
+	UE_API virtual bool Legacy_TryConvertPackagePathToVirtualPath(const FName InPackagePath, FName& OutPath) override;
+	UE_API virtual bool Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath) override;
 	// ~ End UContentBrowserDataSource interface
 
-	virtual void RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) override;
+	UE_API virtual void RemoveUnusedCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner, TArrayView<const FName> InVirtualPathsInUse, const FContentBrowserDataFilter& DataFilter) override;
 
-	virtual void ClearCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner) override;
+	UE_API virtual void ClearCachedFilterData(const FContentBrowserDataFilterCacheIDOwner& IDOwner) override;
 
 	/** 
 	 * Add a list of aliases for a given asset.
@@ -122,52 +124,52 @@ public:
 	 * @param bInIsFromMetaData 			Should only be `true` if the list of aliases came from the `AliasTagName` metadata.
 	 * @param bSkipPrimaryAssetValidation 	Use this if the asset being added is not a primary asset/is a re-director but should still be included in the Content Browser. (e.g. Verse classes)
 	 */
-	void AddAliases(const FAssetData& Asset, const TArray<FName>& Aliases, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
-	void AddAliases(const FAssetData& Asset, const TArray<FContentBrowserLocalizedAlias>& Aliases, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
+	UE_API void AddAliases(const FAssetData& Asset, const TArray<FName>& Aliases, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
+	UE_API void AddAliases(const FAssetData& Asset, const TArray<FContentBrowserLocalizedAlias>& Aliases, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
 	/** Add an alias for a given asset. bInIsFromMetaData should only be true if the alias came from the AliasTagName metadata. */
-	void AddAlias(const FAssetData& Asset, const FName Alias, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
-	void AddAlias(const FAssetData& Asset, const FContentBrowserLocalizedAlias& Alias, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
+	UE_API void AddAlias(const FAssetData& Asset, const FName Alias, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
+	UE_API void AddAlias(const FAssetData& Asset, const FContentBrowserLocalizedAlias& Alias, const bool bInIsFromMetaData = false, const bool bSkipPrimaryAssetValidation = false);
 	/** Remove the given alias from the data source */
-	void RemoveAlias(const FSoftObjectPath& ObjectPath, const FName Alias);
+	UE_API void RemoveAlias(const FSoftObjectPath& ObjectPath, const FName Alias);
 	/** Remove all aliases for the given object */
-	void RemoveAliases(const FSoftObjectPath& ObjectPath);
+	UE_API void RemoveAliases(const FSoftObjectPath& ObjectPath);
 	/** Remove all aliases for the given asset */
 	void RemoveAliases(const FAssetData& Asset) { RemoveAliases(Asset.GetSoftObjectPath()); }
 
 	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated, use FSoftObjectPath instead")
-	void RemoveAlias(const FName ObjectPath, const FName Alias);
+	UE_API void RemoveAlias(const FName ObjectPath, const FName Alias);
 	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated, use FSoftObjectPath instead")
-	void RemoveAliases(const FName ObjectPath);
+	UE_API void RemoveAliases(const FName ObjectPath);
 
 	/**
 	 * Add a display name override for the given alias folder, eg /MyAliases.
 	 * @note To provide a display name override for an alias itself, use the overloads that take a FContentBrowserLocalizedAlias.
 	 */
-	void AddAliasFolderDisplayName(const FName AliasFolder, const FText& DisplayName);
+	UE_API void AddAliasFolderDisplayName(const FName AliasFolder, const FText& DisplayName);
 	/**
 	 * Remove a display name override for the given alias folder, eg /MyAliases.
 	 */
-	void RemoveAliasFolderDisplayName(const FName AliasFolder);
+	UE_API void RemoveAliasFolderDisplayName(const FName AliasFolder);
 
 	/** When called, removes all aliases and triggers delegate for various systems to re-add aliases */
-	void RebuildAliases();
+	UE_API void RebuildAliases();
 
 	/** Broadcast after RebuildAliases() called to allow systems to re-add aliases */
 	FSimpleMulticastDelegate& OnRebuildAliases() { return RebuildAliasesDelegate; }
 
 	/** Get all aliases from metadata for the given asset, then calls AddAlias or RemoveAlias for every alias that doesn't match the stored data. */
-	void ReconcileAliasesFromMetaData(const FAssetData& Asset);
+	UE_API void ReconcileAliasesFromMetaData(const FAssetData& Asset);
 	/** Calls AddAlias or RemoveAlias for every alias that doesn't match the stored data for the given asset. */
-	void ReconcileAliasesForAsset(const FAssetData& Asset, const TArray<FName>& NewAliases);
-	void ReconcileAliasesForAsset(const FAssetData& Asset, const TArray<FContentBrowserLocalizedAlias>& NewAliases);
+	UE_API void ReconcileAliasesForAsset(const FAssetData& Asset, const TArray<FName>& NewAliases);
+	UE_API void ReconcileAliasesForAsset(const FAssetData& Asset, const TArray<FContentBrowserLocalizedAlias>& NewAliases);
 
 	/** Logs all the content browser aliases */
-	void LogAliases() const;
+	UE_API void LogAliases() const;
 
-	void SetFilterShouldMatchCollectionContent(bool bInFilterShouldMatchCollectionContent);
+	UE_API void SetFilterShouldMatchCollectionContent(bool bInFilterShouldMatchCollectionContent);
 
 protected:
-	virtual void BuildRootPathVirtualTree() override;
+	UE_API virtual void BuildRootPathVirtualTree() override;
 
 private:
 	template <typename AliasType>
@@ -177,20 +179,20 @@ private:
 	template <typename AliasType>
 	void ReconcileAliasesForAssetImpl(const FAssetData& Asset, const TArray<AliasType>& NewAliases);
 
-	void OnAssetAdded(const FAssetData& InAssetData);
-	void OnAssetRemoved(const FAssetData& InAssetData);
-	void OnAssetUpdated(const FAssetData& InAssetData);
-	void OnAssetLoaded(UObject* InAsset);
-	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void OnAssetAdded(const FAssetData& InAssetData);
+	UE_API void OnAssetRemoved(const FAssetData& InAssetData);
+	UE_API void OnAssetUpdated(const FAssetData& InAssetData);
+	UE_API void OnAssetLoaded(UObject* InAsset);
+	UE_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
 	/** Helper function to remove a folder from the PathTree including all parent folders that are now empty as a result of the removal */
-	void RemoveFoldersRecursively(FStringView LeafFolder);
+	UE_API void RemoveFoldersRecursively(FStringView LeafFolder);
 
-	void UpdateAliasesCachedAssetData(const FAssetData& InAssetData);
-	void MakeItemModifiedUpdate(const FSoftObjectPath& ObjectPath);
+	UE_API void UpdateAliasesCachedAssetData(const FAssetData& InAssetData);
+	UE_API void MakeItemModifiedUpdate(const FSoftObjectPath& ObjectPath);
 
-	FContentBrowserItemData CreateAssetFolderItem(const FName InFolderPath);
-	FContentBrowserItemData CreateAssetFileItem(const FContentBrowserUniqueAlias& Alias);
+	UE_API FContentBrowserItemData CreateAssetFolderItem(const FName InFolderPath);
+	UE_API FContentBrowserItemData CreateAssetFileItem(const FContentBrowserUniqueAlias& Alias);
 
 	IAssetRegistry* AssetRegistry = nullptr;
 	IAssetTools* AssetTools = nullptr;
@@ -231,7 +233,7 @@ private:
 		/** Whether this alias was generated from package metadata or manually through the C++ interface */
 		bool bIsFromMetaData = false;
 	};
-	bool DoesAliasPassFilter(const FAliasData& AliasData, const FContentBrowserCompiledAssetDataFilter& Filter) const;
+	UE_API bool DoesAliasPassFilter(const FAliasData& AliasData, const FContentBrowserCompiledAssetDataFilter& Filter) const;
 
 	/** The full folder hierarchy for all alias paths */
 	FPathTree PathTree;
@@ -254,3 +256,5 @@ private:
 	/** If true, EnumerateItemsMatchingFilter will include aliases of items contained in collections included in the filter */
 	bool bFilterShouldMatchCollectionContent = true;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "ModelingToolsEditorModeSettings.generated.h"
 
+#define UE_API MODELINGTOOLSEDITORMODE_API
+
 struct FCollectionReference;
 
 
@@ -54,8 +56,8 @@ enum class EModelingModeAssetGenerationLocation
 /**
  * Settings for the Modeling Tools Editor Mode plug-in.
  */
-UCLASS(config=Editor)
-class MODELINGTOOLSEDITORMODE_API UModelingToolsEditorModeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Editor)
+class UModelingToolsEditorModeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -67,8 +69,8 @@ public:
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
 	virtual FName GetSectionName() const override { return FName("ModelingMode"); }
 
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 
 protected:
 
@@ -291,8 +293,8 @@ struct FModelingModeAssetCollectionSet
 };
 
 
-UCLASS(config=Editor)
-class MODELINGTOOLSEDITORMODE_API UModelingToolsModeCustomizationSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Editor)
+class UModelingToolsModeCustomizationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -303,8 +305,8 @@ public:
 	virtual FName GetCategoryName() const { return FName("Plugins"); }
 	virtual FName GetSectionName() const { return FName("ModelingMode"); }
 
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 
 public:
 
@@ -410,3 +412,5 @@ public:
 
 
 };
+
+#undef UE_API

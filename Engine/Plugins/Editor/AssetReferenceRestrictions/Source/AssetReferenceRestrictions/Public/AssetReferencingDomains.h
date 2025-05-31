@@ -4,6 +4,8 @@
 
 #include "Internationalization/Text.h"
 
+#define UE_API ASSETREFERENCERESTRICTIONS_API
+
 //@TODO: Debug printing
 #define UE_ASSET_DOMAIN_FILTERING_DEBUG_LOGGING 0
 
@@ -51,40 +53,40 @@ struct FDomainData final : public TSharedFromThis<FDomainData>
 	}
 };
 
-struct ASSETREFERENCERESTRICTIONS_API FDomainDatabase final
+struct FDomainDatabase final
 {
-	FDomainDatabase();
-	~FDomainDatabase();
+	UE_API FDomainDatabase();
+	UE_API ~FDomainDatabase();
 
-	void Init();
+	UE_API void Init();
 
-	void MarkDirty();
-	void UpdateIfNecessary();
+	UE_API void MarkDirty();
+	UE_API void UpdateIfNecessary();
 
 	// Delegate that's called whenever the database has been updated to allow people to respond to the change
 	TMulticastDelegate<void()>& PostDatabaseUpdated() { return OnPostDatabaseUpdated; };
 
-	void ValidateAllDomains();
-	void DebugPrintAllDomains();
+	UE_API void ValidateAllDomains();
+	UE_API void DebugPrintAllDomains();
 
-	void OnPluginCreatedOrMounted(IPlugin& NewPlugin);
+	UE_API void OnPluginCreatedOrMounted(IPlugin& NewPlugin);
 
-	TSharedPtr<FDomainData> FindDomainFromAssetData(const FAssetData& AssetData) const;
+	UE_API TSharedPtr<FDomainData> FindDomainFromAssetData(const FAssetData& AssetData) const;
 
-	TTuple<bool, FText> CanDomainsSeeEachOther(TSharedPtr<FDomainData> Referencee, TSharedPtr<FDomainData> Referencer) const;
+	UE_API TTuple<bool, FText> CanDomainsSeeEachOther(TSharedPtr<FDomainData> Referencee, TSharedPtr<FDomainData> Referencer) const;
 
 	const TArray<FString>& GetDomainsDefinedByPlugins() const { return DomainsDefinedByPlugins; }
 	bool IsPlugin(TSharedPtr<FDomainData> Domain) const { return PluginDomains.Contains(Domain); }
 
-	TSharedPtr<FDomainData> FindOrAddDomainByName(const FString& Name);
+	UE_API TSharedPtr<FDomainData> FindOrAddDomainByName(const FString& Name);
 
 private:
-	void RebuildFromScratch();
+	UE_API void RebuildFromScratch();
 	
-	void BuildDomainFromPlugin(TSharedRef<IPlugin> Plugin);
-	void BuildUnrestrictedDomainFromPlugin(TSharedRef<IPlugin> Plugin);
+	UE_API void BuildDomainFromPlugin(TSharedRef<IPlugin> Plugin);
+	UE_API void BuildUnrestrictedDomainFromPlugin(TSharedRef<IPlugin> Plugin);
 
-	void AddDomainVisibilityList(TSharedPtr<FDomainData> Domain, const TArray<FString>& VisibilityList);
+	UE_API void AddDomainVisibilityList(TSharedPtr<FDomainData> Domain, const TArray<FString>& VisibilityList);
 private:
 	// Map from domain name to 
 	TMap<FString, TSharedPtr<FDomainData>> DomainNameMap;
@@ -121,3 +123,5 @@ private:
 
 	TMulticastDelegate<void()> OnPostDatabaseUpdated;
 };
+
+#undef UE_API

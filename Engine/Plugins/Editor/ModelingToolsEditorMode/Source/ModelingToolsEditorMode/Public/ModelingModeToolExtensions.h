@@ -30,7 +30,7 @@ public:
  * Note that if bIsInfoQueryOnly is true, then the Extension does not need to 
  * construct Tool Builders, the query is for information purposes only
  */
-struct MODELINGTOOLSEDITORMODE_API FExtensionToolQueryInfo
+struct FExtensionToolQueryInfo
 {
 	bool bIsInfoQueryOnly = false;
 
@@ -43,7 +43,7 @@ struct MODELINGTOOLSEDITORMODE_API FExtensionToolQueryInfo
  * IModelingModeToolExtension implementations return the list of Tools they provide
  * via instances of FExtensionToolDescription.
  */
-struct MODELINGTOOLSEDITORMODE_API FExtensionToolDescription
+struct FExtensionToolDescription
 {
 	/** Long name of the Tool, used in various places in the UI */
 	FText ToolName;
@@ -63,7 +63,7 @@ struct MODELINGTOOLSEDITORMODE_API FExtensionToolDescription
  * IModelingModeToolExtension implementations can optionally return additional information used in the Eidtor UI
  * via instances of FModelingModeExtensionExtendedInfo.
  */
-struct MODELINGTOOLSEDITORMODE_API FModelingModeExtensionExtendedInfo
+struct FModelingModeExtensionExtendedInfo
 {
 	/** Tooltip to use for UI buttons that refer to the Extension */
 	FText ToolPaletteButtonTooltip;
@@ -77,7 +77,7 @@ struct MODELINGTOOLSEDITORMODE_API FModelingModeExtensionExtendedInfo
  * included in a section of the Modeling Mode tool list, based on GetToolSectionName().
  * 
  */
-class MODELINGTOOLSEDITORMODE_API IModelingModeToolExtension : public IModularFeature
+class IModelingModeToolExtension : public IModularFeature
 {
 public:
 	virtual ~IModelingModeToolExtension() {}

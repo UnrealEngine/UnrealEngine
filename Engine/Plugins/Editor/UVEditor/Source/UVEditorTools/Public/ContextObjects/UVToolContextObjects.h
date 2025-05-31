@@ -11,6 +11,8 @@
 
 #include "UVToolContextObjects.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 // TODO: This should be spread out across multiple files
 
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
@@ -25,8 +27,8 @@ class UUVEditorToolMeshInput;
 /**
  * Base class for context objects used in the UV editor.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolContextObject : public UObject
+UCLASS(MinimalAPI)
+class UUVToolContextObject : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -47,8 +49,8 @@ public:
  * An API object meant to be stored in a context object store that allows UV editor tools
  * to emit appropriate undo/redo transactions.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolEmitChangeAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolEmitChangeAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -78,21 +80,21 @@ public:
 	 * preferable to use EmitToolIndependentUnwrapCanonicalChange, which will set up a proper transaction
 	 * for you.
 	 */
-	virtual void EmitToolIndependentChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description);
+	UE_API virtual void EmitToolIndependentChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description);
 
 	/**
 	 * A convenience function that is like EmitToolIndependentChange, but uses a FDynamicMeshChange
 	 * that operates on the UnwrapCanonical of an input to create a change object that updates the other
 	 * views and issues an OnUndoRedo broadcast on the input object.
 	 */
-	virtual void EmitToolIndependentUnwrapCanonicalChange(UUVEditorToolMeshInput* InputObject,
+	UE_API virtual void EmitToolIndependentUnwrapCanonicalChange(UUVEditorToolMeshInput* InputObject,
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> UnwrapCanonicalMeshChange, const FText& Description);
 
 	/**
 	 * Emits a change that is considered expired when the active tool does not match the tool that was active
 	 * when it was emitted.
 	 */
-	virtual void EmitToolDependentChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description);
+	UE_API virtual void EmitToolDependentChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description);
 
 protected:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager = nullptr;
@@ -102,13 +104,13 @@ protected:
  * Allows tools to interact with the 3d preview viewport, which has a separate
  * world and input router.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolLivePreviewAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolLivePreviewAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
 
-	void Initialize(UWorld* WorldIn, UInputRouter* RouterIn,
+	UE_API void Initialize(UWorld* WorldIn, UInputRouter* RouterIn,
 		TUniqueFunction<void(FViewCameraState& CameraStateOut)> GetLivePreviewCameraStateFuncIn,
 		TUniqueFunction<void(const UE::Geometry::FAxisAlignedBox3d& BoundingBox)> SetLivePreviewCameraToLookAtVolumeFuncIn,
 		TUniqueFunction<void(const EMouseCursor::Type Cursor, bool bEnableOverride)> SetCursorOverrideFuncIn, 
@@ -149,7 +151,7 @@ public:
 		}
 	}
 
-	virtual void OnToolEnded(UInteractiveTool* DeadTool) override;
+	UE_API virtual void OnToolEnded(UInteractiveTool* DeadTool) override;
 
 	/**
 	 * Broadcast by the 3D live preview viewport on Render() so that mechanics/tools can
@@ -181,7 +183,7 @@ private:
 };
 
 USTRUCT()
-struct UVEDITORTOOLS_API FUDIMBlock
+struct FUDIMBlock
 {
 	GENERATED_BODY();
 
@@ -191,16 +193,16 @@ struct UVEDITORTOOLS_API FUDIMBlock
 	UPROPERTY()
 	int32 TextureResolution = 512;
 
-	int32 BlockU() const;
-	int32 BlockV() const;
-	void SetFromBlocks(int32 BlockU, int32 BlockV);
+	UE_API int32 BlockU() const;
+	UE_API int32 BlockV() const;
+	UE_API void SetFromBlocks(int32 BlockU, int32 BlockV);
 };
 
 /**
  * Allows tools to interact with the 2d preview viewport 
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVTool2DViewportAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVTool2DViewportAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -273,8 +275,8 @@ protected:
 /**
  * Allows tools to interact with the assets and their UV layers
 */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolAssetAndChannelAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolAssetAndChannelAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -316,8 +318,8 @@ public:
  * Binds to the input objects' OnCanonicalModified delegate to automatically update 
  * the tree when necessary.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolAABBTreeStorage : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolAABBTreeStorage : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -325,20 +327,20 @@ public:
 	using FDynamicMeshAABBTree3 = UE::Geometry::FDynamicMeshAABBTree3;
 
 
-	void Set(FDynamicMesh3* MeshKey, TSharedPtr<FDynamicMeshAABBTree3> Tree,
+	UE_API void Set(FDynamicMesh3* MeshKey, TSharedPtr<FDynamicMeshAABBTree3> Tree,
 		UUVEditorToolMeshInput* InputObject);
 
-	TSharedPtr<FDynamicMeshAABBTree3> Get(FDynamicMesh3* MeshKey);
+	UE_API TSharedPtr<FDynamicMeshAABBTree3> Get(FDynamicMesh3* MeshKey);
 
-	void Remove(FDynamicMesh3* MeshKey);
+	UE_API void Remove(FDynamicMesh3* MeshKey);
 
-	void RemoveByPredicate(TUniqueFunction<
+	UE_API void RemoveByPredicate(TUniqueFunction<
 		bool(const FDynamicMesh3* Mesh, TWeakObjectPtr<UUVEditorToolMeshInput> InputObject,
 			TSharedPtr<FDynamicMeshAABBTree3> Tree)> Predicate);
 
-	void Empty();
+	UE_API void Empty();
 
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 
 protected:
 
@@ -353,8 +355,8 @@ protected:
 * populate other settings menus, such as the Display menu.
 */
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorToolPropertiesAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVEditorToolPropertiesAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -383,3 +385,5 @@ protected:
 	TObjectPtr<UObject> ToolDisplayProperties = nullptr;
 
 };
+
+#undef UE_API

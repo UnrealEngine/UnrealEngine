@@ -12,6 +12,8 @@
 
 #include "UVEditorTransformTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVEditorToolMeshInput;
 class UUVEditorUVTransformProperties;
 enum class EUVEditorUVTransformType;
@@ -22,8 +24,8 @@ class UUVEditorTransformTool;
 /**
  * Visualization settings for the TransformTool
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTransformToolDisplayProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorTransformToolDisplayProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -32,55 +34,55 @@ public:
 	bool bDrawPivots = true;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorBaseTransformToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorBaseTransformToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	// This is a pointer so that it can be updated under the builder without
 	// having to set it in the mode after initializing targets.
 	const TArray<TObjectPtr<UUVEditorToolMeshInput>>* Targets = nullptr;
 
 protected:
-	virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const;
+	UE_API virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTransformToolBuilder : public UUVEditorBaseTransformToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorTransformToolBuilder : public UUVEditorBaseTransformToolBuilder
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const override;
+	UE_API virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const override;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorAlignToolBuilder : public UUVEditorBaseTransformToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorAlignToolBuilder : public UUVEditorBaseTransformToolBuilder
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const  override;
+	UE_API virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const  override;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorDistributeToolBuilder : public UUVEditorBaseTransformToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorDistributeToolBuilder : public UUVEditorBaseTransformToolBuilder
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const  override;
+	UE_API virtual void ConfigureTool(UUVEditorTransformTool* NewTool) const  override;
 };
 
 /**
  * 
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTransformTool : public UInteractiveTool, public IUVToolSupportsSelection
+UCLASS(MinimalAPI)
+class UUVEditorTransformTool : public UInteractiveTool, public IUVToolSupportsSelection
 {
 	GENERATED_BODY()
 
@@ -94,20 +96,20 @@ public:
 		Targets = TargetsIn;
 	}
 
-	void SetToolMode(const EUVEditorUVTransformType& Mode);
+	UE_API void SetToolMode(const EUVEditorUVTransformType& Mode);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 protected:	
 
@@ -136,5 +138,7 @@ protected:
 
 	UE::Geometry::UVEditorAnalytics::FTargetAnalytics InputTargetAnalytics;
 	FDateTime ToolStartTimeAnalytics;
-	void RecordAnalytics();
+	UE_API void RecordAnalytics();
 };
+
+#undef UE_API

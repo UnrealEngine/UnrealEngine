@@ -11,8 +11,8 @@
 /**
  * Simple context object used by UV asset editor to pass inputs down to the UV editor mode.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolAssetInputsContext : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolAssetInputsContext : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:

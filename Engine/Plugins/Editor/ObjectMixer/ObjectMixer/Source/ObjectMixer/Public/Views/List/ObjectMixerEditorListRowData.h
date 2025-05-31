@@ -8,10 +8,12 @@
 #include "PropertyHandle.h"
 #include "SSceneOutliner.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 class SObjectMixerEditorList;
 
 /** Defines data carried by each row type. */
-struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowData
+struct FObjectMixerEditorListRowData
 {
 	struct FTransientEditorVisibilityRules
 	{
@@ -67,17 +69,17 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowData
 		return SceneOutlinerPtr.IsValid();
 	}
 
-	const TArray<TObjectPtr<UObjectMixerObjectFilter>>& GetObjectFilterInstances() const;
+	UE_API const TArray<TObjectPtr<UObjectMixerObjectFilter>>& GetObjectFilterInstances() const;
 
-	const UObjectMixerObjectFilter* GetMainObjectFilterInstance() const;
+	UE_API const UObjectMixerObjectFilter* GetMainObjectFilterInstance() const;
 
-	[[nodiscard]] bool GetIsTreeViewItemExpanded(const TSharedRef<ISceneOutlinerTreeItem> InRow);
-	void SetIsTreeViewItemExpanded(const TSharedRef<ISceneOutlinerTreeItem> InRow, const bool bNewExpanded);
+	[[nodiscard]] UE_API bool GetIsTreeViewItemExpanded(const TSharedRef<ISceneOutlinerTreeItem> InRow);
+	UE_API void SetIsTreeViewItemExpanded(const TSharedRef<ISceneOutlinerTreeItem> InRow, const bool bNewExpanded);
 
-	[[nodiscard]] bool GetIsSelected(const TSharedRef<ISceneOutlinerTreeItem> InRow);
-	void SetIsSelected(const TSharedRef<ISceneOutlinerTreeItem> InRow, const bool bNewSelected);
+	[[nodiscard]] UE_API bool GetIsSelected(const TSharedRef<ISceneOutlinerTreeItem> InRow);
+	UE_API void SetIsSelected(const TSharedRef<ISceneOutlinerTreeItem> InRow, const bool bNewSelected);
 
-	[[nodiscard]] bool HasAtLeastOneChildThatIsNotSolo(
+	[[nodiscard]] UE_API bool HasAtLeastOneChildThatIsNotSolo(
 		const TSharedRef<ISceneOutlinerTreeItem> InRow, const bool bRecursive = true) const;
 
 	[[nodiscard]] const FText& GetDisplayNameOverride() const
@@ -90,22 +92,22 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowData
 		DisplayNameOverride = InDisplayNameOverride;
 	}
 
-	[[nodiscard]] TWeakPtr<SObjectMixerEditorList> GetListView() const;
+	[[nodiscard]] UE_API TWeakPtr<SObjectMixerEditorList> GetListView() const;
 
-	[[nodiscard]] TArray<TSharedPtr<ISceneOutlinerTreeItem>> GetSelectedTreeViewItems() const;
+	[[nodiscard]] UE_API TArray<TSharedPtr<ISceneOutlinerTreeItem>> GetSelectedTreeViewItems() const;
 	
-	void OnChangeVisibility(const FSceneOutlinerTreeItemRef TreeItem, const bool bNewVisible);
+	UE_API void OnChangeVisibility(const FSceneOutlinerTreeItemRef TreeItem, const bool bNewVisible);
 	
-	[[nodiscard]] const FTransientEditorVisibilityRules& GetVisibilityRules() const;
-	void SetVisibilityRules(const FTransientEditorVisibilityRules& InVisibilityRules);
+	[[nodiscard]] UE_API const FTransientEditorVisibilityRules& GetVisibilityRules() const;
+	UE_API void SetVisibilityRules(const FTransientEditorVisibilityRules& InVisibilityRules);
 
-	bool IsUserSetHiddenInEditor() const;
-	void SetUserHiddenInEditor(const bool bNewHidden);
+	UE_API bool IsUserSetHiddenInEditor() const;
+	UE_API void SetUserHiddenInEditor(const bool bNewHidden);
 	
-	bool GetRowSoloState() const;
-	void SetRowSoloState(const bool bNewSolo);
+	UE_API bool GetRowSoloState() const;
+	UE_API void SetRowSoloState(const bool bNewSolo);
 
-	void ClearSoloRows() const;
+	UE_API void ClearSoloRows() const;
 
 	bool GetIsHybridRow() const
 	{
@@ -126,7 +128,7 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowData
 	/** Attempt to propagate a property's new value to other selected rows.
 	 * @return Returns true if the property's handle was found or there is no work to do (i.e., no property name specified or this row is not selected)
 	 */
-	bool PropagateChangesToSimilarSelectedRowProperties(
+	UE_API bool PropagateChangesToSimilarSelectedRowProperties(
 		const TSharedRef<ISceneOutlinerTreeItem> InRow, const FPropertyPropagationInfo PropertyPropagationInfo);
 	
 	TMap<FName, TWeakPtr<IPropertyHandle>> PropertyNamesToHandles;
@@ -145,3 +147,5 @@ protected:
 	 */
 	TSoftObjectPtr<UActorComponent> HybridComponentPath = nullptr;
 };
+
+#undef UE_API

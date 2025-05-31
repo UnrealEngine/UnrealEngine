@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GeometryProcessingInterfaces/IUVEditorModularFeature.h"
 
+#define UE_API UVEDITOR_API
+
 namespace UE
 {
 namespace Geometry
@@ -14,17 +16,19 @@ namespace Geometry
  * Connector class that allows other plugins to look for the UV Editor to see if the plugin is present,
  * (via IModularFeatures::Get().GetModularFeature and related methods), and then launch it if so.
  */
-class UVEDITOR_API FUVEditorModularFeature : public IUVEditorModularFeature
+class FUVEditorModularFeature : public IUVEditorModularFeature
 {
 public:
-	virtual void LaunchUVEditor(const TArray<TObjectPtr<UObject>>& Objects) override;
-	virtual bool CanLaunchUVEditor(const TArray<TObjectPtr<UObject>>& Objects) override;
+	UE_API virtual void LaunchUVEditor(const TArray<TObjectPtr<UObject>>& Objects) override;
+	UE_API virtual bool CanLaunchUVEditor(const TArray<TObjectPtr<UObject>>& Objects) override;
 
 protected:
-	void ConvertInputArgsToValidTargets(const TArray<TObjectPtr<UObject>>& ObjectsIn, TArray<TObjectPtr<UObject>>& ObjectsOut) const;
+	UE_API void ConvertInputArgsToValidTargets(const TArray<TObjectPtr<UObject>>& ObjectsIn, TArray<TObjectPtr<UObject>>& ObjectsOut) const;
 
 };
 
 
 }
 }
+
+#undef UE_API

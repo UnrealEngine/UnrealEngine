@@ -6,7 +6,7 @@
 #include "ConcertGroupTreeItem.h"
 
 /** Groups archived sessions */
-class CONCERTSHAREDSLATE_API FConcertArchivedGroupTreeItem : public FConcertGroupTreeItem
+class FConcertArchivedGroupTreeItem : public FConcertGroupTreeItem
 {
 	using Super = FConcertGroupTreeItem;
 public:

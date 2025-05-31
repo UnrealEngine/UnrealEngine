@@ -9,7 +9,9 @@
 #include "Folder.h"
 #include "SSceneOutliner.h"
 
-struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowFolder : FActorFolderTreeItem
+#define UE_API OBJECTMIXEREDITOR_API
+
+struct FObjectMixerEditorListRowFolder : FActorFolderTreeItem
 {
 	explicit FObjectMixerEditorListRowFolder(
 		const FFolder InFolder, 
@@ -23,7 +25,9 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowFolder : FActorFolderTreeI
 	FObjectMixerEditorListRowData RowData;
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
-	static const FSceneOutlinerTreeItemType Type;
-	virtual void OnVisibilityChanged(const bool bNewVisibility) override;
+	static UE_API const FSceneOutlinerTreeItemType Type;
+	UE_API virtual void OnVisibilityChanged(const bool bNewVisibility) override;
 	/* End ISceneOutlinerTreeItem Implementation */
 };
+
+#undef UE_API

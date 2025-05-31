@@ -8,6 +8,8 @@
 
 #include "UVEditorToolBase.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVEditorToolMeshInput;
 
 /** UObject for IUVEditorGenericBuildableTool */
@@ -33,8 +35,8 @@ public:
  * Simple builder that just instantiates the given class and passes in the targets. Can be used
  * for any UV tools that don't need special handling, as long as they implement IUVEditorGenericBuildableTool.
  */
-UCLASS()
-class UVEDITORTOOLS_API UGenericUVEditorToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UGenericUVEditorToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
@@ -42,10 +44,10 @@ public:
 	/**
 	 * @param ToolClassIn Must implement IUVEditorGenericBuildableTool.
 	 */
-	virtual void Initialize(TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn, TSubclassOf<UInteractiveTool> ToolClassIn);
+	UE_API virtual void Initialize(TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn, TSubclassOf<UInteractiveTool> ToolClassIn);
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 private:
 	// This is a pointer so that it can be updated under the builder without
@@ -54,3 +56,5 @@ private:
 
 	TSubclassOf<UInteractiveTool> ToolClass = nullptr;
 };
+
+#undef UE_API

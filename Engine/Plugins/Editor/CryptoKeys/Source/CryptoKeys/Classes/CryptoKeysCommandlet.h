@@ -5,15 +5,19 @@
 #include "Commandlets/Commandlet.h"
 #include "CryptoKeysCommandlet.generated.h"
 
+#define UE_API CRYPTOKEYS_API
+
 /**
 * Commandlet used to configure project encryption settings
 */
-UCLASS()
-class CRYPTOKEYS_API UCryptoKeysCommandlet : public UCommandlet
+UCLASS(MinimalAPI)
+class UCryptoKeysCommandlet : public UCommandlet
 {
 	GENERATED_UCLASS_BODY()
 
 		//~ Begin UCommandlet Interface
-		virtual int32 Main(const FString& Params) override;
+		UE_API virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 };
+
+#undef UE_API

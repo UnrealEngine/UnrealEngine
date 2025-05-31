@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "Widgets/Shared/SCustomLaunchDeviceWidgetBase.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 class ITableRow;
 class STableViewBase;
 template <typename ItemType> class SListView;
 
-class PROJECTLAUNCHER_API SCustomLaunchDeviceListView
+class SCustomLaunchDeviceListView
 	: public SCustomLaunchDeviceWidgetBase
 {
 public:
@@ -26,17 +28,19 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs );
+	UE_API void Construct(	const FArguments& InArgs );
 
 protected:
 	bool bSingleSelect;
 
-	TSharedRef<ITableRow> GenerateDeviceProxyRow(TSharedPtr<ITargetDeviceProxy> DeviceProxy, const TSharedRef<STableViewBase>& OwnerTable);
-	ECheckBoxState IsDeviceProxyChecked(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
-	void OnDeviceProxyCheckStateChanged(ECheckBoxState NewState, TSharedPtr<ITargetDeviceProxy> DeviceProxy);
-	virtual void OnDeviceListRefreshed() override;
+	UE_API TSharedRef<ITableRow> GenerateDeviceProxyRow(TSharedPtr<ITargetDeviceProxy> DeviceProxy, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API ECheckBoxState IsDeviceProxyChecked(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
+	UE_API void OnDeviceProxyCheckStateChanged(ECheckBoxState NewState, TSharedPtr<ITargetDeviceProxy> DeviceProxy);
+	UE_API virtual void OnDeviceListRefreshed() override;
 
 private:
 	TSharedPtr<SListView<TSharedPtr<ITargetDeviceProxy>> > DeviceProxyListView;
 
 };
+
+#undef UE_API

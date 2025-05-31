@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 
 #include "Async/Future.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 struct FConcertClientInfo;
 struct FConcertSyncTransactionEvent;
 struct FConcertSyncPackageEventMetaData;
@@ -14,15 +16,15 @@ struct FConcertSessionActivity;
 class IConcertSyncClient;
 
 /** Acts as controller of SSessionHistory in model-view-component pattern. */
-class CONCERTSHAREDSLATE_API FAbstractSessionHistoryController : public TSharedFromThis<FAbstractSessionHistoryController>
+class FAbstractSessionHistoryController : public TSharedFromThis<FAbstractSessionHistoryController>
 {
 public:
 
-	FAbstractSessionHistoryController(SSessionHistory::FArguments Arguments = SSessionHistory::FArguments());
+	UE_API FAbstractSessionHistoryController(SSessionHistory::FArguments Arguments = SSessionHistory::FArguments());
 	virtual ~FAbstractSessionHistoryController() = default;
 	
 	/** Fetches activities from the server and updates the list view. */
-	void ReloadActivities();
+	UE_API void ReloadActivities();
 	
 	const TSharedRef<SSessionHistory>& GetSessionHistory() const { return SessionHistory; }
 
@@ -42,5 +44,7 @@ private:
 	/** The widget being managed */
 	TSharedRef<SSessionHistory> SessionHistory;
 
-	TSharedRef<SSessionHistory> MakeSessionHistory(SSessionHistory::FArguments Arguments) const;
+	UE_API TSharedRef<SSessionHistory> MakeSessionHistory(SSessionHistory::FArguments Arguments) const;
 };
+
+#undef UE_API

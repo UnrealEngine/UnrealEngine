@@ -14,6 +14,8 @@
 
 #include "UVEditorSeamTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 //class ULocalSingleClickInputBehavior;
 class UInputRouter;
 class ULocalInputBehaviorSource;
@@ -33,8 +35,8 @@ enum class EUVEditorSeamMode : uint8
 	Join = 1
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorSeamToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorSeamToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -54,22 +56,22 @@ public:
 	double PathSimilarityWeight = 200;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorSeamToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorSeamToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	// These are pointers so that they can be updated under the builder without
 	// having to reset them after things are reinitialized.
 	const TArray<TObjectPtr<UUVEditorToolMeshInput>>* Targets = nullptr;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorSeamTool : public UInteractiveTool,
+UCLASS(MinimalAPI)
+class UUVEditorSeamTool : public UInteractiveTool,
 	public IInteractiveToolNestedAcceptCancelAPI
 {
 	GENERATED_BODY()
@@ -77,50 +79,50 @@ class UVEDITORTOOLS_API UUVEditorSeamTool : public UInteractiveTool,
 public:
 	using FDynamicMeshAABBTree3 = UE::Geometry::FDynamicMeshAABBTree3;
 
-	virtual void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
+	UE_API virtual void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
 
 	// For use by undo/redo
-	void EditLockedPath(
+	UE_API void EditLockedPath(
 		TUniqueFunction<void(TArray<int32>& LockedPathInOut)> EditFunction, int32 MeshIndex);
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 
 	// IInteractiveToolNestedAcceptCancelAPI
 	virtual bool SupportsNestedCancelCommand() override { return true; }
-	virtual bool CanCurrentlyNestedCancel() override;
-	virtual bool ExecuteNestedCancelCommand() override;
+	UE_API virtual bool CanCurrentlyNestedCancel() override;
+	UE_API virtual bool ExecuteNestedCancelCommand() override;
 	virtual bool SupportsNestedAcceptCommand() override { return true; }
-	virtual bool CanCurrentlyNestedAccept() override;
-	virtual bool ExecuteNestedAcceptCommand() override;
+	UE_API virtual bool CanCurrentlyNestedAccept() override;
+	UE_API virtual bool ExecuteNestedAcceptCommand() override;
 protected:
-	void ReconstructExistingSeamsVisualization();
-	void ReconstructLockedPathVisualization();
+	UE_API void ReconstructExistingSeamsVisualization();
+	UE_API void ReconstructLockedPathVisualization();
 
-	int32 Get2DHitVertex(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
-	int32 Get3DHitVertex(const FRay& WorldRayIn, int32* IndexOf3DSpatialOut = nullptr);
+	UE_API int32 Get2DHitVertex(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
+	UE_API int32 Get3DHitVertex(const FRay& WorldRayIn, int32* IndexOf3DSpatialOut = nullptr);
 
-	void OnMeshVertexClicked(int32 Vid, int32 IndexOfMesh, bool bVidIsFromUnwrap);
-	void OnMeshVertexHovered(int32 Vid, int32 IndexOfMesh, bool bVidIsFromUnwrap);
-	void UpdateHover();
+	UE_API void OnMeshVertexClicked(int32 Vid, int32 IndexOfMesh, bool bVidIsFromUnwrap);
+	UE_API void OnMeshVertexHovered(int32 Vid, int32 IndexOfMesh, bool bVidIsFromUnwrap);
+	UE_API void UpdateHover();
 	/** @param bClearHoverInfo If true, also clears HoverVid, etc in addition to just clearing display. */
-	void ClearHover(bool bClearHoverInfo = true);
-	void ResetPreviewColors();
-	void ApplyClick();
+	UE_API void ClearHover(bool bClearHoverInfo = true);
+	UE_API void ResetPreviewColors();
+	UE_API void ApplyClick();
 	/** Clears LockedAppliedVids, but builds seam off of AppliedVidsIn */
-	void ApplySeam(const TArray<int32>& AppliedVidsIn);
-	void ClearLockedPath(bool bEmitChange = true);
+	UE_API void ApplySeam(const TArray<int32>& AppliedVidsIn);
+	UE_API void ClearLockedPath(bool bEmitChange = true);
 
-	void UpdateToolMessage();
+	UE_API void UpdateToolMessage();
 
 	int32 TemporaryModeToggleModifierID = 1;
 	bool bModeIsTemporarilyToggled;
-	bool IsInJoinMode() const;
-	void OnSeamModeChanged();
+	UE_API bool IsInJoinMode() const;
+	UE_API void OnSeamModeChanged();
 
 	enum class EState
 	{
@@ -181,8 +183,8 @@ protected:
 	TArray<int32> LockedPath;
 	TArray<int32> PreviewPath;
 
-	FColor GetLockedPathColor() const;
-	FColor GetExtendPathColor() const;
+	UE_API FColor GetLockedPathColor() const;
+	UE_API FColor GetExtendPathColor() const;
 
 	// When true, the entire path is changed to the "completion" color to show
 	// that the next click will complete the path.
@@ -194,12 +196,14 @@ protected:
 	
 	UE::Geometry::UVEditorAnalytics::FTargetAnalytics InputTargetAnalytics;
 	FDateTime ToolStartTimeAnalytics;
-	void RecordAnalytics();
+	UE_API void RecordAnalytics();
 
 private:
-	void GetVidPath(const UUVEditorToolMeshInput& Target, bool bUnwrapMeshSource,
+	UE_API void GetVidPath(const UUVEditorToolMeshInput& Target, bool bUnwrapMeshSource,
 		const TArray<int32>& StartVids, int32 EndVid, TArray<int32>& VidPathOut);
 
 	TArray<double> UnwrapMaxDims;
 	TArray<double> AppliedMeshMaxDims;
 };
+
+#undef UE_API

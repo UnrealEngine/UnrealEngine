@@ -4,8 +4,8 @@
 
 #include "LightMixerEditorSettings.generated.h"
 
-UCLASS(config = ObjectMixer)
-class LIGHTMIXER_API ULightMixerEditorSettings : public UObject
+UCLASS(MinimalAPI, config = ObjectMixer)
+class ULightMixerEditorSettings : public UObject
 {
 	GENERATED_BODY()
 public:

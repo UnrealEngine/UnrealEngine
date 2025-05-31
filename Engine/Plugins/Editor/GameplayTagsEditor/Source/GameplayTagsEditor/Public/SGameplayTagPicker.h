@@ -14,6 +14,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "GameplayTagsManager.h"
 
+#define UE_API GAMEPLAYTAGSEDITOR_API
+
 class IPropertyHandle;
 class SComboButton;
 class SAddNewGameplayTagWidget;
@@ -27,7 +29,7 @@ enum class EGameplayTagPickerMode : uint8
 };
 
 /** Widget allowing user to tag assets with gameplay tags */
-class GAMEPLAYTAGSEDITOR_API SGameplayTagPicker : public SCompoundWidget
+class SGameplayTagPicker : public SCompoundWidget
 {
 public:
 
@@ -105,44 +107,44 @@ public:
 	 * Given a property handle, try and enumerate the tag containers from within it (when dealing with a struct property of type FGameplayTag or FGameplayTagContainer).
 	 * @return True if it was possible to enumerate containers (even if no containers were enumerated), or false otherwise.
 	 */
-	static bool EnumerateEditableTagContainersFromPropertyHandle(const TSharedRef<IPropertyHandle>& PropHandle, TFunctionRef<bool(const FGameplayTagContainer&)> Callback);
+	static UE_API bool EnumerateEditableTagContainersFromPropertyHandle(const TSharedRef<IPropertyHandle>& PropHandle, TFunctionRef<bool(const FGameplayTagContainer&)> Callback);
 
 	/**
 	 * Given a property handle, try and extract the editable tag containers from within it (when dealing with a struct property of type FGameplayTagContainer).
 	 * @return True if it was possible to extract containers (even if no containers were extracted), or false otherwise.
 	 */
-	static bool GetEditableTagContainersFromPropertyHandle(const TSharedRef<IPropertyHandle>& PropHandle, TArray<FGameplayTagContainer>& OutEditableContainers);
+	static UE_API bool GetEditableTagContainersFromPropertyHandle(const TSharedRef<IPropertyHandle>& PropHandle, TArray<FGameplayTagContainer>& OutEditableContainers);
 
-	virtual ~SGameplayTagPicker() override;
+	UE_API virtual ~SGameplayTagPicker() override;
 
 	/** Construct the actual widget */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Updates the tag list when the filter text changes */
-	void OnFilterTextChanged(const FText& InFilterText);
+	UE_API void OnFilterTextChanged(const FText& InFilterText);
 
 	/** Returns true if this TagNode has any children that match the current filter */
-	bool FilterChildrenCheck(TSharedPtr<FGameplayTagNode>& InItem) const;
+	UE_API bool FilterChildrenCheck(TSharedPtr<FGameplayTagNode>& InItem) const;
 
 	/** Child recursion helper for FilterChildrenCheck() */
-	bool FilterChildrenCheckRecursive(TSharedPtr<FGameplayTagNode>& InItem) const;
+	UE_API bool FilterChildrenCheckRecursive(TSharedPtr<FGameplayTagNode>& InItem) const;
 
 	/** Refreshes the tags that should be displayed by the widget */
-	void RefreshTags();
+	UE_API void RefreshTags();
 
 	/** Forces the widget to refresh its tags on the next tick */
-	void RefreshOnNextTick();
+	UE_API void RefreshOnNextTick();
 
 	/** Scrolls the view to specified tag. */
-	void RequestScrollToView(const FGameplayTag Tag);
+	UE_API void RequestScrollToView(const FGameplayTag Tag);
 	
 	/** Gets the widget to focus once the menu opens. */
-	TSharedPtr<SWidget> GetWidgetToFocusOnOpen();
+	UE_API TSharedPtr<SWidget> GetWidgetToFocusOnOpen();
 
 	/** Sets tag containers to edit. */
-	void SetTagContainers(TConstArrayView<FGameplayTagContainer> TagContainers);
+	UE_API void SetTagContainers(TConstArrayView<FGameplayTagContainer> TagContainers);
 	
 private:
 
@@ -153,19 +155,19 @@ private:
 		Duplicate,
 	};
 
-	void OnPostUndoRedo();
+	UE_API void OnPostUndoRedo();
 
 	/** Verify the tags are all valid and if not prompt the user. */
-	void VerifyAssetTagValidity();
+	UE_API void VerifyAssetTagValidity();
 
 	/* Filters the tree view based on the current filter text. */
-	void FilterTagTree();
+	UE_API void FilterTagTree();
 
 	/* string that sets the section of the ini file to use for this class*/ 
-	static const FString SettingsIniSection;
+	static UE_API const FString SettingsIniSection;
 
 	/* Filename of ini file to store state of the UI */
-	static const FString& GetGameplayTagsEditorStateIni();
+	static UE_API const FString& GetGameplayTagsEditorStateIni();
 
 	/**
 	 * Generate a row widget for the specified item node and table
@@ -175,7 +177,7 @@ private:
 	 * 
 	 * @return Generated row widget for the item node
 	 */
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FGameplayTagNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FGameplayTagNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/**
 	 * Get children nodes of the specified node
@@ -183,7 +185,7 @@ private:
 	 * @param InItem		Node to get children of
 	 * @param OutChildren	[OUT] Array of children nodes, if any
 	 */
-	void OnGetChildren(TSharedPtr<FGameplayTagNode> InItem, TArray< TSharedPtr<FGameplayTagNode> >& OutChildren);
+	UE_API void OnGetChildren(TSharedPtr<FGameplayTagNode> InItem, TArray< TSharedPtr<FGameplayTagNode> >& OutChildren);
 
 	/**
 	 * Called via delegate when the status of a check box in a row changes
@@ -191,7 +193,7 @@ private:
 	 * @param NewCheckState	New check box state
 	 * @param NodeChanged	Node that was checked/unchecked
 	 */
-	void OnTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedPtr<FGameplayTagNode> NodeChanged);
+	UE_API void OnTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedPtr<FGameplayTagNode> NodeChanged);
 
 	/**
 	 * Called via delegate to determine the checkbox state of the specified node
@@ -200,12 +202,12 @@ private:
 	 * 
 	 * @return Checkbox state of the specified node
 	 */
-	ECheckBoxState IsTagChecked(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API ECheckBoxState IsTagChecked(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/**
 	 * @return true if the exact Tag provided is included in any of the tag containers the widget is editing.
 	 */
-	bool IsExactTagInCollection(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API bool IsExactTagInCollection(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/**
 	 * Called via delegate when the status of the allow non-restricted children check box in a row changes
@@ -213,7 +215,7 @@ private:
 	 * @param NewCheckState	New check box state
 	 * @param NodeChanged	Node that was checked/unchecked
 	 */
-	void OnAllowChildrenTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedPtr<FGameplayTagNode> NodeChanged);
+	UE_API void OnAllowChildrenTagCheckStatusChanged(ECheckBoxState NewCheckState, TSharedPtr<FGameplayTagNode> NodeChanged);
 
 	/**
 	 * Called via delegate to determine the non-restricted children checkbox state of the specified node
@@ -222,24 +224,24 @@ private:
 	 *
 	 * @return Non-restricted children heckbox state of the specified node
 	 */
-	ECheckBoxState IsAllowChildrenTagChecked(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API ECheckBoxState IsAllowChildrenTagChecked(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/** Helper function to determine the visibility of the checkbox for allowing non-restricted children of restricted gameplay tags */
-	EVisibility DetermineAllowChildrenVisible(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API EVisibility DetermineAllowChildrenVisible(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/**
 	 * Helper function called when the specified node is checked
 	 * 
 	 * @param NodeChecked	Node that was checked by the user
 	 */
-	void OnTagChecked(TSharedPtr<FGameplayTagNode> NodeChecked);
+	UE_API void OnTagChecked(TSharedPtr<FGameplayTagNode> NodeChecked);
 
 	/**
 	 * Helper function called when the specified node is unchecked
 	 * 
 	 * @param NodeUnchecked	Node that was unchecked by the user
 	 */
-	void OnTagUnchecked(TSharedPtr<FGameplayTagNode> NodeUnchecked);
+	UE_API void OnTagUnchecked(TSharedPtr<FGameplayTagNode> NodeUnchecked);
 
 	/**
 	 * Recursive function to uncheck all child tags
@@ -247,7 +249,7 @@ private:
 	 * @param NodeUnchecked	Node that was unchecked by the user
 	 * @param EditableContainer The container we are removing the tags from
 	 */
-	void UncheckChildren(TSharedPtr<FGameplayTagNode> NodeUnchecked, FGameplayTagContainer& EditableContainer);
+	UE_API void UncheckChildren(TSharedPtr<FGameplayTagNode> NodeUnchecked, FGameplayTagContainer& EditableContainer);
 
 	/**
 	 * Called via delegate to determine the text colour of the specified node
@@ -256,19 +258,19 @@ private:
 	 *
 	 * @return Text colour of the specified node
 	 */
-	FSlateColor GetTagTextColour(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API FSlateColor GetTagTextColour(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/** Called when the user clicks the "Create and Manage Gameplay Tags" button; Opens Gameplay Tag manager window. */
-	void OnManageTagsClicked(TSharedPtr<FGameplayTagNode> Node, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnManageTagsClicked(TSharedPtr<FGameplayTagNode> Node, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Called when the user clicks the "Clear All" button; Clears all tags */
-	void OnClearAllClicked(TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnClearAllClicked(TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Called when the user clicks the "Expand All" button; Expands the entire tag tree */
-	void OnExpandAllClicked(TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnExpandAllClicked(TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Called when the user clicks the "Collapse All" button; Collapses the entire tag tree */
-	void OnCollapseAllClicked(TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnCollapseAllClicked(TSharedPtr<SComboButton> OwnerCombo);
 
 	/**
 	 * Helper function to set the expansion state of the tree widget
@@ -276,7 +278,7 @@ private:
 	 * @param bExpand If true, expand the entire tree; Otherwise, collapse the entire tree
 	 * @param bPersistExpansion If true, persist the expansion state.
 	 */
-	void SetTagTreeItemExpansion(bool bExpand, bool bPersistExpansion = false);
+	UE_API void SetTagTreeItemExpansion(bool bExpand, bool bPersistExpansion = false);
 
 	/**
 	 * Helper function to set the expansion state of a specific node
@@ -285,100 +287,100 @@ private:
 	 * @param bExpand	If true, expand the node; Otherwise, collapse the node
 	 * @param bPersistExpansion If true, persist the expansion state.
 	 */
-	void SetTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node, bool bExpand, bool bPersistExpansion = false);
+	UE_API void SetTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node, bool bExpand, bool bPersistExpansion = false);
 
 	/** Load settings for the tags*/
-	void LoadSettings();
+	UE_API void LoadSettings();
 
 	/** Migrate settings */
-	void MigrateSettings();
+	UE_API void MigrateSettings();
 
 	/** Helper function to determine the visibility of the expandable UI controls */
-	EVisibility DetermineExpandableUIVisibility() const;
+	UE_API EVisibility DetermineExpandableUIVisibility() const;
 
 	/** Helper function to determine the visibility of the Add New Tag widget */
-	bool CanAddNewTag() const;
+	UE_API bool CanAddNewTag() const;
 
 	/** Helper function to determine the visibility of the Add New Subtag widget */
-	bool CanAddNewSubTag(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API bool CanAddNewSubTag(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/** Helper function to determine if tag can be modified */
-	bool CanModifyTag(TSharedPtr<FGameplayTagNode> Node) const;
+	UE_API bool CanModifyTag(TSharedPtr<FGameplayTagNode> Node) const;
 
 	/** Recursive load function to go through all tags in the tree and set the expansion*/
-	void LoadTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node );
+	UE_API void LoadTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node );
 
 	/** Recursive function to go through all tags in the tree and set the expansion to default*/
-	void SetDefaultTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node);
+	UE_API void SetDefaultTagNodeItemExpansion(TSharedPtr<FGameplayTagNode> Node);
 
 	/** Expansion changed callback */
-	void OnExpansionChanged(TSharedPtr<FGameplayTagNode> InItem, bool bIsExpanded);
+	UE_API void OnExpansionChanged(TSharedPtr<FGameplayTagNode> InItem, bool bIsExpanded);
 
 	/** Callback for when a new tag is added */
-	void OnGameplayTagAdded(const FString& TagName, const FString& TagComment, const FName& TagSource);
+	UE_API void OnGameplayTagAdded(const FString& TagName, const FString& TagComment, const FName& TagSource);
 
 	/** Initializes the inline add tag widget and makes in visible. */
-	void ShowInlineAddTagWidget(const EGameplayTagAdd Mode, TSharedPtr<FGameplayTagNode> InTagNode = TSharedPtr<FGameplayTagNode>());
+	UE_API void ShowInlineAddTagWidget(const EGameplayTagAdd Mode, TSharedPtr<FGameplayTagNode> InTagNode = TSharedPtr<FGameplayTagNode>());
 
 	/** Returns true if the passed in node is the root node, and there is only one node on the root level */
-	bool IsNodeSingleRoot(const TSharedPtr<FGameplayTagNode>& InNode) const;
+	UE_API bool IsNodeSingleRoot(const TSharedPtr<FGameplayTagNode>& InNode) const;
 
-	FText GetHighlightText() const;
+	UE_API FText GetHighlightText() const;
 	
 	/** Creates a dropdown menu to provide additional functionality for tags (renaming, deletion, search for references, etc.) */
-	TSharedRef<SWidget> MakeTagActionsMenu(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo, const bool bInShouldCloseWindowAfterMenuSelection);
+	UE_API TSharedRef<SWidget> MakeTagActionsMenu(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo, const bool bInShouldCloseWindowAfterMenuSelection);
 
 	/** Creates settings menu content. */
-	TSharedRef<SWidget> MakeSettingsMenu(TSharedPtr<SComboButton> OwnerCombo);
+	UE_API TSharedRef<SWidget> MakeSettingsMenu(TSharedPtr<SComboButton> OwnerCombo);
 
-	void OnAddSubTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnAddSubTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
-	void OnDuplicateTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnDuplicateTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 	
 	/** Attempts to rename the tag through a dialog box */
-	void OnRenameTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnRenameTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Attempts to delete the specified tag */
-	void OnDeleteTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnDeleteTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Attempts to select the exact specified tag*/
-	void OnSelectExactTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnSelectExactTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Attempts to unselect the specified tag, but not the children */
-	void OnUnselectExactTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnUnselectExactTag(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Searches for all references for the selected tag */
-	void OnSearchForReferences(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnSearchForReferences(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Searches for all references for the selected tag and its children */
-	void OnSearchForReferencesAsChildren(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnSearchForReferencesAsChildren(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 
 	/** Copies individual tag's name to clipboard. */
-	void OnCopyTagNameToClipboard(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
+	UE_API void OnCopyTagNameToClipboard(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo);
 	
 	/** Returns true if the user can select tags from the widget */
-	bool CanSelectTags() const;
+	UE_API bool CanSelectTags() const;
 
 	/** Called when tags are selected. */
-	void OnContainersChanged();
+	UE_API void OnContainersChanged();
 
 	/** Opens a dialog window to rename the selected tag */
-	void OpenRenameGameplayTagDialog(TSharedPtr<FGameplayTagNode> GameplayTagNode) const;
+	UE_API void OpenRenameGameplayTagDialog(TSharedPtr<FGameplayTagNode> GameplayTagNode) const;
 
 	/** Delegate that is fired when a tag is successfully renamed */
-	void OnGameplayTagRenamed(FString OldTagName, FString NewTagName);
+	UE_API void OnGameplayTagRenamed(FString OldTagName, FString NewTagName);
 
 	/** Populate tag items from the gameplay tags manager. */
-	void GetFilteredGameplayRootTags(const FString& InFilterString, TArray<TSharedPtr<FGameplayTagNode>>& OutNodes) const;
+	UE_API void GetFilteredGameplayRootTags(const FString& InFilterString, TArray<TSharedPtr<FGameplayTagNode>>& OutNodes) const;
 
 	/** Called to create context menu for the tag tree items. */
-	TSharedPtr<SWidget> OnTreeContextMenuOpening();
+	UE_API TSharedPtr<SWidget> OnTreeContextMenuOpening();
 
 	/** Called when the tag tree selection changes. */
-	void OnTreeSelectionChanged(TSharedPtr<FGameplayTagNode> SelectedItem, ESelectInfo::Type SelectInfo);
+	UE_API void OnTreeSelectionChanged(TSharedPtr<FGameplayTagNode> SelectedItem, ESelectInfo::Type SelectInfo);
 
 	/** Called to handle key presses in the tag tree. */
-	FReply OnTreeKeyDown(const FGeometry& Geometry, const FKeyEvent& Key);
+	UE_API FReply OnTreeKeyDown(const FGeometry& Geometry, const FKeyEvent& Key);
 	
 	/* Holds the Name of this TagContainer used for saving out expansion settings */
 	FString SettingsName;
@@ -469,3 +471,5 @@ namespace UE::GameplayTags::Editor
 	GAMEPLAYTAGSEDITOR_API TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWindowArgs& Args);
 	GAMEPLAYTAGSEDITOR_API TSharedRef<SGameplayTagPicker> Create(const FGameplayTagManagerWindowArgs& Args);
 };
+
+#undef UE_API

@@ -16,6 +16,8 @@
 
 #include "UVEditorParameterizeMeshTool.generated.h"
 
+#define UE_API UVEDITORTOOLSEDITORONLY_API
+
 // predeclarations
 class UDynamicMeshComponent;
 class UMaterialInterface;
@@ -28,13 +30,13 @@ class UParameterizeMeshToolPatchBuilderProperties;
 class UParameterizeMeshOperatorFactory;
 class UPolygroupLayersProperties;
 
-UCLASS()
-class UVEDITORTOOLSEDITORONLY_API UUVEditorParameterizeMeshToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorParameterizeMeshToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	// This is a pointer so that it can be updated under the builder without
 	// having to set it in the mode after initializing targets.
@@ -46,8 +48,8 @@ public:
  * UParameterizeMeshTool automatically decomposes the input mesh into charts, solves for UVs,
  * and then packs the resulting charts
  */
-UCLASS()
-class UVEDITORTOOLSEDITORONLY_API UUVEditorParameterizeMeshTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UUVEditorParameterizeMeshTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 
@@ -61,16 +63,16 @@ public:
 	}
 
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 protected:
 	UPROPERTY()
@@ -94,7 +96,7 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UParameterizeMeshOperatorFactory>> Factories;
 
-	void OnMethodTypeChanged();
+	UE_API void OnMethodTypeChanged();
 
 	//
 	// Analytics
@@ -102,6 +104,7 @@ protected:
 	
 	UE::Geometry::UVEditorAnalytics::FTargetAnalytics InputTargetAnalytics;
 	FDateTime ToolStartTimeAnalytics;
-	void RecordAnalytics();
+	UE_API void RecordAnalytics();
 };
 
+#undef UE_API

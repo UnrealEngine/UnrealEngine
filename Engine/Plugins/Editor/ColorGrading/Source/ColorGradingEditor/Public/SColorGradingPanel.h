@@ -10,6 +10,8 @@
 
 #include "ColorGradingPanelState.h"
 
+#define UE_API COLORGRADINGEDITOR_API
+
 class FColorGradingEditorDataModel;
 class FObjectMixerEditorList;
 class SColorGradingColorWheelPanel;
@@ -20,10 +22,10 @@ class UWorld;
 using FColorGradingActorFilter = TFunction<bool(const AActor*)>;
 
 /** Main panel of a color grading drawer widget, which displays color wheels or selected object details */
-class COLORGRADINGEDITOR_API SColorGradingPanel : public SCompoundWidget, public FEditorUndoClient
+class SColorGradingPanel : public SCompoundWidget, public FEditorUndoClient
 {
 public:
-	~SColorGradingPanel();
+	UE_API ~SColorGradingPanel();
 
 	SLATE_BEGIN_ARGS(SColorGradingPanel)
 		: _IsInDrawer(false)
@@ -46,81 +48,81 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Refreshes the panel's UI to match the current state of the level */
-	void Refresh();
+	UE_API void Refresh();
 
 	/** Gets the state of the panel UI */
-	void GetPanelState(FColorGradingPanelState& OutPanelState) const;
+	UE_API void GetPanelState(FColorGradingPanelState& OutPanelState) const;
 
 	/** Sets the state of the panel UI */
-	void SetPanelState(const FColorGradingPanelState& InPanelState);
+	UE_API void SetPanelState(const FColorGradingPanelState& InPanelState);
 
 	/**
 	 * Set the list of selected objects, updating state and data model as appropriate.
 	 * If ControlledObjects is provided, only the objects in that array will be used to display the color grading wheels.
 	 * Otherwise, the controlled objects will use the contents of SelectedObjects.
 	 */
-	void SetSelectedObjects(const TArray<UObject*>& SelectedObjects, const TArray<UObject*>* ControlledObjects = nullptr);
+	UE_API void SetSelectedObjects(const TArray<UObject*>& SelectedObjects, const TArray<UObject*>* ControlledObjects = nullptr);
 
 private:
 	/** Creates the button used to dock the drawer in the operator panel */
-	TSharedRef<SWidget> CreateDockInLayoutButton();
+	UE_API TSharedRef<SWidget> CreateDockInLayoutButton();
 
 	/** Get the world currently being edited */
-	UWorld* GetWorld();
+	UE_API UWorld* GetWorld();
 
 	/** Refreshes the object list, filling it with the current color gradable objects from the root actor and world */
-	void RefreshColorGradingList();
+	UE_API void RefreshColorGradingList();
 
 	/** Fills the color grading group toolbar using the color grading data model */
-	void FillColorGradingGroupToolBar();
+	UE_API void FillColorGradingGroupToolBar();
 
 	/** Gets the visibility state of the color grading group toolbar */
-	EVisibility GetColorGradingGroupToolBarVisibility() const;
+	UE_API EVisibility GetColorGradingGroupToolBarVisibility() const;
 
 	/** Gets whether the color grading group at the specified index is currently selected */
-	ECheckBoxState IsColorGradingGroupSelected(int32 GroupIndex) const;
+	UE_API ECheckBoxState IsColorGradingGroupSelected(int32 GroupIndex) const;
 
 	/** Raised when the user has selected the specified color grading group */
-	void OnColorGradingGroupCheckedChanged(ECheckBoxState State, int32 GroupIndex);
+	UE_API void OnColorGradingGroupCheckedChanged(ECheckBoxState State, int32 GroupIndex);
 
 	/** Gets the display name of the specified color grading group */
-	FText GetColorGradingGroupDisplayName(int32 GroupIndex) const;
+	UE_API FText GetColorGradingGroupDisplayName(int32 GroupIndex) const;
 
 	/** Gets the font of the display name label of the specified color grading group */
-	FSlateFontInfo GetColorGradingGroupDisplayNameFont(int32 GroupIndex) const;
+	UE_API FSlateFontInfo GetColorGradingGroupDisplayNameFont(int32 GroupIndex) const;
 
 	/** Gets the content for the right click menu for the color grading group */
-	TSharedRef<SWidget> GetColorGradingGroupMenuContent(int32 GroupIndex);
+	UE_API TSharedRef<SWidget> GetColorGradingGroupMenuContent(int32 GroupIndex);
 
 	/** Raised when a color grading group has been deleted by the user */
-	void OnColorGradingGroupDeleted(int32 GroupIndex);
+	UE_API void OnColorGradingGroupDeleted(int32 GroupIndex);
 
 	/** Raised when a rename has been requested on a color grading group */
-	void OnColorGradingGroupRequestRename(int32 GroupIndex);
+	UE_API void OnColorGradingGroupRequestRename(int32 GroupIndex);
 
 	/** Raised when a rename has been committed on a color grading group */
-	void OnColorGradingGroupRenamed(const FText& InText, ETextCommit::Type TextCommitType, int32 GroupIndex);
+	UE_API void OnColorGradingGroupRenamed(const FText& InText, ETextCommit::Type TextCommitType, int32 GroupIndex);
 
 	/** Raised when the color grading data model has been generated */
-	void OnColorGradingDataModelGenerated();
+	UE_API void OnColorGradingDataModelGenerated();
 
 	/** Raised when the "Dock in Layout" button has been clicked */
-	FReply DockInLayout();
+	UE_API FReply DockInLayout();
 
 	/** Raised when the user has selected a new item in any of the drawer's list views */
-	void OnListSelectionChanged(FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type Type);
+	UE_API void OnListSelectionChanged(FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type Type);
 
 	/** Raised when the drawer's outliner has been synchronized with the editor selection */
-	void OnListSelectionSynchronized();
+	UE_API void OnListSelectionSynchronized();
 
 	/** Update the selected items to match the list view */
-	void UpdateSelectionFromList();
+	UE_API void UpdateSelectionFromList();
 
 	/** Given an array of selected tree items, determine which objects will be selected and/or controlled */
-	void GetSelectedAndControlledObjects(const TArray<FSceneOutlinerTreeItemPtr>& InSelectedItems, TArray<UObject*>& OutSelectedObjects, TArray<UObject*>& OutControlledObjects) const;
+	UE_API void GetSelectedAndControlledObjects(const TArray<FSceneOutlinerTreeItemPtr>& InSelectedItems, TArray<UObject*>& OutSelectedObjects, TArray<UObject*>& OutControlledObjects) const;
 
 private:
 	/** Model for the object mixer list used to display the color gradable object hierarchy. */
@@ -156,3 +158,5 @@ private:
 	/** Function used to filter actors before adding them to the object list. */
 	FColorGradingActorFilter ActorFilter;
 };
+
+#undef UE_API

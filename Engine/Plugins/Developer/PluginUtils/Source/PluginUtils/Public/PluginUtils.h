@@ -9,7 +9,7 @@
 
 class IPlugin;
 
-class PLUGINUTILS_API FPluginUtils
+class FPluginUtils
 {
 public:
 	/**
@@ -18,13 +18,13 @@ public:
 	 * @param PluginName name of the plugin
 	 * @param bFullPath ensures a full path is returned
 	 */
-	static FString GetPluginFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
 
 	/**
 	 * Returns the plugin folder from its uplugin file path.
 	 * @param PluginFilePath Plugin descriptor file path
 	 */
-	static FString GetPluginFolder(const FString& PluginFilePath, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginFolder(const FString& PluginFilePath, bool bFullPath = false);
 
 	/** 
 	 * Returns the uplugin file path.
@@ -32,13 +32,13 @@ public:
 	 * @param PluginName name of the plugin
 	 * @param bFullPath ensures a full path is returned
 	 */
-	static FString GetPluginFilePath(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginFilePath(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
 
 	/**
 	 * Returns the plugin name from its uplugin file path.
 	 * @param PluginFilePath Plugin descriptor file path
 	 */
-	static FString GetPluginName(const FString& PluginFilePath);
+	static PLUGINUTILS_API FString GetPluginName(const FString& PluginFilePath);
 
 	/**
 	 * Returns the plugin Content folder.
@@ -46,13 +46,13 @@ public:
 	 * @param PluginName name of the plugin
 	 * @param bFullPath ensures a full path is returned
 	 */
-	static FString GetPluginContentFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginContentFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
 
 	/**
 	 * Returns the plugin Content folder from its uplugin file path.
 	 * @param PluginFilePath Plugin descriptor file path
 	 */
-	static FString GetPluginContentFolder(const FString& PluginFilePath, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginContentFolder(const FString& PluginFilePath, bool bFullPath = false);
 
 	/**
 	 * Returns the plugin Resources folder.
@@ -60,13 +60,13 @@ public:
 	 * @param PluginName name of the plugin
 	 * @param bFullPath ensures a full path is returned
 	 */
-	static FString GetPluginResourcesFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginResourcesFolder(const FString& PluginLocation, const FString& PluginName, bool bFullPath = false);
 
 	/**
 	 * Returns the plugin Resources folder from its uplugin file path.
 	 * @param PluginFilePath Plugin descriptor file path
 	 */
-	static FString GetPluginResourcesFolder(const FString& PluginFilePath, bool bFullPath = false);
+	static PLUGINUTILS_API FString GetPluginResourcesFolder(const FString& PluginFilePath, bool bFullPath = false);
 
 	/**
 	 * Parameters for creating a new plugin.
@@ -218,7 +218,7 @@ public:
 	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 */
-	static TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, FLoadPluginParams& LoadParams);
 
 	/**
 	 * Helper to create and load a new plugin
@@ -230,7 +230,7 @@ public:
 	 * @note MountParams.OutFailReason outputs the reason the plugin creation or loading failed (if applicable)
 	 * @note Will fail if the plugin already exists
 	 */
-	static TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
 	
 	/**
 	 * Helper to create and load a new plugin
@@ -244,7 +244,7 @@ public:
 	 * @note Will fail if the plugin already exists
 	 */
 	UE_DEPRECATED(5.6, "Please set NameToReplace in the FNewPluginParamsWithDescriptor and call the CreateAndLoadNewPlugin overload without the NameToReplace parameter.")
-	static TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& NameToReplace, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginName, const FString& NameToReplace, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
 	
 	/**
 	 * Helper to create and load a new plugin
@@ -256,7 +256,7 @@ public:
 	 * @note Will fail if the plugin already exists
 	 * @note This function can circumvent the standard plugin directory structure, in which case the newly created plugin may also need to be loaded by full path
 	 */
-	static TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParams& CreationParams, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParams& CreationParams, FLoadPluginParams& LoadParams);
 
 	/**
 	 * Helper to create and load a new plugin
@@ -268,7 +268,7 @@ public:
 	 * @note Will fail if the plugin already exists
 	 * @note This function can circumvent the standard plugin directory structure, in which case the newly created plugin may also need to be loaded by full path
 	 */
-	static TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndLoadNewPlugin(const FString& PluginFilePath, const FNewPluginParamsWithDescriptor& CreationParams, FLoadPluginParams& LoadParams);
 
 	/**
 	 * Helper to create and mount a new plugin.
@@ -282,7 +282,7 @@ public:
 	 */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.0, "CreateAndMountNewPlugin is deprecated; please use CreateAndLoadNewPlugin instead")
-	static TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
@@ -297,8 +297,8 @@ public:
 	 */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.0, "CreateAndMountNewPlugin is deprecated; please use CreateAndLoadNewPlugin instead")
-	static TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	static PLUGINUTILS_API TSharedPtr<IPlugin> CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, const FMountPluginParams& MountParams, FText& FailReason);
+	PLUGINUTILS_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Load/mount the specified plugin
@@ -327,7 +327,7 @@ public:
 	 * @param LoadParams Plugin loading parameters
 	 * @return The loaded plugin or null on failure
 	 */
-	static TSharedPtr<IPlugin> LoadPlugin(const FString& PluginFilePath, FLoadPluginParams& LoadParams);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> LoadPlugin(const FString& PluginFilePath, FLoadPluginParams& LoadParams);
 
 	/**
 	 * Load/mount the specified plugin
@@ -350,8 +350,8 @@ public:
 	 */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.0, "MountPlugin is deprecated; please use LoadPlugin instead")
-	static TSharedPtr<IPlugin> MountPlugin(const FString& PluginName, const FString& PluginLocation, const FMountPluginParams& MountParams, FText& FailReason);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	static PLUGINUTILS_API TSharedPtr<IPlugin> MountPlugin(const FString& PluginName, const FString& PluginLocation, const FMountPluginParams& MountParams, FText& FailReason);
+	PLUGINUTILS_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Finds a loaded plugin from a plugin descriptor file path
@@ -364,8 +364,8 @@ public:
 	 * @param PackagePath Unreal path of the package
 	 * @return Plugin or null if the package is not in a plugin
 	 */
-	static TSharedPtr<IPlugin> FindPluginFromPackagePath(FName PackagePath);
-	static TSharedPtr<IPlugin> FindPluginFromPackagePath(FStringView PackagePath);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> FindPluginFromPackagePath(FName PackagePath);
+	static PLUGINUTILS_API TSharedPtr<IPlugin> FindPluginFromPackagePath(FStringView PackagePath);
 
 	/**
 	 * Unload assets from the specified plugin and unmount it
@@ -375,7 +375,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether the plugin was successfully unloaded
 	 */
-	static bool UnloadPlugin(const TSharedRef<IPlugin>& Plugin, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPlugin(const TSharedRef<IPlugin>& Plugin, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugin and unmount it
@@ -385,7 +385,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether the plugin was successfully unloaded
 	 */
-	static bool UnloadPlugin(const FString& PluginName, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPlugin(const FString& PluginName, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugins and unmount them
@@ -395,7 +395,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether all plugins were successfully unloaded
 	 */
-	static bool UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plugins, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plugins, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugins and unmount them
@@ -405,7 +405,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether all plugins were successfully unloaded
 	 */
-	static bool UnloadPlugins(const TConstArrayView<FString> PluginNames, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPlugins(const TConstArrayView<FString> PluginNames, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugin but does not unmount it
@@ -414,7 +414,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether plugin assets were successfully unloaded
 	 */
-	static bool UnloadPluginAssets(const TSharedRef<IPlugin>& Plugin, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPluginAssets(const TSharedRef<IPlugin>& Plugin, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugin but does not unmount it
@@ -423,7 +423,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether plugin assets were successfully unloaded
 	 */
-	static bool UnloadPluginAssets(const FString& PluginName, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPluginAssets(const FString& PluginName, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugins but does not unmount them
@@ -432,7 +432,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether plugin assets were successfully unloaded
 	 */
-	static bool UnloadPluginsAssets(const TConstArrayView<TSharedRef<IPlugin>> Plugins, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPluginsAssets(const TConstArrayView<TSharedRef<IPlugin>> Plugins, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugin but does not unmount them
@@ -441,7 +441,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether plugin assets were successfully unloaded
 	 */
-	static bool UnloadPluginsAssets(const TSet<FString>& PluginNames, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPluginsAssets(const TSet<FString>& PluginNames, FText* OutFailReason = nullptr);
 
 	/**
 	 * Unload assets from the specified plugin but does not unmount them
@@ -450,7 +450,7 @@ public:
 	 * @param OutFailReason Outputs the reason of the failure if any
 	 * @return Whether plugin assets were successfully unloaded
 	 */
-	static bool UnloadPluginsAssets(const TConstArrayView<FString> PluginNames, FText* OutFailReason = nullptr);
+	static PLUGINUTILS_API bool UnloadPluginsAssets(const TConstArrayView<FString> PluginNames, FText* OutFailReason = nullptr);
 
 	/**
 	 * Adds a directory to the list of paths that are recursively searched for plugins, 
@@ -460,7 +460,7 @@ public:
 	 * @param bUpdateProjectFile Whether to update the project additional plugin directories (persistently saved in uproject file) if needed
 	 * @return Whether the plugin search path was modified
 	 */
-	static bool AddToPluginSearchPathIfNeeded(const FString& Dir, bool bRefreshPlugins = false, bool bUpdateProjectFile = false);
+	static PLUGINUTILS_API bool AddToPluginSearchPathIfNeeded(const FString& Dir, bool bRefreshPlugins = false, bool bUpdateProjectFile = false);
 
 	/**
 	 * Validate that the plugin name is valid, that the name isn't already used by a registered plugin
@@ -470,7 +470,7 @@ public:
 	 * @param FailReason Optional output text describing why the validation failed
 	 * @return
 	 */
-	static bool ValidateNewPluginNameAndLocation(const FString& PluginName, const FString& PluginLocation = FString(), FText* FailReason = nullptr);
+	static PLUGINUTILS_API bool ValidateNewPluginNameAndLocation(const FString& PluginName, const FString& PluginLocation = FString(), FText* FailReason = nullptr);
 
 	/**
 	 * Validate that the plugin name is valid, that the name isn't already used by a registered plugin
@@ -479,7 +479,7 @@ public:
 	 * @param FailReason Optional output text describing why the validation failed
 	 * @return
 	 */
-	static bool ValidateNewPluginFilePath(const FString& PluginFilePath, FText* FailReason = nullptr);
+	static PLUGINUTILS_API bool ValidateNewPluginFilePath(const FString& PluginFilePath, FText* FailReason = nullptr);
 
 	/**
 	 * Returns whether the specified plugin name is valid, regardless of whether it's already used
@@ -487,7 +487,7 @@ public:
 	 * @param FailReason Optional output text specifying what is wrong with the plugin name
 	 * @param PluginTermReplacement If set, replaces the term "plugin" in the fail reason message
 	 */
-	static bool IsValidPluginName(const FString& PluginName, FText* FailReason = nullptr, const FText* PluginTermReplacement = nullptr);
+	static PLUGINUTILS_API bool IsValidPluginName(const FString& PluginName, FText* FailReason = nullptr, const FText* PluginTermReplacement = nullptr);
 };
 
 #endif //if WITH_EDITOR

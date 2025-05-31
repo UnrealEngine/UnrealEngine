@@ -9,6 +9,8 @@
 #include "GeometryBase.h"
 #include "UVEditorBackgroundPreview.generated.h"
 
+#define UE_API UVEDITOR_API
+
 
 /**
  * Enum to control the background visualiztion mode
@@ -24,8 +26,8 @@ enum class EUVEditorBackgroundSourceType
 /**
  * Visualization settings for the UUVEditorBackgroundPreview
  */
-UCLASS()
-class UVEDITOR_API UUVEditorBackgroundPreviewProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorBackgroundPreviewProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -56,8 +58,8 @@ public:
   Serves as a container for the background texture/material display in the UVEditor. This class is responsible for managing the quad
   drawn behind the grid, as well as maintaining the texture and material choices from the user to display.
  */
-UCLASS(Transient)
-class UVEDITOR_API UUVEditorBackgroundPreview : public UPreviewGeometry
+UCLASS(MinimalAPI, Transient)
+class UUVEditorBackgroundPreview : public UPreviewGeometry
 {
 	GENERATED_BODY()
 
@@ -66,7 +68,7 @@ public:
 	/**
 	 * Client must call this every frame for changes to .Settings to be reflected in rendered result.
 	 */
-	void OnTick(float DeltaTime);
+	UE_API void OnTick(float DeltaTime);
 	
 public:
 	/** Visualization settings */
@@ -85,11 +87,12 @@ public:
 	FOnBackgroundMaterialChange OnBackgroundMaterialChange;
 
 protected:
-	virtual void OnCreated() override;
+	UE_API virtual void OnCreated() override;
 
 	bool bSettingsModified = false;
 
-	void UpdateVisibility();
-	void UpdateBackground();
+	UE_API void UpdateVisibility();
+	UE_API void UpdateBackground();
 };
 
+#undef UE_API

@@ -6,12 +6,14 @@
 #include "AssetRegistry/AssetData.h"
 #include "UObject/GCObject.h"
 
+#define UE_API CONTENTBROWSERASSETDATASOURCE_API
+
 class UAssetDefinition;
 class IAssetTypeActions;
 class FAssetThumbnail;
 class UFactory;
 
-class CONTENTBROWSERASSETDATASOURCE_API FContentBrowserAssetFolderItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserAssetFolderItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	explicit FContentBrowserAssetFolderItemDataPayload(const FName InInternalPath)
@@ -24,7 +26,7 @@ public:
 		return InternalPath;
 	}
 
-	const FString& GetFilename() const;
+	UE_API const FString& GetFilename() const;
 
 private:
 	FName InternalPath;
@@ -33,34 +35,34 @@ private:
 	mutable FString CachedFilename;
 };
 
-class CONTENTBROWSERASSETDATASOURCE_API FContentBrowserAssetFileItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserAssetFileItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
-	explicit FContentBrowserAssetFileItemDataPayload(FAssetData&& InAssetData);
-	explicit FContentBrowserAssetFileItemDataPayload(const FAssetData& InAssetData);
+	UE_API explicit FContentBrowserAssetFileItemDataPayload(FAssetData&& InAssetData);
+	UE_API explicit FContentBrowserAssetFileItemDataPayload(const FAssetData& InAssetData);
 
 	const FAssetData& GetAssetData() const
 	{
 		return AssetData;
 	}
 
-	UPackage* GetPackage(const bool bTryRecacheIfNull = false) const;
+	UE_API UPackage* GetPackage(const bool bTryRecacheIfNull = false) const;
 
 	// LoadTags(optional) allows passing specific tags to the linker when loading the asset package (@see ULevel::LoadAllExternalObjectsTag for an example usage)
-	UPackage* LoadPackage(TSet<FName> LoadTags = {}) const;
+	UE_API UPackage* LoadPackage(TSet<FName> LoadTags = {}) const;
 
-	UObject* GetAsset(const bool bTryRecacheIfNull = false) const;
+	UE_API UObject* GetAsset(const bool bTryRecacheIfNull = false) const;
 
 	//  LoadTags (optional) allows passing specific tags to the linker when loading the asset (@see ULevel::LoadAllExternalObjectsTag for an example usage)
-	UObject* LoadAsset(TSet<FName> LoadTags = {}) const;
+	UE_API UObject* LoadAsset(TSet<FName> LoadTags = {}) const;
 
-	TSharedPtr<IAssetTypeActions> GetAssetTypeActions() const;
+	UE_API TSharedPtr<IAssetTypeActions> GetAssetTypeActions() const;
 	
-	const UAssetDefinition* GetAssetDefinition() const;
+	UE_API const UAssetDefinition* GetAssetDefinition() const;
 
-	const FString& GetFilename() const;
+	UE_API const FString& GetFilename() const;
 
-	void UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
+	UE_API void UpdateThumbnail(FAssetThumbnail& InThumbnail) const;
 
 private:
 	FAssetData AssetData;
@@ -80,13 +82,13 @@ private:
 	mutable bool bHasCachedFilename = false;
 	mutable FString CachedFilename;
 
-	void FlushCaches() const;
+	UE_API void FlushCaches() const;
 };
 
-class CONTENTBROWSERASSETDATASOURCE_API FContentBrowserAssetFileItemDataPayload_Creation : public FContentBrowserAssetFileItemDataPayload, public FGCObject
+class FContentBrowserAssetFileItemDataPayload_Creation : public FContentBrowserAssetFileItemDataPayload, public FGCObject
 {
 public:
-	FContentBrowserAssetFileItemDataPayload_Creation(FAssetData&& InAssetData, UClass* InAssetClass, UFactory* InFactory);
+	UE_API FContentBrowserAssetFileItemDataPayload_Creation(FAssetData&& InAssetData, UClass* InAssetClass, UFactory* InFactory);
 
 	//~ FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -117,10 +119,10 @@ private:
 	TObjectPtr<UFactory> Factory = nullptr;
 };
 
-class CONTENTBROWSERASSETDATASOURCE_API FContentBrowserAssetFileItemDataPayload_Duplication : public FContentBrowserAssetFileItemDataPayload
+class FContentBrowserAssetFileItemDataPayload_Duplication : public FContentBrowserAssetFileItemDataPayload
 {
 public:
-	FContentBrowserAssetFileItemDataPayload_Duplication(FAssetData&& InAssetData, TWeakObjectPtr<UObject> InSourceObject);
+	UE_API FContentBrowserAssetFileItemDataPayload_Duplication(FAssetData&& InAssetData, TWeakObjectPtr<UObject> InSourceObject);
 
 	UObject* GetSourceObject() const
 	{
@@ -132,21 +134,21 @@ private:
 	TWeakObjectPtr<UObject> SourceObject;
 };
 
-class CONTENTBROWSERASSETDATASOURCE_API FContentBrowserUnsupportedAssetFileItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserUnsupportedAssetFileItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	// Unsupported asset file but it does have an asset data
-	explicit FContentBrowserUnsupportedAssetFileItemDataPayload(FAssetData&& InAssetData);
-	explicit FContentBrowserUnsupportedAssetFileItemDataPayload(const FAssetData& InAssetData);
+	UE_API explicit FContentBrowserUnsupportedAssetFileItemDataPayload(FAssetData&& InAssetData);
+	UE_API explicit FContentBrowserUnsupportedAssetFileItemDataPayload(const FAssetData& InAssetData);
 
-	const FAssetData* GetAssetDataIfAvailable() const;
+	UE_API const FAssetData* GetAssetDataIfAvailable() const;
 
-	const FString& GetFilename() const;
+	UE_API const FString& GetFilename() const;
 
-	UPackage* GetPackage() const;
+	UE_API UPackage* GetPackage() const;
 
 private:
-	void FlushCaches() const;
+	UE_API void FlushCaches() const;
 
 
 	TUniquePtr<FAssetData> OptionalAssetData;
@@ -157,3 +159,5 @@ private:
 	mutable bool bHasCachedFilename = false;
 	mutable FString CachedFilename;
 };
+
+#undef UE_API

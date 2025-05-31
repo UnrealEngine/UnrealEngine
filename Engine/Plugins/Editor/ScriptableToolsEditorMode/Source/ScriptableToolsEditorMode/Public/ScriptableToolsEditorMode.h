@@ -11,6 +11,8 @@
 
 #include "ScriptableToolsEditorMode.generated.h"
 
+#define UE_API SCRIPTABLETOOLSEDITORMODE_API
+
 class FUICommandList;
 class FLevelObjectsObserver;
 class UModelingSceneSnappingManager;
@@ -20,45 +22,45 @@ class UScriptableToolSet;
 class UBlueprint;
 class UScriptableToolContextObject;
 
-UCLASS(Transient)
-class SCRIPTABLETOOLSEDITORMODE_API UScriptableToolsEditorMode : public UBaseLegacyWidgetEdMode
+UCLASS(MinimalAPI, Transient)
+class UScriptableToolsEditorMode : public UBaseLegacyWidgetEdMode
 {
 	GENERATED_BODY()
 public:
-	const static FEditorModeID EM_ScriptableToolsEditorModeId;
+	UE_API const static FEditorModeID EM_ScriptableToolsEditorModeId;
 
-	UScriptableToolsEditorMode();
-	UScriptableToolsEditorMode(FVTableHelper& Helper);
-	~UScriptableToolsEditorMode();
+	UE_API UScriptableToolsEditorMode();
+	UE_API UScriptableToolsEditorMode(FVTableHelper& Helper);
+	UE_API ~UScriptableToolsEditorMode();
 	////////////////
 	// UEdMode interface
 	////////////////
 
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
+	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 
-	virtual void ActorSelectionChangeNotify() override;
+	UE_API virtual void ActorSelectionChangeNotify() override;
 
-	virtual bool ShouldDrawWidget() const override;
-	virtual bool ProcessEditDelete() override;
-	virtual bool ProcessEditCut() override;
+	UE_API virtual bool ShouldDrawWidget() const override;
+	UE_API virtual bool ProcessEditDelete() override;
+	UE_API virtual bool ProcessEditCut() override;
 
-	virtual bool CanAutoSave() const override;
+	UE_API virtual bool CanAutoSave() const override;
 
-	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
+	UE_API virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 
-	virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
+	UE_API virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 
 	/*
 	 * focus events
 	 */
 
 	// called when we "start" this editor mode (ie switch to this tab)
-	virtual void Enter() override;
+	UE_API virtual void Enter() override;
 
 	// called when we "end" this editor mode (ie switch to another tab)
-	virtual void Exit() override;
+	UE_API virtual void Exit() override;
 
-	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
+	UE_API virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
 
 	//////////////////
 	// End of UEdMode interface
@@ -67,21 +69,21 @@ public:
 	
 
 protected:
-	virtual void BindCommands() override;
-	virtual void CreateToolkit() override;
-	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void BindCommands() override;
+	UE_API virtual void CreateToolkit() override;
+	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	
-	virtual void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
+	UE_API virtual void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
 
-	void OnToolsContextRender(IToolsContextRenderAPI* RenderAPI);
+	UE_API void OnToolsContextRender(IToolsContextRenderAPI* RenderAPI);
 
-	void AcceptActiveToolActionOrTool();
-	void CancelActiveToolActionOrTool();
+	UE_API void AcceptActiveToolActionOrTool();
+	UE_API void CancelActiveToolActionOrTool();
 
-	void ConfigureRealTimeViewportsOverride(bool bEnable);
+	UE_API void ConfigureRealTimeViewportsOverride(bool bEnable);
 
-	void OnBlueprintPreCompile(UBlueprint* Blueprint);
+	UE_API void OnBlueprintPreCompile(UBlueprint* Blueprint);
 	FDelegateHandle BlueprintPreCompileHandle;
 
 	UE_DEPRECATED(5.6, "Deprecated in favor of OnBlueprintPreCompile")
@@ -90,9 +92,9 @@ protected:
 	UE_DEPRECATED(5.6, "Deprecated in favor of OnBlueprintPreCompile")
 	FDelegateHandle BlueprintCompiledHandle;
 
-	void InitializeModeContexts();
+	UE_API void InitializeModeContexts();
 
-	void RebuildScriptableToolSet();
+	UE_API void RebuildScriptableToolSet();
 
 private:
 
@@ -108,3 +110,5 @@ public:
 	virtual UScriptableToolSet* GetActiveScriptableTools() { return ScriptableTools; }
 
 };
+
+#undef UE_API

@@ -9,7 +9,9 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Fonts/SlateFontInfo.h"
 
-class PROJECTLAUNCHER_API SCustomLaunchProjectCombo
+#define UE_API PROJECTLAUNCHER_API
+
+class SCustomLaunchProjectCombo
 	: public SCompoundWidget
 {
 public:
@@ -38,7 +40,7 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs);
+	UE_API void Construct(	const FArguments& InArgs);
 
 protected:
 	TAttribute<FString> SelectedProject;
@@ -47,11 +49,13 @@ protected:
 	bool bShowAnyProjectOption;
 	ECurrentProjectOption CurrentProjectOption;
 
-	TSharedRef<SWidget> MakeProjectSelectionWidget();
-	void OnBrowseForProject();
+	UE_API TSharedRef<SWidget> MakeProjectSelectionWidget();
+	UE_API void OnBrowseForProject();
 
-	FText GetProjectName() const;
-	void SetProjectPath(FString ProjectPath);
+	UE_API FText GetProjectName() const;
+	UE_API void SetProjectPath(FString ProjectPath);
 
 
 };
+
+#undef UE_API

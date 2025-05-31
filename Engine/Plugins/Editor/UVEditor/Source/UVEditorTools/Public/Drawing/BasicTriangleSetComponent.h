@@ -7,6 +7,8 @@
 #include "BasicElementSet.h"
 #include "BasicTriangleSetComponent.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class FBasicTriangleSetSceneProxy;
 
 
@@ -26,23 +28,23 @@ class FBasicTriangleSetSceneProxy;
  */
 
  /** Base class for component specific functionality independent of the type of line stored in the component. */
-UCLASS()
-class UVEDITORTOOLS_API UBasicTriangleSetComponentBase : public UMeshComponent
+UCLASS(MinimalAPI)
+class UBasicTriangleSetComponentBase : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UBasicTriangleSetComponentBase();
+	UE_API UBasicTriangleSetComponentBase();
 
 	/** Clears the component state and marks component as dirty. */
-	void ClearComponent();
+	UE_API void ClearComponent();
 
 	/** Specify material that handles lines. */
-	void SetTriangleMaterial(UMaterialInterface* InTriangleMaterial);
+	UE_API void SetTriangleMaterial(UMaterialInterface* InTriangleMaterial);
 
 	/** Set per line material parameters that are uniform for all lines. */
-	void SetTriangleSetParameters(FColor InColor, const FVector3f& NormalIn);
+	UE_API void SetTriangleSetParameters(FColor InColor, const FVector3f& NormalIn);
 
 protected:
 
@@ -83,8 +85,8 @@ protected:
 };
 
 /** Instantiation of a basic line set component in 2D using FVector2f for line positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic2DTriangleSetComponent final : public UBasicTriangleSetComponentBase, public TBasicElementSet<FVector2f, 3>
+UCLASS(MinimalAPI)
+class UBasic2DTriangleSetComponent final : public UBasicTriangleSetComponentBase, public TBasicElementSet<FVector2f, 3>
 {
 	GENERATED_BODY()
 
@@ -99,7 +101,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -112,8 +114,8 @@ private:
 };
 
 /** Instantiation of a basic line set component in 3D using FVector3f for line positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic3DTriangleSetComponent final : public UBasicTriangleSetComponentBase, public TBasicElementSet<FVector3f, 3>
+UCLASS(MinimalAPI)
+class UBasic3DTriangleSetComponent final : public UBasicTriangleSetComponentBase, public TBasicElementSet<FVector3f, 3>
 {
 	GENERATED_BODY()
 
@@ -128,7 +130,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -139,3 +141,5 @@ private:
 
 	friend class FBasicTriangleSetSceneProxy;
 };
+
+#undef UE_API

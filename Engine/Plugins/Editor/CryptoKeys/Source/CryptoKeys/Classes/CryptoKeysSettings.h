@@ -4,6 +4,8 @@
 
 #include "CryptoKeysSettings.generated.h"
 
+#define UE_API CRYPTOKEYS_API
+
 
 /**
 * UStruct representing a named encryption key
@@ -26,17 +28,17 @@ struct FCryptoEncryptionKey
 /**
 * Implements the settings for imported Paper2D assets, such as sprite sheet textures.
 */
-UCLASS(config = Crypto, defaultconfig)
-class CRYPTOKEYS_API UCryptoKeysSettings : public UObject
+UCLASS(MinimalAPI, config = Crypto, defaultconfig)
+class UCryptoKeysSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UCryptoKeysSettings();
+	UE_API UCryptoKeysSettings();
 
 	//~ Begin UObject Interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 	//~ End UObject Interface
 
 	bool IsEncryptionEnabled() const
@@ -89,3 +91,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Signing)
 	bool bEnablePakSigning;
 };
+
+#undef UE_API

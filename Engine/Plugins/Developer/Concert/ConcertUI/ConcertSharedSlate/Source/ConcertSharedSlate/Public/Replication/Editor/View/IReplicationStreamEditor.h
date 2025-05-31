@@ -11,6 +11,6 @@ namespace UE::ConcertSharedSlate
 	 * Widget which edits replication stream.
 	 * @see ReplicationWidgetFactories.h
 	 */
-	class CONCERTSHAREDSLATE_API IReplicationStreamEditor : public IReplicationStreamViewer
+	class IReplicationStreamEditor : public IReplicationStreamViewer
 	{};
 }

@@ -8,18 +8,22 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 /** Shows a SSessionHistory widget - keeping alive the controller as long as this widget lives. Useful for closeable tabs. */
-class CONCERTSHAREDSLATE_API SSessionHistoryWrapper : public SCompoundWidget
+class SSessionHistoryWrapper : public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(SSessionHistoryWrapper) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FAbstractSessionHistoryController> InController);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FAbstractSessionHistoryController> InController);
 
 private:
 
 	/** Manages SessionHistory */
 	TSharedPtr<FAbstractSessionHistoryController> Controller;
 };
+
+#undef UE_API

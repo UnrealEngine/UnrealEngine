@@ -13,6 +13,8 @@
 
 #include "ObjectMixerOutlinerMode.generated.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 class FObjectMixerEditorList;
 class FObjectMixerOutlinerMode;
 class IWorldPartitionEditorModule;
@@ -138,7 +140,7 @@ private:
 	static TObjectPtr<UObjectMixerOutlinerModeEditorConfig> Instance;
 };
 
-struct OBJECTMIXEREDITOR_API FObjectMixerOutlinerModeParams : FActorModeParams
+struct FObjectMixerOutlinerModeParams : FActorModeParams
 {
 	FObjectMixerOutlinerModeParams() {}
 
@@ -153,7 +155,7 @@ struct OBJECTMIXEREDITOR_API FObjectMixerOutlinerModeParams : FActorModeParams
 	}
 };
 
-class OBJECTMIXEREDITOR_API FObjectMixerOutlinerMode : public FActorMode
+class FObjectMixerOutlinerMode : public FActorMode
 {
 public:
 	
@@ -163,8 +165,8 @@ public:
 		bool bIsUserSelected;
 	};
 	
-	FObjectMixerOutlinerMode(const FObjectMixerOutlinerModeParams& Params, const TSharedRef<FObjectMixerEditorList> InListModel);
-	virtual ~FObjectMixerOutlinerMode();
+	UE_API FObjectMixerOutlinerMode(const FObjectMixerOutlinerModeParams& Params, const TSharedRef<FObjectMixerEditorList> InListModel);
+	UE_API virtual ~FObjectMixerOutlinerMode();
 
 	TWeakPtr<FObjectMixerEditorList> GetListModelPtr() const
 	{
@@ -179,36 +181,36 @@ public:
 	/**
 	 * Determines the style of the tree (flat list or hierarchy)
 	 */
-	EObjectMixerTreeViewMode GetTreeViewMode() const;
+	UE_API EObjectMixerTreeViewMode GetTreeViewMode() const;
 	/**
 	 * Determine the style of the tree (flat list or hierarchy)
 	 */
-	void SetTreeViewMode(EObjectMixerTreeViewMode InViewMode);
+	UE_API void SetTreeViewMode(EObjectMixerTreeViewMode InViewMode);
 
-	UWorld* GetRepresentingWorld();
+	UE_API UWorld* GetRepresentingWorld();
 
 	/* Begin ISceneOutlinerMode Interface */
 	virtual bool IsInteractive() const override { return true; }
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
-	virtual void Rebuild() override;
-	virtual FCreateSceneOutlinerMode CreateFolderPickerMode(const FFolder::FRootObject& InRootObject = FFolder::GetInvalidRootObject()) const override;
-	virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
-	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
-	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
-	virtual TSharedPtr<SWidget> CreateContextMenu() override;
-	virtual void OnItemAdded(FSceneOutlinerTreeItemPtr Item) override;
-	virtual void OnItemRemoved(FSceneOutlinerTreeItemPtr Item) override;
-	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
-	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
-	virtual void OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType) override;
-	virtual void OnItemPassesFilters(const ISceneOutlinerTreeItem& Item) override;
-	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
-	virtual void OnDuplicateSelected() override;
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
-	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
-	virtual FText GetStatusText() const override;
-	virtual FSlateColor GetStatusTextColor() const override;
+	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
+	UE_API virtual void Rebuild() override;
+	UE_API virtual FCreateSceneOutlinerMode CreateFolderPickerMode(const FFolder::FRootObject& InRootObject = FFolder::GetInvalidRootObject()) const override;
+	UE_API virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+	UE_API virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
+	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
+	UE_API virtual void OnItemAdded(FSceneOutlinerTreeItemPtr Item) override;
+	UE_API virtual void OnItemRemoved(FSceneOutlinerTreeItemPtr Item) override;
+	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
+	UE_API virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
+	UE_API virtual void OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType) override;
+	UE_API virtual void OnItemPassesFilters(const ISceneOutlinerTreeItem& Item) override;
+	UE_API virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void OnDuplicateSelected() override;
+	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	UE_API virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
+	UE_API virtual FText GetStatusText() const override;
+	UE_API virtual FSlateColor GetStatusTextColor() const override;
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual bool ShouldShowFolders() const override { return GetTreeViewMode() == EObjectMixerTreeViewMode::Folders; }
@@ -216,158 +218,158 @@ public:
 	virtual bool ShowStatusBar() const override { return true; }
 	virtual bool ShowViewButton() const override { return true; }
 	virtual bool ShowFilterOptions() const override { return true; }
-	virtual bool CanDelete() const override;
-	virtual bool CanRename() const override;
-	virtual bool CanCut() const override;
-	virtual bool CanCopy() const override;
-	virtual bool CanPaste() const override;
+	UE_API virtual bool CanDelete() const override;
+	UE_API virtual bool CanRename() const override;
+	UE_API virtual bool CanCut() const override;
+	UE_API virtual bool CanCopy() const override;
+	UE_API virtual bool CanPaste() const override;
 	virtual bool CanSupportDragAndDrop() const override { return true; }
 	virtual bool CanCustomizeToolbar() const override { return true; }
-	virtual bool HasErrors() const override;
-	virtual FText GetErrorsText() const override;
-	virtual void RepairErrors() const override;	
-	virtual FFolder CreateNewFolder() override;
-	virtual FFolder GetFolder(const FFolder& ParentPath, const FName& LeafName) override;
-	virtual bool CreateFolder(const FFolder& NewFolder) override;
-	virtual bool ReparentItemToFolder(const FFolder& FolderPath, const FSceneOutlinerTreeItemPtr& Item) override;
-	virtual void SelectFoldersDescendants(const TArray<FFolderTreeItem*>& FolderItems, bool bSelectImmediateChildrenOnly) override;
-	virtual void PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
-	virtual void UnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
-	virtual bool CanPinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
-	virtual bool CanUnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
-	virtual void SynchronizeSelection() override;
+	UE_API virtual bool HasErrors() const override;
+	UE_API virtual FText GetErrorsText() const override;
+	UE_API virtual void RepairErrors() const override;	
+	UE_API virtual FFolder CreateNewFolder() override;
+	UE_API virtual FFolder GetFolder(const FFolder& ParentPath, const FName& LeafName) override;
+	UE_API virtual bool CreateFolder(const FFolder& NewFolder) override;
+	UE_API virtual bool ReparentItemToFolder(const FFolder& FolderPath, const FSceneOutlinerTreeItemPtr& Item) override;
+	UE_API virtual void SelectFoldersDescendants(const TArray<FFolderTreeItem*>& FolderItems, bool bSelectImmediateChildrenOnly) override;
+	UE_API virtual void PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
+	UE_API virtual void UnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) override;
+	UE_API virtual bool CanPinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
+	UE_API virtual bool CanUnpinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems) const override;
+	UE_API virtual void SynchronizeSelection() override;
 	/* End ISceneOutlinerMode Interface */
 
 	/* External events this mode must respond to */
 
 	/** Called by the engine when a component is updated */
-	void OnComponentsUpdated();
+	UE_API void OnComponentsUpdated();
 	/** Called by the engine when an actor is deleted */
-	void OnLevelActorDeleted(AActor* Actor);
+	UE_API void OnLevelActorDeleted(AActor* Actor);
 
 	/** Called by the editor to allow selection of unloaded actors */
-	void OnSelectUnloadedActors(const TArray<FGuid>& ActorGuids);
+	UE_API void OnSelectUnloadedActors(const TArray<FGuid>& ActorGuids);
 	
 	/** Called when an actor desc instance is removed */
-	void OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* InActorDescInstance);
+	UE_API void OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* InActorDescInstance);
 	
 	UE_DEPRECATED(5.4, "Use OnActorDescInstanceRemoved instead")
 	void OnActorDescRemoved(FWorldPartitionActorDesc* InActorDesc) {}
 
 	/** Called by engine when edit cut actors begins */
-	void OnEditCutActorsBegin();
+	UE_API void OnEditCutActorsBegin();
 
 	/** Called by engine when edit cut actors ends */
-	void OnEditCutActorsEnd();
+	UE_API void OnEditCutActorsEnd();
 
 	/** Called by engine when edit copy actors begins */
-	void OnEditCopyActorsBegin();
+	UE_API void OnEditCopyActorsBegin();
 
 	/** Called by engine when edit copy actors ends */
-	void OnEditCopyActorsEnd();
+	UE_API void OnEditCopyActorsEnd();
 
 	/** Called by engine when edit paste actors begins */
-	void OnEditPasteActorsBegin();
+	UE_API void OnEditPasteActorsBegin();
 
 	/** Called by engine when edit paste actors ends */
-	void OnEditPasteActorsEnd();
+	UE_API void OnEditPasteActorsEnd();
 
 	/** Called by engine when edit duplicate actors begins */
-	void OnDuplicateActorsBegin();
+	UE_API void OnDuplicateActorsBegin();
 
 	/** Called by engine when edit duplicate actors ends */
-	void OnDuplicateActorsEnd();
+	UE_API void OnDuplicateActorsEnd();
 
 	/** Called by engine when edit delete actors begins */
-	void OnDeleteActorsBegin();
+	UE_API void OnDeleteActorsBegin();
 
 	/** Called by engine when edit delete actors ends */
-	void OnDeleteActorsEnd();
+	UE_API void OnDeleteActorsEnd();
 	
 	/** Function called by the Outliner Filter Bar to compare an item with Type Filters*/
-	virtual bool CompareItemWithClassName(SceneOutliner::FilterBarType InItem, const TSet<FTopLevelAssetPath>&) const override;
+	UE_API virtual bool CompareItemWithClassName(SceneOutliner::FilterBarType InItem, const TSet<FTopLevelAssetPath>&) const override;
 
 	/** Check whether hybrid rows are allowed for the associated object list */
-	bool ShouldAllowHybridRows() const;
+	UE_API bool ShouldAllowHybridRows() const;
 	
 protected:
 
 	/* Events */
 
-	void OnMapChange(uint32 MapFlags);
-	void OnNewCurrentLevel();
+	UE_API void OnMapChange(uint32 MapFlags);
+	UE_API void OnNewCurrentLevel();
 
-	void OnEditorSelectionChanged();
-	void OnActorLabelChanged(AActor* ChangedActor);
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
-	void OnLevelActorRequestsRename(const AActor* Actor);
-	void OnPostLoadMapWithWorld(UWorld* World);
+	UE_API void OnEditorSelectionChanged();
+	UE_API void OnActorLabelChanged(AActor* ChangedActor);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	UE_API void OnLevelActorRequestsRename(const AActor* Actor);
+	UE_API void OnPostLoadMapWithWorld(UWorld* World);
 
-	bool ShouldSyncSelectionToEditor();
-	bool ShouldSyncSelectionFromEditor();
-	void SynchronizeAllSelectionsToEditor();
-	bool HasActorSelectionChanged(TArray<AActor*>& OutSelectedActors, bool& bOutAreAnyInPIE);
-	bool HasComponentSelectionChanged(TArray<UActorComponent*>& OutSelectedComponents, bool& bOutAreAnyInPIE);
-	void SelectActorsInEditor(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
-	void SelectComponentsInEditor(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
-	void SelectActorsInMixer(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
-	void SelectComponentsInMixer(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
+	UE_API bool ShouldSyncSelectionToEditor();
+	UE_API bool ShouldSyncSelectionFromEditor();
+	UE_API void SynchronizeAllSelectionsToEditor();
+	UE_API bool HasActorSelectionChanged(TArray<AActor*>& OutSelectedActors, bool& bOutAreAnyInPIE);
+	UE_API bool HasComponentSelectionChanged(TArray<UActorComponent*>& OutSelectedComponents, bool& bOutAreAnyInPIE);
+	UE_API void SelectActorsInEditor(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
+	UE_API void SelectComponentsInEditor(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
+	UE_API void SelectActorsInMixer(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
+	UE_API void SelectComponentsInMixer(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
 
 	/** Get the list of actors selected in the editor */
-	TArray<AActor*> GetSelectedActorsInEditor() const;
+	UE_API TArray<AActor*> GetSelectedActorsInEditor() const;
 
 	/** Get the list of components selected in the editor */
-	TArray<UActorComponent*> GetSelectedComponentsInEditor() const;
+	UE_API TArray<UActorComponent*> GetSelectedComponentsInEditor() const;
 
 	/** Check if an object is a member of one of the classes our list model is filtered to */
-	bool GetIsObjectOfFilteredClass(const UObject* Object) const;
+	UE_API bool GetIsObjectOfFilteredClass(const UObject* Object) const;
 	
 	/** Build and up the context menu */
-	TSharedPtr<SWidget> BuildContextMenu();
+	UE_API TSharedPtr<SWidget> BuildContextMenu();
 	/** Register the context menu with the engine */
-	static void RegisterContextMenu();
-	bool CanPasteFoldersOnlyFromClipboard() const;
+	static UE_API void RegisterContextMenu();
+	UE_API bool CanPasteFoldersOnlyFromClipboard() const;
 
-	bool GetFolderNamesFromPayload(const FSceneOutlinerDragDropPayload& InPayload, TArray<FName>& OutFolders, FFolder::FRootObject& OutCommonRootObject) const;
-	FFolder GetWorldDefaultRootFolder() const;
+	UE_API bool GetFolderNamesFromPayload(const FSceneOutlinerDragDropPayload& InPayload, TArray<FName>& OutFolders, FFolder::FRootObject& OutCommonRootObject) const;
+	UE_API FFolder GetWorldDefaultRootFolder() const;
 
 	/** Synchronize both the actor and component selection with the editor, with components taking priority over actors */
-	void SynchronizeComponentAndActorSelection();
-	void SynchronizeSelectedActorDescs();
+	UE_API void SynchronizeComponentAndActorSelection();
+	UE_API void SynchronizeSelectedActorDescs();
 
-	void OnActorEditorContextSubsystemChanged();
+	UE_API void OnActorEditorContextSubsystemChanged();
 
 	/** Filter factories */
-	static TSharedRef<FSceneOutlinerFilter> CreateShowOnlySelectedActorsFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateHideTemporaryActorsFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentLevelFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentDataLayersFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateHideComponentsFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateHideLevelInstancesFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateHideUnloadedActorsFilter();
-	static TSharedRef<FSceneOutlinerFilter> CreateHideEmptyFoldersFilter();
-	TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentContentBundleFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateShowOnlySelectedActorsFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateHideTemporaryActorsFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentLevelFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentDataLayersFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateHideComponentsFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateHideLevelInstancesFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateHideUnloadedActorsFilter();
+	static UE_API TSharedRef<FSceneOutlinerFilter> CreateHideEmptyFoldersFilter();
+	UE_API TSharedRef<FSceneOutlinerFilter> CreateIsInCurrentContentBundleFilter();
 
 	/** Functions to expose selection framing to the UI */
-	void OnToggleAlwaysFrameSelection();
-	bool ShouldAlwaysFrameSelection();
+	UE_API void OnToggleAlwaysFrameSelection();
+	UE_API bool ShouldAlwaysFrameSelection();
 
 	/**
 	 * Get a mutable version of the ActorBrowser config for setting values.
 	 * @returns		The config for this ActorBrowser.
 	 * @note		If OutlinerIdentifier is not set for this outliner, it is not possible to store settings.
 	 */
-	FObjectMixerOutlinerModeConfig* GetMutableConfig() const;
+	UE_API FObjectMixerOutlinerModeConfig* GetMutableConfig() const;
 
 	/**
 	 * Get a const version of the ActorBrowser config for getting values.
 	 * @returns		The config for this ActorBrowser.
 	 * @note		If OutlinerIdentifier is not set for this outliner, it is not possible to store settings.
 	 */
-	const FObjectMixerOutlinerModeConfig* GetConstConfig() const;
+	UE_API const FObjectMixerOutlinerModeConfig* GetConstConfig() const;
 
 	/** Save the config for this ActorBrowser */
-	void SaveConfig();
+	UE_API void SaveConfig();
 
 	IWorldPartitionEditorModule* WorldPartitionEditorModule;
 	/** Number of actors (including unloaded) which have passed through the filters */
@@ -385,7 +387,7 @@ protected:
 	TWeakPtr<FObjectMixerEditorList> ListModelPtr;
 	
 	TArray<FFilterClassSelectionInfo> FilterClassSelectionInfos;
-	TSharedRef<SWidget> OnGenerateFilterClassMenu();
+	UE_API TSharedRef<SWidget> OnGenerateFilterClassMenu();
 
 	/** Used in case of a selection sync override. */
 	
@@ -395,3 +397,5 @@ protected:
 	/** The last selected tree item IDs, stored here so we can maintain the selection across refreshes when not synced with the editor. */
 	TArray<FSceneOutlinerTreeItemID> SelectedIDs;
 };
+
+#undef UE_API

@@ -7,8 +7,10 @@
 
 #include "AssetDefinition_DataAsset.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_DataAsset : public UAssetDefinitionDefault
+#define UE_API ENGINEASSETDEFINITIONS_API
+
+UCLASS(MinimalAPI)
+class UAssetDefinition_DataAsset : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
@@ -19,13 +21,15 @@ public:
 		IncludeClassInFilter = EIncludeClassInFilter::Always;
 	}
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetDefinition", "DataAsset", "Data Asset"); }
-	virtual FText GetAssetDisplayName(const FAssetData& AssetData) const override;
+	UE_API virtual FText GetAssetDisplayName(const FAssetData& AssetData) const override;
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(201, 29, 85)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UDataAsset::StaticClass(); }
 	
-	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
+	UE_API virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
 
-	virtual bool CanMerge() const override;
-	virtual EAssetCommandResult Merge(const FAssetAutomaticMergeArgs& MergeArgs) const override;
-	virtual EAssetCommandResult Merge(const FAssetManualMergeArgs& MergeArgs) const override;
+	UE_API virtual bool CanMerge() const override;
+	UE_API virtual EAssetCommandResult Merge(const FAssetAutomaticMergeArgs& MergeArgs) const override;
+	UE_API virtual EAssetCommandResult Merge(const FAssetManualMergeArgs& MergeArgs) const override;
 };
+
+#undef UE_API

@@ -32,8 +32,8 @@ enum class EConsoleVariablesEditorPresetImportMode : uint8
 	UseDefault UMETA(Hidden)
 };
 
-UCLASS(config = Engine, defaultconfig)
-class CONSOLEVARIABLESEDITOR_API UConsoleVariablesEditorProjectSettings : public UObject
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UConsoleVariablesEditorProjectSettings : public UObject
 {
 	GENERATED_BODY()
 public:

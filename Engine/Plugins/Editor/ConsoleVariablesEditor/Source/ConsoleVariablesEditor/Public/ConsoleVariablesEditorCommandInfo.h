@@ -9,9 +9,11 @@
 #include "Misc/DateTime.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API CONSOLEVARIABLESEDITOR_API
+
 #define LOCTEXT_NAMESPACE "ConsoleVariablesEditor"
 
-struct CONSOLEVARIABLESEDITOR_API FConsoleVariablesEditorCommandInfo
+struct FConsoleVariablesEditorCommandInfo
 {
 	enum class EConsoleObjectType
 	{
@@ -73,50 +75,50 @@ struct CONSOLEVARIABLESEDITOR_API FConsoleVariablesEditorCommandInfo
 	  * @param bSetInSession If true, this CommandInfo's associated variable row will display "Session" in the UI.
 	  * @param bIsInteractiveChange If true, don't print the command or send it to multi-user/concert.
 	 */
-	void ExecuteCommand(
+	UE_API void ExecuteCommand(
 		const FString& NewValueAsString, const bool bShouldTransactInConcert = true,
 		const bool bSetInSession = true, const bool bIsInteractiveChange = false);
 
 	/**
 	 * Prints the current value or state of the command, similar to the text generated in teh output log when entering a command manually.
 	 */
-	void PrintCommandOrVariable();
+	UE_API void PrintCommandOrVariable();
  
 	/** Get a reference to the cached console object. May return nullptr if unregistered. */
-	IConsoleObject* GetConsoleObjectPtr();
+	UE_API IConsoleObject* GetConsoleObjectPtr();
 
 	/** Return the console object as a console variable object if applicable. May return nullptr if unregistered. */
-	IConsoleVariable* GetConsoleVariablePtr();
+	UE_API IConsoleVariable* GetConsoleVariablePtr();
 
 	/**
 	 *Return the console object as a console command object if applicable.
 	 *Does not consider externally parsed console commands, as they have no associated objects.
 	 */
-	IConsoleCommand* GetConsoleCommandPtr();
+	UE_API IConsoleCommand* GetConsoleCommandPtr();
  
-	static UWorld* GetCurrentWorld();
+	static UE_API UWorld* GetCurrentWorld();
 
-	FString GetHelpText();
+	UE_API FString GetHelpText();
  
-	EConsoleVariableFlags GetSource();
+	UE_API EConsoleVariableFlags GetSource();
  
-	void ClearSourceFlags();
+	UE_API void ClearSourceFlags();
 
-	void SetSourceFlag(const EConsoleVariableFlags InSource);
+	UE_API void SetSourceFlag(const EConsoleVariableFlags InSource);
  
-	FText GetSourceAsText();
+	UE_API FText GetSourceAsText();
 
-	static FText ConvertConsoleVariableSetByFlagToText(const EConsoleVariableFlags InFlag);
+	static UE_API FText ConvertConsoleVariableSetByFlagToText(const EConsoleVariableFlags InFlag);
 
 	/**
 	 * If this console object is a variable, get its value as string via OutValueAsString.
 	 * If it's not a variable type (such as a command) then this function will return false.
 	 */
-	bool GetCurrentValueAsString(FString& OutValueAsString);
+	UE_API bool GetCurrentValueAsString(FString& OutValueAsString);
  
-	bool IsCurrentValueDifferentFromInputValue(const FString& InValueToCompare);
+	UE_API bool IsCurrentValueDifferentFromInputValue(const FString& InValueToCompare);
  
-	void OnConsoleVariableChanged(IConsoleVariable* ChangedVariable);
+	UE_API void OnConsoleVariableChanged(IConsoleVariable* ChangedVariable);
 
 	/** The actual string key or name */
 	UPROPERTY()
@@ -153,3 +155,5 @@ struct CONSOLEVARIABLESEDITOR_API FConsoleVariablesEditorCommandInfo
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

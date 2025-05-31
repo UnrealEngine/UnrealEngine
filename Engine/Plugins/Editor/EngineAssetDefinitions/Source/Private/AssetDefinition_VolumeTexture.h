@@ -7,8 +7,8 @@
 
 #include "AssetDefinition_VolumeTexture.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_VolumeTexture : public UAssetDefinition_Texture
+UCLASS(MinimalAPI)
+class UAssetDefinition_VolumeTexture : public UAssetDefinition_Texture
 {
 	GENERATED_BODY()
 

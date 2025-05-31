@@ -8,6 +8,8 @@
 
 #include "ObjectMixerEditorUWidget.generated.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 // User Configurable Variables
 USTRUCT(BlueprintType)
 struct FObjectMixerWidgetUserConfig
@@ -25,21 +27,23 @@ struct FObjectMixerWidgetUserConfig
  * A UMG widget wrapper for the Object Mixer widget. Uses the same data as the Generic Object Mixer Instance.
  * Only useful in the editor. It is not compatible at runtime.
  */
-UCLASS(meta = (DisplayName="Object Mixer (Generic)"))
-class OBJECTMIXEREDITOR_API UObjectMixerEditorUWidget : public UWidget
+UCLASS(MinimalAPI, meta = (DisplayName="Object Mixer (Generic)"))
+class UObjectMixerEditorUWidget : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Object Mixer")
 	FObjectMixerWidgetUserConfig ObjectMixerWidgetUserConfig;
 };
+
+#undef UE_API

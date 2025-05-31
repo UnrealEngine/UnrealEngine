@@ -7,8 +7,8 @@
 
 #include "AssetDefinition_TextureCubeArray.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_TextureCubeArray : public UAssetDefinition_Texture
+UCLASS(MinimalAPI)
+class UAssetDefinition_TextureCubeArray : public UAssetDefinition_Texture
 {
 	GENERATED_BODY()
 

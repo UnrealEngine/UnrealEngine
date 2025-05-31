@@ -6,11 +6,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Model/ProjectLauncherModel.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 class ITableRow;
 class STableViewBase;
 template<typename ItemType> class STreeView;
 
-class PROJECTLAUNCHER_API SCustomLaunchMapListView
+class SCustomLaunchMapListView
 	: public SCompoundWidget
 {
 public:
@@ -23,10 +25,10 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct( const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel );
+	UE_API void Construct( const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel );
 
-	void RefreshMapList();
-	TSharedRef<SWidget> MakeControlsWidget();
+	UE_API void RefreshMapList();
+	UE_API TSharedRef<SWidget> MakeControlsWidget();
 
 protected:
 	TSharedPtr<ProjectLauncher::FModel> Model;
@@ -48,32 +50,34 @@ private:
 
 	FMapTreeNodePtr MapTreeRoot;
 
-	void OnProjectChanged();
+	UE_API void OnProjectChanged();
 
 
-	void RefreshCheckBoxState( bool bExpand = false);
-	ECheckBoxState RefreshCheckBoxStateRecursive(FMapTreeNodePtr Node, bool bExpand);
-	void SetCheckBoxStateRecursive(FMapTreeNodePtr Node, ECheckBoxState CheckBoxState, TArray<FString>& CheckedMaps);
+	UE_API void RefreshCheckBoxState( bool bExpand = false);
+	UE_API ECheckBoxState RefreshCheckBoxStateRecursive(FMapTreeNodePtr Node, bool bExpand);
+	UE_API void SetCheckBoxStateRecursive(FMapTreeNodePtr Node, ECheckBoxState CheckBoxState, TArray<FString>& CheckedMaps);
 
-	void OnSearchFilterTextCommitted(const FText& SearchText, ETextCommit::Type InCommitType);
-	void OnSearchFilterTextChanged(const FText& SearchText);
+	UE_API void OnSearchFilterTextCommitted(const FText& SearchText, ETextCommit::Type InCommitType);
+	UE_API void OnSearchFilterTextChanged(const FText& SearchText);
 
 	FString CurrentFilterText;
 
 	TSharedPtr<STreeView<FMapTreeNodePtr>> MapTreeView;
 	TArray<FMapTreeNodePtr> MapTreeViewItemsSource;
 
-	void GetMapTreeNodeChildren(FMapTreeNodePtr Item, TArray<FMapTreeNodePtr>& OutChildren);
-	TSharedRef<ITableRow> GenerateMapTreeNodeRow(FMapTreeNodePtr Item, const TSharedRef<STableViewBase>& OwnerTable);
-	ECheckBoxState GetMapTreeNodeCheckState(FMapTreeNodePtr Item) const;
-	void SetMapTreeNodeCheckState(ECheckBoxState CheckBoxState, FMapTreeNodePtr Item);
-	const FSlateBrush* GetMapTreeNodeIcon(FMapTreeNodePtr Node) const;
-	FSlateColor GetMapTreeNodeColor(FMapTreeNodePtr Node) const;
+	UE_API void GetMapTreeNodeChildren(FMapTreeNodePtr Item, TArray<FMapTreeNodePtr>& OutChildren);
+	UE_API TSharedRef<ITableRow> GenerateMapTreeNodeRow(FMapTreeNodePtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API ECheckBoxState GetMapTreeNodeCheckState(FMapTreeNodePtr Item) const;
+	UE_API void SetMapTreeNodeCheckState(ECheckBoxState CheckBoxState, FMapTreeNodePtr Item);
+	UE_API const FSlateBrush* GetMapTreeNodeIcon(FMapTreeNodePtr Node) const;
+	UE_API FSlateColor GetMapTreeNodeColor(FMapTreeNodePtr Node) const;
 
 	mutable bool bHasPaintedThisFrame = false;
-	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	bool bMapListDirty = false;
-	void RefreshMapListInternal();
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API void RefreshMapListInternal();
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 };
+
+#undef UE_API

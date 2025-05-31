@@ -8,8 +8,8 @@
 #include "ConcertSessionBrowserSettings.generated.h"
 
 /** Serializes the multi-user session browser settings like the active filters. */
-UCLASS(config=Editor)
-class CONCERTSHAREDSLATE_API UConcertSessionBrowserSettings : public UObject
+UCLASS(MinimalAPI, config=Editor)
+class UConcertSessionBrowserSettings : public UObject
 {
 	GENERATED_BODY()
 

@@ -7,6 +7,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class IConcertClient;
 
 /** Contains SClientName's parentheses content definitions. */
@@ -28,7 +30,7 @@ namespace UE::ConcertSharedSlate
 	 *  - DisplayName is FConcertClientInfo::DisplayName
 	 *  - ParenthesesContent is additional info you can supply, like "You" (optional). See ParenthesesClientNameContent. 
 	 */
-	class CONCERTSHAREDSLATE_API SClientName : public SCompoundWidget
+	class SClientName : public SCompoundWidget
 	{
 	public:
 
@@ -50,12 +52,12 @@ namespace UE::ConcertSharedSlate
 			SLATE_ARGUMENT(FSlateFontInfo, Font)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/** @return The display that would be used given the settings. */
-		static FText GetDisplayText(const FConcertClientInfo& Info, bool bDisplayAsLocalClient);
+		static UE_API FText GetDisplayText(const FConcertClientInfo& Info, bool bDisplayAsLocalClient);
 		/** @return The display that would be used given the settings. */
-		static FText GetDisplayText(const FConcertClientInfo& Info, const FText& ParenthesesContent = FText::GetEmpty());
+		static UE_API FText GetDisplayText(const FConcertClientInfo& Info, const FText& ParenthesesContent = FText::GetEmpty());
 
 	private:
 
@@ -65,8 +67,10 @@ namespace UE::ConcertSharedSlate
 		TAttribute<FText> ParenthesisContentAttribute;
 
 		/** Gets the display name. */
-		FText GetClientDisplayName() const;
+		UE_API FText GetClientDisplayName() const;
 		/** Gets the avatar color */
-		FSlateColor GetAvatarColor() const;
+		UE_API FSlateColor GetAvatarColor() const;
 	};
 }
+
+#undef UE_API

@@ -6,21 +6,23 @@
 
 #include "ColorGradingMixerObjectFilter.generated.h"
 
-UCLASS(BlueprintType, EditInlineNew)
-class COLORGRADINGEDITOR_API UColorGradingMixerObjectFilter : public UObjectMixerObjectFilter
+#define UE_API COLORGRADINGEDITOR_API
+
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew)
+class UColorGradingMixerObjectFilter : public UObjectMixerObjectFilter
 {
 	GENERATED_BODY()
 public:
 
-	virtual TSet<UClass*> GetObjectClassesToFilter() const override;
-	virtual TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
-	virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const override;
-	virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const override;
-	virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const override;
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
-	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const override;
-	virtual void OnContextMenuContextCreated(FToolMenuContext& Context) const override;
+	UE_API virtual TSet<UClass*> GetObjectClassesToFilter() const override;
+	UE_API virtual TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
+	UE_API virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const override;
+	UE_API virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const override;
+	UE_API virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const override;
+	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	UE_API virtual TSet<FName> GetPropertiesThatRequireListRefresh() const override;
+	UE_API virtual void OnContextMenuContextCreated(FToolMenuContext& Context) const override;
 
 	virtual bool GetShowTransientObjects() const override
 	{
@@ -72,5 +74,7 @@ public:
 
 private:
 	/** Given a tree item, get the object it represents */
-	UObject* GetObjectForTreeItem(const ISceneOutlinerTreeItem& TreeItem) const;
+	UE_API UObject* GetObjectForTreeItem(const ISceneOutlinerTreeItem& TreeItem) const;
 };
+
+#undef UE_API

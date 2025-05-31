@@ -7,15 +7,17 @@
 
 #include "AssetDefinition_DataTable.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_DataTable : public UAssetDefinitionDefault
+#define UE_API ENGINEASSETDEFINITIONS_API
+
+UCLASS(MinimalAPI)
+class UAssetDefinition_DataTable : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
 public:
 	// UAssetDefinition Begin
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_DataTable", "Data Table"); }
-	virtual FText GetAssetDisplayName(const FAssetData& AssetData) const override;
+	UE_API virtual FText GetAssetDisplayName(const FAssetData& AssetData) const override;
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(62, 140, 35)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UDataTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
@@ -24,7 +26,9 @@ public:
 		return Categories;
 	}
 	virtual bool CanImport() const override { return true; }
-	virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	UE_API virtual EAssetCommandResult PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const override;
+	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	// UAssetDefinition End
 };
+
+#undef UE_API

@@ -22,7 +22,7 @@ struct FAssetClassMap
 	}
 };
 
-class OBJECTMIXEREDITOR_API SFilterClassMenuItem : public SCompoundWidget
+class SFilterClassMenuItem : public SCompoundWidget
 {
 public:
 

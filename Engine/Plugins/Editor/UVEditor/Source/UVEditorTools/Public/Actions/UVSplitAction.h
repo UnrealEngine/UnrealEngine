@@ -7,12 +7,16 @@
 
 #include "UVSplitAction.generated.h"
 
-UCLASS()
-class UVEDITORTOOLS_API UUVSplitAction : public UUVToolAction
+#define UE_API UVEDITORTOOLS_API
+
+UCLASS(MinimalAPI)
+class UUVSplitAction : public UUVToolAction
 {	
 	GENERATED_BODY()
 
 public:
-	virtual bool CanExecuteAction() const override;
-	virtual bool ExecuteAction() override;
+	UE_API virtual bool CanExecuteAction() const override;
+	UE_API virtual bool ExecuteAction() override;
 };
+
+#undef UE_API

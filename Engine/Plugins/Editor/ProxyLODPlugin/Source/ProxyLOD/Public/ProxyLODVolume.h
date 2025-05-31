@@ -5,15 +5,17 @@
 #include "CoreMinimal.h"
 #include "Math/Vector.h"
 
+#define UE_API PROXYLODMESHREDUCTION_API
+
 struct FMeshMergeData;
 struct FInstancedMeshMergeData;
 struct FMeshDescription;
 
-class PROXYLODMESHREDUCTION_API IProxyLODVolume
+class IProxyLODVolume
 {
 public:
 	/** Helper class to extract dimensions in voxel size units of OpenVDB volume */
-	struct PROXYLODMESHREDUCTION_API FVector3i
+	struct FVector3i
 	{
 		int32 X;
 		int32 Y;
@@ -29,12 +31,12 @@ public:
 			return Index == 0 ? X : (Index == 1 ? Y : (Index == 2 ? Z : 0));
 		}
 
-		int32 MinIndex() const;
+		UE_API int32 MinIndex() const;
 	};
 
 	/** Create OpenVDB volume from input geometry */
-	static TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FMeshMergeData>& Geometry, float Step);
-	static TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FInstancedMeshMergeData>& Geometry, float Step);
+	static UE_API TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FMeshMergeData>& Geometry, float Step);
+	static UE_API TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FInstancedMeshMergeData>& Geometry, float Step);
 
 	virtual ~IProxyLODVolume() {}
 
@@ -63,10 +65,10 @@ public:
 
 
 
-class PROXYLODMESHREDUCTION_API IVoxelBasedCSG
+class IVoxelBasedCSG
 {
 public :
-	static TUniquePtr<IVoxelBasedCSG> CreateCSGTool(float VoxelSize);
+	static UE_API TUniquePtr<IVoxelBasedCSG> CreateCSGTool(float VoxelSize);
 
 	virtual ~IVoxelBasedCSG() {}
 
@@ -127,3 +129,5 @@ public :
 	virtual bool ComputeIntersection(IVoxelBasedCSG::FInterrupter& Interrupter, const FPlacedMesh& PlacedMeshA, const FPlacedMesh& PlacedMeshB, FMeshDescription& ResultMesh, FVector& AverageTranslation, double Adaptivity, double IsoSurface) const = 0;
 	virtual bool ComputeUnion(IVoxelBasedCSG::FInterrupter& Interrupter, const FPlacedMesh& PlacedMeshA, const FPlacedMesh& PlacedMeshB, FMeshDescription& ResultMesh, FVector& AverageTranslation, double Adaptivity, double IsoSurface) const = 0;
 };
+
+#undef UE_API

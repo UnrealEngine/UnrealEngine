@@ -7,6 +7,8 @@
 #include "UObject/Package.h"
 #include "EditorAssetLibrary.generated.h"
 
+#define UE_API EDITORSCRIPTINGUTILITIES_API
+
 /**
  * Utility class to do most of the common functionalities with the ContentBrowser.
  * The AssetRegistryHelpers class has more complex utilities. Use FindAssetData to get a FAssetData from an Asset Path.
@@ -20,8 +22,8 @@
  *		ie. /Game/MyNewFolder
  * All operations can be slow. The editor should not be in play in editor mode. It will not work on assets of the type level.
  */
-UCLASS()
-class EDITORSCRIPTINGUTILITIES_API UEditorAssetLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UEditorAssetLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ public:
 	 * @return	Found or loaded asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static UObject* LoadAsset(const FString& AssetPath);
+	static UE_API UObject* LoadAsset(const FString& AssetPath);
 
 	/**
 	 * Load a Blueprint asset from the Content Browser and return its generated class. It will verify if the object is already loaded and only load it if it's necessary.
@@ -40,7 +42,7 @@ public:
 	 * @return	Found or loaded class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static UClass* LoadBlueprintClass(const FString& AssetPath);
+	static UE_API UClass* LoadBlueprintClass(const FString& AssetPath);
 
 	/**
 	 * Return a valid AssetPath for a loaded asset. The asset need to be a valid asset in the Content Browser.
@@ -49,7 +51,7 @@ public:
 	 * @return	If valid, the asset Path of the loaded asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static FString GetPathNameForLoadedAsset(UObject* LoadedAsset);
+	static UE_API FString GetPathNameForLoadedAsset(UObject* LoadedAsset);
 
 	/**
 	 * Return the AssetData for the Asset that can then be used with the more complex lib AssetRegistryHelpers.
@@ -57,7 +59,7 @@ public:
 	 * @return	The AssetData found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static FAssetData FindAssetData(const FString& AssetPath);
+	static UE_API FAssetData FindAssetData(const FString& AssetPath);
 
 	/**
 	 * Check if the asset exists in the Content Browser.
@@ -65,7 +67,7 @@ public:
 	 * @return	True if it does exist and it is valid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DoesAssetExist(const FString& AssetPath);
+	static UE_API bool DoesAssetExist(const FString& AssetPath);
 
 	/**
 	 * Check if the assets exist in the Content Browser.
@@ -73,11 +75,11 @@ public:
 	 * @return	True if they exist and it is valid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DoAssetsExist(const TArray<FString>& AssetPaths);
+	static UE_API bool DoAssetsExist(const TArray<FString>& AssetPaths);
 
 	/** Returns the object's containing package */
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Asset", meta = (Keywords = "outer owner package container asset", BlueprintAutocast))
-	static UPackage* GetPackageForObject(UPARAM(Required) UObject* Object);
+	static UE_API UPackage* GetPackageForObject(UPARAM(Required) UObject* Object);
 public:
 	/**
 	 * Find Package Referencers for an asset. Only Soft and Hard dependencies would be looked for.
@@ -90,7 +92,7 @@ public:
 	 * @return	The package path of the referencers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static TArray<FString> FindPackageReferencersForAsset(const FString& AssetPath, bool bLoadAssetsToConfirm = false);
+	static UE_API TArray<FString> FindPackageReferencersForAsset(const FString& AssetPath, bool bLoadAssetsToConfirm = false);
 
 
 	/**
@@ -105,7 +107,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool ConsolidateAssets(UObject* AssetToConsolidateTo, const TArray<UObject*>& AssetsToConsolidate);
+	static UE_API bool ConsolidateAssets(UObject* AssetToConsolidateTo, const TArray<UObject*>& AssetsToConsolidate);
 
 public:
 	/**
@@ -117,7 +119,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DeleteLoadedAsset(UObject* AssetToDelete);
+	static UE_API bool DeleteLoadedAsset(UObject* AssetToDelete);
 
 	/**
 	 * Delete assets from the Content Browser that are already loaded.
@@ -128,7 +130,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DeleteLoadedAssets(const TArray<UObject*>& AssetsToDelete);
+	static UE_API bool DeleteLoadedAssets(const TArray<UObject*>& AssetsToDelete);
 
 	/**
 	 * Delete the package the assets live in. All objects that live in the package will be deleted.
@@ -139,7 +141,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DeleteAsset(const FString& AssetPathToDelete);
+	static UE_API bool DeleteAsset(const FString& AssetPathToDelete);
 
 	/**
 	 * Delete the packages inside a directory. If the directory is then empty, delete the directory.
@@ -151,7 +153,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DeleteDirectory(const FString& DirectoryPath);
+	static UE_API bool DeleteDirectory(const FString& DirectoryPath);
 
 public:
 	/**
@@ -161,7 +163,7 @@ public:
 	 * @return	The duplicated object if the operation succeeds
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static UObject* DuplicateLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath);
+	static UE_API UObject* DuplicateLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath);
 
 	/**
 	 * Duplicate an asset from the Content Browser. Will try to checkout the file. The Asset will be loaded before being duplicated.
@@ -170,7 +172,7 @@ public:
 	 * @return	The duplicated object if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static UObject* DuplicateAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath);
+	static UE_API UObject* DuplicateAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath);
 
 	/**
 	 * Duplicate asset from the Content Browser that are in the folder.
@@ -180,7 +182,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DuplicateDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath);
+	static UE_API bool DuplicateDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath);
 
 public:
 	/**
@@ -191,7 +193,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool RenameLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath);
+	static UE_API bool RenameLoadedAsset(UObject* SourceAsset, const FString& DestinationAssetPath);
 
 	/**
 	 * Rename an asset from the Content Browser. Equivalent to a Move operation.
@@ -201,7 +203,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool RenameAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath);
+	static UE_API bool RenameAsset(const FString& SourceAssetPath, const FString& DestinationAssetPath);
 
 
 	/**
@@ -212,7 +214,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool RenameDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath);
+	static UE_API bool RenameDirectory(const FString& SourceDirectoryPath, const FString& DestinationDirectoryPath);
 
 public:
 	/**
@@ -221,7 +223,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool CheckoutLoadedAsset(UObject* AssetToCheckout);
+	static UE_API bool CheckoutLoadedAsset(UObject* AssetToCheckout);
 
 	/**
 	 * Checkout the assets from the Content Browser.
@@ -229,7 +231,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool CheckoutLoadedAssets(const TArray<UObject*>& AssetsToCheckout);
+	static UE_API bool CheckoutLoadedAssets(const TArray<UObject*>& AssetsToCheckout);
 
 	/**
 	 * Checkout the asset from the Content Browser.
@@ -237,7 +239,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool CheckoutAsset(const FString& AssetToCheckout);
+	static UE_API bool CheckoutAsset(const FString& AssetToCheckout);
 
 	/**
 	 * Checkout assets from the Content Browser. It will load the assets if needed.
@@ -247,7 +249,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool CheckoutDirectory(const FString& DirectoryPath, bool bRecursive = true);
+	static UE_API bool CheckoutDirectory(const FString& DirectoryPath, bool bRecursive = true);
 
 public:
 	/**
@@ -257,7 +259,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool SaveLoadedAsset(UObject* AssetToSave, bool bOnlyIfIsDirty = true);
+	static UE_API bool SaveLoadedAsset(UObject* AssetToSave, bool bOnlyIfIsDirty = true);
 
 	/**
 	 * Save the packages the assets live in. All objects that live in the package will be saved. Will try to checkout the files.
@@ -266,7 +268,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool SaveLoadedAssets(const TArray<UObject*>& AssetsToSave, bool bOnlyIfIsDirty = true);
+	static UE_API bool SaveLoadedAssets(const TArray<UObject*>& AssetsToSave, bool bOnlyIfIsDirty = true);
 
 	/**
 	 * Save the packages the assets live in. All objects that live in the package will be saved.
@@ -276,7 +278,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool SaveAsset(const FString& AssetToSave, bool bOnlyIfIsDirty = true);
+	static UE_API bool SaveAsset(const FString& AssetToSave, bool bOnlyIfIsDirty = true);
 
 	/**
 	 * Save the packages the assets live in inside the directory. All objects that are in the directory will be saved.
@@ -287,7 +289,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool SaveDirectory(const FString& DirectoryPath, bool bOnlyIfIsDirty = true, bool bRecursive = true);
+	static UE_API bool SaveDirectory(const FString& DirectoryPath, bool bOnlyIfIsDirty = true, bool bRecursive = true);
 
 public:
 	/**
@@ -296,7 +298,7 @@ public:
 	* @return	True if it does exist and it is valid.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DoesDirectoryExist(const FString& DirectoryPath);
+	static UE_API bool DoesDirectoryExist(const FString& DirectoryPath);
 
 	/**
 	 * Check if there any asset that exist in the directory.
@@ -304,7 +306,7 @@ public:
 	 * @return	True if there is any assets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool DoesDirectoryHaveAssets(const FString& DirectoryPath, bool bRecursive = true);
+	static UE_API bool DoesDirectoryHaveAssets(const FString& DirectoryPath, bool bRecursive = true);
 
 	/**
 	 * Create the directory on disk and in the Content Browser.
@@ -312,7 +314,7 @@ public:
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static bool MakeDirectory(const FString& DirectoryPath);
+	static UE_API bool MakeDirectory(const FString& DirectoryPath);
 
 public:
 	/**
@@ -323,7 +325,7 @@ public:
 	 * @return	The list of asset found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static TArray<FString> ListAssets(const FString& DirectoryPath, bool bRecursive = true, bool bIncludeFolder = false);
+	static UE_API TArray<FString> ListAssets(const FString& DirectoryPath, bool bRecursive = true, bool bIncludeFolder = false);
 
 	/**
 	 * Return the list of all the assets that have the pair of Tag/Value.
@@ -332,7 +334,7 @@ public:
 	 * @return	The list of asset found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static TArray<FString> ListAssetByTagValue(FName TagName, const FString& TagValue);
+	static UE_API TArray<FString> ListAssetByTagValue(FName TagName, const FString& TagValue);
 
 	/**
 	 * Gets all TagValues (from Asset Registry) associated with an (unloaded) asset as strings value.
@@ -340,7 +342,7 @@ public:
 	 * @return	The list of all TagName & TagValue.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
-	static TMap<FName, FString> GetTagValues(const FString& AssetPath);
+	static UE_API TMap<FName, FString> GetTagValues(const FString& AssetPath);
 
 	/**
 	 * Historically, all project assets were stored in the logical "/Game/" directory
@@ -350,11 +352,11 @@ public:
 	 * @return	The current project name in UEFN, otherwise /Game/ for .uprojects
 	 */
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Asset")
-	static FString GetProjectRootAssetDirectory();
+	static UE_API FString GetProjectRootAssetDirectory();
 
 	/** These are intentionally not exposed to scripts, used by editor state machines: */
-	static void OverrideProjectRootAssetDirectory(FStringView InProjectRootAssetDirectory);
-	static void ResetProjectRootAssetDirectory();
+	static UE_API void OverrideProjectRootAssetDirectory(FStringView InProjectRootAssetDirectory);
+	static UE_API void ResetProjectRootAssetDirectory();
 public:
 	/**
 	 * Get all tags/values of a loaded asset's metadata.
@@ -362,7 +364,7 @@ public:
 	 * @return	The list of all Tags and Values.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Metadata")
-	static TMap<FName, FString> GetMetadataTagValues(UObject* Object);
+	static UE_API TMap<FName, FString> GetMetadataTagValues(UObject* Object);
 
 	/**
 	 * Get the value associated with the given tag of a loaded asset's metadata.
@@ -371,7 +373,7 @@ public:
 	 * @return	The string value associated with the tag.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Metadata")
-	static FString GetMetadataTag(UObject* Object, FName Tag);
+	static UE_API FString GetMetadataTag(UObject* Object, FName Tag);
 
 	/**
 	 * Set the value associated with a given tag of a loaded asset's metadata.
@@ -380,7 +382,7 @@ public:
 	 * @param	Value		The string value to associate with the tag.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Metadata")
-	static void SetMetadataTag(UObject* Object, FName Tag, const FString& Value);
+	static UE_API void SetMetadataTag(UObject* Object, FName Tag, const FString& Value);
 
 	/**
 	 * Remove the given tag from a loaded asset's metadata.
@@ -388,7 +390,7 @@ public:
 	 * @param	Tag			The tag to remove from the metadata.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Metadata")
-	static void RemoveMetadataTag(UObject* Object, FName Tag);
+	static UE_API void RemoveMetadataTag(UObject* Object, FName Tag);
 
 public:
 	/**
@@ -397,5 +399,7 @@ public:
 	 * @param	AssetPaths	The list of asset paths to sync to in the Content Browser
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Content Browser")
-	static void SyncBrowserToObjects(const TArray<FString>& AssetPaths);
+	static UE_API void SyncBrowserToObjects(const TArray<FString>& AssetPaths);
 };
+
+#undef UE_API

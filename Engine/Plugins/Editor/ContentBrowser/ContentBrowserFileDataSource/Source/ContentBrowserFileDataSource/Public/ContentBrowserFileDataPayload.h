@@ -5,11 +5,13 @@
 #include "ContentBrowserItemData.h"
 #include "UObject/StructOnScope.h"
 
+#define UE_API CONTENTBROWSERFILEDATASOURCE_API
+
 struct FContentBrowserDataFilter;
 
 namespace ContentBrowserFileData
 {
-	struct CONTENTBROWSERFILEDATASOURCE_API FCommonActions
+	struct FCommonActions
 	{
 		DECLARE_DELEGATE_RetVal_ThreeParams(bool, FCanCreate, const FName /*InDestFolderPath*/, const FString& /*InDestFolder*/, FText* /*OutErrorMsg*/);
 		FCanCreate CanCreate;
@@ -48,11 +50,11 @@ namespace ContentBrowserFileData
 		FPassesFilter PassesFilter;
 	};
 
-	struct CONTENTBROWSERFILEDATASOURCE_API FDirectoryActions : public FCommonActions
+	struct FDirectoryActions : public FCommonActions
 	{
 	};
 
-	struct CONTENTBROWSERFILEDATASOURCE_API FFileActions : public FCommonActions
+	struct FFileActions : public FCommonActions
 	{
 		FString TypeExtension;
 
@@ -86,21 +88,21 @@ namespace ContentBrowserFileData
 		FCanDuplicate CanDuplicate;
 	};
 
-	class CONTENTBROWSERFILEDATASOURCE_API FFileConfigData
+	class FFileConfigData
 	{
 	public:
-		void SetDirectoryActions(const FDirectoryActions& InDirectoryActions);
+		UE_API void SetDirectoryActions(const FDirectoryActions& InDirectoryActions);
 
-		TSharedPtr<const FDirectoryActions> GetDirectoryActions();
+		UE_API TSharedPtr<const FDirectoryActions> GetDirectoryActions();
 
-		void RegisterFileActions(const FFileActions& InFileActions);
+		UE_API void RegisterFileActions(const FFileActions& InFileActions);
 
-		TSharedPtr<const FFileActions> FindFileActionsForExtension(FStringView InTypeExtension) const;
-		TSharedPtr<const FFileActions> FindFileActionsForFilename(FStringView InFilename) const;
+		UE_API TSharedPtr<const FFileActions> FindFileActionsForExtension(FStringView InTypeExtension) const;
+		UE_API TSharedPtr<const FFileActions> FindFileActionsForFilename(FStringView InFilename) const;
 
-		void EnumerateFileActions(TFunctionRef<bool(TSharedRef<const FFileActions>)> InCallback) const;
+		UE_API void EnumerateFileActions(TFunctionRef<bool(TSharedRef<const FFileActions>)> InCallback) const;
 
-		FText GetDiscoveryDescription() const;
+		UE_API FText GetDiscoveryDescription() const;
 
 	private:
 		TSharedPtr<const FDirectoryActions> DirectoryActions;
@@ -109,7 +111,7 @@ namespace ContentBrowserFileData
 	};
 }
 
-class CONTENTBROWSERFILEDATASOURCE_API FContentBrowserFolderItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserFolderItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	explicit FContentBrowserFolderItemDataPayload(const FName InInternalPath, const FString& InFilename, TWeakPtr<const ContentBrowserFileData::FDirectoryActions> InDirectoryActions)
@@ -142,7 +144,7 @@ private:
 	TWeakPtr<const ContentBrowserFileData::FDirectoryActions> DirectoryActions;
 };
 
-class CONTENTBROWSERFILEDATASOURCE_API FContentBrowserFileItemDataPayload : public IContentBrowserItemDataPayload
+class FContentBrowserFileItemDataPayload : public IContentBrowserItemDataPayload
 {
 public:
 	FContentBrowserFileItemDataPayload(const FName InInternalPath, const FString& InFilename, TWeakPtr<const ContentBrowserFileData::FFileActions> InFileActions)
@@ -175,7 +177,7 @@ private:
 	TWeakPtr<const ContentBrowserFileData::FFileActions> FileActions;
 };
 
-class CONTENTBROWSERFILEDATASOURCE_API FContentBrowserFileItemDataPayload_Duplication : public FContentBrowserFileItemDataPayload
+class FContentBrowserFileItemDataPayload_Duplication : public FContentBrowserFileItemDataPayload
 {
 public:
 	FContentBrowserFileItemDataPayload_Duplication(const FName InInternalPath, const FString& InFilename, TWeakPtr<const ContentBrowserFileData::FFileActions> InFileActions, const FString& InSourceFilename)
@@ -195,7 +197,7 @@ private:
 };
 
 
-class CONTENTBROWSERFILEDATASOURCE_API FContentBrowserFileItemDataPayload_Creation : public FContentBrowserFileItemDataPayload
+class FContentBrowserFileItemDataPayload_Creation : public FContentBrowserFileItemDataPayload
 {
 public:
 	FContentBrowserFileItemDataPayload_Creation(const FName InInternalPath, const FString& InFilename, TWeakPtr<const ContentBrowserFileData::FFileActions> InFileActions, FStructOnScope&& InCreationConfig)
@@ -212,3 +214,5 @@ public:
 private:
 	FStructOnScope CreationConfig;
 };
+
+#undef UE_API

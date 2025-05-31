@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 namespace UE::ConcertSharedSlate
 {
 	class IConcertReflectionDataProvider;
@@ -17,7 +19,7 @@ class SSearchBox;
 class FConcertSessionActivitiesOptions;
 
 /** Wraps a session table list with a search box and a status bar for visibility settings (show connection activities, etc.). */
-class CONCERTSHAREDSLATE_API SSessionHistory : public SCompoundWidget
+class SSessionHistory : public SCompoundWidget
 {
 public:
 
@@ -82,32 +84,32 @@ public:
 	 *
 	 * @param InArgs The Slate argument list.
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Fetches activities from the server and updates the list view. */
-	void ReloadActivities(TMap<FGuid, FConcertClientInfo> EndpointClientInfoMap, TArray<FConcertSessionActivity> FetchedActivities);
+	UE_API void ReloadActivities(TMap<FGuid, FConcertClientInfo> EndpointClientInfoMap, TArray<FConcertSessionActivity> FetchedActivities);
 	
 	/** Callback for handling the a new or updated activity item. */ 
-	void HandleActivityAddedOrUpdated(const FConcertClientInfo& InClientInfo, const FConcertSyncActivity& InActivity, const FStructOnScope& InActivitySummary);
+	UE_API void HandleActivityAddedOrUpdated(const FConcertClientInfo& InClientInfo, const FConcertSyncActivity& InActivity, const FStructOnScope& InActivitySummary);
 
 	bool IsLastColumn(FName ColumnId) const { return ActivityListView->IsLastColumn(ColumnId); }
 	
-	TSet<TSharedRef<FConcertSessionActivity>> GetSelectedActivities() const;
+	UE_API TSet<TSharedRef<FConcertSessionActivity>> GetSelectedActivities() const;
 	const TArray<TSharedPtr<FConcertSessionActivity>>& GetActivities() const { return ActivityListView->GetActivities(); }
 	void SetSelectedActivities(const TArray<TSharedPtr<FConcertSessionActivity>>& ActivitiesToSelect) { ActivityListView->SetSelectedActivities(ActivitiesToSelect); }
 
-	void OnColumnVisibilitySettingsChanged(const FColumnVisibilitySnapshot& ColumnSnapshot);
+	UE_API void OnColumnVisibilitySettingsChanged(const FColumnVisibilitySnapshot& ColumnSnapshot);
 
 private:
 
 	/** Invoked when the text in the search box widget changes. */
-	void OnSearchTextChanged(const FText& InSearchText);
+	UE_API void OnSearchTextChanged(const FText& InSearchText);
 
 	/** Invoked when the text in the search box widget is committed. */
-	void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
+	UE_API void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
 
 	/** Returns the text to highlight when the search bar has a text set. */
-	FText HighlightSearchedText() const;
+	UE_API FText HighlightSearchedText() const;
 
 private:
 	
@@ -132,5 +134,7 @@ private:
 	/** Used to limit activities. */
 	FAllowActivity AllowActivityFunc;
 
-	TOptional<FConcertClientInfo> GetClientInfo(FGuid Guid) const;
+	UE_API TOptional<FConcertClientInfo> GetClientInfo(FGuid Guid) const;
 };
+
+#undef UE_API

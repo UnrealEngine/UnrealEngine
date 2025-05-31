@@ -32,7 +32,7 @@ namespace UE::ConcertSharedSlate
 	 * Models may not always be writable. When editing a UAsset, it will be writable. However, if we join a multi-user
 	 * session we do not want to edit the objects nor properties - only read.
 	 */
-	class CONCERTSHAREDSLATE_API IEditableReplicationStreamModel : public IReplicationStreamModel
+	class IEditableReplicationStreamModel : public IReplicationStreamModel
 	{
 	public:
 

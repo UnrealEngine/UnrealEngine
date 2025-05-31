@@ -12,7 +12,7 @@ class UActorComponent;
 /**
  * Provides an interface for synchronizing an ObjectMixer's selection with another part of the editor
  */
-class OBJECTMIXEREDITOR_API IObjectMixerSelectionInterface : public TSharedFromThis<IObjectMixerSelectionInterface>
+class IObjectMixerSelectionInterface : public TSharedFromThis<IObjectMixerSelectionInterface>
 {
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnSelectionChanged);

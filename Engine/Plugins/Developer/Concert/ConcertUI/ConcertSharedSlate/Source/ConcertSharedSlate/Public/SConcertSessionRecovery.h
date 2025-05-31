@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 struct FConcertSessionActivity;
 struct FConcertClientInfo;
 class FConcertSessionActivitiesOptions;
@@ -15,7 +17,7 @@ class FConcertSessionActivitiesOptions;
 /**
  * Displays the list of activities available for recovery and let the user select what should or shouldn't be recovered.
  */
-class CONCERTSHAREDSLATE_API SConcertSessionRecovery : public SCompoundWidget
+class SConcertSessionRecovery : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SConcertSessionRecovery)
@@ -98,41 +100,41 @@ public:
 	 * Construct the recovery widget.
 	 * @param InArgs The widgets arguments and attributes.
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Returns the activity, selected by the user, through which the session should be (or was) recovered or null to prevent recovery. */
 	TSharedPtr<FConcertSessionActivity> GetRecoverThroughItem() { return RecoveryThroughItem; }
 
 	/** Removes all activities from the view and reset the activity stream. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Returns the total number of activities currently stored (no filter applied). */
-	int32 GetTotalActivityNum() const;
+	UE_API int32 GetTotalActivityNum() const;
 
 	/** Returns the tooltip shown for the 'Recovery All' button. */
-	FText GetRecoverAllButtonTooltip() const;
+	UE_API FText GetRecoverAllButtonTooltip() const;
 
 	/** Returns the most recent activity available, ignoring the current filter. */
-	TSharedPtr<FConcertSessionActivity> GetMostRecentActivity() const;
+	UE_API TSharedPtr<FConcertSessionActivity> GetMostRecentActivity() const;
 
 private:
 
-	TArray<FActivityColumn> MakeColumns(const FArguments& InArgs) const;
+	UE_API TArray<FActivityColumn> MakeColumns(const FArguments& InArgs) const;
 	
-	void OnSearchTextChanged(const FText& InFilterText);
-	void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
-	FText HighlightSearchText() const;
+	UE_API void OnSearchTextChanged(const FText& InFilterText);
+	UE_API void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
+	UE_API FText HighlightSearchText() const;
 
-	FReply OnCancelRecoveryClicked();
-	FReply OnRecoverAllClicked();
+	UE_API FReply OnCancelRecoveryClicked();
+	UE_API FReply OnRecoverAllClicked();
 
-	EVisibility GetRecoverThroughButtonVisibility(TSharedPtr<FConcertSessionActivity> Activity);
-	FText GetRecoverThroughButtonTooltip() const;
-	TSharedPtr<SWidget> MakeRecoverThroughWidget(TWeakPtr<FConcertSessionActivity>, const FName&);
-	void RecoverThrough(TSharedPtr<FConcertSessionActivity> Item);
+	UE_API EVisibility GetRecoverThroughButtonVisibility(TSharedPtr<FConcertSessionActivity> Activity);
+	UE_API FText GetRecoverThroughButtonTooltip() const;
+	UE_API TSharedPtr<SWidget> MakeRecoverThroughWidget(TWeakPtr<FConcertSessionActivity>, const FName&);
+	UE_API void RecoverThrough(TSharedPtr<FConcertSessionActivity> Item);
 
 	/** Close the windows hosting this recovery widget. */
-	void DismissWindow();
+	UE_API void DismissWindow();
 
 private:
 	/** Display the session activities. */
@@ -165,3 +167,5 @@ private:
 	/** The function invoked when the user clicks the cancel button. Might not be bound. */
 	TFunction<void()> OnCancelFn;
 };
+
+#undef UE_API

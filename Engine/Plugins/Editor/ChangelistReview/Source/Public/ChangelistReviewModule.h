@@ -5,6 +5,8 @@
 //#include "SSourceControlReview.h"
 #include "Modules/ModuleManager.h"
 
+#define UE_API CHANGELISTREVIEW_API
+
 class SSourceControlReview;
 class FSpawnTabArgs;
 class SDockTab;
@@ -12,14 +14,14 @@ class SWidget;
 
 class UContentBrowserAliasDataSource;
 
-class CHANGELISTREVIEW_API FChangelistReviewModule : public FDefaultModuleImpl
+class FChangelistReviewModule : public FDefaultModuleImpl
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	void ShowReviewTab();
-	bool CanShowReviewTab() const;
-	TWeakPtr<SSourceControlReview> GetActiveReview();
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
+	UE_API void ShowReviewTab();
+	UE_API bool CanShowReviewTab() const;
+	UE_API TWeakPtr<SSourceControlReview> GetActiveReview();
 	
 	/**
 	 * Opens review tool and loads the provided change list.
@@ -27,16 +29,18 @@ public:
 	 * @param[in] Changelist The change list to load.
 	 * @return @c true if changelist review tool was opened and change list is put to be loaded, @c false otherwise.
 	 */
-	bool OpenChangelistReview(const FString& Changelist);
+	UE_API bool OpenChangelistReview(const FString& Changelist);
 
 	static FChangelistReviewModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FChangelistReviewModule>("ChangelistReview");
 	}
 private:
-	TSharedRef<SDockTab> CreateReviewTab(const FSpawnTabArgs& Args);
-	TSharedPtr<SWidget> CreateReviewUI();
+	UE_API TSharedRef<SDockTab> CreateReviewTab(const FSpawnTabArgs& Args);
+	UE_API TSharedPtr<SWidget> CreateReviewUI();
 	
 	TWeakPtr<SDockTab> ReviewTab;
 	TWeakPtr<SSourceControlReview> ReviewWidget;
 };
+
+#undef UE_API

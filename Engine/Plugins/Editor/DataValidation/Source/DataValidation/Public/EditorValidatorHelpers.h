@@ -7,6 +7,8 @@
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DATAVALIDATION_API
+
 class FMessageLog;
 class FText;
 struct FAssetData;
@@ -26,10 +28,10 @@ namespace UE::DataValidation
     // Utility to capture log messages from all threads during data validation so they can be filtered
     // and passed as validation errors if desired.
     struct FLogMessageGathererImpl;
-    struct DATAVALIDATION_API FScopedLogMessageGatherer
+    struct FScopedLogMessageGatherer
     {
-        FScopedLogMessageGatherer(bool bEnabled = true);
-        ~FScopedLogMessageGatherer();
+        UE_API FScopedLogMessageGatherer(bool bEnabled = true);
+        UE_API ~FScopedLogMessageGatherer();
 
         FScopedLogMessageGatherer(const FScopedLogMessageGatherer&) = delete;
         FScopedLogMessageGatherer& operator=(const FScopedLogMessageGatherer&) = delete;
@@ -38,48 +40,48 @@ namespace UE::DataValidation
         FScopedLogMessageGatherer& operator=(FScopedLogMessageGatherer&&) = delete;
 
         /** Returns the current gather constructed on this thread in an enclosing scope if any */
-        static FScopedLogMessageGatherer* GetCurrentThreadGatherer();
+        static UE_API FScopedLogMessageGatherer* GetCurrentThreadGatherer();
         
         /** 
          * Stop gathering logs and return the warnings and errors gathered so far
          */
-        void Stop(TArray<FString>& OutWarnings, TArray<FString>& OutErrors);
+        UE_API void Stop(TArray<FString>& OutWarnings, TArray<FString>& OutErrors);
 
         /** 
          * Tell this scope to ignore certain log messages 
          * @return A tuple that can be passed to RemoveIgnoreCategories to reverse this 
          */
-        TTuple<int32, int32> AddIgnoreCategories(TConstArrayView<FName> NewCategories);
+        UE_API TTuple<int32, int32> AddIgnoreCategories(TConstArrayView<FName> NewCategories);
 
         /** 
          * Tell this scope to stop ignoring certain log messages.
          * @param Range The return value from a previous call to AddIgnoreCategories 
          */
-        void RemoveIgnoreCategories(TTuple<int32, int32> Range);
+        UE_API void RemoveIgnoreCategories(TTuple<int32, int32> Range);
 
         /** 
          * Tell this scope to ignore certain log messages 
          * @return A tuple that can be passed to RemoveIgnorePatterns to reverse this 
          */
-        TTuple<int32, int32> AddIgnorePatterns(TConstArrayView<FWildcardString> NewPatterns);
+        UE_API TTuple<int32, int32> AddIgnorePatterns(TConstArrayView<FWildcardString> NewPatterns);
 
         /** 
          * Tell this scope to stop ignoring certain log messages.
          * @param Range The return value from a previous call to AddIgnorePatterns 
          */
-        void RemoveIgnorePatterns(TTuple<int32, int32> Range);
+        UE_API void RemoveIgnorePatterns(TTuple<int32, int32> Range);
         
         /** 
          * Delegate that may be bound by a project to set a default list of log categories to ignore 
          * during asset validation
          */
-        static TDelegate<TArray<FName>(void)>& GetDefaultIgnoreCategoriesDelegate();
+        static UE_API TDelegate<TArray<FName>(void)>& GetDefaultIgnoreCategoriesDelegate();
 
         /**
          * Delegate that may be bound by a project to set a default list of log patterns to ignore 
          * during asset validation
          */
-        static TDelegate<TArray<FWildcardString>(void)>& GetDefaultIgnorePatternsDelegate();
+        static UE_API TDelegate<TArray<FWildcardString>(void)>& GetDefaultIgnorePatternsDelegate();
         
     protected:
         FScopedLogMessageGatherer* Previous = nullptr;
@@ -87,10 +89,10 @@ namespace UE::DataValidation
     };
     
     // Utility to tell the closest enclosing FScopedLogMessageGatherer to ignore certain messages
-    struct DATAVALIDATION_API FScopedIgnoreLogMessages
+    struct FScopedIgnoreLogMessages
     {
-        FScopedIgnoreLogMessages(TConstArrayView<FWildcardString> Patterns, TConstArrayView<FName> Categories);
-        ~FScopedIgnoreLogMessages();
+        UE_API FScopedIgnoreLogMessages(TConstArrayView<FWildcardString> Patterns, TConstArrayView<FName> Categories);
+        UE_API ~FScopedIgnoreLogMessages();
         
     protected:
         TTuple<int32, int32> PatternsRange = {0, 0};
@@ -115,3 +117,5 @@ namespace UE::DataValidation
         EMessageSeverity::Type Severity,
         TConstArrayView<FText> Messages);
 }
+
+#undef UE_API

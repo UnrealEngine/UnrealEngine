@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,11 +6,13 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Views/SHeaderRow.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class SConcertSessionActivities;
 struct FConcertSessionActivity;
 
 /** A column in SConcertSessionActivities */
-class CONCERTSHAREDSLATE_API FActivityColumn final : public SHeaderRow::FColumn
+class FActivityColumn final : public SHeaderRow::FColumn
 {
 public:
 
@@ -40,8 +42,8 @@ public:
 	/** Determines whether this column is the first, etc. */
 	FActivityColumn& ColumnSortOrder(int32 NewValue) { ColumnSortOrderValue = NewValue; return *this; }
 	
-	void BuildColumnWidget(const TSharedRef<SConcertSessionActivities>& Owner, const TSharedRef<FConcertSessionActivity>& Activity, SOverlay::FScopedWidgetSlotArguments& Slot) const;
-	void ExecutePopulateSearchString(const TSharedRef<SConcertSessionActivities>& Owner, const FConcertSessionActivity& Activity, TArray<FString>& ExistingSearchStrings) const;
+	UE_API void BuildColumnWidget(const TSharedRef<SConcertSessionActivities>& Owner, const TSharedRef<FConcertSessionActivity>& Activity, SOverlay::FScopedWidgetSlotArguments& Slot) const;
+	UE_API void ExecutePopulateSearchString(const TSharedRef<SConcertSessionActivities>& Owner, const FConcertSessionActivity& Activity, TArray<FString>& ExistingSearchStrings) const;
 	int32 GetColumnSortOrderValue() const { return ColumnSortOrderValue; }
 	
 private:
@@ -52,3 +54,5 @@ private:
 	/** Determines whether this column is the first, etc. */
 	int32 ColumnSortOrderValue = 0;
 };
+
+#undef UE_API

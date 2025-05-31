@@ -6,6 +6,8 @@
 
 #include "AssetReferencingPolicySettings.generated.h"
 
+#define UE_API ASSETREFERENCERESTRICTIONS_API
+
 struct FDirectoryPath;
 struct FPropertyChangedEvent;
 
@@ -174,8 +176,8 @@ struct FARPDomainDefinitionByContentRoot
 };
 
 /** Settings for the Asset Referencing Policy, these settings are used to determine which plugins and game folders can reference content from each other */
-UCLASS(config=Game, defaultconfig, meta=(DisplayName="Asset Referencing Policy"))
-class ASSETREFERENCERESTRICTIONS_API UAssetReferencingPolicySettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(DisplayName="Asset Referencing Policy"))
+class UAssetReferencingPolicySettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -201,23 +203,23 @@ public:
 	bool bIgnoreEditorOnlyReferences = true;
 
 	// The names of the project, special system mount, and game domains
-	static const FString EngineDomainName;
-	static const FString ScriptDomainName;
-	static const FString GameDomainName;
-	static const FString TempDomainName;
-	static const FString NeverCookDomainName;
+	static UE_API const FString EngineDomainName;
+	static UE_API const FString ScriptDomainName;
+	static UE_API const FString GameDomainName;
+	static UE_API const FString TempDomainName;
+	static UE_API const FString NeverCookDomainName;
 
 public:
 	//~UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End of UObject interface
 
-	UAssetReferencingPolicySettings(const FObjectInitializer& ObjectInitializer);
+	UE_API UAssetReferencingPolicySettings(const FObjectInitializer& ObjectInitializer);
 
 private:
-	TArray<FString> GetListOfDomains(bool bAllowPlugins, bool bAllowEngine, bool bAllowGame) const;
+	UE_API TArray<FString> GetListOfDomains(bool bAllowPlugins, bool bAllowEngine, bool bAllowGame) const;
 
 	UFUNCTION()
 	TArray<FString> GetListOfDomains_All() const
@@ -244,3 +246,5 @@ private:
 	}
 
 };
+
+#undef UE_API

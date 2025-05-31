@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class IConcertClient;
 class SScrollBox;
 class SWidgetSwitcher;
@@ -18,12 +20,12 @@ struct FGuid;
 namespace UE::ConcertSharedSlate
 {
 	/** Aligns client widgets from left to right. If there is not enough space, a horizontal scroll bar cuts of the list. */
-	class CONCERTSHAREDSLATE_API SHorizontalClientList : public SCompoundWidget
+	class SHorizontalClientList : public SCompoundWidget
 	{
 	public:
 
 		/** @return The display string a SHorizontalClientList would display with the given state. Returns unset optional if EmptyListSlot would be shown. */
-		static TOptional<FString> GetDisplayString(
+		static UE_API TOptional<FString> GetDisplayString(
 			const TConstArrayView<FGuid>& Clients,
 			const FGetOptionalClientInfo& GetClientInfoDelegate,
 			const FClientSortPredicate& SortPredicate,
@@ -57,10 +59,10 @@ namespace UE::ConcertSharedSlate
 			SLATE_NAMED_SLOT(FArguments, EmptyListSlot)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/** Refreshes the list. */
-		void RefreshList(const TConstArrayView<FGuid>& Clients) const;
+		UE_API void RefreshList(const TConstArrayView<FGuid>& Clients) const;
 
 	private:
 		
@@ -85,3 +87,5 @@ namespace UE::ConcertSharedSlate
 		TSharedPtr<SScrollBox> ScrollBox;
 	};
 }
+
+#undef UE_API

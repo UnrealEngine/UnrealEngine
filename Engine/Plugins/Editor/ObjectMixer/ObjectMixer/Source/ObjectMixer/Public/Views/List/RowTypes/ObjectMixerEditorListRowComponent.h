@@ -7,7 +7,9 @@
 #include "ComponentTreeItem.h"
 #include "SSceneOutliner.h"
 
-struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowComponent : FComponentTreeItem
+#define UE_API OBJECTMIXEREDITOR_API
+
+struct FObjectMixerEditorListRowComponent : FComponentTreeItem
 {
 	explicit FObjectMixerEditorListRowComponent(
 		UActorComponent* InObject, 
@@ -25,6 +27,8 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowComponent : FComponentTree
 	TSoftObjectPtr<UActorComponent> OriginalObjectSoftPtr;
 	
 	/* Begin ISceneOutlinerTreeItem Implementation */
-	static const FSceneOutlinerTreeItemType Type;
+	static UE_API const FSceneOutlinerTreeItemType Type;
 	/* End ISceneOutlinerTreeItem Implementation */
 };
+
+#undef UE_API

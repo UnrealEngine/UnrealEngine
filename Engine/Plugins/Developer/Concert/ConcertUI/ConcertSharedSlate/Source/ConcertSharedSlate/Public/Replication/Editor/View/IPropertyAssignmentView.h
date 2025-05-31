@@ -40,7 +40,7 @@ namespace UE::ConcertSharedSlate
 	 *	- SMultiObjectAssignment, which displays the root object and its subobjects.
 	 * Generally, you can imagine the view as a tree view which has columns that can be injected (e.g. @see CreateBaseStreamEditor).
 	 */
-	class CONCERTSHAREDSLATE_API IPropertyAssignmentView
+	class IPropertyAssignmentView
 	{
 	public:
 

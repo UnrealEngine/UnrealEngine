@@ -4,10 +4,12 @@
 
 #include "UObject/Object.h"
 
+#define UE_API CONTENTBROWSERASSETDATASOURCE_API
+
 /**
  * Singleton cache of property tags data for each asset class.
  */
-class CONTENTBROWSERASSETDATASOURCE_API FAssetPropertyTagCache
+class FAssetPropertyTagCache
 {
 public:
 	struct FPropertyTagCache
@@ -56,19 +58,19 @@ public:
 	};
 
 	/** Get the singleton instance */
-	static FAssetPropertyTagCache& Get();
+	static UE_API FAssetPropertyTagCache& Get();
 
 	/** Try and populate the cache for the given class if it is loaded */
-	void TryCacheClass(FTopLevelAssetPath InClassName);
+	UE_API void TryCacheClass(FTopLevelAssetPath InClassName);
 
 	/** Try and populate the cache with classes which were not reigstered when TryCacheClass was called. */
-	void CachePendingClasses();
+	UE_API void CachePendingClasses();
 
 	/** Get (or populate) the cache for the given asset class */
-	const FClassPropertyTagCache& GetCacheForClass(FTopLevelAssetPath InClassName);
+	UE_API const FClassPropertyTagCache& GetCacheForClass(FTopLevelAssetPath InClassName);
 
 	/** Get the cache for the given asset class if it has been created */
-	const FClassPropertyTagCache* FindCacheForClass(FTopLevelAssetPath InClassName);
+	UE_API const FClassPropertyTagCache* FindCacheForClass(FTopLevelAssetPath InClassName);
 
 private:
 	mutable FRWLock Lock;
@@ -82,3 +84,5 @@ private:
 	/** Classes we'd like to register but were not loaded when an asset of that type was last scanned */
 	TSet<FTopLevelAssetPath> PendingClasses;
 };
+
+#undef UE_API

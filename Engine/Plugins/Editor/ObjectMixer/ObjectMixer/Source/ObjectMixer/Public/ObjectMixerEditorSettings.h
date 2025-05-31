@@ -14,8 +14,8 @@ enum class EObjectMixerHybridMode : uint8
 	HybridNone UMETA(DisplayName="Do not make hybrid rows", ToolTip="Does not make hybrid rows when an actor with a single matching component is selected. Actor and component rows will be split."),
 };
 
-UCLASS(config = ObjectMixer)
-class OBJECTMIXEREDITOR_API UObjectMixerEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = ObjectMixer)
+class UObjectMixerEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 	

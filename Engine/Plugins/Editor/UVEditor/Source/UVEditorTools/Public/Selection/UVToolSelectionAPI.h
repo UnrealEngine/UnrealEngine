@@ -9,6 +9,8 @@
 
 #include "UVToolSelectionAPI.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVEditorMechanicAdapterTool;
 class UUVEditorMeshSelectionMechanic;
 class UUVToolSelectionHighlightMechanic;
@@ -36,8 +38,8 @@ ENUM_CLASS_FLAGS(ESelectionChangeTypeFlag);
  * and to enable a selection mechanic in the viewport (to which tools can respond via
  * OnSelectionChanged broadcasts).
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolSelectionAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolSelectionAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:
@@ -86,12 +88,12 @@ public:
 	 * @param bAllowInconsistentSelectionTypes If true, allow setting selections with different selection types than any currently set UnsetElement selections.
 	          Primarily useful during undo/redo
 	 */
-	void SetSelections(const TArray<FUVToolSelection>& SelectionsIn, bool bBroadcast, bool bEmitChange);
+	UE_API void SetSelections(const TArray<FUVToolSelection>& SelectionsIn, bool bBroadcast, bool bEmitChange);
 
 	/**
 	 * Equivalent to calling SetSelections with an empty array.
 	 */
-	void ClearSelections(bool bBroadcast, bool bEmitChange);
+	UE_API void ClearSelections(bool bBroadcast, bool bEmitChange);
 
 	/**
 	 * Gets the bounding box center of the current selection. The center point is cached and
@@ -102,7 +104,7 @@ public:
 	 * because it is not guaranteed that the selection api will detect the mesh change (and therefore
 	 * invalidate the cached value) before your call site, due to the order of OnCanonicalModified broadcasts
 	 */
-	FVector3d GetUnwrapSelectionBoundingBoxCenter(bool bForceRecalculate = false);
+	UE_API FVector3d GetUnwrapSelectionBoundingBoxCenter(bool bForceRecalculate = false);
 
 	// These are functions that are used if a selection made in the applied mesh cannot be
 	// converted to an unwrap mesh selection due to unset UV elements (meaning that the selected
@@ -110,10 +112,10 @@ public:
 	// from all those that are able to be converted (which get stored with the usual unwrap selections).
 	// These "unset element" selections are ignored by many tools/actions but operated on 
 	// by some others.
-	bool HaveUnsetElementAppliedMeshSelections() const;
+	UE_API bool HaveUnsetElementAppliedMeshSelections() const;
 	const TArray<FUVToolSelection>& GetUnsetElementAppliedMeshSelections() { return CurrentUnsetSelections; }
-	void SetUnsetElementAppliedMeshSelections(const TArray<FUVToolSelection>& SelectionsIn, bool bBroadcast, bool bEmitChange);
-	void ClearUnsetElementAppliedMeshSelections(bool bBroadcast, bool bEmitChange);
+	UE_API void SetUnsetElementAppliedMeshSelections(const TArray<FUVToolSelection>& SelectionsIn, bool bBroadcast, bool bEmitChange);
+	UE_API void ClearUnsetElementAppliedMeshSelections(bool bBroadcast, bool bEmitChange);
 
 	/**
 	 * Mode of operation for the selection mechanic.
@@ -138,13 +140,13 @@ public:
 	 */
 	const UUVEditorMeshSelectionMechanic* GetSelectionMechanic() const { return SelectionMechanic; }
 
-	void SetSelectionMechanicEnabled(bool bEnabled);
+	UE_API void SetSelectionMechanicEnabled(bool bEnabled);
 
 	struct FSelectionMechanicOptions
 	{
 		bool bShowHoveredElements = true;
 	};
-	void SetSelectionMechanicOptions(const FSelectionMechanicOptions& Options);
+	UE_API void SetSelectionMechanicOptions(const FSelectionMechanicOptions& Options);
 
 	// Options for how a SetSelectionMechanicMode() call is performed
 	struct FSelectionMechanicModeChangeOptions
@@ -172,7 +174,7 @@ public:
 	/**
 	 * Sets the mechanic mode of operation.
 	 */
-	void SetSelectionMechanicMode(EUVEditorSelectionMode Mode, 
+	UE_API void SetSelectionMechanicMode(EUVEditorSelectionMode Mode, 
 		const FSelectionMechanicModeChangeOptions& Options = FSelectionMechanicModeChangeOptions());
 	
 	// Highlighting controls
@@ -180,7 +182,7 @@ public:
 	/**
 	 * Changes the visibility of the highlight.
 	 */
-	void SetHighlightVisible(bool bUnwrapHighlightVisible, bool bAppliedHighlightVisible, bool bRebuild = true);
+	UE_API void SetHighlightVisible(bool bUnwrapHighlightVisible, bool bAppliedHighlightVisible, bool bRebuild = true);
 
 	struct FHighlightOptions
 	{
@@ -204,15 +206,15 @@ public:
 		// it can be welded (in different colors).
 		bool bShowPairedEdgeHighlights = false;
 	};
-	void SetHighlightOptions(const FHighlightOptions& Options);
+	UE_API void SetHighlightOptions(const FHighlightOptions& Options);
 
-	void ClearHighlight(bool bClearForUnwrap = true, bool bClearForAppliedPreview = true);
+	UE_API void ClearHighlight(bool bClearForUnwrap = true, bool bClearForAppliedPreview = true);
 
 	/**
 	 * Build up a highlight of the current selection in the Unwrap, with a given transform
 	 * considered as its start transform.
 	 */
-	void RebuildUnwrapHighlight(const FTransform& StartTransform);
+	UE_API void RebuildUnwrapHighlight(const FTransform& StartTransform);
 
 	/**
 	 * Change the transform of the unwrap highlight without rebuilding it (for cheap movement
@@ -220,11 +222,11 @@ public:
 	 * paired edge highlighting is enabled) will still be rebuilt since their shape may be
 	 * changed by the movement of adjacent edges.
 	 */
-	void SetUnwrapHighlightTransform(const FTransform& NewTransform);
+	UE_API void SetUnwrapHighlightTransform(const FTransform& NewTransform);
 
-	FTransform GetUnwrapHighlightTransform();
+	UE_API FTransform GetUnwrapHighlightTransform();
 
-	void RebuildAppliedPreviewHighlight();
+	UE_API void RebuildAppliedPreviewHighlight();
 
 	/**
 	 * Broadcasted right before a selection change is applied (and therefore before a selection change
@@ -321,31 +323,31 @@ public:
 	 * Preps a selection change transaction, if the user wants more control on what the previous and
 	 * current selection is.
 	 */
-	void BeginChange();
+	UE_API void BeginChange();
 
 	/**
 	 * Ends the active change and emits it via the EmitChangeAPI
 	 */
-	bool EndChangeAndEmitIfModified(bool bBroadcast);
+	UE_API bool EndChangeAndEmitIfModified(bool bBroadcast);
 
 	// Initialization functions:
-	void Initialize(UInteractiveToolManager* ToolManagerIn, UWorld* UnwrapWorld,
+	UE_API void Initialize(UInteractiveToolManager* ToolManagerIn, UWorld* UnwrapWorld,
 		UInputRouter* UnwrapInputRouterIn, UUVToolLivePreviewAPI* LivePreviewAPI,
 		UUVToolEmitChangeAPI* EmitChangeAPIIn);
 	// Should be called after Initialize()
-	void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
+	UE_API void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn);
 
 	// Called by the owner of the API
-	virtual void Render(IToolsContextRenderAPI* RenderAPI);
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 	// Could have had the api place these into the LivePreviewAPI delegates, but decided against
 	// it to align with Render() and DrawHUD() above. The owner will just call these directly.
-	virtual void LivePreviewRender(IToolsContextRenderAPI* RenderAPI);
-	virtual void LivePreviewDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void LivePreviewRender(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void LivePreviewDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
 	// UUVToolContextObject
-	virtual void Shutdown() override;
-	virtual void OnToolEnded(UInteractiveTool* DeadTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void OnToolEnded(UInteractiveTool* DeadTool) override;
 
 	// Holds the properties of the UV Live Preview Selection (in 3d viewport) for customization
 	struct FLivePreviewSelectionUXSettings
@@ -356,7 +358,7 @@ public:
 	};
 
 	// Sets the UV Live Preview Selection settings
-	void SetLivePreviewSelectionUXSettings(const FLivePreviewSelectionUXSettings& Settings) const;
+	UE_API void SetLivePreviewSelectionUXSettings(const FLivePreviewSelectionUXSettings& Settings) const;
 
 protected:
 	TArray<FUVToolSelection> CurrentSelections;
@@ -423,3 +425,5 @@ public:
 	virtual bool SupportsUnsetElementAppliedMeshSelections() const { return false; }
 
 };
+
+#undef UE_API

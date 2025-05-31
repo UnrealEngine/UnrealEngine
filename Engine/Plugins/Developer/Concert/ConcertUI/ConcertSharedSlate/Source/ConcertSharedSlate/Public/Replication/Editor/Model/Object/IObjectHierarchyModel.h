@@ -9,6 +9,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 enum class EBreakBehavior : uint8;
 
 namespace UE::ConcertSharedSlate
@@ -51,7 +53,7 @@ namespace UE::ConcertSharedSlate
 	 * In editor builds, an implementation could resolve object paths to AActors, USceneComponent, etc.
 	 * In programs, an implementation could be to compare all known object path strings.
 	 */
-	class CONCERTSHAREDSLATE_API IObjectHierarchyModel
+	class IObjectHierarchyModel
 	{
 	public:
 		
@@ -85,7 +87,7 @@ namespace UE::ConcertSharedSlate
 		virtual TOptional<FParentInfo> GetParentInfo(const TSoftObjectPtr<const UObject>& ChildObject) const = 0;
 
 		/** Util for iterating all subobjects. */
-		void ForEachChildRecursive(
+		UE_API void ForEachChildRecursive(
 			const TSoftObjectPtr<>& Root,
 			TFunctionRef<EBreakBehavior(const TSoftObjectPtr<>& Parent, const TSoftObjectPtr<>& ChildObject, EChildRelationship Relationship)> Callback,
 			EChildRelationshipFlags InclusionFlags = EChildRelationshipFlags::All
@@ -108,3 +110,5 @@ namespace UE::ConcertSharedSlate
 		virtual ~IObjectHierarchyModel() = default;
 	};
 }
+
+#undef UE_API

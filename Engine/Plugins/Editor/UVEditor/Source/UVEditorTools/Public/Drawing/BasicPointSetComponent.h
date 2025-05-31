@@ -7,6 +7,8 @@
 #include "BasicElementSet.h"
 #include "BasicPointSetComponent.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class FBasicPointSetSceneProxy;
 
 
@@ -26,29 +28,29 @@ class FBasicPointSetSceneProxy;
  */
 
 /** Base class for component specific functionality independent of the type of point stored in the component. */
-UCLASS()
-class UVEDITORTOOLS_API UBasicPointSetComponentBase : public UMeshComponent
+UCLASS(MinimalAPI)
+class UBasicPointSetComponentBase : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UBasicPointSetComponentBase();
+	UE_API UBasicPointSetComponentBase();
 
 	/** Clears the component state and marks component as dirty. */
-	void ClearComponent();
+	UE_API void ClearComponent();
 
 	/** Specify material that handles points. */
-	void SetPointMaterial(UMaterialInterface* InPointMaterial);
+	UE_API void SetPointMaterial(UMaterialInterface* InPointMaterial);
 
 	/** Set per point material parameters that are uniform for all points. */
-	void SetPointSetParameters(FColor InColor, float InSize, float InDepthBias);
+	UE_API void SetPointSetParameters(FColor InColor, float InSize, float InDepthBias);
 
 	/** Set per point material Color parameter that is uniform for all points. */
-	void SetColor(const FColor InColor);
+	UE_API void SetColor(const FColor InColor);
 
 	/** Set per point material Size parameter tat is uniform for all points. */
-	void SetPointSize(const float InSize);
+	UE_API void SetPointSize(const float InSize);
 
 protected:
 
@@ -105,8 +107,8 @@ protected:
 };
 
 /** Instantiation of a basic point set component in 2D using FVector2f for point positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic2DPointSetComponent final : public UBasicPointSetComponentBase, public TBasicElementSet<FVector2f, 1>
+UCLASS(MinimalAPI)
+class UBasic2DPointSetComponent final : public UBasicPointSetComponentBase, public TBasicElementSet<FVector2f, 1>
 {
 	GENERATED_BODY()
 
@@ -121,7 +123,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -134,8 +136,8 @@ private:
 };
 
 /** Instantiation of a basic point set component in 3D using FVector3f for point positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic3DPointSetComponent final : public UBasicPointSetComponentBase, public TBasicElementSet<FVector3f, 1>
+UCLASS(MinimalAPI)
+class UBasic3DPointSetComponent final : public UBasicPointSetComponentBase, public TBasicElementSet<FVector3f, 1>
 {
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -161,3 +163,5 @@ private:
 
 	friend class FBasicPointSetSceneProxy;
 };
+
+#undef UE_API

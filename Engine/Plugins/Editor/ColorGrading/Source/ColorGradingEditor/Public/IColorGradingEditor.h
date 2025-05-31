@@ -9,7 +9,7 @@
 /**
  * Display Cluster Color Grading module interface
  */
-class COLORGRADINGEDITOR_API IColorGradingEditor : public IModuleInterface
+class IColorGradingEditor : public IModuleInterface
 {
 public:
 	static constexpr const TCHAR* ModuleName = TEXT("ColorGradingEditor");

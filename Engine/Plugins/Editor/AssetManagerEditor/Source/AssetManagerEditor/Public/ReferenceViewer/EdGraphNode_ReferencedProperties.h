@@ -7,6 +7,8 @@
 #include "UObject/ObjectMacros.h"
 #include "EdGraphNode_ReferencedProperties.generated.h"
 
+#define UE_API ASSETMANAGEREDITOR_API
+
 /**
  * Describes a graph node property referencing an asset from another node
  */
@@ -88,8 +90,8 @@ using FReferencingPropertyDescriptionPtr = TSharedPtr<FReferencingPropertyDescri
 /**
  * A node to display a list of Node properties which are referencing another Node/Asset
  */
-UCLASS()
-class ASSETMANAGEREDITOR_API UEdGraphNode_ReferencedProperties : public UEdGraphNode
+UCLASS(MinimalAPI)
+class UEdGraphNode_ReferencedProperties : public UEdGraphNode
 {
 	GENERATED_BODY()
 
@@ -103,19 +105,19 @@ public:
 
 	const TObjectPtr<UEdGraphNode_Reference>& GetReferencedNode() const { return ReferencedNode; }
 
-	UObject* GetReferencingObject() const;
+	UE_API UObject* GetReferencingObject() const;
 	
-	UObject* GetReferencedObject() const;
+	UE_API UObject* GetReferencedObject() const;
 
 	/** Initialize this Node */
-	void SetupReferencedPropertiesNode(const TArray<FReferencingPropertyDescription>& InPropertiesDescription
+	UE_API void SetupReferencedPropertiesNode(const TArray<FReferencingPropertyDescription>& InPropertiesDescription
 		, const TObjectPtr<UEdGraphNode_Reference>& InReferencingNode, const TObjectPtr<UEdGraphNode_Reference>& InReferencedNode);
 
 	/**
 	 * Refresh the node location, so it stays mid-way between Referencing and Referenced nodes
 	 * @param InNodeSize: size of the widget representing this node. Useful when centering
 	 */
-	void RefreshLocation(const FVector2f& InNodeSize = FVector2f::Zero());
+	UE_API void RefreshLocation(const FVector2f& InNodeSize = FVector2f::Zero());
 
 	DECLARE_MULTICAST_DELEGATE(FOnPropertiesDescriptionUpdated)
 	FOnPropertiesDescriptionUpdated& OnPropertiesDescriptionUpdated() { return OnPropertiesDescriptionUpdatedDelegate; }
@@ -131,3 +133,5 @@ private:
 
 	FOnPropertiesDescriptionUpdated OnPropertiesDescriptionUpdatedDelegate;
 };
+
+#undef UE_API

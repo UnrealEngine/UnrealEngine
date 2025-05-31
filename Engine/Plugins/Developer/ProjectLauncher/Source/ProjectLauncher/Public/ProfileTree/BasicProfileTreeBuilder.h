@@ -4,6 +4,8 @@
 
 #include "ProfileTree/GenericProfileTreeBuilder.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 namespace ProjectLauncher
 {
 
@@ -24,12 +26,14 @@ namespace ProjectLauncher
 
 
 
-	class PROJECTLAUNCHER_API FBasicProfileTreeBuilderFactory : public ILaunchProfileTreeBuilderFactory
+	class FBasicProfileTreeBuilderFactory : public ILaunchProfileTreeBuilderFactory
 	{
 	public:
-		virtual TSharedPtr<ILaunchProfileTreeBuilder> TryCreateTreeBuilder( const ILauncherProfileRef& InProfile, const TSharedRef<FModel>& InModel ) override;
+		UE_API virtual TSharedPtr<ILaunchProfileTreeBuilder> TryCreateTreeBuilder( const ILauncherProfileRef& InProfile, const TSharedRef<FModel>& InModel ) override;
 
 		virtual bool IsProfileTypeSupported(EProfileType ProfileType ) const override { return ProfileType == EProfileType::Basic; }
 
 	};
 }
+
+#undef UE_API

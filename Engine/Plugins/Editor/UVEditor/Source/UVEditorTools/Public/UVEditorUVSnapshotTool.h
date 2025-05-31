@@ -11,6 +11,8 @@
 
 #include "UVEditorUVSnapshotTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 
 // Forward Declarations
 class UUVEditorBakeUVShellProperties;
@@ -18,13 +20,13 @@ class UUVEditorBakeUVShellProperties;
 /**
  * ToolBuilder
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVSnapshotToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorUVSnapshotToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 	// This is a pointer so that it can be updated under the builder without
 	// having to set it in the mode after initializing targets.
 	// Supports only one target
@@ -36,24 +38,24 @@ public:
  *
  * Exports a texture asset of a UV Layout
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVSnapshotTool : public UInteractiveTool, public IUVToolSupportsSelection, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshMapBaker>
+UCLASS(MinimalAPI)
+class UUVEditorUVSnapshotTool : public UInteractiveTool, public IUVToolSupportsSelection, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshMapBaker>
 {
 	GENERATED_BODY()
 public:
 	// Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override { };
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 	// End UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 	
 	/**
@@ -96,14 +98,14 @@ private:
 	 * 
 	 * @param NewResult the resulting FMeshMapBaker from the background compute
 	 */
-	void OnMapUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
+	UE_API void OnMapUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
 
 	/**
 	 * Updates the preview material on the preview quad with the
 	 * computed results. Invoked by OnMapsUpdated.
 	 * Also sets the result to what is currently in CachedUVMap
 	 */
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
 	/**
 	 * Internal cache of bake uv texture result
@@ -114,27 +116,27 @@ private:
 	/**
 	 * Uses Preview Geometry to draw a preview of the bake in the unwrap viewport
 	 */
-	void SetUpPreviewQuad();
+	UE_API void SetUpPreviewQuad();
 
 	/**
 	 * Retrieves the Material for the preview quad, or the preview result
 	 */
-	UMaterialInstanceDynamic* GetMaterialForQuad();
+	UE_API UMaterialInstanceDynamic* GetMaterialForQuad();
 
 	/**
 	 * Create texture asset from our result Texture2D
 	 * @param Texture the result texture to create
 	 */
-	void CreateTextureAsset(const TObjectPtr<UTexture2D>& Texture) const;
+	UE_API void CreateTextureAsset(const TObjectPtr<UTexture2D>& Texture) const;
 
 	/**
 	 * Initialize the list of all UV Layer names
 	 */
-	static void InitializeUVLayerNames(TArray<FString>& UVLayerNamesList, const int16 NumUVLayers);
+	static UE_API void InitializeUVLayerNames(TArray<FString>& UVLayerNamesList, const int16 NumUVLayers);
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorBakeUVShellProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorBakeUVShellProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -183,3 +185,5 @@ public:
 	UPROPERTY(meta = (TransientToolProperty))
 	TArray<FString> TargetUVLayerNamesList;
 };
+
+#undef UE_API

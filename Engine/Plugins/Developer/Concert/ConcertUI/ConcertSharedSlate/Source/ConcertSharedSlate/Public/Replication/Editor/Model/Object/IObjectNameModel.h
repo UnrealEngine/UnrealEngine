@@ -16,7 +16,7 @@ namespace UE::ConcertSharedSlate
 	 * In editor builds, this could use the USubobjectDataSubsystem to look up subobject names on an actor.
 	 * In programs, it could just default to what it says in the object path.
 	 */
-	class CONCERTSHAREDSLATE_API IObjectNameModel
+	class IObjectNameModel
 	{
 	public:
 

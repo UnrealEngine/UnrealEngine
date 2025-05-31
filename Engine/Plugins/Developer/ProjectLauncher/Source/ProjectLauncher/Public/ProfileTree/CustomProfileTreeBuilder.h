@@ -4,15 +4,17 @@
 
 #include "ProfileTree/GenericProfileTreeBuilder.h"
 
+#define UE_API PROJECTLAUNCHER_API
+
 namespace ProjectLauncher
 {
-	class PROJECTLAUNCHER_API FCustomProfileTreeBuilder : public FGenericProfileTreeBuilder
+	class FCustomProfileTreeBuilder : public FGenericProfileTreeBuilder
 	{
 	public:
-		FCustomProfileTreeBuilder( const ILauncherProfileRef& Profile, const TSharedRef<FModel>& InModel );
+		UE_API FCustomProfileTreeBuilder( const ILauncherProfileRef& Profile, const TSharedRef<FModel>& InModel );
 		virtual ~FCustomProfileTreeBuilder() = default;
 
-		virtual void Construct() override;
+		UE_API virtual void Construct() override;
 
 		virtual FString GetName() const override
 		{
@@ -21,13 +23,15 @@ namespace ProjectLauncher
 	};
 
 
-	class PROJECTLAUNCHER_API FCustomProfileTreeBuilderFactory : public ILaunchProfileTreeBuilderFactory
+	class FCustomProfileTreeBuilderFactory : public ILaunchProfileTreeBuilderFactory
 	{
 	public:
-		virtual TSharedPtr<ILaunchProfileTreeBuilder> TryCreateTreeBuilder( const ILauncherProfileRef& Profile, const TSharedRef<FModel>& InModel ) override;
+		UE_API virtual TSharedPtr<ILaunchProfileTreeBuilder> TryCreateTreeBuilder( const ILauncherProfileRef& Profile, const TSharedRef<FModel>& InModel ) override;
 
 		virtual bool IsProfileTypeSupported(EProfileType ProfileType ) const override { return ProfileType == EProfileType::Custom; }
 
 	};
 
 }
+
+#undef UE_API

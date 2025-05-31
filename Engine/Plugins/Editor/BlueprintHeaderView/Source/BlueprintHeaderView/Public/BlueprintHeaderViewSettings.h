@@ -5,6 +5,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "BlueprintHeaderViewSettings.generated.h"
 
+#define UE_API BLUEPRINTHEADERVIEW_API
+
 UENUM()
 enum class EHeaderViewSortMethod : uint8
 {
@@ -47,23 +49,23 @@ public:
 };
 
 /** Settings for the Blueprint Header View Plugin */
-UCLASS(config = EditorPerProjectUserSettings)
-class BLUEPRINTHEADERVIEW_API UBlueprintHeaderViewSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UBlueprintHeaderViewSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UBlueprintHeaderViewSettings();
+	UE_API UBlueprintHeaderViewSettings();
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const override;
-	virtual FText GetSectionText() const override;
-	virtual FName GetSectionName() const override;
+	UE_API virtual FName GetCategoryName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FName GetSectionName() const override;
 	//~ End UDeveloperSettings interface
 
 protected:
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 
 public:
@@ -84,3 +86,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="Settings")
 	EHeaderViewSortMethod SortMethod = EHeaderViewSortMethod::None;
 };
+
+#undef UE_API

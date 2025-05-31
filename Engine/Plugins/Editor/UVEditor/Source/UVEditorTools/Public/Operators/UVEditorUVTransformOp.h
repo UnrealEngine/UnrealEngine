@@ -11,6 +11,8 @@
 
 #include "UVEditorUVTransformOp.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVTransformProperties;
 class UUVEditorTransformTool;
 
@@ -110,8 +112,8 @@ enum class EUVEditorAlignDistributeGroupingMode : uint8
 /**
  * UV Transform Settings
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVTransformPropertiesBase : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorUVTransformPropertiesBase : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -132,8 +134,8 @@ public:
 /**
  * UV Transform Settings
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVTransformProperties : public UUVEditorUVTransformPropertiesBase
+UCLASS(MinimalAPI)
+class UUVEditorUVTransformProperties : public UUVEditorUVTransformPropertiesBase
 {
 	GENERATED_BODY()
 
@@ -189,8 +191,8 @@ public:
  * This is designed to be used in the future where we want to provide a quick translate "tool" when no other tools are running.
  * 
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVQuickTransformProperties : public UUVEditorUVTransformProperties
+UCLASS(MinimalAPI)
+class UUVEditorUVQuickTransformProperties : public UUVEditorUVTransformProperties
 {
 	GENERATED_BODY()
 };
@@ -198,8 +200,8 @@ class UVEDITORTOOLS_API UUVEditorUVQuickTransformProperties : public UUVEditorUV
 /**
  * UV Align Settings
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVAlignProperties : public UUVEditorUVTransformPropertiesBase
+UCLASS(MinimalAPI)
+class UUVEditorUVAlignProperties : public UUVEditorUVTransformPropertiesBase
 {
 	GENERATED_BODY()
 
@@ -227,8 +229,8 @@ public:
 /**
  * UV Distribute Settings
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVDistributeProperties : public UUVEditorUVTransformPropertiesBase
+UCLASS(MinimalAPI)
+class UUVEditorUVDistributeProperties : public UUVEditorUVTransformPropertiesBase
 {
 	GENERATED_BODY()
 public:
@@ -326,7 +328,7 @@ namespace Geometry
 		IndividualVertices
 	};
 
-class UVEDITORTOOLS_API FUVEditorUVTransformBaseOp : public FDynamicMeshOperator
+class FUVEditorUVTransformBaseOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FUVEditorUVTransformBaseOp() {}
@@ -336,20 +338,20 @@ public:
 	int UVLayerIndex = 0;
 	EUVEditorAlignDistributeGroupingModeBackend GroupingMode;
 
-	void SetTransform(const FTransformSRT3d& Transform);
-	void SetSelection(const TSet<int32>& EdgeSelection, const TSet<int32>& VertexSelection);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetSelection(const TSet<int32>& EdgeSelection, const TSet<int32>& VertexSelection);
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 	const TArray<FVector2D>& GetPivotLocations() const { return VisualizationPivots; }
 
 protected:
 	virtual void HandleTransformationOp(FProgressCancel* Progress) = 0;
 
-	FVector2f GetAlignmentPointFromBoundingBoxAndDirection(EUVEditorAlignDirectionBackend Direction, const FAxisAlignedBox2d& BoundingBox);
-	FVector2f GetAlignmentPointFromUDIMAndDirection(EUVEditorAlignDirectionBackend Direction, FVector2i UDIMTile);
-	void RebuildBoundingBoxes();
-	void CollectTransformElements();
-	void SortComponentsByBoundingBox(bool bSortXThenY = true);
+	UE_API FVector2f GetAlignmentPointFromBoundingBoxAndDirection(EUVEditorAlignDirectionBackend Direction, const FAxisAlignedBox2d& BoundingBox);
+	UE_API FVector2f GetAlignmentPointFromUDIMAndDirection(EUVEditorAlignDirectionBackend Direction, FVector2i UDIMTile);
+	UE_API void RebuildBoundingBoxes();
+	UE_API void CollectTransformElements();
+	UE_API void SortComponentsByBoundingBox(bool bSortXThenY = true);
 
 	TMap<int32, int32> ElementToComponent;
 	FDynamicMeshUVOverlay* ActiveUVLayer;
@@ -367,7 +369,7 @@ protected:
 
 /**
  */
-class UVEDITORTOOLS_API FUVEditorUVTransformOp : public FUVEditorUVTransformBaseOp
+class FUVEditorUVTransformOp : public FUVEditorUVTransformBaseOp
 {
 public:
 	virtual ~FUVEditorUVTransformOp() {}
@@ -385,11 +387,11 @@ public:
 	FVector2D ManualPivot = FVector2D(0, 0);
 
 protected:
-	virtual void HandleTransformationOp(FProgressCancel* Progress) override;
-	FVector2f GetPivotFromMode(int32 ElementID, EUVEditorPivotTypeBackend Mode);
+	UE_API virtual void HandleTransformationOp(FProgressCancel* Progress) override;
+	UE_API FVector2f GetPivotFromMode(int32 ElementID, EUVEditorPivotTypeBackend Mode);
 };
 
-class UVEDITORTOOLS_API FUVEditorUVAlignOp : public FUVEditorUVTransformBaseOp
+class FUVEditorUVAlignOp : public FUVEditorUVTransformBaseOp
 {
 public:
 	virtual ~FUVEditorUVAlignOp() {}
@@ -399,13 +401,13 @@ public:
 	FVector2D ManualAnchor = FVector2D(0, 0);
 
 protected:
-	virtual void HandleTransformationOp(FProgressCancel* Progress) override;
+	UE_API virtual void HandleTransformationOp(FProgressCancel* Progress) override;
 
 
 
 };
 
-class UVEDITORTOOLS_API FUVEditorUVDistributeOp : public FUVEditorUVTransformBaseOp
+class FUVEditorUVDistributeOp : public FUVEditorUVTransformBaseOp
 {
 public:
 	virtual ~FUVEditorUVDistributeOp() {}
@@ -416,7 +418,7 @@ public:
 	float ManualSpacing;
 
 protected:
-	virtual void HandleTransformationOp(FProgressCancel* Progress) override;
+	UE_API virtual void HandleTransformationOp(FProgressCancel* Progress) override;
 
 };
 
@@ -430,14 +432,14 @@ protected:
  * Inherits from UObject so that it can hold a strong pointer to the settings UObject, which
  * needs to be a UObject to be displayed in the details panel.
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorUVTransformOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UUVEditorUVTransformOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	EUVEditorUVTransformType TransformType;
 
@@ -451,3 +453,5 @@ public:
 	TUniqueFunction<int32()> GetSelectedUVChannel = []() { return 0; };
 	FTransform TargetTransform;
 };
+
+#undef UE_API

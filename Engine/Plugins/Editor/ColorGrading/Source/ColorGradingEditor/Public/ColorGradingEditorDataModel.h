@@ -6,6 +6,8 @@
 #include "IDetailPropertyRow.h"
 #include "PropertyEditorDelegates.h"
 
+#define UE_API COLORGRADINGEDITOR_API
+
 class FResetToDefaultOverride;
 class IPropertyHandle;
 class IPropertyRowGenerator;
@@ -13,7 +15,7 @@ class SWidget;
 struct FColorGradingPanelState;
 
 /** Interface that allows color grading data models to be generated for specific UObjects */
-class COLORGRADINGEDITOR_API IColorGradingEditorDataModelGenerator : public TSharedFromThis<IColorGradingEditorDataModelGenerator>
+class IColorGradingEditorDataModelGenerator : public TSharedFromThis<IColorGradingEditorDataModelGenerator>
 {
 public:
 	virtual ~IColorGradingEditorDataModelGenerator() {}
@@ -31,7 +33,7 @@ DECLARE_DELEGATE_RetVal(TSharedRef<IColorGradingEditorDataModelGenerator>, FGetD
  * A data model that stores the color grading properties from a UObject, which allows UObjects with widely varying color grading
  * interfaces to be used with the color grading panel.
  */
-class COLORGRADINGEDITOR_API FColorGradingEditorDataModel : public TSharedFromThis<FColorGradingEditorDataModel>
+class FColorGradingEditorDataModel : public TSharedFromThis<FColorGradingEditorDataModel>
 {
 public:
 	/** Registers a new data model generator used to populate a color grading data model for the specified class */
@@ -44,7 +46,7 @@ public:
 
 private:
 	/** A list of data model generators, indexed by class name, that have been registered */
-	static TMap<TWeakObjectPtr<UClass>, FGetDetailsDataModelGenerator> RegisteredDataModelGenerators;
+	static UE_API TMap<TWeakObjectPtr<UClass>, FGetDetailsDataModelGenerator> RegisteredDataModelGenerators;
 
 public:
 	/** Stores the property handles for the color properties for a single color grading element (Shadows, Midtones, etc.) */
@@ -118,37 +120,37 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnColorGradingGroupRenamed, int32, const FText&);
 
 public:
-	FColorGradingEditorDataModel();
+	UE_API FColorGradingEditorDataModel();
 
 	/** Gets the property row generator that was used to generate this data model */
 	TSharedRef<IPropertyRowGenerator> GetPropertyRowGenerator() const { return PropertyRowGenerator.ToSharedRef(); }
 
 	/** Gets the list of objects from which the color grading properties were generated from */
-	TArray<TWeakObjectPtr<UObject>> GetObjects() const;
+	UE_API TArray<TWeakObjectPtr<UObject>> GetObjects() const;
 
 	/** Sets the objects from which the color grading properties will be generated from */
-	void SetObjects(const TArray<UObject*>& InObjects);
+	UE_API void SetObjects(const TArray<UObject*>& InObjects);
 
 	/** Gets whether the data model has objects of the specified class */
-	bool HasObjectOfType(const UClass* InClass) const;
+	UE_API bool HasObjectOfType(const UClass* InClass) const;
 
 	/** Resets the data model to be empty */
-	void Reset();
+	UE_API void Reset();
 
 	/** Adds the state of the data model to the specified drawer state */
-	void GetPanelState(FColorGradingPanelState& OutPanelState);
+	UE_API void GetPanelState(FColorGradingPanelState& OutPanelState);
 
 	/** Sets the state of the data model from the specified drawer state */
-	void SetPanelState(const FColorGradingPanelState& InPanelState);
+	UE_API void SetPanelState(const FColorGradingPanelState& InPanelState);
 
 	/** Gets the index of the selected color grading group */
 	int32 GetSelectedColorGradingGroupIndex() const { return SelectedColorGradingGroupIndex; }
 
 	/** Gets a pointer to the selected color grading group, or null if there isn't a valid selection */
-	FColorGradingGroup* GetSelectedColorGradingGroup();
+	UE_API FColorGradingGroup* GetSelectedColorGradingGroup();
 
 	/** Sets the selected color grading group */
-	void SetSelectedColorGradingGroup(int32 InColorGradingGroupIndex);
+	UE_API void SetSelectedColorGradingGroup(int32 InColorGradingGroupIndex);
 
 	/** Gets the delegate that is raised when the data model is generated */
 	FOnDataModelGenerated& OnDataModelGenerated() { return OnDataModelGeneratedDelegate; }
@@ -160,10 +162,10 @@ public:
 	int32 GetSelectedColorGradingElementIndex() const { return SelectedColorGradingElementIndex; }
 
 	/** Gets a pointer to the selected color grading element, or null if there isn't a valid selection */
-	FColorGradingElement* GetSelectedColorGradingElement();
+	UE_API FColorGradingElement* GetSelectedColorGradingElement();
 
 	/** Sets the selected color grading element */
-	void SetSelectedColorGradingElement(int32 InColorGradingElementIndex);
+	UE_API void SetSelectedColorGradingElement(int32 InColorGradingElementIndex);
 
 	/** Gets the delegate that is raised when the selected color grading element has changed */
 	FOnColorGradingSelectionChanged& OnColorGradingElementSelectionChanged() { return OnColorGradingElementSelectionChangedDelegate; }
@@ -176,13 +178,13 @@ public:
 
 private:
 	/** Initializes any needed data model generators for the specified class */
-	void InitializeDataModelGenerator(UClass* InClass);
+	UE_API void InitializeDataModelGenerator(UClass* InClass);
 
 	/** Attempts to find an instance of a data model generator that can be used for the specified class */
-	TSharedPtr<IColorGradingEditorDataModelGenerator> GetDataModelGenerator(UClass* InClass) const;
+	UE_API TSharedPtr<IColorGradingEditorDataModelGenerator> GetDataModelGenerator(UClass* InClass) const;
 
 	/** Callback that is raised when the property row generator the data model is generated from has been refreshed */
-	void OnPropertyRowGeneratorRefreshed();
+	UE_API void OnPropertyRowGeneratorRefreshed();
 
 public:
 	/** A list of color grading groups in the color grading data model */
@@ -222,3 +224,5 @@ private:
 	/** Delegate that is raised when a color grading group is being renamed */
 	FOnColorGradingGroupRenamed OnColorGradingGroupRenamedDelegate;
 };
+
+#undef UE_API

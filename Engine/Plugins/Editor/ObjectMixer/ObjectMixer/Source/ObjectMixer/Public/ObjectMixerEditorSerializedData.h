@@ -4,6 +4,8 @@
 
 #include "ObjectMixerEditorSerializedData.generated.h"
 
+#define UE_API OBJECTMIXEREDITOR_API
+
 DECLARE_MULTICAST_DELEGATE(FOnObjectMixerCollectionChanged)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnObjectMixerCollectionRenamed, FName, FName)
 
@@ -96,8 +98,8 @@ struct FObjectMixerSerializationDataPerFilter
 	}
 };
 
-UCLASS(config = ObjectMixerSerializedData)
-class OBJECTMIXEREDITOR_API UObjectMixerEditorSerializedData : public UObject
+UCLASS(MinimalAPI, config = ObjectMixerSerializedData)
+class UObjectMixerEditorSerializedData : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -111,36 +113,38 @@ public:
 	UPROPERTY(Config)
 	TSet<FObjectMixerSerializationDataPerFilter> SerializedDataPerFilter;
 
-	FObjectMixerSerializationDataPerFilter* FindSerializationDataByFilterClassName(const FName& FilterClassName);
+	UE_API FObjectMixerSerializationDataPerFilter* FindSerializationDataByFilterClassName(const FName& FilterClassName);
 
-	bool AddObjectsToCollection(const FName& FilterClassName, const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToAdd);
+	UE_API bool AddObjectsToCollection(const FName& FilterClassName, const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToAdd);
 
-	bool RemoveObjectsFromCollection(const FName& FilterClassName, const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToRemove);
+	UE_API bool RemoveObjectsFromCollection(const FName& FilterClassName, const FName& CollectionName, const TSet<FSoftObjectPath>& ObjectsToRemove);
 
-	bool RemoveCollection(const FName& FilterClassName, const FName& CollectionName);
+	UE_API bool RemoveCollection(const FName& FilterClassName, const FName& CollectionName);
 	
-	bool DuplicateCollection(const FName& FilterClassName, const FName& CollectionToDuplicateName, FName& DesiredDuplicateName);
+	UE_API bool DuplicateCollection(const FName& FilterClassName, const FName& CollectionToDuplicateName, FName& DesiredDuplicateName);
 
-	bool ReorderCollection(const FName& FilterClassName, const FName& CollectionToMoveName, const FName& CollectionInsertBeforeName);
+	UE_API bool ReorderCollection(const FName& FilterClassName, const FName& CollectionToMoveName, const FName& CollectionInsertBeforeName);
 
-	bool RenameCollection(const FName& FilterClassName, const FName CollectionNameToRename, const FName NewCollectionName);
+	UE_API bool RenameCollection(const FName& FilterClassName, const FName CollectionNameToRename, const FName NewCollectionName);
 
-	bool DoesCollectionExist(const FName& FilterClassName, const FName& CollectionName);
+	UE_API bool DoesCollectionExist(const FName& FilterClassName, const FName& CollectionName);
 
-	bool IsObjectInCollection(const FName& FilterClassName, const FName& CollectionName, const FSoftObjectPath& InObject);
+	UE_API bool IsObjectInCollection(const FName& FilterClassName, const FName& CollectionName, const FSoftObjectPath& InObject);
 
-	TSet<FName> GetCollectionsForObject(const FName& FilterClassName, const FSoftObjectPath& InObject);
+	UE_API TSet<FName> GetCollectionsForObject(const FName& FilterClassName, const FSoftObjectPath& InObject);
 
-	TArray<FName> GetAllCollectionNames(const FName& FilterClassName);
+	UE_API TArray<FName> GetAllCollectionNames(const FName& FilterClassName);
 
-	void SetShouldShowColumn(const FName& FilterClassName, const FName& ColumnName, const bool bNewShouldShowColumn);
+	UE_API void SetShouldShowColumn(const FName& FilterClassName, const FName& ColumnName, const bool bNewShouldShowColumn);
 
-	bool IsColumnDataSerialized(const FName& FilterClassName, const FName& ColumnName);
+	UE_API bool IsColumnDataSerialized(const FName& FilterClassName, const FName& ColumnName);
 	
-	bool ShouldShowColumn(const FName& FilterClassName, const FName& ColumnName);
+	UE_API bool ShouldShowColumn(const FName& FilterClassName, const FName& ColumnName);
 
-	static FName AllCollectionName;
+	static UE_API FName AllCollectionName;
 
 	FOnObjectMixerCollectionChanged OnObjectMixerCollectionMapChanged;
 	FOnObjectMixerCollectionRenamed OnObjectMixerCollectionRenamed;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "UObject/Package.h"
 #include "EditorSkeletalMeshLibrary.generated.h"
 
+#define UE_API EDITORSCRIPTINGUTILITIES_API
+
 class UTexture2D;
 struct FSkeletalMeshBuildSettings;
 
@@ -16,8 +18,8 @@ class USkeletalMesh;
 * Utility class to altering and analyzing a SkeletalMesh and use the common functionalities of the SkeletalMesh Editor.
 * The editor should not be in play in editor mode.
  */
-UCLASS(deprecated)
-class EDITORSCRIPTINGUTILITIES_API UDEPRECATED_EditorSkeletalMeshLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, deprecated)
+class UDEPRECATED_EditorSkeletalMeshLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static bool RegenerateLOD(USkeletalMesh* SkeletalMesh, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
+	static UE_API bool RegenerateLOD(USkeletalMesh* SkeletalMesh, int32 NewLODCount = 0, bool bRegenerateEvenIfImported = false, bool bGenerateBaseLOD = false);
 
 	/** Get number of mesh vertices for an LOD of a Skeletal Mesh
 	 *
@@ -44,7 +46,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem")
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static int32 GetNumVerts(USkeletalMesh* SkeletalMesh, int32 LODIndex);
+	static UE_API int32 GetNumVerts(USkeletalMesh* SkeletalMesh, int32 LODIndex);
 
 	/** Rename a socket within a skeleton
 	 * @param SkeletalMesh	The mesh inside which we are renaming a socket
@@ -54,7 +56,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static bool RenameSocket(USkeletalMesh* SkeletalMesh, FName OldName, FName NewName);
+	static UE_API bool RenameSocket(USkeletalMesh* SkeletalMesh, FName OldName, FName NewName);
 
 	/**
 	 * Retrieve the number of LOD contain in the specified skeletal mesh.
@@ -65,7 +67,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static int32 GetLODCount(USkeletalMesh* SkeletalMesh);
+	static UE_API int32 GetLODCount(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * Import or re-import a LOD into the specified base mesh. If the LOD do not exist it will import it and add it to the base static mesh. If the LOD already exist it will re-import the specified LOD.
@@ -78,7 +80,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static int32 ImportLOD(USkeletalMesh* BaseMesh, const int32 LODIndex, const FString& SourceFilename);
+	static UE_API int32 ImportLOD(USkeletalMesh* BaseMesh, const int32 LODIndex, const FString& SourceFilename);
 
 	/**
 	 * Re-import the specified skeletal mesh and all the custom LODs.
@@ -89,7 +91,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs", DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static bool ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh);
+	static UE_API bool ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh);
 
 	/**
 	 * Copy the build options with the specified LOD build settings.
@@ -99,7 +101,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static void GetLodBuildSettings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, FSkeletalMeshBuildSettings& OutBuildOptions);
+	static UE_API void GetLodBuildSettings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, FSkeletalMeshBuildSettings& OutBuildOptions);
 
 	/**
 	 * Set the LOD build options for the specified LOD index.
@@ -109,7 +111,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static void SetLodBuildSettings(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const FSkeletalMeshBuildSettings& BuildOptions);
+	static UE_API void SetLodBuildSettings(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const FSkeletalMeshBuildSettings& BuildOptions);
 	
 	/** Remove all the specified LODs. This function will remove all the valid LODs in the list.
 	 * Valid LOD is any LOD greater then 0 that exist in the skeletalmesh. We cannot remove the base LOD 0.
@@ -121,7 +123,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (ScriptName="RemoveLods;RemoveLODs", DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static bool RemoveLODs(USkeletalMesh* SkeletalMesh, TArray<int32> ToRemoveLODs);
+	static UE_API bool RemoveLODs(USkeletalMesh* SkeletalMesh, TArray<int32> ToRemoveLODs);
 
 	/**
 	 * This function will strip all triangle in the specified LOD that don't have any UV area pointing on a black pixel in the TextureMask.
@@ -134,7 +136,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
+	static UE_API bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
 
 	/**
 	 * This function creates a PhysicsAsset for the given SkeletalMesh with the same settings as if it were created through FBX import
@@ -143,5 +145,7 @@ public:
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
-	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh);
+	static UE_API UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh);
 };
+
+#undef UE_API

@@ -6,9 +6,11 @@
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Views/SListView.h"
 
+#define UE_API CONSOLEVARIABLESEDITOR_API
+
 class SEditableTextBox;
 
-class CONSOLEVARIABLESEDITOR_API SConsoleVariablesEditorCustomConsoleInputBox : public SCompoundWidget
+class SConsoleVariablesEditorCustomConsoleInputBox : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnTextCommitted, const FText&);
@@ -98,32 +100,32 @@ public:
 		FText SuggestionsHighlight;
 	};
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual ~SConsoleVariablesEditorCustomConsoleInputBox() override;
+	UE_API virtual ~SConsoleVariablesEditorCustomConsoleInputBox() override;
 
 	//~ Begin SWidget Interface
-	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override;
+	UE_API virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override;
 	//~ End SWidget Interface
 
-	bool TakeKeyboardFocus() const;
+	UE_API bool TakeKeyboardFocus() const;
 
-	void OnInputTextChanged(const FText& InText);
+	UE_API void OnInputTextChanged(const FText& InText);
 
-	FReply OnKeyCharHandler(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) const;
+	UE_API FReply OnKeyCharHandler(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) const;
 
-	FReply OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& KeyPressed);
+	UE_API FReply OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& KeyPressed);
 	
-	void SetSuggestions(TArray<FString>& Elements, FText Highlight);
+	UE_API void SetSuggestions(TArray<FString>& Elements, FText Highlight);
 
-	void MarkActiveSuggestion();
+	UE_API void MarkActiveSuggestion();
 
-	void ClearSuggestions();
+	UE_API void ClearSuggestions();
 	
-	void CommitInput();
+	UE_API void CommitInput();
 
 private:
-	FString GetSanitizedCommand(const FString& InCommand) const;
+	UE_API FString GetSanitizedCommand(const FString& InCommand) const;
 
 private:
 	
@@ -152,3 +154,5 @@ private:
 	FOnTextCommitted OnTextCommitted;
 	FOnTextChanged OnTextChanged;
 };
+
+#undef UE_API

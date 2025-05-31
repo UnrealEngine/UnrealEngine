@@ -6,18 +6,20 @@
 
 #include "UVToolAction.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVToolEmitChangeAPI;
 class UUVToolSelectionAPI;
 class UInteractiveToolManager;
 
-UCLASS()
-class UVEDITORTOOLS_API UUVToolAction : public UObject
+UCLASS(MinimalAPI)
+class UUVToolAction : public UObject
 {
 	GENERATED_BODY()
 public:
 
-	virtual void Setup(UInteractiveToolManager* ToolManager);
-	virtual void Shutdown();
+	UE_API virtual void Setup(UInteractiveToolManager* ToolManager);
+	UE_API virtual void Shutdown();
 	virtual bool CanExecuteAction() const { return false;}
 	virtual bool ExecuteAction() { return false; }
 
@@ -32,3 +34,5 @@ protected:
 
 	virtual UInteractiveToolManager* GetToolManager() const { return ToolManager.Get(); }
 };
+
+#undef UE_API

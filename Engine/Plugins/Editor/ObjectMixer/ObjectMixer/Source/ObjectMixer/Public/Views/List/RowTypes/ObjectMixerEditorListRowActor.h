@@ -8,7 +8,9 @@
 #include "GameFramework/Actor.h"
 #include "SSceneOutliner.h"
 
-struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowActor : FActorTreeItem
+#define UE_API OBJECTMIXEREDITOR_API
+
+struct FObjectMixerEditorListRowActor : FActorTreeItem
 {
 	explicit FObjectMixerEditorListRowActor(
 		AActor* InObject, 
@@ -32,8 +34,10 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowActor : FActorTreeItem
 	TSoftObjectPtr<AActor> OverrideParent;
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
-	static const FSceneOutlinerTreeItemType Type;
-	virtual void OnVisibilityChanged(const bool bNewVisibility) override;
-	virtual FSceneOutlinerTreeItemID GetID() const override;
+	static UE_API const FSceneOutlinerTreeItemType Type;
+	UE_API virtual void OnVisibilityChanged(const bool bNewVisibility) override;
+	UE_API virtual FSceneOutlinerTreeItemID GetID() const override;
 	/* End ISceneOutlinerTreeItem Implementation */
 };
+
+#undef UE_API

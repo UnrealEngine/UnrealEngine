@@ -6,35 +6,37 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/AssetReferenceFilter.h"
 
+#define UE_API ASSETREFERENCERESTRICTIONS_API
+
 struct FAssetData;
 struct FDomainDatabase;
 struct FDomainData;
 
-class ASSETREFERENCERESTRICTIONS_API FDomainAssetReferenceFilter : public IAssetReferenceFilter
+class FDomainAssetReferenceFilter : public IAssetReferenceFilter
 {
 public:
-	FDomainAssetReferenceFilter(const FAssetReferenceFilterContext& Context, TSharedPtr<FDomainDatabase> InDomainDB);
-	~FDomainAssetReferenceFilter();
+	UE_API FDomainAssetReferenceFilter(const FAssetReferenceFilterContext& Context, TSharedPtr<FDomainDatabase> InDomainDB);
+	UE_API ~FDomainAssetReferenceFilter();
 
 	//~IAssetReferenceFilter interface
-	virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override;
+	UE_API virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override;
 	//~End of IAssetReferenceFilter
 
 	// Update any cached information for all filters
-	static void UpdateAllFilters();
+	static UE_API void UpdateAllFilters();
 private:
 	using FAssetDataInfo = TTuple<FAssetData, TSharedPtr<FDomainData>>;
 
-	bool PassesFilterImpl(const FAssetData& AssetData, FText& OutOptionalFailureReason) const;
-	bool IsCrossPluginReferenceAllowed(const FAssetDataInfo& ReferencingAssetDataInfo, const FAssetDataInfo& ReferencedAssetDataInfo) const;
+	UE_API bool PassesFilterImpl(const FAssetData& AssetData, FText& OutOptionalFailureReason) const;
+	UE_API bool IsCrossPluginReferenceAllowed(const FAssetDataInfo& ReferencingAssetDataInfo, const FAssetDataInfo& ReferencedAssetDataInfo) const;
 
-	void DetermineReferencingDomain();
+	UE_API void DetermineReferencingDomain();
 
 	/** Heuristic to find actual assets from preview assets (i.e., the material editor's preview material) */
-	void TryGetAssociatedAssetsFromPossiblyPreviewObject(UObject* PossiblyPreviewObject, TArray<FAssetData>& InOutAssetsToConsider) const;
+	UE_API void TryGetAssociatedAssetsFromPossiblyPreviewObject(UObject* PossiblyPreviewObject, TArray<FAssetData>& InOutAssetsToConsider) const;
 
 private:
-	static TArray<FDomainAssetReferenceFilter*> FilterInstances;
+	static UE_API TArray<FDomainAssetReferenceFilter*> FilterInstances;
 
 	TSharedPtr<FDomainDatabase> DomainDB;
 
@@ -43,3 +45,5 @@ private:
 
 	FText Failure_CouldNotDetermineDomain;
 };
+
+#undef UE_API

@@ -8,9 +8,11 @@
 
 #include "ScriptableToolsEditorModeSettings.generated.h"
 
+#define UE_API SCRIPTABLETOOLSEDITORMODE_API
 
-UCLASS(config = Editor)
-class SCRIPTABLETOOLSEDITORMODE_API UScriptableToolsModeCustomizationSettings : public UDeveloperSettings
+
+UCLASS(MinimalAPI, config = Editor)
+class UScriptableToolsModeCustomizationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -21,8 +23,8 @@ public:
 	virtual FName GetCategoryName() const { return FName("Plugins"); }
 	virtual FName GetSectionName() const { return FName("ScriptableTools"); }
 
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 
 public:
 
@@ -40,3 +42,5 @@ public:
 	bool RegisterAllTools() const {	return ToolRegistrationFilters.GetGroups().IsEmpty(); }
 
 };
+
+#undef UE_API

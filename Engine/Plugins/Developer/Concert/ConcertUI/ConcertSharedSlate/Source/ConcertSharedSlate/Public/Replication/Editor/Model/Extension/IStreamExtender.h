@@ -12,7 +12,7 @@ namespace UE::ConcertSharedSlate
 	class IStreamExtensionContext;
 
 	/** When an object is added to IEditableReplicationStreamModel, these functions are called to allow adding additional objects and properties. */
-	class CONCERTSHAREDSLATE_API IStreamExtender
+	class IStreamExtender
 	{
 	public:
 

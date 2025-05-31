@@ -19,8 +19,8 @@ class UEditorInteractiveToolsContext;
  * Data/api's that are meant to be used by the tools would usually be placed into
  * other, non-editor-only context objects (UUVToolLivePreviewAPI, etc).
  */
-UCLASS()
-class UVEDITOR_API UUVEditorInitializationContext : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVEditorInitializationContext : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:

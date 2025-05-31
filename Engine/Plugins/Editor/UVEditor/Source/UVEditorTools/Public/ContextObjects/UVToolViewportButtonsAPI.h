@@ -11,8 +11,8 @@
 /**
  * Allows tools to interact with buttons in the viewport
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVToolViewportButtonsAPI : public UUVToolContextObject
+UCLASS(MinimalAPI)
+class UUVToolViewportButtonsAPI : public UUVToolContextObject
 {
 	GENERATED_BODY()
 public:

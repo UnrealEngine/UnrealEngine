@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "LODManagerTool.generated.h"
 
+#define UE_API MESHLODTOOLSET_API
+
 class UPreviewGeometry;
 class UPreviewMesh;
 
@@ -17,22 +19,22 @@ class ULODManagerTool;
 /**
  *
  */
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class ULODManagerToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 USTRUCT()
-struct MESHLODTOOLSET_API FLODManagerLODInfo
+struct FLODManagerLODInfo
 {
 	GENERATED_BODY()
 
@@ -45,8 +47,8 @@ struct MESHLODTOOLSET_API FLODManagerLODInfo
 
 
 
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerLODProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class ULODManagerLODProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -74,8 +76,8 @@ public:
 
 
 
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerPreviewLODProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class ULODManagerPreviewLODProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -113,8 +115,8 @@ enum class ELODManagerToolActions
 
 
 
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class ULODManagerActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -122,13 +124,13 @@ public:
 	TWeakObjectPtr<ULODManagerTool> ParentTool;
 
 	void Initialize(ULODManagerTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(ELODManagerToolActions Action);
+	UE_API void PostAction(ELODManagerToolActions Action);
 
 };
 
 
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerHiResSourceModelActions : public ULODManagerActionPropertySet
+UCLASS(MinimalAPI)
+class ULODManagerHiResSourceModelActions : public ULODManagerActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -148,8 +150,8 @@ public:
 };
 
 
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerMaterialActions : public ULODManagerActionPropertySet
+UCLASS(MinimalAPI)
+class ULODManagerMaterialActions : public ULODManagerActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -188,24 +190,24 @@ public:
 /**
  * Mesh Attribute Editor Tool
  */
-UCLASS()
-class MESHLODTOOLSET_API ULODManagerTool : public UMultiSelectionMeshEditingTool, public ILODManagerToolChangeTarget
+UCLASS(MinimalAPI)
+class ULODManagerTool : public UMultiSelectionMeshEditingTool, public ILODManagerToolChangeTarget
 {
 	GENERATED_BODY()
 
 public:
-	ULODManagerTool();
+	UE_API ULODManagerTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
-	virtual void RequestAction(ELODManagerToolActions ActionType);
+	UE_API virtual void RequestAction(ELODManagerToolActions ActionType);
 
-	virtual void ApplyChange(const UE::Geometry::LODManagerHelper::FLODManagerToolChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const UE::Geometry::LODManagerHelper::FLODManagerToolChange* Change, bool bRevert) override;
 
 protected:
 
@@ -225,13 +227,13 @@ protected:
 
 public:
 	UFUNCTION()
-	void DeleteHiResSourceModel();
+	UE_API void DeleteHiResSourceModel();
 
 	UFUNCTION()
-	void MoveHiResToLOD0();
+	UE_API void MoveHiResToLOD0();
 
 	UFUNCTION()
-	void RemoveUnreferencedMaterials();
+	UE_API void RemoveUnreferencedMaterials();
 
 
 	struct FLODName
@@ -250,18 +252,18 @@ public:
 
 
 protected:
-	UStaticMesh* GetSingleStaticMesh();
+	UE_API UStaticMesh* GetSingleStaticMesh();
 
 	ELODManagerToolActions PendingAction = ELODManagerToolActions::NoAction;
 	
 
 	bool bLODInfoValid = false;
 	// captures the material list and triangle and vertex counts for the current configuration of lods
-	void UpdateLODInfo();
+	UE_API void UpdateLODInfo();
 
 	// maps pretty name in UI to description of the LOD
 	TMap<FString, FLODName> ActiveLODNames;
-	void UpdateLODNames();
+	UE_API void UpdateLODNames();
 
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> LODPreview;
@@ -270,17 +272,17 @@ protected:
 	TObjectPtr<UPreviewGeometry> LODPreviewLines;
 
 	bool bPreviewLODValid = false;
-	void UpdatePreviewLOD();
-	void UpdatePreviewLines(FLODMeshInfo& LODMeshInfo);
-	void ClearPreviewLines();
+	UE_API void UpdatePreviewLOD();
+	UE_API void UpdatePreviewLines(FLODMeshInfo& LODMeshInfo);
+	UE_API void ClearPreviewLines();
 
 	// returns the requested LOD as a dynamic mesh along with boundary edges.  Has internal cache
-	TUniquePtr<ULODManagerTool::FLODMeshInfo> GetLODMeshInfo(const FLODName& LODName);
+	UE_API TUniquePtr<ULODManagerTool::FLODMeshInfo> GetLODMeshInfo(const FLODName& LODName);
 
 	// For undo / redo system with our custom changes.  
 	TUniquePtr< UE::Geometry::LODManagerHelper::FLODManagerToolChange > ActiveChange;
-	void BeginChange(FText TransactionName);
-	void EndChange();
+	UE_API void BeginChange(FText TransactionName);
+	UE_API void EndChange();
 
 	// state information used for undo within the tool
 	TUniquePtr< UE::Geometry::LODManagerHelper::FProxyLODState>  ProxyLODState;
@@ -288,3 +290,5 @@ protected:
 	// cache of dynamic mesh representation for each lod, imported and renderdata.
 	TUniquePtr< UE::Geometry::LODManagerHelper::FDynamicMeshLODCache > DynamicMeshCache;
 };
+
+#undef UE_API

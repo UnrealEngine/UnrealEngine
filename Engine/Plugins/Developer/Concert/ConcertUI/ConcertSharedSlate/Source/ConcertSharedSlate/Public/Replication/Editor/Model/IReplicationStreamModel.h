@@ -17,7 +17,7 @@ namespace UE::ConcertSharedSlate
 	 * 
 	 * @see IEditableReplicationStreamModel 
 	 */
-	class CONCERTSHAREDSLATE_API IReplicationStreamModel : public TSharedFromThis<IReplicationStreamModel>
+	class IReplicationStreamModel : public TSharedFromThis<IReplicationStreamModel>
 	{
 	public:
 

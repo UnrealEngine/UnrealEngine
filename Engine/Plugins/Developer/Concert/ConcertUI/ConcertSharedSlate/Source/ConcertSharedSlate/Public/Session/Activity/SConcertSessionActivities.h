@@ -16,6 +16,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Layout/SExpandableArea.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 struct FConcertSessionActivity;
 struct FConcertClientInfo;
 struct FConcertPackageInfo;
@@ -45,7 +47,7 @@ enum class EConcertActivityFilterFlags
 ENUM_CLASS_FLAGS(EConcertActivityFilterFlags);
 
 /** Displays session activities in a table view. */
-class CONCERTSHAREDSLATE_API SConcertSessionActivities : public SCompoundWidget
+class SConcertSessionActivities : public SCompoundWidget
 {
 public:
 	
@@ -170,15 +172,15 @@ public:
 	 * Construct the recovery widget.
 	 * @param InArgs The widgets arguments and attributes.
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Requests and consumes more activities if needed and/or possible. */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/** Returns the activity selected or null if none is selected. */
-	TSharedPtr<FConcertSessionActivity> GetSelectedActivity() const;
+	UE_API TSharedPtr<FConcertSessionActivity> GetSelectedActivity() const;
 	/** Returns all selected activities */
-	TArray<TSharedPtr<FConcertSessionActivity>> GetSelectedActivities() const;
+	UE_API TArray<TSharedPtr<FConcertSessionActivity>> GetSelectedActivities() const;
 
 	/** Returns the total number of activities currently stored (no filter applied). */
 	int32 GetTotalActivityNum() const { return AllActivities.Num(); }
@@ -190,24 +192,24 @@ public:
 	int32 GetIgnoredActivityNum() const { return IgnoredActivityNum; }
 
 	/** Returns the most recent activity available, ignoring the current filter. */
-	TSharedPtr<FConcertSessionActivity> GetMostRecentActivity() const;
+	UE_API TSharedPtr<FConcertSessionActivity> GetMostRecentActivity() const;
 
 	/** Returns true if the column names is the last one (most right one). */
-	bool IsLastColumn(const FName& ColumnId) const;
+	UE_API bool IsLastColumn(const FName& ColumnId) const;
 
 	/** Clears all activities displayed. */
-	void ResetActivityList();
+	UE_API void ResetActivityList();
 
 	/** Append an activity to the view. Used to populate the view from a live session. */
-	void Append(TSharedPtr<FConcertSessionActivity> Activity);
+	UE_API void Append(TSharedPtr<FConcertSessionActivity> Activity);
 
 	/** Request the view to refresh. */
-	void RequestRefresh();
+	UE_API void RequestRefresh();
 
 	/** Asks the view to update the text search filter. */
-	FText UpdateTextFilter(const FText& InFilterText);
+	UE_API FText UpdateTextFilter(const FText& InFilterText);
 	
-	void OnColumnVisibilitySettingsChanged(const FColumnVisibilitySnapshot& ColumnSnapshot);
+	UE_API void OnColumnVisibilitySettingsChanged(const FColumnVisibilitySnapshot& ColumnSnapshot);
 	
 	const TAttribute<FText>& GetHighlightText() const { return HighlightText; }
 	const TAttribute<ETimeFormat>& GetTimeFormat() const { return TimeFormat; }
@@ -224,38 +226,38 @@ public:
 private:
 
 	// Widget creation
-	TSharedRef<SHeaderRow> CreateHeaderRow(const FArguments& InArgs);
-	TSharedRef<ITableRow> OnGenerateActivityRowWidget(TSharedPtr<FConcertSessionActivity> Item, const TSharedRef<STableViewBase>& OwnerTable);
-	void FetchActivities();
+	UE_API TSharedRef<SHeaderRow> CreateHeaderRow(const FArguments& InArgs);
+	UE_API TSharedRef<ITableRow> OnGenerateActivityRowWidget(TSharedPtr<FConcertSessionActivity> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API void FetchActivities();
 
 	// Filtering
-	EConcertActivityFilterFlags QueryActiveActivityFilters() const;
-	void OnActivityFilterUpdated();
-	bool PassesFilters(const FConcertSessionActivity& Activity);
+	UE_API EConcertActivityFilterFlags QueryActiveActivityFilters() const;
+	UE_API void OnActivityFilterUpdated();
+	UE_API bool PassesFilters(const FConcertSessionActivity& Activity);
 
 	// List view
-	void OnListViewScrolled(double InScrollOffset);
-	void OnListViewSelectionChanged(TSharedPtr<FConcertSessionActivity> InActivity, ESelectInfo::Type SelectInfo);
+	UE_API void OnListViewScrolled(double InScrollOffset);
+	UE_API void OnListViewSelectionChanged(TSharedPtr<FConcertSessionActivity> InActivity, ESelectInfo::Type SelectInfo);
 
 	// Search
-	void PopulateSearchStrings(const FConcertSessionActivity& Item, TArray<FString>& OutSearchStrings);
+	UE_API void PopulateSearchStrings(const FConcertSessionActivity& Item, TArray<FString>& OutSearchStrings);
 
 	// Details
-	void OnDetailsAreaExpansionChanged(bool bExpanded);
-	void UpdateDetailArea(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
-	void UpdateDetailsByEventPayload(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
-	void UpdateDetailsByRequest(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
+	UE_API void OnDetailsAreaExpansionChanged(bool bExpanded);
+	UE_API void UpdateDetailArea(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
+	UE_API void UpdateDetailsByEventPayload(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
+	UE_API void UpdateDetailsByRequest(TSharedPtr<FConcertSessionActivity> InSelectedActivity);
 	
-	void SetDetailsPanelVisibility(const SWidget* VisiblePanel);
-	void DisplayTransactionDetails(const FConcertSessionActivity& Activity, const FConcertTransactionEventBase& InTransaction);
-	void DisplayPackageDetails(const FConcertSessionActivity& Activity, int64 PackageRevision, const FConcertPackageInfo& PackageInfo);
+	UE_API void SetDetailsPanelVisibility(const SWidget* VisiblePanel);
+	UE_API void DisplayTransactionDetails(const FConcertSessionActivity& Activity, const FConcertTransactionEventBase& InTransaction);
+	UE_API void DisplayPackageDetails(const FConcertSessionActivity& Activity, int64 PackageRevision, const FConcertPackageInfo& PackageInfo);
 	
-	FText GetNoDetailsText() const;
+	UE_API FText GetNoDetailsText() const;
 	EVisibility GetDetailAreaVisibility() const { return DetailsAreaVisibility; }
 	SSplitter::ESizeRule GetDetailsAreaSizeRule() const { return bDetailsAreaExpanded ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent; }
 	
 	/** Invoked after all widget ticks get processed. Used to check if the user scrolled or not. */
-	void OnPostTick(float);
+	UE_API void OnPostTick(float);
 
 private:
 	
@@ -371,19 +373,19 @@ private:
  * Manages the various options exposed by SConcertSessionActivities widget such as enabling/disabling filtering,
  * changing the time format, etc.
  */
-class CONCERTSHAREDSLATE_API FConcertSessionActivitiesOptions : public TSharedFromThis<FConcertSessionActivitiesOptions>
+class FConcertSessionActivitiesOptions : public TSharedFromThis<FConcertSessionActivitiesOptions>
 {
 public:
 	
 	DECLARE_DELEGATE_OneParam(FExtendContextMenu, FMenuBuilder&)
 
 	/** Makes a status bar widget displaying the activity shown and the standard view options button. */
-	TSharedRef<SWidget> MakeStatusBar(TAttribute<int32> Total, TAttribute<int32> Displayed);
+	UE_API TSharedRef<SWidget> MakeStatusBar(TAttribute<int32> Total, TAttribute<int32> Displayed);
 	
 	/** Makes a standard View Options widget, displaying the eye ball icon and showing the possible options. */
-	TSharedRef<SWidget> MakeViewOptionsComboButton(TOptional<FExtendContextMenu> ExtendMenu = {});
+	UE_API TSharedRef<SWidget> MakeViewOptionsComboButton(TOptional<FExtendContextMenu> ExtendMenu = {});
 	/** Returns a Menu widgets containing the available options. */
-	TSharedRef<SWidget> MakeMenuWidget(TOptional<FExtendContextMenu> ExtendMenu = {});
+	UE_API TSharedRef<SWidget> MakeMenuWidget(TOptional<FExtendContextMenu> ExtendMenu = {});
 
 	/** Returns the time format option. */
 	ETimeFormat GetTimeFormat() const { return bDisplayRelativeTime ? ETimeFormat::Relative : ETimeFormat::Absolute; }
@@ -401,7 +403,7 @@ public:
 	EVisibility GetIgnoredActivitiesVisibility() const { return bDisplayIgnoredActivities ? EVisibility::Visible : EVisibility::Hidden; }
 
 	/** Invoked when an options is togged from the displayed menu widget. */
-	void OnOptionToggled(const FName CheckBoxId);
+	UE_API void OnOptionToggled(const FName CheckBoxId);
 
 	/** Enables the 'connection activity' filter check box. (Show Connection Activities). */
 	bool bEnableConnectionActivityFiltering = true;
@@ -430,3 +432,5 @@ public:
 	/** If ignored activity filtering is enabled, controls whether ignored activities are filtered out.*/
 	bool bDisplayIgnoredActivities = false;
 };
+
+#undef UE_API

@@ -4,21 +4,23 @@
 
 #include "Styling/SlateStyle.h"
 
-class OBJECTMIXEREDITOR_API FObjectMixerEditorStyle : FSlateStyleSet
+#define UE_API OBJECTMIXEREDITOR_API
+
+class FObjectMixerEditorStyle : FSlateStyleSet
 {
 public:
 
-	static void Initialize();
+	static UE_API void Initialize();
 
-	static void Shutdown();
+	static UE_API void Shutdown();
 
-	static void ReloadTextures();
+	static UE_API void ReloadTextures();
 
-	static const ISlateStyle& Get();
+	static UE_API const ISlateStyle& Get();
 
-	virtual const FName& GetStyleSetName() const override;
+	UE_API virtual const FName& GetStyleSetName() const override;
 
-	virtual const FSlateBrush* GetBrush(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const ISlateStyle* RequestingStyle = nullptr) const override;
+	UE_API virtual const FSlateBrush* GetBrush(const FName PropertyName, const ANSICHAR* Specifier = nullptr, const ISlateStyle* RequestingStyle = nullptr) const override;
 
 	template< typename WidgetStyleType >
 	static const WidgetStyleType& GetWidgetStyle(FName PropertyName, const ANSICHAR* Specifier = nullptr)
@@ -28,9 +30,11 @@ public:
 
 private:
 
-	static FString GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const ANSICHAR* Extension);
 	
-	static TSharedRef<FSlateStyleSet> Create();
+	static UE_API TSharedRef<FSlateStyleSet> Create();
 
-	static TSharedPtr<FSlateStyleSet> StyleInstance;
+	static UE_API TSharedPtr<FSlateStyleSet> StyleInstance;
 };
+
+#undef UE_API

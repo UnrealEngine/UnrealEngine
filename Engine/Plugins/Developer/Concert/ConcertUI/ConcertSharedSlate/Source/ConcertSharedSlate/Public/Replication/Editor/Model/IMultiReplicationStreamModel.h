@@ -10,7 +10,7 @@ namespace UE::ConcertSharedSlate
 	class IReplicationStreamModel;
 	
 	/** Model for UI displaying multiple streams at the same time. */
-	class CONCERTSHAREDSLATE_API IMultiReplicationStreamModel : public TSharedFromThis<IMultiReplicationStreamModel>
+	class IMultiReplicationStreamModel : public TSharedFromThis<IMultiReplicationStreamModel>
 	{
 	public:
 

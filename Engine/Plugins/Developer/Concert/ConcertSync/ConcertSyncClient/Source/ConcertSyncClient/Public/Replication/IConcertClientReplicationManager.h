@@ -12,6 +12,8 @@
 #include "Replication/Messages/Muting.h"
 #include "Replication/Messages/RestoreContent.h"
 
+#define UE_API CONCERTSYNCCLIENT_API
+
 template<typename ResultType>
 class TFuture;
 
@@ -52,7 +54,7 @@ namespace UE::ConcertSyncClient::Replication
  * Keeps a list of properties to send along with their send rules.
  * Tells the server which properties this client is interested in receiving.
  */
-class CONCERTSYNCCLIENT_API IConcertClientReplicationManager
+class IConcertClientReplicationManager
 {
 public:
 
@@ -82,9 +84,9 @@ public:
 	 */
 	virtual EStreamEnumerationResult ForEachRegisteredStream(TFunctionRef<EBreakBehavior(const FConcertReplicationStream& Stream)> Callback) const = 0;
 	/** @return Whether this manager has any registered streams (basically whether ForEachRegisteredStream returns EStreamEnumerationResult::Iterated). */
-	bool HasRegisteredStreams() const;
+	UE_API bool HasRegisteredStreams() const;
 	/** @return The streams registered with the server. */
-	TArray<FConcertReplicationStream> GetRegisteredStreams() const;
+	UE_API TArray<FConcertReplicationStream> GetRegisteredStreams() const;
 	
 	/**
 	 * Requests from the server to change the authority over some objects.
@@ -92,9 +94,9 @@ public:
 	 */
 	virtual TFuture<FConcertReplication_ChangeAuthority_Response> RequestAuthorityChange(FConcertReplication_ChangeAuthority_Request Args) = 0;
 	/** Util function that will request authority for all streams for the given objects. */
-	TFuture<FConcertReplication_ChangeAuthority_Response> TakeAuthorityOver(TConstArrayView<FSoftObjectPath> Objects);
+	UE_API TFuture<FConcertReplication_ChangeAuthority_Response> TakeAuthorityOver(TConstArrayView<FSoftObjectPath> Objects);
 	/** Util function that will let go over all authority of the given objects. */
-	TFuture<FConcertReplication_ChangeAuthority_Response> ReleaseAuthorityOf(TConstArrayView<FSoftObjectPath> Objects);
+	UE_API TFuture<FConcertReplication_ChangeAuthority_Response> ReleaseAuthorityOf(TConstArrayView<FSoftObjectPath> Objects);
 
 	enum class EAuthorityEnumerationResult { NoAuthorityAvailable, Iterated };
 	/**
@@ -107,7 +109,7 @@ public:
 	/** @return Whether this client has authority over ObjectPath for some stream. */
 	virtual bool HasAuthorityOver(const FSoftObjectPath& ObjectPath) const = 0;
 	/** @return All owned objects and associated owning streams. */
-	TMap<FSoftObjectPath, TSet<FGuid>> GetClientOwnedObjects() const;
+	UE_API TMap<FSoftObjectPath, TSet<FGuid>> GetClientOwnedObjects() const;
 
 	enum class ESyncControlEnumerationResult { NoneAvailable, Iterated };
 	/** Iterates through all objects the server told the client to replicate, which happens when this client has taken authority and another client wants to receive the data. */
@@ -117,7 +119,7 @@ public:
 	/** @return Whether this client has sync control for a specific object in a stream. */
 	virtual bool HasSyncControl(const FConcertObjectInStreamID& Object) const = 0;
 	/** Util for converting all sync controlled objects into a TSet. */
-	TSet<FConcertObjectInStreamID> GetSyncControlledObjects() const;
+	UE_API TSet<FConcertObjectInStreamID> GetSyncControlledObjects() const;
 
 	/**
 	 * Requests replication info about other clients, including the streams registered and which objects they have authority over (i.e. are sending).
@@ -137,12 +139,12 @@ public:
 	 */
 	virtual TFuture<FConcertReplication_ChangeMuteState_Response> ChangeMuteState(FConcertReplication_ChangeMuteState_Request Request) = 0;
 	/** Util function that will mute all of Objects. */
-	TFuture<FConcertReplication_ChangeMuteState_Response> MuteObjects(TConstArrayView<FSoftObjectPath> Objects, EConcertReplicationMuteOption Flags = EConcertReplicationMuteOption::ObjectAndSubobjects);
+	UE_API TFuture<FConcertReplication_ChangeMuteState_Response> MuteObjects(TConstArrayView<FSoftObjectPath> Objects, EConcertReplicationMuteOption Flags = EConcertReplicationMuteOption::ObjectAndSubobjects);
 	/** Util function that will unmute all of Objects. */
-	TFuture<FConcertReplication_ChangeMuteState_Response> UnmuteObjects(TSet<FSoftObjectPath> Objects, EConcertReplicationMuteOption Flags = EConcertReplicationMuteOption::ObjectAndSubobjects);
+	UE_API TFuture<FConcertReplication_ChangeMuteState_Response> UnmuteObjects(TSet<FSoftObjectPath> Objects, EConcertReplicationMuteOption Flags = EConcertReplicationMuteOption::ObjectAndSubobjects);
 	/** Gets the global mute state. */
 	virtual TFuture<FConcertReplication_QueryMuteState_Response> QueryMuteState(FConcertReplication_QueryMuteState_Request Request = {}) = 0;
-	TFuture<FConcertReplication_QueryMuteState_Response> QueryMuteState(TSet<FSoftObjectPath> Objects);
+	UE_API TFuture<FConcertReplication_QueryMuteState_Response> QueryMuteState(TSet<FSoftObjectPath> Objects);
 
 	/** Restore this client's stream content and authority to what a client had when they left. Only works if session has EConcertSyncSessionFlags::ShouldEnableReplicationActivities set. */
 	virtual TFuture<FConcertReplication_RestoreContent_Response> RestoreContent(FConcertReplication_RestoreContent_Request Request = {}) = 0;
@@ -190,3 +192,5 @@ public:
 	virtual ~IConcertClientReplicationManager() = default;
 };
 	
+
+#undef UE_API

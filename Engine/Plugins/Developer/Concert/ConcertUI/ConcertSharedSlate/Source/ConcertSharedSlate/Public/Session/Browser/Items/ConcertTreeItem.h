@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 
 /** Base class for everything displayed in session view */
-class CONCERTSHAREDSLATE_API FConcertTreeItem
+class FConcertTreeItem
 {
 public:
 

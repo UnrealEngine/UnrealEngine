@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API PROXYLODMESHREDUCTION_API
+
 struct FMeshDescription;
 
 
-class PROXYLODMESHREDUCTION_API IProxyLODParameterization
+class IProxyLODParameterization
 {
 public:
-	static TUniquePtr<IProxyLODParameterization> CreateTool();
+	static UE_API TUniquePtr<IProxyLODParameterization> CreateTool();
 	virtual ~IProxyLODParameterization(){}
 	
 	virtual bool ParameterizeMeshDescription(FMeshDescription& MeshDescription, 
@@ -60,3 +62,5 @@ public:
 		                     float&                   MaxStretch,
 		                     int32&                   NumCharts) const = 0;
 };
+
+#undef UE_API

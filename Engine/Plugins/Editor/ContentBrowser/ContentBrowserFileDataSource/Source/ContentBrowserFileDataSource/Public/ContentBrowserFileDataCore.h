@@ -4,6 +4,8 @@
 
 #include "ContentBrowserItemData.h"
 
+#define UE_API CONTENTBROWSERFILEDATASOURCE_API
+
 struct FContentBrowserDataFilter;
 class FContentBrowserFileItemDataPayload;
 class FContentBrowserFileItemDataPayload_Duplication;
@@ -133,11 +135,13 @@ namespace ContentBrowserFileData
 
 	CONTENTBROWSERFILEDATASOURCE_API bool GetFileItemAttributes(const FContentBrowserFileItemDataPayload& InFilePayload, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues);
 
-	class CONTENTBROWSERFILEDATASOURCE_API FDefaultFileActions
+	class FDefaultFileActions
 	{
 	public:
-		static bool ItemPassesFilter(const FName InFilePath, const FString& InFilename, const FContentBrowserDataFilter& InFilter, const bool bIsFile);
-		static bool GetItemAttribute(const FName InFilePath, const FString& InFilename, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue);
+		static UE_API bool ItemPassesFilter(const FName InFilePath, const FString& InFilename, const FContentBrowserDataFilter& InFilter, const bool bIsFile);
+		static UE_API bool GetItemAttribute(const FName InFilePath, const FString& InFilename, const bool InIncludeMetaData, const FName InAttributeKey, FContentBrowserItemDataAttributeValue& OutAttributeValue);
 	};
 
 }
+
+#undef UE_API

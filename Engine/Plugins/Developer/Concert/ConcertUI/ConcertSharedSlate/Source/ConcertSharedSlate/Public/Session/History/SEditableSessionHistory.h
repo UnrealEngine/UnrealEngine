@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,8 @@
 #include "Session/History/SSessionHistory.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+
+#define UE_API CONCERTSHAREDSLATE_API
 
 class SSessionHistory;
 struct FConcertSessionActivity;
@@ -25,7 +27,7 @@ struct FCanPerformActionResult
 };
 
 /** Allows activities in the session history to be deleted. */
-class CONCERTSHAREDSLATE_API SEditableSessionHistory : public SCompoundWidget
+class SEditableSessionHistory : public SCompoundWidget
 {
 public:
 
@@ -53,10 +55,10 @@ public:
 		SLATE_NAMED_SLOT(FArguments, StatusBar)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 	
 	//~ Begin SWidget Interface
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 	
 private:
@@ -70,19 +72,21 @@ private:
 	FCanPerformActionOnActivities CanUnmuteActivitiesFunc;
 	FRequestActivitiesAction UnmuteActivitiesFunc;
 
-	TSharedPtr<SWidget> OnContextMenuOpening();
+	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 	
-	FReply OnClickDeleteActivitiesButton() const;
-	FText GetDeleteActivitiesToolTip() const;
-	bool IsDeleteButtonEnabled() const;
+	UE_API FReply OnClickDeleteActivitiesButton() const;
+	UE_API FText GetDeleteActivitiesToolTip() const;
+	UE_API bool IsDeleteButtonEnabled() const;
 	
-	FReply OnClickMuteActivitesButton() const;
-	FText GetMuteActivitiesToolTip() const;
-	bool IsMuteButtonEnabled() const;
+	UE_API FReply OnClickMuteActivitesButton() const;
+	UE_API FText GetMuteActivitiesToolTip() const;
+	UE_API bool IsMuteButtonEnabled() const;
 	
-	FReply OnClickUnmuteActivitesButton() const;
-	FText GetUnmuteActivitiesToolTip() const;
-	bool IsUnmuteButtonEnabled() const;
+	UE_API FReply OnClickUnmuteActivitesButton() const;
+	UE_API FText GetUnmuteActivitiesToolTip() const;
+	UE_API bool IsUnmuteButtonEnabled() const;
 
-	FText GenerateTooltip(const FCanPerformActionOnActivities& CanPerformAction, FText SelectActivityToolTip, FText PerformActionToolTipFmt, FText CannotPerformActionToolTipFmt) const;
+	UE_API FText GenerateTooltip(const FCanPerformActionOnActivities& CanPerformAction, FText SelectActivityToolTip, FText PerformActionToolTipFmt, FText CannotPerformActionToolTipFmt) const;
 };
+
+#undef UE_API

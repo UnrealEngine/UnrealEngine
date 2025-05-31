@@ -8,6 +8,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CONCERTSHAREDSLATE_API
+
 class IConcertClient;
 
 namespace UE::ConcertSharedSlate
@@ -21,7 +23,7 @@ namespace UE::ConcertSharedSlate
 	 * If the client disconnects, the last known info is used.
 	 * If the client info is unknown, the widget will display an empty FConcertClientInfo;
 	 */
-	class CONCERTSHAREDSLATE_API SRemoteClientName : public SCompoundWidget
+	class SRemoteClientName : public SCompoundWidget
 	{
 	public:
 
@@ -40,7 +42,7 @@ namespace UE::ConcertSharedSlate
 			SLATE_ARGUMENT(FSlateFontInfo, Font)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 	private:
 
@@ -53,6 +55,8 @@ namespace UE::ConcertSharedSlate
 		 */
 		mutable TOptional<FConcertClientInfo> LastKnownClientInfo;
 
-		TOptional<FConcertClientInfo> GetClientInfo() const;
+		UE_API TOptional<FConcertClientInfo> GetClientInfo() const;
 	};
 }
+
+#undef UE_API

@@ -7,8 +7,8 @@
 
 #include "AssetDefinition_TextureRenderTarget2DArray.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_TextureRenderTarget2DArray : public UAssetDefinition_TextureRenderTarget
+UCLASS(MinimalAPI)
+class UAssetDefinition_TextureRenderTarget2DArray : public UAssetDefinition_TextureRenderTarget
 {
 	GENERATED_BODY()
 

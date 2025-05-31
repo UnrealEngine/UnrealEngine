@@ -7,7 +7,7 @@
 #include "ConcertTreeItem.h"
 
 /** Groups several FConcertSessionTreeItem */
-class CONCERTSHAREDSLATE_API FConcertGroupTreeItem : public FConcertTreeItem
+class FConcertGroupTreeItem : public FConcertTreeItem
 {
 public:
 

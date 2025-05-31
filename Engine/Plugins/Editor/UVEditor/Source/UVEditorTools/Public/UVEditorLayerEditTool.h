@@ -10,18 +10,20 @@
 
 #include "UVEditorLayerEditTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class UUVEditorToolMeshInput;
 class UUVEditorChannelEditTool;
 class UUVToolEmitChangeAPI;
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	// This is a pointer so that it can be updated under the builder without
 	// having to set it in the mode after initializing targets.
@@ -39,8 +41,8 @@ enum class EChannelEditToolAction
 };
 
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -49,8 +51,8 @@ public:
 	EChannelEditToolAction Action = EChannelEditToolAction::Add;
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditTargetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditTargetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -59,7 +61,7 @@ public:
 	FString Asset;
 
 	UFUNCTION()
-	const TArray<FString>& GetAssetNames();
+	UE_API const TArray<FString>& GetAssetNames();
 
 	UPROPERTY(EditAnywhere, Category = "UVChannels", meta = (DisplayName = "Target UV Channel", GetOptions = GetUVChannelNames, EditCondition = "bActionNeedsTarget", EditConditionHides = true, HideEditConditionToggle = true))
 	FString TargetChannel;
@@ -68,7 +70,7 @@ public:
 	FString ReferenceChannel;
 
 	UFUNCTION()
-	const TArray<FString>& GetUVChannelNames();
+	UE_API const TArray<FString>& GetUVChannelNames();
 
 	TArray<FString> UVChannelNames;
 	TArray<FString> UVAssetNames;
@@ -86,66 +88,66 @@ public:
 	bool bActionNeedsTarget = true;
 
 public:
-	void Initialize(
+	UE_API void Initialize(
 		const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn,
 		bool bInitializeSelection);
 
-	void SetUsageFlags(EChannelEditToolAction Action);
+	UE_API void SetUsageFlags(EChannelEditToolAction Action);
 
 	/**
 	 * Verify that the UV asset selection is valid
 	 * @param bUpdateIfInvalid if selection is not valid, reset UVAsset to Asset0 or empty if no assets exist
 	 * @return true if selection in UVAsset is an entry in UVAssetNames.
 	 */
-	bool ValidateUVAssetSelection(bool bUpdateIfInvalid);
+	UE_API bool ValidateUVAssetSelection(bool bUpdateIfInvalid);
 
 	/**
 	 * Verify that the UV channel selection is valid
 	 * @param bUpdateIfInvalid if selection is not valid, UVChannel to UV0 or empty if no UV channels exist
 	 * @return true if selection in UVChannel is an entry in UVChannelNamesList.
 	 */
-	bool ValidateUVChannelSelection(bool bUpdateIfInvalid);
+	UE_API bool ValidateUVChannelSelection(bool bUpdateIfInvalid);
 
 
 	/**
 	 * @return selected UV asset ID, or -1 if invalid selection
 	 */
-	int32 GetSelectedAssetID();
+	UE_API int32 GetSelectedAssetID();
 
 	/**
 	 * @param bForceToZeroOnFailure if true, then instead of returning -1 we return 0 so calling code can fallback to default UV paths
 	 * @param bUseReference if true, get the selected reference channel index, otherwise return the target channel's index.
 	 * @return selected UV channel index, or -1 if invalid selection, or 0 if invalid selection and bool bForceToZeroOnFailure = true
 	 */
-	int32 GetSelectedChannelIndex(bool bForceToZeroOnFailure = false, bool bUseReference = false);
+	UE_API int32 GetSelectedChannelIndex(bool bForceToZeroOnFailure = false, bool bUseReference = false);
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditAddProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditAddProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 	/* Placeholder for future per action settings */
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditCopyProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditCopyProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 	/* Placeholder for future per action settings */
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditDeleteProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditDeleteProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 	/* Placeholder for future per action settings */
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -153,17 +155,17 @@ public:
 	TWeakObjectPtr<UUVEditorChannelEditTool> ParentTool;
 
 	void Initialize(UUVEditorChannelEditTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EChannelEditToolAction Action);
+	UE_API void PostAction(EChannelEditToolAction Action);
 	
 	UFUNCTION(CallInEditor, Category = Actions)
-	void Apply();
+	UE_API void Apply();
 };
 
 /**
  *
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorChannelEditTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UUVEditorChannelEditTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 
@@ -177,28 +179,28 @@ public:
 		Targets = TargetsIn;
 	}
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	void RequestAction(EChannelEditToolAction ActionType);
-	EChannelEditToolAction ActiveAction() const;
+	UE_API void RequestAction(EChannelEditToolAction ActionType);
+	UE_API EChannelEditToolAction ActiveAction() const;
 
 
 protected:
-	void ApplyVisbleChannelChange();
-	void UpdateChannelSelectionProperties(int32 ChangingAsset);
+	UE_API void ApplyVisbleChannelChange();
+	UE_API void UpdateChannelSelectionProperties(int32 ChangingAsset);
 
-	void AddChannel();
-	void CopyChannel();
-	void DeleteChannel();
+	UE_API void AddChannel();
+	UE_API void CopyChannel();
+	UE_API void DeleteChannel();
 	int32 ActiveAsset;
 	int32 ActiveChannel;
 	int32 ReferenceChannel;
@@ -254,5 +256,7 @@ protected:
 	TArray<FActionHistoryItem> AnalyticsActionHistory;
 	UE::Geometry::UVEditorAnalytics::FTargetAnalytics InputTargetAnalytics;
 	FDateTime ToolStartTimeAnalytics;
-	void RecordAnalytics();
+	UE_API void RecordAnalytics();
 };
+
+#undef UE_API

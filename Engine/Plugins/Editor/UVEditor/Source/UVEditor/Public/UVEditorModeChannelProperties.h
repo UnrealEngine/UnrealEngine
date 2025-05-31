@@ -9,6 +9,8 @@
 
 #include "UVEditorModeChannelProperties.generated.h"
 
+#define UE_API UVEDITOR_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 class UInteractiveToolPropertySet;
@@ -18,8 +20,8 @@ class UUVEditorToolMeshInput;
 /**
  * UV Layer Settings for the UVEditorMode
  */
-UCLASS()
-class UVEDITOR_API UUVEditorUVChannelProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorUVChannelProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -28,13 +30,13 @@ public:
 	FString Asset;
 
 	UFUNCTION()
-	const TArray<FString>& GetAssetNames();
+	UE_API const TArray<FString>& GetAssetNames();
 
 	UPROPERTY(EditAnywhere, Category = UVChannel, meta = (DisplayName = "UV Channel", GetOptions = GetUVChannelNames))
 	FString UVChannel;
 
 	UFUNCTION()
-	const TArray<FString>& GetUVChannelNames();
+	UE_API const TArray<FString>& GetUVChannelNames();
 
 	TArray<FString> UVChannelNames;
 	TArray<FString> UVAssetNames;
@@ -44,7 +46,7 @@ public:
 
 
 public:
-	void Initialize(
+	UE_API void Initialize(
 		TArray<TObjectPtr<UToolTarget>>& TargetObjects,
 		TArray<TSharedPtr<UE::Geometry::FDynamicMesh3>> AppliedCanonicalMeshes,
 		bool bInitializeSelection);
@@ -54,24 +56,26 @@ public:
 	 * @param bUpdateIfInvalid if selection is not valid, reset UVAsset to Asset0 or empty if no assets exist
 	 * @return true if selection in UVAsset is an entry in UVAssetNames.
 	 */
-	bool ValidateUVAssetSelection(bool bUpdateIfInvalid);
+	UE_API bool ValidateUVAssetSelection(bool bUpdateIfInvalid);
 
 	/**
 	 * Verify that the UV channel selection is valid
 	 * @param bUpdateIfInvalid if selection is not valid, UVChannel to UV0 or empty if no UV channels exist
 	 * @return true if selection in UVChannel is an entry in UVChannelNamesList.
 	 */
-	bool ValidateUVChannelSelection(bool bUpdateIfInvalid);
+	UE_API bool ValidateUVChannelSelection(bool bUpdateIfInvalid);
 
 
 	/**
 	 * @return selected UV asset ID, or -1 if invalid selection
 	 */
-	int32 GetSelectedAssetID();
+	UE_API int32 GetSelectedAssetID();
 
 	/**
 	 * @param bForceToZeroOnFailure if true, then instead of returning -1 we return 0 so calling code can fallback to default UV paths
 	 * @return selected UV channel index, or -1 if invalid selection, or 0 if invalid selection and bool bForceToZeroOnFailure = true
 	 */
-	int32 GetSelectedChannelIndex(bool bForceToZeroOnFailure = false);
+	UE_API int32 GetSelectedChannelIndex(bool bForceToZeroOnFailure = false);
 };
+
+#undef UE_API

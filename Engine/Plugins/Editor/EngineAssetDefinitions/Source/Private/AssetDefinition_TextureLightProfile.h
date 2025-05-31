@@ -7,8 +7,8 @@
 
 #include "AssetDefinition_TextureLightProfile.generated.h"
 
-UCLASS()
-class ENGINEASSETDEFINITIONS_API UAssetDefinition_TextureLightProfile : public UAssetDefinition_Texture
+UCLASS(MinimalAPI)
+class UAssetDefinition_TextureLightProfile : public UAssetDefinition_Texture
 {
 	GENERATED_BODY()
 

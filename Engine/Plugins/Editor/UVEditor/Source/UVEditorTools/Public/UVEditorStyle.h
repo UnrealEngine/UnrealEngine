@@ -5,20 +5,24 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 /**
  * Slate style set for UV Editor
  */
-class UVEDITORTOOLS_API FUVEditorStyle
+class FUVEditorStyle
 	: public FSlateStyleSet
 {
 public:
-	static FName StyleName;
+	static UE_API FName StyleName;
 
 	/** Access the singleton instance for this style set */
-	static FUVEditorStyle& Get();
+	static UE_API FUVEditorStyle& Get();
 
 private:
 
-	FUVEditorStyle();
-	~FUVEditorStyle();
+	UE_API FUVEditorStyle();
+	UE_API ~FUVEditorStyle();
 };
+
+#undef UE_API

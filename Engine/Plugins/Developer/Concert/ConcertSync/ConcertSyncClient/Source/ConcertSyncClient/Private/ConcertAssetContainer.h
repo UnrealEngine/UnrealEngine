@@ -18,8 +18,8 @@ class UFont;
 /**
  * Asset container for VREditor.
  */
-UCLASS()
-class CONCERTSYNCCLIENT_API UConcertAssetContainer : public UDataAsset
+UCLASS(MinimalAPI)
+class UConcertAssetContainer : public UDataAsset
 {
 	GENERATED_BODY()
 

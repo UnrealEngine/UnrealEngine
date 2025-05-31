@@ -5,7 +5,9 @@
 
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
-class UVEDITORTOOLS_API FUVEditorUXSettings
+
+#define UE_API UVEDITORTOOLS_API
+class FUVEditorUXSettings
 {
 public:
 	// The following are UV Editor specific style items that don't, strictly, matter to the SlateStyleSet,
@@ -15,110 +17,110 @@ public:
 
 	// The ScaleFactor just scales the mesh up. Scaling the mesh up makes it easier to zoom in
 	// further into the display before getting issues with the camera near plane distance.
-	static const float UVMeshScalingFactor;
+	static UE_API const float UVMeshScalingFactor;
 
 	// Position to place the 2D camera far plane relative to world z
-	static const float CameraFarPlaneWorldZ;
+	static UE_API const float CameraFarPlaneWorldZ;
 
 	// The near plane gets positioned some proportion to z = 0. We don't use a constant value because our depth offset values are percentage-based
 	// Lower proportion move the plane nearer to world z
 	// Note: This serves as an upper bound for all other depth offsets - higher than this value risks being clipped
-	static const float CameraNearPlaneProportionZ;;
+	static UE_API const float CameraNearPlaneProportionZ;;
 
 
 	// 2D Unwrap Display Properties
-	static const float UnwrapTriangleOpacity;
-	static const float UnwrapTriangleDepthOffset;
-	static const float UnwrapTriangleOpacityWithBackground;
+	static UE_API const float UnwrapTriangleOpacity;
+	static UE_API const float UnwrapTriangleDepthOffset;
+	static UE_API const float UnwrapTriangleOpacityWithBackground;
 
-	static const float WireframeDepthOffset;
-	static const float UnwrapBoundaryHueShift;
-	static const float UnwrapBoundarySaturation;
-	static const float UnwrapBoundaryValue;
-	static const FColor UnwrapTriangleFillColor;
-	static const FColor UnwrapTriangleWireframeColor;
+	static UE_API const float WireframeDepthOffset;
+	static UE_API const float UnwrapBoundaryHueShift;
+	static UE_API const float UnwrapBoundarySaturation;
+	static UE_API const float UnwrapBoundaryValue;
+	static UE_API const FColor UnwrapTriangleFillColor;
+	static UE_API const FColor UnwrapTriangleWireframeColor;
 
-	static FLinearColor GetTriangleColorByTargetIndex(int32 TargetIndex);
-	static FLinearColor GetWireframeColorByTargetIndex(int32 TargetIndex);
-	static FLinearColor GetBoundaryColorByTargetIndex(int32 TargetIndex);
+	static UE_API FLinearColor GetTriangleColorByTargetIndex(int32 TargetIndex);
+	static UE_API FLinearColor GetWireframeColorByTargetIndex(int32 TargetIndex);
+	static UE_API FLinearColor GetBoundaryColorByTargetIndex(int32 TargetIndex);
 
 	// Provides a color blindness friendly ramp for visualizing metrics and other data
 	// Domain is [0 , 1]
-	static FColor MakeCividisColorFromScalar(float Scalar);
+	static UE_API FColor MakeCividisColorFromScalar(float Scalar);
 
 	// Provides a color blindness friendly ramp for visualizing diverging metrics and other data
 	// Domain is [-0.5, 0.5] 
-	static FColor MakeTurboColorFromScalar(float Scalar);
+	static UE_API FColor MakeTurboColorFromScalar(float Scalar);
 
 	// Wireframe Properties
-	static const float WireframeThickness;
-	static const float BoundaryEdgeThickness;
+	static UE_API const float WireframeThickness;
+	static UE_API const float BoundaryEdgeThickness;
 
 	// Selection Highlighting Properties
-	static const float SelectionTriangleOpacity;
-	static const FColor SelectionTriangleFillColor;
-	static const FColor SelectionTriangleWireframeColor;
+	static UE_API const float SelectionTriangleOpacity;
+	static UE_API const FColor SelectionTriangleFillColor;
+	static UE_API const FColor SelectionTriangleWireframeColor;
 
-	static const float SelectionHoverTriangleOpacity;
-	static const FColor SelectionHoverTriangleFillColor;
-	static const FColor SelectionHoverTriangleWireframeColor;
+	static UE_API const float SelectionHoverTriangleOpacity;
+	static UE_API const FColor SelectionHoverTriangleFillColor;
+	static UE_API const FColor SelectionHoverTriangleWireframeColor;
 
-	static const float LivePreviewHighlightThickness;
-	static const float LivePreviewHighlightPointSize;
-	static const float LivePreviewHighlightDepthOffset;
+	static UE_API const float LivePreviewHighlightThickness;
+	static UE_API const float LivePreviewHighlightPointSize;
+	static UE_API const float LivePreviewHighlightDepthOffset;
 
-	static const float SelectionLineThickness;
-	static const float SelectionPointThickness;
-	static const float SelectionWireframeDepthBias;
-	static const float SelectionTriangleDepthBias;
-	static const float SelectionHoverWireframeDepthBias;
-	static const float SelectionHoverTriangleDepthBias;
+	static UE_API const float SelectionLineThickness;
+	static UE_API const float SelectionPointThickness;
+	static UE_API const float SelectionWireframeDepthBias;
+	static UE_API const float SelectionTriangleDepthBias;
+	static UE_API const float SelectionHoverWireframeDepthBias;
+	static UE_API const float SelectionHoverTriangleDepthBias;
 
-	static const FColor LivePreviewExistingSeamColor;
-	static const float LivePreviewExistingSeamThickness;
-	static const float LivePreviewExistingSeamDepthBias;
+	static UE_API const FColor LivePreviewExistingSeamColor;
+	static UE_API const float LivePreviewExistingSeamThickness;
+	static UE_API const float LivePreviewExistingSeamDepthBias;
 
 	// These are currently used by the seam tool but can be generally used by
 	// tools for displaying paths.
-	static const FColor ToolLockedCutPathColor;
-	static const FColor ToolLockedJoinPathColor;
-	static const float ToolLockedPathThickness;
-	static const float ToolLockedPathDepthBias;
-	static const FColor ToolExtendCutPathColor;
-	static const FColor ToolExtendJoinPathColor;
-	static const float ToolExtendPathThickness;
-	static const float ToolExtendPathDepthBias;
-	static const FColor ToolCompletionPathColor;
+	static UE_API const FColor ToolLockedCutPathColor;
+	static UE_API const FColor ToolLockedJoinPathColor;
+	static UE_API const float ToolLockedPathThickness;
+	static UE_API const float ToolLockedPathDepthBias;
+	static UE_API const FColor ToolExtendCutPathColor;
+	static UE_API const FColor ToolExtendJoinPathColor;
+	static UE_API const float ToolExtendPathThickness;
+	static UE_API const float ToolExtendPathDepthBias;
+	static UE_API const FColor ToolCompletionPathColor;
 
-	static const float ToolPointSize;
+	static UE_API const float ToolPointSize;
 
 	// Sew Action styling
-	static const float SewLineHighlightThickness;
-	static const float SewLineDepthOffset;
-	static const FColor SewSideLeftColor;
-	static const FColor SewSideRightColor;
+	static UE_API const float SewLineHighlightThickness;
+	static UE_API const float SewLineDepthOffset;
+	static UE_API const FColor SewSideLeftColor;
+	static UE_API const FColor SewSideRightColor;
 
 	// Grid 
-	static const float AxisThickness;
-	static const float GridMajorThickness;
-	static const FColor XAxisColor;
-	static const FColor YAxisColor;
-	static const FColor RulerXColor;
-	static const FColor RulerYColor;
-	static const FColor GridMajorColor;
-	static const FColor GridMinorColor;
-	static const int32 GridSubdivisionsPerLevel;
-	static const int32 GridLevels;
-	static const int32 RulerSubdivisionLevel;
+	static UE_API const float AxisThickness;
+	static UE_API const float GridMajorThickness;
+	static UE_API const FColor XAxisColor;
+	static UE_API const FColor YAxisColor;
+	static UE_API const FColor RulerXColor;
+	static UE_API const FColor RulerYColor;
+	static UE_API const FColor GridMajorColor;
+	static UE_API const FColor GridMinorColor;
+	static UE_API const int32 GridSubdivisionsPerLevel;
+	static UE_API const int32 GridLevels;
+	static UE_API const int32 RulerSubdivisionLevel;
 
 	// Pivots
-	static const int32 PivotCircleNumSides;
-	static const float PivotCircleRadius;
-	static const float PivotLineThickness;
-	static const FColor PivotLineColor;
+	static UE_API const int32 PivotCircleNumSides;
+	static UE_API const float PivotCircleRadius;
+	static UE_API const float PivotLineThickness;
+	static UE_API const FColor PivotLineColor;
 
 	// Background
-	static const float BackgroundQuadDepthOffset;
+	static UE_API const float BackgroundQuadDepthOffset;
 
 	//---------------------------
 	//  Common Utility Methods
@@ -136,7 +138,7 @@ public:
 	 *
 	 * Like other world-UV conversion functions, clients should not know about the details of this conversion.
 	 */
-	static FVector3d ExternalUVToUnwrapWorldPosition(const FVector2f& UV);
+	static UE_API FVector3d ExternalUVToUnwrapWorldPosition(const FVector2f& UV);
 
 	/**
 	 * Converts from point in unwrap world space, to UV value as displayed to user or seen before import. This
@@ -145,17 +147,17 @@ public:
 	 *
 	 * Like other world-UV conversion functions, clients should not know about the details of this conversion.
 	 */
-	static FVector2f UnwrapWorldPositionToExternalUV(const FVector3d& VertPosition);
+	static UE_API FVector2f UnwrapWorldPositionToExternalUV(const FVector3d& VertPosition);
 
 	/**
 	 * Converts from UV value as displayed to user or seen before import, to UV as stored on a mesh in Unreal.
 	 */
-	static FVector2f ExternalUVToInternalUV(const FVector2f& UV);
+	static UE_API FVector2f ExternalUVToInternalUV(const FVector2f& UV);
 
 	/**
 	 * Converts from UV as stored on a mesh in Unreal to UV as displayed to user or seen in an external program.
 	 */
-	static FVector2f InternalUVToExternalUV(const FVector2f& UV);
+	static UE_API FVector2f InternalUVToExternalUV(const FVector2f& UV);
 
 	/**
 	 * Convert from UV as stored on a mesh in Unreal to world position in the UV editor unwrap world. This allows
@@ -163,7 +165,7 @@ public:
 	 * 
 	 * Like other world-UV conversion functions, clients should not know about the details of this conversion.
 	 */
-	static FVector3d UVToVertPosition(const FVector2f& UV);
+	static UE_API FVector3d UVToVertPosition(const FVector2f& UV);
 
 	/**
 	 * Converts from position in UV editor unwrap world to UV value as stored on a mesh in Unreal. This allows
@@ -171,23 +173,25 @@ public:
 	 * 
 	 * Like other world-UV conversion functions, clients should not know about the details of this conversion.
 	 */
-	static FVector2f VertPositionToUV(const FVector3d& VertPosition);
+	static UE_API FVector2f VertPositionToUV(const FVector3d& VertPosition);
 
 
 	//--------------------------------
 	// CVARs for Experimental Features
 	//--------------------------------
 
-	static TAutoConsoleVariable<int32> CVarEnablePrototypeUDIMSupport;
+	static UE_API TAutoConsoleVariable<int32> CVarEnablePrototypeUDIMSupport;
 
 	//--------------------------------
 	// Values for Snapping
 	//--------------------------------
-	static float LocationSnapValue(int32 LocationSnapMenuIndex);
-	static int32 MaxLocationSnapValue();
+	static UE_API float LocationSnapValue(int32 LocationSnapMenuIndex);
+	static UE_API int32 MaxLocationSnapValue();
 
 private:
 
-	FUVEditorUXSettings();
-	~FUVEditorUXSettings();
+	UE_API FUVEditorUXSettings();
+	UE_API ~FUVEditorUXSettings();
 };
+
+#undef UE_API

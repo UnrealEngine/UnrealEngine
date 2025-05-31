@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -30,7 +30,7 @@ namespace UE::ConcertSharedSlate
 	};
 	
 	/** A special reassignment view which shows the display object and all its children. */
-	class CONCERTSHAREDSLATE_API ICategoryRow
+	class ICategoryRow
 	{
 	public:
 

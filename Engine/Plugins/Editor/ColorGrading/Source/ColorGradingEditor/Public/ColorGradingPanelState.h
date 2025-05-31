@@ -10,7 +10,7 @@
  * Stores the state of the color grading panel UI that can be reloaded in cases where the panel or any of its elements
  * are reloaded (such as when the containing drawer is reopened or docked)
  */
-struct COLORGRADINGEDITOR_API FColorGradingPanelState
+struct FColorGradingPanelState
 {
 	/** The objects that are selected in the list */
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;

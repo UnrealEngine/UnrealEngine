@@ -9,7 +9,9 @@
 #include "SSceneOutliner.h"
 #include "UObject/Object.h"
 
-struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowUObject : ISceneOutlinerTreeItem
+#define UE_API OBJECTMIXEREDITOR_API
+
+struct FObjectMixerEditorListRowUObject : ISceneOutlinerTreeItem
 {	
 	explicit FObjectMixerEditorListRowUObject(
 		UObject* InObject, 
@@ -31,10 +33,12 @@ struct OBJECTMIXEREDITOR_API FObjectMixerEditorListRowUObject : ISceneOutlinerTr
 	const FObjectKey ID;
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
-	static const FSceneOutlinerTreeItemType Type;
-	virtual FString GetDisplayString() const override;
+	static UE_API const FSceneOutlinerTreeItemType Type;
+	UE_API virtual FString GetDisplayString() const override;
 	virtual bool CanInteract() const override { return true; }
 	virtual bool IsValid() const override { return !ObjectSoftPtr.IsNull(); }
 	virtual FSceneOutlinerTreeItemID GetID() const override { return ID; }
 	/* End ISceneOutlinerTreeItem Implementation */
 };
+
+#undef UE_API

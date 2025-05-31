@@ -7,6 +7,8 @@
 #include "BasicElementSet.h"
 #include "BasicLineSetComponent.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 class FBasicLineSetSceneProxy;
 
 
@@ -26,29 +28,29 @@ class FBasicLineSetSceneProxy;
  */
 
 /** Base class for component specific functionality independent of the type of line stored in the component. */
-UCLASS()
-class UVEDITORTOOLS_API UBasicLineSetComponentBase : public UMeshComponent
+UCLASS(MinimalAPI)
+class UBasicLineSetComponentBase : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UBasicLineSetComponentBase();
+	UE_API UBasicLineSetComponentBase();
 
 	/** Clears the component state and marks component as dirty. */
-	void ClearComponent();
+	UE_API void ClearComponent();
 
 	/** Specify material that handles lines. */
-	void SetLineMaterial(UMaterialInterface* InLineMaterial);
+	UE_API void SetLineMaterial(UMaterialInterface* InLineMaterial);
 
 	/** Set per line material parameters that are uniform for all lines. */
-	void SetLineSetParameters(FColor InColor, float InSize, float InDepthBias);
+	UE_API void SetLineSetParameters(FColor InColor, float InSize, float InDepthBias);
 
 	/** Set per line material Line Color parameter that is uniform for all lines */
-	void SetColor(FColor InColor);
+	UE_API void SetColor(FColor InColor);
 
 	/** Set per line material Line Size/Thickness parameter that is uniform for all lines */
-	void SetLineThickness(float InSize);
+	UE_API void SetLineThickness(float InSize);
 
 protected:
 
@@ -105,8 +107,8 @@ protected:
 };
 
 /** Instantiation of a basic line set component in 2D using FVector2f for line positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic2DLineSetComponent final : public UBasicLineSetComponentBase, public TBasicElementSet<FVector2f, 2>
+UCLASS(MinimalAPI)
+class UBasic2DLineSetComponent final : public UBasicLineSetComponentBase, public TBasicElementSet<FVector2f, 2>
 {
 	GENERATED_BODY()
 
@@ -121,7 +123,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -134,8 +136,8 @@ private:
 };
 
 /** Instantiation of a basic line set component in 3D using FVector3f for line positions. */
-UCLASS()
-class UVEDITORTOOLS_API UBasic3DLineSetComponent final : public UBasicLineSetComponentBase, public TBasicElementSet<FVector3f, 2>
+UCLASS(MinimalAPI)
+class UBasic3DLineSetComponent final : public UBasicLineSetComponentBase, public TBasicElementSet<FVector3f, 2>
 {
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ public:
 private:
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy * CreateSceneProxy() override;
 
 	//~ USceneComponent Interface.
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override
@@ -161,3 +163,5 @@ private:
 
 	friend class FBasicLineSetSceneProxy;
 };
+
+#undef UE_API

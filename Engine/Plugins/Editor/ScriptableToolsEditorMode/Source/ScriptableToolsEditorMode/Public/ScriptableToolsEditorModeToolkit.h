@@ -9,6 +9,8 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "StatusBarSubsystem.h"
 
+#define UE_API SCRIPTABLETOOLSEDITORMODE_API
+
 
 class IDetailsView;
 class SButton;
@@ -16,77 +18,77 @@ class STextBlock;
 class UBlueprint;
 class UBaseScriptableToolBuilder;
 
-class SCRIPTABLETOOLSEDITORMODE_API FScriptableToolsEditorModeToolkit : public FModeToolkit
+class FScriptableToolsEditorModeToolkit : public FModeToolkit
 {
 public:
 
-	FScriptableToolsEditorModeToolkit();
-	~FScriptableToolsEditorModeToolkit();
+	UE_API FScriptableToolsEditorModeToolkit();
+	UE_API ~FScriptableToolsEditorModeToolkit();
 	
 	/** FModeToolkit interface */
-	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
+	UE_API virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 
 	/** IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
 	virtual TSharedPtr<class SWidget> GetInlineContent() const override { return ToolkitWidget; }
 
 	// initialize toolkit widgets that need to wait until mode is initialized/entered
-	virtual void InitializeAfterModeSetup();
+	UE_API virtual void InitializeAfterModeSetup();
 
 	// set/clear notification message area
-	virtual void PostNotification(const FText& Message);
-	virtual void ClearNotification();
+	UE_API virtual void PostNotification(const FText& Message);
+	UE_API virtual void ClearNotification();
 
 	// set/clear warning message area
-	virtual void PostWarning(const FText& Message);
-	virtual void ClearWarning();
+	UE_API virtual void PostWarning(const FText& Message);
+	UE_API virtual void ClearWarning();
 
 	// Async Tool Loading
-	void StartAsyncToolLoading();
-	void SetAsyncProgress(float PercentLoaded);
-	void EndAsyncToolLoading();
-	bool AreToolsLoading() const;
-	TOptional<float> GetToolPercentLoaded() const;
+	UE_API void StartAsyncToolLoading();
+	UE_API void SetAsyncProgress(float PercentLoaded);
+	UE_API void EndAsyncToolLoading();
+	UE_API bool AreToolsLoading() const;
+	UE_API TOptional<float> GetToolPercentLoaded() const;
 
 	/** Returns the Mode specific tabs in the mode toolbar **/ 
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
-	virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
-	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
-	virtual void OnToolPaletteChanged(FName PaletteName) override;
+	UE_API virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
+	UE_API virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
+	UE_API virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
+	UE_API virtual void OnToolPaletteChanged(FName PaletteName) override;
 	virtual bool HasIntegratedToolPalettes() const override { return false; }
 	virtual bool HasExclusiveToolPalettes() const override { return false; }
 
 	virtual FText GetActiveToolDisplayName() const override { return ActiveToolName; }
 	virtual FText GetActiveToolMessage() const override { return ActiveToolMessage; }
 
-	virtual void EnableShowRealtimeWarning(bool bEnable);
+	UE_API virtual void EnableShowRealtimeWarning(bool bEnable);
 
-	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
-	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 
-	virtual void CustomizeModeDetailsViewArgs(FDetailsViewArgs& ArgsInOut) override;
+	UE_API virtual void CustomizeModeDetailsViewArgs(FDetailsViewArgs& ArgsInOut) override;
 
-	void OnActiveViewportChanged(TSharedPtr<IAssetViewport>, TSharedPtr<IAssetViewport> );
+	UE_API void OnActiveViewportChanged(TSharedPtr<IAssetViewport>, TSharedPtr<IAssetViewport> );
 
-	virtual void InvokeUI() override;
+	UE_API virtual void InvokeUI() override;
 
-	virtual void ForceToolPaletteRebuild();
+	UE_API virtual void ForceToolPaletteRebuild();
 
-	void GetActiveToolPaletteNames(TArray<FName>& OutPaletteNames);
+	UE_API void GetActiveToolPaletteNames(TArray<FName>& OutPaletteNames);
 
 protected:
 
 	/** FModeToolkit interface */
-	virtual void RebuildModeToolBar() override;
-	virtual bool ShouldShowModeToolbar() const override;
+	UE_API virtual void RebuildModeToolBar() override;
+	UE_API virtual bool ShouldShowModeToolbar() const override;
 
-	void RebuildModeToolPaletteWidgets();
-	void RebuildModeToolkitBuilderPalettes();
+	UE_API void RebuildModeToolPaletteWidgets();
+	UE_API void RebuildModeToolkitBuilderPalettes();
 
 
 private:
-	const static TArray<FName> PaletteNames_Standard;
+	UE_API const static TArray<FName> PaletteNames_Standard;
 
 	FText ActiveToolName;
 	FText ActiveToolMessage;
@@ -94,10 +96,10 @@ private:
 	const FSlateBrush* ActiveToolIcon = nullptr;
 
 	TSharedPtr<SWidget> ToolkitWidget;
-	void UpdateActiveToolProperties();
-	void InvalidateCachedDetailPanelState(UObject* ChangedObject);
+	UE_API void UpdateActiveToolProperties();
+	UE_API void InvalidateCachedDetailPanelState(UObject* ChangedObject);
 	
-	void RegisterPalettes();
+	UE_API void RegisterPalettes();
 	FDelegateHandle ActivePaletteChangedHandle;
 
 	TSharedPtr<SWidget> ViewportOverlayWidget;
@@ -121,7 +123,7 @@ private:
 	TSharedPtr<SWidget> ToolPaletteLoadBar;
 
 	bool bShowRealtimeWarning = false;
-	void UpdateShowWarnings();
+	UE_API void UpdateShowWarnings();
 
 	struct FScriptableToolData
 	{
@@ -130,7 +132,7 @@ private:
 		UBaseScriptableToolBuilder* Builder = nullptr;
 	};
 	TMap<FName, TArray<FScriptableToolData>> ActiveToolCategories;
-	void UpdateActiveToolCategories();
+	UE_API void UpdateActiveToolCategories();
 
 	bool bFirstInitializeAfterModeSetup = true;
 
@@ -139,3 +141,5 @@ private:
 
 	// custom accept/cancel/complete handlers
 };
+
+#undef UE_API

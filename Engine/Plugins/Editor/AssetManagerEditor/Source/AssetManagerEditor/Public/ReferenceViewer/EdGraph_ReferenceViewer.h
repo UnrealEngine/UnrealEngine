@@ -11,6 +11,8 @@
 #include "Misc/FilterCollection.h"
 #include "EdGraph_ReferenceViewer.generated.h"
 
+#define UE_API ASSETMANAGEREDITOR_API
+
 class FAssetThumbnailPool;
 class UEdGraphNode_Reference;
 class UEdGraphNode_ReferencedProperties;
@@ -67,63 +69,63 @@ struct FReferenceNodeInfo
 
 
 
-UCLASS()
-class ASSETMANAGEREDITOR_API UEdGraph_ReferenceViewer : public UEdGraph
+UCLASS(MinimalAPI)
+class UEdGraph_ReferenceViewer : public UEdGraph
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// UObject implementation
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// End UObject implementation
 
 	/** Set reference viewer to focus on these assets */
-	void SetGraphRoot(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin = FIntPoint(ForceInitToZero));
+	UE_API void SetGraphRoot(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin = FIntPoint(ForceInitToZero));
 
 	/** Returns list of currently focused assets */
-	const TArray<FAssetIdentifier>& GetCurrentGraphRootIdentifiers() const;
+	UE_API const TArray<FAssetIdentifier>& GetCurrentGraphRootIdentifiers() const;
 
 	/** If you're extending the reference viewer via GetAllGraphEditorContextMenuExtender you can use this to get the list of selected assets to use in your menu extender */
-	bool GetSelectedAssetsForMenuExtender(const class UEdGraphNode* Node, TArray<FAssetIdentifier>& SelectedAssets) const;
+	UE_API bool GetSelectedAssetsForMenuExtender(const class UEdGraphNode* Node, TArray<FAssetIdentifier>& SelectedAssets) const;
 
 	/** Accessor for the thumbnail pool in this graph */
-	const TSharedPtr<class FAssetThumbnailPool>& GetAssetThumbnailPool() const;
+	UE_API const TSharedPtr<class FAssetThumbnailPool>& GetAssetThumbnailPool() const;
 
 	/** Force the graph to rebuild */
-	class UEdGraphNode_Reference* RebuildGraph();
+	UE_API class UEdGraphNode_Reference* RebuildGraph();
 
 	/** Refilters the nodes, more efficient that a full rebuild.  This function is preferred when the assets, reference types or depth hasn't changed, meaning the NodeInfos didn't change, just 
 	 * the presentation or filtering */
-	class UEdGraphNode_Reference* RefilterGraph();
+	UE_API class UEdGraphNode_Reference* RefilterGraph();
 
 	UE_INTERNAL bool IsShowingContentVersePath() const { return bShowingContentVersePath; }
-	UE_INTERNAL void SetShowingContentVersePath(bool bInShowingContentVersePath);
-	UE_INTERNAL void UpdatePaths();
+	UE_API UE_INTERNAL void SetShowingContentVersePath(bool bInShowingContentVersePath);
+	UE_API UE_INTERNAL void UpdatePaths();
 
 	using FIsAssetIdentifierPassingSearchFilterCallback = TFunction<bool(const FAssetIdentifier&)>;
 	UE_DEPRECATED(5.7, "Call SetDoesAssetPassSearchFilterCallback instead.")
-	void SetIsAssetIdentifierPassingSearchFilterCallback(const TOptional<FIsAssetIdentifierPassingSearchFilterCallback>& InIsAssetIdentifierPassingSearchFilterCallback);
+	UE_API void SetIsAssetIdentifierPassingSearchFilterCallback(const TOptional<FIsAssetIdentifierPassingSearchFilterCallback>& InIsAssetIdentifierPassingSearchFilterCallback);
 
 	using FDoesAssetPassSearchFilterCallback = TFunction<bool(const FAssetIdentifier&, const FAssetData&)>;
 	void SetDoesAssetPassSearchFilterCallback(const FDoesAssetPassSearchFilterCallback& InDoesAssetPassSearchFilterCallback) { DoesAssetPassSearchFilterCallback = InDoesAssetPassSearchFilterCallback; }
 
 	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
-	FName GetCurrentCollectionFilter() const;
-	void GetCurrentCollectionFilter(ICollectionContainer*& OutCollectionContainer, FName& OutCollectionName) const;
+	UE_API FName GetCurrentCollectionFilter() const;
+	UE_API void GetCurrentCollectionFilter(ICollectionContainer*& OutCollectionContainer, FName& OutCollectionName) const;
 
 	UE_DEPRECATED(5.6, "Use the ICollectionContainer overload instead.")
-	void SetCurrentCollectionFilter(FName NewFilter);
-	void SetCurrentCollectionFilter(const TSharedPtr<ICollectionContainer>& CollectionContainer, FName CollectionName);
+	UE_API void SetCurrentCollectionFilter(FName NewFilter);
+	UE_API void SetCurrentCollectionFilter(const TSharedPtr<ICollectionContainer>& CollectionContainer, FName CollectionName);
 
-	TArray<FName> GetCurrentPluginFilter() const;
-	void SetCurrentPluginFilter(TArray<FName> NewFilter);
-	TArray<FName> GetEncounteredPluginsAmongNodes() const;
+	UE_API TArray<FName> GetCurrentPluginFilter() const;
+	UE_API void SetCurrentPluginFilter(TArray<FName> NewFilter);
+	UE_API TArray<FName> GetEncounteredPluginsAmongNodes() const;
 
 	/* Delegate type to notify when the assets or NodeInfos have changed as opposed to when the filters changed */
 	FSimpleMulticastDelegate& OnAssetsChanged() { return OnAssetsChangedDelegate; }
 
 	/* Not to be confused with the above Content Browser Collection name, this is a TFiltercollection, a list of active filters */
-	void SetCurrentFilterCollection(TSharedPtr< TFilterCollection<FReferenceNodeInfo&> > NewFilterCollection);
+	UE_API void SetCurrentFilterCollection(TSharedPtr< TFilterCollection<FReferenceNodeInfo&> > NewFilterCollection);
 
 	/* Returns a set of unique asset types as UClass* */
 	const TSet<FTopLevelAssetPath>& GetAssetTypes() const { return CurrentClasses; }
@@ -132,10 +134,10 @@ public:
 	bool BreadthLimitExceeded() const { return bBreadthLimitReached; };
 
 	/** Refreshes the information of existing Referenced Properties Nodes */
-	void RefreshReferencedPropertiesNodes();
+	UE_API void RefreshReferencedPropertiesNodes();
 
 	/** Closes (removes) the specified Referenced Properties Node */
-	void CloseReferencedPropertiesNode(UEdGraphNode_ReferencedProperties* InNode);
+	UE_API void CloseReferencedPropertiesNode(UEdGraphNode_ReferencedProperties* InNode);
 
 private:
 
@@ -145,33 +147,33 @@ private:
 	 * @param InReferencedAsset: the asset referenced by the specified Object
 	 * @return the list of properties of the input Referencer, referencing the specified Asset.
 	 */
-	TArray<FReferencingPropertyDescription> RetrieveReferencingProperties(UObject* InReferencer, UObject* InReferencedAsset);
+	UE_API TArray<FReferencingPropertyDescription> RetrieveReferencingProperties(UObject* InReferencer, UObject* InReferencedAsset);
 
-	TWeakPtr<SReferenceViewer> GetReferenceViewer() const;
-	void SetReferenceViewer(TSharedPtr<SReferenceViewer> InViewer);
-	UEdGraphNode_Reference* ConstructNodes(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin);
+	UE_API TWeakPtr<SReferenceViewer> GetReferenceViewer() const;
+	UE_API void SetReferenceViewer(TSharedPtr<SReferenceViewer> InViewer);
+	UE_API UEdGraphNode_Reference* ConstructNodes(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin);
 
 
-	bool ExceedsMaxSearchDepth(int32 Depth, int32 MaxDepth) const;
-	bool ExceedsMaxSearchBreadth(int32 Breadth) const;
-	FAssetManagerDependencyQuery GetReferenceSearchFlags(bool bHardOnly) const;
+	UE_API bool ExceedsMaxSearchDepth(int32 Depth, int32 MaxDepth) const;
+	UE_API bool ExceedsMaxSearchBreadth(int32 Breadth) const;
+	UE_API FAssetManagerDependencyQuery GetReferenceSearchFlags(bool bHardOnly) const;
 
-	UEdGraphNode_Reference* CreateReferenceNode();
+	UE_API UEdGraphNode_Reference* CreateReferenceNode();
 
-	UEdGraphNode_ReferencedProperties* CreateReferencedPropertiesNode(const TArray<FReferencingPropertyDescription>& InPropertiesDescriptionArray
+	UE_API UEdGraphNode_ReferencedProperties* CreateReferencedPropertiesNode(const TArray<FReferencingPropertyDescription>& InPropertiesDescriptionArray
 	, const TObjectPtr<UEdGraphNode_Reference>& InReferencingNode, const TObjectPtr<UEdGraphNode_Reference>& InReferencedNode);
 
 	/* Generates a NodeInfo structure then used to generate and layout the graph nodes */
-	void RecursivelyPopulateNodeInfos(bool bReferencers, const TArray<FAssetIdentifier>& Identifiers, TMap<FAssetIdentifier, FReferenceNodeInfo>& NodeInfos, int32 CurrentDepth, int32 MaxDepth);
+	UE_API void RecursivelyPopulateNodeInfos(bool bReferencers, const TArray<FAssetIdentifier>& Identifiers, TMap<FAssetIdentifier, FReferenceNodeInfo>& NodeInfos, int32 CurrentDepth, int32 MaxDepth);
 
 	/* Marks up the NodeInfos with updated filter information and provision sizes */
-	void RecursivelyFilterNodeInfos(const FAssetIdentifier& InAssetId, TMap<FAssetIdentifier, FReferenceNodeInfo>& NodeInfos, int32 CurrentDepth, int32 MaxDepth);
+	UE_API void RecursivelyFilterNodeInfos(const FAssetIdentifier& InAssetId, TMap<FAssetIdentifier, FReferenceNodeInfo>& NodeInfos, int32 CurrentDepth, int32 MaxDepth);
 
 	/* Searches for the AssetData for the list of packages derived from the AssetReferences  */
-	void GatherAssetData(TMap<FAssetIdentifier, FReferenceNodeInfo>& InNodeInfos);
+	UE_API void GatherAssetData(TMap<FAssetIdentifier, FReferenceNodeInfo>& InNodeInfos);
 
 	/* Uses the NodeInfos map to generate and layout the graph nodes */
-	UEdGraphNode_Reference* RecursivelyCreateNodes(
+	UE_API UEdGraphNode_Reference* RecursivelyCreateNodes(
 		bool bInReferencers, 
 		const FAssetIdentifier& InAssetId, 
 		const FIntPoint& InNodeLoc, 
@@ -183,29 +185,29 @@ private:
 		bool bIsRoot = false
 	);
 
-	void ExpandNode(bool bReferencers, const FAssetIdentifier& InAssetIdentifier);
+	UE_API void ExpandNode(bool bReferencers, const FAssetIdentifier& InAssetIdentifier);
 
 	/** Removes all nodes from the graph */
-	void RemoveAllNodes();
+	UE_API void RemoveAllNodes();
 
 	/** Returns true if filtering is enabled and we have a valid collection */
-	bool ShouldFilterByCollection() const;
+	UE_API bool ShouldFilterByCollection() const;
 	
 	/** Returns true if filtering is enabled and we have a valid plugin name filter set */
-	bool ShouldFilterByPlugin() const;
+	UE_API bool ShouldFilterByPlugin() const;
 	
-	void GetUnfilteredGraphPluginNamesRecursive(bool bReferencers, const FAssetIdentifier& InAssetIdentifier, int32 InCurrentDepth, int32 InMaxDepth, const FAssetManagerDependencyQuery& Query, TSet<FAssetIdentifier>& OutAssetIdentifiers);
-	void GetUnfilteredGraphPluginNames(TArray<FAssetIdentifier> RootIdentifiers, TArray<FName>& OutPluginNames);
+	UE_API void GetUnfilteredGraphPluginNamesRecursive(bool bReferencers, const FAssetIdentifier& InAssetIdentifier, int32 InCurrentDepth, int32 InMaxDepth, const FAssetManagerDependencyQuery& Query, TSet<FAssetIdentifier>& OutAssetIdentifiers);
+	UE_API void GetUnfilteredGraphPluginNames(TArray<FAssetIdentifier> RootIdentifiers, TArray<FName>& OutPluginNames);
 
-	void GetSortedLinks(const TArray<FAssetIdentifier>& Identifiers, bool bReferencers, const FAssetManagerDependencyQuery& Query, TMap<FAssetIdentifier, EDependencyPinCategory>& OutLinks) const;
-	bool IsPackageIdentifierPassingFilter(const FAssetIdentifier& InAssetIdentifier) const;
-	bool IsPackageIdentifierPassingPluginFilter(const FAssetIdentifier& InAssetIdentifier) const;
-	bool DoesAssetPassSearchTextFilter(const FAssetIdentifier& InAssetIdentifier, const FAssetData& InAssetData) const;
+	UE_API void GetSortedLinks(const TArray<FAssetIdentifier>& Identifiers, bool bReferencers, const FAssetManagerDependencyQuery& Query, TMap<FAssetIdentifier, EDependencyPinCategory>& OutLinks) const;
+	UE_API bool IsPackageIdentifierPassingFilter(const FAssetIdentifier& InAssetIdentifier) const;
+	UE_API bool IsPackageIdentifierPassingPluginFilter(const FAssetIdentifier& InAssetIdentifier) const;
+	UE_API bool DoesAssetPassSearchTextFilter(const FAssetIdentifier& InAssetIdentifier, const FAssetData& InAssetData) const;
 
-	UEdGraphNode_Reference* FindPath(const FAssetIdentifier& RootId, const FAssetIdentifier& TargetId);
-	bool FindPath_Recursive(bool bInReferencers, const FAssetIdentifier& InAssetId, const FAssetIdentifier& Target, TMap<FAssetIdentifier, FReferenceNodeInfo>& InNodeInfos, TSet<FAssetIdentifier>& Visited);
+	UE_API UEdGraphNode_Reference* FindPath(const FAssetIdentifier& RootId, const FAssetIdentifier& TargetId);
+	UE_API bool FindPath_Recursive(bool bInReferencers, const FAssetIdentifier& InAssetId, const FAssetIdentifier& Target, TMap<FAssetIdentifier, FReferenceNodeInfo>& InNodeInfos, TSet<FAssetIdentifier>& Visited);
 
-	void RefreshReferencedPropertiesNode(const UEdGraphNode_ReferencedProperties* InNode);
+	UE_API void RefreshReferencedPropertiesNode(const UEdGraphNode_ReferencedProperties* InNode);
 private:
 	/** Pool for maintaining and rendering thumbnails */
 	TSharedPtr<FAssetThumbnailPool> AssetThumbnailPool;
@@ -260,3 +262,5 @@ private:
 	friend SReferenceViewer;
 	friend class UReferenceViewerSchema;
 };
+
+#undef UE_API

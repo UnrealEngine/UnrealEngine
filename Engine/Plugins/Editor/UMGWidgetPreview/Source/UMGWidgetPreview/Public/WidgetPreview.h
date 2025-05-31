@@ -6,6 +6,8 @@
 
 #include "WidgetPreview.generated.h"
 
+#define UE_API UMGWIDGETPREVIEW_API
+
 class SWidget;
 class UPanelWidget;
 class UUserWidget;
@@ -25,7 +27,7 @@ enum class EWidgetPreviewWidgetChangeType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct UMGWIDGETPREVIEW_API FPreviewableWidgetVariant
+struct FPreviewableWidgetVariant
 {
 	GENERATED_BODY();
 
@@ -33,18 +35,18 @@ struct UMGWIDGETPREVIEW_API FPreviewableWidgetVariant
 	FSoftObjectPath ObjectPath;
 
 	FPreviewableWidgetVariant() = default;
-	explicit FPreviewableWidgetVariant(const TSubclassOf<UUserWidget>& InWidgetType);
-	explicit FPreviewableWidgetVariant(const UWidgetPreview* InWidgetPreview);
+	UE_API explicit FPreviewableWidgetVariant(const TSubclassOf<UUserWidget>& InWidgetType);
+	UE_API explicit FPreviewableWidgetVariant(const UWidgetPreview* InWidgetPreview);
 
 public:
 	/** Flushes cached widgets and re-resolves from the ObjectPath. */
-	void UpdateCachedWidget();
+	UE_API void UpdateCachedWidget();
 
 	/** Returns the referenced Object as a UUserWidget (CDO). Returns nullptr if not found, or we couldn't find a nested UUserWidget (ie. inside a UWidgetPreview). */
-	const UUserWidget* AsUserWidgetCDO() const;
+	UE_API const UUserWidget* AsUserWidgetCDO() const;
 
 	/** Returns the referenced Object as a UWidgetPreview. Returns nullptr if not found, or not a UWidgetPreview. */
-	const UWidgetPreview* AsWidgetPreview() const;
+	UE_API const UWidgetPreview* AsWidgetPreview() const;
 
 	friend bool operator==(const FPreviewableWidgetVariant& Left, const FPreviewableWidgetVariant& Right)
 	{
@@ -64,24 +66,24 @@ private:
 	TWeakObjectPtr<UWidgetPreview> CachedWidgetPreview;
 };
 
-UCLASS(BlueprintType, NotBlueprintable, AutoExpandCategories = "Widgets")
-class UMGWIDGETPREVIEW_API UWidgetPreview
+UCLASS(MinimalAPI, BlueprintType, NotBlueprintable, AutoExpandCategories = "Widgets")
+class UWidgetPreview
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UWidgetPreview(const FObjectInitializer& ObjectInitializer);
+	UE_API UWidgetPreview(const FObjectInitializer& ObjectInitializer);
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/** Convenience function to check that all utilized widgets have bCanCallInitializedWithoutPlayerContext set to true, and reports any that don't. */
-	bool CanCallInitializedWithoutPlayerContext(const bool bInRecursive, TArray<const UUserWidget*>& OutFailedWidgets);
+	UE_API bool CanCallInitializedWithoutPlayerContext(const bool bInRecursive, TArray<const UUserWidget*>& OutFailedWidgets);
 
 	// @todo: move to utility func somewhere else?
 	/** Convenience function to check that the provided widget (and it's children) has bCanCallInitializedWithoutPlayerContext set to true, and reports any that don't. */
-	static bool CanCallInitializedWithoutPlayerContextOnWidget(const UUserWidget* InUserWidget, const bool bInRecursive, TArray<const UUserWidget*>& OutFailedWidgets);
+	static UE_API bool CanCallInitializedWithoutPlayerContextOnWidget(const UUserWidget* InUserWidget, const bool bInRecursive, TArray<const UUserWidget*>& OutFailedWidgets);
 
 public:
 	using FOnWidgetChanged = TMulticastDelegate<void(const EWidgetPreviewWidgetChangeType)>;
@@ -89,53 +91,53 @@ public:
 	FOnWidgetChanged& OnWidgetChanged() { return OnWidgetChangedDelegate; }
 
 	UFUNCTION(BlueprintCallable, Category = "Layout")
-	const TArray<FName>& GetWidgetSlotNames() const;
+	UE_API const TArray<FName>& GetWidgetSlotNames() const;
 
 	/** Returns or builds and returns an instance of the root widget for previewing. Can be used to trigger a rebuild. */
-	[[maybe_unused]] UUserWidget* GetOrCreateWidgetInstance(UWorld* InWorld, const bool bInForceRecreate = false);
+	[[maybe_unused]] UE_API UUserWidget* GetOrCreateWidgetInstance(UWorld* InWorld, const bool bInForceRecreate = false);
 
 	/** Returns the current widget instance, if any. */
-	UUserWidget* GetWidgetInstance() const;
+	UE_API UUserWidget* GetWidgetInstance() const;
 
 	/** Returns the current underlying slate widget instance, if any. */
-	TSharedPtr<SWidget> GetSlateWidgetInstance() const;
+	UE_API TSharedPtr<SWidget> GetSlateWidgetInstance() const;
 
 	/** Stores the current instance in PreviousWidgetInstance, and clears WidgetInstance. */
-	void ClearWidgetInstance();
+	UE_API void ClearWidgetInstance();
 
-	const UUserWidget* GetWidgetCDO() const;
-	const UUserWidget* GetWidgetCDOForSlot(const FName InSlotName) const;
+	UE_API const UUserWidget* GetWidgetCDO() const;
+	UE_API const UUserWidget* GetWidgetCDOForSlot(const FName InSlotName) const;
 
-	const FPreviewableWidgetVariant& GetWidgetType() const;
-	void SetWidgetType(const FPreviewableWidgetVariant& InWidget);
+	UE_API const FPreviewableWidgetVariant& GetWidgetType() const;
+	UE_API void SetWidgetType(const FPreviewableWidgetVariant& InWidget);
 
-	const TMap<FName, FPreviewableWidgetVariant>& GetSlotWidgetTypes() const;
-	void SetSlotWidgetTypes(const TMap<FName, FPreviewableWidgetVariant>& InWidgets);
+	UE_API const TMap<FName, FPreviewableWidgetVariant>& GetSlotWidgetTypes() const;
+	UE_API void SetSlotWidgetTypes(const TMap<FName, FPreviewableWidgetVariant>& InWidgets);
 
-	const bool GetbShouldOverrideWidgetSize() const;
-	void SetbShouldOverrideWidgetSize(bool InOverride);
+	UE_API const bool GetbShouldOverrideWidgetSize() const;
+	UE_API void SetbShouldOverrideWidgetSize(bool InOverride);
 
-	const FVector2D GetOverriddenWidgetSize() const;
-	void SetOverriddenWidgetSize(FVector2D InWidgetSize);
+	UE_API const FVector2D GetOverriddenWidgetSize() const;
+	UE_API void SetOverriddenWidgetSize(FVector2D InWidgetSize);
 
 protected:
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	void OnWidgetBlueprintChanged(UBlueprint* InBlueprint);
+	UE_API void OnWidgetBlueprintChanged(UBlueprint* InBlueprint);
 
 	/** Misc. functionality to perform after a widget assignment is changed. */
-	void UpdateWidgets();
+	UE_API void UpdateWidgets();
 
 	/** Creates a new WidgetInstance, replacing the current one if it exists. */
-	UUserWidget* CreateWidgetInstance(UWorld* InWorld);
+	UE_API UUserWidget* CreateWidgetInstance(UWorld* InWorld);
 
-	void CleanupReferences();
+	UE_API void CleanupReferences();
 
 	/** Returns slot names not already occupied in SlotWidgets. */
 	UFUNCTION(BlueprintCallable, Category = "Widget")
-	TArray<FName> GetAvailableWidgetSlotNames();
+	UE_API TArray<FName> GetAvailableWidgetSlotNames();
 
 private:
 	/** Widget to preview. */
@@ -168,3 +170,5 @@ private:
 
 	FOnWidgetChanged OnWidgetChangedDelegate;
 };
+
+#undef UE_API

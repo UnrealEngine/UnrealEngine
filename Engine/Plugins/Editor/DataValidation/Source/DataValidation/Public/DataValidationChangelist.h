@@ -9,11 +9,13 @@
 
 #include "DataValidationChangelist.generated.h"
 
+#define UE_API DATAVALIDATION_API
+
 /**
  * Changelist abstraction to allow changelist-level data validation
  */
-UCLASS(config = Editor)
-class DATAVALIDATION_API UDataValidationChangelist : public UObject
+UCLASS(MinimalAPI, config = Editor)
+class UDataValidationChangelist : public UObject
 {
 	GENERATED_BODY()
 
@@ -21,17 +23,17 @@ public:
 	/** Default constructor with nothing */
 	UDataValidationChangelist() = default;
 
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 	/** Initializes from a list of file states as a pseudo-changelist */
-	void Initialize(TConstArrayView<FSourceControlStateRef> InFileStates);
+	UE_API void Initialize(TConstArrayView<FSourceControlStateRef> InFileStates);
 	/** Initializes from a changelist reference, querying the state from the provider */
-	void Initialize(FSourceControlChangelistPtr InChangelist);
+	UE_API void Initialize(FSourceControlChangelistPtr InChangelist);
 	/** Initializes from an already-queried changelist state */
-	void Initialize(FSourceControlChangelistStateRef InChangelistState);
+	UE_API void Initialize(FSourceControlChangelistStateRef InChangelistState);
 
-	static void GatherDependencies(const FName& InPackageName, TSet<TPair<FName, FName>>& OutDependencies);
-	static FString GetPrettyPackageName(const FName& InPackageName);
+	static UE_API void GatherDependencies(const FName& InPackageName, TSet<TPair<FName, FName>>& OutDependencies);
+	static UE_API FString GetPrettyPackageName(const FName& InPackageName);
 
 	/** Changelist to validate - may be null if this was constructed from a list of files */
 	FSourceControlChangelistPtr Changelist;
@@ -46,3 +48,5 @@ public:
 	
 	FText Description;
 };
+
+#undef UE_API

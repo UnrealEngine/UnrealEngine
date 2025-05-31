@@ -4,8 +4,10 @@
 #include "Commandlets/Commandlet.h"
 #include "DataValidationCommandlet.generated.h"
 
-UCLASS(CustomConstructor)
-class DATAVALIDATION_API UDataValidationCommandlet : public UCommandlet
+#define UE_API DATAVALIDATION_API
+
+UCLASS(MinimalAPI, CustomConstructor)
+class UDataValidationCommandlet : public UCommandlet
 {
 	GENERATED_UCLASS_BODY()
 
@@ -17,9 +19,11 @@ public:
 	}
 
 	// Begin UCommandlet Interface
-	virtual int32 Main(const FString& FullCommandLine) override;
+	UE_API virtual int32 Main(const FString& FullCommandLine) override;
 	// End UCommandlet Interface
 
 	// do the validation without creating a commandlet
-	static bool ValidateData(const FString& FullCommandLine);
+	static UE_API bool ValidateData(const FString& FullCommandLine);
 };
+
+#undef UE_API

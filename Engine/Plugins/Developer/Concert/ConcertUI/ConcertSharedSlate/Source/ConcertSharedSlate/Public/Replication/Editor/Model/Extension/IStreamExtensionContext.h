@@ -10,7 +10,7 @@ struct FConcertPropertyChain;
 namespace UE::ConcertSharedSlate
 {
 	/** Allows IStreamExtender to add default replication settings like properties and adding additional objects. */
-	class CONCERTSHAREDSLATE_API IStreamExtensionContext
+	class IStreamExtensionContext
 	{
 	public:
 

@@ -15,6 +15,8 @@
 
 #include "UVEditorTexelDensityTool.generated.h"
 
+#define UE_API UVEDITORTOOLS_API
+
 
 // Forward declarations
 class UDynamicMeshComponent;
@@ -31,14 +33,14 @@ class UPreviewGeometry;
 /**
  *
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTexelDensityToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UUVEditorTexelDensityToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	// This is a pointer so that it can be updated under the builder without
 	// having to set it in the mode after initializing targets.
@@ -56,8 +58,8 @@ enum class ETexelDensityToolAction
 };
 
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTexelDensityActionSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorTexelDensityActionSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -65,14 +67,14 @@ public:
 	TWeakObjectPtr<UUVEditorTexelDensityTool> ParentTool;
 
 	void Initialize(UUVEditorTexelDensityTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(ETexelDensityToolAction Action);
+	UE_API void PostAction(ETexelDensityToolAction Action);
 
 	UFUNCTION(CallInEditor, Category = Actions)
-	void SampleTexelDensity();
+	UE_API void SampleTexelDensity();
 };
 
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTexelDensityToolSettings : public UUVEditorTexelDensitySettings
+UCLASS(MinimalAPI)
+class UUVEditorTexelDensityToolSettings : public UUVEditorTexelDensitySettings
 {
 	GENERATED_BODY()
 public:
@@ -80,30 +82,30 @@ public:
 	TWeakObjectPtr<UUVEditorTexelDensityTool> ParentTool;
 	void Initialize(UUVEditorTexelDensityTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	virtual bool InSamplingMode() const override;
+	UE_API virtual bool InSamplingMode() const override;
 };
 
 /**
  * UUVEditorRecomputeUVsTool Recomputes UVs based on existing segmentations of the mesh
  */
-UCLASS()
-class UVEDITORTOOLS_API UUVEditorTexelDensityTool : public UInteractiveTool, public IUVToolSupportsSelection
+UCLASS(MinimalAPI)
+class UUVEditorTexelDensityTool : public UInteractiveTool, public IUVToolSupportsSelection
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 
 	/**
@@ -115,8 +117,8 @@ public:
 	}
 
 
-	void RequestAction(ETexelDensityToolAction ActionType);
-	ETexelDensityToolAction ActiveAction() const;
+	UE_API void RequestAction(ETexelDensityToolAction ActionType);
+	UE_API ETexelDensityToolAction ActiveAction() const;
 
 private:
 	UPROPERTY()
@@ -147,7 +149,7 @@ private:
 	TArray<TObjectPtr<UUVTexelDensityOperatorFactory>> Factories;
 
 	int32 RemainingTargetsToProcess;
-	void PerformBackgroundScalingTask();
+	UE_API void PerformBackgroundScalingTask();
 
 	UPROPERTY()
 	TObjectPtr<UInputBehaviorSet> LivePreviewBehaviorSet = nullptr;
@@ -172,20 +174,20 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TriangleSetMaterial = nullptr;
 
 	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer(bool bUpdateFactories = true);
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer(bool bUpdateFactories = true);
 
-	int32 Get2DHitTriangle(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
-	int32 Get3DHitTriangle(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
+	UE_API int32 Get2DHitTriangle(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
+	UE_API int32 Get3DHitTriangle(const FRay& WorldRayIn, int32* IndexOf2DSpatialOut = nullptr);
 
-	void OnMeshTriangleClicked(int32 Tid, int32 IndexOfMesh, bool bTidIsFromUnwrap);
-	void OnMeshTriangleHovered(int32 Tid, int32 IndexOfMesh, bool bTidIsFromUnwrap);
-	void UpdateHover();
+	UE_API void OnMeshTriangleClicked(int32 Tid, int32 IndexOfMesh, bool bTidIsFromUnwrap);
+	UE_API void OnMeshTriangleHovered(int32 Tid, int32 IndexOfMesh, bool bTidIsFromUnwrap);
+	UE_API void UpdateHover();
 	/** @param bClearHoverInfo If true, also clears HoverVid, etc in addition to just clearing display. */
-	void ClearHover(bool bClearHoverInfo = true);
+	UE_API void ClearHover(bool bClearHoverInfo = true);
 
-	void ApplyClick();
-	void UpdateToolMessage();
+	UE_API void ApplyClick();
+	UE_API void UpdateToolMessage();
 
 	// Used to remember click info to apply on tick
 	int32 ClickedTid = IndexConstants::InvalidID;
@@ -206,7 +208,9 @@ private:
 
 	UE::Geometry::UVEditorAnalytics::FTargetAnalytics InputTargetAnalytics;
 	FDateTime ToolStartTimeAnalytics;
-	void RecordAnalytics();
+	UE_API void RecordAnalytics();
 
 
 };
+
+#undef UE_API
