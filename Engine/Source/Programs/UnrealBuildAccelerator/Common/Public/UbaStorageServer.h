@@ -97,8 +97,8 @@ namespace uba
 
 			FileHandle readFileHandle = InvalidFileHandle;
 			MappedView mappedView;
-			u8* memoryBegin = nullptr;
-			u8* memoryPos = nullptr;
+			const u8* memoryBegin = nullptr;
+			const u8* memoryPos = nullptr;
 			bool ownsMapping = false;
 
 			void Release(StorageServer& server, const tchar* reason);

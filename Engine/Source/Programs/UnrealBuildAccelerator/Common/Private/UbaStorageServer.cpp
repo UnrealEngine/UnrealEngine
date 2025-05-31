@@ -158,7 +158,7 @@ namespace uba
 		{
 			if (!memoryBegin)
 				server.m_logger.Warning(TC("This should not happen. It means there is a race between a fetch and a disconnect. Report to honk (%s)"), reason);
-			server.m_bufferSlots.Push(memoryBegin);
+			server.m_bufferSlots.Push((u8*)memoryBegin);
 			memoryBegin = nullptr;
 		}
 
@@ -552,8 +552,8 @@ namespace uba
 							m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);
 					});
 				u64 fileSize = 0;
-				u8* memoryBegin = nullptr;
-				u8* memoryPos = nullptr;
+				const u8* memoryBegin = nullptr;
+				const u8* memoryPos = nullptr;
 				bool ownsMapping = false;
 
 				MappedView mappedView;
@@ -650,10 +650,11 @@ namespace uba
 				}
 				else
 				{
-					memoryBegin = m_bufferSlots.Pop();
+					u8* buffer = m_bufferSlots.Pop();;
+					memoryBegin = buffer;
 					memoryPos = memoryBegin;
 					u32 toRead = u32(Min(left, BufferSlotSize));
- 					if (!ReadFile(m_logger, casFile.data, readFileHandle, memoryBegin, toRead))
+ 					if (!ReadFile(m_logger, casFile.data, readFileHandle, buffer, toRead))
 					{
 						UBA_ASSERT(false); // Implement
 						return m_logger.Error(TC("Failed to read file %s (%s) (2)"), casFile.data, LastErrorToText().data);;

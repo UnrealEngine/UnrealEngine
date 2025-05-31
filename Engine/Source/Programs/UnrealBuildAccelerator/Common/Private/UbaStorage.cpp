@@ -2057,8 +2057,8 @@ namespace uba
 				FileHandle readHandle = InvalidFileHandle;
 				auto rsg = MakeGuard([&](){ if (readHandle != InvalidFileHandle) CloseFile(nullptr, readHandle); });
 
-				u8* compressedData = nullptr;
-				u8* readData = nullptr;
+				const u8* compressedData = nullptr;
+				const u8* readData = nullptr;
 				MappedView mappedView;
 				auto mapViewGuard = MakeGuard([&](){ m_casDataBuffer.UnmapView(mappedView, destination); });
 
@@ -2473,7 +2473,7 @@ namespace uba
 			return true;
 		}
 		FileMappingScope scope(m_logger);
-		u8* fileMem = scope.MapView(TC("ReadFileSize"), casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, hint);
+		u8* fileMem = scope.MapView(TC("ReadFileSize"), casEntry.mappingHandle, casEntry.mappingOffset, 8, hint);
 		if (!fileMem)
 			return false;
 		outSize = *(u64*)fileMem;

@@ -1293,10 +1293,10 @@ namespace uba
 		return true;
 	}
 
-	bool DecompressWriter::DecompressMemoryToFile(u8* compressedData, FileAccessor& destination, u64 decompressedSize, bool useNoBuffering)
+	bool DecompressWriter::DecompressMemoryToFile(const u8* compressedData, FileAccessor& destination, u64 decompressedSize, bool useNoBuffering)
 	{
 		StorageStats& stats = m_stats;
-		u8* readPos = compressedData;
+		const u8* readPos = compressedData;
 
 		u8* slot = m_bufferSlots.Pop();
 		auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });

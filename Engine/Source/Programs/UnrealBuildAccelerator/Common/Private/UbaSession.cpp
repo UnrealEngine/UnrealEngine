@@ -1069,7 +1069,7 @@ namespace uba
 		if (mappedViewRead.isCompressed)
 		{
 			auto mvrg = MakeGuard([&](){ m_storage.UnmapView(mappedViewRead, fileName); });
-			u8* readMemory = mappedViewRead.memory;
+			const u8* readMemory = mappedViewRead.memory;
 			contentSize = *(u64*)readMemory;
 			readMemory += 8;
 

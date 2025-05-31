@@ -530,7 +530,7 @@ namespace uba
 			if (!MapViewCommit(data + commitStart, commitSize))
 			{
 				UnmapViewOfFile(m_logger, data, mapSize, hint);
-				m_logger.Error(TC("%s - Failed to allocate memory for %s (%s)"), f.name, hint, LastErrorToText().data);
+				m_logger.Error(TC("%s - Failed to allocate/map %s for %s (%s)"), f.name, BytesToText(commitSize).str, hint, LastErrorToText().data);
 				return res;
 			}
 
@@ -660,13 +660,23 @@ namespace uba
 
 	MappedView FileMappingBuffer::MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent)
 	{
+		return MapView(handle, offset, size, hint, isIndependent, FILE_MAP_READ);
+	}
+
+	MappedView FileMappingBuffer::MapViewWrite(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent)
+	{
+		return MapView(handle, offset, size, hint, isIndependent, FILE_MAP_WRITE);
+	}
+
+	MappedView FileMappingBuffer::MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent, u32 desiredAccess)
+	{
 		UBA_ASSERT(handle.IsValid());// && (handle == m_files[0].handle || handle == m_files[1].handle));
 
 		MappedView res;
 
 		if (isIndependent)
 		{
-			u8* data = MapViewOfFile(m_logger, handle, FILE_MAP_WRITE, offset, size);
+			u8* data = MapViewOfFile(m_logger, handle, desiredAccess, offset, size);
 			if (!data)
 				return {};
 			res.handle = handle;
@@ -692,7 +702,7 @@ namespace uba
 			alignedOffsetStart = AlignUp(offset - (m_pageSize - 1), m_pageSize);
 			u64 newOffset = offset + size;
 			u64 alignedOffsetEnd = AlignUp(newOffset, m_pageSize);
-			data = MapViewOfFile(m_logger, handle, FILE_MAP_WRITE, alignedOffsetStart, alignedOffsetEnd - alignedOffsetStart);
+			data = MapViewOfFile(m_logger, handle, desiredAccess, alignedOffsetStart, alignedOffsetEnd - alignedOffsetStart);
 			if (!data)
 			{
 				m_logger.Error(TC("%s - MapView failed to map view of file for %s with size %llu and offset %llu (%s)"), file.name, hint, size, offset, LastErrorToText().data);
