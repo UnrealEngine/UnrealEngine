@@ -442,6 +442,7 @@ public:
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
 		, TexelDensityScale(LumenScene::GetCardTexelDensity())
 		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
 		, bAddTranslucentToCache(InAddTranslucentToCache)
@@ -456,8 +457,6 @@ public:
 	void AnyThreadTask()
 	{
 		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, PrimitiveCullingInfos.GetMaxIndex());
-
-		const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
 
 		for (int32 CullingInfoIndex = FirstCullingInfoIndex; CullingInfoIndex < LastCullingInfoIndex; ++CullingInfoIndex)
 		{
@@ -532,6 +531,7 @@ public:
 	float TexelDensityScale;
 
 	const int32 MinCardResolution;
+	const int32 MaxMeshCardsRemoves;
 	const float FarFieldCardMaxDistanceSq;
 	const float FarFieldCardTexelDensity;
 
@@ -564,6 +564,7 @@ public:
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
 		, TexelDensityScale(LumenScene::GetCardTexelDensity())
 		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance()* LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
 		, bAddTranslucentToCache(InAddTranslucentToCache)
@@ -582,8 +583,6 @@ public:
 		{
 			return;
 		}
-
-		const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
 
 		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, RebasedRangeOffsets.Last());
 		int32 NumCullingInfos = LastCullingInfoIndex - FirstCullingInfoIndex;
@@ -658,6 +657,7 @@ public:
 	float TexelDensityScale;
 
 	const int32 MinCardResolution;
+	const int32 MaxMeshCardsRemoves;
 	const float FarFieldCardMaxDistanceSq;
 	const float FarFieldCardTexelDensity;
 
