@@ -16,6 +16,8 @@
 
 #include "BakeRenderCaptureTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class UTexture2D;
 
 namespace UE
@@ -33,8 +35,8 @@ class FSceneCapturePhotoSet;
 //
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureResults  : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureResults  : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -73,9 +75,9 @@ public:
 	TObjectPtr<UTexture2D> DeviceDepthMap = nullptr;
 
 	/** Return the texture corresponding to the given CaptureType */
-	const TObjectPtr<UTexture2D>& operator[](UE::Geometry::ERenderCaptureType CaptureType) const;
+	UE_API const TObjectPtr<UTexture2D>& operator[](UE::Geometry::ERenderCaptureType CaptureType) const;
 
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 };
 
 
@@ -85,17 +87,17 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -105,8 +107,8 @@ protected:
 //
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API URenderCaptureProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URenderCaptureProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -168,12 +170,12 @@ public:
 	UPROPERTY(meta = (ClampMin = "0.001", ClampMax = "1000.0"))
 	float NearPlaneDist = 1.0f;
 
-	bool operator==(const URenderCaptureProperties& Other) const;
-	bool operator!=(const URenderCaptureProperties& Other) const;
+	UE_API bool operator==(const URenderCaptureProperties& Other) const;
+	UE_API bool operator!=(const URenderCaptureProperties& Other) const;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -222,8 +224,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureInputToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureInputToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -252,8 +254,8 @@ public:
 	TArray<FString> TargetUVLayerNamesList;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureVisualizationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -284,8 +286,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBakeRenderCaptureTool :
+UCLASS(MinimalAPI)
+class UBakeRenderCaptureTool :
 	public UMultiSelectionMeshEditingTool,
 	public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshMapBaker>,
 	public IInteractiveToolExclusiveToolAPI
@@ -296,17 +298,17 @@ public:
 	UBakeRenderCaptureTool() = default;
 
 	// Begin UMultiSelectionMeshEditing < UMultiSelectionTool < UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 	// End UMultiSelectionMeshEditing < UMultiSelectionTool < UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
 protected:
@@ -334,10 +336,10 @@ protected:
 	
 protected:
 
-	void UpdateResult();
-	void UpdateVisualization();
-	void InvalidateResults(UE::Geometry::FRenderCaptureTypeFlags ToInvalidate);
-	void OnMapsUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
+	UE_API void UpdateResult();
+	UE_API void UpdateVisualization();
+	UE_API void InvalidateResults(UE::Geometry::FRenderCaptureTypeFlags ToInvalidate);
+	UE_API void OnMapsUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
 
 	/**
 	 * Compute validity of the Target Mesh tangents. Only checks validity
@@ -345,7 +347,7 @@ protected:
 	 * 
 	 * @return true if the TargetMesh tangents are valid
 	 */
-	bool ValidTargetMeshTangents();
+	UE_API bool ValidTargetMeshTangents();
 	bool bCheckTargetMeshTangents = true;
 	bool bValidTargetMeshTangents = false;
 
@@ -353,7 +355,7 @@ protected:
 	 * Create texture and material assets from our result map of Texture2D
 	 * @param SourceWorld the source world to define where the assets will be stored.
 	 */
-	void CreateAssets(UWorld* SourceWorld);
+	UE_API void CreateAssets(UWorld* SourceWorld);
 
 	TUniquePtr<TGenericDataBackgroundCompute<UE::Geometry::FMeshMapBaker>> BakeOp = nullptr;
 	EBakeOpState BakeOpState = EBakeOpState::Evaluate;
@@ -400,7 +402,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> PreviewMaterialPackedRC_Subsurface;
 
-	void InitializePreviewMaterials();
+	UE_API void InitializePreviewMaterials();
 
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> PreviewMesh;
@@ -440,7 +442,9 @@ protected:
 	FBakeAnalytics BakeAnalytics;
 
 	FString GetAnalyticsEventName() const { return TEXT("BakeRC"); }
-	void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
-	void GatherAnalytics(const UE::Geometry::FMeshMapBaker& Result);
-	void RecordAnalytics() const;
+	UE_API void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
+	UE_API void GatherAnalytics(const UE::Geometry::FMeshMapBaker& Result);
+	UE_API void RecordAnalytics() const;
 };
+
+#undef UE_API

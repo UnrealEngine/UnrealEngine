@@ -7,11 +7,13 @@
 #include "SMetaHumanImageViewer.h"
 #include "MetaHumanViewportModes.h"
 
+#define UE_API METAHUMANIMAGEVIEWEREDITOR_API
+
 class UTexture;
 class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
 
-class METAHUMANIMAGEVIEWEREDITOR_API SABImage : public SMetaHumanImageViewer, public FGCObject
+class SABImage : public SMetaHumanImageViewer, public FGCObject
 {
 public:
 
@@ -21,26 +23,26 @@ public:
 	FOnInvalidate& OnInvalidate() { return OnInvalidateDelegate; }
 #endif
 
-	void Setup(bool bInManageTextures);
+	UE_API void Setup(bool bInManageTextures);
 
-	virtual void AddReferencedObjects(FReferenceCollector&) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector&) override;
+	UE_API virtual FString GetReferencerName() const override;
 
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
-	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
+	UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
 		const FSlateRect& InWidgetClippingRect, FSlateWindowElementList& OutDrawElements,
 		int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool InParentEnabled) const override;
 
-	void SetTextures(UTexture* InTextureA, UTexture* InTextureB);
-	UTextureRenderTarget2D* GetRenderTarget(EABImageViewMode InMode) const;
+	UE_API void SetTextures(UTexture* InTextureA, UTexture* InTextureB);
+	UE_API UTextureRenderTarget2D* GetRenderTarget(EABImageViewMode InMode) const;
 
-	void SetViewMode(EABImageViewMode InViewMode);
-	EABImageViewMode GetViewMode() const;
+	UE_API void SetViewMode(EABImageViewMode InViewMode);
+	UE_API EABImageViewMode GetViewMode() const;
 
 	TArray<EABImageViewMode> SingleViewModes() const { return { EABImageViewMode::A, EABImageViewMode::B }; }
 	TArray<EABImageViewMode> AllViewModes() const
@@ -51,13 +53,13 @@ public:
 	bool IsMultiView() const { return !IsSingleView(); }
 	bool IsTextureView() const { return (IsMultiView() || NavigationMode == EABImageNavigationMode::TwoD); }
 
-	void SetNavigationMode(EABImageNavigationMode InNavigationMode);
-	EABImageNavigationMode GetNavigationMode() const;
+	UE_API void SetNavigationMode(EABImageNavigationMode InNavigationMode);
+	UE_API EABImageNavigationMode GetNavigationMode() const;
 
-	void AdjustZoomForFootageInDualView(double InFootageAspect) const;
+	UE_API void AdjustZoomForFootageInDualView(double InFootageAspect) const;
 
 	/** Reset the position of wipe mode to default */
-	void ResetABWipePostion();
+	UE_API void ResetABWipePostion();
 
 private:
 
@@ -93,12 +95,12 @@ private:
 	FVector2f OriginOffset = FVector2f::ZeroVector;
 	float AngleOffset = 0;
 
-	void GetLines(const FGeometry& InGeometry, TArray<FVector2f>& OutOrigin, TArray<FVector2f>& OutAngle, TArray<FVector2f>& OutAlpha) const;
-	bool HitLines(const FVector2f& InPoint, const TArray<FVector2f>& InLines) const;
+	UE_API void GetLines(const FGeometry& InGeometry, TArray<FVector2f>& OutOrigin, TArray<FVector2f>& OutAngle, TArray<FVector2f>& OutAlpha) const;
+	UE_API bool HitLines(const FVector2f& InPoint, const TArray<FVector2f>& InLines) const;
 
 
 protected:
-	virtual void GeometryChanged() override;
+	UE_API virtual void GeometryChanged() override;
 
 private:
 
@@ -106,6 +108,8 @@ private:
 
 	FSlateBrush Brush;
 
-	FVector2f Get2DLocalMouse(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, EABImageMouseSide &OutMouseSide);
+	UE_API FVector2f Get2DLocalMouse(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, EABImageMouseSide &OutMouseSide);
 	EABImageMouseSide MouseSideOrig = EABImageMouseSide::NotApplicable;
 };
+
+#undef UE_API

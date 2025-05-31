@@ -6,6 +6,8 @@
 #include "EditorConfigBase.h"
 #include "NiagaraAssetBrowserConfig.generated.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 USTRUCT()
 struct FNiagaraAssetBrowserConfiguration
 {
@@ -18,14 +20,14 @@ struct FNiagaraAssetBrowserConfiguration
 	bool bShouldDisplayViewport = false;
 };
 
-UCLASS(EditorConfig="NiagaraAssetBrowser")
-class NIAGARAEDITOR_API UNiagaraAssetBrowserConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="NiagaraAssetBrowser")
+class UNiagaraAssetBrowserConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPropertyChanged, const FPropertyChangedEvent&);
 	
-	static void Initialize();
+	static UE_API void Initialize();
 	static UNiagaraAssetBrowserConfig* Get() { return Instance; }
 	FOnPropertyChanged& OnPropertyChanged() { return OnPropertyChangedDelegate; }
 	
@@ -38,9 +40,11 @@ public:
 	UPROPERTY(meta=(EditorConfig))
 	bool bShowDeprecatedAssets = false;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;	
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;	
 private:
-	static TObjectPtr<UNiagaraAssetBrowserConfig> Instance;
+	static UE_API TObjectPtr<UNiagaraAssetBrowserConfig> Instance;
 
 	FOnPropertyChanged OnPropertyChangedDelegate;
 };
+
+#undef UE_API

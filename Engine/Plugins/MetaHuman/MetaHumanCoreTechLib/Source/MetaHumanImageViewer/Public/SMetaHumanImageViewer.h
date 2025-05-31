@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "Widgets/Images/SImage.h"
 
+#define UE_API METAHUMANIMAGEVIEWER_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnViewChanged, FBox2f);
 DECLARE_MULTICAST_DELEGATE(FOnGeometryChanged);
 
-class METAHUMANIMAGEVIEWER_API SMetaHumanImageViewer : public SImage
+class SMetaHumanImageViewer : public SImage
 {
 public:
 
@@ -21,30 +23,30 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	FReply HandleMouseButtonDown(const FGeometry& InGeometry, const FVector2f& InLocalMouse, const FKey& InEffectingButton);
-	FReply HandleMouseButtonUp(const FGeometry& InGeometry, const FVector2f& InLocalMouse, const FKey& InEffectingButton);
-	FReply HandleMouseMove(const FGeometry& InGeometry, const FVector2f& InLocalMouse);
-	FReply HandleMouseWheel(const FGeometry& InGeometry, const FVector2f& InLocalMouse, float InWheelDelta);
+	UE_API FReply HandleMouseButtonDown(const FGeometry& InGeometry, const FVector2f& InLocalMouse, const FKey& InEffectingButton);
+	UE_API FReply HandleMouseButtonUp(const FGeometry& InGeometry, const FVector2f& InLocalMouse, const FKey& InEffectingButton);
+	UE_API FReply HandleMouseMove(const FGeometry& InGeometry, const FVector2f& InLocalMouse);
+	UE_API FReply HandleMouseWheel(const FGeometry& InGeometry, const FVector2f& InLocalMouse, float InWheelDelta);
 
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
 
-	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
+	UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
 		const FSlateRect& InWidgetClippingRect, FSlateWindowElementList& OutDrawElements,
 		int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool InParentEnabled) const override;
 
 	FOnViewChanged OnViewChanged;
 
-	void SetNonConstBrush(FSlateBrush* InBrush);
-	virtual void ResetView();
+	UE_API void SetNonConstBrush(FSlateBrush* InBrush);
+	UE_API virtual void ResetView();
 
-	void SetDrawBlanking(bool bInDrawBlanking);
+	UE_API void SetDrawBlanking(bool bInDrawBlanking);
 
 protected:
 
@@ -57,7 +59,9 @@ protected:
 
 	FOnGeometryChanged OnGeometryChanged;
 	FSlateBrush* NonConstBrush = nullptr;
-	virtual void GeometryChanged();
+	UE_API virtual void GeometryChanged();
 
 	bool bDrawBlanking = true;
 };
+
+#undef UE_API

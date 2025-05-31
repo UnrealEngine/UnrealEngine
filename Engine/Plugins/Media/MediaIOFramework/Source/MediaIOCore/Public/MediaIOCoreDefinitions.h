@@ -7,6 +7,8 @@
 #include "UObject/ObjectMacros.h"
 #include "MediaIOCoreDefinitions.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 
 /**
  * Media transport type.
@@ -123,7 +125,7 @@ namespace UE::MediaIO
 }
 
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOAutoDetectableTimecodeFormat_Backup
+struct FMediaIOAutoDetectableTimecodeFormat_Backup
 {
 	GENERATED_BODY()
 
@@ -172,12 +174,12 @@ enum class EMediaIOReferenceType
  * Identifies a device.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIODevice
+struct FMediaIODevice
 {
 	GENERATED_BODY()
 
 public:
-	FMediaIODevice();
+	UE_API FMediaIODevice();
 
 	/** The retail/display name of the Device. */
 	UPROPERTY(EditAnywhere, Category=Device)
@@ -188,10 +190,10 @@ public:
 	int32 DeviceIdentifier;
 
 public:
-	bool operator==(const FMediaIODevice& Other) const;
+	UE_API bool operator==(const FMediaIODevice& Other) const;
 
 	/** Return true if the device has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 
@@ -199,12 +201,12 @@ public:
  * Identifies an media connection.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOConnection
+struct FMediaIOConnection
 {
 	GENERATED_BODY()
 
 public:
-	FMediaIOConnection();
+	UE_API FMediaIOConnection();
 
 	/** The device identifier. */
 	UPROPERTY(EditAnywhere, Category=Connection)
@@ -227,16 +229,16 @@ public:
 	int32 PortIdentifier;
 
 public:
-	bool operator==(const FMediaIOConnection& Other) const;
+	UE_API bool operator==(const FMediaIOConnection& Other) const;
 
 	/**
 	 * Get a url used by the media framework
 	 * @return Url representation, "protocol://device0/single1"
 	 */
-	FString ToUrl() const;
+	UE_API FString ToUrl() const;
 
 	/** Return true if the connection has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 
@@ -244,12 +246,12 @@ public:
  * Identifies a media mode.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOMode
+struct FMediaIOMode
 {
 	GENERATED_BODY()
 
 public:
-	FMediaIOMode();
+	UE_API FMediaIOMode();
 
 public:
 	/** The mode's frame rate. */
@@ -269,13 +271,13 @@ public:
 	int32 DeviceModeIdentifier;
 
 public:
-	bool operator==(const FMediaIOMode& Other) const;
+	UE_API bool operator==(const FMediaIOMode& Other) const;
 
 	/** Return the name of this mode from MediaIOCommonDisplayModes. */
-	FText GetModeName() const;
+	UE_API FText GetModeName() const;
 
 	/** Return true if the mode has been set properly. */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 
@@ -283,12 +285,12 @@ public:
  * Configuration of a device input / output.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOConfiguration
+struct FMediaIOConfiguration
 {
 	GENERATED_BODY()
 	
 public:
-	FMediaIOConfiguration();
+	UE_API FMediaIOConfiguration();
 
 public:
 	/** Configured as an input or output. */
@@ -304,22 +306,22 @@ public:
 	FMediaIOMode MediaMode;
 
 public:
-	bool operator== (const FMediaIOConfiguration& Other) const;
+	UE_API bool operator== (const FMediaIOConfiguration& Other) const;
 
 	/** Return true if the configuration has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /**
  * Configuration of a device input.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOInputConfiguration
+struct FMediaIOInputConfiguration
 {
 	GENERATED_BODY()
 
 public:
-	FMediaIOInputConfiguration();
+	UE_API FMediaIOInputConfiguration();
 
 	/** The signal input format. */
 	UPROPERTY(VisibleAnywhere, Category=Configuration)
@@ -334,22 +336,22 @@ public:
 	int32 KeyPortIdentifier;
 
 public:
-	bool operator== (const FMediaIOInputConfiguration& Other) const;
+	UE_API bool operator== (const FMediaIOInputConfiguration& Other) const;
 
 	/** Return true if the configuration has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /**
  * Configuration of a device output.
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOOutputConfiguration
+struct FMediaIOOutputConfiguration
 {
 	GENERATED_BODY()
 
 public:
-	FMediaIOOutputConfiguration();
+	UE_API FMediaIOOutputConfiguration();
 
 	/** The signal output format. */
 	UPROPERTY(VisibleAnywhere, Category=Configuration)
@@ -376,17 +378,17 @@ public:
 	int32 ReferencePortIdentifier;
 
 public:
-	bool operator== (const FMediaIOOutputConfiguration& Other) const;
+	UE_API bool operator== (const FMediaIOOutputConfiguration& Other) const;
 
 	/** Return true if the configuration has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /**
  * Configuration of a Timecode from Video
  */
 USTRUCT()
-struct MEDIAIOCORE_API FMediaIOVideoTimecodeConfiguration
+struct FMediaIOVideoTimecodeConfiguration
 {
 	GENERATED_BODY()
 	
@@ -400,13 +402,15 @@ struct MEDIAIOCORE_API FMediaIOVideoTimecodeConfiguration
 
 public:
 	/** Return true if the configuration has been set properly */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	bool operator== (const FMediaIOVideoTimecodeConfiguration& Other) const;
+	UE_API bool operator== (const FMediaIOVideoTimecodeConfiguration& Other) const;
 
 	/**
 	 * Get the configuration text representation.
 	 * @return String representation, i.e. "Video/Single1/1080p30fps/LTC".
 	 */
-	FText ToText(bool bAutoDetected = false) const;
+	UE_API FText ToText(bool bAutoDetected = false) const;
 };
+
+#undef UE_API

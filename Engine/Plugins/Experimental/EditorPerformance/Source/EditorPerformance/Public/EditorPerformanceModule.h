@@ -10,6 +10,8 @@
 #include "Templates/UniquePtr.h"
 #include "KPIValue.h"
 
+#define UE_API EDITORPERFORMANCE_API
+
 class FSpawnTabArgs;
 class SDockTab;
 class SWidget;
@@ -19,7 +21,7 @@ struct FTimerHandle;
 /**
  * The module holding all of the UI related pieces for EditorPerformance
  */
-class EDITORPERFORMANCE_API FEditorPerformanceModule : public IModuleInterface
+class FEditorPerformanceModule : public IModuleInterface
 {
 public:
 
@@ -36,40 +38,40 @@ public:
 	/**
 	 * Called right after the module DLL has been loaded and the module object has been created
 	 */
-	virtual void StartupModule() override;
+	UE_API virtual void StartupModule() override;
 
 	/**
 	 * Called before the module is unloaded, right before the module object is destroyed.
 	 */
-	virtual void ShutdownModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	TSharedRef<SWidget>	CreateStatusBarWidget();
-	void ShowPerformanceReportTab();
+	UE_API TSharedRef<SWidget>	CreateStatusBarWidget();
+	UE_API void ShowPerformanceReportTab();
 
-	void UpdateKPIs(float DeltaTime);
+	UE_API void UpdateKPIs(float DeltaTime);
 
-	const FKPIRegistry& GetKPIRegistry() const;
-	const FString& GetKPIProfileName() const;
+	UE_API const FKPIRegistry& GetKPIRegistry() const;
+	UE_API const FString& GetKPIProfileName() const;
 
-	bool RecordInsightsSnaphshot(const FKPIValue& Value);
-	bool RecordTelemetryEvent(const FKPIValue& Value);
-	bool IsHotLocalCacheCase() const;
-	FEditorPerformanceModule::EEditorState GetEditorState() const;
+	UE_API bool RecordInsightsSnaphshot(const FKPIValue& Value);
+	UE_API bool RecordTelemetryEvent(const FKPIValue& Value);
+	UE_API bool IsHotLocalCacheCase() const;
+	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;
 
 private:
 
-	TSharedPtr<SWidget> CreatePerformanceReportDialog();
-	TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
+	UE_API TSharedPtr<SWidget> CreatePerformanceReportDialog();
+	UE_API TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
 	TWeakPtr<SDockTab> PerformanceReportTab;
 
-	void InitializeEditor();
-	void TerminateEditor();
+	UE_API void InitializeEditor();
+	UE_API void TerminateEditor();
 
-	void InitializeKPIs();
-	void TerminateKPIs();
+	UE_API void InitializeKPIs();
+	UE_API void TerminateKPIs();
 
-	void HeartBeatCallback();
-	void HitchSamplerCallback();
+	UE_API void HeartBeatCallback();
+	UE_API void HitchSamplerCallback();
 
 	FKPIRegistry					KPIRegistry;
 	TMap<FString,FKPIProfile>		KPIProfiles;
@@ -124,3 +126,4 @@ private:
 };
 
 
+#undef UE_API

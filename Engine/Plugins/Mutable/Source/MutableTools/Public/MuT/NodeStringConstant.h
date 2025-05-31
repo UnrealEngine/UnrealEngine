@@ -7,12 +7,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeString.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Node returning a string constant value. */
-	class MUTABLETOOLS_API NodeStringConstant : public NodeString
+	class NodeStringConstant : public NodeString
 	{
 	public:
 
@@ -31,10 +33,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 
 }
+
+#undef UE_API

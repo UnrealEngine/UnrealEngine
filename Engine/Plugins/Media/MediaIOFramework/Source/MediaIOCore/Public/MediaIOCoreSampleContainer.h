@@ -31,7 +31,7 @@ struct FMediaIOSamplingSettings
  * MediaIO container for different types of samples. Also a TimedData channel that can be monitored
  */
 template<typename SampleType>
-class MEDIAIOCORE_API FMediaIOCoreSampleContainer : public ITimedDataInputChannel
+class FMediaIOCoreSampleContainer : public ITimedDataInputChannel
 {
 public:
 	FMediaIOCoreSampleContainer(FName InChannelName)

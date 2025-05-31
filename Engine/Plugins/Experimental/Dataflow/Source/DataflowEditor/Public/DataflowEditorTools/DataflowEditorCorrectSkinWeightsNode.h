@@ -10,6 +10,8 @@
 
 #include "DataflowEditorCorrectSkinWeightsNode.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 /** Skin weights correction type */
 UENUM()
 enum class ESkinWeightsCorrectionType : uint8
@@ -23,20 +25,20 @@ enum class ESkinWeightsCorrectionType : uint8
 
 /** Correct skin weights vertex properties. */
 USTRUCT(Meta = (Experimental, DataflowCollection))
-struct DATAFLOWEDITOR_API FDataflowCorrectSkinWeightsNode : public FDataflowNode
+struct FDataflowCorrectSkinWeightsNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCorrectSkinWeightsNode, "CorrectSkinWeights", "Collection", "Correct skin weights and save it to collection")
 
 public:
 
-	static const FName PruneSkinWeightsSelectionName;
-	static const FName HammerSkinWeightsSelectionName;
-	static const FName RelaxSkinWeightsSelectionName;
-	static const FName ClampSkinWeightsSelectionName;
-	static const FName NormalizeSkinWeightsSelectionName;
+	static UE_API const FName PruneSkinWeightsSelectionName;
+	static UE_API const FName HammerSkinWeightsSelectionName;
+	static UE_API const FName RelaxSkinWeightsSelectionName;
+	static UE_API const FName ClampSkinWeightsSelectionName;
+	static UE_API const FName NormalizeSkinWeightsSelectionName;
 
-	FDataflowCorrectSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API FDataflowCorrectSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
@@ -94,32 +96,32 @@ public:
     float SelectionThreshold = 0.5f;
 	
 	/** Get the weights attribute key to retrieve/set the bone indices values*/
-	FCollectionAttributeKey GetBoneIndicesKey(UE::Dataflow::FContext& Context) const;
+	UE_API FCollectionAttributeKey GetBoneIndicesKey(UE::Dataflow::FContext& Context) const;
 
 	/** Get the weights attribute key to retrieve/set the bone weights values*/
-    FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
+    UE_API FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
 
 	/** Get the selection map key to get the vertex selection on which the correction will be applied */
-	FCollectionAttributeKey GetSelectionMapKey(UE::Dataflow::FContext& Context) const;
+	UE_API FCollectionAttributeKey GetSelectionMapKey(UE::Dataflow::FContext& Context) const;
 	
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowPrimitiveNode interface
 };
 
 /** Set skin weights selection attributes. */
 USTRUCT(Meta = (Experimental, DataflowCollection))
-struct DATAFLOWEDITOR_API FDataflowSetSkinningSelectionNode : public FDataflowNode
+struct FDataflowSetSkinningSelectionNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowSetSkinningSelectionNode, "SetSkinningSelection", "Collection", "Set the skin weights selection for a future correction")
 
 public:
 
-	FDataflowSetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API FDataflowSetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
@@ -141,13 +143,13 @@ public:
 	ESkinWeightsCorrectionType CorrectionType = ESkinWeightsCorrectionType::Relax;
 
 	/** Get the selection map key to get the vertex selection on which the correction will be applied */
-	FCollectionAttributeKey GetSelectionMapKey(UE::Dataflow::FContext& Context) const;
+	UE_API FCollectionAttributeKey GetSelectionMapKey(UE::Dataflow::FContext& Context) const;
 	
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowPrimitiveNode interface
 };
 
@@ -155,14 +157,14 @@ private:
 
 /** Get skin weights selection attributes. */
 USTRUCT(Meta = (Experimental, DataflowCollection))
-struct DATAFLOWEDITOR_API FDataflowGetSkinningSelectionNode : public FDataflowNode
+struct FDataflowGetSkinningSelectionNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetSkinningSelectionNode, "GetSkinningSelection", "Collection", "Get the skin weights selection for a future correction")
 
 public:
 
-	FDataflowGetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API FDataflowGetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
@@ -182,9 +184,10 @@ public:
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowPrimitiveNode interface
 };
 
 
+#undef UE_API

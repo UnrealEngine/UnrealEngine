@@ -5,6 +5,8 @@
 
 #include "MetaHumanAssetReport.generated.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 /** The status of an operation represented by a report */
 UENUM(BlueprintType)
 enum class EMetaHumanOperationResult : uint8
@@ -34,8 +36,8 @@ struct FMetaHumanAssetReportItem
 
 
 /** A report generated when an asset is imported or tested for MetaHuman compatibility */
-UCLASS(BlueprintType)
-class METAHUMANSDKEDITOR_API UMetaHumanAssetReport : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanAssetReport : public UObject
 {
 	GENERATED_BODY()
 
@@ -46,7 +48,7 @@ public:
 	 * @param InSubject The Name to appear in the title of the report
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void SetSubject(const FString& InSubject);
+	UE_API void SetSubject(const FString& InSubject);
 
 	/**
 	 * Adds a user-facing message to appear in the report. This will not flag the report as containing warnings or as
@@ -55,7 +57,7 @@ public:
 	 * @param Message The localized informational message
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void AddVerbose(const FMetaHumanAssetReportItem& Message);
+	UE_API void AddVerbose(const FMetaHumanAssetReportItem& Message);
 
 	/**
 	 * Adds a user-facing message to appear in the report. This will not flag the report as containing warnings or as
@@ -64,7 +66,7 @@ public:
 	 * @param Message The localized informational message
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void AddInfo(const FMetaHumanAssetReportItem& Message);
+	UE_API void AddInfo(const FMetaHumanAssetReportItem& Message);
 
 	/**
 	 * Adds a user-facing message to appear in the report. This will flag the report as containing warnings but will
@@ -73,7 +75,7 @@ public:
 	 * @param Message The localized warning message
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void AddWarning(const FMetaHumanAssetReportItem& Message);
+	UE_API void AddWarning(const FMetaHumanAssetReportItem& Message);
 
 	/**
 	 * Adds a user-facing message to appear in the report. This will flag the report as containing warnings and as
@@ -82,43 +84,43 @@ public:
 	 * @param Message The localized error message
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void AddError(const FMetaHumanAssetReportItem& Message);
+	UE_API void AddError(const FMetaHumanAssetReportItem& Message);
 
 	/** Generates an HTML representation of the report */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	FString GenerateHtmlReport() const;
+	UE_API FString GenerateHtmlReport() const;
 
 	/** Generates a JSON representation of the report */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	FString GenerateJsonReport() const;
+	UE_API FString GenerateJsonReport() const;
 
 	/** Generates a plain text representation of the report */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	FString GenerateRawReport() const;
+	UE_API FString GenerateRawReport() const;
 
 	/** Generates a representation of the report suitable for use in an SRichText control */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	FText GenerateRichTextReport() const;
+	UE_API FText GenerateRichTextReport() const;
 
 	/** Determine whether the report represents a successful operation or not */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	EMetaHumanOperationResult GetReportResult() const;
+	UE_API EMetaHumanOperationResult GetReportResult() const;
 
 	/** Determine whether the report contains non-informational messages */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	bool HasWarnings() const;
+	UE_API bool HasWarnings() const;
 
 	/**
 	 * Set whether warnings should be reported as errors
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void SetWarningsAsErrors(const bool Value);
+	UE_API void SetWarningsAsErrors(const bool Value);
 
 	/**
 	 * Set whether to include verbose items in the report
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
-	void SetVerbose(const bool Value);
+	UE_API void SetVerbose(const bool Value);
 
 	/**
 	 * The Subject of the Report
@@ -148,3 +150,5 @@ private:
 	bool bWarningsAsErrors;
 	bool bVerbose;
 };
+
+#undef UE_API

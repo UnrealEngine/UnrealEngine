@@ -14,9 +14,11 @@
 #include "MRUFavoritesList.h"
 #include "Editor/EditorEngine.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class FNiagaraSystemViewModel;
 
-class NIAGARAEDITOR_API SNiagaraAssetBrowser : public SCompoundWidget
+class SNiagaraAssetBrowser : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraAssetBrowser)
@@ -35,32 +37,32 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, AdditionalWidget)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SNiagaraAssetBrowser() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SNiagaraAssetBrowser() override;
 
-	void RefreshBackendFilter() const;
+	UE_API void RefreshBackendFilter() const;
 
-	TArray<FAssetData> GetSelectedAssets() const;
+	UE_API TArray<FAssetData> GetSelectedAssets() const;
 	
-	TArray<UClass*> GetDisplayedAssetTypes() const;
+	UE_API TArray<UClass*> GetDisplayedAssetTypes() const;
 
-	void InitContextMenu();
+	UE_API void InitContextMenu();
 private:
 	/** This function should take into account all the different widgets states that could affect the FARFilter. */
-	FARFilter GetCurrentBackendFilter() const;
+	UE_API FARFilter GetCurrentBackendFilter() const;
 	
-	bool ShouldFilterAsset(const FAssetData& AssetData) const;
+	UE_API bool ShouldFilterAsset(const FAssetData& AssetData) const;
 	
-	void PopulateFiltersSlot();
-	void PopulateAssetBrowserContentSlot();
-	void PopulateAssetBrowserDetailsSlot();
+	UE_API void PopulateFiltersSlot();
+	UE_API void PopulateAssetBrowserContentSlot();
+	UE_API void PopulateAssetBrowserDetailsSlot();
 	
-	TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> GetMainFilters() const;
-	TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> GetAllFilters() const;
+	UE_API TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> GetMainFilters() const;
+	UE_API TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> GetAllFilters() const;
 
 private:
 	/** This has to be called whenever any kind of filtering changes and refreshes the actual asset view */
-	void OnFilterChanged() const;
+	UE_API void OnFilterChanged() const;
 
 	struct FSearchItem
 	{
@@ -84,47 +86,47 @@ private:
 		}
 	};
 	
-	void OnFilterSearchTextChanged(const FText& Text);
-	void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
-	void OnFilterSearchTextCommitted(const FText& Text, ETextCommit::Type Arg);
-	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
-	void GenerateSearchItems(TSharedRef<FNiagaraAssetBrowserMainFilter> Root, TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> ParentChain, TArray<FSearchItem>& OutSearchItems) const;
-	void ExpandMainFilterSearchResults();
-	void SelectNextMainFilterSearchResult();
-	void SelectPreviousMainFilterSearchResult();
+	UE_API void OnFilterSearchTextChanged(const FText& Text);
+	UE_API void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
+	UE_API void OnFilterSearchTextCommitted(const FText& Text, ETextCommit::Type Arg);
+	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+	UE_API void GenerateSearchItems(TSharedRef<FNiagaraAssetBrowserMainFilter> Root, TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>> ParentChain, TArray<FSearchItem>& OutSearchItems) const;
+	UE_API void ExpandMainFilterSearchResults();
+	UE_API void SelectNextMainFilterSearchResult();
+	UE_API void SelectPreviousMainFilterSearchResult();
 
-	void OnGetChildFiltersForFilter(TSharedRef<FNiagaraAssetBrowserMainFilter> NiagaraAssetBrowserMainFilter, TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>>& OutChildren) const;
-	bool OnCompareMainFiltersForEquality(const FNiagaraAssetBrowserMainFilter& NiagaraAssetBrowserMainFilter, const FNiagaraAssetBrowserMainFilter& NiagaraAssetBrowserMainFilter1) const;
+	UE_API void OnGetChildFiltersForFilter(TSharedRef<FNiagaraAssetBrowserMainFilter> NiagaraAssetBrowserMainFilter, TArray<TSharedRef<FNiagaraAssetBrowserMainFilter>>& OutChildren) const;
+	UE_API bool OnCompareMainFiltersForEquality(const FNiagaraAssetBrowserMainFilter& NiagaraAssetBrowserMainFilter, const FNiagaraAssetBrowserMainFilter& NiagaraAssetBrowserMainFilter1) const;
 	
-	TSharedRef<ITableRow> GenerateWidgetRowForMainFilter(TSharedRef<FNiagaraAssetBrowserMainFilter> MainFilter, const TSharedRef<STableViewBase>& OwningTable) const;
+	UE_API TSharedRef<ITableRow> GenerateWidgetRowForMainFilter(TSharedRef<FNiagaraAssetBrowserMainFilter> MainFilter, const TSharedRef<STableViewBase>& OwningTable) const;
 	
-	void OnAssetSelected(const FAssetData& AssetData);
-	void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const;
-	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& AssetData) const;
-	TSharedRef<SToolTip> OnGetCustomAssetTooltip(FAssetData& AssetData);
-	void OnMainFilterSelected(TSharedPtr<FNiagaraAssetBrowserMainFilter> MainFilter, ESelectInfo::Type Arg);
+	UE_API void OnAssetSelected(const FAssetData& AssetData);
+	UE_API void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const;
+	UE_API TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& AssetData) const;
+	UE_API TSharedRef<SToolTip> OnGetCustomAssetTooltip(FAssetData& AssetData);
+	UE_API void OnMainFilterSelected(TSharedPtr<FNiagaraAssetBrowserMainFilter> MainFilter, ESelectInfo::Type Arg);
 	
-	void OnAssetTagActivated(const FNiagaraAssetTagDefinition& NiagaraAssetTagDefinition);
+	UE_API void OnAssetTagActivated(const FNiagaraAssetTagDefinition& NiagaraAssetTagDefinition);
 
-	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
-	void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
+	UE_API TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
+	UE_API void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
 
-	bool OnIsAssetRecent(const FAssetData& AssetCandidate) const;
+	UE_API bool OnIsAssetRecent(const FAssetData& AssetCandidate) const;
 
 	bool GetShouldDisplayViewport() const { return bShouldDisplayViewport; }
 	
-	EVisibility OnGetViewportVisibility() const;
-	EVisibility OnGetThumbnailVisibility() const;
-	EVisibility OnGetShouldDisplayVisibilityCheckbox() const;
+	UE_API EVisibility OnGetViewportVisibility() const;
+	UE_API EVisibility OnGetThumbnailVisibility() const;
+	UE_API EVisibility OnGetShouldDisplayVisibilityCheckbox() const;
 
-	ECheckBoxState OnShouldDisplayViewport() const;
-	void OnShouldDisplayViewportChanged(ECheckBoxState CheckBoxState);
-	FText OnGetShouldDisplayViewportTooltip() const;
+	UE_API ECheckBoxState OnShouldDisplayViewport() const;
+	UE_API void OnShouldDisplayViewportChanged(ECheckBoxState CheckBoxState);
+	UE_API FText OnGetShouldDisplayViewportTooltip() const;
 
-	void OnAssetBrowserConfigPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnAssetBrowserConfigPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	
-	void SaveSettings() const;
-	void LoadSettings();
+	UE_API void SaveSettings() const;
+	UE_API void LoadSettings();
 private:
 	TArray<UClass*> AvailableClasses;
 	TAttribute<const FMainMRUFavoritesList*> RecentAndFavoritesList;
@@ -161,7 +163,7 @@ private:
 	mutable FName LastSelectedMainFilterIdentifierFallback = NAME_None;
 };
 
-class NIAGARAEDITOR_API SNiagaraAssetBrowserWindow : public SWindow
+class SNiagaraAssetBrowserWindow : public SWindow
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraAssetBrowserWindow)
@@ -171,23 +173,23 @@ public:
 		SLATE_ARGUMENT(TOptional<FText>, WindowTitle)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	bool HasSelectedAssets() const;
-	TArray<FAssetData> GetSelectedAssets() const;
+	UE_API bool HasSelectedAssets() const;
+	UE_API TArray<FAssetData> GetSelectedAssets() const;
 	
 protected:	
-	void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType);
+	UE_API void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType);
 
-	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 protected:
 	TSharedPtr<SNiagaraAssetBrowser> AssetBrowser;
 private:
 	FOnAssetsActivated OnAssetsActivatedDelegate;
 };
 
-class NIAGARAEDITOR_API SNiagaraCreateAssetWindow : public SNiagaraAssetBrowserWindow
+class SNiagaraCreateAssetWindow : public SNiagaraAssetBrowserWindow
 {
 	SLATE_BEGIN_ARGS(SNiagaraCreateAssetWindow)
 		{
@@ -195,23 +197,23 @@ class NIAGARAEDITOR_API SNiagaraCreateAssetWindow : public SNiagaraAssetBrowserW
 		SLATE_ARGUMENT(SNiagaraAssetBrowserWindow::FArguments, AssetBrowserWindowArgs)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UClass& CreatedClass);
+	UE_API void Construct(const FArguments& InArgs, UClass& CreatedClass);
 
 	bool ShouldProceedWithAction() const { return bProceedWithAction; }
 private:
 	/** The function that will be called by our buttons or by the asset picker itself if double-clicking, hitting enter etc. */
-	void OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type);
+	UE_API void OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type);
 	
-	FReply Proceed();
-	FReply Cancel();
+	UE_API FReply Proceed();
+	UE_API FReply Cancel();
 
-	FText GetCreateButtonTooltip() const;
+	UE_API FText GetCreateButtonTooltip() const;
 private:
 	TWeakObjectPtr<UClass> CreatedClass;
 	bool bProceedWithAction = false;
 };
 
-class NIAGARAEDITOR_API SNiagaraAddEmitterToSystemWindow : public SNiagaraAssetBrowserWindow
+class SNiagaraAddEmitterToSystemWindow : public SNiagaraAssetBrowserWindow
 {
 	SLATE_BEGIN_ARGS(SNiagaraAddEmitterToSystemWindow)
 	{
@@ -219,16 +221,18 @@ class NIAGARAEDITOR_API SNiagaraAddEmitterToSystemWindow : public SNiagaraAssetB
 		SLATE_ARGUMENT(SNiagaraAssetBrowserWindow::FArguments, AssetBrowserWindowArgs)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FNiagaraSystemViewModel> SystemViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FNiagaraSystemViewModel> SystemViewModel);
 private:
 	/** The function that will be called by our buttons or by the asset picker itself if double-clicking, hitting enter etc. */
-	void OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const;
+	UE_API void OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const;
 
-	FReply AddEmptyEmitter();
-	FReply AddSelectedEmitters();
-	FReply Cancel();
+	UE_API FReply AddEmptyEmitter();
+	UE_API FReply AddSelectedEmitters();
+	UE_API FReply Cancel();
 	
-	FText GetAddButtonTooltip() const;
+	UE_API FText GetAddButtonTooltip() const;
 private:
 	TWeakPtr<FNiagaraSystemViewModel> WeakSystemViewModel;
 };
+
+#undef UE_API

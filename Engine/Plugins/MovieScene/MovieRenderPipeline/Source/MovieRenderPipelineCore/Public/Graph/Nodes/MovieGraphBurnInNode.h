@@ -6,6 +6,8 @@
 
 #include "MovieGraphBurnInNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class SVirtualWindow;
 class UMovieGraphBurnInWidget;
@@ -13,31 +15,31 @@ class UMovieGraphDefaultRenderer;
 struct FMovieGraphRenderPassLayerData;
 
 /** A node which generates a widget burn-in, rendered to a standalone image or composited on top of a render layer. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphBurnInNode : public UMovieGraphWidgetRendererBaseNode
+UCLASS(MinimalAPI)
+class UMovieGraphBurnInNode : public UMovieGraphWidgetRendererBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphBurnInNode();
+	UE_API UMovieGraphBurnInNode();
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 	/**
 	 * Gets an existing widget instance of type WidgetClass if one has been created. Otherwise, returns a new instance
 	 * of WidgetClass with owner InOwner.
 	 */
-	TObjectPtr<UMovieGraphBurnInWidget> GetOrCreateBurnInWidget(UClass* WidgetClass, UWorld* InOwner);
+	UE_API TObjectPtr<UMovieGraphBurnInWidget> GetOrCreateBurnInWidget(UClass* WidgetClass, UWorld* InOwner);
 
 public:
-	static const FString RendererName;
+	static UE_API const FString RendererName;
 
 	/** The path to the default widget class that will be used for the burn-in. */
-	static const FString DefaultBurnInWidgetAsset;
+	static UE_API const FString DefaultBurnInWidgetAsset;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_BurnInClass : 1;
@@ -70,12 +72,14 @@ private:
 
 protected:
 	// UMovieGraphWidgetRendererBaseNode Interface
-	virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() override;
+	UE_API virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() override;
 	// ~UMovieGraphWidgetRendererBaseNode Interface
 	
 	// UMovieGraphRenderPassNode Interface
-	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
+	UE_API virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
 	virtual FString GetRendererNameImpl() const override { return RendererName; }
-	virtual void TeardownImpl() override;
+	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface
 };
+
+#undef UE_API

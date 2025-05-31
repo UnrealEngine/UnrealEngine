@@ -12,13 +12,15 @@
 
 #include "USDStageImportContext.generated.h"
 
+#define UE_API USDSTAGEIMPORTER_API
+
 class UUsdAssetCache2;
 class UUsdAssetCache3;
 class UUsdStageImportOptions;
 class FTokenizedMessage;
 
 USTRUCT()
-struct USDSTAGEIMPORTER_API FUsdStageImportContext
+struct FUsdStageImportContext
 {
 	GENERATED_BODY()
 
@@ -108,13 +110,13 @@ struct USDSTAGEIMPORTER_API FUsdStageImportContext
 	bool bNeedsGarbageCollection;
 
 public:
-	FUsdStageImportContext();
+	UE_API FUsdStageImportContext();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	~FUsdStageImportContext() = default;
 	FUsdStageImportContext(const FUsdStageImportContext& Other) = default;
 	FUsdStageImportContext& operator=(const FUsdStageImportContext& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool Init(
 		const FString& InName,
@@ -125,9 +127,11 @@ public:
 		bool bIsReimport = false,
 		bool bAllowActorImport = true
 	);
-	void Reset();
+	UE_API void Reset();
 
 private:
 	/** Error messages **/
 	TArray<TSharedRef<FTokenizedMessage>> TokenizedErrorMessages;
 };
+
+#undef UE_API

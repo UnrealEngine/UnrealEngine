@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType
 {
 	enum Type : int;
@@ -18,7 +20,7 @@ struct FPropertyChangedEvent;
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectVariation
+struct FCustomizableObjectVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -27,8 +29,8 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectVariation
 };
 
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeVariation : public UCustomizableObjectNode
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeVariation : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 
@@ -48,41 +50,42 @@ protected:
 public:
 
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// Own interface
 	/** Return the pin category of this node. */
 	virtual FName GetCategory() const PURE_VIRTUAL(UCustomizableObjectNodeVariation::GetCategory, return {}; );
 
 	/** Return true if all inputs pins should be array. */
-	virtual bool IsInputPinArray() const;
+	UE_API virtual bool IsInputPinArray() const;
 
 	/** Return the number of variations (input pins excluding the Default Pin). */
-	int32 GetNumVariations() const;
+	UE_API int32 GetNumVariations() const;
 
 	/** Get the variation at the given index. */
-	const FCustomizableObjectVariation& GetVariation(int32 Index) const;
+	UE_API const FCustomizableObjectVariation& GetVariation(int32 Index) const;
 
 	/** Get the variation tag at the given index */
-	FString GetVariationTag(int32 Index, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API FString GetVariationTag(int32 Index, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 
 	/** Get the Default Input Pin. */
-	UEdGraphPin* DefaultPin() const;
+	UE_API UEdGraphPin* DefaultPin() const;
 
 	/** Get the Variation Input Pin. */
-	UEdGraphPin* VariationPin(int32 Index) const;
+	UE_API UEdGraphPin* VariationPin(int32 Index) const;
 
 	/** Get the Variation Tag Input Pin */
-	UEdGraphPin* VariationTagPin(int32 Index) const;
+	UE_API UEdGraphPin* VariationTagPin(int32 Index) const;
 
 };
 
+#undef UE_API

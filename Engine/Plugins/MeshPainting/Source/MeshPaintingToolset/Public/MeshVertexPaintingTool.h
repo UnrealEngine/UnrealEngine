@@ -8,6 +8,8 @@
 #include "MeshPaintInteractions.h"
 #include "MeshVertexPaintingTool.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 enum class EMeshPaintModeAction : uint8;
 enum class EToolShutdownType : uint8;
 struct FPerVertexPaintActionArgs;
@@ -50,34 +52,34 @@ enum class EMeshPaintTextureIndex : uint8
 /**
  *
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexColorPaintingToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UMeshVertexColorPaintingToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexWeightPaintingToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UMeshVertexWeightPaintingToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexPaintingToolProperties : public UMeshPaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshVertexPaintingToolProperties : public UMeshPaintingToolProperties
 {
 	GENERATED_BODY()
 
 public:
-	UMeshVertexPaintingToolProperties();
+	UE_API UMeshVertexPaintingToolProperties();
 
 	/** When unchecked the painting on the base LOD will be propagate automatically to all other LODs when exiting the mode or changing the selection */
 	UPROPERTY(EditAnywhere, Category = VertexPainting, meta = (InlineEditConditionToggle, TransientToolProperty))
@@ -92,8 +94,8 @@ public:
 	float VertexPreviewSize;
 };
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexColorPaintingToolProperties : public UMeshVertexPaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshVertexColorPaintingToolProperties : public UMeshVertexPaintingToolProperties
 {
 	GENERATED_BODY()
 
@@ -115,13 +117,13 @@ public:
 	bool bWriteAlpha = false;
 };
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexWeightPaintingToolProperties : public UMeshVertexPaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshVertexWeightPaintingToolProperties : public UMeshVertexPaintingToolProperties
 {
 	GENERATED_BODY()
 
 public:
-	UMeshVertexWeightPaintingToolProperties();
+	UE_API UMeshVertexWeightPaintingToolProperties();
 
 	/** Texture Blend Weight Painting Mode */
 	UPROPERTY(EditAnywhere, Category = WeightPainting, meta = (EnumCondition = 1))
@@ -137,55 +139,55 @@ public:
 };
 
 
-UCLASS(Abstract)
-class MESHPAINTINGTOOLSET_API UMeshVertexPaintingTool : public UBaseBrushTool, public IMeshPaintSelectionInterface
+UCLASS(MinimalAPI, Abstract)
+class UMeshVertexPaintingTool : public UBaseBrushTool, public IMeshPaintSelectionInterface
 {
 	GENERATED_BODY()
 
 public:
-	UMeshVertexPaintingTool();
+	UE_API UMeshVertexPaintingTool();
 
-	void PaintLODChanged();
-	void LODPaintStateChanged(const bool bLODPaintingEnabled);
+	UE_API void PaintLODChanged();
+	UE_API void LODPaintStateChanged(const bool bLODPaintingEnabled);
 
-	int32 GetMaxLODIndexToPaint() const;
+	UE_API int32 GetMaxLODIndexToPaint() const;
 	int32 GetCachedLODIndex() const { return CachedLODIndex; }
 
-	void CycleMeshLODs(int32 Direction);
+	UE_API void CycleMeshLODs(int32 Direction);
 
 	FSimpleDelegate& OnPaintingFinished() { return OnPaintingFinishedDelegate; }
 
 protected:
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual	void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual	bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual	void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual	bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	virtual bool AllowsMultiselect() const override { return true; }
-	virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
-	virtual double EstimateMaximumTargetDimension() override;
+	UE_API virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
+	UE_API virtual double EstimateMaximumTargetDimension() override;
 
 	virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters) {};
 
 private:
-	void CacheSelectionData();
-	void ApplyForcedLODIndex(int32 ForcedLODIndex);
-	void UpdateResult();
-	bool Paint(const FVector& InRayOrigin, const FVector& InRayDirection);
-	bool Paint(const TArrayView<TPair<FVector, FVector>>& Rays);
-	bool PaintInternal(const TArrayView<TPair<FVector, FVector>>& Rays, EMeshPaintModeAction PaintAction, float PaintStrength);
-	void ApplyVertexData(FPerVertexPaintActionArgs& InArgs, int32 VertexIndex, FMeshPaintParameters Parameters);
-	void FinishPainting();
-	double CalculateTargetEdgeLength(int TargetTriCount);
+	UE_API void CacheSelectionData();
+	UE_API void ApplyForcedLODIndex(int32 ForcedLODIndex);
+	UE_API void UpdateResult();
+	UE_API bool Paint(const FVector& InRayOrigin, const FVector& InRayDirection);
+	UE_API bool Paint(const TArrayView<TPair<FVector, FVector>>& Rays);
+	UE_API bool PaintInternal(const TArrayView<TPair<FVector, FVector>>& Rays, EMeshPaintModeAction PaintAction, float PaintStrength);
+	UE_API void ApplyVertexData(FPerVertexPaintActionArgs& InArgs, int32 VertexIndex, FMeshPaintParameters Parameters);
+	UE_API void FinishPainting();
+	UE_API double CalculateTargetEdgeLength(int TargetTriCount);
 
 private:
 	UPROPERTY(Transient)
@@ -214,38 +216,40 @@ private:
 	FSimpleDelegate OnPaintingFinishedDelegate;
 };
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexColorPaintingTool : public UMeshVertexPaintingTool
+UCLASS(MinimalAPI)
+class UMeshVertexColorPaintingTool : public UMeshVertexPaintingTool
 {
 	GENERATED_BODY()
 
 public:
-	UMeshVertexColorPaintingTool();
+	UE_API UMeshVertexColorPaintingTool();
 
 protected:
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 
-	virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters) override;
+	UE_API virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters) override;
 	
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshVertexColorPaintingToolProperties> ColorProperties;
 };
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshVertexWeightPaintingTool : public UMeshVertexPaintingTool
+UCLASS(MinimalAPI)
+class UMeshVertexWeightPaintingTool : public UMeshVertexPaintingTool
 {
 	GENERATED_BODY()
 
 public:
-	UMeshVertexWeightPaintingTool();
+	UE_API UMeshVertexWeightPaintingTool();
 
 protected:
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 	
-	virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters);
+	UE_API virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters);
 
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshVertexWeightPaintingToolProperties> WeightProperties;
 };
+
+#undef UE_API

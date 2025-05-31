@@ -7,13 +7,15 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node changes the colours of a selectd part of the image, applying a colour map from
 	* conteined in another image.
 	*/
-	class MUTABLETOOLS_API NodeImageColourMap : public NodeImage
+	class NodeImageColourMap : public NodeImage
 	{
 	public:
 
@@ -34,8 +36,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

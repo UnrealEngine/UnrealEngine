@@ -5,6 +5,8 @@
 #include "Tasks/TaskConcurrencyLimiter.h"
 #include "MoviePipelinePanoramicBlenderBase.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 struct FImagePixelData;
 
@@ -124,14 +126,14 @@ namespace UE::MoviePipeline
 	* Once the blending into the temporary buffer is complete, a lock on the output array is taken and the data is added to
 	* the output, and the buffer is returned to the pool.
 	*/
-	class MOVIERENDERPIPELINECORE_API FMoviePipelinePanoramicBlenderBase
+	class FMoviePipelinePanoramicBlenderBase
 	{
 	public:
-		void Initialize(const FIntPoint InOutputResolution);
+		UE_API void Initialize(const FIntPoint InOutputResolution);
 	public:
-		void BlendSample_AnyThread(TUniquePtr<FImagePixelData>&& InData, const UE::MoviePipeline::FPanoramicPane& Pane, TUniqueFunction<void(FLinearColor*, FIntPoint)> OnDebugSampleAvailable);
-		void FetchFinalPixelDataHalfFloat(TArray64<FFloat16Color>& OutPixelData) const;
-		void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
+		UE_API void BlendSample_AnyThread(TUniquePtr<FImagePixelData>&& InData, const UE::MoviePipeline::FPanoramicPane& Pane, TUniqueFunction<void(FLinearColor*, FIntPoint)> OnDebugSampleAvailable);
+		UE_API void FetchFinalPixelDataHalfFloat(TArray64<FFloat16Color>& OutPixelData) const;
+		UE_API void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
 
 		TUniquePtr<UE::Tasks::FTaskConcurrencyLimiter> TaskConcurrencyLimiter;
 	private:
@@ -154,3 +156,5 @@ namespace UE::MoviePipeline
 
 	};
 }
+
+#undef UE_API

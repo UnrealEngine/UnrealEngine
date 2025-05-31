@@ -10,6 +10,8 @@
 #include "MovieRenderDebugWidget.h"
 #include "MoviePipelineExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMoviePipelinePrimaryConfig;
 class UMoviePipelineExecutorBase;
 class UMoviePipelineExecutorJob;
@@ -40,8 +42,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMoviePipelineHttpResponseRecieve
 * may involve running command line options on each machine to sync the latest content
 * from the project before the execution starts.
 */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineExecutorBase : public UObject
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineExecutorBase : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -72,7 +74,7 @@ public:
 							 when using certain combination of command line render flags/scripting.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void Execute(UMoviePipelineQueue* InPipelineQueue);
+	UE_API void Execute(UMoviePipelineQueue* InPipelineQueue);
 
 	/**
 	* Report the current state of the executor. This is used to know if we can call Execute again.
@@ -86,7 +88,7 @@ public:
 	* @return True if the executor is currently working on a queue to produce a render.
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	bool IsRendering() const;
+	UE_API bool IsRendering() const;
 
 	/**
 	* Called once at the beginning of each engine frame. 
@@ -99,7 +101,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void OnBeginFrame();
+	UE_API void OnBeginFrame();
 
 	/**
 	* Set the status of this Executor. Does nothing in default implementations, but a useful shorthand
@@ -115,7 +117,7 @@ public:
 	* @param InStatus	The status message you wish the executor to have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusMessage(const FString& InStatus);
+	UE_API void SetStatusMessage(const FString& InStatus);
 
 		/**
 	* Get the current status message for this job. May be an empty string.
@@ -127,7 +129,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	FString GetStatusMessage() const;
+	UE_API FString GetStatusMessage() const;
 
 	/**
 	* Set the progress of this Executor. Does nothing in default implementations, but a useful shorthand
@@ -146,7 +148,7 @@ public:
 	* @param InProgress	The progress (0-1 range) the executor should have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusProgress(const float InProgress);
+	UE_API void SetStatusProgress(const float InProgress);
 
 	/**
 	* Get the current progress as last set by SetStatusProgress. 0 by default.
@@ -158,19 +160,19 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	float GetStatusProgress() const;
+	UE_API float GetStatusProgress() const;
 
 	/**
 	* Abort the currently executing job.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void CancelCurrentJob();
+	UE_API void CancelCurrentJob();
 
 	/**
 	* Abort the currently executing job and skip all other jobs.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void CancelAllJobs();
+	UE_API void CancelAllJobs();
 
 	/**
 	* Specify which MoviePipeline class type should be created by this executor when processing jobs.
@@ -238,7 +240,7 @@ protected:
 	// UMoviePipelineExecutorBase Interface
 	virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) PURE_VIRTUAL(UMoviePipelineExecutorBase::ExecuteImpl, );
 	virtual bool IsRendering_Implementation() const PURE_VIRTUAL(UMoviePipelineExecutorBase::IsRenderingImpl, return false; );
-	virtual void OnBeginFrame_Implementation();
+	UE_API virtual void OnBeginFrame_Implementation();
 	virtual void SetStatusMessage_Implementation(const FString& InMessage) { StatusMessage = InMessage; }
 	virtual void SetStatusProgress_Implementation(const float InProgress) { StatusProgress = InProgress; }
 	virtual FString GetStatusMessage_Implementation() const { return StatusMessage; }
@@ -283,13 +285,13 @@ protected:
 	* @return True if the socket was succesfully connected to the given host and port.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	bool ConnectSocket(const FString& InHostName, const int32 InPort);
+	UE_API bool ConnectSocket(const FString& InHostName, const int32 InPort);
 
 	/*
 	* Disconnects the socket (if currently connected.)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void DisconnectSocket();
+	UE_API void DisconnectSocket();
 
 	/**
 	Sends a socket message if the socket is currently connected. Messages back will happen in the OnSocketMessageRecieved event.
@@ -299,11 +301,11 @@ protected:
 	@return True if the message was sent succesfully. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	bool SendSocketMessage(const FString& InMessage);
+	UE_API bool SendSocketMessage(const FString& InMessage);
 
 	/** Returns true if the socket is currently connected, false otherwise. Call ConnectSocket to attempt a connection. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	bool IsSocketConnected() const;
+	UE_API bool IsSocketConnected() const;
 
 	/** 
 	* If this executor has been configured to connect to a socket, this event will be called each time the socket recieves something. 
@@ -326,16 +328,16 @@ protected:
 	*		  make multiple HTTP requests at once and tell them apart when you recieve them, even if they come out of order.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	int32 SendHTTPRequest(const FString& InURL, const FString& InVerb, const FString& InMessage, const TMap<FString, FString>& InHeaders);
+	UE_API int32 SendHTTPRequest(const FString& InURL, const FString& InVerb, const FString& InMessage, const TMap<FString, FString>& InHeaders);
 
 	/** If an HTTP Request has been made and a response returned, the returned response will be broadcast on this event. */
 	UPROPERTY(BlueprintAssignable, Category = "Movie Render Pipeline")
 	FMoviePipelineHttpResponseRecieved HTTPResponseRecievedDelegate;
 
 private:
-	bool BlockingSendSocketMessageImpl(const uint8* Data, int32 BytesToSend);
-	void OnHttpRequestCompletedImpl(FHttpRequestPtr InRequest, FHttpResponsePtr InResponse, bool bWasSuccessful);
-	bool ProcessIncomingSocketData();
+	UE_API bool BlockingSendSocketMessageImpl(const uint8* Data, int32 BytesToSend);
+	UE_API void OnHttpRequestCompletedImpl(FHttpRequestPtr InRequest, FHttpResponsePtr InResponse, bool bWasSuccessful);
+	UE_API bool ProcessIncomingSocketData();
 
 public:
 	/** Optional widget for feedback during render */
@@ -386,3 +388,5 @@ private:
 
 	TArray<FOutstandingRequest> OutstandingRequests;
 };
+
+#undef UE_API

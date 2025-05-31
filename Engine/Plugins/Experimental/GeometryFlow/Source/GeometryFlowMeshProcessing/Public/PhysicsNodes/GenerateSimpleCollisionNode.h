@@ -12,6 +12,8 @@
 
 #include "GenerateSimpleCollisionNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 UENUM()
 enum class EGeometryFlow_SimpleCollisionGeometryType : uint8
 {
@@ -44,7 +46,7 @@ enum class EGeometryFlow_ProjectedHullAxisMode
 
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FGenerateConvexHullSettings
+struct FGenerateConvexHullSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
@@ -59,7 +61,7 @@ struct GEOMETRYFLOWMESHPROCESSING_API FGenerateConvexHullSettings
 };
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSweptHullSettings
+struct FGenerateSweptHullSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
@@ -74,7 +76,7 @@ struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSweptHullSettings
 };
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSimpleCollisionSettings
+struct FGenerateSimpleCollisionSettings
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::GenerateSimpleCollisionSettings);
@@ -101,7 +103,7 @@ typedef FGenerateSimpleCollisionSettings FGenerateSimpleCollisionSettings;
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FGenerateSimpleCollisionSettings, GenerateSimpleCollision, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FGenerateSimpleCollisionNode : public FNode
+class FGenerateSimpleCollisionNode : public FNode
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FGenerateSimpleCollisionNode, Version, FNode)
@@ -125,14 +127,14 @@ public:
 		AddOutput(OutParamGeometry(), MakeBasicOutput<FCollisionGeometry>());
 	}
 
-	virtual void Evaluate(
+	UE_API virtual void Evaluate(
 		const FNamedDataMap& DatasIn,
 		FNamedDataMap& DatasOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
 
 protected:
 
-	EGeometryFlowResult EvaluateInternal(const FDynamicMesh3& Mesh,
+	UE_API EGeometryFlowResult EvaluateInternal(const FDynamicMesh3& Mesh,
 										 const FIndexSets& IndexData,
 										 const FGenerateSimpleCollisionSettings& Settings,
 										 TUniquePtr<FEvaluationInfo>& EvaluationInfo,
@@ -142,3 +144,5 @@ protected:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

@@ -8,11 +8,13 @@
 
 #include "USDDynamicBindingResolverLibrary.generated.h"
 
+#define UE_API USDSTAGE_API
+
 struct FMovieSceneDynamicBindingResolveParams;
 
 UCLASS(meta = (SequencerBindingResolverLibrary))
 
-class USDSTAGE_API UUsdDynamicBindingResolverLibrary : public UBlueprintFunctionLibrary
+class UUsdDynamicBindingResolverLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ public:
 	 * @return The result struct containing the resolved UObject
 	 */
 	UFUNCTION(BlueprintPure, Category = "USD|Dynamic Binding", meta = (WorldContext = "WorldContextObject"))
-	static FMovieSceneDynamicBindingResolveResult ResolveWithStageActor(
+	static UE_API FMovieSceneDynamicBindingResolveResult ResolveWithStageActor(
 		UObject* WorldContextObject,
 		const FMovieSceneDynamicBindingResolveParams& Params,
 		const FString& StageActorIDNameFilter,
@@ -39,3 +41,5 @@ public:
 		const FString& PrimPath
 	);
 };
+
+#undef UE_API

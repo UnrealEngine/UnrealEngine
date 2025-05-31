@@ -6,12 +6,14 @@
 #include "K2Node_Event.h"
 #include "K2Node_InputDebugKeyEvent.generated.h"
 
+#define UE_API INPUTBLUEPRINTNODES_API
+
 enum EInputEvent : int;
 
 class UDynamicBlueprintBinding;
 
-UCLASS()
-class INPUTBLUEPRINTNODES_API UK2Node_InputDebugKeyEvent : public UK2Node_Event
+UCLASS(MinimalAPI)
+class UK2Node_InputDebugKeyEvent : public UK2Node_Event
 {
 	GENERATED_UCLASS_BODY()
 
@@ -25,7 +27,9 @@ class INPUTBLUEPRINTNODES_API UK2Node_InputDebugKeyEvent : public UK2Node_Event
 	bool bExecuteWhenPaused = false;
 
 	//~ Begin UK2Node Interface
-	virtual UClass* GetDynamicBindingClass() const override;
-	virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
+	UE_API virtual UClass* GetDynamicBindingClass() const override;
+	UE_API virtual void RegisterDynamicBinding(UDynamicBlueprintBinding* BindingObject) const override;
 	//~ End UK2Node Interface
 };
+
+#undef UE_API

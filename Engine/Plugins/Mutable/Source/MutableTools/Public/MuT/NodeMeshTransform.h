@@ -8,11 +8,13 @@
 #include "MuT/NodeMesh.h"
 #include "Math/Matrix.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** This node applies a geometric transform represented by a 4x4 matrix to a mesh. */
-    class MUTABLETOOLS_API NodeMeshTransform : public NodeMesh
+    class NodeMeshTransform : public NodeMesh
 	{
 	public:
 
@@ -32,8 +34,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

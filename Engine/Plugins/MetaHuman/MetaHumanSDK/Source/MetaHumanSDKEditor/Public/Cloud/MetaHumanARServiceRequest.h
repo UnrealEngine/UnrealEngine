@@ -2,6 +2,8 @@
 #pragma once
 #include "Cloud/MetaHumanServiceRequest.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 class IDNAReader;
 namespace UE::MetaHuman
 {
@@ -24,7 +26,7 @@ namespace UE::MetaHuman
 		Rbf,
 	};
 
-	struct METAHUMANSDKEDITOR_API FTargetSolveParameters
+	struct FTargetSolveParameters
 	{
 		FTargetSolveParameters() = default;
 
@@ -48,7 +50,7 @@ namespace UE::MetaHuman
 	};
 
 	class FAutoRigServiceRequest;
-	class METAHUMANSDKEDITOR_API FAutorigResponse
+	class FAutorigResponse
 	{
 		friend class FAutoRigServiceRequest;
 		FAutorigResponse(const TArray<uint8>& Content)
@@ -69,7 +71,7 @@ namespace UE::MetaHuman
 		//NOTE: this payload data's lifetime is limited by the duration of the delegate recieving the response data
 		const TArray<uint8>& Payload;
 		bool bValid;
-		bool ReadDna();
+		UE_API bool ReadDna();
 	};
 
 	/*
@@ -81,7 +83,7 @@ namespace UE::MetaHuman
 	* 
 	* The request will return a raw DNA file (in memory)
 	*/
-	class METAHUMANSDKEDITOR_API FAutoRigServiceRequest final
+	class FAutoRigServiceRequest final
 		: public FMetaHumanServiceRequestBase
 	{
 	public:
@@ -91,14 +93,16 @@ namespace UE::MetaHuman
 		FAutorigRequestCompleteDelegate AutorigRequestCompleteDelegate;
 
 		// create a new autorig service request for a mesh
-		static TSharedRef<FAutoRigServiceRequest> CreateRequest(const FTargetSolveParameters& InSolveParams);
+		static UE_API TSharedRef<FAutoRigServiceRequest> CreateRequest(const FTargetSolveParameters& InSolveParams);
 		// execute the solve request asynchronously
-		void RequestSolveAsync();
+		UE_API void RequestSolveAsync();
 
 	protected:
-		virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
-		virtual void OnRequestCompleted(const TArray<uint8>& Content, FRequestContextBasePtr Context) override;
+		UE_API virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+		UE_API virtual void OnRequestCompleted(const TArray<uint8>& Content, FRequestContextBasePtr Context) override;
 	private:
 		FTargetSolveParameters SolveParameters;
 	};
 }
+
+#undef UE_API

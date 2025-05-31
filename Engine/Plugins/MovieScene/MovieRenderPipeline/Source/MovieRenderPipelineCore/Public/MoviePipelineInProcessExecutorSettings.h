@@ -9,8 +9,8 @@
 * This is the implementation responsible for executing the rendering of
 * multiple movie pipelines after being launched via the command line.
 */
-UCLASS(BlueprintType, config = Engine, defaultconfig, meta=(DisplayName = "Movie Pipeline New Process") )
-class MOVIERENDERPIPELINECORE_API UMoviePipelineInProcessExecutorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, config = Engine, defaultconfig, meta=(DisplayName = "Movie Pipeline New Process") )
+class UMoviePipelineInProcessExecutorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 	

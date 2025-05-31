@@ -8,36 +8,38 @@
 
 #include "MovieGraphMP4EncoderNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEMP4ENCODER_API
+
 /** A node which can output H264 mp4 files. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEMP4ENCODER_API UMovieGraphMP4EncoderNode final : public UMovieGraphVideoOutputNode
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphMP4EncoderNode final : public UMovieGraphVideoOutputNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphMP4EncoderNode();
+	UE_API UMovieGraphMP4EncoderNode();
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FText GetKeywords() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 protected:
 	// UMovieGraphVideoOutputNode Interface
-	virtual TUniquePtr<MovieRenderGraph::IVideoCodecWriter> Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext) override;
-	virtual bool Initialize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	virtual void WriteFrame_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<FMovieGraphPassData>&& InCompositePasses, TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig, const FString& InBranchName) override;
-	virtual void BeginFinalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	virtual void Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	virtual const TCHAR* GetFilenameExtension() const override;
-	virtual bool IsAudioSupported() const override;
+	UE_API virtual TUniquePtr<MovieRenderGraph::IVideoCodecWriter> Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext) override;
+	UE_API virtual bool Initialize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	UE_API virtual void WriteFrame_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<FMovieGraphPassData>&& InCompositePasses, TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig, const FString& InBranchName) override;
+	UE_API virtual void BeginFinalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	UE_API virtual void Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	UE_API virtual const TCHAR* GetFilenameExtension() const override;
+	UE_API virtual bool IsAudioSupported() const override;
 	// ~UMovieGraphVideoOutputNode Interface
 
 	// UMovieGraphSettingNode Interface
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	// ~UMovieGraphSettingNode Interface
 
 protected:
@@ -160,3 +162,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OCIO", DisplayName = "OCIO Context", meta = (DisplayAfter = "OCIOConfiguration", EditCondition = "bOverride_OCIOContext"))
 	TMap<FString, FString> OCIOContext;
 };
+
+#undef UE_API

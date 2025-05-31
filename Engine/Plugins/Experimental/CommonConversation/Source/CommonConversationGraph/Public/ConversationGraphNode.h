@@ -5,38 +5,40 @@
 #include "AIGraphNode.h"
 #include "ConversationGraphNode.generated.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UConversationGraphNode_Knot;
 
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraphNode : public UAIGraphNode
+UCLASS(MinimalAPI)
+class UConversationGraphNode : public UAIGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	//~ Begin UEdGraphNode Interface
-	virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
-	virtual void FindDiffs(UEdGraphNode* OtherNode, FDiffResults& Results) override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeBodyTintColor() const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
+	UE_API virtual void FindDiffs(UEdGraphNode* OtherNode, FDiffResults& Results) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual bool CanJumpToDefinition() const override;
+	UE_API virtual void JumpToDefinition() const override;
+	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	//~ End UEdGraphNode Interface
 
-	virtual FText GetDescription() const override;
+	UE_API virtual FText GetDescription() const override;
 
 	/** check if node can accept breakpoints */
 	virtual bool CanPlaceBreakpoints() const { return false; }
 
 	/** gets icon resource name for title bar */
-	virtual FName GetNameIcon() const;
+	UE_API virtual FName GetNameIcon() const;
 
-	bool IsOutBoundConnectionAllowed(const UConversationGraphNode* OtherNode, FText& OutErrorMessage) const;
-	bool IsOutBoundConnectionAllowed(const UConversationGraphNode_Knot* KnotNode, FText& OutErrorMessage) const;
+	UE_API bool IsOutBoundConnectionAllowed(const UConversationGraphNode* OtherNode, FText& OutErrorMessage) const;
+	UE_API bool IsOutBoundConnectionAllowed(const UConversationGraphNode_Knot* KnotNode, FText& OutErrorMessage) const;
 
 	template<class T>
 	T* GetRuntimeNode() const
@@ -45,5 +47,7 @@ public:
 	}
 
 protected:
-	void RequestRebuildConversation();
+	UE_API void RequestRebuildConversation();
 };
+
+#undef UE_API

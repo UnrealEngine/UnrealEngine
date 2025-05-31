@@ -6,6 +6,8 @@
 #include "UObject/Interface.h"
 #include "MeshPaintInteractions.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 struct FInputDeviceRay;
 struct FInputRayHit;
 
@@ -14,13 +16,13 @@ class AActor;
 class UMeshComponent;
 class UMeshToolManager;
 
-UINTERFACE()
-class MESHPAINTINGTOOLSET_API UMeshPaintSelectionInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UMeshPaintSelectionInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MESHPAINTINGTOOLSET_API IMeshPaintSelectionInterface
+class IMeshPaintSelectionInterface
 {
 	GENERATED_BODY()
 public:
@@ -29,20 +31,20 @@ public:
 };
 
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshPaintSelectionMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UMeshPaintSelectionMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 
 public:
-	FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos, bool bIsFallbackClick = false);
-	void OnClicked(const FInputDeviceRay& ClickPos);
+	UE_API FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos, bool bIsFallbackClick = false);
+	UE_API void OnClicked(const FInputDeviceRay& ClickPos);
 	void SetAddToSelectionSet(const bool bInNewSelectionType)
 	{
 		bAddToSelectionSet = bInNewSelectionType;
 	}
 protected:
-	bool FindClickedComponentsAndCacheAdapters(const FInputDeviceRay& ClickPos);
+	UE_API bool FindClickedComponentsAndCacheAdapters(const FInputDeviceRay& ClickPos);
 
 protected:
 	UPROPERTY(Transient)
@@ -51,3 +53,5 @@ protected:
 	TArray<TObjectPtr<AActor>> CachedClickedActors;
 	bool bAddToSelectionSet;
 };
+
+#undef UE_API

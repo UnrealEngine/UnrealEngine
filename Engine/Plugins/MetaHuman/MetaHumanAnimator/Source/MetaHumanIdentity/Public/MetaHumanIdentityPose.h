@@ -14,6 +14,8 @@
 
 #include "MetaHumanIdentityPose.generated.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 UENUM()
 enum class EIdentityPoseType : uint8
 {
@@ -32,33 +34,33 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnCaptureDataChanged, bool bInResetRanges)
  * A Pose describes the appearance of the MetaHuman Identity in some way. It could be a mesh or footage showing the
  * Identity's teeth or its neutral expression.
  */
-	UCLASS(BlueprintType, HideCategories = ("Preview"))
-	class METAHUMANIDENTITY_API UMetaHumanIdentityPose
+	UCLASS(MinimalAPI, BlueprintType, HideCategories = ("Preview"))
+	class UMetaHumanIdentityPose
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Utility function to convert the EIdentityPoseType to a FString */
-	static FString PoseTypeAsString(EIdentityPoseType InPoseType);
+	static UE_API FString PoseTypeAsString(EIdentityPoseType InPoseType);
 
-	UMetaHumanIdentityPose();
+	UE_API UMetaHumanIdentityPose();
 
 	/** Returns an icon that represents this pose */
-	FSlateIcon GetPoseIcon() const;
+	UE_API FSlateIcon GetPoseIcon() const;
 
 	/** Returns an tooltip for this pose */
-	FText GetPoseTooltip() const;
+	UE_API FText GetPoseTooltip() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Target")
-	void SetCaptureData(class UCaptureData* InCaptureData);
+	UE_API void SetCaptureData(class UCaptureData* InCaptureData);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Target")
-	class UCaptureData* GetCaptureData() const;
+	UE_API class UCaptureData* GetCaptureData() const;
 
 	/** Returns true if the capture is initialized */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Target")
-	bool IsCaptureDataValid() const;
+	UE_API bool IsCaptureDataValid() const;
 
 	/**
 	 * @brief Creates a new promoted frame suitable for this pose.
@@ -69,11 +71,11 @@ public:
 	 * @return A new UMetaHumanIdentityPromotedFrame based on PromotedFrameClass
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Frame Promotion")
-	UMetaHumanIdentityPromotedFrame* AddNewPromotedFrame(int32& OutPromotedFrameIndex);
+	UE_API UMetaHumanIdentityPromotedFrame* AddNewPromotedFrame(int32& OutPromotedFrameIndex);
 
 	/** Removes the given promoted frame from this pose */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Frame Promotion")
-	void RemovePromotedFrame(UMetaHumanIdentityPromotedFrame* InPromotedFrame);
+	UE_API void RemovePromotedFrame(UMetaHumanIdentityPromotedFrame* InPromotedFrame);
 
 	FOnCaptureDataChanged& OnCaptureDataChanged()
 	{
@@ -81,48 +83,48 @@ public:
 	}
 
 	/** Returns true iff the default tracker is a valid object that is ready to track */
-	bool IsDefaultTrackerValid() const;
+	UE_API bool IsDefaultTrackerValid() const;
 
 	/** Returns all Promoted Frames that contain contour data */
-	TArray<class UMetaHumanIdentityPromotedFrame*> GetAllPromotedFramesWithValidContourData() const;
+	UE_API TArray<class UMetaHumanIdentityPromotedFrame*> GetAllPromotedFramesWithValidContourData() const;
 
 	/** If front view is set, returns promoted frames with valid contours with front view as first entry */
-	TArray<class UMetaHumanIdentityPromotedFrame*> GetValidContourDataFramesFrontFirst() const;
+	UE_API TArray<class UMetaHumanIdentityPromotedFrame*> GetValidContourDataFramesFrontFirst() const;
 
 	/** Returns the promoted frame tagged as front view */
-	UMetaHumanIdentityPromotedFrame* GetFrontalViewPromotedFrame() const;
+	UE_API UMetaHumanIdentityPromotedFrame* GetFrontalViewPromotedFrame() const;
 
 	/** Returns the head alignment transform for a given promoted frame */
-	const FTransform& GetHeadAlignment(int32 InFrameIndex = 0);
+	UE_API const FTransform& GetHeadAlignment(int32 InFrameIndex = 0);
 
 	/**
 	 * Sets the head alignment transform for a promoted frame.
 	 * If InFrameIndex is not specified, sets the same transform to all promoted frames
 	 */
-	void SetHeadAlignment(const FTransform& InTransform, int32 InFrameIndex = INDEX_NONE);
+	UE_API void SetHeadAlignment(const FTransform& InTransform, int32 InFrameIndex = INDEX_NONE);
 
 	/** Sets the default tracker based on the PoseType. Only changes it DefaultTracker is not currently set */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Trackers")
-	void LoadDefaultTracker();
+	UE_API void LoadDefaultTracker();
 
 	/** Adds or destroys the capture data scene component depending if it has valid capture data */
-	void UpdateCaptureDataSceneComponent();
+	UE_API void UpdateCaptureDataSceneComponent();
 
 	/** Update the capture data config name */
-	void UpdateCaptureDataConfigName();
+	UE_API void UpdateCaptureDataConfigName();
 
 	/** List of all RGB cameras (views) in the footage capture data */
 	TArray<TSharedPtr<FString>> CameraNames;
 
 public:
 	// UObject Interface
-	virtual void PostLoad() override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
-	virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+	UE_API virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif
 
 public:
@@ -166,16 +168,16 @@ public:
 	float ManualTeethDepthOffset;
 
 private:
-	void NotifyCaptureDataChanged(bool bInResetRanges);
-	void NotifyPoseTransformChanged();
+	UE_API void NotifyCaptureDataChanged(bool bInResetRanges);
+	UE_API void NotifyPoseTransformChanged();
 
-	void HandleCaptureDataChanged(bool bInResetRanges);
-	void HandleCaptureDataSceneComponentTransformChanged();
+	UE_API void HandleCaptureDataChanged(bool bInResetRanges);
+	UE_API void HandleCaptureDataSceneComponentTransformChanged();
 
-	void RegisterCaptureDataInternalsChangedDelegate();
-	void RegisterCaptureDataSceneComponentTransformChanged();
+	UE_API void RegisterCaptureDataInternalsChangedDelegate();
+	UE_API void RegisterCaptureDataSceneComponentTransformChanged();
 
-	void UpdateRateMatchingDropFrames();
+	UE_API void UpdateRateMatchingDropFrames();
 
 	TArray<FFrameRange> RateMatchingDropFrameRanges;
 
@@ -221,8 +223,10 @@ public:
 		Invalid_Excluded,
 	};
 
-	ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber) const;
-	ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber, const TRange<FFrameNumber>& InProcessingFrameRange, const TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& InMediaFrameRanges) const;
+	UE_API ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber) const;
+	UE_API ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber, const TRange<FFrameNumber>& InProcessingFrameRange, const TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& InMediaFrameRanges) const;
 
-	TArray<FFrameRange> GetRateMatchingExcludedFrameRanges() const;
+	UE_API TArray<FFrameRange> GetRateMatchingExcludedFrameRanges() const;
 };
+
+#undef UE_API

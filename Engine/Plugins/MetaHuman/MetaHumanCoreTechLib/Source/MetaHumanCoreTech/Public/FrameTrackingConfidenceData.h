@@ -8,7 +8,7 @@
 
 
 USTRUCT()
-struct METAHUMANCORETECH_API FFrameTrackingConfidenceData
+struct FFrameTrackingConfidenceData
 {
 	GENERATED_BODY()
 

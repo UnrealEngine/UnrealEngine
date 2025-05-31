@@ -11,6 +11,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MEDIAPLAYEREDITOR_API
+
 class FMenuBuilder;
 class SEditableTextBox;
 class SMediaPlayerEditorViewport;
@@ -25,7 +27,7 @@ enum class EMediaPlayerTrack : uint8;
 /**
  * Implements the contents of the viewer tab in the UMediaPlayer asset editor.
  */
-class MEDIAPLAYEREDITOR_API SMediaPlayerEditorViewer
+class SMediaPlayerEditorViewer
 	: public SCompoundWidget
 {
 public:
@@ -42,10 +44,10 @@ public:
 public:
 
 	/** Default constructor. */
-	SMediaPlayerEditorViewer();
+	UE_API SMediaPlayerEditorViewer();
 
 	/** Destructor. */
-	~SMediaPlayerEditorViewer();
+	UE_API ~SMediaPlayerEditorViewer();
 
 public:
 
@@ -58,23 +60,23 @@ public:
 	 * @param InStyle The style set to use.
 	 * @param bInIsSoundEnabled If true then produce sound.
 	 */
-	void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
+	UE_API void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 		UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
 		bool bInIsSoundEnabled);
 
 	/**
 	 * Enables/disables using the mouse to control the viewport.
 	 */
-	void EnableMouseControl(bool bIsEnabled);
+	UE_API void EnableMouseControl(bool bIsEnabled);
 
 public:
 
 	//~ SWidget interface
 
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 protected:
 
@@ -84,48 +86,48 @@ protected:
 	 * @param DeviceInfos The capture device information.
 	 * @param MenuBuilder The builder for the menu.
 	 */
-	void MakeCaptureDeviceMenu(TArray<FMediaCaptureDeviceInfo>& DeviceInfos, FMenuBuilder& MenuBuilder);
+	UE_API void MakeCaptureDeviceMenu(TArray<FMediaCaptureDeviceInfo>& DeviceInfos, FMenuBuilder& MenuBuilder);
 
 	/** Open the specified media URL. */
-	void OpenUrl(const FText& TextUrl);
+	UE_API void OpenUrl(const FText& TextUrl);
 
 	/** Set the name of the desired native media player. */
-	void SetDesiredPlayerName(FName PlayerName);
+	UE_API void SetDesiredPlayerName(FName PlayerName);
 
 private:
 
 	/** Callback for creating the audio capture devices sub-menu. */
-	void HandleAudioCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
+	UE_API void HandleAudioCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
 
 	/** Callback for creating the player sub-menu. */
-	void HandleDecoderMenuNewMenu(FMenuBuilder& MenuBuilder);
+	UE_API void HandleDecoderMenuNewMenu(FMenuBuilder& MenuBuilder);
 
 	/** Callback for getting the text of the FPS text block. */
-	FText HandleFpsTextBlockText() const;
+	UE_API FText HandleFpsTextBlockText() const;
 
 	/** Callback for creating a track format sub-menu. */
-	void HandleFormatMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
+	UE_API void HandleFormatMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
 
 	/** Callback for media player events. */
-	void HandleMediaPlayerMediaEvent(EMediaEvent Event);
+	UE_API void HandleMediaPlayerMediaEvent(EMediaEvent Event);
 
 	/** Callback for creating the Scale sub-menu. */
-	void HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder);
+	UE_API void HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder);
 
 	/** Callback for getting the text of the timer text block. */
-	FText HandleTimerTextBlockText() const;
+	UE_API FText HandleTimerTextBlockText() const;
 
 	/** Callback for getting the tool tip of the timer text block. */
-	FText HandleTimerTextBlockToolTipText() const;
+	UE_API FText HandleTimerTextBlockToolTipText() const;
 
 	/** Callback for creating a track sub-menu. */
-	void HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
+	UE_API void HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
 
 	/** Callback for handling key down events in the URL text box. */
-	FReply HandleUrlBoxKeyDown(const FGeometry&, const FKeyEvent& KeyEvent);
+	UE_API FReply HandleUrlBoxKeyDown(const FGeometry&, const FKeyEvent& KeyEvent);
 
 	/** Callback for creating the video capture devices sub-menu. */
-	void HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
+	UE_API void HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder& MenuBuilder);
 
 private:
 
@@ -150,3 +152,5 @@ private:
 	/** The viewport that shows the media. */
 	TSharedPtr<SMediaPlayerEditorViewport> PlayerViewport;
 };
+
+#undef UE_API

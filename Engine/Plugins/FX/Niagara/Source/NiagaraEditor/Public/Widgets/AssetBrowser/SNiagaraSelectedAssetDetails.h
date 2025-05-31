@@ -8,6 +8,8 @@
 #include "AssetThumbnail.h"
 #include "AssetRegistry/AssetData.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 struct FDisplayedPropertyData
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldDisplayProperty, const FAssetData&)
@@ -34,7 +36,7 @@ struct FNiagaraAssetDetailDatabase
 
 DECLARE_DELEGATE_OneParam(FOnAssetTagActivated, const FNiagaraAssetTagDefinition& AssetTagDefinition);
 
-class NIAGARAEDITOR_API SNiagaraAssetTag : public SCompoundWidget
+class SNiagaraAssetTag : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SNiagaraAssetTag)
 	{
@@ -43,10 +45,10 @@ class NIAGARAEDITOR_API SNiagaraAssetTag : public SCompoundWidget
 		SLATE_ARGUMENT(TOptional<FText>, OnAssetTagActivatedTooltip)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FNiagaraAssetTagDefinition& AssetTagDefinition);
+	UE_API void Construct(const FArguments& InArgs, const FNiagaraAssetTagDefinition& AssetTagDefinition);
 
 private:
-	FReply OnClicked() const;
+	UE_API FReply OnClicked() const;
 
 private:
 	FNiagaraAssetTagDefinition AssetTagDefinition;
@@ -54,7 +56,7 @@ private:
 	TOptional<FText> OnAssetTagActivatedTooltip;
 };
 
-class NIAGARAEDITOR_API SNiagaraAssetTagRow : public SCompoundWidget
+class SNiagaraAssetTagRow : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SNiagaraAssetTagRow)
 		{
@@ -64,16 +66,16 @@ class NIAGARAEDITOR_API SNiagaraAssetTagRow : public SCompoundWidget
 		SLATE_ARGUMENT(TOptional<ENiagaraAssetTagDefinitionImportance>, DisplayType)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FAssetData& Asset);
+	UE_API void Construct(const FArguments& InArgs, const FAssetData& Asset);
 
 private:
-	FText GetDisplayTypeTooltipText(ENiagaraAssetTagDefinitionImportance DisplayType) const;
+	UE_API FText GetDisplayTypeTooltipText(ENiagaraAssetTagDefinitionImportance DisplayType) const;
 };
 
 /**
  * 
  */
-class NIAGARAEDITOR_API SNiagaraSelectedAssetDetails : public SCompoundWidget
+class SNiagaraSelectedAssetDetails : public SCompoundWidget
 {
 public:
 	
@@ -97,10 +99,10 @@ public:
 	SLATE_END_ARGS()
 	
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const FAssetData& Asset);
+	UE_API void Construct(const FArguments& InArgs, const FAssetData& Asset);
 
 private:
-	FReply CopyAssetPathToClipboard() const;
+	UE_API FReply CopyAssetPathToClipboard() const;
 	
 private:
 	FAssetData AssetData;
@@ -109,11 +111,13 @@ private:
 	FOnAssetTagActivated OnAssetTagActivated;
 	TOptional<FText> OnAssetTagActivatedTooltip;
 
-	TSharedRef<SWidget> CreateAssetThumbnailWidget();
-	TSharedRef<SWidget> CreateTitleWidget();
-	TSharedRef<SWidget> CreateTypeWidget();
-	TSharedRef<SWidget> CreatePathWidget();
-	TSharedRef<SWidget> CreateDescriptionWidget();
-	TSharedRef<SWidget> CreateOptionalPropertiesList();
-	TSharedRef<SWidget> CreateAssetTagRow();
+	UE_API TSharedRef<SWidget> CreateAssetThumbnailWidget();
+	UE_API TSharedRef<SWidget> CreateTitleWidget();
+	UE_API TSharedRef<SWidget> CreateTypeWidget();
+	UE_API TSharedRef<SWidget> CreatePathWidget();
+	UE_API TSharedRef<SWidget> CreateDescriptionWidget();
+	UE_API TSharedRef<SWidget> CreateOptionalPropertiesList();
+	UE_API TSharedRef<SWidget> CreateAssetTagRow();
 };
+
+#undef UE_API

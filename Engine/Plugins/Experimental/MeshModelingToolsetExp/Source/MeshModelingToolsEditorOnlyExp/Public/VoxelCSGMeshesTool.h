@@ -9,6 +9,8 @@
 
 #include "VoxelCSGMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 
 
 /**  */
@@ -33,8 +35,8 @@ enum class EVoxelCSGOperation : uint8
 /**
  * Standard properties of the Voxel CSG operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UVoxelCSGMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVoxelCSGMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -59,8 +61,8 @@ public:
 	bool bAutoSimplify = false;
 };
 
-UCLASS()  
-class MESHMODELINGTOOLSEDITORONLYEXP_API UVoxelCSGMeshesTool : public UBaseVoxelTool
+UCLASS(MinimalAPI)
+class UVoxelCSGMeshesTool : public UBaseVoxelTool
 {
 	GENERATED_BODY()
 
@@ -70,16 +72,16 @@ public:
 
 protected:
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UVoxelCSGMeshesToolProperties> CSGProps;
@@ -102,8 +104,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UVoxelCSGMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UVoxelCSGMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -118,3 +120,4 @@ public:
 	virtual int32 MinComponentsSupported() const override { return 2; }
 };
 
+#undef UE_API

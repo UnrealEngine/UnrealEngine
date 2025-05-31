@@ -7,6 +7,8 @@
 #include "MoviePipeline.h"
 #include "MoviePipelinePIEExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 class UMoviePipeline;
 
 // These are deprecated, see OnIndividualShotWorkFinishedDelegate which contains both the job and the data actually rendered.
@@ -23,13 +25,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMoviePipelineIndividualJobStarted
 * involves launching a Play in Editor session for each Movie Pipeline to
 * process.
 */
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelinePIEExecutor : public UMoviePipelineLinearExecutorBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelinePIEExecutor : public UMoviePipelineLinearExecutorBase
 {
 	GENERATED_BODY()
 	
 public:
-	UMoviePipelinePIEExecutor();
+	UE_API UMoviePipelinePIEExecutor();
 
 public:
 	/** Deprecated. Use OnIndividualJobWorkFinished instead. */
@@ -73,36 +75,36 @@ public:
 	 * specific circumstances where this may be OK. Do not set this unless you're certain it will not cause issues in your use case.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetAllowUsingUnsavedLevels(const bool bShouldAllow);
+	UE_API void SetAllowUsingUnsavedLevels(const bool bShouldAllow);
 
 protected:
-	virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
+	UE_API virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	/**
 	* This should be called after PIE has been shut down for an individual job and it is generally safer to
 	* make modifications to the editor world.
 	*/
-	void OnIndividualJobFinishedImpl(FMoviePipelineOutputData InOutputData);
+	UE_API void OnIndividualJobFinishedImpl(FMoviePipelineOutputData InOutputData);
 	/**
 	* This is called after PIE starts up but before UMoviePIpeline::Initialize() is called.
 	*/
-	void OnIndividualJobStartedImpl(UMoviePipelineExecutorJob* InJob);
+	UE_API void OnIndividualJobStartedImpl(UMoviePipelineExecutorJob* InJob);
 private:
 	/** Called when PIE finishes booting up and it is safe for us to spawn an object into that world. */
-	void OnPIEStartupFinished(bool);
+	UE_API void OnPIEStartupFinished(bool);
 
 	/** If they're using delayed initialization, this is called each frame to process the countdown until start, also updates Window Title each frame. */
-	void OnTick();
+	UE_API void OnTick();
 
 	/** Called before PIE tears down the world during shutdown. Used to detect cancel-via-escape/stop PIE. */
-	void OnPIEEnded(bool);
+	UE_API void OnPIEEnded(bool);
 	/** Called when the instance of the pipeline in the PIE world has finished. */
-	void OnPIEMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
-	void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
+	UE_API void OnPIEMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
+	UE_API void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
 
 	/** Called a short period of time after OnPIEMoviePipelineFinished to allow Editor the time to fully close PIE before we make a new request. */
-	void DelayedFinishNotification();
+	UE_API void DelayedFinishNotification();
 private:
 	bool bRenderOffscreen;
 	/** If using delayed initialization, how many frames are left before we call Initialize. Will be -1 if not actively counting down. */
@@ -177,3 +179,5 @@ private:
 
 	FValidationMessageGatherer ValidationMessageGatherer;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "MetaHumanViewportSettings.generated.h"
 
+#define UE_API METAHUMANCORE_API
+
 enum EViewModeIndex : int;
 
 USTRUCT()
@@ -76,81 +78,81 @@ struct FMetaHumanViewportCameraState
 	float SpeedScalar = 1.0f;
 };
 
-UCLASS()
-class METAHUMANCORE_API UMetaHumanViewportSettings
+UCLASS(MinimalAPI)
+class UMetaHumanViewportSettings
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanViewportSettings();
+	UE_API UMetaHumanViewportSettings();
 
 	//~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~End UObject interface
 
 	/** Returns true if the luminance range variable is enabled */
-	static bool IsExtendDefaultLuminanceRangeEnabled();
+	static UE_API bool IsExtendDefaultLuminanceRangeEnabled();
 
 	/** Returns 0 if using ExtendDefaultLuminanceRange and 1 otherwise */
-	static float GetDefaultViewportBrightness();
+	static UE_API float GetDefaultViewportBrightness();
 
 	/** Calls OnSettingsChangedDelegate to notify that something changed */
-	void NotifySettingsChanged();
+	UE_API void NotifySettingsChanged();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	EViewModeIndex GetViewModeIndex(EABImageViewMode InView);
+	UE_API EViewModeIndex GetViewModeIndex(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	float GetEV100(EABImageViewMode InView);
+	UE_API float GetEV100(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void SetEV100(EABImageViewMode InView, float InValue, bool bInNotify);
+	UE_API void SetEV100(EABImageViewMode InView, float InValue, bool bInNotify);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void SetViewModeIndex(EABImageViewMode InView, EViewModeIndex InViewModeIndex, bool bInNotify);
+	UE_API void SetViewModeIndex(EABImageViewMode InView, EViewModeIndex InViewModeIndex, bool bInNotify);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsShowingSingleView() const;
+	UE_API bool IsShowingSingleView() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleShowCurves(EABImageViewMode InView);
+	UE_API void ToggleShowCurves(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsShowingCurves(EABImageViewMode InView) const;
+	UE_API bool IsShowingCurves(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleShowControlVertices(EABImageViewMode InView);
+	UE_API void ToggleShowControlVertices(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsShowingControlVertices(EABImageViewMode InView) const;
+	UE_API bool IsShowingControlVertices(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleSkeletalMeshVisibility(EABImageViewMode InView);
+	UE_API void ToggleSkeletalMeshVisibility(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsSkeletalMeshVisible(EABImageViewMode InView) const;
+	UE_API bool IsSkeletalMeshVisible(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleFootageVisibility(EABImageViewMode InView);
+	UE_API void ToggleFootageVisibility(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsFootageVisible(EABImageViewMode InView);
+	UE_API bool IsFootageVisible(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleDepthMeshVisibility(EABImageViewMode InView);
+	UE_API void ToggleDepthMeshVisibility(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsDepthMeshVisible(EABImageViewMode InView) const;
+	UE_API bool IsDepthMeshVisible(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleDistortion(EABImageViewMode InView);
+	UE_API void ToggleDistortion(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsShowingUndistorted(EABImageViewMode InView) const;
+	UE_API bool IsShowingUndistorted(EABImageViewMode InView) const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnMetaHumanViewportSettingsChanged);
 	FOnMetaHumanViewportSettingsChanged OnSettingsChangedDelegate;
@@ -175,3 +177,5 @@ protected:
 	TMap<EABImageViewMode, FMetaHumanViewportState> ViewportState;
 
 };
+
+#undef UE_API

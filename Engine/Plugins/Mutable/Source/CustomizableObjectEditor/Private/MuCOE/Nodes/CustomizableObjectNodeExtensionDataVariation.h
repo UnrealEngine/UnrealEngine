@@ -7,8 +7,10 @@
 
 #include "CustomizableObjectNodeExtensionDataVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectExtensionDataVariation
+struct FCustomizableObjectExtensionDataVariation
 {
 	GENERATED_BODY()
 
@@ -16,8 +18,8 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectExtensionDataVariation
 	FString Tag;
 };
 
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExtensionDataVariation
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeExtensionDataVariation
 	: public UCustomizableObjectNode
 	, public ICustomizableObjectExtensionNode
 {
@@ -26,32 +28,32 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExtensionDataVariation
 public:
 
 	//~Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~End UObject interface
 
 	//~Begin UEdGraphNode interface
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	//~End UEdGraphNode interface
 
 	//~Begin UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const override;
-	virtual bool ShouldAddToContextMenu(FText& OutCategory) const override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* InRemapPins) override;
+	UE_API virtual bool IsAffectedByLOD() const override;
+	UE_API virtual bool ShouldAddToContextMenu(FText& OutCategory) const override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* InRemapPins) override;
 	//~End UCustomizableObjectNode interface
 
 	//~Begin ICustomizableObjectExtensionNode interface
-	virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const override;
+	UE_API virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const override;
 	//~End ICustomizableObjectExtensionNode interface
 
 	virtual FName GetCategory() const PURE_VIRTUAL(GetCategory(), return FName();)
 	virtual FName GetOutputPinName() const PURE_VIRTUAL(GetOutputPinName(), return FName();)
 
-	FName GetDefaultPinName() const;
-	FName GetVariationPinName(int32 InIndex) const;
-	class UEdGraphPin* GetDefaultPin() const;
-	class UEdGraphPin* GetVariationPin(int32 InIndex) const;
+	UE_API FName GetDefaultPinName() const;
+	UE_API FName GetVariationPinName(int32 InIndex) const;
+	UE_API class UEdGraphPin* GetDefaultPin() const;
+	UE_API class UEdGraphPin* GetVariationPin(int32 InIndex) const;
 
-	int32 GetNumVariations() const;
+	UE_API int32 GetNumVariations() const;
 
 public:
 
@@ -59,3 +61,5 @@ public:
 	TArray<FCustomizableObjectExtensionDataVariation> Variations;
 
 };
+
+#undef UE_API

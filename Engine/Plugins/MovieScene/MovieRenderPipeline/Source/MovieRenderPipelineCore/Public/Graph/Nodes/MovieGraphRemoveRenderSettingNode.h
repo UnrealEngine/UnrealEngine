@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,26 +7,28 @@
 
 #include "MovieGraphRemoveRenderSettingNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** A node which can remove other nodes in the graph. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphRemoveRenderSettingNode : public UMovieGraphNode
+UCLASS(MinimalAPI)
+class UMovieGraphRemoveRenderSettingNode : public UMovieGraphNode
 {
 	GENERATED_BODY()
 
 public:
 	UMovieGraphRemoveRenderSettingNode() = default;
 
-	virtual TArray<FMovieGraphPinProperties> GetInputPinProperties() const override;
-	virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
+	UE_API virtual TArray<FMovieGraphPinProperties> GetInputPinProperties() const override;
+	UE_API virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
@@ -35,3 +37,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	TSubclassOf<UMovieGraphSettingNode> NodeType;
 };
+
+#undef UE_API

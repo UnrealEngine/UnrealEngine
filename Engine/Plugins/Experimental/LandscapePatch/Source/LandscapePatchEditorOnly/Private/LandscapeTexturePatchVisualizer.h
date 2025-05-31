@@ -5,11 +5,15 @@
 
 #include "ComponentVisualizer.h"
 
+#define UE_API LANDSCAPEPATCHEDITORONLY_API
+
 /**
  * Adds a rectangle denoting the area covered by a landscape texture patch when it is selected in editor.
  */
-class LANDSCAPEPATCHEDITORONLY_API FLandscapeTexturePatchVisualizer : public FComponentVisualizer
+class FLandscapeTexturePatchVisualizer : public FComponentVisualizer
 {
 private:
-	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 };
+
+#undef UE_API

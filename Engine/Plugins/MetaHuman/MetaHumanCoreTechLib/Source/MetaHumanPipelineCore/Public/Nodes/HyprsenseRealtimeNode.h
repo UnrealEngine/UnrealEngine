@@ -9,6 +9,8 @@
 #include "HAL/ThreadSafeBool.h"
 #include "HyprsenseRealtimeNode.generated.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::NNE
 {
 	class IModelInstanceGPU;
@@ -37,16 +39,16 @@ enum class EHyprsenseRealtimeNodeState : uint8
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FHyprsenseRealtimeNode : public FNode, public FHyprsenseUtils
+class FHyprsenseRealtimeNode : public FNode, public FHyprsenseUtils
 {
 public:
 
-	FHyprsenseRealtimeNode(const FString& InName);
+	UE_API FHyprsenseRealtimeNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
-	bool LoadModels();
+	UE_API bool LoadModels();
 
 	enum ErrorCode
 	{
@@ -56,14 +58,14 @@ public:
 		FailedToSolve
 	};
 
-	void SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage);
-	EHyprsenseRealtimeNodeDebugImage GetDebugImage();
+	UE_API void SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage);
+	UE_API EHyprsenseRealtimeNodeDebugImage GetDebugImage();
 
-	void SetFocalLength(float InFocalLength);
-	float GetFocalLength();
+	UE_API void SetFocalLength(float InFocalLength);
+	UE_API float GetFocalLength();
 
-	void SetHeadStabilization(bool bInHeadStabilization);
-	bool GetHeadStabilization() const;
+	UE_API void SetHeadStabilization(bool bInHeadStabilization);
+	UE_API bool GetHeadStabilization() const;
 
 private:
 
@@ -94,9 +96,11 @@ private:
 	const float LandmarkAwareSmoothingThresholdInCm = 1.5f;
 	TArray<FVector2D> PreviousTrackingPoints;
 	FTransform PreviousTransform;
-	FTransform LandmarkAwareSmooth(const TArray<FVector2D>& InTrackingPoints, const FTransform& InTransform, const float InFocalLength);
+	UE_API FTransform LandmarkAwareSmooth(const TArray<FVector2D>& InTrackingPoints, const FTransform& InTransform, const float InFocalLength);
 
-	Matrix23f GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const;
+	UE_API Matrix23f GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const;
 };
 
 }
+
+#undef UE_API

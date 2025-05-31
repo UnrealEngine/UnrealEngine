@@ -10,6 +10,8 @@
 #include "UObject/Package.h"
 #include "MeshPaintHelpers.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 enum class EMeshPaintModeAction : uint8;
 
 class FMeshPaintParameters;
@@ -136,153 +138,153 @@ struct FPerVertexPaintActionArgs
 DECLARE_DELEGATE_TwoParams(FPerVertexPaintAction, FPerVertexPaintActionArgs& /*Args*/, int32 /*VertexIndex*/);
 DECLARE_DELEGATE_ThreeParams(FPerTrianglePaintAction, IMeshPaintComponentAdapter* /*Adapter*/, int32 /*TriangleIndex*/, const int32[3] /*Vertex Indices*/);
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshPaintingSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI)
+class UMeshPaintingSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UMeshPaintingSubsystem();
+	UE_API UMeshPaintingSubsystem();
 
-	bool HasPaintableMesh(UActorComponent* Component);
+	UE_API bool HasPaintableMesh(UActorComponent* Component);
 	/** Removes vertex colors associated with the object */
-	void RemoveInstanceVertexColors(UObject* Obj);
+	UE_API void RemoveInstanceVertexColors(UObject* Obj);
 
 	/** Removes vertex colors associated with the mesh component */
-	void RemoveComponentInstanceVertexColors(UStaticMeshComponent* StaticMeshComponent);
+	UE_API void RemoveComponentInstanceVertexColors(UStaticMeshComponent* StaticMeshComponent);
 
 	/** Creates and returns a mesh paint texture that isn't attached to a mesh component */
-	UTexture* CreateMeshPaintTexture(UObject* Outer, uint32 TextureSize);
+	UE_API UTexture* CreateMeshPaintTexture(UObject* Outer, uint32 TextureSize);
 	/** Creates mesh paint texture associated with the mesh component */
-	void CreateComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent);
-	void CreateComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent, FImageView const& InImage);
+	UE_API void CreateComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent);
+	UE_API void CreateComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent, FImageView const& InImage);
 
 	/** Removes mesh paint texture associated with the mesh component */
-	void RemoveComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent);
+	UE_API void RemoveComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent);
 
 	/** Propagates per-instance vertex colors to the underlying Mesh for the given LOD Index */
-	bool PropagateColorsToRawMesh(UStaticMesh* StaticMesh, int32 LODIndex, FStaticMeshComponentLODInfo& ComponentLODInfo);	
+	UE_API bool PropagateColorsToRawMesh(UStaticMesh* StaticMesh, int32 LODIndex, FStaticMeshComponentLODInfo& ComponentLODInfo);	
 
 	/** Retrieves the Vertex Color buffer size for the given LOD level in the Mesh */
-	uint32 GetVertexColorBufferSize(UMeshComponent* MeshComponent, int32 LODIndex, bool bInstance);
+	UE_API uint32 GetVertexColorBufferSize(UMeshComponent* MeshComponent, int32 LODIndex, bool bInstance);
 	
 	/** Retrieves the resource size for the mesh paint texture on the component */
-	uint32 GetMeshPaintTextureResourceSize(UMeshComponent* MeshComponent);
+	UE_API uint32 GetMeshPaintTextureResourceSize(UMeshComponent* MeshComponent);
 
 	/** Retrieves the vertex positions from the given LOD level in the Mesh */
-	TArray<FVector> GetVerticesForLOD(const UStaticMesh* StaticMesh, int32 LODIndex);
+	UE_API TArray<FVector> GetVerticesForLOD(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/** Retrieves the vertex colors from the given LOD level in the Mesh */
-	TArray<FColor> GetColorDataForLOD(const UStaticMesh* StaticMesh, int32 LODIndex);
+	UE_API TArray<FColor> GetColorDataForLOD(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/** Retrieves the per-instance vertex colors from the given LOD level in the StaticMeshComponent */
-	TArray<FColor> GetInstanceColorDataForLOD(const UStaticMeshComponent* MeshComponent, int32 LODIndex);
+	UE_API TArray<FColor> GetInstanceColorDataForLOD(const UStaticMeshComponent* MeshComponent, int32 LODIndex);
 
 	/** Sets the specific (LOD Index) per-instance vertex colors for the given StaticMeshComponent to the supplied Color array */
-	void SetInstanceColorDataForLOD(UStaticMeshComponent* MeshComponent, int32 LODIndex, const TArray<FColor>& Colors);	
+	UE_API void SetInstanceColorDataForLOD(UStaticMeshComponent* MeshComponent, int32 LODIndex, const TArray<FColor>& Colors);	
 	
 	/** Sets the specific (LOD Index) per-instance vertex colors for the given StaticMeshComponent to a single Color value */
-	void SetInstanceColorDataForLOD(UStaticMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
+	UE_API void SetInstanceColorDataForLOD(UStaticMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
 	
 	/** Fills all vertex colors for all LODs found in the given mesh component with Fill Color */
-	void FillStaticMeshVertexColors(UStaticMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
-	void FillSkeletalMeshVertexColors(USkeletalMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
+	UE_API void FillStaticMeshVertexColors(UStaticMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
+	UE_API void FillSkeletalMeshVertexColors(USkeletalMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
 	
 	/** Sets all vertex colors for a specific LOD level in the SkeletalMesh to FillColor */
-	void SetColorDataForLOD(USkeletalMesh* SkeletalMesh, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
+	UE_API void SetColorDataForLOD(USkeletalMesh* SkeletalMesh, int32 LODIndex, const FColor FillColor, const FColor MaskColor);
 
-	void ApplyFillWithMask(FColor& InOutColor, const FColor& MaskColor, const FColor& FillColor);
+	UE_API void ApplyFillWithMask(FColor& InOutColor, const FColor& MaskColor, const FColor& FillColor);
 
 	/** Forces the component to render LOD level at LODIndex instead of the view-based LOD level ( X = 0 means do not force the LOD, X > 0 means force the lod to X - 1 ) */
-	void ForceRenderMeshLOD(UMeshComponent* Component, int32 LODIndex);
+	UE_API void ForceRenderMeshLOD(UMeshComponent* Component, int32 LODIndex);
 
 	/** Clears all texture overrides for this component. */
-	void ClearMeshTextureOverrides(const IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent);
+	UE_API void ClearMeshTextureOverrides(const IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent);
 
 	/** Applies vertex color painting found on LOD 0 to all lower LODs. */
-	void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent);
+	UE_API void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent);
 
 	/** Applies the vertex colors found in LOD level 0 to all contained LOD levels in the StaticMeshComponent */
-	void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UStaticMeshComponent* StaticMeshComponent);
+	UE_API void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UStaticMeshComponent* StaticMeshComponent);
 
 	/** Applies the vertex colors found in LOD level 0 to all contained LOD levels in the SkeletalMeshComponent */
-	void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, USkeletalMeshComponent* SkeletalMeshComponent);
 
 	/** Returns the number of Mesh LODs for the given MeshComponent */
-	int32 GetNumberOfLODs(const UMeshComponent* MeshComponent);
+	UE_API int32 GetNumberOfLODs(const UMeshComponent* MeshComponent);
 
 	/** OutNumLODs is set to number of Mesh LODs for the given MeshComponent and returns true, or returns false of given mesh component has no valid LODs */
-	bool TryGetNumberOfLODs(const UMeshComponent* MeshComponent, int32& OutNumLODs);
+	UE_API bool TryGetNumberOfLODs(const UMeshComponent* MeshComponent, int32& OutNumLODs);
 	
 	/** Returns the number of Texture Coordinates for the given MeshComponent */
-	int32 GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex) const;
+	UE_API int32 GetNumberOfUVs(const UMeshComponent* MeshComponent, int32 LODIndex) const;
 
 	/** Checks whether or not the mesh components contains per lod colors (for all LODs)*/
-	bool DoesMeshComponentContainPerLODColors(const UMeshComponent* MeshComponent);
+	UE_API bool DoesMeshComponentContainPerLODColors(const UMeshComponent* MeshComponent);
 
 	/** Retrieves the number of bytes used to store the per-instance LOD vertex color data from the mesh component */
-	void GetInstanceColorDataInfo(const UStaticMeshComponent* StaticMeshComponent, int32 LODIndex, int32& OutTotalInstanceVertexColorBytes);
+	UE_API void GetInstanceColorDataInfo(const UStaticMeshComponent* StaticMeshComponent, int32 LODIndex, int32& OutTotalInstanceVertexColorBytes);
 
 	/** Given arguments for an action, and an action - retrieves influences vertices and applies Action to them */
-	bool ApplyPerVertexPaintAction(FPerVertexPaintActionArgs& InArgs, FPerVertexPaintAction Action);
+	UE_API bool ApplyPerVertexPaintAction(FPerVertexPaintActionArgs& InArgs, FPerVertexPaintAction Action);
 
-	bool GetPerVertexPaintInfluencedVertices(FPerVertexPaintActionArgs& InArgs, TSet<int32>& InfluencedVertices);
+	UE_API bool GetPerVertexPaintInfluencedVertices(FPerVertexPaintActionArgs& InArgs, TSet<int32>& InfluencedVertices);
 
 	/** Given the adapter, settings and view-information retrieves influences triangles and applies Action to them */
-	bool ApplyPerTrianglePaintAction(IMeshPaintComponentAdapter* Adapter, const FVector& CameraPosition, const FVector& HitPosition, const UBrushBaseProperties* Settings, FPerTrianglePaintAction Action, bool bOnlyFrontFacingTriangles);
+	UE_API bool ApplyPerTrianglePaintAction(IMeshPaintComponentAdapter* Adapter, const FVector& CameraPosition, const FVector& HitPosition, const UBrushBaseProperties* Settings, FPerTrianglePaintAction Action, bool bOnlyFrontFacingTriangles);
 
 	/** Applies vertex painting to InOutvertexColor according to the given parameters  */
-	bool PaintVertex(const FVector& InVertexPosition, const FMeshPaintParameters& InParams, FColor& InOutVertexColor);
+	UE_API bool PaintVertex(const FVector& InVertexPosition, const FMeshPaintParameters& InParams, FColor& InOutVertexColor);
 
 	/** Applies Vertex Color Painting according to the given parameters */
-	void ApplyVertexColorPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount);
+	UE_API void ApplyVertexColorPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount);
 
 	/** Applies Vertex Blend Weight Painting according to the given parameters */
-	void ApplyVertexWeightPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount);
+	UE_API void ApplyVertexWeightPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount);
 
 	/** Generate texture weight color for given number of weights and the to-paint index */
-	FLinearColor GenerateColorForTextureWeight(const int32 NumWeights, const int32 WeightIndex);
+	UE_API FLinearColor GenerateColorForTextureWeight(const int32 NumWeights, const int32 WeightIndex);
 
 	/** Computes the Paint power multiplier value */
-	float ComputePaintMultiplier(float SquaredDistanceToVertex2D, float BrushStrength, float BrushInnerRadius, float BrushRadialFalloff, float BrushInnerDepth, float BrushDepthFallof, float VertexDepthToBrush);
+	UE_API float ComputePaintMultiplier(float SquaredDistanceToVertex2D, float BrushStrength, float BrushInnerRadius, float BrushRadialFalloff, float BrushInnerDepth, float BrushDepthFallof, float VertexDepthToBrush);
 
 	/** Checks whether or not a point is influenced by the painting brush according to the given parameters*/
-	bool IsPointInfluencedByBrush(const FVector& InPosition, const FMeshPaintParameters& InParams, float& OutSquaredDistanceToVertex2D, float& OutVertexDepthToBrush);
+	UE_API bool IsPointInfluencedByBrush(const FVector& InPosition, const FMeshPaintParameters& InParams, float& OutSquaredDistanceToVertex2D, float& OutVertexDepthToBrush);
 
-	bool IsPointInfluencedByBrush(const FVector2D& BrushSpacePosition, const float BrushRadiusSquared, float& OutInRangeValue);
+	UE_API bool IsPointInfluencedByBrush(const FVector2D& BrushSpacePosition, const float BrushRadiusSquared, float& OutInRangeValue);
 
 	template<typename T>
 	void ApplyBrushToVertex(const FVector& VertexPosition, const FMatrix& InverseBrushMatrix, const float BrushRadius, const float BrushFalloffAmount, const float BrushStrength, const T& PaintValue, T& InOutValue);
 
 	/** Helper function to retrieve vertex color from a UTexture given a UVCoordinate */
-	FColor PickVertexColorFromTextureData(const uint8* MipData, const FVector2D& UVCoordinate, const UTexture2D* Texture, const FColor ColorMask);	
+	UE_API FColor PickVertexColorFromTextureData(const uint8* MipData, const FVector2D& UVCoordinate, const UTexture2D* Texture, const FColor ColorMask);	
 
 	/** Map of geometry adapters for each selected mesh component */
-	TSharedPtr<IMeshPaintComponentAdapter> GetAdapterForComponent(const UMeshComponent* InComponent) const;
-	void AddToComponentToAdapterMap(const UMeshComponent* InComponent, const TSharedPtr<IMeshPaintComponentAdapter> InAdapter);
+	UE_API TSharedPtr<IMeshPaintComponentAdapter> GetAdapterForComponent(const UMeshComponent* InComponent) const;
+	UE_API void AddToComponentToAdapterMap(const UMeshComponent* InComponent, const TSharedPtr<IMeshPaintComponentAdapter> InAdapter);
 
-	TArray<UMeshComponent*> GetSelectedMeshComponents() const;
-	void AddSelectedMeshComponents(const TArray<UMeshComponent*>& InComponents);
-	bool FindHitResult(const FRay Ray, FHitResult& BestTraceResult);
-	void ClearSelectedMeshComponents();
-	TArray<UMeshComponent*> GetPaintableMeshComponents() const;
-	void AddPaintableMeshComponent(UMeshComponent* InComponent);
-	void ClearPaintableMeshComponents();
-	TArray<FPerComponentVertexColorData> GetCopiedColorsByComponent() const;
-	void SetCopiedColorsByComponent(TArray<FPerComponentVertexColorData>& InCopiedColors);
-	void CacheSelectionData(const int32 PaintLODIndex, const int32 UVChannel);
-	FIntPoint GetMinMaxUVChannelsToPaint() const;
-	void ResetState();
-	void Refresh();
+	UE_API TArray<UMeshComponent*> GetSelectedMeshComponents() const;
+	UE_API void AddSelectedMeshComponents(const TArray<UMeshComponent*>& InComponents);
+	UE_API bool FindHitResult(const FRay Ray, FHitResult& BestTraceResult);
+	UE_API void ClearSelectedMeshComponents();
+	UE_API TArray<UMeshComponent*> GetPaintableMeshComponents() const;
+	UE_API void AddPaintableMeshComponent(UMeshComponent* InComponent);
+	UE_API void ClearPaintableMeshComponents();
+	UE_API TArray<FPerComponentVertexColorData> GetCopiedColorsByComponent() const;
+	UE_API void SetCopiedColorsByComponent(TArray<FPerComponentVertexColorData>& InCopiedColors);
+	UE_API void CacheSelectionData(const int32 PaintLODIndex, const int32 UVChannel);
+	UE_API FIntPoint GetMinMaxUVChannelsToPaint() const;
+	UE_API void ResetState();
+	UE_API void Refresh();
 	bool SelectionContainsPerLODColors() const { return bSelectionContainsPerLODColors; }
 	void ClearSelectionLODColors() { bSelectionContainsPerLODColors = false; }
-	void UpdatePaintSupportState();
+	UE_API void UpdatePaintSupportState();
 	bool GetSelectionSupportsVertexPaint() const { return bSelectionSupportsVertexPaint; }
 	bool GetSelectionSupportsTextureColorPaint() const { return bSelectionSupportsTextureColorPaint; }
 	bool GetSelectionSupportsTextureAssetPaint() const { return bSelectionSupportsTextureAssetPaint; }
 
-	FImage const& GetCopiedTexture() const;
-	void SetCopiedTexture(UTexture* InTexture);
+	UE_API FImage const& GetCopiedTexture() const;
+	UE_API void SetCopiedTexture(UTexture* InTexture);
 
 public:
 	bool bNeedsRecache;
@@ -291,7 +293,7 @@ public:
 	TObjectPtr<UMeshComponent> LastPaintedComponent;
 
 private:
-	void CleanUp();
+	UE_API void CleanUp();
 
 private:
 	/** Map of geometry adapters for each selected mesh component */
@@ -331,3 +333,5 @@ void UMeshPaintingSubsystem::ApplyBrushToVertex(const FVector& VertexPosition, c
 		InOutValue = FMath::LerpStable(OldValue, PaintValue, PaintStrength);
 	}	
 };
+
+#undef UE_API

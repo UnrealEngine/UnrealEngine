@@ -8,6 +8,8 @@
 
 #include "TypeInfoWidget.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 UCLASS()
 class UTypeInfoWidgetFactory : public UEditorDataStorageFactory
 {
@@ -21,18 +23,18 @@ public:
 };
 
 USTRUCT()
-struct TEDSOUTLINER_API FTypeInfoWidgetConstructor : public FTypedElementWidgetConstructor
+struct FTypeInfoWidgetConstructor : public FTypedElementWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FTypeInfoWidgetConstructor();
+	UE_API FTypeInfoWidgetConstructor();
 	~FTypeInfoWidgetConstructor() override = default;
 
 protected:
-	explicit FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo);
-	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE_API explicit FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo);
+	UE_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	UE_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 
@@ -41,3 +43,5 @@ protected:
 	// Whether the widget created by this constructor should be icon or text
 	bool bUseIcon;
 };
+
+#undef UE_API

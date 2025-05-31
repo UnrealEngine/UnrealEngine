@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** Perform an arithmetic operation between two scalars. */
-    class MUTABLETOOLS_API NodeScalarArithmeticOperation : public NodeScalar
+    class NodeScalarArithmeticOperation : public NodeScalar
 	{
 	public:
 
@@ -42,8 +44,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

@@ -13,8 +13,8 @@ struct FAnalyticsEventAttribute;
 /**
  * Options for exporting geometry caches to USD format.
  */
-UCLASS(Config = Editor, Blueprintable)
-class USDEXPORTER_API UGeometryCacheExporterUSDOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UGeometryCacheExporterUSDOptions : public UObject
 {
 	GENERATED_BODY()
 

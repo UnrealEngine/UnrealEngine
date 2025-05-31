@@ -14,8 +14,8 @@ struct FAnalyticsEventAttribute;
  * We use a dedicated object instead of reusing the MaterialBaking module as automated export tasks
  * can only have one options object, and we need to also provide the textures directory.
  */
-UCLASS(Config = Editor, Blueprintable)
-class USDEXPORTER_API UMaterialExporterUSDOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UMaterialExporterUSDOptions : public UObject
 {
 	GENERATED_BODY()
 

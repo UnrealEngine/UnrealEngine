@@ -1,12 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** Custom serialization version for changes made to Movie Render Pipeline Core objects. */
-struct MOVIERENDERPIPELINECORE_API FMovieRenderPipelineCoreObjectVersion
+struct FMovieRenderPipelineCoreObjectVersion
 {
 	enum Type : int32
 	{
@@ -20,7 +22,9 @@ struct MOVIERENDERPIPELINECORE_API FMovieRenderPipelineCoreObjectVersion
 		LatestVersion = VersionPlusOne - 1
 	};
 
-	static const FGuid GUID;
+	static UE_API const FGuid GUID;
 
 	FMovieRenderPipelineCoreObjectVersion() = delete;
 };
+
+#undef UE_API

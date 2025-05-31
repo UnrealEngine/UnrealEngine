@@ -6,8 +6,10 @@
 
 #include "InterchangeOpenFileDialog.generated.h"
 
-UCLASS(BlueprintType, Blueprintable)
-class INTERCHANGEEDITORUTILITIES_API UInterchangeFilePickerGeneric : public UInterchangeFilePickerBase
+#define UE_API INTERCHANGEEDITORUTILITIES_API
+
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
+class UInterchangeFilePickerGeneric : public UInterchangeFilePickerBase
 {
 	GENERATED_BODY()
 
@@ -15,6 +17,8 @@ public:
 
 protected:
 
-	virtual bool FilePickerForTranslatorAssetType(const EInterchangeTranslatorAssetType TranslatorAssetType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames) override;
-	virtual bool FilePickerForTranslatorType(const EInterchangeTranslatorType TranslatorType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames) override;
+	UE_API virtual bool FilePickerForTranslatorAssetType(const EInterchangeTranslatorAssetType TranslatorAssetType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames) override;
+	UE_API virtual bool FilePickerForTranslatorType(const EInterchangeTranslatorType TranslatorType, FInterchangeFilePickerParameters& Parameters, TArray<FString>& OutFilenames) override;
 };
+
+#undef UE_API

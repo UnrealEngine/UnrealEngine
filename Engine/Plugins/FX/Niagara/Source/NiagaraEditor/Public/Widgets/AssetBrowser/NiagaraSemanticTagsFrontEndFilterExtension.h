@@ -8,6 +8,8 @@
 #include "NiagaraMenuFilters.h"
 #include "NiagaraSemanticTagsFrontEndFilterExtension.generated.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 #define LOCTEXT_NAMESPACE "NiagaraFrontendFilters"
 
 /** A frontend filter used for Niagara specific windows. One filter per tag. */
@@ -110,12 +112,14 @@ private:
 /**
  * 
  */
-UCLASS()
-class NIAGARAEDITOR_API UNiagaraSemanticTagsFrontEndFilterExtension : public UContentBrowserFrontEndFilterExtension
+UCLASS(MinimalAPI)
+class UNiagaraSemanticTagsFrontEndFilterExtension : public UContentBrowserFrontEndFilterExtension
 {
 	GENERATED_BODY()
 
-	virtual void AddFrontEndFilterExtensions(TSharedPtr<class FFrontendFilterCategory> DefaultCategory, TArray< TSharedRef<class FFrontendFilter> >& InOutFilterList) const override;
+	UE_API virtual void AddFrontEndFilterExtensions(TSharedPtr<class FFrontendFilterCategory> DefaultCategory, TArray< TSharedRef<class FFrontendFilter> >& InOutFilterList) const override;
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

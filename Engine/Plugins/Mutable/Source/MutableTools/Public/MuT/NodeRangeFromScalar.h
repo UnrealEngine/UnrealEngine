@@ -7,13 +7,15 @@
 #include "MuT/NodeScalar.h"
 #include "Containers/UnrealString.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	// Forward definitions
     class NodeScalar;
 
-    class MUTABLETOOLS_API NodeRangeFromScalar : public NodeRange
+    class NodeRangeFromScalar : public NodeRange
 	{
 	public:
 
@@ -34,8 +36,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "USDTransactor.generated.h"
 
+#define UE_API USDSTAGE_API
+
 class AUsdStageActor;
 
 namespace UsdUtils
@@ -34,25 +36,25 @@ namespace UE
  * Additionally this class naturally allows multi-user (ConcertSync) support for USD stage interactions, by letting
  * these notice data to be mirrored on other clients.
  */
-UCLASS()
-class USDSTAGE_API UUsdTransactor : public UObject
+UCLASS(MinimalAPI)
+class UUsdTransactor : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Boilerplate for Pimpl usage with UObject
-	UUsdTransactor();
-	UUsdTransactor(FVTableHelper& Helper);
-	~UUsdTransactor();
+	UE_API UUsdTransactor();
+	UE_API UUsdTransactor(FVTableHelper& Helper);
+	UE_API ~UUsdTransactor();
 
-	void Initialize(AUsdStageActor* InStageActor);
-	void Update(const UsdUtils::FObjectChangesByPath& NewInfoChanges, const UsdUtils::FObjectChangesByPath& NewResyncChanges);
+	UE_API void Initialize(AUsdStageActor* InStageActor);
+	UE_API void Update(const UsdUtils::FObjectChangesByPath& NewInfoChanges, const UsdUtils::FObjectChangesByPath& NewResyncChanges);
 
 	// Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual void PreEditUndo();
-	virtual void PostEditUndo();
+	UE_API virtual void PreEditUndo();
+	UE_API virtual void PostEditUndo();
 #endif	  // WITH_EDITOR
 		  //~ End UObject interface
 
@@ -61,3 +63,5 @@ private:
 
 	TUniquePtr<UsdUtils::FUsdTransactorImpl> Impl;
 };
+
+#undef UE_API

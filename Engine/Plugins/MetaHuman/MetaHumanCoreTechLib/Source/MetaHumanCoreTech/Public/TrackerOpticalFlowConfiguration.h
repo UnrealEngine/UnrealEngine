@@ -7,7 +7,7 @@
 #include "TrackerOpticalFlowConfiguration.generated.h"
 
 USTRUCT()
-struct METAHUMANCORETECH_API FTrackerOpticalFlowConfiguration
+struct FTrackerOpticalFlowConfiguration
 {
 	GENERATED_BODY()
 

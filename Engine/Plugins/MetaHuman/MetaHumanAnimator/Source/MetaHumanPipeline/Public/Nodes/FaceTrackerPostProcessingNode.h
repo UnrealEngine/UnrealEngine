@@ -9,21 +9,23 @@
 #include "FrameTrackingContourData.h"
 #include "FrameAnimationData.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 
 class IFaceTrackerPostProcessingInterface;
 
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINE_API FFaceTrackerPostProcessingNode : public FNode
+class FFaceTrackerPostProcessingNode : public FNode
 {
 public:
 
-	FFaceTrackerPostProcessingNode(const FString& InName);
+	UE_API FFaceTrackerPostProcessingNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FString TemplateData;
 	FString ConfigData;
@@ -57,11 +59,13 @@ protected:
 // The managed node is a version of the above that take care of loading the correct config
 // rather than these being specified by an externally.
 
-class METAHUMANPIPELINE_API FFaceTrackerPostProcessingManagedNode : public FFaceTrackerPostProcessingNode
+class FFaceTrackerPostProcessingManagedNode : public FFaceTrackerPostProcessingNode
 {
 public:
 
-	FFaceTrackerPostProcessingManagedNode(const FString& InName);
+	UE_API FFaceTrackerPostProcessingManagedNode(const FString& InName);
 };
 
 }
+
+#undef UE_API

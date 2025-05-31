@@ -5,6 +5,8 @@
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+#define UE_API PHYSICSCONTROLEDITOR_API
+
 class FWorkflowCentricApplication;
 class IPersonaPreviewScene;
 class ISkeletonTree;
@@ -15,19 +17,19 @@ class FPhysicsControlAssetEditor;
  * The application mode for the Physics Control Asset Editor
  * This defines the layout of the UI. It basically spawns all the tabs, such as the viewport, details panels, etc.
  */
-class PHYSICSCONTROLEDITOR_API FPhysicsControlAssetApplicationMode : public FApplicationMode
+class FPhysicsControlAssetApplicationMode : public FApplicationMode
 {
 public:
 	/** The name of this mode. */
-	static FName ModeName;
+	static UE_API FName ModeName;
 
-	FPhysicsControlAssetApplicationMode(
+	UE_API FPhysicsControlAssetApplicationMode(
 		TSharedRef<FWorkflowCentricApplication> InHostingApp, 
 		TSharedPtr<ISkeletonTree>               SkeletonTree,
 		TSharedRef<IPersonaPreviewScene>        InPreviewScene);
 
 	// FApplicationMode overrides.
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	UE_API virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 	// ~END FApplicationMode overrides.
 
 protected:
@@ -37,3 +39,5 @@ protected:
 	/** The tab factories we support. */
 	FWorkflowAllowedTabSet TabFactories;
 };
+
+#undef UE_API

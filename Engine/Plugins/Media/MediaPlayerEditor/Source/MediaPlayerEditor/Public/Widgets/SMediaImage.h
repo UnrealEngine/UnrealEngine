@@ -7,11 +7,13 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MEDIAPLAYEREDITOR_API
+
 class UMaterial;
 class UMaterialExpressionTextureSample;
 class UTexture;
 
-class MEDIAPLAYEREDITOR_API SMediaImage : public SCompoundWidget
+class SMediaImage : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMediaImage) { }
@@ -21,7 +23,7 @@ public:
 public:
 
 	/** Default constructor. */
-	SMediaImage();
+	UE_API SMediaImage();
 
 public:
 
@@ -31,7 +33,7 @@ public:
 	 * @param InArgs The declaration data for this widget.
 	 * @param InTexture The source texture to render if any
 	 */
-	void Construct(const FArguments& InArgs, UTexture* InTexture);
+	UE_API void Construct(const FArguments& InArgs, UTexture* InTexture);
 
 	/**
 	 * Tick this widget
@@ -40,7 +42,7 @@ public:
 	 * @param InCurrentTime CurrentTime of the engine.
 	 * @param InDeltaTime Deltatime since last frame.
 	 */
-	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 
@@ -83,3 +85,5 @@ private:
 	/** Brush image size attribute. */
 	TAttribute<FVector2D> BrushImageSize;
 };
+
+#undef UE_API

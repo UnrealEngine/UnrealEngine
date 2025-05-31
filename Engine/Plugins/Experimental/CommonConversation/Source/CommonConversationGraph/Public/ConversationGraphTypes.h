@@ -5,6 +5,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "ConversationGraphTypes.generated.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 struct FCompareNodeXLocation
 {
 	FORCEINLINE bool operator()(const UEdGraphPin& A, const UEdGraphPin& B) const
@@ -40,13 +42,15 @@ struct FNodeBounds
 	}
 };
 
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraphTypes : public UObject
+UCLASS(MinimalAPI)
+class UConversationGraphTypes : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	static const FName PinCategory_MultipleNodes;
-	static const FName PinCategory_SingleComposite;
-	static const FName PinCategory_SingleTask;
-	static const FName PinCategory_SingleNode;
+	static UE_API const FName PinCategory_MultipleNodes;
+	static UE_API const FName PinCategory_SingleComposite;
+	static UE_API const FName PinCategory_SingleTask;
+	static UE_API const FName PinCategory_SingleNode;
 };
+
+#undef UE_API

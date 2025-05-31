@@ -4,17 +4,21 @@
 
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 
+#define UE_API WORLDPARTITIONHLODUTILITIES_API
+
 /**
 * IWorldPartitionHLODUtilities module interface
 */
-class WORLDPARTITIONHLODUTILITIES_API FWorldPartitionHLODUtilitiesModule : public IWorldPartitionHLODUtilitiesModule
+class FWorldPartitionHLODUtilitiesModule : public IWorldPartitionHLODUtilitiesModule
 {
 public:
-	virtual void ShutdownModule() override;
-	virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
 
-	virtual IWorldPartitionHLODUtilities* GetUtilities() override;
+	UE_API virtual IWorldPartitionHLODUtilities* GetUtilities() override;
 
 private:
 	IWorldPartitionHLODUtilities* Utilities;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "WaveformEditorSequenceDataProvider.h"
 #include "Input/Reply.h"
 
+#define UE_API WAVEFORMEDITOR_API
+
 class FNotifyHook;
 class FSparseSampledSequenceTransportCoordinator;
 class FWaveformEditorZoomController; 
@@ -28,20 +30,22 @@ namespace TransformedWaveformViewFactory
 	};
 }
 
-class WAVEFORMEDITOR_API FTransformedWaveformViewFactory
+class FTransformedWaveformViewFactory
 {	
 public:
-	static FTransformedWaveformViewFactory& Get();
-	static void Create();
+	static UE_API FTransformedWaveformViewFactory& Get();
+	static UE_API void Create();
 
-	FTransformedWaveformView GetTransformedView(TObjectPtr<USoundWave> SoundWaveToView, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, FNotifyHook* OwnerNotifyHook = nullptr, TSharedPtr<FWaveformEditorZoomController> InZoomController = nullptr);
+	UE_API FTransformedWaveformView GetTransformedView(TObjectPtr<USoundWave> SoundWaveToView, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, FNotifyHook* OwnerNotifyHook = nullptr, TSharedPtr<FWaveformEditorZoomController> InZoomController = nullptr);
 
 private:
-	FOnTransformationsPropertiesRequired SetUpOwnerNotifyHook(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook);
-	TSharedPtr<IDetailsView> SetUpTransformationsPropertiesPropagator(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook);
-	void SetUpWaveformPanelInteractions(TSharedRef<STransformedWaveformViewPanel> WaveformPanel, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, TSharedPtr<FWaveformEditorZoomController> InZoomController = nullptr, TSharedPtr<SWaveformTransformationsOverlay> InTransformationsOverlay = nullptr);
-	FReply HandleTimeRulerInteraction(const TransformedWaveformViewFactory::EReceivedInteractionType MouseInteractionType, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, const TSharedRef<SWidget> TimeRulerWidget, const FPointerEvent& MouseEvent, const FGeometry& Geometry);
+	UE_API FOnTransformationsPropertiesRequired SetUpOwnerNotifyHook(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook);
+	UE_API TSharedPtr<IDetailsView> SetUpTransformationsPropertiesPropagator(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook);
+	UE_API void SetUpWaveformPanelInteractions(TSharedRef<STransformedWaveformViewPanel> WaveformPanel, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, TSharedPtr<FWaveformEditorZoomController> InZoomController = nullptr, TSharedPtr<SWaveformTransformationsOverlay> InTransformationsOverlay = nullptr);
+	UE_API FReply HandleTimeRulerInteraction(const TransformedWaveformViewFactory::EReceivedInteractionType MouseInteractionType, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, const TSharedRef<SWidget> TimeRulerWidget, const FPointerEvent& MouseEvent, const FGeometry& Geometry);
 	
-	static TUniquePtr<FTransformedWaveformViewFactory> Instance;
+	static UE_API TUniquePtr<FTransformedWaveformViewFactory> Instance;
 
 };
+
+#undef UE_API

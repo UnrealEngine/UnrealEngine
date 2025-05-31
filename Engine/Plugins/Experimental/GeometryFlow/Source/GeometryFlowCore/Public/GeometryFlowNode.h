@@ -6,6 +6,8 @@
 #include "UObject/StructOnScope.h"
 #include "Serialization/Archive.h"
 
+#define UE_API GEOMETRYFLOWCORE_API
+
 namespace UE::GeometryFlow { class FNode; }
 
 
@@ -24,7 +26,7 @@ namespace GeometryFlow
 
 
 
-class GEOMETRYFLOWCORE_API IData
+class IData
 {
 public:
 	virtual ~IData() {}
@@ -88,7 +90,7 @@ protected:
 
 
 
-struct GEOMETRYFLOWCORE_API FNodeInputFlags
+struct FNodeInputFlags
 {
 	bool bCanTransformInput = false;
 
@@ -96,7 +98,7 @@ struct GEOMETRYFLOWCORE_API FNodeInputFlags
 };
 
 
-class GEOMETRYFLOWCORE_API INodeInput
+class INodeInput
 {
 public:
 	virtual ~INodeInput() {}
@@ -127,7 +129,7 @@ protected:
 
 
 
-class GEOMETRYFLOWCORE_API INodeOutput
+class INodeOutput
 {
 public:
 	virtual ~INodeOutput() {}
@@ -176,13 +178,13 @@ protected:
 
 
 
-struct GEOMETRYFLOWCORE_API FDataFlags
+struct FDataFlags
 {
 	bool bIsMutableData = false;
 };
 
 
-class GEOMETRYFLOWCORE_API FNamedDataMap
+class FNamedDataMap
 {
 protected:
 	TArray<FString> Names;
@@ -245,18 +247,18 @@ public:
 
 
 
-class GEOMETRYFLOWCORE_API FEvaluationInfo
+class FEvaluationInfo
 {
 public:
-	FEvaluationInfo();
+	UE_API FEvaluationInfo();
 	virtual ~FEvaluationInfo() {}
 
-	virtual void Reset();
+	UE_API virtual void Reset();
 
-	virtual void CountEvaluation(FNode* Node);
+	UE_API virtual void CountEvaluation(FNode* Node);
 	int NumEvaluations() const { return EvaluationsCount; }
 
-	virtual void CountCompute(FNode* Node);
+	UE_API virtual void CountCompute(FNode* Node);
 	int NumComputes() const { return ComputesCount; }
 
 	FProgressCancel* Progress = nullptr;
@@ -269,7 +271,7 @@ protected:
 
 
 
-struct GEOMETRYFLOWCORE_API FEvalRequirement
+struct FEvalRequirement
 {
 	FString InputName;
 	FNodeInputFlags InputFlags;
@@ -283,7 +285,7 @@ struct GEOMETRYFLOWCORE_API FEvalRequirement
 
 
 
-class GEOMETRYFLOWCORE_API FNode
+class FNode
 {
 public:
 
@@ -329,29 +331,29 @@ public:
 		}
 	}
 
-	EGeometryFlowResult GetInputType(FString Name, int32& TypeOut) const;
-	EGeometryFlowResult GetOutputType(FString Name, int32& TypeOut) const;
+	UE_API EGeometryFlowResult GetInputType(FString Name, int32& TypeOut) const;
+	UE_API EGeometryFlowResult GetOutputType(FString Name, int32& TypeOut) const;
 
-	FNodeInputFlags GetInputFlags(FString InputName) const;
+	UE_API FNodeInputFlags GetInputFlags(FString InputName) const;
 
-	virtual void EnumerateInputs(TFunctionRef<void(const FString& Name, const TUniquePtr<INodeInput>& Input)> EnumerateFunc) const;
-	virtual void EnumerateOutputs(TFunctionRef<void(const FString& Name, const TUniquePtr<INodeOutput>& Output)> EnumerateFunc) const;
+	UE_API virtual void EnumerateInputs(TFunctionRef<void(const FString& Name, const TUniquePtr<INodeInput>& Input)> EnumerateFunc) const;
+	UE_API virtual void EnumerateOutputs(TFunctionRef<void(const FString& Name, const TUniquePtr<INodeOutput>& Output)> EnumerateFunc) const;
 
-	virtual bool IsOutputAvailable(FString OutputName) const;
+	UE_API virtual bool IsOutputAvailable(FString OutputName) const;
 
-	virtual TSafeSharedPtr<IData> StealOutput(FString OutputName);
+	UE_API virtual TSafeSharedPtr<IData> StealOutput(FString OutputName);
 
-	TSafeSharedPtr<IData> GetOutput(const FString& OutputName) const;
+	UE_API TSafeSharedPtr<IData> GetOutput(const FString& OutputName) const;
 
 	/**
 	 * Find the list of named inputs that must be available to compute the named Outputs.
 	 * By default will return all Inputs if any of the listed Outputs exists on this Node.
 	 */
-	virtual void CollectRequirements(
+	UE_API virtual void CollectRequirements(
 		const TArray<FString>& Outputs, 
 		TArray<FEvalRequirement>& RequiredInputsOut);
 
-	virtual void CollectAllRequirements(TArray<FEvalRequirement>& RequiredInputsOut);
+	UE_API virtual void CollectAllRequirements(TArray<FEvalRequirement>& RequiredInputsOut);
 
 	virtual void Evaluate(
 		const FNamedDataMap& DatasIn,
@@ -370,8 +372,8 @@ public:
 protected:
 
 	// derived types configure inputs and outputs in their constructor
-	void AddInput(FString Name, TUniquePtr<INodeInput>&& Input, TSafeSharedPtr<IData> DefaultData = TSafeSharedPtr<IData>());
-	void AddOutput(FString Name, TUniquePtr<INodeOutput>&& Output);
+	UE_API void AddInput(FString Name, TUniquePtr<INodeInput>&& Input, TSafeSharedPtr<IData> DefaultData = TSafeSharedPtr<IData>());
+	UE_API void AddOutput(FString Name, TUniquePtr<INodeOutput>&& Output);
 
 
 	friend class FGraph;
@@ -406,13 +408,13 @@ protected:
 		TUniquePtr<INodeOutput> Output;
 	};
 
-	virtual void SetOutput(
+	UE_API virtual void SetOutput(
 		const FString& OutputName,
 		TSafeSharedPtr<IData> NewData
 	);
 
-	virtual void ClearOutput(const FString& OutputName);
-	virtual void ClearAllOutputs();
+	UE_API virtual void ClearOutput(const FString& OutputName);
+	UE_API virtual void ClearAllOutputs();
 
 	TArray<FNodeInputInfo> NodeInputs;
 	TArray<FNodeOutputInfo> NodeOutputs;
@@ -421,14 +423,14 @@ protected:
 
 protected:
 	// helper functions for setup
-	void ConfigureInputFlags(const FString& InputName, FNodeInputFlags Flags);
+	UE_API void ConfigureInputFlags(const FString& InputName, FNodeInputFlags Flags);
 
 	// helper functions for evaluation
-	bool IsInputDirty(FString Name, int32 NewTimestamp) const;
-	bool CheckIsInputDirtyAndUpdate(FString Name, int32 NewTimestamp);
-	void UpdateInputTimestamp(FString Name, int32 NewTimestamp);
+	UE_API bool IsInputDirty(FString Name, int32 NewTimestamp) const;
+	UE_API bool CheckIsInputDirtyAndUpdate(FString Name, int32 NewTimestamp);
+	UE_API void UpdateInputTimestamp(FString Name, int32 NewTimestamp);
 
-	TSafeSharedPtr<IData> FindAndUpdateInputForEvaluate(const FString& InputName, const FNamedDataMap& DatasIn,
+	UE_API TSafeSharedPtr<IData> FindAndUpdateInputForEvaluate(const FString& InputName, const FNamedDataMap& DatasIn,
 		bool& bAccumModifiedOut, bool& bAccumValidOut);
 
 protected:
@@ -467,3 +469,4 @@ public:                                                                   \
 }	// end namespace GeometryFlow
 }	// end namespace UE
 
+#undef UE_API

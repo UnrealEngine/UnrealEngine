@@ -6,28 +6,32 @@
 #include "Input/Reply.h"
 #include "MediaIOCoreDefinitions.h"
 
+#define UE_API MEDIAIOEDITOR_API
+
 /**
  * Implements a details view customization for the FMediaIOConfiguration
  */
-class MEDIAIOEDITOR_API FMediaIOConfigurationCustomization : public FMediaIOCustomizationBase
+class FMediaIOConfigurationCustomization : public FMediaIOCustomizationBase
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 private:
-	virtual TAttribute<FText> GetContentText() override;
-	virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
+	UE_API virtual TAttribute<FText> GetContentText() override;
+	UE_API virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
 
-	ECheckBoxState GetAutoCheckboxState() const;
-	void SetAutoCheckboxState(ECheckBoxState CheckboxState);
-	void OnSelectionChanged(FMediaIOConfiguration SelectedItem);
-	FReply OnButtonClicked();
-	bool ShowAdvancedColumns(FName ColumnName, const TArray<FMediaIOConfiguration>& UniquePermutationsForThisColumn) const;
-	bool IsAutoDetected() const;
-	void SetIsAutoDetected(bool Value);
+	UE_API ECheckBoxState GetAutoCheckboxState() const;
+	UE_API void SetAutoCheckboxState(ECheckBoxState CheckboxState);
+	UE_API void OnSelectionChanged(FMediaIOConfiguration SelectedItem);
+	UE_API FReply OnButtonClicked();
+	UE_API bool ShowAdvancedColumns(FName ColumnName, const TArray<FMediaIOConfiguration>& UniquePermutationsForThisColumn) const;
+	UE_API bool IsAutoDetected() const;
+	UE_API void SetIsAutoDetected(bool Value);
 
 private:
 	TWeakPtr<SWidget> PermutationSelector;
 	FMediaIOConfiguration SelectedConfiguration;
 	bool bAutoDetectFormat = false;
 };
+
+#undef UE_API

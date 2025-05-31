@@ -62,19 +62,19 @@ public:
 *   MetaHuman Identity Asset Toolkit can also create a full MetaHuman in MetaHuman
 *   Creator, downloadable through Quixel Bridge.
 */
-UCLASS(BlueprintType)
-class METAHUMANIDENTITY_API UMetaHumanIdentity
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanIdentity
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanIdentity();
+	METAHUMANIDENTITY_API UMetaHumanIdentity();
 
 	//~Begin UObject interface
-	virtual void PostLoad() override;
-	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+	METAHUMANIDENTITY_API virtual void PostLoad() override;
+	METAHUMANIDENTITY_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 	//~End UObject interface
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAutoRigServiceFinishedDelegate, bool);
@@ -90,11 +90,11 @@ public:
 
 	/** Looks for a Part of the given class in the array of parts. Returns nullptr if no Part was found */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
-	class UMetaHumanIdentityPart* FindPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;
+	METAHUMANIDENTITY_API class UMetaHumanIdentityPart* FindPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;
 
 	/** Looks for a Part of the given class in the array of parts. Creates and return a new one if not found */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
-	class UMetaHumanIdentityPart* GetOrCreatePartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass);
+	METAHUMANIDENTITY_API class UMetaHumanIdentityPart* GetOrCreatePartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass);
 
 	/**
 	 * Searches for a Part of the given class in the array of parts.
@@ -109,52 +109,52 @@ public:
 
 	/** Returns true if the given Part class can be added to the MetaHuman Identity being edited */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
-	bool CanAddPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;
+	METAHUMANIDENTITY_API bool CanAddPartOfClass(TSubclassOf<class UMetaHumanIdentityPart> InPartClass) const;
 
 	/** Returns true if the given Pose class can be added to the MetaHuman Identity being edited */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Parts")
-	bool CanAddPoseOfClass(TSubclassOf<class UMetaHumanIdentityPose> InPoseClass, EIdentityPoseType InPoseType) const;
+	METAHUMANIDENTITY_API bool CanAddPoseOfClass(TSubclassOf<class UMetaHumanIdentityPose> InPoseClass, EIdentityPoseType InPoseType) const;
 
 #if WITH_EDITOR
 
 	/** Initialize the MetaHuman Identity from a DNA file. The MetaHuman Identity must already have a face for this to succeeded */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|MetaHuman Identity Creation")
-	EIdentityErrorCode ImportDNAFile(const FString& InDNAFilePath, EDNADataLayer InDnaDataLayer, const FString& InBrowsFilePath);
+	METAHUMANIDENTITY_API EIdentityErrorCode ImportDNAFile(const FString& InDNAFilePath, EDNADataLayer InDnaDataLayer, const FString& InBrowsFilePath);
 
 	/** Export DNA and brows data to files at selected location */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|MetaHuman Identity Creation")
-	bool ExportDNADataToFiles(const FString& InDnaPathWithName, const FString& InBrowsPathWithName);
+	METAHUMANIDENTITY_API bool ExportDNADataToFiles(const FString& InDnaPathWithName, const FString& InBrowsPathWithName);
 
 	/** Initialize the MetaHuman Identity from a DNA. The MetaHuman Identity must already have a face for this to succeeded */
-	EIdentityErrorCode ImportDNA(TSharedPtr<class IDNAReader> InDNAReader, const TArray<uint8>& InBrowsBuffer);
+	METAHUMANIDENTITY_API EIdentityErrorCode ImportDNA(TSharedPtr<class IDNAReader> InDNAReader, const TArray<uint8>& InBrowsBuffer);
 
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	void StartFrameTrackingPipeline(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, const FString& InDepthFramePath,
+	METAHUMANIDENTITY_API void StartFrameTrackingPipeline(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, const FString& InDepthFramePath,
 		UMetaHumanIdentityPose* InPose, UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	void SetBlockingProcessing(bool bInBlockingProcessing);
+	METAHUMANIDENTITY_API void SetBlockingProcessing(bool bInBlockingProcessing);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	bool IsFrameTrackingPipelineProcessing() const;
+	METAHUMANIDENTITY_API bool IsFrameTrackingPipelineProcessing() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	void LogInToAutoRigService();
+	METAHUMANIDENTITY_API void LogInToAutoRigService();
 
 	/** This function checks if there's a session stored. There is NO request sent to check if the token is actually valid */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	bool IsLoggedInToService();
+	METAHUMANIDENTITY_API bool IsLoggedInToService();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	bool IsAutoRiggingInProgress();
+	METAHUMANIDENTITY_API bool IsAutoRiggingInProgress();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	void CreateDNAForIdentity(bool bInLogOnly);
+	METAHUMANIDENTITY_API void CreateDNAForIdentity(bool bInLogOnly);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
-	bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
+	METAHUMANIDENTITY_API bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
 
 public:
 
@@ -176,39 +176,39 @@ public:
 public:
 
 	/** The transaction context identifier for transactions done in the MetaHuman Identity being edited */
-	static const TCHAR* IdentityTransactionContext;
+	static METAHUMANIDENTITY_API const TCHAR* IdentityTransactionContext;
 
 	/** Deals with error produced by the MetaHuman Identity process - logs message and optionally show user dialog */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
-	static bool HandleError(EIdentityErrorCode InErrorCode, bool bInLogOnly = false);
+	static METAHUMANIDENTITY_API bool HandleError(EIdentityErrorCode InErrorCode, bool bInLogOnly = false);
 
-	static const FText AutoRigServiceTitleError;
-	static const FText AutoRigServiceTitleSuccess;
+	static METAHUMANIDENTITY_API const FText AutoRigServiceTitleError;
+	static METAHUMANIDENTITY_API const FText AutoRigServiceTitleSuccess;
 
-	UCaptureData* GetPoseCaptureData(EIdentityPoseType InPoseType) const;
+	METAHUMANIDENTITY_API UCaptureData* GetPoseCaptureData(EIdentityPoseType InPoseType) const;
 
 	/** Returns a hashed PrimaryAssetType/PrimaryAssetName identifier. Used for telemetry */
-	FString GetHashedIdentityAssetID();
+	METAHUMANIDENTITY_API FString GetHashedIdentityAssetID();
 
-	bool GetMetaHumanAuthoringObjectsPresent() const;
+	METAHUMANIDENTITY_API bool GetMetaHumanAuthoringObjectsPresent() const;
 
 private:
 
-	void StartPipeline(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, const FString& InDepthFramePath,
+	METAHUMANIDENTITY_API void StartPipeline(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, const FString& InDepthFramePath,
 		const TArray<FCameraCalibration>& InCalibrations, const FString& InCamera,
 		UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress, bool bInSkipDiagnostics);
 
-	void AutoRigProgressEnd(bool bSuccess) const;
+	METAHUMANIDENTITY_API void AutoRigProgressEnd(bool bSuccess) const;
 
-	void AutoRigSolveFinished(bool bSuccess, bool bInLogOnly);
+	METAHUMANIDENTITY_API void AutoRigSolveFinished(bool bSuccess, bool bInLogOnly);
 
-	void HandleIdentityForAutoRigValidation(EAutoRigIdentityValidationError InErrorCode, bool bInLogOnly = false);
+	METAHUMANIDENTITY_API void HandleIdentityForAutoRigValidation(EAutoRigIdentityValidationError InErrorCode, bool bInLogOnly = false);
 
 #if WITH_EDITOR
-	void HandleAutoRigServiceError(EMetaHumanServiceRequestResult InServiceError, bool bInLogOnly);
+	METAHUMANIDENTITY_API void HandleAutoRigServiceError(EMetaHumanServiceRequestResult InServiceError, bool bInLogOnly);
 #endif // WITH_EDITOR
 
-	bool IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
+	METAHUMANIDENTITY_API bool IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
 								   TArray<FVector>& OutConformedLeftEyeVertices,
 								   TArray<FVector>& OutConformedRightEyeVertices, 
 								   bool bInLogOnly);
@@ -223,7 +223,7 @@ private:
 
 #if WITH_EDITOR
 	/** Sends a telemetry event when the user invokes MeshToMetaHuman command */
-	void SendTelemetryForIdentityAutorigRequest(bool bIsFootageData);
+	METAHUMANIDENTITY_API void SendTelemetryForIdentityAutorigRequest(bool bIsFootageData);
 	
 	/** A reference to the notification dialog that shows the autorigging progress */
 	TWeakPtr<class SNotificationItem> AutoRigProgressNotification;

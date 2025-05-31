@@ -7,13 +7,15 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** Base class of any node that outputs a colour.
 	*/
-    class MUTABLETOOLS_API NodeColour : public Node
+    class NodeColour : public Node
     {
     public:
 
@@ -28,9 +30,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
     };
 
 }
 
+#undef UE_API

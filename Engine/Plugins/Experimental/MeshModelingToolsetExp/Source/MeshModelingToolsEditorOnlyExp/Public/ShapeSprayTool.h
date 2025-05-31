@@ -8,28 +8,30 @@
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "ShapeSprayTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 /**
  * UMeshSurfacePointMeshEditingToolBuilder override for UShapeSprayTool
  */
-UCLASS(Transient)
-class MESHMODELINGTOOLSEDITORONLYEXP_API UShapeSprayToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI, Transient)
+class UShapeSprayToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 /**
  * Settings UObject for UShapeSprayTool. 
  */
-UCLASS(Transient)
-class MESHMODELINGTOOLSEDITORONLYEXP_API UShapeSprayToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI, Transient)
+class UShapeSprayToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
-	UShapeSprayToolProperties();
+	UE_API UShapeSprayToolProperties();
 
 	UPROPERTY(EditAnywhere, Category = Options)
 	FLinearColor Color;
@@ -58,31 +60,31 @@ public:
  * at those points. The accumulated meshes are appended and can
  * be emitted as a new StaticMeshComponent on Accept.
  */
-UCLASS(Transient)
-class MESHMODELINGTOOLSEDITORONLYEXP_API UShapeSprayTool : public UDynamicMeshBrushTool
+UCLASS(MinimalAPI, Transient)
+class UShapeSprayTool : public UDynamicMeshBrushTool
 {
 	GENERATED_BODY()
 
 public:
-	UShapeSprayTool();
+	UE_API UShapeSprayTool();
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
 	// UInteractiveTool API
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// UMeshSurfacePointTool API
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
 
 protected:
 	UPROPERTY()
@@ -97,11 +99,13 @@ protected:
 	UWorld* TargetWorld;
 
 	UE::Geometry::FDynamicMesh3 ShapeMesh;
-	void UpdateShapeMesh();
-	void SplatShape(const UE::Geometry::FFrame3d& LocalFrame, double Scale, UE::Geometry::FDynamicMesh3* TargetMesh);
+	UE_API void UpdateShapeMesh();
+	UE_API void SplatShape(const UE::Geometry::FFrame3d& LocalFrame, double Scale, UE::Geometry::FDynamicMesh3* TargetMesh);
 	TArray<int> VertexMap;
 
 	FRandomStream Random;
 
-	virtual void EmitResult();
+	UE_API virtual void EmitResult();
 };
+
+#undef UE_API

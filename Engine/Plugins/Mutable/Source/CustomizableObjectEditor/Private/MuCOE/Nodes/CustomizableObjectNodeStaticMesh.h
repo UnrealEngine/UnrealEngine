@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeStaticMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -76,7 +78,7 @@ private:
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeStaticMeshMaterial
+struct FCustomizableObjectNodeStaticMeshMaterial
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -104,7 +106,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeStaticMeshMaterial
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeStaticMeshLOD
+struct FCustomizableObjectNodeStaticMeshLOD
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -113,8 +115,8 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeStaticMeshLOD
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeStaticMesh : public UCustomizableObjectNodeMesh
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeStaticMesh : public UCustomizableObjectNodeMesh
 { 
 public:
 	GENERATED_BODY()
@@ -131,34 +133,34 @@ public:
 	FEdGraphPinReference DefaultPin;
 	
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool ProvidesCustomPinRelevancyTest() const override { return true; }
-	virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
-	virtual UCustomizableObjectNodeRemapPinsByName* CreateRemapPinsByName() const override;
-	virtual bool HasPinViewer() const override;
-	virtual bool IsNodeOutDatedAndNeedsRefresh() override;
-	virtual FString GetRefreshMessage() const override;
+	UE_API virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
+	UE_API virtual UCustomizableObjectNodeRemapPinsByName* CreateRemapPinsByName() const override;
+	UE_API virtual bool HasPinViewer() const override;
+	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	UE_API virtual FString GetRefreshMessage() const override;
 
 	// UCustomizableObjectNodeMesh interface
-	virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
-	virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& OutPin) const override;
-	virtual TSoftObjectPtr<UObject> GetMesh() const override;
-	virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
-	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
+	UE_API virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
+	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& OutPin) const override;
+	UE_API virtual TSoftObjectPtr<UObject> GetMesh() const override;
+	UE_API virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
+	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
 
 	/** Returns the material associated to the given output pin. */
-	UMaterialInterface* GetMaterialFor(const UEdGraphPin* Pin) const;
+	UE_API UMaterialInterface* GetMaterialFor(const UEdGraphPin* Pin) const;
 
 	// Creates the SGraph Node widget for the thumbnail
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
 	// Determines if the Node is collapsed or not
 	bool bCollapsed = true;
@@ -168,3 +170,4 @@ public:
 
 };
 
+#undef UE_API

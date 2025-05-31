@@ -20,9 +20,9 @@ class ISequenceLockableExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(ISequenceLockableExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual EItemSequenceLockState GetLockState() const = 0;
+	virtual EItemSequenceLockState GetLockState() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual void SetIsLocked(const bool bInIsLocked) = 0;
+	virtual void SetIsLocked(const bool bInIsLocked) = 0;
 };
 
 } // namespace UE::SequenceNavigator

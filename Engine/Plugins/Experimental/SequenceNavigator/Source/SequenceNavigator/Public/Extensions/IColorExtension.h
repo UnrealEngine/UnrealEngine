@@ -13,9 +13,9 @@ class IColorExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IColorExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual TOptional<FColor> GetColor() const = 0;
+	virtual TOptional<FColor> GetColor() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual void SetColor(const TOptional<FColor>& InColor) = 0;
+	virtual void SetColor(const TOptional<FColor>& InColor) = 0;
 };
 
 } // namespace UE::SequenceNavigator

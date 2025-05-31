@@ -7,13 +7,15 @@
 #include "MuT/Node.h"
 #include "MuT/NodeObject.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 
 	//! Node that evaluates to an ExtensionData
-	class MUTABLETOOLS_API NodeExtensionData : public Node
+	class NodeExtensionData : public Node
 	{
 	public:
 
@@ -30,10 +32,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 
 }
+
+#undef UE_API

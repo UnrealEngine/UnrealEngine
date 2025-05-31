@@ -7,13 +7,15 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     //! This node applies a geometric transform represented by a 4x4 matrix to a mesh
 	//! \ingroup model
-    class MUTABLETOOLS_API NodeMeshClipWithMesh : public NodeMesh
+    class NodeMeshClipWithMesh : public NodeMesh
 	{
 	public:
 
@@ -33,9 +35,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

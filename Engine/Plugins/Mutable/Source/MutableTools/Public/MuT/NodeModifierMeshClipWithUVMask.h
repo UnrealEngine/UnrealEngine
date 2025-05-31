@@ -9,12 +9,14 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeLayout.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** This node can clip part of a mesh using UV space-data (an image or a list of layout blocks). */
-	class MUTABLETOOLS_API NodeModifierMeshClipWithUVMask : public NodeModifier
+	class NodeModifierMeshClipWithUVMask : public NodeModifier
 	{
 	public:
 
@@ -43,9 +45,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

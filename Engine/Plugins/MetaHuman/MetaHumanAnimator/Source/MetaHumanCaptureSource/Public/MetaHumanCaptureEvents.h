@@ -7,7 +7,7 @@
 
 METAHUMAN_CAPTURE_DEFINE_EMPTY_EVENT(FTakeListResetEvent, "Take List Reset")
 
-struct METAHUMANCAPTURESOURCE_API FNewTakesAddedEvent : public FCaptureEvent
+struct FNewTakesAddedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("New Takes Added");
 
@@ -22,7 +22,7 @@ struct METAHUMANCAPTURESOURCE_API FNewTakesAddedEvent : public FCaptureEvent
 	}
 };
 
-struct METAHUMANCAPTURESOURCE_API FTakesRemovedEvent : public FCaptureEvent
+struct FTakesRemovedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("Takes Removed");
 
@@ -37,7 +37,7 @@ struct METAHUMANCAPTURESOURCE_API FTakesRemovedEvent : public FCaptureEvent
 	}
 };
 
-struct METAHUMANCAPTURESOURCE_API FThumbnailChangedEvent : public FCaptureEvent
+struct FThumbnailChangedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("Thumbnail Changed");
 
@@ -48,7 +48,7 @@ struct METAHUMANCAPTURESOURCE_API FThumbnailChangedEvent : public FCaptureEvent
 	}
 };
 
-struct METAHUMANCAPTURESOURCE_API FConnectionChangedEvent : public FCaptureEvent
+struct FConnectionChangedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("Connection Changed");
 
@@ -66,7 +66,7 @@ struct METAHUMANCAPTURESOURCE_API FConnectionChangedEvent : public FCaptureEvent
 	}
 };
 
-struct METAHUMANCAPTURESOURCE_API FRecordingStatusChangedEvent : public FCaptureEvent
+struct FRecordingStatusChangedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("Recording Status Changed");
 

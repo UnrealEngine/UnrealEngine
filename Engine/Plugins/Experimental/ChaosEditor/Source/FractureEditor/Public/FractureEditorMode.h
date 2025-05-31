@@ -142,8 +142,8 @@ struct FFractureModeCustomToolColor
 };
 
 
-UCLASS(config = Editor)
-class FRACTUREEDITOR_API UFractureModeCustomizationSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Editor)
+class UFractureModeCustomizationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

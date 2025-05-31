@@ -8,6 +8,8 @@
 #include "MetaHumanIdentityErrorCode.h"
 #include "DNAAsset.h"
 
+#define UE_API METAHUMANCORETECHLIB_API
+
 struct FFrameTrackingContourData;
 struct FTrackingContour3D;
 
@@ -21,11 +23,11 @@ namespace UE
         * i.e. identity fitting.
         * 
         */
-        class METAHUMANCORETECHLIB_API FMetaHumanConformer
+        class FMetaHumanConformer
         {
         public:
 
-            FMetaHumanConformer();
+            UE_API FMetaHumanConformer();
 
             /**
              * Initialize face fitting.
@@ -34,7 +36,7 @@ namespace UE
 			 * @param[in] InFittingConfigurationJson the fitting configuration json
 			 * @returns True if initialization is successful, False otherwise.
              */
-            bool Init(const FString& InTemplateDescriptionJson, const FString& InIdentityModelJson, const FString& InFittingConfigurationJson);
+            UE_API bool Init(const FString& InTemplateDescriptionJson, const FString& InIdentityModelJson, const FString& InFittingConfigurationJson);
 
             /**
                 * Set the depth input data for one frame.
@@ -44,7 +46,7 @@ namespace UE
                 *
                 * @warning Fails if scan data was set before.
                 */
-            bool SetDepthInputData(const TMap<FString, const FFrameTrackingContourData*>& InLandmarksDataPerCamera,
+            UE_API bool SetDepthInputData(const TMap<FString, const FFrameTrackingContourData*>& InLandmarksDataPerCamera,
                 const TMap<FString, const float*>& InDepthMaps);
 
             /**
@@ -59,7 +61,7 @@ namespace UE
             *
             * @warning Fails if depthmap data was set before.
             */
-            bool SetScanInputData(const TSortedMap<FString, const FFrameTrackingContourData*>& InLandmarks2DData,
+            UE_API bool SetScanInputData(const TSortedMap<FString, const FFrameTrackingContourData*>& InLandmarks2DData,
                 const TSortedMap<FString, const FTrackingContour3D*>& InLandmarks3DData,
                 const TArray<int32_t>& InTrianlges, const TArray<float>& InVertices, bool& bOutInvalidMeshTopology);
 
@@ -69,7 +71,7 @@ namespace UE
              * @returns True if successful, False upon any error.
              */
 
-            bool SetCameras(const TArray<FCameraCalibration>& InCalibrations);
+            UE_API bool SetCameras(const TArray<FCameraCalibration>& InCalibrations);
 
             /**
              * Fit identity given input data.
@@ -83,7 +85,7 @@ namespace UE
 			 * (camera calib json, landmarks json, reference images, depth maps as images and objs, and also results of eye fitting as objs if this is enabled.
 			 * @returns an error code which described whether the fitting was successful and what went wrong if it failed
              */
-			EIdentityErrorCode FitIdentity(TArray<float>& OutVerticesFace, TArray<float>& OutVerticesLeftEye, TArray<float>& OutVerticesRightEye, TArray<float>& OutStackedToScanTransforms, TArray<float>& OutStackedToScanScales, bool bInFitEyes = false, const FString& InDebuggingDataFolder = {});
+			UE_API EIdentityErrorCode FitIdentity(TArray<float>& OutVerticesFace, TArray<float>& OutVerticesLeftEye, TArray<float>& OutVerticesRightEye, TArray<float>& OutStackedToScanTransforms, TArray<float>& OutStackedToScanScales, bool bInFitEyes = false, const FString& InDebuggingDataFolder = {});
 
             /**
              * Update teeth model and position in the rig given input data.
@@ -92,13 +94,13 @@ namespace UE
 			 * (camera calib json, landmarks json, reference images, depth maps as images and objs, and also results of teeth fitting as obj.
 			 * @returns True if fitting and DNA update was successful.
              */
-            bool FitTeeth(TArray<float>& OutVerticesTeeth, const FString& InDebuggingDataFolder = {});
+            UE_API bool FitTeeth(TArray<float>& OutVerticesTeeth, const FString& InDebuggingDataFolder = {});
 
             /**
              * Clears previous configuration.
              * @returns True if successful.
              */
-            bool ResetInputData();
+            UE_API bool ResetInputData();
 
 			/**
 			 * Projects brow target landmarks to fitted mesh. Outputs brows projected to mesh as mesh landmarks.
@@ -107,7 +109,7 @@ namespace UE
 			 * @param[in]  bInConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
 			 * @returns True if brow landmarks are generated successfully.
 			 */
-			bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, bool bInConcatenate = false) const;
+			UE_API bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, bool bInConcatenate = false) const;
 
 			/**
 			 * Creates a PCA rig out of input DNA RigLogic rig. 
@@ -117,7 +119,7 @@ namespace UE
 			 * @params[in] InDebuggingDataFolder, a string containing a debugging folder to save to. If not empty, tries to save debugging data which in this case is the fitted face mesh as face_fitted.obj
 			 * @returns True if calculation of the PCA rig was successful
 			 */
-			static bool CalculatePcaModelFromDnaRig(const FString& InConfigurationJson, const TArray<uint8>& InDNA, TArray<uint8>& OutPCARigMemoryBuffer, const FString& InDebuggingDataFolder = {});
+			static UE_API bool CalculatePcaModelFromDnaRig(const FString& InConfigurationJson, const TArray<uint8>& InDNA, TArray<uint8>& OutPCARigMemoryBuffer, const FString& InDebuggingDataFolder = {});
 
 
 			/**
@@ -125,7 +127,7 @@ namespace UE
 			 * @param[in] InDNA  Input DNA.
 			 * @returns True if update happened successfully
 			 */
-			bool UpdateTeethSource(const TArray<uint8>& InDNA);
+			UE_API bool UpdateTeethSource(const TArray<uint8>& InDNA);
 
 			/*
 			* Calculate the offset in *RIG COORDINATE SPACE* to move the teeth a distance InDeltaDistanceFromCamera away from the first (1st) camera.
@@ -136,7 +138,7 @@ namespace UE
 			* @param[in] InDeltaDistanceFromCamera The distance in cm to move the current teeth away from the camera position.
 			* @returns True if fitting was successful.
 			*/
-			bool CalcTeethDepthDelta(float InDeltaDistanceFromCamera, float& OutDx, float& OutDy, float& OutDz);
+			UE_API bool CalcTeethDepthDelta(float InDeltaDistanceFromCamera, float& OutDx, float& OutDy, float& OutDz);
 
 			/**
 			 * Check that the supplied PCA from DNA rig config is valid.
@@ -144,7 +146,7 @@ namespace UE
 			 * @param[in] InDNAAsset  An example DNA asset to be used with the config.
 			 * @returns True if the config is valid, false otherwise
 			 */
-			static bool CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, UDNAAsset* InDNAAsset);
+			static UE_API bool CheckPcaModelFromDnaRigConfig(const FString& InConfigurationJson, UDNAAsset* InDNAAsset);
 
 			/**
 			 * Creates a PCA rig out of input DNA RigLogic rig.
@@ -153,7 +155,7 @@ namespace UE
 			 * @param[out] OutPCARigMemoryBuffer  Output block of memory for the PCA rig
 			 * @returns True if calculation of the PCA rig was successful
 			 */
-			static bool CalculatePcaModelFromDnaRig(const FString& InConfigurationFilename, const FString& InDNAFilename, TArray<uint8>& OutPCARigMemoryBuffer);
+			static UE_API bool CalculatePcaModelFromDnaRig(const FString& InConfigurationFilename, const FString& InDNAFilename, TArray<uint8>& OutPCARigMemoryBuffer);
 
 			/**
 			  * Fit identity given input data.
@@ -163,7 +165,7 @@ namespace UE
 			  * @param[in] InNumIters  Number of iterations of the optimization.
 			  * @returns True if fitting was successful.
 			  */
-			bool FitRigid(TArray<float> &OutVerticesFace, TArray<float>& OutStackedToScanTranform, TArray<float>& OutStackedToScanScale, int32 InIterations);
+			UE_API bool FitRigid(TArray<float> &OutVerticesFace, TArray<float>& OutStackedToScanTranform, TArray<float>& OutStackedToScanScale, int32 InIterations);
 
 			/**
 			 * Fit expression using PCA rog given input data.
@@ -175,7 +177,7 @@ namespace UE
 			 * @params[in] InDebuggingDataFolder, a string containing a debugging folder to save to. If not empty, tries to save debugging data which in this case is the fitted face mesh as face_fitted.obj
 			 * @returns True if fitting was successful.
 			 */
-			bool FitPcaRig(const TArray<uint8>& InPcaRig, const TArray<uint8>& InNeutralDNABuffer, TArray<float>& OutVerticesFace, TArray<float>& OutStackedToScanTranform, TArray<float>& OutStackedToScanScale, const FString& InDebuggingDataFolder = {});
+			UE_API bool FitPcaRig(const TArray<uint8>& InPcaRig, const TArray<uint8>& InNeutralDNABuffer, TArray<float>& OutVerticesFace, TArray<float>& OutStackedToScanTranform, TArray<float>& OutStackedToScanScale, const FString& InDebuggingDataFolder = {});
 
 			/**
 			* Update teeth model and position in the rig given input data.
@@ -184,14 +186,14 @@ namespace UE
 			* @param[out] OutDna  Updated dna.
 			* @returns True if fitting and DNA update was successful.
 			*/
-			bool UpdateRigWithTeethMeshVertices(const TArray<uint8>& InDNA, const TArray<float>& InVertices, TArray<uint8>& OutDNA);
+			UE_API bool UpdateRigWithTeethMeshVertices(const TArray<uint8>& InDNA, const TArray<float>& InVertices, TArray<uint8>& OutDNA);
 
 			/**
 			 * Set regularization for non-rigid fitting.
 			 * @param[in] regularization multiplier
 			 * @returns True if successful.
 			 */
-			bool SetModelRegularization(float InValue);
+			UE_API bool SetModelRegularization(float InValue);
 
 			/**
 			 * Apply the supplied delta DNA to the DNA, and then scale the output about the scaling pivot position, and return in the output buffer.
@@ -200,7 +202,7 @@ namespace UE
 			 * @param[out] OutRawCombinedUnscaledDNABuffer  Output block of memory for the combined DNA (but not scaled to metric scale).
 			 * @returns True if calculation of the combined DNA rig was successful, false otherwise
 			 */
-			bool ApplyDeltaDNA(const TArray<uint8>& InRawDNABuffer, const TArray<uint8>& InRawDeltaDNABuffer, TArray<uint8>& OutRawCombinedUnscaledDNABuffer) const;
+			UE_API bool ApplyDeltaDNA(const TArray<uint8>& InRawDNABuffer, const TArray<uint8>& InRawDeltaDNABuffer, TArray<uint8>& OutRawCombinedUnscaledDNABuffer) const;
 
 
 			/**
@@ -211,7 +213,7 @@ namespace UE
 			 * @param[out] OutRawScaledDNABuffer  Output block of memory for the scaled DNA.
 			 * @returns True if calculation of the scaled DNA rig was successful, false otherwise
 			 */
-			bool ApplyScaleToDNA(const TArray<uint8>& InRawDNABuffer, float InScale, const FVector& InScalingPivot, TArray<uint8>& OutRawScaledDNABuffer) const;
+			UE_API bool ApplyScaleToDNA(const TArray<uint8>& InRawDNABuffer, float InScale, const FVector& InScalingPivot, TArray<uint8>& OutRawScaledDNABuffer) const;
 
 
 			/**
@@ -221,7 +223,7 @@ namespace UE
 			 * @param[out] OutTransformedDNABuffer  Output block of memory for the transformed DNA.
 			 * @returns True if calculation of the transformed DNA rig was successful, false otherwise
 			 */
-			bool TransformRigOrigin(const TArray<uint8>& InRawDNABuffer, const FMatrix44f& InTransformMatrix, TArray<uint8>& OutTransformedDNABuffer) const;
+			UE_API bool TransformRigOrigin(const TArray<uint8>& InRawDNABuffer, const FMatrix44f& InTransformMatrix, TArray<uint8>& OutTransformedDNABuffer) const;
 
 			/**
 			 * Converts a DNA asset into a byte array.
@@ -229,14 +231,14 @@ namespace UE
 			 * @returns The byte array
 			 */
 
-			static TArray<uint8> DNAToBuffer(UDNAAsset* InDNAAsset);
+			static UE_API TArray<uint8> DNAToBuffer(UDNAAsset* InDNAAsset);
 
 			/*
 			* Check that the supplied json string for the controls config is valid.
 			* @param[in] InControlsConfigJson: the json config defining the set of shapes which help position the teeth without intersecting the mesh
 			* @returns True if controls config json is valid, false otherwise
 			*/
-			bool CheckControlsConfig(const FString& InControlsConfigJson) const;
+			UE_API bool CheckControlsConfig(const FString& InControlsConfigJson) const;
 
 			/*
 			* Refine the teeth placement provided as output from the autorigging service so that they are in a better starting position
@@ -246,7 +248,7 @@ namespace UE
 			* @param[out] OutRawRefinedDNAPlusDeltaDNABuffer: a buffer containing a refined version of InDNAPlusDeltaDNABuffer with the teeth in a better position
 			* @returns True if calculation of DNA with refined teeth placement was successful, false otherwise
 			*/
-			bool RefineTeethPlacement(const FString& InControlsConfigJson, const TArray<uint8>& InRawDNAPlusDeltaDNABuffer, const TArray<uint8>& InRawDNABuffer, TArray<uint8>& OutRawRefinedDNAPlusDeltaDNABuffer) const;
+			UE_API bool RefineTeethPlacement(const FString& InControlsConfigJson, const TArray<uint8>& InRawDNAPlusDeltaDNABuffer, const TArray<uint8>& InRawDNABuffer, TArray<uint8>& OutRawRefinedDNAPlusDeltaDNABuffer) const;
 
         private:
             struct Private;
@@ -255,3 +257,5 @@ namespace UE
         };
     }
 }
+
+#undef UE_API

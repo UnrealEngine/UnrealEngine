@@ -6,6 +6,8 @@
 
 #include "VariantManagerTestActor.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENTEDITOR_API
+
 UENUM(BlueprintType)
 enum class EVariantManagerTestEnum : uint8
 {
@@ -15,14 +17,14 @@ enum class EVariantManagerTestEnum : uint8
 	ThirdOption = 45,
 };
 
-UCLASS(hideCategories=(Rendering, Physics, HLOD, Activation, Input, Actor, Cooking))
-class VARIANTMANAGERCONTENTEDITOR_API AVariantManagerTestActor : public AActor
+UCLASS(MinimalAPI, hideCategories=(Rendering, Physics, HLOD, Activation, Input, Actor, Cooking))
+class AVariantManagerTestActor : public AActor
 {
 public:
 
 	GENERATED_BODY()
 
-	AVariantManagerTestActor(const FObjectInitializer& Init);
+	UE_API AVariantManagerTestActor(const FObjectInitializer& Init);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Template", meta=(ToolTip="Captured byte property"))
 	EVariantManagerTestEnum EnumWithNoDefault;
@@ -108,3 +110,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Template", meta=(ToolTip="Captured FVector array property"))
 	TArray<FVector> CapturedVectorArrayProperty;
 };
+
+#undef UE_API

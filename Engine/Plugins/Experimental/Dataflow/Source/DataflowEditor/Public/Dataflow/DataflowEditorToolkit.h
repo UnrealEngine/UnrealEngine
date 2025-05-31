@@ -14,6 +14,8 @@
 #include "Dataflow/DataflowSimulationViewport.h"
 #include "Dataflow/DataflowContent.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class FDocumentTracker;
 class FEditorViewportTabContent;
 class IDetailsView;
@@ -45,66 +47,66 @@ namespace UE::Dataflow
 }
 namespace EMessageSeverity { enum Type : int; }
 
-class DATAFLOWEDITOR_API FDataflowEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook, public FGCObject
+class FDataflowEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook, public FGCObject
 {
 	using FBaseCharacterFXEditorToolkit::ObjectScene;
 
 public:
 
-	explicit FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor);
-	~FDataflowEditorToolkit();
+	UE_API explicit FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor);
+	UE_API ~FDataflowEditorToolkit();
 
-	static bool CanOpenDataflowEditor(UObject* ObjectToEdit);
-	static bool HasDataflowAsset(UObject* ObjectToEdit);
-	static UDataflow* GetDataflowAsset(UObject* ObjectToEdit);
-	static const UDataflow* GetDataflowAsset(const UObject* ObjectToEdit);
-	bool IsSimulationDataflowAsset() const;
-	FName GetGraphLogName() const;
-	void LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const;
+	static UE_API bool CanOpenDataflowEditor(UObject* ObjectToEdit);
+	static UE_API bool HasDataflowAsset(UObject* ObjectToEdit);
+	static UE_API UDataflow* GetDataflowAsset(UObject* ObjectToEdit);
+	static UE_API const UDataflow* GetDataflowAsset(const UObject* ObjectToEdit);
+	UE_API bool IsSimulationDataflowAsset() const;
+	UE_API FName GetGraphLogName() const;
+	UE_API void LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const;
 
 	/** Editor dataflow content accessors */
-	const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
-	TObjectPtr<UDataflowBaseContent>& GetEditorContent();
+	UE_API const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
+	UE_API TObjectPtr<UDataflowBaseContent>& GetEditorContent();
 
 	/** Terminal dataflow contents accessors */
-	const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const;
-	TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents();
+	UE_API const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const;
+	UE_API TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents();
 	
 	/** Dataflow graph editor accessor */
 	const TSharedPtr<SDataflowGraphEditor> GetDataflowGraphEditor() const { return GraphEditor; }
 
 	// IToolkit interface
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetToolkitName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
 	/** Dataflow preview scenes accessor */
 	const TSharedPtr<FDataflowSimulationScene>& GetSimulationScene() const {return SimulationScene;}
-	FDataflowConstructionScene* GetConstructionScene() const;
+	UE_API FDataflowConstructionScene* GetConstructionScene() const;
 	const TSharedPtr<FDataflowSimulationSceneProfileIndexStorage>& GetSimulationSceneProfileIndexStorage() const { return SimulationSceneProfileIndexStorage; }
 
 	// FSerializableObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FDataflowEditorToolkit");
 	}
 	// End of FSerializableObject interface
 
-	void OpenSubGraphTab(FName SubGraphName);
-	void OpenSubGraphTab(const UDataflowSubGraph* SubGraph);
-	void CloseSubGraphTab(const UDataflowSubGraph* SubGraph);
-	void ReOpenSubGraphTab(const UDataflowSubGraph* SubGraph);
-	void SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive);
-	UDataflowSubGraph* GetSubGraph(const FGuid& SubGraphGuid) const;
-	UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
+	UE_API void OpenSubGraphTab(FName SubGraphName);
+	UE_API void OpenSubGraphTab(const UDataflowSubGraph* SubGraph);
+	UE_API void CloseSubGraphTab(const UDataflowSubGraph* SubGraph);
+	UE_API void ReOpenSubGraphTab(const UDataflowSubGraph* SubGraph);
+	UE_API void SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive);
+	UE_API UDataflowSubGraph* GetSubGraph(const FGuid& SubGraphGuid) const;
+	UE_API UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
-	const FString& GetDebugDrawOverlayString() const;
+	UE_API const FString& GetDebugDrawOverlayString() const;
 	
 	/** Get the toolkit evaluation mode */
 	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
@@ -114,95 +116,95 @@ protected:
 	UDataflowEditor* DataflowEditor = nullptr;
 
 	// List of dataflow actions callbacks
-	void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-	bool OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage);
-	void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode);
-	void OnNodeDoubleClicked(UEdGraphNode* ClickedNode);
-	void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
-	void OnEvaluateSelectedNodes(const TSet<UObject*>& SelectedNodes);
-	void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
-	void OnNodeDeleted(const TSet<UObject*>& NewSelection);
-	void OnNodeSingleClicked(UObject* ClickedNode) const;
-	void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-	void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
-	void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
+	UE_API void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API bool OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage);
+	UE_API void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode);
+	UE_API void OnNodeDoubleClicked(UEdGraphNode* ClickedNode);
+	UE_API void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
+	UE_API void OnEvaluateSelectedNodes(const TSet<UObject*>& SelectedNodes);
+	UE_API void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
+	UE_API void OnNodeDeleted(const TSet<UObject*>& NewSelection);
+	UE_API void OnNodeSingleClicked(UObject* ClickedNode) const;
+	UE_API void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
+	UE_API void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
 	// Callback to remove the closed one from the listener views
-	void OnTabClosed(TSharedRef<SDockTab> Tab);
+	UE_API void OnTabClosed(TSharedRef<SDockTab> Tab);
 
 	// Node evaluation
-	void EvaluateTerminalNode(const FDataflowTerminalNode& TerminalNode);
-	void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp);
-	void EvaluateGraph();
-	void RefreshViewsIfNeeded(bool bForce = false);
-	void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
-	void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
-	void OnBeginEvaluate();
-	void OnFinishEvaluate();
-	void OnOutputLogMessageTokenClicked(const FString TokenString);
-	void OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
-	void OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning);
-	void OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error);
+	UE_API void EvaluateTerminalNode(const FDataflowTerminalNode& TerminalNode);
+	UE_API void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp);
+	UE_API void EvaluateGraph();
+	UE_API void RefreshViewsIfNeeded(bool bForce = false);
+	UE_API void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
+	UE_API void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
+	UE_API void OnBeginEvaluate();
+	UE_API void OnFinishEvaluate();
+	UE_API void OnOutputLogMessageTokenClicked(const FString TokenString);
+	UE_API void OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+	UE_API void OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning);
+	UE_API void OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error);
 
 private:
 	
 	// Spawning of all the additional tabs (viewport,details ones are coming from the base asset toolkit)
-	TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SubGraphTab(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SkeletonView(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_OutlinerView(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SelectionView(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_AssetDetails(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SimulationViewport(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PreviewScene(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_MembersWidget(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_OutputLog(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SubGraphTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SkeletonView(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_OutlinerView(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SelectionView(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_AssetDetails(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SimulationViewport(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_PreviewScene(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_MembersWidget(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_OutputLog(const FSpawnTabArgs& Args);
 
 	// FTickableEditorObject interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override { return true; }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 
 	// FBaseCharacterFXEditorToolkit interface
-	virtual FEditorModeID GetEditorModeId() const override;
-	virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode) override;
-	virtual void CreateEditorModeUILayer() override;
+	UE_API virtual FEditorModeID GetEditorModeId() const override;
+	UE_API virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode) override;
+	UE_API virtual void CreateEditorModeUILayer() override;
 
 	// FAssetEditorToolkit interface
-	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
-	virtual void PostInitAssetEditor() override;
-	virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
+	UE_API virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	UE_API virtual void PostInitAssetEditor() override;
+	UE_API virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
 
 	// FBaseAssetToolkit interface
-	virtual void CreateWidgets() override;
-	virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
-	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
-	virtual void CreateEditorModeManager() override;
+	UE_API virtual void CreateWidgets() override;
+	UE_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
+	UE_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	UE_API virtual void CreateEditorModeManager() override;
 
 	// FNotifyHook
-	virtual void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
+	UE_API virtual void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
 
 	// List of all the tab names ids that will be used to identify the editor widgets
-	static const FName GraphCanvasTabId;
-	static const FName SubGraphCanvasTabId;
-	static const FName NodeDetailsTabId;
-	static const FName SkeletonViewTabId;
-	static const FName OutlinerViewTabId;
-	static const FName SelectionViewTabId_1;
-	static const FName SelectionViewTabId_2;
-	static const FName SelectionViewTabId_3;
-	static const FName SelectionViewTabId_4;
-	static const FName CollectionSpreadSheetTabId_1;
-	static const FName CollectionSpreadSheetTabId_2;
-	static const FName CollectionSpreadSheetTabId_3;
-	static const FName CollectionSpreadSheetTabId_4;
-	static const FName SimulationViewportTabId;
-	static const FName PreviewSceneTabId;
-	static const FName SimulationVisualizationTabId;
-	static const FName MembersWidgetTabId;
-	static const FName OutputLogTabId;
+	static UE_API const FName GraphCanvasTabId;
+	static UE_API const FName SubGraphCanvasTabId;
+	static UE_API const FName NodeDetailsTabId;
+	static UE_API const FName SkeletonViewTabId;
+	static UE_API const FName OutlinerViewTabId;
+	static UE_API const FName SelectionViewTabId_1;
+	static UE_API const FName SelectionViewTabId_2;
+	static UE_API const FName SelectionViewTabId_3;
+	static UE_API const FName SelectionViewTabId_4;
+	static UE_API const FName CollectionSpreadSheetTabId_1;
+	static UE_API const FName CollectionSpreadSheetTabId_2;
+	static UE_API const FName CollectionSpreadSheetTabId_3;
+	static UE_API const FName CollectionSpreadSheetTabId_4;
+	static UE_API const FName SimulationViewportTabId;
+	static UE_API const FName PreviewSceneTabId;
+	static UE_API const FName SimulationVisualizationTabId;
+	static UE_API const FName MembersWidgetTabId;
+	static UE_API const FName OutputLogTabId;
 
 	// List of all the widgets shared ptr that will be built in the editor
 	TSharedPtr<SDataflowConstructionViewport> DataflowConstructionViewport;
@@ -228,42 +230,42 @@ private:
 	TSharedPtr<FDataflowOutputLog> DataflowOutputLog;
 
 	/** Customize preview scene with editor/terminal contents */
-	TSharedRef<class IDetailCustomization> CustomizePreviewSceneDescription() const;
+	UE_API TSharedRef<class IDetailCustomization> CustomizePreviewSceneDescription() const;
 
-	TSharedRef<class IDetailCustomization> CustomizeAssetViewer() const;
+	UE_API TSharedRef<class IDetailCustomization> CustomizeAssetViewer() const;
 
 	// Utility factory functions to build the widgets
-	TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> PropertiesEditor);
-    TSharedPtr<IDetailsView> CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit);
-	TSharedPtr<SWidget> CreateSimulationVisualizationWidget();
-    TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
-	TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
-	TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
+	UE_API TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> PropertiesEditor);
+    UE_API TSharedPtr<IDetailsView> CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit);
+	UE_API TSharedPtr<SWidget> CreateSimulationVisualizationWidget();
+    UE_API TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
+	UE_API TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
+	UE_API TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
 
-	void AddEvaluationWidget(FToolMenuSection& Section);
-	TSharedRef<SWidget> GenerateEvaluationOptionsMenu();
-	FSlateIcon GetEvaluationStatusImage() const;
-	bool IsGraphDirty() const;
-	bool IsEvaluateButtonEnabled() const;
+	UE_API void AddEvaluationWidget(FToolMenuSection& Section);
+	UE_API TSharedRef<SWidget> GenerateEvaluationOptionsMenu();
+	UE_API FSlateIcon GetEvaluationStatusImage() const;
+	UE_API bool IsGraphDirty() const;
+	UE_API bool IsEvaluateButtonEnabled() const;
 
-	void SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode);
-	void ClearGraphCache();
-	bool CanClearGraphCache() const;
-	void TogglePerfData();
-	bool IsPerfDataEnabled() const;
-	void ToggleAsyncEvaluation();
-	bool IsAsyncEvaluationEnabled() const;
+	UE_API void SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode);
+	UE_API void ClearGraphCache();
+	UE_API bool CanClearGraphCache() const;
+	UE_API void TogglePerfData();
+	UE_API bool IsPerfDataEnabled() const;
+	UE_API void ToggleAsyncEvaluation();
+	UE_API bool IsAsyncEvaluationEnabled() const;
 
 	/** Create the simulation viewport client */
-	void CreateSimulationViewportClient();
+	UE_API void CreateSimulationViewportClient();
 
-	void SetDataflowPathFromNodeAndOutput(const FDataflowNode* Node, const FDataflowOutput* Output, FDataflowPath& OutPath) const;
+	UE_API void SetDataflowPathFromNodeAndOutput(const FDataflowNode* Node, const FDataflowOutput* Output, FDataflowPath& OutPath) const;
 
-	void RegisterContextHandlers();
-	void UnregisterContextHandlers();
+	UE_API void RegisterContextHandlers();
+	UE_API void UnregisterContextHandlers();
 
 	/** Update the debug draw based on a change of currently selected or pinned nodes */
-	void UpdateDebugDraw();
+	UE_API void UpdateDebugDraw();
 
 	// List of editor commands used  for the dataflow asset
 	TSharedPtr<FUICommandList> GraphEditorCommands;
@@ -345,3 +347,5 @@ private:
 
 	FString DebugDrawOverlayString;
 };
+
+#undef UE_API

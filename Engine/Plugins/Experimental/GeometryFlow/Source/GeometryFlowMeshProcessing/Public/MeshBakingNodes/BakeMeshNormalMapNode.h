@@ -9,8 +9,10 @@
 
 #include "BakeMeshNormalMapNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FBakeMeshNormalMapSettings 
+struct FBakeMeshNormalMapSettings 
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::BakeNormalMapSettings);
@@ -30,7 +32,7 @@ GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FBakeMeshNormalMapSettings, BakeMesh
 
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FBakeMeshNormalMapNode : public FNode
+class FBakeMeshNormalMapNode : public FNode
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FBakeMeshNormalMapNode, Version, FNode)
@@ -55,7 +57,7 @@ public:
 		AddOutput(OutParamNormalMap(), MakeUnique<TBasicNodeOutput<FNormalMapImage, FNormalMapImage::DataTypeIdentifier>>());
 	}
 
-	virtual void Evaluate(
+	UE_API virtual void Evaluate(
 		const FNamedDataMap& DatasIn,
 		FNamedDataMap& DatasOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
@@ -68,3 +70,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

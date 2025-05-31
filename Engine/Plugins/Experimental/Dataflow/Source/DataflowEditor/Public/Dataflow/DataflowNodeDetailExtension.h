@@ -16,7 +16,7 @@ namespace UE::Dataflow
 	public:
 		virtual ~IDataflowNodeDetailExtension() = default;
 
-		DATAFLOWEDITOR_API virtual FName GetName() const = 0;
+		virtual FName GetName() const = 0;
 	};
 
 	/**

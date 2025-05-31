@@ -6,11 +6,13 @@
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeLayout.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node extracts a fragment of a mesh by some selection on a texture layout space. */
-	class MUTABLETOOLS_API NodeMeshFragment : public NodeMesh
+	class NodeMeshFragment : public NodeMesh
 	{
 	public:
 
@@ -38,8 +40,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

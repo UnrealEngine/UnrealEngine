@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeGroupProjectorParameter.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class FArchive;
 class UCustomizableObjectNodeRemapPins;
 class UDataTable;
@@ -39,8 +41,8 @@ struct FGroupProjectorParameterPose
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeGroupProjectorParameter : public UCustomizableObjectNodeProjectorParameter
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeGroupProjectorParameter : public UCustomizableObjectNodeProjectorParameter
 {
 public:
 	GENERATED_BODY()
@@ -84,22 +86,23 @@ public:
 	int32 UVLayout = 0;
 
 	// EdGraphNode interface.
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface.
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 
 	// Own interface
-	UEdGraphPin& OutputPin() const;
+	UE_API UEdGraphPin& OutputPin() const;
 
 	/** Return array with the sticker name and UTexture2D for projection */
-	TArray<FGroupProjectorParameterImage> GetOptionTexturesFromTable() const;
+	UE_API TArray<FGroupProjectorParameterImage> GetOptionTexturesFromTable() const;
 
 	/** Returns the final option images without repeated elements in the option names,
 	* the data table has preference over elements in the OptionTextures array */
-	TArray<FGroupProjectorParameterImage> GetFinalOptionTexturesNoRepeat() const;
+	UE_API TArray<FGroupProjectorParameterImage> GetFinalOptionTexturesNoRepeat() const;
 };
 
+#undef UE_API

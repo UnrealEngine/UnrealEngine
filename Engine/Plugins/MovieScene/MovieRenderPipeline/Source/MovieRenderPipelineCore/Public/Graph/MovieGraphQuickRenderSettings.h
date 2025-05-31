@@ -6,6 +6,8 @@
 
 #include "MovieGraphQuickRenderSettings.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMovieGraphConfig;
 class UMovieJobVariableAssignmentContainer;
 
@@ -86,8 +88,8 @@ DECLARE_MULTICAST_DELEGATE(FOnMovieGraphQuickRenderGraphChanged);
 #endif
 
 /** Data that specifies user-configurable aspects of a quick render. Settings are stored for each mode separately. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphQuickRenderSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphQuickRenderSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -96,11 +98,11 @@ public:
 	
 	/** Gets the Quick Render settings (for a specific mode) that have been persisted to disk (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	static UMovieGraphQuickRenderModeSettings* GetSavedQuickRenderModeSettings(EMovieGraphQuickRenderMode SettingsMode);
+	static UE_API UMovieGraphQuickRenderModeSettings* GetSavedQuickRenderModeSettings(EMovieGraphQuickRenderMode SettingsMode);
 
 private:
 	inline static const FString QuickRenderSettingsPackagePath = TEXT("/Temp/MovieRenderPipeline/QuickRenderSettings");
-	inline static FDelegateHandle OnEnginePreExitHandle;
+	UE_API inline static FDelegateHandle OnEnginePreExitHandle;
 
 	/**
 	 * Individual settings for each mode. Some modes have shared settings, hence why this is keyed by FName (an internal identifier) instead of
@@ -112,22 +114,22 @@ private:
 private:
 #if WITH_EDITOR
 	/** Saves the settings to a uasset file (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). The file will be created if it doesn't exist. */
-	static void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
+	static UE_API void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
 
 	// Individual mode settings objects need to notify this parent settings container that it should save.
 	friend class UMovieGraphQuickRenderModeSettings;
-	void NotifyNeedsSave();
+	UE_API void NotifyNeedsSave();
 #endif	// WITH_EDITOR
 };
 
 /** Settings for a specific mode within Quick Render. Note that some modes share settings. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphQuickRenderModeSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphQuickRenderModeSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphQuickRenderModeSettings();
+	UE_API UMovieGraphQuickRenderModeSettings();
 
 	/**
 	 * Within the settings object provided, refreshes the variable assignments in the settings to match the setting's GraphPreset. Note that
@@ -135,7 +137,7 @@ public:
 	 * run manually.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	static void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
+	static UE_API void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
 	/**
 	 * Gets the variable assignments for the specified graph asset. Note that there will normally only be one variable assignment container for these
@@ -144,7 +146,7 @@ public:
 	 * provides a convenient way of getting their assignments (instead of iterating through `GraphVariableAssignments`).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	UMovieJobVariableAssignmentContainer* GetVariableAssignmentsForGraph(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfigPath) const;
+	UE_API UMovieJobVariableAssignmentContainer* GetVariableAssignmentsForGraph(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfigPath) const;
 
 #if WITH_EDITOR
 	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
@@ -196,8 +198,10 @@ public:
 private:
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	//~ End UObject Interface
 #endif
 };
+
+#undef UE_API

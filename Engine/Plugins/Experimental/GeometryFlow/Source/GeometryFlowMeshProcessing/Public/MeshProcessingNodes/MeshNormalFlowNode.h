@@ -8,6 +8,8 @@
 
 #include "MeshNormalFlowNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 UENUM()
 enum class EGeometryFlow_SmoothTypes
 {
@@ -28,7 +30,7 @@ namespace GeometryFlow
 }
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshNormalFlowSettings : public FMeshSimplifySettings
+struct FMeshNormalFlowSettings : public FMeshSimplifySettings
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::NormalFlowSettings);
@@ -65,7 +67,7 @@ using namespace UE::Geometry;
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshNormalFlowSettings, MeshNormalFlow, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FMeshNormalFlowNode : public TProcessMeshWithSettingsBaseNode<FMeshNormalFlowSettings>
+class FMeshNormalFlowNode : public TProcessMeshWithSettingsBaseNode<FMeshNormalFlowSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshNormalFlowNode, Version, FNode)
@@ -80,27 +82,27 @@ public:
 		AddInput(InParamTargetMesh(), MakeUnique<FDynamicMeshInput>());
 	}
 
-	void ProcessMesh(
+	UE_API void ProcessMesh(
 		const FNamedDataMap& DatasIn,
 		const FMeshNormalFlowSettings& SettingsIn,
 		const FDynamicMesh3& MeshIn,
 		FDynamicMesh3& MeshOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
 
-	void ProcessMeshInPlace(
+	UE_API void ProcessMeshInPlace(
 		const FNamedDataMap& DatasIn,
 		const FMeshNormalFlowSettings& SettingsIn,
 		FDynamicMesh3& MeshInOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
 
-	void CheckAdditionalInputs(const FNamedDataMap& DatasIn, 
+	UE_API void CheckAdditionalInputs(const FNamedDataMap& DatasIn, 
 							   bool& bRecomputeRequired, 
 							   bool& bAllInputsValid) override;
 
 
 protected:
 
-	void DoNormalFlow(const FMeshNormalFlowSettings& SettingsIn,
+	UE_API void DoNormalFlow(const FMeshNormalFlowSettings& SettingsIn,
 					  const FDynamicMesh3& ProjectionTargetMesh,
 					  bool bAttributesHaveBeenDiscarded,
 					  FDynamicMesh3& EditMesh);
@@ -110,3 +112,5 @@ protected:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

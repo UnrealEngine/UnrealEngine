@@ -4,6 +4,8 @@
 #include "MoviePipelineLinearExecutor.h"
 #include "MoviePipelineNewProcessExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 /**
 * This is the implementation responsible for executing the rendering of
 * multiple movie pipelines on the local machine in an external process.
@@ -11,25 +13,27 @@
 * acts as a proxy to them where possible. This internally uses the
 * UMoviePipelineInProcessExecutor on the launched instances.
 */
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelineNewProcessExecutor : public UMoviePipelineExecutorBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineNewProcessExecutor : public UMoviePipelineExecutorBase
 {
 	GENERATED_BODY()
 
 	// UMoviePipelineExecutorBase Interface
-	virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
+	UE_API virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
 	virtual bool IsRendering_Implementation() const override { return ProcessHandle.IsValid(); }
 
 	// Canceling current job is equivalent to canceling all jobs for this executor
 	virtual void CancelCurrentJob_Implementation() override { CancelAllJobs_Implementation(); }
-	virtual void CancelAllJobs_Implementation() override;
+	UE_API virtual void CancelAllJobs_Implementation() override;
 	// ~UMoviePipelineExecutorBase Interface
 
 protected:
-	void CheckForProcessFinished();
+	UE_API void CheckForProcessFinished();
 
 protected:
 	/** A handle to the currently running process (if any) for the active job. */
 	FProcHandle ProcessHandle;
 
 };
+
+#undef UE_API

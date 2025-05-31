@@ -12,25 +12,25 @@
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINE_API FSpeechToAnimNode : public FNode
+class FSpeechToAnimNode : public FNode
 {
 public:
 
-	FSpeechToAnimNode(const FString& InName);
-	FSpeechToAnimNode(const FString& InTypeName, const FString& InName);
-	virtual ~FSpeechToAnimNode() override;
+	METAHUMANPIPELINE_API FSpeechToAnimNode(const FString& InName);
+	METAHUMANPIPELINE_API FSpeechToAnimNode(const FString& InTypeName, const FString& InName);
+	METAHUMANPIPELINE_API virtual ~FSpeechToAnimNode() override;
 
-	virtual bool LoadModels();
-	bool LoadModels(const FAudioDrivenAnimationModels& InModels);
-	void SetMood(const EAudioDrivenAnimationMood& InMood);
-	void SetMoodIntensity(float InMoodIntensity);
-	void SetOutputControls(const EAudioDrivenAnimationOutputControls& InOutputControls);
+	METAHUMANPIPELINE_API virtual bool LoadModels();
+	METAHUMANPIPELINE_API bool LoadModels(const FAudioDrivenAnimationModels& InModels);
+	METAHUMANPIPELINE_API void SetMood(const EAudioDrivenAnimationMood& InMood);
+	METAHUMANPIPELINE_API void SetMoodIntensity(float InMoodIntensity);
+	METAHUMANPIPELINE_API void SetOutputControls(const EAudioDrivenAnimationOutputControls& InOutputControls);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	METAHUMANPIPELINE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	METAHUMANPIPELINE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	METAHUMANPIPELINE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
-	void CancelModelSolve();
+	METAHUMANPIPELINE_API void CancelModelSolve();
 
 	TWeakObjectPtr<class USoundWave> Audio = nullptr;
 	bool bDownmixChannels = true;
@@ -60,9 +60,9 @@ protected:
 	bool bCancelStart = false;
 
 private:
-	virtual bool PreConversionModifyUiControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
-	virtual bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
-	void PrepareFromOutputControls();
+	METAHUMANPIPELINE_API virtual bool PreConversionModifyUiControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
+	METAHUMANPIPELINE_API virtual bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
+	METAHUMANPIPELINE_API void PrepareFromOutputControls();
 
 	EAudioDrivenAnimationOutputControls OutputControls = EAudioDrivenAnimationOutputControls::FullFace;
 	EAudioProcessingMode ProcessingMode = EAudioProcessingMode::Undefined;

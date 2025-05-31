@@ -6,19 +6,23 @@
 
 #include "ActorFactoryCacheManager.generated.h"
 
+#define UE_API CHAOSCACHINGEDITOR_API
+
 class AActor;
 struct FAssetData;
 
-UCLASS()
-class CHAOSCACHINGEDITOR_API UActorFactoryCacheManager : public UActorFactory
+UCLASS(MinimalAPI)
+class UActorFactoryCacheManager : public UActorFactory
 {
 	GENERATED_BODY()
 
-	UActorFactoryCacheManager();
+	UE_API UActorFactoryCacheManager();
 
 	//~ Begin UActorFactory Interface
-	virtual bool     CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
-	virtual void     PostSpawnActor(UObject* Asset, AActor* NewActor) override;
-	virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance) override;
+	UE_API virtual bool     CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
+	UE_API virtual void     PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	UE_API virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance) override;
 	//~ End UActorFactory Interface
 };
+
+#undef UE_API

@@ -8,13 +8,15 @@
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeModifier.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	//! This node modifies a node of the parent object of the object that this node belongs to.
     //! It allows to extend, cut and morph the parent Surface's meshes.
     //! It also allows to patch the parent Surface's textures.
-    class MUTABLETOOLS_API NodeSurfaceVariation : public NodeSurface
+    class NodeSurfaceVariation : public NodeSurface
 	{
 	public:
 
@@ -56,10 +58,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 
 }
+
+#undef UE_API

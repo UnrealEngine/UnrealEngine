@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANCORE_API
+
 enum class EDNARigCompatiblityFlags
 {
 	None	= 0,
@@ -19,12 +21,14 @@ ENUM_CLASS_FLAGS(EDNARigCompatiblityFlags);
 
 class IDNAReader;
 
-class METAHUMANCORE_API FDNAUtilities
+class FDNAUtilities
 {
 public:
 	// Checks if provided DNA readers share the same rig definition
-	static bool CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB, EDNARigCompatiblityFlags InCompareFlags = EDNARigCompatiblityFlags::All);
+	static UE_API bool CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB, EDNARigCompatiblityFlags InCompareFlags = EDNARigCompatiblityFlags::All);
 
 	// Checks if provided DNA readers share the same rig definition. Also outputs compatibility message
-	static bool CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB, EDNARigCompatiblityFlags InCompareFlags, FString& OutCompatibilityMsg);
+	static UE_API bool CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB, EDNARigCompatiblityFlags InCompareFlags, FString& OutCompatibilityMsg);
 };
+
+#undef UE_API

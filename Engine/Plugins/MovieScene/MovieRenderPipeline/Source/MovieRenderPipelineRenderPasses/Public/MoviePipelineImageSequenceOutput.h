@@ -5,6 +5,8 @@
 #include "Async/Future.h"
 #include "MoviePipelineImageSequenceOutput.generated.h"
 
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
 // Forward Declare
 struct FImagePixelData;
 class IImageWriteQueue;
@@ -31,23 +33,23 @@ namespace UE
 	}
 }
 
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineImageSequenceOutputBase : public UMoviePipelineOutputBase
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineImageSequenceOutputBase : public UMoviePipelineOutputBase
 {
 	GENERATED_BODY()
 public:
-	UMoviePipelineImageSequenceOutputBase();
+	UE_API UMoviePipelineImageSequenceOutputBase();
 
-	virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
+	UE_API virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
 
 protected:
 	// UMovieRenderPipelineOutputContainer interface
-	virtual void BeginFinalizeImpl() override;
-	virtual bool HasFinishedProcessingImpl() override;
-	virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
+	UE_API virtual void BeginFinalizeImpl() override;
+	UE_API virtual bool HasFinishedProcessingImpl() override;
+	UE_API virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
 	// ~UMovieRenderPipelineOutputContainer interface
 
-	virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
+	UE_API virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
 	virtual bool IsAlphaAllowed() const { return false; }
 protected:
 	/** The format of the image to write out */
@@ -61,8 +63,8 @@ private:
 	TFuture<void> FinalizeFence;
 };
 
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineImageSequenceOutput_BMP : public UMoviePipelineImageSequenceOutputBase
+UCLASS(MinimalAPI)
+class UMoviePipelineImageSequenceOutput_BMP : public UMoviePipelineImageSequenceOutputBase
 {
 	GENERATED_BODY()
 public:
@@ -76,8 +78,8 @@ public:
 	}
 };
 
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineImageSequenceOutput_PNG : public UMoviePipelineImageSequenceOutputBase
+UCLASS(MinimalAPI)
+class UMoviePipelineImageSequenceOutput_PNG : public UMoviePipelineImageSequenceOutputBase
 {
 	GENERATED_BODY()
 public:
@@ -97,8 +99,8 @@ public:
 	bool bWriteAlpha;
 };
 
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineImageSequenceOutput_JPG : public UMoviePipelineImageSequenceOutputBase
+UCLASS(MinimalAPI)
+class UMoviePipelineImageSequenceOutput_JPG : public UMoviePipelineImageSequenceOutputBase
 {
 	GENERATED_BODY()
 public:
@@ -111,3 +113,5 @@ public:
 		OutputFormat = EImageFormat::JPEG;
 	}
 };
+
+#undef UE_API

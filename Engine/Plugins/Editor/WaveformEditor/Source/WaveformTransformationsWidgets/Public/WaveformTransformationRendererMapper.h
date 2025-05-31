@@ -4,14 +4,16 @@
 
 #include "IWaveformTransformationRenderer.h"
 
+#define UE_API WAVEFORMTRANSFORMATIONSWIDGETS_API
+
 using FWaveformTransformRendererInstantiator = TFunction<TSharedPtr<IWaveformTransformationRenderer>()>;
 
-class WAVEFORMTRANSFORMATIONSWIDGETS_API FWaveformTransformationRendererMapper
+class FWaveformTransformationRendererMapper
 {
 public:
 	/** Access the singleton instance for mapper */
-	static FWaveformTransformationRendererMapper& Get();
-	static void Init();
+	static UE_API FWaveformTransformationRendererMapper& Get();
+	static UE_API void Init();
 
 	template<typename ConcreteRendererType>
 	bool RegisterRenderer(const UClass* SupportedTransformation)
@@ -26,12 +28,14 @@ public:
 		return true;
 	}
 
-	void UnregisterRenderer(const UClass* SupportedTransformation);
+	UE_API void UnregisterRenderer(const UClass* SupportedTransformation);
 
-	FWaveformTransformRendererInstantiator* GetRenderer(const UClass* WaveformTransformationClass);
+	UE_API FWaveformTransformRendererInstantiator* GetRenderer(const UClass* WaveformTransformationClass);
 
 private:
-	static TUniquePtr<FWaveformTransformationRendererMapper> Instance;
+	static UE_API TUniquePtr<FWaveformTransformationRendererMapper> Instance;
 
 	TMap<const UClass*, FWaveformTransformRendererInstantiator> TransformationsTypeMap;
 };
+
+#undef UE_API

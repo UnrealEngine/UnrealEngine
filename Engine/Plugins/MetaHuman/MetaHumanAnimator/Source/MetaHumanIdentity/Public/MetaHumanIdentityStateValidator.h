@@ -8,6 +8,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 
 enum class EIdentityPoseType : uint8;
 enum class EIdentityInvalidationState : uint8;
@@ -32,37 +34,37 @@ struct FIdentityHashes
 	FSHAHash TeethStateHash;
 };
 
-class METAHUMANIDENTITY_API FMetaHumanIdentityStateValidator : public TSharedFromThis<FMetaHumanIdentityStateValidator>
+class FMetaHumanIdentityStateValidator : public TSharedFromThis<FMetaHumanIdentityStateValidator>
 {
 
 public:
-	FMetaHumanIdentityStateValidator();
+	UE_API FMetaHumanIdentityStateValidator();
 
-	void PostAssetLoadHashInitialization(TWeakObjectPtr<class UMetaHumanIdentity> InIdentity);
+	UE_API void PostAssetLoadHashInitialization(TWeakObjectPtr<class UMetaHumanIdentity> InIdentity);
 	
-	void UpdateIdentityProgress();
+	UE_API void UpdateIdentityProgress();
 
-	void MeshConformedStateUpdate();
-	void MeshAutoriggedUpdate();
-	void MeshPreparedForPerformanceUpdate() const;
-	void TeethFittedUpdate();
+	UE_API void MeshConformedStateUpdate();
+	UE_API void MeshAutoriggedUpdate();
+	UE_API void MeshPreparedForPerformanceUpdate() const;
+	UE_API void TeethFittedUpdate();
 
 	//void PopulateIdentityValidationTooltip();
 
-	FText GetInvalidationStateToolTip();
+	UE_API FText GetInvalidationStateToolTip();
 
 private:
 
-	void CalculateIdentityHashes();
-	void BindToContourDataChangeDelegates();
-	void InvalidateIdentityWhenContoursChange();
-	void InvalidateTeethWhenContoursChange();
-	void UpdateIdentityInvalidationState();
-	void UpdateCurrentProgressState();
+	UE_API void CalculateIdentityHashes();
+	UE_API void BindToContourDataChangeDelegates();
+	UE_API void InvalidateIdentityWhenContoursChange();
+	UE_API void InvalidateTeethWhenContoursChange();
+	UE_API void UpdateIdentityInvalidationState();
+	UE_API void UpdateCurrentProgressState();
 
-	FSHAHash GetHashForString(const FString& InStringToHash) const;
-	FSHAHash GetSolverStateHash() const;
-	FSHAHash GetTeethStateHash() const;
+	UE_API FSHAHash GetHashForString(const FString& InStringToHash) const;
+	UE_API FSHAHash GetSolverStateHash() const;
+	UE_API FSHAHash GetTeethStateHash() const;
 	
 	FText IdentityStateTooltip;
 	FIdentityHashes IdentityHashes;
@@ -78,3 +80,5 @@ private:
 	bool bPrepareForPerformanceEnabled = false;
 
 };
+
+#undef UE_API

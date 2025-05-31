@@ -13,8 +13,8 @@ struct FAnalyticsEventAttribute;
 /**
  * Options for exporting skeletal mesh animations to USD format.
  */
-UCLASS(Config = Editor, Blueprintable)
-class USDEXPORTER_API UAnimSequenceExporterUSDOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UAnimSequenceExporterUSDOptions : public UObject
 {
 	GENERATED_BODY()
 

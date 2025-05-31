@@ -6,9 +6,11 @@
 
 #include "CustomizableObjectNodePassThroughTexture.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS(hidecategories = ("Texture2D"))
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodePassThroughTexture : public UCustomizableObjectNodeTextureBase
+
+UCLASS(MinimalAPI, hidecategories = ("Texture2D"))
+class UCustomizableObjectNodePassThroughTexture : public UCustomizableObjectNodeTextureBase
 {
 public:
 	GENERATED_BODY()
@@ -17,16 +19,16 @@ public:
 	TObjectPtr<UTexture> PassThroughTexture = nullptr;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// UCustomizableObjectNodeTextureBase interface
-	virtual TObjectPtr<UTexture> GetTexture() override;
+	UE_API virtual TObjectPtr<UTexture> GetTexture() override;
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 private:
 
@@ -35,3 +37,5 @@ private:
 	TObjectPtr<UTexture2D> Texture_DEPRECATED = nullptr;
 
 };
+
+#undef UE_API

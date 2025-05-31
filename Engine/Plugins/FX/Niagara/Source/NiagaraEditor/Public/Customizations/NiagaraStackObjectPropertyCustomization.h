@@ -12,7 +12,7 @@ class UNiagaraStackPropertyRow;
  *  This class allows you to customize the UI for a UNiagaraStackObject's properties.
  *  Register this customization in the NiagaraEditorModule by providing the class it is customizing and your customization class.
  */
-class NIAGARAEDITOR_API FNiagaraStackObjectPropertyCustomization : public TSharedFromThis<FNiagaraStackObjectPropertyCustomization>
+class FNiagaraStackObjectPropertyCustomization : public TSharedFromThis<FNiagaraStackObjectPropertyCustomization>
 {
 public:
 	virtual ~FNiagaraStackObjectPropertyCustomization() = default;

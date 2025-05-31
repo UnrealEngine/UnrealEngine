@@ -9,7 +9,7 @@
 
 
 
-class DATAFLOWEDITOR_API FDataflowMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
+class FDataflowMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
 {
 public:
 
@@ -41,8 +41,8 @@ public:
 // Erase Brush
 // 
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowWeightMapEraseBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UDataflowWeightMapEraseBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -75,8 +75,8 @@ public:
 // Paint Brush
 // 
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowWeightMapPaintBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UDataflowWeightMapPaintBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 
@@ -120,8 +120,8 @@ public:
 // Smooth Brush
 // 
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowWeightMapSmoothBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UDataflowWeightMapSmoothBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 

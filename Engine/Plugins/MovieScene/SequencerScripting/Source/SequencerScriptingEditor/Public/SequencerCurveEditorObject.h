@@ -5,6 +5,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "SequencerCurveEditorObject.generated.h"
 
+#define UE_API SEQUENCERSCRIPTINGEDITOR_API
+
 
 class ISequencer;
 class ULevelSequence;
@@ -15,7 +17,7 @@ struct FCurveModelID;
 class UCurveEditorFilterBase;
 
 USTRUCT(BlueprintType)
-struct SEQUENCERSCRIPTINGEDITOR_API FSequencerChannelProxy
+struct FSequencerChannelProxy
 {
 	GENERATED_BODY()
 
@@ -39,8 +41,8 @@ struct SEQUENCERSCRIPTINGEDITOR_API FSequencerChannelProxy
 /*
 * Class to hold sequencer curve editor functions
 */
-UCLASS()
-class SEQUENCERSCRIPTINGEDITOR_API USequencerCurveEditorObject : public UObject
+UCLASS(MinimalAPI)
+class USequencerCurveEditorObject : public UObject
 {
 public:
 
@@ -49,70 +51,70 @@ public:
 public:
 	/** Open curve editor*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void OpenCurveEditor();
+	UE_API void OpenCurveEditor();
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Curve Editor")
 	/** Is curve editor open*/
-	bool IsCurveEditorOpen();
+	UE_API bool IsCurveEditorOpen();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	/** Close curve editor*/
-	void CloseCurveEditor();
+	UE_API void CloseCurveEditor();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void ApplyFilter(UCurveEditorFilterBase* Filter);
+	UE_API void ApplyFilter(UCurveEditorFilterBase* Filter);
 
 public:
 
 	/** Gets the channel with selected keys */
 	UFUNCTION(BlueprintPure, Category = "Sequencer Curve Editor")
-	TArray<FSequencerChannelProxy> GetChannelsWithSelectedKeys();
+	UE_API TArray<FSequencerChannelProxy> GetChannelsWithSelectedKeys();
 
 	/** Gets the selected keys with this channel */
 	UFUNCTION(BlueprintPure, Category = "Sequencer Curve Editor")
-	TArray<int32> GetSelectedKeys(const FSequencerChannelProxy& ChannelProxy);
+	UE_API TArray<int32> GetSelectedKeys(const FSequencerChannelProxy& ChannelProxy);
 
 	/** Show curve  */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void ShowCurve(const FSequencerChannelProxy& Channel, bool bShowCurve);
+	UE_API void ShowCurve(const FSequencerChannelProxy& Channel, bool bShowCurve);
 
 	/** Is the curve displayed*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	bool IsCurveShown(const FSequencerChannelProxy& Channel);
+	UE_API bool IsCurveShown(const FSequencerChannelProxy& Channel);
 
 	/** Select keys */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void SelectKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
+	UE_API void SelectKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
 
 	/** Empties the current selection. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void EmptySelection();
+	UE_API void EmptySelection();
 
 public:
 
 	/** Get if a custom color for specified channel idendified by it's class and identifier exists */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	bool HasCustomColorForChannel(UClass* Class, const FString& Identifier);
+	UE_API bool HasCustomColorForChannel(UClass* Class, const FString& Identifier);
 
 	/** Get custom color for specified channel idendified by it's class and identifier,if none exists will return white*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	FLinearColor GetCustomColorForChannel(UClass* Class, const FString& Identifier);
+	UE_API FLinearColor GetCustomColorForChannel(UClass* Class, const FString& Identifier);
 
 	/** Set Custom Color for specified channel idendified by it's class and identifier. This will be stored in editor user preferences.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void SetCustomColorForChannel(UClass* Class, const FString& Identifier, const FLinearColor& NewColor);
+	UE_API void SetCustomColorForChannel(UClass* Class, const FString& Identifier, const FLinearColor& NewColor);
 
 	/** Set Custom Color for specified channels idendified by it's class and identifiers. This will be stored in editor user preferences.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void SetCustomColorForChannels(UClass* Class, const TArray<FString>& Identifiers, const TArray<FLinearColor>& NewColors);
+	UE_API void SetCustomColorForChannels(UClass* Class, const TArray<FString>& Identifiers, const TArray<FLinearColor>& NewColors);
 
 	/** Set Random Colors for specified channels idendified by it's class and identifiers. This will be stored in editor user preferences.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void SetRandomColorForChannels(UClass* Class, const TArray<FString>& Identifiers);
+	UE_API void SetRandomColorForChannels(UClass* Class, const TArray<FString>& Identifiers);
 
 	/** Delete for specified channel idendified by it's class and identifier.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
-	void DeleteColorForChannels(UClass* Class, FString& Identifier);
+	UE_API void DeleteColorForChannels(UClass* Class, FString& Identifier);
 
 public:
 
@@ -120,21 +122,23 @@ public:
 	 * Function to assign a sequencer singleton.
 	 * NOTE: Only to be called by ULevelSequenceBlueprintLibrary::SetSequencer.
 	 */
-	void SetSequencer(TSharedPtr<ISequencer>& InSequencer);
+	UE_API void SetSequencer(TSharedPtr<ISequencer>& InSequencer);
 
 public:
 
 	/**
 	 * Utility function to get curve, if it exists,  from a section and a name
 	 */
-	TOptional<FCurveModelID> GetCurve(UMovieSceneSection* InSection, const FName& InName);
+	UE_API TOptional<FCurveModelID> GetCurve(UMovieSceneSection* InSection, const FName& InName);
 
 	/**
 	Utility function to get curve editor
 	*/
-	TSharedPtr<FCurveEditor> GetCurveEditor();
+	UE_API TSharedPtr<FCurveEditor> GetCurveEditor();
 
 private:
 	//internal sequencer
 	TWeakPtr<ISequencer> CurrentSequencer;
 };
+
+#undef UE_API

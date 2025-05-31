@@ -16,6 +16,8 @@
 
 #include "DataflowEditor.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class FDataflowEditorToolkit;
 class UDataflowBaseContent;
 
@@ -32,25 +34,25 @@ class UDataflowBaseContent;
  * on the left.
  */
 
-UCLASS()
-class DATAFLOWEDITOR_API UDataflowEditor : public UBaseCharacterFXEditor
+UCLASS(MinimalAPI)
+class UDataflowEditor : public UBaseCharacterFXEditor
 {
 	GENERATED_BODY()
 
 public:
-	UDataflowEditor();
+	UE_API UDataflowEditor();
 
 	// UBaseCharacterFXEditor interface
-	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
+	UE_API virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
 	/** Initialize editor contents given a list of objects */
-	virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr) override;
+	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr) override;
 
 	/** Update the terminal contents */
-	void UpdateTerminalContents(const UE::Dataflow::FTimestamp TimeStamp);
+	UE_API void UpdateTerminalContents(const UE::Dataflow::FTimestamp TimeStamp);
 	
 	/** Update the editor content */
-	void UpdateEditorContent();
+	UE_API void UpdateEditorContent();
 
 	/** Dataflow editor content accessors */
 	TObjectPtr<UDataflowBaseContent>& GetEditorContent() { return EditorContent; }
@@ -73,10 +75,10 @@ private :
 	using ValidTerminalsType = TMap<TSharedPtr<FDataflowNode>,TObjectPtr<UDataflowBaseContent>>;
 
 	/** Remove invalid terminal contents from the container */
-	void RemoveTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>& DataflowGraph, ValidTerminalsType& ValidTerminals);
+	UE_API void RemoveTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>& DataflowGraph, ValidTerminalsType& ValidTerminals);
 	
 	/** Add valid terminal nodes to the container */
-	void AddTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>& DataflowGraph, ValidTerminalsType& ValidTerminals);
+	UE_API void AddTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>& DataflowGraph, ValidTerminalsType& ValidTerminals);
 	
 	// Dataflow editor is the owner of the object list to edit/process and the dataflow mode
 	// is the one holding the dynamic mesh components to be rendered in the viewport
@@ -94,3 +96,5 @@ private :
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDataflowEditor, Log, All);
+
+#undef UE_API

@@ -4,17 +4,21 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANPLATFORM_API
 
 
-class METAHUMANPLATFORM_API FMetaHumanMinSpec
+
+class FMetaHumanMinSpec
 {
 public:
 
-	static bool IsSupported();
-	static FText GetMinSpec();
+	static UE_API bool IsSupported();
+	static UE_API FText GetMinSpec();
 
 private:
 
-	static bool bIsInitialized;
-	static bool bIsSupported;
+	static UE_API bool bIsInitialized;
+	static UE_API bool bIsSupported;
 };
+
+#undef UE_API

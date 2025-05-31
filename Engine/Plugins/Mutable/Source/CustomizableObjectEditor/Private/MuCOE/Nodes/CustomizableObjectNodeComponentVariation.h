@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeComponentVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 struct FCustomizableObjectComponentVariation;
 
 
@@ -17,8 +19,8 @@ enum class ECustomizableObjectNodeComponentVariationType : uint8
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentVariation : public UCustomizableObjectNodeVariation
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeComponentVariation : public UCustomizableObjectNodeVariation
 {
 public:
 	GENERATED_BODY()
@@ -28,10 +30,11 @@ public:
 
 public:
 	// UCustomizableObjectNode interface
-	virtual bool IsSingleOutputNode() const override;
+	UE_API virtual bool IsSingleOutputNode() const override;
 	
 	// UCustomizableObjectNodeVariation interface
-	virtual FName GetCategory() const override;
-	virtual bool IsInputPinArray() const override;
+	UE_API virtual FName GetCategory() const override;
+	UE_API virtual bool IsInputPinArray() const override;
 };
 
+#undef UE_API

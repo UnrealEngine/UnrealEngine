@@ -31,10 +31,10 @@ namespace UE::Dataflow
 	public:
 		virtual ~IDataflowConstructionViewMode() = default;
 
-		DATAFLOWEDITOR_API virtual FName GetName() const = 0;
-		DATAFLOWEDITOR_API virtual FText GetButtonText() const = 0;
-		DATAFLOWEDITOR_API virtual FText GetTooltipText() const = 0;
-		DATAFLOWEDITOR_API virtual ELevelViewportType GetViewportType() const = 0;
+		virtual FName GetName() const = 0;
+		virtual FText GetButtonText() const = 0;
+		virtual FText GetTooltipText() const = 0;
+		virtual ELevelViewportType GetViewportType() const = 0;
 		
 		DATAFLOWEDITOR_API bool IsPerspective() const;
 	};

@@ -11,6 +11,8 @@
 
 #include "MovieGraphConfig.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declare
 class UMovieGraphNode;
 class UMovieGraphSubgraphNode;
@@ -21,8 +23,8 @@ class UMovieGraphSubgraphNode;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphOutputChanged, class UMovieGraphMember*);
 #endif
 
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphMember : public UMovieGraphValueContainer
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphMember : public UMovieGraphValueContainer
 {
 	// The graph needs to set private flags during construction time
 	friend class UMovieGraphConfig;
@@ -33,7 +35,7 @@ public:
 	UMovieGraphMember() = default;
 
 	/** Gets the graph that owns this member, or nullptr if one was not found. */
-	UMovieGraphConfig* GetOwningGraph() const;
+	UE_API UMovieGraphConfig* GetOwningGraph() const;
 
 	/** Gets the name of this member. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -41,14 +43,14 @@ public:
 
 	/** Sets the name of this member. Returns true if the rename was successful, else false. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual bool SetMemberName(const FString& InNewName);
+	UE_API virtual bool SetMemberName(const FString& InNewName);
 
 	/**
 	 * Determines if this member can be renamed to the specified name. If the rename is not possible, returns false
 	 * and OutError is populated with the reason, else returns true.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	virtual bool CanRename(const FText& InNewName, FText& OutError) const;
+	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const;
 
 	/** Gets the GUID that uniquely identifies this member. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -108,8 +110,8 @@ protected:
  * changed at the job level. Global variables, however, are not user-created and their values are provided when the
  * graph is evaluated. Overriding them at the job level is not possible.
  */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphVariable : public UMovieGraphMember
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphVariable : public UMovieGraphMember
 {
 	// The graph needs to set private flags during construction time
 	friend class UMovieGraphConfig;
@@ -121,30 +123,30 @@ public:
 
 	/** Returns true if this variable is a global variable. */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	bool IsGlobal() const;
+	UE_API bool IsGlobal() const;
 
 	/** Gets the category (if any) assigned to this variable. */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	const FString& GetCategory() const;
+	UE_API const FString& GetCategory() const;
 
 	/**
 	 * Sets the variable to the provided category. Be aware that the category provided here may not be the final category set on the
 	 * variable (InNewCategory will be put through FName::NameToDisplayString().
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetCategory(const FString& InNewCategory);
+	UE_API void SetCategory(const FString& InNewCategory);
 
 	//~ Begin UMovieGraphMember interface
-	virtual bool IsDeletable() const override;
-	virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
-	virtual bool SetMemberName(const FString& InNewName) override;
+	UE_API virtual bool IsDeletable() const override;
+	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
+	UE_API virtual bool SetMemberName(const FString& InNewName) override;
 	//~ End UMovieGraphMember interface
 
 #if WITH_EDITOR
 	FOnMovieGraphVariableChanged OnMovieGraphVariableChangedDelegate;
 
 	//~ Begin UObject overrides
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 #endif // WITH_EDITOR
 
@@ -158,20 +160,20 @@ private:
  * Similar to normal UMovieGraphVariable instances. However, their values are provided by the graph, they cannot be
  * edited/deleted, and they cannot be overridden at the job level.
  */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphGlobalVariable : public UMovieGraphVariable
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphGlobalVariable : public UMovieGraphVariable
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphGlobalVariable();
+	UE_API UMovieGraphGlobalVariable();
 
 	/** Update the internal value of the global variable. */
 	virtual void UpdateValue(const FMovieGraphTraversalContext* InTraversalContext, const UMovieGraphPipeline* InPipeline) PURE_VIRTUAL(UMovieGraphGlobalVariable::UpdateValue, );
 
 	//~ Begin UMovieGraphMember interface
-	virtual bool IsDeletable() const override;
-	virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
+	UE_API virtual bool IsDeletable() const override;
+	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
 	//~ End UMovieGraphMember interface
 };
 
@@ -218,8 +220,8 @@ public:
 /**
  * Common base class for input/output members on the graph.
  */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphInterfaceBase : public UMovieGraphMember
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphInterfaceBase : public UMovieGraphMember
 {
 	GENERATED_BODY()
 
@@ -232,8 +234,8 @@ public:
 /**
  * An input exposed on the graph that will be available for nodes to connect to.
  */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphInput : public UMovieGraphInterfaceBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphInput : public UMovieGraphInterfaceBase
 {
 	GENERATED_BODY()
 
@@ -241,9 +243,9 @@ public:
 	UMovieGraphInput() = default;
 
 	//~ Begin UMovieGraphMember interface
-	virtual bool IsDeletable() const override;
-	virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
-	virtual bool SetMemberName(const FString& InNewName) override;
+	UE_API virtual bool IsDeletable() const override;
+	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
+	UE_API virtual bool SetMemberName(const FString& InNewName) override;
 	//~ End UMovieGraphMember interface
 
 public:
@@ -251,7 +253,7 @@ public:
 	FOnMovieGraphInputChanged OnMovieGraphInputChangedDelegate;
 
 	//~ Begin UObject overrides
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 #endif
 };
@@ -259,8 +261,8 @@ public:
 /**
  * An output exposed on the graph that will be available for nodes to connect to.
  */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphOutput : public UMovieGraphInterfaceBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphOutput : public UMovieGraphInterfaceBase
 {
 	GENERATED_BODY()
 
@@ -268,9 +270,9 @@ public:
 	UMovieGraphOutput() = default;
 
 	//~ Begin UMovieGraphMember interface
-	virtual bool IsDeletable() const override;
-	virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
-	virtual bool SetMemberName(const FString& InNewName) override;
+	UE_API virtual bool IsDeletable() const override;
+	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
+	UE_API virtual bool SetMemberName(const FString& InNewName) override;
 	//~ End UMovieGraphMember interface
 
 public:
@@ -278,7 +280,7 @@ public:
 	FOnMovieGraphOutputChanged OnMovieGraphOutputChangedDelegate;
 
 	//~ Begin UObject overrides
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 #endif
 };
@@ -292,7 +294,7 @@ public:
 #endif // WITH_EDITOR
 
 USTRUCT()
-struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluatedSettingsStack
+struct FMovieGraphEvaluatedSettingsStack
 {
 	GENERATED_BODY()
 
@@ -306,7 +308,7 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluatedSettingsStack
 * 
 */
 USTRUCT()
-struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluatedBranchConfig
+struct FMovieGraphEvaluatedBranchConfig
 {
 	GENERATED_BODY()
 
@@ -450,8 +452,8 @@ public:
 * looking at a named branch). You can use the functions to fetch a node by type from a given
 * branch and it will return the right object (or the CDO if the node is NOT in the config).
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphEvaluatedConfig : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphEvaluatedConfig : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -568,7 +570,7 @@ class UMovieGraphTraversableObject : public UInterface
  * Provides a way for objects, which would otherwise not be mergeable during a traversal, to merge in a well-defined way.
  * Also allows objects to expose which properties have been affected by the merge.
  */
-class MOVIERENDERPIPELINECORE_API IMovieGraphTraversableObject
+class IMovieGraphTraversableObject
 {
 	GENERATED_BODY()
 
@@ -590,13 +592,13 @@ public:
 * typed graph network that is read by the MoviePipeline. There is an editor-only representation of
 * this graph (UMoviePipelineEdGraph).
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConfig : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConfig : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphConfig();
+	UE_API UMovieGraphConfig();
 
 	/**
 	 * Callback for when a node is visited. The node is the node being visited, and the pin is the pin which the node
@@ -607,7 +609,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FVisitNodesCallback, UMovieGraphNode*, const UMovieGraphPin*);
 
 	//~ UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 	/**
@@ -616,37 +618,37 @@ public:
 	* Returns False if the pin could not be found, or the connection could not be made (type mismatches).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool AddLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinLabel, UMovieGraphNode* ToNode, const FName& ToPinLabel);
+	UE_API bool AddLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinLabel, UMovieGraphNode* ToNode, const FName& ToPinLabel);
 
 	/**
 	* Like AddLabeledEdge, removes the given connection between Node A and Node B (for the specified pins by name).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinName, UMovieGraphNode* ToNode, const FName& ToPinName);
+	UE_API bool RemoveLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinName, UMovieGraphNode* ToNode, const FName& ToPinName);
 	
 	/**
 	* Convenience function which removes all Inbound (pins on the left side of a node) edges for the given node.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveAllInboundEdges(UMovieGraphNode* InNode);
+	UE_API bool RemoveAllInboundEdges(UMovieGraphNode* InNode);
 	
 	/**
 	* Convenience function which removes all Outbound (pins on the right side of a node) edges for the given node.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveAllOutboundEdges(UMovieGraphNode* InNode);
+	UE_API bool RemoveAllOutboundEdges(UMovieGraphNode* InNode);
 
 	/**
 	* Convenience function which removes all Inbound (pins on the left side of a node) edges connected to the given inbound pin by name, for the given node.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveInboundEdges(UMovieGraphNode* InNode, const FName& InPinName);
+	UE_API bool RemoveInboundEdges(UMovieGraphNode* InNode, const FName& InPinName);
 	
 	/**
 	* Convenience function which removes all Outbound (pins on the right side of a node) edges connected to the given outbound pin by name, for the given node.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveOutboundEdges(UMovieGraphNode* InNode, const FName& InPinName);
+	UE_API bool RemoveOutboundEdges(UMovieGraphNode* InNode, const FName& InPinName);
 
 	/** 
 	* Add the specified node instance to the graph. This will rename the node to ensure the graph is the outer
@@ -655,15 +657,15 @@ public:
 	* 
 	* Not currently exposed to the Blueprint API as it's generally internal use only.
 	*/
-	void AddNode(UMovieGraphNode* InNode);
+	UE_API void AddNode(UMovieGraphNode* InNode);
 
 	/** Removes the specified node from the graph, disconnecting connected edges as it goes. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveNode(UMovieGraphNode* InNode);
+	UE_API bool RemoveNode(UMovieGraphNode* InNode);
 
 	/** Like RemoveNode but takes an entire array at once for convenience. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool RemoveNodes(TArray<UMovieGraphNode*> InNodes);
+	UE_API bool RemoveNodes(TArray<UMovieGraphNode*> InNodes);
 
 	/** Gets the automatically generated "Inputs" node in the Graph. */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
@@ -677,7 +679,7 @@ public:
 
 	/** Returns an array of the branch names for the OutputNode on this Graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	TArray<FName> GetBranchNames() const;
+	UE_API TArray<FName> GetBranchNames() const;
 
 	/**
 	* Finds a node (by type) for the given branch name (see GetBranchNames()). Returns the first result
@@ -693,7 +695,7 @@ public:
 	* @return First node found (if any) which are of the specified InClass type on the given branch.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InClass"), Category = "Movie Graph")
-	UMovieGraphNode* GetNodeForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
+	UE_API UMovieGraphNode* GetNodeForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
 
 	/**
 	* Finds all nodes (by type) for the given branch name (see GetBranchNames()). Returns all results of that type
@@ -709,7 +711,7 @@ public:
 	* @return All nodes found (if any) which are of the specified InClass type on the given branch.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InClass"), Category = "Movie Graph")
-	TArray<UMovieGraphNode*> GetNodesForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
+	UE_API TArray<UMovieGraphNode*> GetNodesForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
 
 	/**
 	* Finds a node by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns the first result
@@ -729,7 +731,7 @@ public:
 	* @return The first node found (if any) which contains the case-sensitive tag and is of the correct class type (if using OptionalClassFilter)
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "OptionalClassFilter"), Category = "Movie Graph")
-	UMovieGraphNode* GetNodeForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
+	UE_API UMovieGraphNode* GetNodeForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
 
 	/**
 	* Finds nodes by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns all results
@@ -749,14 +751,14 @@ public:
 	* @return All nodes found (if any) which contain the case-sensitive tag and are of the correct class type (if using OptionalClassFilter)
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "OptionalClassFilter"), Category = "Movie Graph")
-	TArray<UMovieGraphNode*> GetNodesForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
+	UE_API TArray<UMovieGraphNode*> GetNodesForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
 
 	/**
 	 * Adds a new variable member with default values to the graph. The new variable will have a base name of
 	 * "Variable" unless specified in InCustomBaseName. Returns the new variable on success, else nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	UMovieGraphVariable* AddVariable(const FName InCustomBaseName = NAME_None);
+	UE_API UMovieGraphVariable* AddVariable(const FName InCustomBaseName = NAME_None);
 
 	/**
 	 * Adds a new input member to the graph. Returns the new input on success, else nullptr.
@@ -765,7 +767,7 @@ public:
 	 * (or the custom InBaseName) isn't available, a numerical suffix will be added.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphInput* AddInput(const FText& InBaseName = FText::GetEmpty());
+	UE_API UMovieGraphInput* AddInput(const FText& InBaseName = FText::GetEmpty());
 
 	/**
 	 * Adds a new output member to the graph. Returns the new output on success, else nullptr.
@@ -774,49 +776,49 @@ public:
 	 * (or the custom InBaseName) isn't available, a numerical suffix will be added.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphOutput* AddOutput(const FText& InBaseName = FText::GetEmpty());
+	UE_API UMovieGraphOutput* AddOutput(const FText& InBaseName = FText::GetEmpty());
 
 	/** Gets the variable in the graph with the specified GUID, else nullptr if one could not be found. */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	UMovieGraphVariable* GetVariableByGuid(const FGuid& InGuid) const;
+	UE_API UMovieGraphVariable* GetVariableByGuid(const FGuid& InGuid) const;
 	
 	/** Gets the variable in the graph with the specified name (including global variables), else nullptr if one could not be found. */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	UMovieGraphVariable* GetVariableByName(const FString& InVariableName) const;
+	UE_API UMovieGraphVariable* GetVariableByName(const FString& InVariableName) const;
 
 	/**
 	 * Gets all variables that are available to be used in the graph. Global variables can optionally be included if
 	 * bIncludeGlobal is set to true.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	TArray<UMovieGraphVariable*> GetVariables(const bool bIncludeGlobal = false) const;
+	UE_API TArray<UMovieGraphVariable*> GetVariables(const bool bIncludeGlobal = false) const;
 
 	/** Updates the values of all global variables. */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void UpdateGlobalVariableValues(const UMovieGraphPipeline* InPipeline);
+	UE_API void UpdateGlobalVariableValues(const UMovieGraphPipeline* InPipeline);
 
 	/** Gets all inputs that have been defined on the graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	TArray<UMovieGraphInput*> GetInputs() const;
+	UE_API TArray<UMovieGraphInput*> GetInputs() const;
 
 	/** Gets all outputs that have been defined on the graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	TArray<UMovieGraphOutput*> GetOutputs() const;
+	UE_API TArray<UMovieGraphOutput*> GetOutputs() const;
 
 	/** Remove the specified member (input, output, variable) from the graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool DeleteMember(UMovieGraphMember* MemberToDelete);
+	UE_API bool DeleteMember(UMovieGraphMember* MemberToDelete);
 
 	/** Duplicates the provided variable. Returns the new variable on success, else nullptr. */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	UMovieGraphVariable* DuplicateVariable(UMovieGraphVariable* InVariableToDuplicate);
+	UE_API UMovieGraphVariable* DuplicateVariable(UMovieGraphVariable* InVariableToDuplicate);
 
 #if WITH_EDITOR
 	/** Gets the editor-only nodes in this graph. Editor-only nodes do not have an equivalent runtime node. */
 	const TArray<TObjectPtr<UObject>>& GetEditorOnlyNodes() const { return EditorOnlyNodes; }
 
 	/** Sets the editor-only nodes in this graph. */
-	void SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
+	UE_API void SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
 #endif
 
 	/**
@@ -824,54 +826,54 @@ public:
 	 * If there was an error while evaluating the graph, nullptr will be returned and OutError will be populated with a description of the problem.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	UMovieGraphEvaluatedConfig* CreateFlattenedGraph(const FMovieGraphTraversalContext& InContext, FString& OutError);
+	UE_API UMovieGraphEvaluatedConfig* CreateFlattenedGraph(const FMovieGraphTraversalContext& InContext, FString& OutError);
 
 	/** Given a class and FProperty that belongs to that class, search for a FBoolProperty that matches the name "bOverride_<name of InRealProperty>. */
-	static FBoolProperty* FindOverridePropertyForRealProperty(UClass* InClass, const FProperty* InRealProperty);
+	static UE_API FBoolProperty* FindOverridePropertyForRealProperty(UClass* InClass, const FProperty* InRealProperty);
 
 	/**
 	 * Visits all nodes upstream from FromNode, running VisitCallback on each one. Note this only follows branch connections,
 	 * and does not recurse into subgraphs.
 	 */
-	void VisitUpstreamNodes(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback) const;
+	UE_API void VisitUpstreamNodes(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback) const;
 
 	/**
 	 * Visits all nodes downstream from FromNode, running VisitCallback on each one. Note this only follows branch connections,
 	 * and does not recurse into subgraphs.
 	 */
-	void VisitDownstreamNodes(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback) const;
+	UE_API void VisitDownstreamNodes(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback) const;
 
 	/**
 	 * Determines the name(s) of the branches downstream from FromNode, starting at FromPin. Optionally, subgraph nodes can halt graph traversal
 	 * if bStopAtSubgraph is set to true.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	TArray<FString> GetDownstreamBranchNames(UMovieGraphNode* FromNode, const UMovieGraphPin* FromPin, const bool bStopAtSubgraph = false) const;
+	UE_API TArray<FString> GetDownstreamBranchNames(UMovieGraphNode* FromNode, const UMovieGraphPin* FromPin, const bool bStopAtSubgraph = false) const;
 
 	/**
 	 * Determines the name(s) of the branches upstream from FromNode, starting at FromPin. Optionally, subgraph nodes can halt graph traversal
 	 * if bStopAtSubgraph is set to true.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	TArray<FString> GetUpstreamBranchNames(UMovieGraphNode* FromNode, const UMovieGraphPin* FromPin, const bool bStopAtSubgraph = false) const;
+	UE_API TArray<FString> GetUpstreamBranchNames(UMovieGraphNode* FromNode, const UMovieGraphPin* FromPin, const bool bStopAtSubgraph = false) const;
 
 	/** Get all subgraphs that this graph contains, recursively (ie, subgraphs of subgraphs are included, etc). */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void GetAllContainedSubgraphs(TSet<UMovieGraphConfig*>& OutSubgraphs) const;
+	UE_API void GetAllContainedSubgraphs(TSet<UMovieGraphConfig*>& OutSubgraphs) const;
 
 	/**
 	 * Walks the graph backward recursively from the output node searching for a UMovieGraphOutputSettings node. Traverses subgraphs as well.
 	 * If a node is not found with an override set, value is taken from the CDO of UMovieGraphOutputSettings.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void GetOutputDirectory(FString& OutOutputDirectory) const;
+	UE_API void GetOutputDirectory(FString& OutOutputDirectory) const;
 
 	/**
 	 * Moves one variable (InTargetVariable) before another variable (InBeforeVariable). Takes care of ensuring the variable's category is
 	 * set properly after the move.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void MoveVariableBefore(UMovieGraphVariable* InTargetVariable, UMovieGraphVariable* InBeforeVariable);
+	UE_API void MoveVariableBefore(UMovieGraphVariable* InTargetVariable, UMovieGraphVariable* InBeforeVariable);
 
 	/**
 	 * Moves one variable (InTargetVariable) to the specified index among all user graph variables.
@@ -880,34 +882,34 @@ public:
 	 * the category for you after the move unlike MoveVariableBefore().
 	 */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void MoveVariableToIndex(UMovieGraphVariable* InTargetVariable, int32 NewIndex);
+	UE_API void MoveVariableToIndex(UMovieGraphVariable* InTargetVariable, int32 NewIndex);
 
 	/** Moves one category (InCategoryToMove) and its variables before another category (InCategoryBefore). */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
-	void MoveCategoryBefore(const FString& InCategoryToMove, const FString& InCategoryBefore);
+	UE_API void MoveCategoryBefore(const FString& InCategoryToMove, const FString& InCategoryBefore);
 
 protected:
 	/** Look for the output directory in the UMovieGraphOutputSettings nodes found upstream of InNode. */
-	void RecurseUpGlobalsBranchToFindOutputDirectory(const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack) const;
+	UE_API void RecurseUpGlobalsBranchToFindOutputDirectory(const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack) const;
 	
 	/** Copies properties in FromNode that are marked for override into ToNode, but only if ToNode doesn't already override that value. */
-	void CopyOverriddenProperties(UMovieGraphNode* FromNode, UMovieGraphNode* ToNode, const FMovieGraphEvaluationContext& InEvaluationContext);
+	UE_API void CopyOverriddenProperties(UMovieGraphNode* FromNode, UMovieGraphNode* ToNode, const FMovieGraphEvaluationContext& InEvaluationContext);
 	
 	/** Find all "Overrideable" marked properties, then find their edit condition properties, then set those to false. */
-	void InitializeFlattenedNode(UMovieGraphNode* InNode);
+	UE_API void InitializeFlattenedNode(UMovieGraphNode* InNode);
 
 	/**
 	 * Traverse the graph, generating a combined "flatten" graph as it goes. Returns false if there was an issue (and the evaluation context will be
 	 * updated with more details regarding the failure).
 	 */
-	bool CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfig* InOwningConfig, FMovieGraphEvaluatedBranchConfig& OutBranchConfig,
+	UE_API bool CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfig* InOwningConfig, FMovieGraphEvaluatedBranchConfig& OutBranchConfig,
 		FMovieGraphEvaluationContext& InEvaluationContext, UMovieGraphPin* InPinToFollow);
 
 	/** Recursive helper for VisitUpstreamNodes(). */
-	void VisitUpstreamNodes_Recursive(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback, TSet<UMovieGraphNode*>& VisitedNodes) const;
+	UE_API void VisitUpstreamNodes_Recursive(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback, TSet<UMovieGraphNode*>& VisitedNodes) const;
 
 	/** Recursive helper for VisitDownstreamNodes(). */
-	void VisitDownstreamNodes_Recursive(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback, TSet<UMovieGraphNode*>& VisitedNodes) const;
+	UE_API void VisitDownstreamNodes_Recursive(UMovieGraphNode* FromNode, const FVisitNodesCallback& VisitCallback, TSet<UMovieGraphNode*>& VisitedNodes) const;
 
 public:
 #if WITH_EDITOR
@@ -973,13 +975,13 @@ public:
 
 private:
 	/** Remove the specified variable member from the graph. */
-	bool DeleteVariableMember(UMovieGraphVariable* VariableMemberToDelete);
+	UE_API bool DeleteVariableMember(UMovieGraphVariable* VariableMemberToDelete);
 	
 	/** Remove the specified input member from the graph. */
-	bool DeleteInputMember(UMovieGraphInput* InputMemberToDelete);
+	UE_API bool DeleteInputMember(UMovieGraphInput* InputMemberToDelete);
 
 	/** Remove the specified output member from the graph. */
-	bool DeleteOutputMember(UMovieGraphOutput* OutputMemberToDelete);
+	UE_API bool DeleteOutputMember(UMovieGraphOutput* OutputMemberToDelete);
 	
 	/**
 	 * Add a new member of type RetType to MemberArray (ArrType, which RetType must derive from), with a unique name
@@ -993,7 +995,7 @@ private:
 	T* AddGlobalVariable();
 
 	/** Adds members to the graph that should always be available. */
-	void AddDefaultMembers();
+	UE_API void AddDefaultMembers();
 
 private:
 	/** All user (not global) variables which are available for use in the graph. */
@@ -1018,3 +1020,5 @@ private:
 	TArray<TObjectPtr<UObject>> EditorOnlyNodes;
 #endif
 };
+
+#undef UE_API

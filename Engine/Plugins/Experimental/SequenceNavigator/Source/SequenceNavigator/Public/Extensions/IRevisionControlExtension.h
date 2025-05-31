@@ -30,11 +30,11 @@ public:
 		QueueRevisionControlStatusUpdate(InObject);
 	}
 
-	SEQUENCENAVIGATOR_API virtual EItemRevisionControlState GetRevisionControlState() const = 0;
+	virtual EItemRevisionControlState GetRevisionControlState() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const = 0;
+	virtual const FSlateBrush* GetRevisionControlStatusIcon() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual FText GetRevisionControlStatusText() const = 0;
+	virtual FText GetRevisionControlStatusText() const = 0;
 
 	static void QueueRevisionControlStatusUpdate(const UObject* const InObject)
 	{

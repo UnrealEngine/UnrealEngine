@@ -33,7 +33,7 @@ enum class ERemoteSessionConnectionChange : int32
 
 
 USTRUCT()
-struct REMOTESESSION_API FRemoteSessionChannelInfo
+struct FRemoteSessionChannelInfo
 {
 	GENERATED_BODY()
 
@@ -59,8 +59,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRemoteSessionReceiveChannelList, IRemote
 
 
 /** Settings for the Asset Management framework, which can be used to discover, load, and audit game-specific asset types */
-UCLASS(config = Engine)
-class REMOTESESSION_API URemoteSessionSettings : public UObject
+UCLASS(MinimalAPI, config = Engine)
+class URemoteSessionSettings : public UObject
 {
 	GENERATED_BODY()
 

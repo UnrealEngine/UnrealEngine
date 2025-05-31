@@ -9,12 +9,14 @@
 
 #include "MovieGraphBlueprintLibrary.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declare
 class UMovieGraphGlobalOutputSettingNode;
 class UMovieGraphPipeline;
 
-UCLASS(meta = (ScriptName = "MovieGraphLibrary"))
-class MOVIERENDERPIPELINECORE_API UMovieGraphBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "MovieGraphLibrary"))
+class UMovieGraphBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -28,7 +30,7 @@ public:
 	* @return					- The effective frame rate (taking into account the node's desire to override it). 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FFrameRate GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate);
+	static UE_API FFrameRate GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate);
 
 	/**
 	* Takes a Movie Graph format string (in the form of {token}), a list of parameters (which normally come from the running UMovieGraphPipeline) and
@@ -42,7 +44,7 @@ public:
 	* @return						- The resolved format string. Returns an empty string if InFormatString is blank.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FString ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs);
+	static UE_API FString ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs);
 
 	/**
 	 * If the version number is explicitly specified on the Output Setting node, returns that. Otherwise searches the
@@ -50,7 +52,7 @@ public:
 	 * true). Returns -1 if the version could not be resolved.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static int32 ResolveVersionNumber(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
+	static UE_API int32 ResolveVersionNumber(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
 
 	/**
 	* Retrieves the cached version number calculated for the current shot, which depends on where the version token was used in the File Name Output
@@ -59,7 +61,7 @@ public:
 	* filename writing step either way.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static int32 GetCurrentVersionNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API int32 GetCurrentVersionNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* In case of overscan percentage being higher than 0, additional pixels are rendered. This function returns the resolution with overscan taken into account.
@@ -69,7 +71,7 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(DeprecatedFunction, DeprecationMessage = "Use GetOverscannedResolution instead"))
 	UE_DEPRECATED(5.6, "GetEffectiveOutputResolution is deprecated. Use GetOverscannedResolution instead")
-	static FIntPoint GetEffectiveOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	static UE_API FIntPoint GetEffectiveOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
 
 	/**
 	 * Gets the desired output resolution for the movie render graph as specified by the user. Does not include overscan, tiling, or aspect ratio constraints,
@@ -81,7 +83,7 @@ public:
 	 * @return						- The desired output resolution
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float CameraAspectRatio = 0.0f);
+	static UE_API FIntPoint GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float CameraAspectRatio = 0.0f);
 
 	/**
 	* Gets the desired output resolution scaled by any configured overscan for the movie render graph
@@ -92,7 +94,7 @@ public:
 	* @return						- The overscan-scaled resolution
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
+	static UE_API FIntPoint GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 
 	/**
 	 * Gets the resolution that frames will actually be rendered at in MRG, which includes factors such as overscan and tiling
@@ -103,7 +105,7 @@ public:
 	 * @return						- The resolution of a rendered frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
+	static UE_API FIntPoint GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 	
 	/**
 	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
@@ -114,25 +116,25 @@ public:
 	 * @return						- The crop rectangle, which will have a resolution matching the requested output resolution
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntRect GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
+	static UE_API FIntRect GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 	
 	/**
 	* Gets the name of the current job.
 	* @param	InMovieGraphPipeline	 - The pipeline to get the job name from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FText GetJobName(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FText GetJobName(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the author of the current job, or the logged in user's username if the job has no specified author.
 	* @param	InMovieGraphPipeline	 - The pipeline to get the job author from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FText GetJobAuthor(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FText GetJobAuthor(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/** Gets the completion percent of the Pipeline in 0-1 */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static float GetCompletionPercentage(const UMovieGraphPipeline* InPipeline);
+	static UE_API float GetCompletionPercentage(const UMovieGraphPipeline* InPipeline);
 
 	/**
 	* Determines the overall current frame number and total number of frames.
@@ -141,14 +143,14 @@ public:
 	* @param	OutTotalCount			- The total number of frames.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static void GetOverallOutputFrames(const UMovieGraphPipeline* InMovieGraphPipeline, int32& OutCurrentIndex, int32& OutTotalCount);
+	static UE_API void GetOverallOutputFrames(const UMovieGraphPipeline* InMovieGraphPipeline, int32& OutCurrentIndex, int32& OutTotalCount);
 
 	/**
 	* Gets the time the job was initialized.
 	* @param	InMovieGraphPipeline	- The pipeline to get the job initialization time from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FDateTime GetJobInitializationTime(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FDateTime GetJobInitializationTime(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Get the estimated amount of time remaining for the current pipeline. Based on looking at the total
@@ -159,7 +161,7 @@ public:
 	* @return							- True if a valid estimate can be calculated, or false if it is not ready yet (ie: not enough samples rendered)
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static bool GetEstimatedTimeRemaining(const UMovieGraphPipeline* InMovieGraphPipeline, FTimespan& OutEstimate);
+	static UE_API bool GetEstimatedTimeRemaining(const UMovieGraphPipeline* InMovieGraphPipeline, FTimespan& OutEstimate);
 
 	/**
 	* Get the current state of the specified pipeline. See EMovieRenderPipelineState for more detail about each state.
@@ -167,91 +169,91 @@ public:
 	* @return							- The current state.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static EMovieRenderPipelineState GetPipelineState(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API EMovieRenderPipelineState GetPipelineState(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the state of the segment (shot) currently being rendered.
 	* @param	InMovieGraphPipeline	- The pipeline to get segment information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static EMovieRenderShotState GetCurrentSegmentState(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API EMovieRenderShotState GetCurrentSegmentState(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the name of the segment (shot) currently being rendered.
 	* @param	InMovieGraphPipeline	- The pipeline to get segment information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static void GetCurrentSegmentName(const UMovieGraphPipeline* InMovieGraphPipeline, FText& OutOuterName, FText& OutInnerName);
+	static UE_API void GetCurrentSegmentName(const UMovieGraphPipeline* InMovieGraphPipeline, FText& OutOuterName, FText& OutInnerName);
 
 	/**
 	* Gets the number of segments (shots) that will be rendered.
 	* @param	InMovieGraphPipeline	- The pipeline to get segment information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static void GetOverallSegmentCounts(const UMovieGraphPipeline* InMovieGraphPipeline, int32& OutCurrentIndex, int32& OutTotalCount);
+	static UE_API void GetOverallSegmentCounts(const UMovieGraphPipeline* InMovieGraphPipeline, int32& OutCurrentIndex, int32& OutTotalCount);
 
 	/**
 	* Gets the work metrics for the segment (shot) that is currently being rendered.
 	* @param	InMovieGraphPipeline	- The pipeline to get segment information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FMoviePipelineSegmentWorkMetrics GetCurrentSegmentWorkMetrics(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FMoviePipelineSegmentWorkMetrics GetCurrentSegmentWorkMetrics(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the timecode of the current render at the root (sequence) level.
 	* @param	InMovieGraphPipeline	- The pipeline to get timecode information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FTimecode GetRootTimecode(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FTimecode GetRootTimecode(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the frame number of the current render at the root (sequence) level.
 	* @param	InMovieGraphPipeline	- The pipeline to get frame number information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FFrameNumber GetRootFrameNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FFrameNumber GetRootFrameNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the timecode of the current render at the shot level.
 	* @param	InMovieGraphPipeline	- The pipeline to get timecode information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FTimecode GetCurrentShotTimecode(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FTimecode GetCurrentShotTimecode(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the frame number of the current render at the shot level.
 	* @param	InMovieGraphPipeline	- The pipeline to get frame number information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FFrameNumber GetCurrentShotFrameNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
+	static UE_API FFrameNumber GetCurrentShotFrameNumber(const UMovieGraphPipeline* InMovieGraphPipeline);
 
 	/**
 	* Gets the focus distance for the camera currently in use.
 	* @param	InMovieGraphPipeline	- The pipeline to get the camera information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static float GetCurrentFocusDistance(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
+	static UE_API float GetCurrentFocusDistance(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
 
 	/**
 	* Gets the focal length for the camera currently in use.
 	* @param	InMovieGraphPipeline	- The pipeline to get the camera information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static float GetCurrentFocalLength(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
+	static UE_API float GetCurrentFocalLength(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
 	
 	/**
 	* Gets the aperture for the camera currently in use.
 	* @param	InMovieGraphPipeline	- The pipeline to get the camera information from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static float GetCurrentAperture(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
+	static UE_API float GetCurrentAperture(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
 
 	/**
 	* Gets the currently active cine camera, or nullptr if one was not found.
 	* @param	InMovieGraphPipeline	- The pipeline to get the camera from.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static UCineCameraComponent* GetCurrentCineCamera(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
+	static UE_API UCineCameraComponent* GetCurrentCineCamera(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex = -1);
 
 
 
@@ -260,25 +262,27 @@ public:
 	* The known profiles can be found in UMovieGraphProjectSettings's CDO.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FMovieGraphNamedResolution NamedResolutionFromProfile(const FName& InResolutionProfileName);
+	static UE_API FMovieGraphNamedResolution NamedResolutionFromProfile(const FName& InResolutionProfileName);
 
 	/**
 	* Utility function for checking if a given resolution profile name is valid, since NamedResolutionFromProfile
 	* will throw a kismet exception, but blueprints can't actually try/catch them.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static bool IsNamedResolutionValid(const FName& InResolutionProfileName);
+	static UE_API bool IsNamedResolutionValid(const FName& InResolutionProfileName);
 
 	/**
 	* Create a Named Resolution from the given resolution. Given named resolution will be named "Custom".
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static FMovieGraphNamedResolution NamedResolutionFromSize(const int32 InResX, const int32 InResY);
+	static UE_API FMovieGraphNamedResolution NamedResolutionFromSize(const int32 InResX, const int32 InResY);
 
 	/**
 	* Gets the current shot being rendered by the graph (could be nullptr if rendering hasn't started or has moved to Finalize!)
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
-	static UMoviePipelineExecutorShot* GetCurrentExecutorShot(const UMovieGraphPipeline* InMoviePipeline);
+	static UE_API UMoviePipelineExecutorShot* GetCurrentExecutorShot(const UMovieGraphPipeline* InMoviePipeline);
 
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "WaveformTransformationMarkers.generated.h"
 
+#define UE_API WAVEFORMTRANSFORMATIONS_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogWaveformTransformationMarkers, Log, All);
 
 class USoundWave;
@@ -24,19 +26,19 @@ enum class ELoopModificationControls : uint8
 };
 
 //Used to make CuePoints work with PropertyHandles
-UCLASS(BlueprintType, DefaultToInstanced)
-class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
+UCLASS(MinimalAPI, BlueprintType, DefaultToInstanced)
+class UWaveCueArray : public UObject
 {
 	GENERATED_BODY()
 public:
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 	
 	//If uninitialized, init Marker array
-	void InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers);
+	UE_API void InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers);
 	//Uninitialize and empty Marker array
-	void Reset();
+	UE_API void Reset();
 
-	void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue);
+	UE_API void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue);
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> CuesAndLoops;
@@ -59,11 +61,11 @@ private:
 	bool bIsInitialized = false;
 };
 
-class WAVEFORMTRANSFORMATIONS_API FWaveTransformationMarkers : public Audio::IWaveTransformation
+class FWaveTransformationMarkers : public Audio::IWaveTransformation
 {
 public:
-	explicit FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime);
-	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
+	UE_API explicit FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime);
+	UE_API virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::Low; }
 
@@ -72,15 +74,15 @@ private:
 	double EndLoopTime = 0.0;
 };
 
-UCLASS()
-class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationMarkers : public UWaveformTransformationBase
+UCLASS(MinimalAPI)
+class UWaveformTransformationMarkers : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 public:
-	UWaveformTransformationMarkers(const FObjectInitializer& ObjectInitializer);
+	UE_API UWaveformTransformationMarkers(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 	UPROPERTY(VisibleAnywhere, Category = "Markers")
@@ -96,20 +98,20 @@ public:
 	bool bIsPreviewingLoopRegion = false;
 
 	
-	virtual Audio::FTransformationPtr CreateTransformation() const override;
+	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
-	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
-	void OverwriteTransformation() override;
+	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
+	UE_API void OverwriteTransformation() override;
 	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::Low; }
 
-	void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
-	void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
+	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
+	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
 
-	void ResetLoopPreviewing();
+	UE_API void ResetLoopPreviewing();
 
 #if WITH_EDITOR
-	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
-	void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
+	UE_API void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
+	UE_API void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
 #endif //WITH_EDITOR
 
 private:
@@ -126,3 +128,5 @@ private:
 	bool bCachedIsPreviewingLoopRegion = false;
 	bool bCachedSoundWaveLoopState = false;
 };
+
+#undef UE_API

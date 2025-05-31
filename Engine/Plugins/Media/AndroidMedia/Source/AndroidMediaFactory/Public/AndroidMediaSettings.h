@@ -6,12 +6,14 @@
 
 #include "AndroidMediaSettings.generated.h"
 
+#define UE_API ANDROIDMEDIAFACTORY_API
+
 
 /**
  * Settings for the ImgMedia module.
  */
-UCLASS(config=Engine)
-class ANDROIDMEDIAFACTORY_API UAndroidMediaSettings
+UCLASS(MinimalAPI, config=Engine)
+class UAndroidMediaSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -40,5 +42,7 @@ public:
 public:
 
 	/** Default constructor. */
-	UAndroidMediaSettings();
+	UE_API UAndroidMediaSettings();
 };
+
+#undef UE_API

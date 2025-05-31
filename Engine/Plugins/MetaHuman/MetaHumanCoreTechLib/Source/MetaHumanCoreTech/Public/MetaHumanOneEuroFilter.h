@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANCORETECH_API
+
 /************************************************************************/
 /* 1 Euro filter smoothing algorithm									*/
 /* http://cristal.univ-lille.fr/~casiez/1euro/							*/
@@ -12,7 +14,7 @@
 // This is a copy of Engine\Source\Editor\ViewportInteraction\Public\ViewportInteractionUtils.h
 // but modified to work on single value floats not vectors
 
-class METAHUMANCORETECH_API FMetaHumanOneEuroFilter
+class FMetaHumanOneEuroFilter
 {
 private:
 
@@ -44,26 +46,26 @@ private:
 public:
 
 	/** Default constructor */
-	FMetaHumanOneEuroFilter();
+	UE_API FMetaHumanOneEuroFilter();
 
-	FMetaHumanOneEuroFilter(const double InMinCutoff, const double InCutoffSlope, const double InDeltaCutoff);
+	UE_API FMetaHumanOneEuroFilter(const double InMinCutoff, const double InCutoffSlope, const double InDeltaCutoff);
 
 	/** Smooth parameter */
-	double Filter(const double InRaw, const double InDeltaTime);
+	UE_API double Filter(const double InRaw, const double InDeltaTime);
 
 	/** Set the minimum cutoff */
-	void SetMinCutoff(const double InMinCutoff);
+	UE_API void SetMinCutoff(const double InMinCutoff);
 
 	/** Set the cutoff slope */
-	void SetCutoffSlope(const double InCutoffSlope);
+	UE_API void SetCutoffSlope(const double InCutoffSlope);
 
 	/** Set the delta slope */
-	void SetDeltaCutoff(const double InDeltaCutoff);
+	UE_API void SetDeltaCutoff(const double InDeltaCutoff);
 
 private:
 
-	const double CalculateCutoff(const double InValue);
-	const double CalculateAlpha(const double InCutoff, const double InDeltaTime) const;
+	UE_API const double CalculateCutoff(const double InValue);
+	UE_API const double CalculateAlpha(const double InCutoff, const double InDeltaTime) const;
 
 	double MinCutoff;
 	double CutoffSlope;
@@ -71,3 +73,5 @@ private:
 	FMetaHumanLowpassFilter RawFilter;
 	FMetaHumanLowpassFilter DeltaFilter;
 };
+
+#undef UE_API

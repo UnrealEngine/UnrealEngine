@@ -5,9 +5,11 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineCameraSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineCameraSetting : public UMoviePipelineSetting
+
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineCameraSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
@@ -23,8 +25,8 @@ protected:
 	virtual bool IsValidOnShots() const override { return true; }
 	virtual bool IsValidOnPrimary() const override { return true; }
 	
-	virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:	
 	/**
@@ -63,3 +65,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera Settings")
 	bool bRenderAllCameras;
 };
+
+#undef UE_API

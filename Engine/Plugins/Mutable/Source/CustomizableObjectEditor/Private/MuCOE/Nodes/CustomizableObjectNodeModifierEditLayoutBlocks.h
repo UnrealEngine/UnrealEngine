@@ -7,14 +7,16 @@
 
 #include "CustomizableObjectNodeModifierEditLayoutBlocks.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierEditLayoutBlocks : public UCustomizableObjectNodeModifierEditMeshSectionBase
+
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeModifierEditLayoutBlocks : public UCustomizableObjectNodeModifierEditMeshSectionBase
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeModifierEditLayoutBlocks();
+	UE_API UCustomizableObjectNodeModifierEditLayoutBlocks();
 
 public:
 
@@ -31,3 +33,4 @@ public:
 
 };
 
+#undef UE_API

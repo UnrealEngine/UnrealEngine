@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node returning a scalar constant value. */
-	class MUTABLETOOLS_API NodeScalarConstant : public NodeScalar
+	class NodeScalarConstant : public NodeScalar
 	{
 	public:
 
@@ -30,8 +32,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

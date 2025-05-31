@@ -8,12 +8,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeRange.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Base class of any node that outputs a Bool value. */
-	class MUTABLETOOLS_API NodeBool : public Node
+	class NodeBool : public Node
 	{
 	public:
 
@@ -28,13 +30,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	/** Node returning a Bool constant value. */
-	class MUTABLETOOLS_API NodeBoolConstant : public NodeBool
+	class NodeBoolConstant : public NodeBool
 	{
 	public:
 
@@ -53,13 +55,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	/** Node that defines a Bool model parameter. */
-	class MUTABLETOOLS_API NodeBoolParameter : public NodeBool
+	class NodeBoolParameter : public NodeBool
 	{
 	public:
 
@@ -82,13 +84,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	/** Node that returns the oposite of the input value. */
-	class MUTABLETOOLS_API NodeBoolNot : public NodeBool
+	class NodeBoolNot : public NodeBool
 	{
 	public:
 
@@ -107,13 +109,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	/** */
-	class MUTABLETOOLS_API NodeBoolAnd : public NodeBool
+	class NodeBoolAnd : public NodeBool
 	{
 	public:
 
@@ -133,9 +135,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

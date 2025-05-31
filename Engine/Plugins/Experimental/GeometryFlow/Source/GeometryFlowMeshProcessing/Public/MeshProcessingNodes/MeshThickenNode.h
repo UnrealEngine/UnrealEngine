@@ -7,8 +7,10 @@
 
 #include "MeshThickenNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshThickenSettings 
+struct FMeshThickenSettings 
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::ThickenSettings);
@@ -27,7 +29,7 @@ typedef FMeshThickenSettings FMeshThickenSettings;
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshThickenSettings, Thicken, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FMeshThickenNode : public TProcessMeshWithSettingsBaseNode<FMeshThickenSettings>
+class FMeshThickenNode : public TProcessMeshWithSettingsBaseNode<FMeshThickenSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshThickenNode, Version, FNode)
@@ -47,14 +49,14 @@ public:
 		FindAndUpdateInputForEvaluate(InParamWeightMap(), DatasIn, bRecomputeRequired, bAllInputsValid);
 	}
 
-	void ProcessMesh(
+	UE_API void ProcessMesh(
 		const FNamedDataMap& DatasIn,
 		const FMeshThickenSettings& SettingsIn,
 		const FDynamicMesh3& MeshIn,
 		FDynamicMesh3& MeshOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
 
-	void ProcessMeshInPlace(
+	UE_API void ProcessMeshInPlace(
 		const FNamedDataMap& DatasIn,
 		const FMeshThickenSettings& Settings,
 		FDynamicMesh3& MeshInOut,
@@ -62,10 +64,12 @@ public:
 
 protected:
 
-	void ApplyThicken(FDynamicMesh3& MeshInOut, const FMeshThickenSettings& Settings, const TArray<float>& VertexWeights);
+	UE_API void ApplyThicken(FDynamicMesh3& MeshInOut, const FMeshThickenSettings& Settings, const TArray<float>& VertexWeights);
 	
 };
 
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

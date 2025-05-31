@@ -5,8 +5,10 @@
 #include "Sound/SampleBufferIO.h"
 #include "MoviePipelineWaveOutput.generated.h"
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineWaveOutput : public UMoviePipelineOutputBase
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineWaveOutput : public UMoviePipelineOutputBase
 {
 	GENERATED_BODY()
 
@@ -18,14 +20,14 @@ public:
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "AudioSettingDisplayName", ".wav Audio"); }
 #endif
-	virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
+	UE_API virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
 
 protected:
-	virtual void BeginFinalizeImpl() override;
-	virtual bool HasFinishedProcessingImpl() override;
-	virtual void ValidateStateImpl() override;
-	virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void BeginFinalizeImpl() override;
+	UE_API virtual bool HasFinishedProcessingImpl() override;
+	UE_API virtual void ValidateStateImpl() override;
+	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 	/* File name format string override. If specified it will override the FileNameFormat from the Output setting. */
@@ -39,3 +41,5 @@ private:
 	/** Keep track of segments that we've already written to disk to avoid re-writing them (and generating new Output Futures) */
 	TSet<FGuid> AlreadyWrittenSegments;
 };
+
+#undef UE_API

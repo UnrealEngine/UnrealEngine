@@ -10,6 +10,8 @@
 
 #include "MetaHumanRealtimeSmoothing.generated.h"
 
+#define UE_API METAHUMANCORETECH_API
+
 
 
 UENUM()
@@ -20,7 +22,7 @@ enum class EMetaHumanRealtimeSmoothingParamMethod : uint8
 };
 		
 USTRUCT()
-struct METAHUMANCORETECH_API FMetaHumanRealtimeSmoothingParam 
+struct FMetaHumanRealtimeSmoothingParam 
 {
 public:
 
@@ -39,37 +41,37 @@ public:
 	float OneEuroMinCutoff = 5;
 };
 
-UCLASS(DisplayName = "MetaHuman Realtime Smoothing")
-class METAHUMANCORETECH_API UMetaHumanRealtimeSmoothingParams : public UDataAsset
+UCLASS(MinimalAPI, DisplayName = "MetaHuman Realtime Smoothing")
+class UMetaHumanRealtimeSmoothingParams : public UDataAsset
 {
 public:
 
 	GENERATED_BODY()
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	UPROPERTY(EditAnywhere, Category = "Smoothing")
 	TMap<FName, FMetaHumanRealtimeSmoothingParam> Parameters;
 };
 
-class METAHUMANCORETECH_API FMetaHumanRealtimeSmoothing
+class FMetaHumanRealtimeSmoothing
 {
 
 public:
 
-	FMetaHumanRealtimeSmoothing(const TMap<FName, FMetaHumanRealtimeSmoothingParam>& InSmoothingParams);
+	UE_API FMetaHumanRealtimeSmoothing(const TMap<FName, FMetaHumanRealtimeSmoothingParam>& InSmoothingParams);
 
-	static TMap<FName, FMetaHumanRealtimeSmoothingParam> GetDefaultSmoothingParams();
+	static UE_API TMap<FName, FMetaHumanRealtimeSmoothingParam> GetDefaultSmoothingParams();
 
-	bool ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame, double InDeltaTime);
+	UE_API bool ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame, double InDeltaTime);
 
 private:
 
 	TMap<FName, FMetaHumanRealtimeSmoothingParam> SmoothingParams;
 
 	static constexpr uint8 DefaultRollingAverageFrameCount = 1;
-	static TMap<FName, uint8> DefaultRollingAverage;
-	static TMap<FName, TPair<float, float>> DefaultOneEuro;
+	static UE_API TMap<FName, uint8> DefaultRollingAverage;
+	static UE_API TMap<FName, TPair<float, float>> DefaultOneEuro;
 
 	uint8 RollingAverageMaxBufferSize = 1;
 	TArray<TArray<float>> RollingAverageBuffer;
@@ -78,5 +80,7 @@ private:
 	FMetaHumanOneEuroFilter OneEuroYAxis[3];
 	FMetaHumanOneEuroFilter OneEuroXAxis[3];
 
-	bool IsOrientation(const FName& InProperty) const;
+	UE_API bool IsOrientation(const FName& InProperty) const;
 };
+
+#undef UE_API

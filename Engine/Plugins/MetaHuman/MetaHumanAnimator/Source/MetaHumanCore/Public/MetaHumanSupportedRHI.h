@@ -4,17 +4,21 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANCORE_API
 
 
-class METAHUMANCORE_API FMetaHumanSupportedRHI
+
+class FMetaHumanSupportedRHI
 {
 public:
 
-	static bool IsSupported();
-	static FText GetSupportedRHINames();
+	static UE_API bool IsSupported();
+	static UE_API FText GetSupportedRHINames();
 
 private:
 
-	static bool bIsInitialized;
-	static bool bIsSupported;
+	static UE_API bool bIsInitialized;
+	static UE_API bool bIsSupported;
 };
+
+#undef UE_API

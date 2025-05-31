@@ -14,18 +14,20 @@
 
 #include "BspConversionTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class ABrush;
 
 /**
  * Builder for UBspConversionTool.
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBspConversionToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UBspConversionToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -42,8 +44,8 @@ enum class EBspConversionMode : uint8
 /**
  * 
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBspConversionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBspConversionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -91,8 +93,8 @@ enum class EBspConversionToolAction
 	DeselectNonValid
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBspConversionToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBspConversionToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -100,7 +102,7 @@ public:
 	TWeakObjectPtr<UBspConversionTool> ParentTool;
 
 	void Initialize(UBspConversionTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EBspConversionToolAction Action);
+	UE_API void PostAction(EBspConversionToolAction Action);
 
 	/** Select all brushes that satisfy the current settings. */
 	UFUNCTION(CallInEditor, Category = SelectionOperations, Meta = (DisplayName = "Select All Valid Brushes", DisplayPriority = 1))
@@ -124,31 +126,31 @@ public:
  * - BSP brushes with non-manifold geometry (specifically, the stair brushes) cannot be used with the "Convert, then combine"
  *   path because boolean operations do not allow them. The user gets properly notified of this if it comes up.
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UBspConversionTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UBspConversionTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 
 public:
-	UBspConversionTool();
+	UE_API UBspConversionTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual void SetWorld(UWorld* World) { this->TargetWorld = World; }
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void RequestAction(EBspConversionToolAction ActionType);
+	UE_API virtual void RequestAction(EBspConversionToolAction ActionType);
 
 	UPROPERTY()
 	TObjectPtr<UBspConversionToolProperties> Settings = nullptr;
@@ -172,16 +174,18 @@ protected:
 	TMap<ABrush*, TPair<TSharedPtr<const UE::Geometry::FDynamicMesh3>, 
 		TSharedPtr<const TArray<UMaterialInterface*>>>> CachedBrushes;
 
-	bool IsValidConversionTarget(const ABrush* Brush) const;
-	bool AtLeastOneValidConversionTarget() const;
-	bool CompareAndUpdateConversionTargets();
+	UE_API bool IsValidConversionTarget(const ABrush* Brush) const;
+	UE_API bool AtLeastOneValidConversionTarget() const;
+	UE_API bool CompareAndUpdateConversionTargets();
 
-	void OnEditorSelectionChanged(UObject* NewSelection);
-	void OnEditorLevelActorListChanged();
-	void OnEditorActorMoved(AActor* InActor);
+	UE_API void OnEditorSelectionChanged(UObject* NewSelection);
+	UE_API void OnEditorLevelActorListChanged();
+	UE_API void OnEditorActorMoved(AActor* InActor);
 
-    void ApplyAction(EBspConversionToolAction ActionType);
-	bool ComputeAndUpdatePreviewMesh(FText* ErrorMessage = nullptr);
-	bool ConvertThenCombine(FText* ErrorMessage = nullptr);
-	bool CombineThenConvert(FText* ErrorMessage = nullptr);
+    UE_API void ApplyAction(EBspConversionToolAction ActionType);
+	UE_API bool ComputeAndUpdatePreviewMesh(FText* ErrorMessage = nullptr);
+	UE_API bool ConvertThenCombine(FText* ErrorMessage = nullptr);
+	UE_API bool CombineThenConvert(FText* ErrorMessage = nullptr);
 };
+
+#undef UE_API

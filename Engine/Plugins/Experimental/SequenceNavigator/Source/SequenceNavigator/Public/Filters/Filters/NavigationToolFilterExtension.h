@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,8 +15,8 @@ namespace UE::SequenceNavigator
 /**
  * Derive from this class to make additional filters available in the Navigation Tool.
  */
-UCLASS(Abstract)
-class SEQUENCENAVIGATOR_API UNavigationToolFilterExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UNavigationToolFilterExtension : public UObject
 {
 	GENERATED_BODY()
 

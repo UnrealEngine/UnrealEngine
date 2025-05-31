@@ -10,16 +10,18 @@
 
 #include "MovieGraphProjectSettings.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
  * Settings that apply to the Movie Graph.
  */
-UCLASS(BlueprintType, config = MovieRenderPipeline, DefaultConfig, meta=(DisplayName = "Movie Graph Settings"))
-class MOVIERENDERPIPELINECORE_API UMovieGraphProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, config = MovieRenderPipeline, DefaultConfig, meta=(DisplayName = "Movie Graph Settings"))
+class UMovieGraphProjectSettings : public UDeveloperSettings
 {
 public:
 	GENERATED_BODY()
 
-	UMovieGraphProjectSettings();
+	UE_API UMovieGraphProjectSettings();
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -31,7 +33,7 @@ public:
 	 * @param InOption The name of the option.
 	 * @return A raw pointer to an FMovieGraphNamedResolution if a match is found, nullptr otherwise.
 	 */
-	const FMovieGraphNamedResolution* FindNamedResolutionForOption(const FName& InOption) const;
+	UE_API const FMovieGraphNamedResolution* FindNamedResolutionForOption(const FName& InOption) const;
 	
 	/**
 	 * A list of default resolutions to render with, defined in Config/BaseMovieRenderPipeline.ini or Project Settings.
@@ -42,9 +44,11 @@ public:
 
 private:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	void EnsureUniqueNamesInDefaultNamedResolutions();
+	UE_API void EnsureUniqueNamesInDefaultNamedResolutions();
 	
 };
+
+#undef UE_API

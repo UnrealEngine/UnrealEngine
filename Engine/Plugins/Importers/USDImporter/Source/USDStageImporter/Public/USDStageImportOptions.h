@@ -11,6 +11,8 @@
 
 #include "USDStageImportOptions.generated.h"
 
+#define UE_API USDSTAGEIMPORTER_API
+
 enum class EUsdCollisionType : uint8;
 struct FAnalyticsEventAttribute;
 
@@ -43,8 +45,8 @@ enum class EReplaceAssetPolicy : uint8
 	Ignore,
 };
 
-UCLASS(config = EditorPerProjectUserSettings)
-class USDSTAGEIMPORTER_API UUsdStageImportOptions : public UObject
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UUsdStageImportOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -249,9 +251,9 @@ public:
 
 public:
 	UE_DEPRECATED(5.6, "Use FScopedSuppressActorImport instead.")
-	void EnableActorImport(bool bEnable);
+	UE_API void EnableActorImport(bool bEnable);
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 };
 
 namespace UsdUtils
@@ -273,3 +275,5 @@ namespace UsdUtils
 
 	USDSTAGEIMPORTER_API void AddAnalyticsAttributes(const UUsdStageImportOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes);
 }
+
+#undef UE_API

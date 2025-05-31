@@ -6,25 +6,27 @@
 #include "Engine/EngineBaseTypes.h"
 #include "HAL/Runnable.h"
 
+#define UE_API MEDIAIOCORE_API
+
 /**
 * Implementation of WaitSyncThread
 */
 
 class IMediaIOCoreHardwareSync;
 
-class MEDIAIOCORE_API FMediaIOCoreWaitVSyncThread : public FRunnable
+class FMediaIOCoreWaitVSyncThread : public FRunnable
 {
 public:
-	FMediaIOCoreWaitVSyncThread(TSharedPtr<IMediaIOCoreHardwareSync> InHardwareSync);
+	UE_API FMediaIOCoreWaitVSyncThread(TSharedPtr<IMediaIOCoreHardwareSync> InHardwareSync);
 
-	virtual bool Init() override;
-	virtual uint32 Run() override;
+	UE_API virtual bool Init() override;
+	UE_API virtual uint32 Run() override;
 
-	virtual void Stop() override;
-	virtual void Exit() override;
+	UE_API virtual void Stop() override;
+	UE_API virtual void Exit() override;
 
 public:
-	bool Wait_GameOrRenderThread();
+	UE_API bool Wait_GameOrRenderThread();
 
 protected:
 	TSharedPtr<IMediaIOCoreHardwareSync> HardwareSync;
@@ -32,3 +34,5 @@ protected:
 	TAtomic<bool> bWaitingForSignal;
 	TAtomic<bool> bAlive;
 };
+
+#undef UE_API

@@ -5,12 +5,16 @@
 #include "ConversationGraphNode.h"
 #include "ConversationGraphNode_EntryPoint.generated.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 /** Root node of this conversation block */
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraphNode_EntryPoint : public UConversationGraphNode
+UCLASS(MinimalAPI)
+class UConversationGraphNode_EntryPoint : public UConversationGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void AllocateDefaultPins() override;
-	virtual FName GetNameIcon() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FName GetNameIcon() const override;
 };
+
+#undef UE_API

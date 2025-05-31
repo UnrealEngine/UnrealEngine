@@ -5,16 +5,20 @@
 #include "UObject/ObjectPtr.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 class IWaveformTransformationRenderer;
 class UWaveformTransformationBase;
 class IPropertyHandle;
 
-class WAVEFORMEDITORWIDGETS_API FWaveformTransformationRenderLayerFactory
+class FWaveformTransformationRenderLayerFactory
 {
 public:
 	~FWaveformTransformationRenderLayerFactory() = default;
 
-	TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender);
-	TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender, TArray<TSharedRef<IPropertyHandle>>& TransformationsProperties);
+	UE_API TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender);
+	UE_API TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender, TArray<TSharedRef<IPropertyHandle>>& TransformationsProperties);
 
 };
+
+#undef UE_API

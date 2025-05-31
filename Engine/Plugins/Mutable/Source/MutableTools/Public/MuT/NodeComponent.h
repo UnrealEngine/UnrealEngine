@@ -8,12 +8,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeLOD.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** */
-	class MUTABLETOOLS_API NodeComponent : public Node
+	class NodeComponent : public Node
 	{
 	public:
 
@@ -38,9 +40,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

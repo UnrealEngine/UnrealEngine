@@ -8,10 +8,12 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdIntegrationsViewModel
+#define UE_API USDSTAGEEDITORVIEWMODELS_API
+
+class FUsdIntegrationsViewModel
 {
 public:
-	void UpdateAttributes(const UE::FUsdStageWeak& UsdStage, const TCHAR* PrimPath);
+	UE_API void UpdateAttributes(const UE::FUsdStageWeak& UsdStage, const TCHAR* PrimPath);
 
 public:
 	TArray<TSharedPtr<UE::FUsdAttribute>> Attributes;
@@ -19,3 +21,5 @@ public:
 	FString PrimPath;
 	UE::FUsdStageWeak UsdStage;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "DataflowEditorPreviewSceneBase.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 struct FDataflowBaseElement;
 class UDataflowBaseContent;
 class UDataflowEditor;
@@ -77,23 +79,23 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowFocusRequestDelegate, const FBox&)
  * @brief the scene is holding all the objects that will be
  * visible and potentially editable within the viewport
  */
-class DATAFLOWEDITOR_API FDataflowPreviewSceneBase : public FAdvancedPreviewScene
+class FDataflowPreviewSceneBase : public FAdvancedPreviewScene
 {
 public:
 
-	FDataflowPreviewSceneBase(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* Editor, const FName& InActorName);
-	virtual ~FDataflowPreviewSceneBase();
+	UE_API FDataflowPreviewSceneBase(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* Editor, const FName& InActorName);
+	UE_API virtual ~FDataflowPreviewSceneBase();
 	
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/** Dataflow editor content accessors */
-	TObjectPtr<UDataflowBaseContent>& GetEditorContent();
-	const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
+	UE_API TObjectPtr<UDataflowBaseContent>& GetEditorContent();
+	UE_API const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
 
 	/** Dataflow terminal contents accessors */
-	TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents();
-	const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const;
+	UE_API TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents();
+	UE_API const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const;
 
 	/** Root scene actor accessors */
 	TObjectPtr<AActor> GetRootActor() { return RootSceneActor; }
@@ -104,7 +106,7 @@ public:
 	const TSharedPtr<FAssetEditorModeManager>& GetDataflowModeManager() const { return DataflowModeManager; }
 	
 	/** Build the scene bounding box */
-	virtual FBox GetBoundingBox() const;
+	UE_API virtual FBox GetBoundingBox() const;
 
 	/** Get const scene elements */
 	const IDataflowDebugDrawInterface::FDataflowElementsType& GetSceneElements() const {return SceneElements;}
@@ -122,13 +124,13 @@ public:
 	virtual void TickDataflowScene(const float DeltaSeconds) {}
 
 	/** Check if a primitive component is selected */
-	bool IsComponentSelected(const UPrimitiveComponent* InComponent) const;
+	UE_API bool IsComponentSelected(const UPrimitiveComponent* InComponent) const;
 
 	/** Check if the preview scene can run simulation */
 	virtual bool CanRunSimulation() const {return false;}
 
 	/** Update the currently selected scene profile */
-	void SetCurrentProfileIndex(int32 NewProfileIndex);
+	UE_API void SetCurrentProfileIndex(int32 NewProfileIndex);
 
 	/** Return true if the preview scene is dirty */
 	bool IsSceneDirty() const {return bPreviewSceneDirty;}
@@ -140,13 +142,13 @@ public:
 	FDataflowFocusRequestDelegate& OnFocusRequest() { return FocusRequestDelegate; }
 
 	/** Register all the scene elements to TEDs */
-	void RegisterSceneElements(const bool bIsConstruction);
+	UE_API void RegisterSceneElements(const bool bIsConstruction);
 
 	/** Unregister all the scene elements to TEDs */
-	void UnregisterSceneElements();
+	UE_API void UnregisterSceneElements();
 
 	/** Return the scene selected components */
-	static USelection* GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene);
+	static UE_API USelection* GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene);
 
 	/** Get the dataflow editor */
 	const UDataflowEditor* GetDataflowEditor() const { return DataflowEditor; }
@@ -154,19 +156,19 @@ public:
 protected:
 
 	/** Store Scene object into the TEDS database */
-	void AddSceneObject(UObject* SceneObject, const bool bIsConstruction) const;
+	UE_API void AddSceneObject(UObject* SceneObject, const bool bIsConstruction) const;
 
 	/** Store Scene struct into the TEDS database */
-	void AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<const UScriptStruct> TypeInfo, const bool bIsConstruction) const;
+	UE_API void AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<const UScriptStruct> TypeInfo, const bool bIsConstruction) const;
 
 	/** Remove Scene object from the TEDS database */
-	void RemoveSceneObject(UObject* SceneObject) const;
+	UE_API void RemoveSceneObject(UObject* SceneObject) const;
 
 	/** Remove Scene struct from the TEDS database */
-	void RemoveSceneStruct(void* SceneStruct) const;
+	UE_API void RemoveSceneStruct(void* SceneStruct) const;
 
 	/** Respond to changes in the scene profile settings */
-	void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
+	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
 
 	/** Root scene actor */
 	TObjectPtr<AActor> RootSceneActor = nullptr; 
@@ -190,3 +192,4 @@ protected:
 	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;
 };
 
+#undef UE_API

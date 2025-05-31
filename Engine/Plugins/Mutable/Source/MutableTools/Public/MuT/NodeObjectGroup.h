@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeObject.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that creates a group of objects and describes how they are selected. */
-	class MUTABLETOOLS_API NodeObjectGroup : public NodeObject
+	class NodeObjectGroup : public NodeObject
 	{
 	public:
 
@@ -55,10 +57,10 @@ namespace mu
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 		// NodeObject Interface
-        virtual const FString& GetName() const override;
-		virtual void SetName( const FString&) override;
-		virtual const FString& GetUid() const override;
-		virtual void SetUid( const FString&) override;
+        UE_API virtual const FString& GetName() const override;
+		UE_API virtual void SetName( const FString&) override;
+		UE_API virtual const FString& GetUid() const override;
+		UE_API virtual void SetUid( const FString&) override;
 
 	protected:
 
@@ -67,10 +69,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 
 }
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Tools/UEdMode.h"
 #include "BaseCharacterFXEditorMode.generated.h"
 
+#define UE_API BASECHARACTERFXEDITOR_API
+
 class FToolTargetTypeRequirements;
 class UToolTarget;
 class UDynamicMeshComponent;
@@ -15,20 +17,20 @@ class UBaseCharacterFXEditorSubsystem;
 * The CharacterFX EditorMode stores much of the inter-tool state, including ToolTargets.
 */
 
-UCLASS(Abstract)
-class BASECHARACTERFXEDITOR_API UBaseCharacterFXEditorMode : public UEdMode
+UCLASS(MinimalAPI, Abstract)
+class UBaseCharacterFXEditorMode : public UEdMode
 {
 	GENERATED_BODY()
 
 public:
 
 	// UEdMode overrides
-	virtual void Enter() override;
-	virtual void Exit() override;
+	UE_API virtual void Enter() override;
+	UE_API virtual void Exit() override;
 
 	// Called by the corresponding EditorToolkit. Creates ToolTargets from OriginalObjectsToEdit.
 	// Override to add custom per-target setup.
-	virtual void InitializeTargets(const TArray<TObjectPtr<UObject>>& AssetsIn);
+	UE_API virtual void InitializeTargets(const TArray<TObjectPtr<UObject>>& AssetsIn);
 
 	virtual FBox SceneBoundingBox() const
 	{
@@ -46,8 +48,8 @@ protected:
 	virtual void CreateToolTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) PURE_VIRTUAL(UBaseCharacterFXEditorMode::CreateToolTargets, );
 
 	// Handles nested tools and notifies InteractiveToolsContext
-	void AcceptActiveToolActionOrTool();
-	void CancelActiveToolActionOrTool();
+	UE_API void AcceptActiveToolActionOrTool();
+	UE_API void CancelActiveToolActionOrTool();
 
 	/**
 	 * Stores original input objects
@@ -62,3 +64,4 @@ protected:
 	TArray<TObjectPtr<UToolTarget>> ToolTargets;
 };	
 
+#undef UE_API

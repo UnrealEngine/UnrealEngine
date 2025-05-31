@@ -7,6 +7,8 @@
 
 #include "MovieSceneChaosCacheTrackRecorder.generated.h"
 
+#define UE_API CHAOSCACHINGEDITOR_API
+
 class AChaosCacheManager;
 enum class ECacheMode : uint8;
 
@@ -17,14 +19,14 @@ struct FFrameNumber;
 class  UMovieSceneSection;
 class  UMovieSceneTrackRecorderSettings;
 
-class CHAOSCACHINGEDITOR_API FMovieSceneChaosCacheTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
+class FMovieSceneChaosCacheTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
 	virtual ~FMovieSceneChaosCacheTrackRecorderFactory() {}
 
 	// ~Begin IMovieSceneTrackRecorderFactory Interface
-	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
-	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
+	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
+	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
 	virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override { return false; }
 	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override { return nullptr; }
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("MovieSceneChaosCacheTrackRecorderFactory", "DisplayName", "Chaos Cache Track"); }
@@ -34,21 +36,21 @@ public:
 /**
 * Track recorder implementation for the chaos cache
 */
-UCLASS(BlueprintType)
-class CHAOSCACHINGEDITOR_API UMovieSceneChaosCacheTrackRecorder
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieSceneChaosCacheTrackRecorder
 	: public UMovieSceneTrackRecorder
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UMovieSceneTrackRecorder Interface
-	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentFrameTime) override;
-	virtual void FinalizeTrackImpl() override;
-	virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
-	virtual UMovieSceneSection* GetMovieSceneSection() const override;
-	virtual void StopRecordingImpl() override;
-	virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
-	virtual void CreateTrackImpl() override;
+	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentFrameTime) override;
+	UE_API virtual void FinalizeTrackImpl() override;
+	UE_API virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
+	UE_API virtual UMovieSceneSection* GetMovieSceneSection() const override;
+	UE_API virtual void StopRecordingImpl() override;
+	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
+	UE_API virtual void CreateTrackImpl() override;
 	// ~End UMovieSceneTrackRecorder Interface
 
 	/** Returns the chaos cache track on which the cache manager will be recorded */
@@ -74,3 +76,5 @@ private:
 	/** The frame at the start of this recording section */
 	FFrameNumber RecordStartFrame;
 };
+
+#undef UE_API

@@ -9,8 +9,8 @@
 /**
  * Project Settings for the MetaHuman SDK
  */
-UCLASS(defaultconfig, config = MetaHumanSDK, meta = (DisplayName = "MetaHuman SDK"))
-class METAHUMANSDKEDITOR_API UMetaHumanSDKSettings : public UObject
+UCLASS(MinimalAPI, defaultconfig, config = MetaHumanSDK, meta = (DisplayName = "MetaHuman SDK"))
+class UMetaHumanSDKSettings : public UObject
 {
 	GENERATED_BODY()
 

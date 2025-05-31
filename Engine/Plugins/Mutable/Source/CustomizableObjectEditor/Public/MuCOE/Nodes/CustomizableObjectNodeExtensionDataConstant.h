@@ -11,8 +11,8 @@
  *
  * This is typically used to import an Unreal asset into the Customizable Object graph.
  */
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExtensionDataConstant : public UCustomizableObjectNode
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeExtensionDataConstant : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 

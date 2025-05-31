@@ -13,6 +13,8 @@
 #include "Selections/GeometrySelection.h"
 #include "MeshTangentsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 
 // Forward declarations
 struct FMeshDescription;
@@ -26,24 +28,24 @@ class UGeometrySelectionVisualizationProperties;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshTangentsToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshTangentsToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshTangentsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshTangentsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -93,25 +95,25 @@ public:
 /**
  * Simple Mesh Simplifying Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshTangentsTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshTangentsd>, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UMeshTangentsTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshTangentsd>, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	UMeshTangentsTool();
+	UE_API UMeshTangentsTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// input selection support
-	void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
+	UE_API void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -120,7 +122,7 @@ public:
 	}
 
 	// IGenericDataOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshTangentsd>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshTangentsd>> MakeNewOperator() override;
 
 protected:
 	UPROPERTY()
@@ -145,11 +147,11 @@ protected:
 	bool bLengthDirty = false;
 	bool bVisibilityChanged = false;
 
-	void OnTangentsUpdated(const TUniquePtr<UE::Geometry::FMeshTangentsd>& NewResult);
-	void CopyToOverlays(const UE::Geometry::FMeshTangentsd& Tangents, FDynamicMesh3& Mesh);
-	void UpdateVisualization(bool bThicknessChanged, bool bLengthChanged);
-	TSet<int32> ComputeDegenerateTris() const;
-	void ComputeMikkTDeviations(const TSet<int32>& DegenerateTris);
+	UE_API void OnTangentsUpdated(const TUniquePtr<UE::Geometry::FMeshTangentsd>& NewResult);
+	UE_API void CopyToOverlays(const UE::Geometry::FMeshTangentsd& Tangents, FDynamicMesh3& Mesh);
+	UE_API void UpdateVisualization(bool bThicknessChanged, bool bLengthChanged);
+	UE_API TSet<int32> ComputeDegenerateTris() const;
+	UE_API void ComputeMikkTDeviations(const TSet<int32>& DegenerateTris);
 
 	struct FMikktDeviation
 	{
@@ -188,3 +190,5 @@ protected:
 private:
 	bool bHasDisplayedNoAttributeError = false;
 };
+
+#undef UE_API

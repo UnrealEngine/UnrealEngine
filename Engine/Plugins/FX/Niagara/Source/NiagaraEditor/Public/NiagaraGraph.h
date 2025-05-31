@@ -342,7 +342,7 @@ public:
 	NIAGARAEDITOR_API const FScriptVariableMap& GetAllMetaData() const;
 	NIAGARAEDITOR_API FScriptVariableMap& GetAllMetaData();
 
-	NIAGARAEDITOR_API UHierarchyRoot* GetScriptParameterHierarchyRoot() const { return ParameterHierarchyRoot; }
+	UHierarchyRoot* GetScriptParameterHierarchyRoot() const { return ParameterHierarchyRoot; }
 
 	UNiagaraScriptVariable* GetScriptVariable(FNiagaraVariable Parameter) const;
 	NIAGARAEDITOR_API UNiagaraScriptVariable* GetScriptVariable(FName ParameterName) const;

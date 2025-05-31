@@ -4,14 +4,16 @@
 #include "Logging/TokenizedMessage.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 // Forward declarations
 class UCustomizableObjectNode;
 
 /** Class designed to allow easy access to the logs produced during the compilation of a Customizable Object */
-class CUSTOMIZABLEOBJECTEDITOR_API FCompilationMessageCache
+class FCompilationMessageCache
 {
 public:
-	FCompilationMessageCache();
+	UE_API FCompilationMessageCache();
 
 	/** Method designed to serve as a way to add a new message to the collection of messages the compiler has produced as
 	 * part of the compilation process.
@@ -20,7 +22,7 @@ public:
 	 * @param MessageSeverity Severity of the message.
 	 * @return True if the message is new and had not been added before. If it returns false it means it has not been logged again.
 	 */
-	 bool AddMessage(const FText& InMessage, const TArray<const UObject*>& InContext, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll);
+	 UE_API bool AddMessage(const FText& InMessage, const TArray<const UObject*>& InContext, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll);
 	
 	
 	/** Provides the caller with separated arrays with all the warning and error messages.
@@ -28,33 +30,33 @@ public:
 	 * @param OutErrorMessages Array with messages that can be interpreted as errors.
 	 * @note Performance warnings are considered warnings so they get returned
 	 */
-	void GetMessages(TArray<FText>& OutWarningMessages, TArray<FText>& OutErrorMessages) const;
+	UE_API void GetMessages(TArray<FText>& OutWarningMessages, TArray<FText>& OutErrorMessages) const;
 
 
 // protected:
 
 	/** Clear the array of logs */
-	void ClearMessagesArray();
+	UE_API void ClearMessagesArray();
 
 	/** Clear the counters that show how many errors and warnings the array contains */
-	void ClearMessageCounters();
+	UE_API void ClearMessageCounters();
 
 	/** Provides with the amount of messages cached as warnings
 	* @param bIncludePerformanceWarnings If true the count will include performance and non performance related warnings.
 	* If false only standard warnings will be returned to the caller.
 	* @return Amount of warning messages cached.
 	*/
-	uint32 GetWarningCount(bool bIncludePerformanceWarnings) const;
+	UE_API uint32 GetWarningCount(bool bIncludePerformanceWarnings) const;
 
 	/** Provides the caller with the amount of messages cached as errors
 	 * @return Amount of error messages cached.
 	 */
-	uint32 GetErrorCount() const;
+	UE_API uint32 GetErrorCount() const;
 
 	/** Provides the caller with the amount of messages ignored because they were too similar even if not identical.
 	 * @return Amount of error messages ignored.
 	 */
-	uint32 GetIgnoredCount() const;
+	UE_API uint32 GetIgnoredCount() const;
 	
 private:
 	
@@ -83,3 +85,5 @@ private:
 	uint32 IgnoredCount;
 	TArray<uint8> SpamBinCounts;
 };
+
+#undef UE_API

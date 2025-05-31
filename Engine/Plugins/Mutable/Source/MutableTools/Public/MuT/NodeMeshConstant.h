@@ -9,13 +9,15 @@
 #include "MuR/Mesh.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that outputs a constant mesh.
 	* It allows to define the layouts for the texture channels of the constant mesh
 	*/
-	class MUTABLETOOLS_API NodeMeshConstant : public NodeMesh
+	class NodeMeshConstant : public NodeMesh
 	{
 	public:
 
@@ -38,8 +40,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

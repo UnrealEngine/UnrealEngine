@@ -6,14 +6,16 @@
 
 #include "UsdWrappers/UsdStage.h"
 
+#define UE_API USDSTAGEEDITORVIEWMODELS_API
+
 class FUsdVariantSetsViewModel;
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdVariantSetViewModel : public TSharedFromThis<FUsdVariantSetViewModel>
+class FUsdVariantSetViewModel : public TSharedFromThis<FUsdVariantSetViewModel>
 {
 public:
-	explicit FUsdVariantSetViewModel(FUsdVariantSetsViewModel* InOwner);
+	UE_API explicit FUsdVariantSetViewModel(FUsdVariantSetsViewModel* InOwner);
 
-	void SetVariantSelection(const TSharedPtr<FString>& InVariantSelection);
+	UE_API void SetVariantSelection(const TSharedPtr<FString>& InVariantSelection);
 
 public:
 	FString SetName;
@@ -24,10 +26,10 @@ private:
 	FUsdVariantSetsViewModel* Owner;
 };
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdVariantSetsViewModel
+class FUsdVariantSetsViewModel
 {
 public:
-	void UpdateVariantSets(const UE::FUsdStageWeak& InUsdStage, const TCHAR* PrimPath);
+	UE_API void UpdateVariantSets(const UE::FUsdStageWeak& InUsdStage, const TCHAR* PrimPath);
 
 public:
 	UE::FUsdStageWeak UsdStage;
@@ -35,3 +37,5 @@ public:
 
 	TArray<TSharedPtr<FUsdVariantSetViewModel>> VariantSets;
 };
+
+#undef UE_API

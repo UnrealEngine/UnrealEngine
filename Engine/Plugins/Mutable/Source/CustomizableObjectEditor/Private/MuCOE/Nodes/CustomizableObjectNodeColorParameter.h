@@ -6,14 +6,16 @@
 
 #include "CustomizableObjectNodeColorParameter.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
 class UObject;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeColorParameter : public UCustomizableObjectNodeParameter
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeColorParameter : public UCustomizableObjectNodeParameter
 {
 public:
 	GENERATED_BODY()
@@ -22,9 +24,10 @@ public:
 	FLinearColor DefaultValue = FLinearColor(1, 1, 1, 1);
 
 	// Begin EdGraphNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 };
 
+#undef UE_API

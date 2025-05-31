@@ -38,7 +38,7 @@ public:
 		AddColumn(MakeShared<InColumnType>(), ENavigationToolExtensionPosition::Before, NAME_None);
 	}
 
-	SEQUENCENAVIGATOR_API void AddColumn(const TSharedPtr<FNavigationToolColumn>& InNewColumn
+	void AddColumn(const TSharedPtr<FNavigationToolColumn>& InNewColumn
 		, const ENavigationToolExtensionPosition InPosition = ENavigationToolExtensionPosition::After)
 	{
 		AddColumn(InNewColumn, InPosition, NAME_None);

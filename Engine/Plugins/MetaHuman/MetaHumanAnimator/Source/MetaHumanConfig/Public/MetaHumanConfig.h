@@ -7,16 +7,18 @@
 
 #include "MetaHumanConfig.generated.h"
 
+#define UE_API METAHUMANCONFIG_API
 
 
-class METAHUMANCONFIG_API FMetaHumanConfig
+
+class FMetaHumanConfig
 {
 public:
 
 	/** Gets the config directory and user-friendly display name associated with some capture data */
-	static bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, FString& OutDisplayName);
-	static bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, UMetaHumanConfig*& OutConfig);
-	static bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, FString& OutDisplayName, UMetaHumanConfig*& OutConfig);
+	static UE_API bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, FString& OutDisplayName);
+	static UE_API bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, UMetaHumanConfig*& OutConfig);
+	static UE_API bool GetInfo(class UCaptureData* InCaptureData, const FString& InComponent, FString& OutDisplayName, UMetaHumanConfig*& OutConfig);
 };
 
 
@@ -37,29 +39,29 @@ enum class EMetaHumanConfigType : uint8
 *   Holds configuration info used by other MetaHuman components.
 *
 */
-UCLASS()
-class METAHUMANCONFIG_API UMetaHumanConfig : public UObject
+UCLASS(MinimalAPI)
+class UMetaHumanConfig : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Import")
-	bool ReadFromDirectory(const FString& InPath);
+	UE_API bool ReadFromDirectory(const FString& InPath);
 
-	FString GetSolverTemplateData() const;
-	FString GetSolverConfigData() const;
-	FString GetSolverDefinitionsData() const;
-	FString GetSolverHierarchicalDefinitionsData() const;
-	FString GetSolverPCAFromDNAData() const;
+	UE_API FString GetSolverTemplateData() const;
+	UE_API FString GetSolverConfigData() const;
+	UE_API FString GetSolverDefinitionsData() const;
+	UE_API FString GetSolverHierarchicalDefinitionsData() const;
+	UE_API FString GetSolverPCAFromDNAData() const;
 
-	FString GetFittingTemplateData() const;
-	FString GetFittingConfigData() const;
-	FString GetFittingConfigTeethData() const;
-	FString GetFittingIdentityModelData() const;
-	FString GetFittingControlsData() const;
+	UE_API FString GetFittingTemplateData() const;
+	UE_API FString GetFittingConfigData() const;
+	UE_API FString GetFittingConfigTeethData() const;
+	UE_API FString GetFittingIdentityModelData() const;
+	UE_API FString GetFittingControlsData() const;
 
-	TArray<uint8> GetPredictiveGlobalTeethTrainingData() const;
-	TArray<uint8> GetPredictiveTrainingData() const;
+	UE_API TArray<uint8> GetPredictiveGlobalTeethTrainingData() const;
+	UE_API TArray<uint8> GetPredictiveTrainingData() const;
 
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Parameters")
 	EMetaHumanConfigType Type = EMetaHumanConfigType::Unspecified;
@@ -71,7 +73,7 @@ public:
 	FString Version;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 private:
@@ -92,17 +94,19 @@ private:
 	FByteBulkData PredictiveGlobalTeethTrainingData;
 	FByteBulkData PredictiveTrainingData;
 
-	bool Encrypt(const FString& InPlainText, FByteBulkData& OutCipherText) const;
-	bool Decrypt(const FByteBulkData& InCipherText, FString& OutPlainText) const;
+	UE_API bool Encrypt(const FString& InPlainText, FByteBulkData& OutCipherText) const;
+	UE_API bool Decrypt(const FByteBulkData& InCipherText, FString& OutPlainText) const;
 
-	FString DecryptToString(const FByteBulkData& InCipherText) const;
+	UE_API FString DecryptToString(const FByteBulkData& InCipherText) const;
 
-	UMetaHumanConfig* GetBaseConfig() const;
+	UE_API UMetaHumanConfig* GetBaseConfig() const;
 
-	bool VerifyFittingConfig(const FString& InFittingTemplateDataJson, const FString& InFittingConfigDataJson, const FString& InFittingConfigTeethDataJson, 
+	UE_API bool VerifyFittingConfig(const FString& InFittingTemplateDataJson, const FString& InFittingConfigDataJson, const FString& InFittingConfigTeethDataJson, 
 		const FString& InFittingIdentityModelDataJson, const FString& InFittingControlsDataJson, FString& OutErrorString) const;
 
-	bool VerifySolverConfig(const FString& InSolverTemplateDataJson, const FString& InSolverConfigDataJson, const FString& InSolverDefinitionsDataJson,
+	UE_API bool VerifySolverConfig(const FString& InSolverTemplateDataJson, const FString& InSolverConfigDataJson, const FString& InSolverDefinitionsDataJson,
 		const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const;
 
 };
+
+#undef UE_API

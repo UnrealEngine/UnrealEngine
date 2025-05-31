@@ -9,11 +9,13 @@
 
 #include "MetaHumanIdentityPromotedFrames.generated.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityPromotedFrame
 
-UCLASS(Abstract, BlueprintType)
-class METAHUMANIDENTITY_API UMetaHumanIdentityPromotedFrame
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UMetaHumanIdentityPromotedFrame
 	: public UObject
 {
 	GENERATED_BODY()
@@ -21,60 +23,60 @@ class METAHUMANIDENTITY_API UMetaHumanIdentityPromotedFrame
 public:
 
 	/** The default size to be used when capturing a promoted frame for tracking */
-	static const FIntPoint DefaultTrackerImageSize;
+	static UE_API const FIntPoint DefaultTrackerImageSize;
 
-	UMetaHumanIdentityPromotedFrame();
+	UE_API UMetaHumanIdentityPromotedFrame();
 
 public:
 
 	//~ UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 public:
 	/** Initialize the contour data for this frame with curves, specified in the config */
-	void InitializeMarkersFromParsedConfig(const FFrameTrackingContourData& InContourData, const FString& InConfigVersion);
+	UE_API void InitializeMarkersFromParsedConfig(const FFrameTrackingContourData& InContourData, const FString& InConfigVersion);
 
 	/** Updates the ContourData for curves initialized from the config. Bool controls if visibility and "curveModified" status should be updated*/
-	void UpdateContourDataFromFrameTrackingContours(const FFrameTrackingContourData& InContourData, bool bUpdateCurveStates = false) const;
+	UE_API void UpdateContourDataFromFrameTrackingContours(const FFrameTrackingContourData& InContourData, bool bUpdateCurveStates = false) const;
 
 	/** Updates the individual curves in contour data */
-	void UpdateContourDataForIndividualCurves(const FFrameTrackingContourData& InContourData) const;
+	UE_API void UpdateContourDataForIndividualCurves(const FFrameTrackingContourData& InContourData) const;
 
 	/** Returns true if all active curves are inside the viewport */
-	bool AreActiveCurvesValidForConforming(const FBox2D& InTexCanvas) const;
+	UE_API bool AreActiveCurvesValidForConforming(const FBox2D& InTexCanvas) const;
 
-	const FFrameTrackingContourData* GetFrameTrackingContourData() const;
+	UE_API const FFrameTrackingContourData* GetFrameTrackingContourData() const;
 
 	/** Return the Curve Data Controller for this frame */
-	TSharedPtr<class FMetaHumanCurveDataController> GetCurveDataController() const;
+	UE_API TSharedPtr<class FMetaHumanCurveDataController> GetCurveDataController() const;
 
 	/** Returns true if ContourData in ShapeAnnotation contains any curves that are active */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Tracking")
-	bool FrameContoursContainActiveData() const;
+	UE_API bool FrameContoursContainActiveData() const;
 
 	/** Returns true if this Promoted Frame has all the required information to track */
 	UFUNCTION(BlueprintPure, Category = "MetaHuman|Tracking")
-	bool CanTrack() const;
+	UE_API bool CanTrack() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Tracking")
-	bool IsTrackingOnChange() const;
+	UE_API bool IsTrackingOnChange() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Tracking")
-	bool IsTrackingManually() const;
+	UE_API bool IsTrackingManually() const;
 
 	UFUNCTION(BlueprintPure, Category = "MetaHuman|Navigation")
-	bool IsNavigationLocked() const;
+	UE_API bool IsNavigationLocked() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Navigation")
-	void SetNavigationLocked(bool bIsLocked);
+	UE_API void SetNavigationLocked(bool bIsLocked);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Navigation")
-	void ToggleNavigationLocked();
+	UE_API void ToggleNavigationLocked();
 
 	/** Returns true if the diagnostics associated with the promoted frame indicate a potential issue, and returns a warning message if so. Note that the thresholds
 	supplied for checking whether an issue exists are properties of UMetaHumanIdentityFace and can be obtained from there */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
-	bool DiagnosticsIndicatesProcessingIssue(float InMinimumDepthMapFaceCoverage, float InMinimumDepthMapFaceWidth, FText& OutDiagnosticsWarningMessage) const;
+	UE_API bool DiagnosticsIndicatesProcessingIssue(float InMinimumDepthMapFaceCoverage, float InMinimumDepthMapFaceWidth, FText& OutDiagnosticsWarningMessage) const;
 
 public:
 
@@ -128,25 +130,25 @@ public:
 
 enum EViewModeIndex : int;
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityCameraFrame
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityCameraFrame
 	: public UMetaHumanIdentityPromotedFrame
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanIdentityCameraFrame();
+	UE_API UMetaHumanIdentityCameraFrame();
 
 #if WITH_EDITOR
 	//~ UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
 public:
 
 	/** Returns the viewport transform as a FTransform object */
-	FTransform GetCameraTransform() const;
+	UE_API FTransform GetCameraTransform() const;
 
 	FSimpleDelegate& OnCameraTransformChanged()
 	{
@@ -154,7 +156,7 @@ public:
 	}
 
 	/** Returns the minimal view info for this camera frame */
-	FMinimalViewInfo GetMinimalViewInfo() const;
+	UE_API FMinimalViewInfo GetMinimalViewInfo() const;
 
 public:
 
@@ -191,8 +193,8 @@ private:
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityFootageFrame
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityFootageFrame
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityFootageFrame
 	: public UMetaHumanIdentityPromotedFrame
 {
 	GENERATED_BODY()
@@ -201,3 +203,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Frame")
 	int32 FrameNumber;
 };
+
+#undef UE_API

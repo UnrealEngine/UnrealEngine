@@ -7,6 +7,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "RHIGPUReadback.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
 * When the GPU finishes rendering a view we can copy the resulting data back to the CPU. Because the
 * buffer is still in use this requires flushing the RHI and stalling the GPU from doing any additional
@@ -16,25 +18,25 @@
 * available, so this SurfaceReader implements a trigger system to ensure we don't try to access the 
 * surface until it has been written to, combined with a round-robin of surfaces to avoid stalls.
 */
-struct MOVIERENDERPIPELINECORE_API FMoviePipelineSurfaceReader
+struct FMoviePipelineSurfaceReader
 	: public TSharedFromThis<FMoviePipelineSurfaceReader, ESPMode::ThreadSafe>
 {
 	/** Construct a surface reader with the given pixel format and size. This will be the output specification. */
-	FMoviePipelineSurfaceReader(EPixelFormat InPixelFormat, bool bInInvertAlpha);
+	UE_API FMoviePipelineSurfaceReader(EPixelFormat InPixelFormat, bool bInInvertAlpha);
 
-	~FMoviePipelineSurfaceReader();
+	UE_API ~FMoviePipelineSurfaceReader();
 
 	/** Initialize this reader so that it can be waited on. */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Wait until this surface is available for reuse. Used to stall if we've run out of available surfaces. */
-	void BlockUntilAvailable();
+	UE_API void BlockUntilAvailable();
 
 	/**
 	* Safely resets the state of the wait event. When doing latent surface reading sometimes we may want to just
 	* bail on reading a given frame. Should only be performed after flushing rendering commands.
 	*/
-	void Reset();
+	UE_API void Reset();
 
 	bool WasEverQueued() const { return bQueuedForCapture; }
 	bool IsAvailable() const { return AvailableEvent == nullptr; }
@@ -42,17 +44,17 @@ struct MOVIERENDERPIPELINECORE_API FMoviePipelineSurfaceReader
 	/**
 	* Issues a command to the GPU to copy the given SourceSurfaceSample to our local ReadbackTexture for this surface.
 	*/
-	void ResolveSampleToReadbackTexture_RenderThread(const FTextureRHIRef& SourceSurfaceSample);
+	UE_API void ResolveSampleToReadbackTexture_RenderThread(const FTextureRHIRef& SourceSurfaceSample);
 
 	/**
 	* Maps the ReadbackTexture to the CPU (which should have been resolved to before this point) and copies the data over.
 	*/
-	void CopyReadbackTexture_RenderThread(TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback, TSharedPtr<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload);
+	UE_API void CopyReadbackTexture_RenderThread(TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback, TSharedPtr<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload);
 
 protected:
 	friend struct FMoviePipelineSurfaceQueue;
 	/** Set up this surface to the specified width/height */
-	void ResizeImpl(uint32 Width, uint32 Height);
+	UE_API void ResizeImpl(uint32 Width, uint32 Height);
 
 protected:
 	/** Optional event that is triggered when the surface is no longer in use */
@@ -71,11 +73,11 @@ protected:
 	bool bInvertAlpha;
 };
 
-struct MOVIERENDERPIPELINECORE_API FMoviePipelineSurfaceQueue
+struct FMoviePipelineSurfaceQueue
 {
 public:
-	FMoviePipelineSurfaceQueue(FIntPoint InSurfaceSize, EPixelFormat InPixelFormat, uint32 InNumSurfaces, bool bInInvertAlpha);
-	~FMoviePipelineSurfaceQueue();
+	UE_API FMoviePipelineSurfaceQueue(FIntPoint InSurfaceSize, EPixelFormat InPixelFormat, uint32 InNumSurfaces, bool bInInvertAlpha);
+	UE_API ~FMoviePipelineSurfaceQueue();
 
 	// Movable
 	FMoviePipelineSurfaceQueue(FMoviePipelineSurfaceQueue&&) = default;
@@ -86,16 +88,16 @@ public:
 	FMoviePipelineSurfaceQueue& operator=(const FMoviePipelineSurfaceQueue&) = delete;
 public:
 
-	void OnRenderTargetReady_RenderThread(const FTextureRHIRef InRenderTarget, TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> InPayload, TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback);
+	UE_API void OnRenderTargetReady_RenderThread(const FTextureRHIRef InRenderTarget, TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> InPayload, TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback);
 
-	void BlockUntilAnyAvailable();
-	void Shutdown();
+	UE_API void BlockUntilAnyAvailable();
+	UE_API void Shutdown();
 
 	/** Updates the stored last used frame to be the current frame */
-	void UpdateLastUsedFrame();
+	UE_API void UpdateLastUsedFrame();
 
 	/** Returns true if the amount of frames between the current frame and the last used frame is greater than a specific threshold */
-	bool IsStale() const;
+	UE_API bool IsStale() const;
 	
 private:
 	struct FResolveSurface
@@ -126,3 +128,5 @@ private:
 	/** The last frame this surface was used. Surfaces that haven't been used for a certain number of frames are cleaned up */
 	uint64 LastUsedFrame;
 };
+
+#undef UE_API

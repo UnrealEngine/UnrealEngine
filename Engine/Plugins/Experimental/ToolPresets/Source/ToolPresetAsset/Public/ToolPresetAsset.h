@@ -11,10 +11,12 @@
 
 #include "ToolPresetAsset.generated.h"
 
+#define UE_API TOOLPRESETASSET_API
+
 #define LOCTEXT_NAMESPACE "ToolPresetAsset"
 
 USTRUCT(BlueprintType)
-struct TOOLPRESETASSET_API FInteractiveToolPresetDefinition
+struct FInteractiveToolPresetDefinition
 {
 	GENERATED_BODY()
 public:
@@ -27,13 +29,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ToolPresetAsset", meta = (EditorConfig))
 	FString Tooltip;
 
-	bool IsValid() const;
-	void SetStoredPropertyData(TArray<UObject*>& Properties);
-	void LoadStoredPropertyData(TArray<UObject*>& Properties);
+	UE_API bool IsValid() const;
+	UE_API void SetStoredPropertyData(TArray<UObject*>& Properties);
+	UE_API void LoadStoredPropertyData(TArray<UObject*>& Properties);
 };
 
 USTRUCT(BlueprintType)
-struct TOOLPRESETASSET_API FInteractiveToolPresetStore
+struct FInteractiveToolPresetStore
 {
 	GENERATED_BODY()
 public:
@@ -50,8 +52,8 @@ public:
 /**
  * Implements an asset that can be used to store tool settings as a named preset
  */
-UCLASS(BlueprintType, hidecategories=(Object), EditorConfig = "UInteractiveToolsPresetCollectionAsset_DefaultCollection")
-class TOOLPRESETASSET_API UInteractiveToolsPresetCollectionAsset 
+UCLASS(MinimalAPI, BlueprintType, hidecategories=(Object), EditorConfig = "UInteractiveToolsPresetCollectionAsset_DefaultCollection")
+class UInteractiveToolsPresetCollectionAsset 
 	: public UEditorConfigBase
 {
 	GENERATED_BODY()
@@ -73,8 +75,8 @@ public:
 };
 
 
-UCLASS(hidecategories = Object)
-class TOOLPRESETASSET_API UInteractiveToolsPresetCollectionAssetFactory : public UFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class UInteractiveToolsPresetCollectionAssetFactory : public UFactory
 {
 	GENERATED_BODY()
 
@@ -125,3 +127,5 @@ public:
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

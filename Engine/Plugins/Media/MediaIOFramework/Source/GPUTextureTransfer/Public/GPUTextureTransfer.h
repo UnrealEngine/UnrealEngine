@@ -19,7 +19,7 @@ namespace UE::GPUTextureTransfer
 
 	using FLoggingCallbackPtr = void(*)(const TCHAR* Format, ...);
 
-	struct GPUTEXTURETRANSFER_API FInitializeDMAArgs
+	struct FInitializeDMAArgs
 	{
 		/** Which RHI is being used. */
 		ERHI RHI = ERHI::Invalid;
@@ -41,7 +41,7 @@ namespace UE::GPUTextureTransfer
 		PF_10Bit
 	};
 
-	struct GPUTEXTURETRANSFER_API FRegisterDMABufferArgs
+	struct FRegisterDMABufferArgs
 	{
 		void* Buffer = nullptr;
 		uint32 Width = 0;
@@ -50,7 +50,7 @@ namespace UE::GPUTextureTransfer
 		EPixelFormat PixelFormat = EPixelFormat::PF_8Bit;
 	};
 
-	struct GPUTEXTURETRANSFER_API FRegisterDMATextureArgs
+	struct FRegisterDMATextureArgs
 	{
 		FRHITexture* RHITexture = nullptr;
 		void* RHIResourceMemory = nullptr; // Vulkan only
@@ -69,7 +69,7 @@ namespace UE::GPUTextureTransfer
 		CPU_TO_GPU
 	};
 
-	class GPUTEXTURETRANSFER_API ITextureTransfer
+	class ITextureTransfer
 	{
 	public:
 		virtual ~ITextureTransfer() {};

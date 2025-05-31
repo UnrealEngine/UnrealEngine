@@ -66,8 +66,8 @@ public:
 	NIAGARAEDITOR_API void RegisterInstancedCustomPropertyLayout(UStruct* Class, FOnGetDetailCustomizationInstance DetailLayoutDelegate);
 	NIAGARAEDITOR_API void RegisterInstancedCustomPropertyTypeLayout(FName PropertyTypeName, FOnGetPropertyTypeCustomizationInstance PropertyTypeLayoutDelegate, TSharedPtr<IPropertyTypeIdentifier> Identifier = nullptr);
 
-	NIAGARAEDITOR_API UObject* GetObject() const { return WeakObject.Get(); }
-	NIAGARAEDITOR_API TSharedPtr<FStructOnScope> GetDisplayedStruct() const { return DisplayedStruct; }
+	UObject* GetObject() const { return WeakObject.Get(); }
+	TSharedPtr<FStructOnScope> GetDisplayedStruct() const { return DisplayedStruct; }
 
 	//~ FNotifyHook interface
 	NIAGARAEDITOR_API virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;

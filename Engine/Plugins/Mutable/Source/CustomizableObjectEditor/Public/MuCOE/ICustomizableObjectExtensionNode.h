@@ -10,8 +10,8 @@
 class FExtensionDataCompilerInterface;
 
 /** Customizable Object graph nodes that output FExtensionData should implement this interface */
-UINTERFACE()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectExtensionNode : public UInterface
+UINTERFACE(MinimalAPI)
+class UCustomizableObjectExtensionNode : public UInterface
 {
 	GENERATED_BODY()
 };

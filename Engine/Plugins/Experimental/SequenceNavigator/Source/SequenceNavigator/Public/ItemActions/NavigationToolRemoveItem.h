@@ -5,6 +5,8 @@
 #include "NavigationToolItemAction.h"
 #include "Items/NavigationToolItemParameters.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 namespace UE::SequenceNavigator
 {
 
@@ -13,16 +15,16 @@ class FNavigationTool;
 /**
  * Item Action responsible for removing/unregistering items from the tree
  */
-class SEQUENCENAVIGATOR_API FNavigationToolRemoveItem : public INavigationToolAction
+class FNavigationToolRemoveItem : public INavigationToolAction
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolRemoveItem, INavigationToolAction);
 
-	FNavigationToolRemoveItem(const FNavigationToolRemoveItemParams& InRemoveItemParams);
+	UE_API FNavigationToolRemoveItem(const FNavigationToolRemoveItemParams& InRemoveItemParams);
 
 	//~ Begin INavigationToolAction
-	virtual void Execute(FNavigationTool& InTool) override;
-	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
+	UE_API virtual void Execute(FNavigationTool& InTool) override;
+	UE_API virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
 	//~ End INavigationToolAction
 
 protected:
@@ -30,3 +32,5 @@ protected:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

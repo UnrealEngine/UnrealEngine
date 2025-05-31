@@ -7,12 +7,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeColour.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Select different color subgraphs based on active tags. */
-    class MUTABLETOOLS_API NodeColourVariation : public NodeColour
+    class NodeColourVariation : public NodeColour
     {
 	public:
 
@@ -39,9 +41,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 	
 	};
 
 
 } // namespace mu
+
+#undef UE_API

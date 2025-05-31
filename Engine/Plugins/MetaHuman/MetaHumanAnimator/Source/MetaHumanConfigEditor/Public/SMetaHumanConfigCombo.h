@@ -7,9 +7,11 @@
 #include "Widgets/Input/SComboBox.h"
 #include "PropertyHandle.h"
 
+#define UE_API METAHUMANCONFIGEDITOR_API
 
 
-class METAHUMANCONFIGEDITOR_API SMetaHumanConfigCombo : public SCompoundWidget
+
+class SMetaHumanConfigCombo : public SCompoundWidget
 {
 public:
 
@@ -20,15 +22,15 @@ public:
 
 	typedef TSharedPtr<FAssetData> FComboItemType;
 
-	void Construct(const FArguments& InArgs, EMetaHumanConfigType InMetaHumanConfigType, TObjectPtr<UObject> InPropertyOwner, TSharedPtr<IPropertyHandle> InProperty);
+	UE_API void Construct(const FArguments& InArgs, EMetaHumanConfigType InMetaHumanConfigType, TObjectPtr<UObject> InPropertyOwner, TSharedPtr<IPropertyHandle> InProperty);
 
-	TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption);
+	UE_API TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption);
 
-	void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type);
+	UE_API void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type);
 
-	FText GetCurrentItemLabel() const;
+	UE_API FText GetCurrentItemLabel() const;
 
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 private:
 
@@ -37,3 +39,5 @@ private:
 	TSharedPtr<IPropertyHandle> Property;
 	TSharedPtr<SComboBox<FComboItemType>> Combo;
 };
+
+#undef UE_API

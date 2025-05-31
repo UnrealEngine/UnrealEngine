@@ -7,6 +7,8 @@
 #include "TrackerOpticalFlowConfiguration.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 class UDNAAsset;
 class IMetaHumanFaceTrackerInterface;
 class IDepthGeneratorInterface;
@@ -17,7 +19,7 @@ namespace UE::MetaHuman::Pipeline
 
 class FUEImageDataType;
 
-class METAHUMANPIPELINE_API FFaceTrackerNodeBase
+class FFaceTrackerNodeBase
 {
 public:
 
@@ -56,26 +58,26 @@ protected:
 	TSharedPtr<IMetaHumanFaceTrackerInterface> Tracker = nullptr;
 };
 
-class METAHUMANPIPELINE_API FFaceTrackerStereoNode : public FNode, public FFaceTrackerNodeBase
+class FFaceTrackerStereoNode : public FNode, public FFaceTrackerNodeBase
 {
 public:
 
-	FFaceTrackerStereoNode(const FString& InName);
+	UE_API FFaceTrackerStereoNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 };
 
-class METAHUMANPIPELINE_API FFaceTrackerIPhoneNode : public FNode, public FFaceTrackerNodeBase
+class FFaceTrackerIPhoneNode : public FNode, public FFaceTrackerNodeBase
 {
 public:
 
-	FFaceTrackerIPhoneNode(const FString& InName);
+	UE_API FFaceTrackerIPhoneNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	int32 NumberOfFrames = 0;
 	bool bSkipDiagnostics = false;
@@ -88,24 +90,24 @@ protected:
 // The managed node is a version of the above that take care of loading the correct config
 // rather than these being specified by an externally.
 
-class METAHUMANPIPELINE_API FFaceTrackerIPhoneManagedNode : public FFaceTrackerIPhoneNode
+class FFaceTrackerIPhoneManagedNode : public FFaceTrackerIPhoneNode
 {
 public:
 
-	FFaceTrackerIPhoneManagedNode(const FString& InName);
+	UE_API FFaceTrackerIPhoneManagedNode(const FString& InName);
 };
 
 // A node for calculating depth from stereo images
 
-class METAHUMANPIPELINE_API FDepthGenerateNode : public FNode
+class FDepthGenerateNode : public FNode
 {
 public:
 
-	FDepthGenerateNode(const FString& InName);
+	UE_API FDepthGenerateNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	TArray<FCameraCalibration> Calibrations;
 	TRange<float> DistanceRange;
@@ -123,15 +125,15 @@ protected:
 
 // A node for calculating optical flow
 
-class METAHUMANPIPELINE_API FFlowNode : public FNode
+class FFlowNode : public FNode
 {
 public:
 
-	FFlowNode(const FString& InName);
+	UE_API FFlowNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FString SolverConfigData;
 
@@ -153,3 +155,5 @@ private:
 };
 
 }
+
+#undef UE_API

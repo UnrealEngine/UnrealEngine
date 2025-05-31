@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeTextureToChannels.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -14,26 +16,26 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureToChannels : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTextureToChannels : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 	
 	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
-	UEdGraphPin* InputPin() const;
+	UE_API UEdGraphPin* InputPin() const;
 
 	UEdGraphPin* RPin() const
 	{
@@ -60,3 +62,4 @@ private:
 	FEdGraphPinReference InputPinReference;
 };
 
+#undef UE_API

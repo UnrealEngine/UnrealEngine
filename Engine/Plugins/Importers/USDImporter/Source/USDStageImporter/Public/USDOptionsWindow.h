@@ -7,10 +7,12 @@
 
 #include "UsdWrappers/ForwardDeclarations.h"
 
+#define UE_API USDSTAGEIMPORTER_API
+
 /**
  * Slate window used to show import/export options for the USDImporter plugin
  */
-class USDSTAGEIMPORTER_API SUsdOptionsWindow : public SCompoundWidget
+class SUsdOptionsWindow : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SUsdOptionsWindow)
@@ -25,21 +27,21 @@ public:
 
 public:
 	// Show the options window with the given text
-	static bool ShowOptions(UObject& OptionsObject, const FText& WindowTitle, const FText& AcceptText, const UE::FUsdStage* Stage = nullptr);
+	static UE_API bool ShowOptions(UObject& OptionsObject, const FText& WindowTitle, const FText& AcceptText, const UE::FUsdStage* Stage = nullptr);
 
 	// Shortcut functions that show the standard import/export text
-	static bool ShowImportOptions(UObject& OptionsObject, const UE::FUsdStage* StageToImport);
-	static bool ShowExportOptions(UObject& OptionsObject);
+	static UE_API bool ShowImportOptions(UObject& OptionsObject, const UE::FUsdStage* StageToImport);
+	static UE_API bool ShowExportOptions(UObject& OptionsObject);
 
-	void Construct(const FArguments& InArgs);
-	virtual bool SupportsKeyboardFocus() const override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual bool SupportsKeyboardFocus() const override;
 
-	FReply OnAccept();
-	FReply OnCancel();
+	UE_API FReply OnAccept();
+	UE_API FReply OnCancel();
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	bool UserAccepted() const;
-	TArray<FString> GetSelectedFullPrimPaths() const;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API bool UserAccepted() const;
+	UE_API TArray<FString> GetSelectedFullPrimPaths() const;
 
 private:
 	UObject* OptionsObject;
@@ -50,3 +52,5 @@ private:
 	FText AcceptText;
 	bool bAccepted;
 };
+
+#undef UE_API

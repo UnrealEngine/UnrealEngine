@@ -6,22 +6,24 @@
 
 #include "MetaHumanMovieSceneMediaTrack.generated.h"
 
+#define UE_API METAHUMANSEQUENCER_API
+
 /**
  * Implements a MovieSceneMediaTrack customized for the MetaHumanPerformance plugin
  */
-UCLASS()
-class METAHUMANSEQUENCER_API UMetaHumanMovieSceneMediaTrack
+UCLASS(MinimalAPI)
+class UMetaHumanMovieSceneMediaTrack
 	: public UMovieSceneMediaTrack
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanMovieSceneMediaTrack(const FObjectInitializer& InObjectInitializer);
+	UE_API UMetaHumanMovieSceneMediaTrack(const FObjectInitializer& InObjectInitializer);
 
 	//~ UMovieSceneMediaTrack interface
-	virtual UMovieSceneSection* AddNewMediaSourceOnRow(UMediaSource& MediaSource, FFrameNumber Time, int32 RowIndex) override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
-	virtual void RemoveAllAnimationData() override;
+	UE_API virtual UMovieSceneSection* AddNewMediaSourceOnRow(UMediaSource& MediaSource, FFrameNumber Time, int32 RowIndex) override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
+	UE_API virtual void RemoveAllAnimationData() override;
 
 #if WITH_EDITORONLY_DATA
 
@@ -30,12 +32,12 @@ public:
 	/**
 	 * Get the height of this track's rows
 	 */
-	float GetRowHeight() const;
+	UE_API float GetRowHeight() const;
 
 	/**
 	 * Set the height of this track's rows
 	 */
-	void SetRowHeight(int32 NewRowHeight);
+	UE_API void SetRowHeight(int32 NewRowHeight);
 
 private:
 	/** The minimum height for resizable media tracks */
@@ -47,3 +49,5 @@ private:
 
 #endif
 };
+
+#undef UE_API

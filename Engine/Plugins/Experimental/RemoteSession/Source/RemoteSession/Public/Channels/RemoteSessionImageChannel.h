@@ -6,6 +6,8 @@
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeBool.h"
 
+#define UE_API REMOTESESSION_API
+
 enum class ERemoteSessionChannelMode : int32;
 
 
@@ -16,7 +18,7 @@ class IRemoteSessionImageProvider;
 class UTexture2D;
 class IBackChannelPacket;
 
-class REMOTESESSION_API IRemoteSessionImageProvider
+class IRemoteSessionImageProvider
 {
 public:
 	virtual ~IRemoteSessionImageProvider() = default;
@@ -63,7 +65,7 @@ struct FRemoteSessionImageReceiveStats
  *	A channel that takes an image (created by an IRemoteSessionImageProvider), then sends it to the client (with a FRemoteSessionImageSender).
  *	On the client images are decoded into a double-buffered texture that can be accessed via GetHostScreen.
  */
-class REMOTESESSION_API FRemoteSessionImageChannel : public IRemoteSessionChannel, FRunnable
+class FRemoteSessionImageChannel : public IRemoteSessionChannel, FRunnable
 {
 public:
 
@@ -98,24 +100,24 @@ public:
 
 public:
 
-	FRemoteSessionImageChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
+	UE_API FRemoteSessionImageChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
 
-	~FRemoteSessionImageChannel();
+	UE_API ~FRemoteSessionImageChannel();
 
 	/** Tick this channel */
-	virtual void Tick(const float InDeltaTime) override;
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	/** Get the client Texture2D to display */
-	UTexture2D* GetHostScreen() const;
+	UE_API UTexture2D* GetHostScreen() const;
 
 	/** Set the ImageProvider that will produce the images that will be sent to the client */
-	void SetImageProvider(TSharedPtr<IRemoteSessionImageProvider> ImageProvider);
+	UE_API void SetImageProvider(TSharedPtr<IRemoteSessionImageProvider> ImageProvider);
 
 	/** Sets up an image provider that mirrors the games framebuffer. WIll be the default if no ImageProvider is set. */
-	void SetFramebufferAsImageProvider();
+	UE_API void SetFramebufferAsImageProvider();
 
 	/** Set the jpg compression quality */
-	void SetCompressQuality(int32 InQuality);
+	UE_API void SetCompressQuality(int32 InQuality);
 
 	/** Return the image sender connected to the clients */
 	TSharedPtr<FRemoteSessionImageChannel::FImageSender, ESPMode::ThreadSafe> GetImageSender() { return ImageSender; }
@@ -137,10 +139,10 @@ protected:
 	TSharedPtr<IRemoteSessionImageProvider> ImageProvider;
 
 	/** Bound to receive incoming images */
-	void ReceiveHostImage(IBackChannelPacket& Message);
+	UE_API void ReceiveHostImage(IBackChannelPacket& Message);
 
 	/** Creates a texture to receive images into */
-	void CreateTexture(const int32 InSlot, const int32 InWidth, const int32 InHeight);
+	UE_API void CreateTexture(const int32 InSlot, const int32 InWidth, const int32 InHeight);
 	
 	struct FImageData
 	{
@@ -173,14 +175,14 @@ protected:
 	int32 LastDecodedImageIndex;
 
 	/** Decode the incoming images on a dedicated thread */
-	void ProcessIncomingTextures();
+	UE_API void ProcessIncomingTextures();
 
 protected:
 	
 	/** Background thread for decoding incoming images */
-	uint32 Run();
-	void StartBackgroundThread();
-	void ExitBackgroundThread();
+	UE_API uint32 Run();
+	UE_API void StartBackgroundThread();
+	UE_API void ExitBackgroundThread();
 
 	FRunnableThread*	BackgroundThread;
 	FEvent *			ScreenshotEvent;
@@ -191,3 +193,5 @@ protected:
 
 	FRemoteSessionImageReceiveStats	ReceiveStats;
 };
+
+#undef UE_API

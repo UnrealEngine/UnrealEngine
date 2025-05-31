@@ -5,25 +5,27 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_InputActionValueAccessor.generated.h"
 
+#define UE_API INPUTBLUEPRINTNODES_API
+
 class UInputAction;
 
-UCLASS()
-class INPUTBLUEPRINTNODES_API UK2Node_InputActionValueAccessor : public UK2Node_CallFunction
+UCLASS(MinimalAPI)
+class UK2Node_InputActionValueAccessor : public UK2Node_CallFunction
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	//~ Begin EdGraphNode Interface
-	virtual void AllocateDefaultPins() override;
+	UE_API virtual void AllocateDefaultPins() override;
 	//~ End EdGraphNode Interface
 
 	//~ Begin UK2Node Interface
-	virtual UClass* GetDynamicBindingClass() const override;
-	virtual void RegisterDynamicBinding(class UDynamicBlueprintBinding* BindingObject) const override;
+	UE_API virtual UClass* GetDynamicBindingClass() const override;
+	UE_API virtual void RegisterDynamicBinding(class UDynamicBlueprintBinding* BindingObject) const override;
 	virtual bool IsNodePure() const override { return true; }
 	//~ End UK2Node Interface
 
-	void Initialize(const UInputAction* Action);
+	UE_API void Initialize(const UInputAction* Action);
 
 protected:
 	//~ Begin UK2Node_CallFunction interface
@@ -34,3 +36,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UInputAction> InputAction;
 };
+
+#undef UE_API

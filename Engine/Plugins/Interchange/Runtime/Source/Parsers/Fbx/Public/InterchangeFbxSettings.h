@@ -12,17 +12,19 @@
 
 #include "InterchangeFbxSettings.generated.h"
 
-UCLASS(config = Interchange, meta = (DisplayName = "FBX Settings"))
-class INTERCHANGEFBXPARSER_API UInterchangeFbxSettings : public UDeveloperSettings
+#define UE_API INTERCHANGEFBXPARSER_API
+
+UCLASS(MinimalAPI, config = Interchange, meta = (DisplayName = "FBX Settings"))
+class UInterchangeFbxSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	UInterchangeFbxSettings();
+	UE_API UInterchangeFbxSettings();
 
 	/** Search for a predefined property track, if the property has been found it returns it, otherwise we search for a custom property track*/
-	EInterchangePropertyTracks GetPropertyTrack(const FString& PropertyName) const;
+	UE_API EInterchangePropertyTracks GetPropertyTrack(const FString& PropertyName) const;
 
 	UPROPERTY(EditAnywhere, config, Category = "FBX | Property Tracks")
 	TMap<FString, EInterchangePropertyTracks > CustomPropertyTracks;
@@ -30,3 +32,5 @@ public:
 private:
 	TMap<FString, EInterchangePropertyTracks > PredefinedPropertyTracks;
 };
+
+#undef UE_API

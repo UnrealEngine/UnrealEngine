@@ -20,9 +20,9 @@ class ISequenceMutableExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(ISequenceMutableExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual EItemSequenceMuteState GetMuteState() const = 0;
+	virtual EItemSequenceMuteState GetMuteState() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual void SetIsMuted(const bool bInIsMuted) = 0;
+	virtual void SetIsMuted(const bool bInIsMuted) = 0;
 };
 
 } // namespace UE::SequenceNavigator

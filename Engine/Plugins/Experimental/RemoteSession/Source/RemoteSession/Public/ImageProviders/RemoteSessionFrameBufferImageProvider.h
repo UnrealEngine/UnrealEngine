@@ -4,6 +4,8 @@
 
 #include "Channels/RemoteSessionImageChannel.h"
 
+#define UE_API REMOTESESSION_API
+
 class FThreadSafeCounter;
 
 
@@ -14,35 +16,35 @@ class SWindow;
 /**
  *	Use the FrameGrabber on the host to provide an image to the image channel.
  */
-class REMOTESESSION_API FRemoteSessionFrameBufferImageProvider : public IRemoteSessionImageProvider
+class FRemoteSessionFrameBufferImageProvider : public IRemoteSessionImageProvider
 {
 public:
 
-	FRemoteSessionFrameBufferImageProvider(TSharedPtr<FRemoteSessionImageChannel::FImageSender, ESPMode::ThreadSafe> ImageSender);
-	~FRemoteSessionFrameBufferImageProvider();
+	UE_API FRemoteSessionFrameBufferImageProvider(TSharedPtr<FRemoteSessionImageChannel::FImageSender, ESPMode::ThreadSafe> ImageSender);
+	UE_API ~FRemoteSessionFrameBufferImageProvider();
 
 	/** Specifies which viewport to capture */
-	void SetCaptureViewport(TSharedRef<FSceneViewport> Viewport);
+	UE_API void SetCaptureViewport(TSharedRef<FSceneViewport> Viewport);
 
 	/** Specifies the framerate at */
-	void SetCaptureFrameRate(int32 InFramerate);
+	UE_API void SetCaptureFrameRate(int32 InFramerate);
 
 	/** Tick this channel */
-	virtual void Tick(const float InDeltaTime) override;
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	/** Signals that the viewport was resized */
-	void OnViewportResized(FVector2D NewSize);
+	UE_API void OnViewportResized(FVector2D NewSize);
 
 protected:
 
 	/** Release the FrameGrabber */
-	void ReleaseFrameGrabber();
+	UE_API void ReleaseFrameGrabber();
 
 	/** When the window is destroyed */
-	void OnWindowClosedEvent(const TSharedRef<SWindow>&);
+	UE_API void OnWindowClosedEvent(const TSharedRef<SWindow>&);
 
 	/** Safely create the frame grabber */
-	void CreateFrameGrabber(TSharedRef<FSceneViewport> Viewport);
+	UE_API void CreateFrameGrabber(TSharedRef<FSceneViewport> Viewport);
 
 	TWeakPtr<FRemoteSessionImageChannel::FImageSender, ESPMode::ThreadSafe> ImageSender;
 
@@ -66,3 +68,4 @@ protected:
 };
 
 
+#undef UE_API

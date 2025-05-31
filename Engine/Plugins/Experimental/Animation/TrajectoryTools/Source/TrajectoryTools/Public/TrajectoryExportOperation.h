@@ -8,15 +8,17 @@
 #include "ScopedTransaction.h"
 #include "TrajectoryExportOperation.generated.h"
 
+#define UE_API TRAJECTORYTOOLS_API
+
 struct FGameplayTrajectory;
 class UAnimSequence;
 
 USTRUCT()
-struct TRAJECTORYTOOLS_API FTrajectoryExportSettings
+struct FTrajectoryExportSettings
 {
 	GENERATED_BODY()
 	
-	FTrajectoryExportSettings();
+	UE_API FTrajectoryExportSettings();
 	
 	/** Frame rate for the exported asset */
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -46,15 +48,15 @@ struct TRAJECTORYTOOLS_API FTrajectoryExportSettings
 	bool bShouldExportOnlyAnimatedBones = true;
 	
 	/** All export settings are valid and trajectory can be generated without issues from them */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** Reset trajectory to default values */
-	void Reset();
+	UE_API void Reset();
 };
 
 /** All information needed to create an asset for a trajectory */
 USTRUCT()
-struct TRAJECTORYTOOLS_API FTrajectoryExportAssetInfo
+struct FTrajectoryExportAssetInfo
 {
 	GENERATED_BODY()
 	
@@ -74,15 +76,15 @@ struct TRAJECTORYTOOLS_API FTrajectoryExportAssetInfo
 	UPROPERTY(VisibleAnywhere, Category = "Information")
 	FSoftObjectPath SkeletalMesh;
 
-	bool CanCreateAsset() const;
+	UE_API bool CanCreateAsset() const;
 	
-	void Reset();
+	UE_API void Reset();
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /** Data needed to run an "export" operation on a trajectory. */
-struct TRAJECTORYTOOLS_API FTrajectoryExportContext
+struct FTrajectoryExportContext
 {
 	/** Used when transforming trajectory data before saving/exporting it to an asset. */
 	FTrajectoryExportSettings Settings;
@@ -96,44 +98,46 @@ struct TRAJECTORYTOOLS_API FTrajectoryExportContext
 	/** Name of the object that we sourced the trajectory data from */
 	FString SourceObjectName;
 	
-	void Reset();
+	UE_API void Reset();
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 };
 
 /** Encapsulate ability to export a trajectory to the specified asset. */
-UCLASS()
-class TRAJECTORYTOOLS_API UTrajectoryExportOperation : public UObject
+UCLASS(MinimalAPI)
+class UTrajectoryExportOperation : public UObject
 {
 	GENERATED_BODY()
 	
 public:
 
 	// @todo: After having a general trajectory type, expose this to blueprint to allow for editor scripts, bp, etc to use this.
-	static void ExportTrajectory(FGameplayTrajectory* InTrajectory, const FTrajectoryExportSettings& InSettings, const FTrajectoryExportAssetInfo& InAssetInfo, const FString& InSourceObjectName);
+	static UE_API void ExportTrajectory(FGameplayTrajectory* InTrajectory, const FTrajectoryExportSettings& InSettings, const FTrajectoryExportAssetInfo& InAssetInfo, const FString& InSourceObjectName);
 	
 	/** Actually run the process to export the trajectory for the given context. */
-	void Run(const FTrajectoryExportContext& Context);
+	UE_API void Run(const FTrajectoryExportContext& Context);
 	
 private:
 
 	/** Clear any generated/saved info. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Create assets to export the trajectory data to. */
-	void GenerateAssets(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress);
+	UE_API void GenerateAssets(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress);
 
 	/** Output trajectory data to their respective assets. */
-	void ExportDataToAssets(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress) const;
+	UE_API void ExportDataToAssets(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress) const;
 
 	/** Output notifications of results. */
-	void NotifyUserOfResults(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress) const;
+	UE_API void NotifyUserOfResults(const FTrajectoryExportContext& Context, FScopedSlowTask& Progress) const;
 	
 	/** If user cancelled half way, cleanup all created asset(s). */
-	void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
+	UE_API void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
 
 	TWeakObjectPtr<UAnimSequence> GeneratedAsset = nullptr;
 	TWeakObjectPtr<UAnimSequence> AssetToProcess = nullptr;
 
 	TUniquePtr<FScopedTransaction> ActiveTransaction = nullptr;
 };
+
+#undef UE_API

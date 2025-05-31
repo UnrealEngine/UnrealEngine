@@ -4,18 +4,20 @@
 
 #include "AbcObject.h"
 
-class ALEMBICLIBRARY_API FAbcTransform : public IAbcObject
+#define UE_API ALEMBICLIBRARY_API
+
+class FAbcTransform : public IAbcObject
 {
 public:
-	FAbcTransform(const Alembic::AbcGeom::IXform& InTransform, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
+	UE_API FAbcTransform(const Alembic::AbcGeom::IXform& InTransform, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
 	virtual ~FAbcTransform() {}
 
 	/** Begin IAbcObject overrides */
-	virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;
-	virtual void SetFrameAndTime(const float InTime, const int32 FrameIndex, const EFrameReadFlags InFlags, const int32 TargetIndex = INDEX_NONE) final;
-	virtual FMatrix GetMatrix(const int32 FrameIndex) const final;
-	virtual bool HasConstantTransform() const final;
-	virtual void PurgeFrameData(const int32 FrameIndex) final;
+	UE_API virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;
+	UE_API virtual void SetFrameAndTime(const float InTime, const int32 FrameIndex, const EFrameReadFlags InFlags, const int32 TargetIndex = INDEX_NONE) final;
+	UE_API virtual FMatrix GetMatrix(const int32 FrameIndex) const final;
+	UE_API virtual bool HasConstantTransform() const final;
+	UE_API virtual void PurgeFrameData(const int32 FrameIndex) final;
 	/** End IAbcObject overrides */	
 public:
 	/** Flag whether or not this transformation object is identity constant */
@@ -31,3 +33,5 @@ protected:
 	/** Resident set of matrix values for this object, used for parallel reading of samples/frames */
 	FMatrix ResidentMatrices[MaxNumberOfResidentSamples];
 };
+
+#undef UE_API

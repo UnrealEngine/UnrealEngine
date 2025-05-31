@@ -9,6 +9,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -20,7 +22,7 @@ namespace mu
 
 
     /** Base class of any node that outputs a mesh. */
-	class MUTABLETOOLS_API NodeMesh : public Node
+	class NodeMesh : public Node
 	{
 	public:
 
@@ -35,10 +37,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
 
+#undef UE_API

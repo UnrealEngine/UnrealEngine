@@ -10,8 +10,8 @@
 /**
 * Base class for import data and options used when importing any asset from Alembic
 */
-UCLASS()
-class ALEMBICLIBRARY_API UAbcAssetImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UAbcAssetImportData : public UAssetImportData
 {
 	GENERATED_UCLASS_BODY()
 public:

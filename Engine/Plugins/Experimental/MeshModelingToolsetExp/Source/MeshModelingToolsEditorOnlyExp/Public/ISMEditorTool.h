@@ -16,6 +16,8 @@
 #include "BaseGizmos/CombinedTransformGizmo.h"
 #include "ISMEditorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class UBaseAxisTranslationGizmo;
 class UAxisAngleGizmo;
 class UDragAlignmentMechanic;
@@ -27,14 +29,14 @@ PREDECLARE_GEOMETRY(class FMeshSceneAdapter);
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UISMEditorToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -59,8 +61,8 @@ enum class EISMEditorTransformMode : uint8
 /**
  * Standard properties of the Transform Meshes operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UISMEditorToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -116,8 +118,8 @@ enum class EISMEditorToolActions
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorToolActionPropertySetBase : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UISMEditorToolActionPropertySetBase : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -125,13 +127,13 @@ public:
 
 	void Initialize(UISMEditorTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EISMEditorToolActions Action);
+	UE_API void PostAction(EISMEditorToolActions Action);
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorToolActionPropertySet : public UISMEditorToolActionPropertySetBase
+UCLASS(MinimalAPI)
+class UISMEditorToolActionPropertySet : public UISMEditorToolActionPropertySetBase
 {
 	GENERATED_BODY()
 public:
@@ -150,8 +152,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorToolReplacePropertySet : public UISMEditorToolActionPropertySetBase
+UCLASS(MinimalAPI)
+class UISMEditorToolReplacePropertySet : public UISMEditorToolActionPropertySetBase
 {
 	GENERATED_BODY()
 public:
@@ -168,34 +170,34 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UISMEditorTool : public UInteractiveTool, public IInteractiveToolCameraFocusAPI, public IClickBehaviorTarget
+UCLASS(MinimalAPI)
+class UISMEditorTool : public UInteractiveTool, public IInteractiveToolCameraFocusAPI, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void SetTargets(TArray<UInstancedStaticMeshComponent*> Components);
+	UE_API virtual void SetTargets(TArray<UInstancedStaticMeshComponent*> Components);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 
 
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
-	virtual void RequestAction(EISMEditorToolActions ActionType);
+	UE_API virtual void RequestAction(EISMEditorToolActions ActionType);
 
-	virtual void NotifySceneModified();
+	UE_API virtual void NotifySceneModified();
 
 
 	//
@@ -209,7 +211,7 @@ public:
 	TObjectPtr<URectangleMarqueeMechanic> RectangleMarqueeMechanic;
 
 protected:
-	void OnMarqueeRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
+	UE_API void OnMarqueeRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
 
 protected:
 	UPROPERTY()
@@ -234,7 +236,7 @@ protected:
 	TSharedPtr<UE::Geometry::FMeshSceneAdapter> MeshScene;
 	TArray<UE::Geometry::FAxisAlignedBox3d> AllMeshBoundingBoxes;
 	bool bMeshSceneDirty = false;
-	void RebuildMeshScene();
+	UE_API void RebuildMeshScene();
 
 	struct FSelectedInstance
 	{
@@ -244,34 +246,34 @@ protected:
 		bool operator==(const FSelectedInstance& Other) const { return Component == Other.Component && Index == Other.Index; }
 	};
 	TArray<FSelectedInstance> CurrentSelection;
-	void OnSelectionUpdated();
-	void UpdateSelectionInternal(const TArray<FSelectedInstance>& NewSelection, bool bEmitChange);
-	void UpdateSelectionFromUndoRedo(const TArray<FSelectedInstance>& NewSelection);
+	UE_API void OnSelectionUpdated();
+	UE_API void UpdateSelectionInternal(const TArray<FSelectedInstance>& NewSelection, bool bEmitChange);
+	UE_API void UpdateSelectionFromUndoRedo(const TArray<FSelectedInstance>& NewSelection);
 
 	bool bInActiveDrag = false;
 	bool bShiftModifier = false;
 	bool bCtrlModifier = false;
-	void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API void OnUpdateModifierState(int ModifierID, bool bIsOn);
 
 	EISMEditorTransformMode CurTransformMode;
-	void UpdateTransformMode(EISMEditorTransformMode NewMode);
-	void UpdateSetPivotModes(bool bEnableSetPivot);
-	void OnTransformCompleted();
+	UE_API void UpdateTransformMode(EISMEditorTransformMode NewMode);
+	UE_API void UpdateSetPivotModes(bool bEnableSetPivot);
+	UE_API void OnTransformCompleted();
 
-	void SetActiveGizmos_Single(bool bLocalRotations);
-	void SetActiveGizmos_PerObject();
-	void ResetActiveGizmos();
+	UE_API void SetActiveGizmos_Single(bool bLocalRotations);
+	UE_API void SetActiveGizmos_PerObject();
+	UE_API void ResetActiveGizmos();
 
 	EISMEditorToolActions PendingAction = EISMEditorToolActions::NoAction;
-	virtual void OnClearSelection();
-	virtual void OnDeleteSelection();
-	virtual void OnDuplicateSelection();
-	virtual void OnReplaceSelection();
+	UE_API virtual void OnClearSelection();
+	UE_API virtual void OnDeleteSelection();
+	UE_API virtual void OnDuplicateSelection();
+	UE_API virtual void OnReplaceSelection();
 
-	void UpdatePreviewGeometry();
+	UE_API void UpdatePreviewGeometry();
 
 
-	virtual void InternalNotifySceneModified(const TArray<UInstancedStaticMeshComponent*>& ComponentList, bool bAddToScene);
+	UE_API virtual void InternalNotifySceneModified(const TArray<UInstancedStaticMeshComponent*>& ComponentList, bool bAddToScene);
 
 	friend class FISMEditorSelectionChange;
 	friend class FISMEditorSceneChange;
@@ -279,24 +281,26 @@ protected:
 
 
 
-class MESHMODELINGTOOLSEDITORONLYEXP_API FISMEditorSelectionChange : public FToolCommandChange
+class FISMEditorSelectionChange : public FToolCommandChange
 {
 public:
 	TArray<UISMEditorTool::FSelectedInstance> OldSelection;
 	TArray<UISMEditorTool::FSelectedInstance> NewSelection;
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 };
 
 
 
-class MESHMODELINGTOOLSEDITORONLYEXP_API FISMEditorSceneChange : public FToolCommandChange
+class FISMEditorSceneChange : public FToolCommandChange
 {
 public:
 	TArray<UInstancedStaticMeshComponent*> Components;
 	bool bAdded;
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 };
+
+#undef UE_API

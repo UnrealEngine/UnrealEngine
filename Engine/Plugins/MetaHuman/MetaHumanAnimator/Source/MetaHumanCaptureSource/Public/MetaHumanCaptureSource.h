@@ -14,6 +14,8 @@
 
 #include "MetaHumanCaptureSource.generated.h"
 
+#define UE_API METAHUMANCAPTURESOURCE_API
+
 /** Capture Source Asset Type */
 UENUM()
 enum class EMetaHumanCaptureSourceType : uint8 // TODO: This name will be changed to ECaptureSourceType at some point
@@ -79,8 +81,8 @@ struct FMetaHumanCapturePerTakeVoidResult
 *   Performance asset to generate an Animation Sequence by automatically
 *   tracking facial features of the actor in the performance
 **/
-UCLASS(BlueprintType)
-class METAHUMANCAPTURESOURCE_API UMetaHumanCaptureSource
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanCaptureSource
 	: public UObject
 {
 	GENERATED_BODY()
@@ -143,8 +145,10 @@ public:
 private:
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
-	virtual void PostLoad();
+	UE_API virtual void PostLoad();
 };
+
+#undef UE_API

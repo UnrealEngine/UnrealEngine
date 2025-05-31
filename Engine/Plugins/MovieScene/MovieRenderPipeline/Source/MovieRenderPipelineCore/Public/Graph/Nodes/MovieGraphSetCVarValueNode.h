@@ -6,27 +6,29 @@
 
 #include "MovieGraphSetCVarValueNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** A node which can set a specific console variable's value. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphSetCVarValueNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphSetCVarValueNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
 	UMovieGraphSetCVarValueNode() = default;
 
-	virtual FString GetNodeInstanceName() const override;
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
-	virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const override;
+	UE_API virtual FString GetNodeInstanceName() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FText GetKeywords() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
@@ -45,3 +47,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_Value"))
 	float Value;
 };
+
+#undef UE_API

@@ -9,11 +9,13 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeRange.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that defines a string model parameter. */
-	class MUTABLETOOLS_API NodeStringParameter : public NodeString
+	class NodeStringParameter : public NodeString
 	{
 	public:
 
@@ -36,9 +38,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

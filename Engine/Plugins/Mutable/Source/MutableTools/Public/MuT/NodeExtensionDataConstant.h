@@ -7,13 +7,15 @@
 #include "MuR/RefCounted.h"
 #include "MuT/NodeExtensionData.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	//! Node that outputs a constant ExtensionData
 	//! \ingroup model
-	class MUTABLETOOLS_API NodeExtensionDataConstant : public NodeExtensionData
+	class NodeExtensionDataConstant : public NodeExtensionData
 	{
 	public:
 
@@ -41,9 +43,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

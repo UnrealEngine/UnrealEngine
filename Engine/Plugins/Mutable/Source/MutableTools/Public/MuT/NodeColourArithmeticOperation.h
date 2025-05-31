@@ -6,13 +6,15 @@
 #include "MuR/RefCounted.h"
 #include "MuT/NodeColour.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** Perform a per - component arithmetic operation between two colours. 
 	*/
-	class MUTABLETOOLS_API NodeColourArithmeticOperation : public NodeColour
+	class NodeColourArithmeticOperation : public NodeColour
 	{
 	public:
 
@@ -42,9 +44,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 	
 }
+
+#undef UE_API

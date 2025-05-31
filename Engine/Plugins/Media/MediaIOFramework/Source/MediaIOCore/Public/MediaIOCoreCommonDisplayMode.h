@@ -7,6 +7,8 @@
 #include "MediaIOCoreDefinitions.h"
 #include "Misc/FrameRate.h"
 
+#define UE_API MEDIAIOCORE_API
+
 struct FMediaIOCommonDisplayModeInfo
 {
 	int32 Width;
@@ -23,16 +25,18 @@ struct FMediaIOCommonDisplayModeResolutionInfo
 	FText Name;
 };
 
-struct MEDIAIOCORE_API FMediaIOCommonDisplayModes
+struct FMediaIOCommonDisplayModes
 {
-	static TArrayView<const FMediaIOCommonDisplayModeInfo> GetAllModes();
-	static TArrayView<const FMediaIOCommonDisplayModeResolutionInfo> GetAllResolutions();
+	static UE_API TArrayView<const FMediaIOCommonDisplayModeInfo> GetAllModes();
+	static UE_API TArrayView<const FMediaIOCommonDisplayModeResolutionInfo> GetAllResolutions();
 
-	static const FMediaIOCommonDisplayModeResolutionInfo* Find(int32 InWidth, int32 InHeight);
-	static const FMediaIOCommonDisplayModeInfo* Find(int32 InWidth, int32 InHeight, const FFrameRate& InFrameRate, EMediaIOStandardType InStandard);
+	static UE_API const FMediaIOCommonDisplayModeResolutionInfo* Find(int32 InWidth, int32 InHeight);
+	static UE_API const FMediaIOCommonDisplayModeInfo* Find(int32 InWidth, int32 InHeight, const FFrameRate& InFrameRate, EMediaIOStandardType InStandard);
 	static bool Contains(int32 InWidth, int32 InHeight) { return Find(InWidth, InHeight) != nullptr; }
 	static bool Contains(int32 InWidth, int32 InHeight, const FFrameRate& InFrameRate, EMediaIOStandardType InStandard) { return Find(InWidth, InHeight, InFrameRate, InStandard) != nullptr; }
 
-	static FText GetMediaIOCommonDisplayModeResolutionInfoName(int32 InWidth, int32 InHeight);
-	static FText GetMediaIOCommonDisplayModeInfoName(int32 InWidth, int32 InHeight, const FFrameRate& InFrameRate, EMediaIOStandardType InStandard);
+	static UE_API FText GetMediaIOCommonDisplayModeResolutionInfoName(int32 InWidth, int32 InHeight);
+	static UE_API FText GetMediaIOCommonDisplayModeInfoName(int32 InWidth, int32 InHeight, const FFrameRate& InFrameRate, EMediaIOStandardType InStandard);
 };
+
+#undef UE_API

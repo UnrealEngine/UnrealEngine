@@ -5,9 +5,11 @@
 #include "Graph/MovieGraphNode.h"
 #include "MovieGraphDebugNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** A node which configures various debug settings that may be useful when debugging an issue. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphDebugSettingNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphDebugSettingNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
@@ -17,10 +19,10 @@ public:
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override { return EMovieGraphBranchRestriction::Globals; }
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 public:
@@ -63,3 +65,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_UnrealInsightsTraceFileNameFormat"))
 	FString UnrealInsightsTraceFileNameFormat = TEXT("{sequence_name}_UnrealInsights");
 };
+
+#undef UE_API

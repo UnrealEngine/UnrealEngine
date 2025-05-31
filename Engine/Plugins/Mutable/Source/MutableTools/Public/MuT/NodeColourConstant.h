@@ -9,12 +9,14 @@
 #include "Math/Vector4.h"
 #include "Math/MathFwd.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node outputs a predefined colour value.
 	*/
-	class MUTABLETOOLS_API NodeColourConstant : public NodeColour
+	class NodeColourConstant : public NodeColour
 	{
 	public:
 
@@ -33,9 +35,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

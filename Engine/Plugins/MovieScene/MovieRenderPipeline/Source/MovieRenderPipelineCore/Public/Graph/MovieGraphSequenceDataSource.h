@@ -7,6 +7,8 @@
 
 #include "MovieGraphSequenceDataSource.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class ULevelSequence;
 class ALevelSequenceActor;
@@ -31,35 +33,35 @@ namespace UE::MovieGraph
 * the sequence hierarchy, not allowing overlapping Camera Cut sections), and then it will evaluate the level sequence
 * for the given time when rendering.
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphSequenceDataSource : public UMovieGraphDataSourceBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphSequenceDataSource : public UMovieGraphDataSourceBase
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphSequenceDataSource();
-	virtual void CacheDataPreJob(const FMovieGraphInitConfig& InInitConfig) override;
-	virtual void RestoreCachedDataPostJob() override;
-	virtual void UpdateShotList() override;
-	virtual FFrameRate GetTickResolution() const override;
-	virtual FFrameRate GetDisplayRate() const override;
-	virtual void SyncDataSourceTime(const FFrameTime& InTime) override;
-	virtual void PlayDataSource() override;
-	virtual void PauseDataSource() override;
-	virtual void StopDataSource() override;
-	virtual void JumpDataSource(const FFrameTime& InTimeToJumpTo) override;
-	virtual void CacheHierarchyForShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
-	virtual void RestoreHierarchyForShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
-	virtual void MuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
-	virtual void UnmuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
-	virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InLeftDeltaFrames, const int32 InLeftDeltaFramesUserPoV,
+	UE_API UMovieGraphSequenceDataSource();
+	UE_API virtual void CacheDataPreJob(const FMovieGraphInitConfig& InInitConfig) override;
+	UE_API virtual void RestoreCachedDataPostJob() override;
+	UE_API virtual void UpdateShotList() override;
+	UE_API virtual FFrameRate GetTickResolution() const override;
+	UE_API virtual FFrameRate GetDisplayRate() const override;
+	UE_API virtual void SyncDataSourceTime(const FFrameTime& InTime) override;
+	UE_API virtual void PlayDataSource() override;
+	UE_API virtual void PauseDataSource() override;
+	UE_API virtual void StopDataSource() override;
+	UE_API virtual void JumpDataSource(const FFrameTime& InTimeToJumpTo) override;
+	UE_API virtual void CacheHierarchyForShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
+	UE_API virtual void RestoreHierarchyForShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
+	UE_API virtual void MuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
+	UE_API virtual void UnmuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) override;
+	UE_API virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InLeftDeltaFrames, const int32 InLeftDeltaFramesUserPoV,
 		const int32 InRightDeltaFrames, const bool bInPrepass) override;
-	virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const override;
-	virtual void InitializeShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const FFrameTime& InEvalTime) override;
+	UE_API virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const override;
+	UE_API virtual void InitializeShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const FFrameTime& InEvalTime) override;
 protected:
-	void OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence);
-	void CacheLevelSequenceData(ULevelSequence* InSequence);
-	void OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
+	UE_API void OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence);
+	UE_API void CacheLevelSequenceData(ULevelSequence* InSequence);
+	UE_API void OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 
 protected:
 	UPROPERTY(Transient)
@@ -70,3 +72,5 @@ protected:
 
 	TSharedPtr<MoviePipeline::FCameraCutSubSectionHierarchyNode> CachedSequenceHierarchyRoot;
 };
+
+#undef UE_API

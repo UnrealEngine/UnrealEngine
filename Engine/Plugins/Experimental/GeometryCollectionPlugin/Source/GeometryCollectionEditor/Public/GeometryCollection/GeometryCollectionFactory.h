@@ -11,6 +11,8 @@
 
 #include "GeometryCollectionFactory.generated.h"
 
+#define UE_API GEOMETRYCOLLECTIONEDITOR_API
+
 class UGeometryCollection;
 class UGeometryCollectionComponent;
 
@@ -20,17 +22,18 @@ typedef TTuple<const UGeometryCollection *, const UGeometryCollectionComponent *
 * Factory for Simple Cube
 */
 
-UCLASS()
-class GEOMETRYCOLLECTIONEDITOR_API UGeometryCollectionFactory : public UFactory
+UCLASS(MinimalAPI)
+class UGeometryCollectionFactory : public UFactory
 {
     GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	//~ Begin UFactory Interface	
 
-	static UGeometryCollection* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
+	static UE_API UGeometryCollection* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
 
 };
 
 
+#undef UE_API

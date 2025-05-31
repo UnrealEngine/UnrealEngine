@@ -542,7 +542,7 @@ public:
 	NIAGARAEDITOR_API float GetExposureValue() const;
 	NIAGARAEDITOR_API void SetAutoExposureValue(bool bInUseAutoExposure);
 
-	NIAGARAEDITOR_API bool GetForceSilentLoadingOfCachedAssets() const { return bForceSilentLoadingOfCachedAssets; }
+	bool GetForceSilentLoadingOfCachedAssets() const { return bForceSilentLoadingOfCachedAssets; }
 
 	NIAGARAEDITOR_API EGraphZoomLimitHandling GetScriptEditorZoomLimitHandling() const;
 

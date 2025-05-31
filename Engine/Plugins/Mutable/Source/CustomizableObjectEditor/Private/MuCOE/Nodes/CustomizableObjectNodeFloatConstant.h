@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeFloatConstant.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class SOverlay;
@@ -61,32 +63,33 @@ private:
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeFloatConstant : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeFloatConstant : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeFloatConstant();
+	UE_API UCustomizableObjectNodeFloatConstant();
 
 	/**  */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DontUpdateWhileEditing))
 	float Value;
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsAffectedByLOD() const override { return false; }
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Creates the SGraph Node widget for the thumbnail
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
 	// Determines if the Node is collapsed or not
 	bool bCollapsed;
 };
 
+#undef UE_API

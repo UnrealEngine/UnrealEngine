@@ -5,6 +5,8 @@
 #include "RemoteSessionChannel.h"
 #include "XRTrackingSystemBase.h"
 
+#define UE_API REMOTESESSION_API
+
 class IXRTrackingSystem;
 enum class ERemoteSessionChannelMode : int32;
 enum class EXRTrackedDeviceType : uint8;
@@ -12,7 +14,7 @@ enum class EXRTrackedDeviceType : uint8;
 class FBackChannelOSCDispatch;
 class IBackChannelPacket;
 
-class REMOTESESSION_API FXRTrackingProxy :
+class FXRTrackingProxy :
 	public FXRTrackingSystemBase
 {
 public:
@@ -26,28 +28,28 @@ public:
 	virtual void ResetOrientationAndPosition(float Yaw = 0.f) override { }
 	virtual float GetWorldToMetersScale() const override { return 100.f; }
 
-	virtual bool EnumerateTrackedDevices(TArray<int32>& OutDevices, EXRTrackedDeviceType Type) override;
-	virtual bool GetCurrentPose(int32 DeviceId, FQuat& OutOrientation, FVector& OutPosition) override;
-	virtual FName GetSystemName() const override;
+	UE_API virtual bool EnumerateTrackedDevices(TArray<int32>& OutDevices, EXRTrackedDeviceType Type) override;
+	UE_API virtual bool GetCurrentPose(int32 DeviceId, FQuat& OutOrientation, FVector& OutPosition) override;
+	UE_API virtual FName GetSystemName() const override;
 	virtual int32 GetXRSystemFlags() const override { return 0; }
 };
 
-class REMOTESESSION_API FRemoteSessionXRTrackingChannel :
+class FRemoteSessionXRTrackingChannel :
 	public IRemoteSessionChannel
 {
 public:
 
-	FRemoteSessionXRTrackingChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
+	UE_API FRemoteSessionXRTrackingChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
 
-	virtual ~FRemoteSessionXRTrackingChannel();
+	UE_API virtual ~FRemoteSessionXRTrackingChannel();
 
-	virtual void Tick(const float InDeltaTime) override;
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	/** Sends the current location and rotation for the XRTracking system to the remote */
-	void SendXRTracking();
+	UE_API void SendXRTracking();
 
 	/** Handles data coming from the client */
-	void ReceiveXRTracking(IBackChannelPacket& Message);
+	UE_API void ReceiveXRTracking(IBackChannelPacket& Message);
 
 	/* Begin IRemoteSessionChannel implementation */
 	static const TCHAR* StaticType() { return TEXT("FRemoteSessionXRTrackingChannel"); }
@@ -56,7 +58,7 @@ public:
 
 protected:
 	/** Only to be called by child classes */
-	FRemoteSessionXRTrackingChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection, IARSystemSupport* ARSystemSupport);
+	UE_API FRemoteSessionXRTrackingChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection, IARSystemSupport* ARSystemSupport);
 
 	TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> Connection;
 	ERemoteSessionChannelMode Role;
@@ -74,5 +76,7 @@ private:
 	FDelegateHandle MessageCallbackHandle;
 
 	/** Used to finish construction of the class. Should be called from within the ctors */
-	void Init();
+	UE_API void Init();
 };
+
+#undef UE_API

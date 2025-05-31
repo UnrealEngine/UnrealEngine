@@ -5,6 +5,8 @@
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::NNE
 {
 	class IModelInstanceGPU;
@@ -13,17 +15,17 @@ namespace UE::NNE
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FRealtimeSpeechToAnimNode : public FNode
+class FRealtimeSpeechToAnimNode : public FNode
 {
 public:
 
-	FRealtimeSpeechToAnimNode(const FString& InName);
+	UE_API FRealtimeSpeechToAnimNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
-	bool LoadModels();
+	UE_API bool LoadModels();
 
 	enum ErrorCode
 	{
@@ -48,3 +50,5 @@ private:
 };
 
 }
+
+#undef UE_API

@@ -93,7 +93,7 @@ private:
 	FExportTaskExecutor& Client;
 };
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FBaseStream
+class FBaseStream
 {
 public:
 

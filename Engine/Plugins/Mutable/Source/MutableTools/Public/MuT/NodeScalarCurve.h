@@ -8,11 +8,13 @@
 #include "MuT/NodeScalar.h"
 #include "Curves/RichCurve.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** This node makes a new scalar value transforming another scalar value with a curve. */
-    class MUTABLETOOLS_API NodeScalarCurve : public NodeScalar
+    class NodeScalarCurve : public NodeScalar
 	{
 	public:
 
@@ -32,8 +34,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

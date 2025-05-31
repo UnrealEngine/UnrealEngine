@@ -5,7 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AssetCategoryPath.h"
 
-class METAHUMANCOREEDITOR_API IMetaHumanCoreEditorModule
+class IMetaHumanCoreEditorModule
 	: public IModuleInterface
 {
 public:

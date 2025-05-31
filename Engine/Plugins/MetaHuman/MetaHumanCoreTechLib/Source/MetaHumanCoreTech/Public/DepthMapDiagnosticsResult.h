@@ -7,7 +7,7 @@
 #include "DepthMapDiagnosticsResult.generated.h"
 
 USTRUCT()
-struct METAHUMANCORETECH_API FDepthMapDiagnosticsResult
+struct FDepthMapDiagnosticsResult
 {
 	GENERATED_BODY()
 

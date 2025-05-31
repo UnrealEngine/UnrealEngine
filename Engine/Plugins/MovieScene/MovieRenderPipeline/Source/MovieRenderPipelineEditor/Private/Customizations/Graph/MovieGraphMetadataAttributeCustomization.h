@@ -14,7 +14,7 @@
 #define LOCTEXT_NAMESPACE "FMovieGraphMetadataAttributeCustomization"
 
 /** Customize how a metadata attribute (FMovieGraphMetadataAttribute) appears in the details panel. */
-class MOVIERENDERPIPELINEEDITOR_API FMovieGraphMetadataAttributeCustomization : public IPropertyTypeCustomization
+class FMovieGraphMetadataAttributeCustomization : public IPropertyTypeCustomization
 {
 
 public:

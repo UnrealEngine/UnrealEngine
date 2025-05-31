@@ -11,6 +11,8 @@
 
 #include "NodeModifier.generated.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 /** Despite being an UEnum, this is not always version-serialized (in MutableTools).
 * Beware of changing the enum options or order.
@@ -32,7 +34,7 @@ namespace mu
 	typedef Ptr<const NodeModifier> NodeModifierConst;
 
 	/** Parent of all node classes that apply modifiers to surfaces. */
-	class MUTABLETOOLS_API NodeModifier : public Node
+	class NodeModifier : public Node
 	{
 	public:
 
@@ -66,9 +68,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

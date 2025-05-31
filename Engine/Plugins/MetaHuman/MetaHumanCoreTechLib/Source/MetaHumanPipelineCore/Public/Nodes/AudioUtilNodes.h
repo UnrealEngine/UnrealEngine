@@ -7,20 +7,22 @@
 #include "AudioResampler.h"
 #include "Sound/SoundWave.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FAudioLoadNode : public FNode
+class FAudioLoadNode : public FNode
 {
 public:
 
-	FAudioLoadNode(const FString& InName);
+	UE_API FAudioLoadNode(const FString& InName);
 
-	bool Load(const USoundWave* InSoundWave);
+	UE_API bool Load(const USoundWave* InSoundWave);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	float FrameRate = 30;
 	int32 FrameOffset = 0;
@@ -40,14 +42,14 @@ private:
 	uint32 SampleRate = 0;
 };
 
-class METAHUMANPIPELINECORE_API FAudioSaveNode : public FNode
+class FAudioSaveNode : public FNode
 {
 public:
 
-	FAudioSaveNode(const FString& InName);
+	UE_API FAudioSaveNode(const FString& InName);
 
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FString FilePath;
 
@@ -63,14 +65,14 @@ private:
 	TArray<uint8> PcmData;
 };
 
-class METAHUMANPIPELINECORE_API FAudioConvertNode : public FNode
+class FAudioConvertNode : public FNode
 {
 public:
 
-	FAudioConvertNode(const FString& InName);
+	UE_API FAudioConvertNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	int32 NumChannels = 0;
 	int32 SampleRate = 0;
@@ -88,3 +90,5 @@ private:
 };
 
 }
+
+#undef UE_API

@@ -8,12 +8,14 @@
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	//! This node selects an output Surface from a set of input Surfaces based on a parameter.
-	class MUTABLETOOLS_API NodeSurfaceSwitch : public NodeSurface
+	class NodeSurfaceSwitch : public NodeSurface
 	{
 	public:
 
@@ -33,9 +35,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "GeneratedNaniteDisplacedMeshEditorSubsystem.generated.h"
 
+#define UE_API NANITEDISPLACEDMESHEDITOR_API
+
 class UNaniteDisplacedMesh;
 class UFactory;
 
@@ -18,8 +20,8 @@ struct FPropertyChangedEvent;
 template<typename Type>
 class TSubclassOf;
 
-UCLASS()
-class NANITEDISPLACEDMESHEDITOR_API UGeneratedNaniteDisplacedMeshEditorSubsystem : public UEditorSubsystem, public FUObjectArray::FUObjectDeleteListener
+UCLASS(MinimalAPI)
+class UGeneratedNaniteDisplacedMeshEditorSubsystem : public UEditorSubsystem, public FUObjectArray::FUObjectDeleteListener
 {
 	GENERATED_BODY()
 
@@ -40,42 +42,42 @@ public:
 	/**
 	 * Tell the system what to callback when a dependency was changed for an actor the specified type.
 	 */
-	void RegisterClassHandler(const TSubclassOf<AActor>& ActorClass, FActorClassHandler&& ActorClassHandler);
-	void UnregisterClassHandler(const TSubclassOf<AActor>& ActorClass);
+	UE_API void RegisterClassHandler(const TSubclassOf<AActor>& ActorClass, FActorClassHandler&& ActorClassHandler);
+	UE_API void UnregisterClassHandler(const TSubclassOf<AActor>& ActorClass);
 
 	/**
 	 * Tell the system to track for change to the dependencies of the actor.
 	 * The system will invoke a callback after a change to any asset that this actor has a dependency.
 	 */
-	void UpdateActorDependencies(AActor* Actor, TArray<TObjectKey<UObject>>&& Dependencies);
+	UE_API void UpdateActorDependencies(AActor* Actor, TArray<TObjectKey<UObject>>&& Dependencies);
 
 	/**
 	 * Tell the system to stop tracking stuff for this actor.
 	 */
-	void RemoveActor(const AActor* ActorToRemove);
+	UE_API void RemoveActor(const AActor* ActorToRemove);
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 private:
-	void OnObjectPreEditChange(UObject* Object, const class FEditPropertyChain& EditPropertyChain);
-	void OnObjectPostEditChange(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
-	void OnLevelActorDeleted(AActor* Actor);
+	UE_API void OnObjectPreEditChange(UObject* Object, const class FEditPropertyChain& EditPropertyChain);
+	UE_API void OnObjectPostEditChange(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	UE_API void OnLevelActorDeleted(AActor* Actor);
 
-	void OnAssetPreImport(UFactory* InFactory, UClass* InClass, UObject* InParent, const FName& Name, const TCHAR* Type);
-	void OnAssetPostImport(UFactory* InFactory, UObject* InCreatedObject);
+	UE_API void OnAssetPreImport(UFactory* InFactory, UClass* InClass, UObject* InParent, const FName& Name, const TCHAR* Type);
+	UE_API void OnAssetPostImport(UFactory* InFactory, UObject* InCreatedObject);
 
-	bool CanObjectBeTracked(UObject* InObject);
-	bool RemoveActor(TObjectKey<AActor> InActorToRemove, uint32 InWeakActorHash);
+	UE_API bool CanObjectBeTracked(UObject* InObject);
+	UE_API bool RemoveActor(TObjectKey<AActor> InActorToRemove, uint32 InWeakActorHash);
 
-	FActorClassHandler* FindClassHandler(UClass* Class);
-	bool ShouldCallback(UClass* AssetClass, const FActorClassHandler& ClassHandler, const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API FActorClassHandler* FindClassHandler(UClass* Class);
+	UE_API bool ShouldCallback(UClass* AssetClass, const FActorClassHandler& ClassHandler, const FPropertyChangedEvent& PropertyChangedEvent);
 
-	void UpdateDisplacedMeshesDueToAssetChanges(UObject* Asset);
-	void UpdateDisplacementMeshToAssets(UNaniteDisplacedMesh* DisplacementMesh);
-	void WaitForDependentDisplacedMeshesToFinishTheirCompilation(UObject* AssetAboutToChange);
+	UE_API void UpdateDisplacedMeshesDueToAssetChanges(UObject* Asset);
+	UE_API void UpdateDisplacementMeshToAssets(UNaniteDisplacedMesh* DisplacementMesh);
+	UE_API void WaitForDependentDisplacedMeshesToFinishTheirCompilation(UObject* AssetAboutToChange);
 
 private:
 	// Track the change to asset for actors
@@ -120,10 +122,12 @@ private:
 
 private:
 	// Begin FUObjectArray::FUObjectDeleteListener Api
-	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index) override;
-	virtual void OnUObjectArrayShutdown() override;
-	virtual SIZE_T GetAllocatedSize() const override;
+	UE_API virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index) override;
+	UE_API virtual void OnUObjectArrayShutdown() override;
+	UE_API virtual SIZE_T GetAllocatedSize() const override;
 	// End FUObjectArray::FUObjectDeleteListener Api
 
-	void UpdateIsEngineCollectingGarbage(bool bIsCollectingGarbage);
+	UE_API void UpdateIsEngineCollectingGarbage(bool bIsCollectingGarbage);
 };
+
+#undef UE_API

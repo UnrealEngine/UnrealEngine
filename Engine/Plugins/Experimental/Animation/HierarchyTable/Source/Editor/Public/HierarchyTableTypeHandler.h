@@ -8,6 +8,8 @@
 #include "IHierarchyTable.h"
 #include "HierarchyTableTypeHandler.generated.h"
 
+#define UE_API HIERARCHYTABLEEDITOR_API
+
 class UHierarchyTable;
 class UScriptStruct;
 class UToolMenu;
@@ -16,8 +18,8 @@ class FMenuBuilder;
 struct FSlateIcon;
 struct FSlateColor;
 
-UCLASS(Abstract)
-class HIERARCHYTABLEEDITOR_API UHierarchyTable_TableTypeHandler : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UHierarchyTable_TableTypeHandler : public UObject
 {
 	GENERATED_BODY()
 
@@ -34,20 +36,22 @@ public:
 	virtual void ExtendContextMenu(FMenuBuilder& MenuBuilder, IHierarchyTable& HierarchyTableView) const {}
 
 	/** Override to provide an icon for a particular entry in the table */
-	virtual FSlateIcon GetEntryIcon(const int32 EntryIndex) const;
+	UE_API virtual FSlateIcon GetEntryIcon(const int32 EntryIndex) const;
 	
 	/** Override to provide an icon color for a particular entry in the table */
-	virtual FSlateColor GetEntryIconColor(const int32 EntryIndex) const;
+	UE_API virtual FSlateColor GetEntryIconColor(const int32 EntryIndex) const;
 
 	/** Resets and builds the hierarchy table data according to the current table metadata */
 	virtual void ConstructHierarchy() {};
 
 	virtual bool CanRenameEntry(const int32 EntryIndex) const { return false; }
-	virtual bool RenameEntry(const int32 EntryIndex, const FName NewName);
+	UE_API virtual bool RenameEntry(const int32 EntryIndex, const FName NewName);
 
 	virtual bool CanRemoveEntry(const int32 EntryIndex) const { return false; }
-	virtual bool RemoveEntry(const int32 EntryIndex);
+	UE_API virtual bool RemoveEntry(const int32 EntryIndex);
 
 protected:
 	TObjectPtr<UHierarchyTable> HierarchyTable;
 };
+
+#undef UE_API

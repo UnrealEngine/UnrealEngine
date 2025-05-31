@@ -11,7 +11,7 @@ class FReferenceCollector;
 /**
  * Factory for IMeshPaintGeometryAdapter
  */
-class MESHPAINTINGTOOLSET_API IMeshPaintComponentAdapterFactory
+class IMeshPaintComponentAdapterFactory
 {
 public:
 	virtual TSharedPtr<IMeshPaintComponentAdapter> Construct(UMeshComponent* InComponent, int32 InMeshLODIndex) const = 0;

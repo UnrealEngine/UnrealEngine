@@ -5,28 +5,30 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "MetaHumanSceneCaptureComponent2D.generated.h"
 
+#define UE_API METAHUMANIMAGEVIEWEREDITOR_API
+
 class FEditorViewportClient;
 
-UCLASS()
-class METAHUMANIMAGEVIEWEREDITOR_API UMetaHumanSceneCaptureComponent2D : public USceneCaptureComponent2D
+UCLASS(MinimalAPI)
+class UMetaHumanSceneCaptureComponent2D : public USceneCaptureComponent2D
 {
 public:
 	GENERATED_BODY()
 
-	UMetaHumanSceneCaptureComponent2D(const FObjectInitializer& InObjectInitializer);
+	UE_API UMetaHumanSceneCaptureComponent2D(const FObjectInitializer& InObjectInitializer);
 
 	//~ USceneCaptureComponent2D interface
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 public:
 
 	// Sets the viewport client that controls this component
-	void SetViewportClient(TWeakPtr<class FEditorViewportClient> InPerformerViewportClient);
+	UE_API void SetViewportClient(TWeakPtr<class FEditorViewportClient> InPerformerViewportClient);
 
 	/** Set the ShowFlags for this component based a view mode index */
-	void SetViewMode(EViewModeIndex InViewMode);
+	UE_API void SetViewMode(EViewModeIndex InViewMode);
 
-	void InvalidateCache();
+	UE_API void InvalidateCache();
 
 private:
 
@@ -40,3 +42,5 @@ private:
 	FRotator CachedViewRotation = FRotator(0, 0, 0);
 	FVector CachedViewLocation = FVector(0, 0, 0);
 };
+
+#undef UE_API

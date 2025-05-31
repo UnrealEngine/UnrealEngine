@@ -5,6 +5,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 class FSparseSampledSequenceTransportCoordinator;
 class IWaveformTransformationRenderer;
 class SOverlay;
@@ -12,7 +14,7 @@ class SWaveformTransformationRenderLayer;
 
 using FTransformationLayerRenderInfo = TPair<TSharedPtr<IWaveformTransformationRenderer>, TPair<float,float>>;
 
-class WAVEFORMEDITORWIDGETS_API SWaveformTransformationsOverlay : public SCompoundWidget
+class SWaveformTransformationsOverlay : public SCompoundWidget
 {
 public:
 
@@ -27,19 +29,19 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TArrayView< const FTransformationLayerRenderInfo> InTransformationRenderers);
-	void OnLayerChainGenerated(FTransformationLayerRenderInfo* FirstLayerPtr, const int32 NLayers);
-	void UpdateLayerConstraints();
+	UE_API void Construct(const FArguments& InArgs, TArrayView< const FTransformationLayerRenderInfo> InTransformationRenderers);
+	UE_API void OnLayerChainGenerated(FTransformationLayerRenderInfo* FirstLayerPtr, const int32 NLayers);
+	UE_API void UpdateLayerConstraints();
 
-	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	UE_API FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 	
 private:
-	void CreateLayout();
-	void UpdateAnchors();
+	UE_API void CreateLayout();
+	UE_API void UpdateAnchors();
 	
 	TSharedPtr<SOverlay> MainOverlayPtr;
 	TArray<TSharedPtr<SWidget>> TransformationLayers;
@@ -47,3 +49,5 @@ private:
 	TArrayView<const FTransformationLayerRenderInfo> TransformationRenderers;
 	TFunction<float(const float)> AnchorsRatioConverter;
 };
+
+#undef UE_API

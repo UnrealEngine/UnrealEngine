@@ -9,6 +9,8 @@
 #include "MuT/Node.h"
 #include "MuT/NodeModifier.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -44,7 +46,7 @@ namespace mu
 
 
 	/** */
-	class MUTABLETOOLS_API NodeModifierMeshClipMorphPlane : public NodeModifier
+	class NodeModifierMeshClipMorphPlane : public NodeModifier
 	{
 	public:
 
@@ -60,17 +62,17 @@ namespace mu
         // Own interface
 		//-----------------------------------------------------------------------------------------
 
-		void SetPlane(FVector3f Center, FVector3f Normal);
-		void SetParams(float dist, float factor);
-		void SetMorphEllipse(float radius1, float radius2, float rotation);
+		UE_API void SetPlane(FVector3f Center, FVector3f Normal);
+		UE_API void SetParams(float dist, float factor);
+		UE_API void SetMorphEllipse(float radius1, float radius2, float rotation);
 
 		//! Define an axis-aligned box that will select the vertices to be morphed.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		void SetVertexSelectionBox(float centerX, float centerY, float centerZ, float radiusX, float radiusY, float radiusZ);
+		UE_API void SetVertexSelectionBox(float centerX, float centerY, float centerZ, float radiusX, float radiusY, float radiusZ);
 
 		//! Define the root bone of the subhierarchy of the mesh that will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
+		UE_API void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
 
 	protected:
 
@@ -79,9 +81,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

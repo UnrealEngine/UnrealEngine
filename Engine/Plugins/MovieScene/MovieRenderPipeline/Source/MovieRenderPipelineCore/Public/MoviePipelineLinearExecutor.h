@@ -5,6 +5,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineLinearExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMoviePipelineBase;
 class UMoviePipelineQueue;
 
@@ -14,8 +16,8 @@ class UMoviePipelineQueue;
 * and a different executor approach should be taken for a render farm that distributes out jobs
 * to many different machines.
 */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineLinearExecutorBase : public UMoviePipelineExecutorBase
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineLinearExecutorBase : public UMoviePipelineExecutorBase
 {
 	GENERATED_BODY()
 	
@@ -30,23 +32,23 @@ public:
 
 protected:
 	// UMoviePipelineExecutorBase Interface
-	virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
+	UE_API virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
 	virtual bool IsRendering_Implementation() const override { return bIsRendering; }
 	// ~UMoviePipelineExeuctorBase Interface
 
-	virtual void StartPipelineByIndex(int32 InPipelineIndex);
+	UE_API virtual void StartPipelineByIndex(int32 InPipelineIndex);
 	virtual void Start(const UMoviePipelineExecutorJob* InJob) {}
-	virtual FText GetWindowTitle();
-	virtual float GetCompletionPercentageFromActivePipeline();
+	UE_API virtual FText GetWindowTitle();
+	UE_API virtual float GetCompletionPercentageFromActivePipeline();
 public:
 	/** Note: When using a Movie Graph Pipeline this pointer will always be null. */
-	virtual void OnIndividualPipelineFinished(UMoviePipeline* /* FinishedPipeline */);
-	virtual void OnExecutorFinishedImpl();
+	UE_API virtual void OnIndividualPipelineFinished(UMoviePipeline* /* FinishedPipeline */);
+	UE_API virtual void OnExecutorFinishedImpl();
 	/** Note: When using a Movie Graph Pipeline InPipeline will always be null. */
-	virtual void OnPipelineErrored(UMoviePipeline* InPipeline, bool bIsFatal, FText ErrorText);
+	UE_API virtual void OnPipelineErrored(UMoviePipeline* InPipeline, bool bIsFatal, FText ErrorText);
 
-	virtual void CancelCurrentJob_Implementation();
-	virtual void CancelAllJobs_Implementation();
+	UE_API virtual void CancelCurrentJob_Implementation();
+	UE_API virtual void CancelAllJobs_Implementation();
 
 protected:
 	
@@ -76,3 +78,4 @@ private:
 };
 
 
+#undef UE_API

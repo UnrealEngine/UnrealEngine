@@ -18,7 +18,7 @@ DECLARE_MULTICAST_DELEGATE(FOnImgMediaEditorPlayersUpdated);
 /**
 * Interface for the ImgMediaEditor module.
 */
-class IMGMEDIAEDITOR_API IImgMediaEditorModule
+class IImgMediaEditorModule
 	: public IModuleInterface
 {
 public:

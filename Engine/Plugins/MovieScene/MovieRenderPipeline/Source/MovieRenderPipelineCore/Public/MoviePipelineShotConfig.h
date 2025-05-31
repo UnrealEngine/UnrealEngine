@@ -9,8 +9,8 @@
 // Forward Declares
 class UMoviePipelineRenderPass;
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineShotConfig : public UMoviePipelineConfigBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineShotConfig : public UMoviePipelineConfigBase
 {
 	GENERATED_BODY()
 	

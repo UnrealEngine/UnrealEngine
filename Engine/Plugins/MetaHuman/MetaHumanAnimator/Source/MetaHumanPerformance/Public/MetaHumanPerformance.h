@@ -72,27 +72,27 @@ enum class EStartPipelineErrorType : uint8
 *   MetaHuman Identity asset toolkit.
 * 
 */
-UCLASS(BlueprintType)
-class METAHUMANPERFORMANCE_API UMetaHumanPerformance : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanPerformance : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanPerformance();
+	METAHUMANPERFORMANCE_API UMetaHumanPerformance();
 
 	//~Begin UObject interface
-	virtual void BeginDestroy() override;
-	virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostEditUndo() override;
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	METAHUMANPERFORMANCE_API virtual void BeginDestroy() override;
+	METAHUMANPERFORMANCE_API virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
+	METAHUMANPERFORMANCE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	METAHUMANPERFORMANCE_API virtual void PostEditUndo() override;
+	METAHUMANPERFORMANCE_API virtual void PostInitProperties() override;
+	METAHUMANPERFORMANCE_API virtual void PostLoad() override;
+	METAHUMANPERFORMANCE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	METAHUMANPERFORMANCE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
-	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+	METAHUMANPERFORMANCE_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 	//~End UObject interface
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProcessingFinishedDynamic);
@@ -102,7 +102,7 @@ public:
 	FOnProcessingFinishedDynamic OnProcessingFinishedDynamic;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
-	bool CanExportAnimation() const;
+	METAHUMANPERFORMANCE_API bool CanExportAnimation() const;
 
 	UE_DEPRECATED(5.1, "ExportAnimation has been deprecated, please use UMetaHumanPerformanceExportUtils::ExportAnimation instead")
 	/**
@@ -110,10 +110,10 @@ public:
 	 * Export an animation sequence targeting the face skeleton. This will ask the user where to place the new animation sequence
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
-	void ExportAnimation(EPerformanceExportRange InExportRange);
+	METAHUMANPERFORMANCE_API void ExportAnimation(EPerformanceExportRange InExportRange);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
-	bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
+	METAHUMANPERFORMANCE_API bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
 
 	// Event delegates
 #if WITH_EDITOR
@@ -149,9 +149,9 @@ public:
 	FOnExcludedFramesChanged& OnExcludedFramesChanged() { return OnExcludedFramesChangedDelegate; }
 	FFrameRangeArrayBuilder::FOnGetCurrentFrame& OnGetCurrentFrame() { return OnGetCurrentFrameDelegate; }
 
-	FFrameRate GetFrameRate() const;
+	METAHUMANPERFORMANCE_API FFrameRate GetFrameRate() const;
 
-	FString GetHashedPerformanceAssetID();
+	METAHUMANPERFORMANCE_API FString GetHashedPerformanceAssetID();
 
 #endif
 
@@ -168,13 +168,13 @@ public:
 	TObjectPtr<class USoundWave> Audio;
 
 	/** Getter for audio to use for processing. Either audio in FootageCaptureData or overridden by Audio */
-	TObjectPtr<class USoundWave> GetAudioForProcessing() const;
+	METAHUMANPERFORMANCE_API TObjectPtr<class USoundWave> GetAudioForProcessing() const;
 
 	/** Getter for timecode from audio media */
-	FTimecode GetAudioMediaTimecode() const;
+	METAHUMANPERFORMANCE_API FTimecode GetAudioMediaTimecode() const;
 
 	/** Getter for timecode rate from audio media */
-	FFrameRate GetAudioMediaTimecodeRate() const;
+	METAHUMANPERFORMANCE_API FFrameRate GetAudioMediaTimecodeRate() const;
 
 	/** Display name of the config to use with the capture data */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Data", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -348,19 +348,19 @@ public:
 
 	// Export options
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	EStartPipelineErrorType StartPipeline(bool bInIsScriptedProcessing = true);
+	METAHUMANPERFORMANCE_API EStartPipelineErrorType StartPipeline(bool bInIsScriptedProcessing = true);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	void CancelPipeline();
+	METAHUMANPERFORMANCE_API void CancelPipeline();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	bool IsProcessing() const;
+	METAHUMANPERFORMANCE_API bool IsProcessing() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	bool CanProcess() const;
+	METAHUMANPERFORMANCE_API bool CanProcess() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
-	void SetBlockingProcessing(bool bInBlockingProcessing);
+	METAHUMANPERFORMANCE_API void SetBlockingProcessing(bool bInBlockingProcessing);
 
 	// Outputs
 	UPROPERTY()
@@ -377,20 +377,20 @@ public:
 	
 	/** Returns true if there is at least one animation frame with valid data, false otherwise */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AnimationData")
-	bool ContainsAnimationData() const;
+	METAHUMANPERFORMANCE_API bool ContainsAnimationData() const;
 
 	/** Returns animation data (frame numbers are animation frame index not sequencer frame numbers) */
 	/** Caller is responsible to ensure data will fit into 32bit TArray */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AnimationData")
-	TArray<struct FFrameAnimationData> GetAnimationData(int32 InStartFrameNumber = 0, int32 InEndFrameNumber = -1) const;
+	METAHUMANPERFORMANCE_API TArray<struct FFrameAnimationData> GetAnimationData(int32 InStartFrameNumber = 0, int32 InEndFrameNumber = -1) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AnimationData")
-	int32 GetNumberOfProcessedFrames() const;
+	METAHUMANPERFORMANCE_API int32 GetNumberOfProcessedFrames() const;
 
-	const TRange<FFrameNumber>& GetProcessingLimitFrameRange() const;
-	const TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& GetMediaFrameRanges() const;
-	FFrameNumber GetMediaStartFrame() const;
-	TRange<FFrameNumber> GetExportFrameRange(EPerformanceExportRange InExportRange) const;
+	METAHUMANPERFORMANCE_API const TRange<FFrameNumber>& GetProcessingLimitFrameRange() const;
+	METAHUMANPERFORMANCE_API const TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& GetMediaFrameRanges() const;
+	METAHUMANPERFORMANCE_API FFrameNumber GetMediaStartFrame() const;
+	METAHUMANPERFORMANCE_API TRange<FFrameNumber> GetExportFrameRange(EPerformanceExportRange InExportRange) const;
 
 	int32 GetPipelineStage() const { return PipelineStage; }
 
@@ -399,39 +399,39 @@ public:
 	 * This will return the VisualizationMesh if valid or the MetaHuman Identity skeletal mesh.
 	 * Returns nullptr if no valid Skeletal Mesh was found
 	 */
-	USkeletalMesh* GetVisualizationMesh() const;
+	METAHUMANPERFORMANCE_API USkeletalMesh* GetVisualizationMesh() const;
 
 	/** Calculate the head pose from the AnimationData, either using specified reference frame, or auto-selecting the best one */
-	FTransform CalculateReferenceFramePose();
+	METAHUMANPERFORMANCE_API FTransform CalculateReferenceFramePose();
 
 	/** Returns if any frame has valid pose in the AnimationData*/
-	bool HasValidAnimationPose() const;
+	METAHUMANPERFORMANCE_API bool HasValidAnimationPose() const;
 
 	/** Returns the first valid pose in the AnimationData*/
-	FTransform GetFirstValidAnimationPose() const;
+	METAHUMANPERFORMANCE_API FTransform GetFirstValidAnimationPose() const;
 
 	/** Returns a list of animation curves used by this Performance */
-	TSet<FString> GetAnimationCurveNames() const;
+	METAHUMANPERFORMANCE_API TSet<FString> GetAnimationCurveNames() const;
 
 	/** Returns tooltip text with a reason why processing cant be started */
-	FText GetCannotProcessTooltipText() const;
+	METAHUMANPERFORMANCE_API FText GetCannotProcessTooltipText() const;
 
 	/** List of all RGB cameras (views) in the footage capture data */
 	TArray<TSharedPtr<FString>> CameraNames;
 
 	/** Returns true if the depth camera location is consistent with the RGB camera location, or diagnostics are not enabled */
-	bool DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const;
+	METAHUMANPERFORMANCE_API bool DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled() const;
 
-	EFrameRangeType GetExcludedFrame(int32 InFrameNumber) const;
+	METAHUMANPERFORMANCE_API EFrameRangeType GetExcludedFrame(int32 InFrameNumber) const;
 
 	/** Returns a bone position in the reference skeleton - used to account for variations in the heights of different MetaHumans */
-	static FVector GetSkelMeshReferenceBoneLocation(USkeletalMeshComponent* InSkelMeshComponent, const FName& InBoneName);
+	static METAHUMANPERFORMANCE_API FVector GetSkelMeshReferenceBoneLocation(USkeletalMeshComponent* InSkelMeshComponent, const FName& InBoneName);
 
 	/** Estimate the focal length of the footage */
-	bool EstimateFocalLength(FString &OutErrorMessage);
+	METAHUMANPERFORMANCE_API bool EstimateFocalLength(FString &OutErrorMessage);
 
-	UE_INTERNAL FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
-	UE_INTERNAL FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
+	METAHUMANPERFORMANCE_API UE_INTERNAL FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
+	METAHUMANPERFORMANCE_API UE_INTERNAL FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
 
 private:
 #if WITH_EDITOR
@@ -467,40 +467,40 @@ private:
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode> RealtimeSpeechToAnimSolver;
 
-	void StartPipelineStage();
-	void SendTelemetryForProcessFootageRequest(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	METAHUMANPERFORMANCE_API void StartPipelineStage();
+	METAHUMANPERFORMANCE_API void SendTelemetryForProcessFootageRequest(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
 	FString TrackingResultsPinName;
 	FString AnimationResultsPinName;
 	FString DepthMapDiagnosticsResultsPinName;
 	FString ScaleDiagnosticsResultsPinName;
 
-	void FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
-	void ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	METAHUMANPERFORMANCE_API void FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	METAHUMANPERFORMANCE_API void ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
-	void AddSpeechToAnimSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InSpeechAnimNode, FString& OutAnimationResultsPinName);
-	void AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, FString& OutAnimationResultsPinName);
+	METAHUMANPERFORMANCE_API void AddSpeechToAnimSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InSpeechAnimNode, FString& OutAnimationResultsPinName);
+	METAHUMANPERFORMANCE_API void AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FPipeline& InPipeline, TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> InTongueSolveNode, TSharedPtr<UE::MetaHuman::Pipeline::FNode> InInputNode, TSharedPtr<UE::MetaHuman::Pipeline::FDropFrameNode> InDropFrameNode, FString& OutAnimationResultsPinName);
 #endif
 
-	void ResetOutput(bool bInWholeSequence);
+	METAHUMANPERFORMANCE_API void ResetOutput(bool bInWholeSequence);
 
 	bool bBlockingProcessing = false;
 
 	/** Only one performance asset can be processed at the time */
-	static TWeakObjectPtr<UMetaHumanPerformance> CurrentlyProcessedPerformance;
+	static METAHUMANPERFORMANCE_API TWeakObjectPtr<UMetaHumanPerformance> CurrentlyProcessedPerformance;
 
-	void UpdateFrameRanges();
-	float CalculateAudioProcessingOffset();
+	METAHUMANPERFORMANCE_API void UpdateFrameRanges();
+	METAHUMANPERFORMANCE_API float CalculateAudioProcessingOffset();
 
 	TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>> MediaFrameRanges;
 	TRange<FFrameNumber> ProcessingLimitFrameRange = TRange<FFrameNumber>(0, 0);
 
-	void LoadDefaultTracker();
-	void LoadDefaultSolver();
-	void LoadDefaultControlRig();
+	METAHUMANPERFORMANCE_API void LoadDefaultTracker();
+	METAHUMANPERFORMANCE_API void LoadDefaultSolver();
+	METAHUMANPERFORMANCE_API void LoadDefaultControlRig();
 
-	void UpdateCaptureDataConfigName();
-	TArray<UE::MetaHuman::FSequencedImageTrackInfo> CreateSequencedImageTrackInfos();
+	METAHUMANPERFORMANCE_API void UpdateCaptureDataConfigName();
+	METAHUMANPERFORMANCE_API TArray<UE::MetaHuman::FSequencedImageTrackInfo> CreateSequencedImageTrackInfos();
 
 	ETimecodeAlignment PreviousTimecodeAlignment = ETimecodeAlignment::None;
 
@@ -520,8 +520,8 @@ private:
 
 	FString EstimateFocalLengthErrorMessage;
 	bool bEstimateFocalLengthOK = false;
-	void EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
-	void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	METAHUMANPERFORMANCE_API void EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	METAHUMANPERFORMANCE_API void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
 	// Rotation and push back needed so things appear correctly in the viewport
 	const FTransform AudioDrivenAnimationViewportTransform = FTransform(FRotator(0, 90, 0), FVector(40.0, 0.0, 0.0));

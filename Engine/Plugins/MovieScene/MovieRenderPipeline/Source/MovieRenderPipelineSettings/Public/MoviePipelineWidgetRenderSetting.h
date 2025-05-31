@@ -5,14 +5,16 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineWidgetRenderSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINESETTINGS_API
+
 class FWidgetRenderer;
 class UTextureRenderTarget2D;
 class UMoviePipelineBurnInWidget;
 
 namespace MoviePipeline { struct FMoviePipelineRenderPassInitSettings; }
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINESETTINGS_API UMoviePipelineWidgetRenderer : public UMoviePipelineRenderPass
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineWidgetRenderer : public UMoviePipelineRenderPass
 {
 	GENERATED_BODY()
 
@@ -24,10 +26,10 @@ protected:
 	}
 
 	// UMoviePipelineRenderPass Interface
-	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
-	virtual void TeardownImpl() override;
-	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
-	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
+	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	UE_API virtual void TeardownImpl() override;
+	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
+	UE_API virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
 	// ~UMoviePipelineRenderPass Interface
 
 public:
@@ -48,3 +50,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
 };
+
+#undef UE_API

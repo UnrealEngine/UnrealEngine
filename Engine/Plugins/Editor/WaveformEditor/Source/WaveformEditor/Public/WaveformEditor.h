@@ -12,115 +12,117 @@
 #include "TransformedWaveformView.h"
 #include "WaveformTransformationMarkers.h"
 
+#define UE_API WAVEFORMEDITOR_API
+
 class IToolkitHost;
 class SDockTab;
 class UAudioComponent;
 class USoundWave;
 class UWaveformEditorTransformationsSettings;
 
-class WAVEFORMEDITOR_API FWaveformEditor 
+class FWaveformEditor 
 	: public FAssetEditorToolkit
 	, public FEditorUndoClient
 	, public FGCObject
 	, public FNotifyHook
 {
 public:
-	bool Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit);
-	virtual ~FWaveformEditor();
+	UE_API bool Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit);
+	UE_API virtual ~FWaveformEditor();
 
 	/** FAssetEditorToolkit interface */
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-	virtual FName GetEditorName() const override;
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual EVisibility GetVisibilityWhileAssetCompiling() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual FName GetEditorName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual EVisibility GetVisibilityWhileAssetCompiling() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
-	void OnAssetReimport(UObject* ReimportedObject, bool bSuccessfullReimport);
+	UE_API void OnAssetReimport(UObject* ReimportedObject, bool bSuccessfullReimport);
 
 	/** FNotifyHook interface */
-	void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
-	void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged) override;
+	UE_API void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
+	UE_API void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged) override;
 
 	/** FEditorUndo interface */
-	void PostUndo(bool bSuccess) override;
-	void PostRedo(bool bSuccess) override;
-	bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
-	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	UE_API void PostUndo(bool bSuccess) override;
+	UE_API void PostRedo(bool bSuccess) override;
+	UE_API bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 
 private:
-	bool InitializeAudioComponent();
-	bool CreateTransportController();
-	bool InitializeZoom();
-	bool BindDelegates();
-	bool SetUpAssetReimport();
-	void ExecuteReimport();
-	void ExecuteOverwriteTransformations();
+	UE_API bool InitializeAudioComponent();
+	UE_API bool CreateTransportController();
+	UE_API bool InitializeZoom();
+	UE_API bool BindDelegates();
+	UE_API bool SetUpAssetReimport();
+	UE_API void ExecuteReimport();
+	UE_API void ExecuteOverwriteTransformations();
 
 	/**	Sets the wave editor layout */
-	const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();
+	UE_API const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();
 
 	/**	Toolbar Setup */
-	bool RegisterToolbar();
-	bool BindCommands();
-	TSharedRef<SWidget> GenerateFadeInOptionsMenu();
-	TSharedRef<SWidget> GenerateFadeOutOptionsMenu();
-	TSharedRef<SWidget> GenerateExportOptionsMenu();
-	TSharedRef<SWidget> GenerateImportOptionsMenu();
-	bool CanExecuteReimport() const;
+	UE_API bool RegisterToolbar();
+	UE_API bool BindCommands();
+	UE_API TSharedRef<SWidget> GenerateFadeInOptionsMenu();
+	UE_API TSharedRef<SWidget> GenerateFadeOutOptionsMenu();
+	UE_API TSharedRef<SWidget> GenerateExportOptionsMenu();
+	UE_API TSharedRef<SWidget> GenerateImportOptionsMenu();
+	UE_API bool CanExecuteReimport() const;
 
 	/**	Details tabs set up */
-	TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Transformations(const FSpawnTabArgs& Args);
-	bool CreateDetailsViews();
+	UE_API TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_Transformations(const FSpawnTabArgs& Args);
+	UE_API bool CreateDetailsViews();
 
 	/**	Waveform view tab setup */
-	TSharedRef<SDockTab> SpawnTab_WaveformDisplay(const FSpawnTabArgs& Args);
-	bool CreateWaveformView();
-	bool CreateTransportCoordinator();
-	void BindWaveformViewDelegates(FWaveformEditorSequenceDataProvider& ViewDataProvider, STransformedWaveformViewPanel& ViewWidget);
-	void RemoveWaveformViewDelegates(FWaveformEditorSequenceDataProvider& ViewDataProvider, STransformedWaveformViewPanel& ViewWidget);
+	UE_API TSharedRef<SDockTab> SpawnTab_WaveformDisplay(const FSpawnTabArgs& Args);
+	UE_API bool CreateWaveformView();
+	UE_API bool CreateTransportCoordinator();
+	UE_API void BindWaveformViewDelegates(FWaveformEditorSequenceDataProvider& ViewDataProvider, STransformedWaveformViewPanel& ViewWidget);
+	UE_API void RemoveWaveformViewDelegates(FWaveformEditorSequenceDataProvider& ViewDataProvider, STransformedWaveformViewPanel& ViewWidget);
 
 	/** Playback delegates handlers */
-	void HandlePlaybackPercentageChange(const UAudioComponent* InComponent, const USoundWave* InSoundWave, const float InPlaybackPercentage);
-	void HandleAudioComponentPlayStateChanged(const UAudioComponent* InAudioComponent, EAudioComponentPlayState NewPlayState);
-	void HandlePlayheadScrub(const float InTargetPlayBackRatio, const bool bIsMoving);
+	UE_API void HandlePlaybackPercentageChange(const UAudioComponent* InComponent, const USoundWave* InSoundWave, const float InPlaybackPercentage);
+	UE_API void HandleAudioComponentPlayStateChanged(const UAudioComponent* InAudioComponent, EAudioComponentPlayState NewPlayState);
+	UE_API void HandlePlayheadScrub(const float InTargetPlayBackRatio, const bool bIsMoving);
 
 	/* Data View Delegates Handlers*/
-	void HandleRenderDataUpdate();
-	void HandleDisplayRangeUpdate(const TRange<double>);
+	UE_API void HandleRenderDataUpdate();
+	UE_API void HandleDisplayRangeUpdate(const TRange<double>);
 
 	/** FGCObject overrides */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
-	bool CanPressPlayButton() const;
-	bool CreateWaveWriter();
-	void ExportWaveform();
-	const UWaveformEditorTransformationsSettings* GetWaveformEditorTransformationsSettings() const;
-	void AddDefaultTransformations();
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
+	UE_API bool CanPressPlayButton() const;
+	UE_API bool CreateWaveWriter();
+	UE_API void ExportWaveform();
+	UE_API const UWaveformEditorTransformationsSettings* GetWaveformEditorTransformationsSettings() const;
+	UE_API void AddDefaultTransformations();
 
 	/** Transformation Functions*/
-	void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
-	TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
+	UE_API void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
+	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
 
-	TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
-	TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation();
-	TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
-	void ToggleFadeIn();
-	bool CanFadeIn();
+	UE_API TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
+	UE_API TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation();
+	UE_API TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
+	UE_API void ToggleFadeIn();
+	UE_API bool CanFadeIn();
 
-	void ToggleFadeOut();
-	bool CanFadeOut();
-	void CreateMarker(bool bIsLoopRegion);
-	void DeleteMarker();
-	void SkipToNextMarker(); // Skips the playhead to the next marker
-	void RegenerateTransformations();
-	void UpdateTransportState();
+	UE_API void ToggleFadeOut();
+	UE_API bool CanFadeOut();
+	UE_API void CreateMarker(bool bIsLoopRegion);
+	UE_API void DeleteMarker();
+	UE_API void SkipToNextMarker(); // Skips the playhead to the next marker
+	UE_API void RegenerateTransformations();
+	UE_API void UpdateTransportState();
 
-	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
-	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
+	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
+	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
 	FTransformedWaveformView  WaveformView;
 
@@ -143,14 +145,14 @@ private:
 	TSharedPtr<IDetailsView> TransformationsDetails;
 
 	/** Settings Editor App Identifier */
-	static const FName AppIdentifier;
+	static UE_API const FName AppIdentifier;
 
 	/** Tab Ids */
-	static const FName PropertiesTabId;
-	static const FName TransformationsTabId;
-	static const FName WaveformDisplayTabId;
-	static const FName EditorName;
-	static const FName ToolkitFName;
+	static UE_API const FName PropertiesTabId;
+	static UE_API const FName TransformationsTabId;
+	static UE_API const FName WaveformDisplayTabId;
+	static UE_API const FName EditorName;
+	static UE_API const FName ToolkitFName;
 	TObjectPtr<USoundWave> SoundWave = nullptr;
 	TObjectPtr<UAudioComponent> AudioComponent = nullptr;
 	bool bWasPlayingBeforeScrubbing = false;
@@ -183,10 +185,11 @@ private:
 
 	} ReimportMode;
 
-	FText GetReimportButtonToolTip() const;
-	FText GetExportButtonToolTip() const;
+	UE_API FText GetReimportButtonToolTip() const;
+	UE_API FText GetExportButtonToolTip() const;
 
 	FDelegateHandle OnMapOpenedHandle;
 	TSharedPtr<SNotificationItem> ReopenNotificationItem;
 };
 
+#undef UE_API

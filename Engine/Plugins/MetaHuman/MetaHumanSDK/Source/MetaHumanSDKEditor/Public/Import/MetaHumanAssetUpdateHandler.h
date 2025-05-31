@@ -4,6 +4,8 @@
 #include "Async/Future.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 class UMetaHumanAssetReport;
 namespace UE::MetaHuman
 {
@@ -13,7 +15,7 @@ class FMetaHumanAssetUpdateHandlerImpl;
 /**
  * Class that handles the actual import and update of assets asynchronously on the correct thread and in the correct tick phase.
  */
-class METAHUMANSDKEDITOR_API FMetaHumanAssetUpdateHandler
+class FMetaHumanAssetUpdateHandler
 {
 public:
 	/**
@@ -21,15 +23,17 @@ public:
 	 * @param ImportDescription The parameters for the import operation
 	 * @param Report The Asset Report to use for this operation. Lifetime must be handled by the caller
 	 */
-	static TFuture<bool> Enqueue(const FMetaHumanImportDescription& ImportDescription);
+	static UE_API TFuture<bool> Enqueue(const FMetaHumanImportDescription& ImportDescription);
 
 	/**
 	 * Shuts down the queue cancelling any in-flight requests
 	 */
-	static void Shutdown();
+	static UE_API void Shutdown();
 
 private:
 	FMetaHumanAssetUpdateHandler() = default;
-	static TUniquePtr<FMetaHumanAssetUpdateHandlerImpl> Instance;
+	static UE_API TUniquePtr<FMetaHumanAssetUpdateHandlerImpl> Instance;
 };
 }
+
+#undef UE_API

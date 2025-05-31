@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeColorArithmeticOp.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
@@ -23,25 +25,25 @@ enum class EColorArithmeticOperation : uint8
 	E_Div	UMETA(DisplayName = "/")
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeColorArithmeticOp : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeColorArithmeticOp : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeColorArithmeticOp();
+	UE_API UCustomizableObjectNodeColorArithmeticOp();
 
 	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 	bool ShouldOverridePinNames() const override { return true; }
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// First Operand
 	UEdGraphPin* XPin() const
@@ -63,3 +65,4 @@ public:
 
 };
 
+#undef UE_API

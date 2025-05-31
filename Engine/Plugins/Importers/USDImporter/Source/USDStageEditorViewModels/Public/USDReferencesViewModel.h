@@ -8,7 +8,9 @@
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdStage.h"
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdReference : public TSharedFromThis<FUsdReference>
+#define UE_API USDSTAGEEDITORVIEWMODELS_API
+
+class FUsdReference : public TSharedFromThis<FUsdReference>
 {
 public:
 	FString AssetPath;
@@ -17,15 +19,17 @@ public:
 	bool bIsPayload = false;
 };
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdReferencesViewModel
+class FUsdReferencesViewModel
 {
 public:
-	void UpdateReferences(const UE::FUsdStageWeak& UsdStage, const TCHAR* PrimPath);
-	void RemoveReference(const TSharedPtr<FUsdReference>& Reference);
-	void ReloadReference(const TSharedPtr<FUsdReference>& Reference);
+	UE_API void UpdateReferences(const UE::FUsdStageWeak& UsdStage, const TCHAR* PrimPath);
+	UE_API void RemoveReference(const TSharedPtr<FUsdReference>& Reference);
+	UE_API void ReloadReference(const TSharedPtr<FUsdReference>& Reference);
 
 public:
 	UE::FUsdStageWeak UsdStage;
 	UE::FSdfPath PrimPath;
 	TArray<TSharedPtr<FUsdReference>> References;
 };
+
+#undef UE_API

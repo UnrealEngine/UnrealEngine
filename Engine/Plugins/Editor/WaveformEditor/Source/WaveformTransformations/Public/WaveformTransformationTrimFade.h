@@ -7,6 +7,8 @@
 
 #include "WaveformTransformationTrimFade.generated.h"
 
+#define UE_API WAVEFORMTRANSFORMATIONS_API
+
 UENUM()
 enum class EWaveEditorFadeMode : uint8
 {
@@ -16,11 +18,11 @@ enum class EWaveEditorFadeMode : uint8
 	Sigmoid
 };
 
-class WAVEFORMTRANSFORMATIONS_API FWaveTransformationTrimFade : public Audio::IWaveTransformation
+class FWaveTransformationTrimFade : public Audio::IWaveTransformation
 {
 public:
-	explicit FWaveTransformationTrimFade(double InStartTime, double InEndTime, float InStartFadeTime, float InStartFadeCurve, float InStartSCurveSharpness, float InEndFadeTime, float InEndFadeCurve, float InEndSCurveSharpness);
-	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
+	UE_API explicit FWaveTransformationTrimFade(double InStartTime, double InEndTime, float InStartFadeTime, float InStartFadeCurve, float InStartSCurveSharpness, float InEndFadeTime, float InEndFadeCurve, float InEndSCurveSharpness);
+	UE_API virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::High; }
 
@@ -37,8 +39,8 @@ private:
 	float EndSCurveSharpness = 0.f;
 };
 
-UCLASS()
-class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationTrimFade : public UWaveformTransformationBase
+UCLASS(MinimalAPI)
+class UWaveformTransformationTrimFade : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 public:
@@ -67,18 +69,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = -1.0, ClampMax = 1.0, DisplayName = "S-Curve Sharpness", EditCondition = "EndFadeCurve < 0", EditConditionHides))
 	float EndSCurveSharpness = 0.1;
 	
-	static const TMap<EWaveEditorFadeMode, float> FadeModeToCurveValueMap;
+	static UE_API const TMap<EWaveEditorFadeMode, float> FadeModeToCurveValueMap;
 
-	virtual Audio::FTransformationPtr CreateTransformation() const override;
+	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
-	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
+	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
 	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::High; }
 
-	static const double GetFadeInCurveValue(const float StartFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
-	static const double GetFadeOutCurveValue(const float EndFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
+	static UE_API const double GetFadeInCurveValue(const float StartFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
+	static UE_API const double GetFadeOutCurveValue(const float EndFadeCurve, const double FadeFraction, const float SCurveSharpness = 0);
 	
 private:	
-	void UpdateDurationProperties(const float InAvailableDuration);
+	UE_API void UpdateDurationProperties(const float InAvailableDuration);
 	float AvailableWaveformDuration = -1.f;
 };
 
@@ -129,3 +131,5 @@ private:
 // public:
 // 	TSharedPtr<MyNamespace::IBaseInterface> CreateFObject();
 // };
+
+#undef UE_API

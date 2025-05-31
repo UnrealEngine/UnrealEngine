@@ -7,8 +7,8 @@
 #include "ImageWriteStream.h"
 #include "MoviePipelineRenderPass.generated.h"
 
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineRenderPass : public UMoviePipelineSetting
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineRenderPass : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:

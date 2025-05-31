@@ -6,8 +6,10 @@
 
 #include "InterchangeEditorUtilities.generated.h"
 
-UCLASS()
-class INTERCHANGEEDITORUTILITIES_API UInterchangeEditorUtilities : public UInterchangeEditorUtilitiesBase
+#define UE_API INTERCHANGEEDITORUTILITIES_API
+
+UCLASS(MinimalAPI)
+class UInterchangeEditorUtilities : public UInterchangeEditorUtilitiesBase
 {
 	GENERATED_BODY()
 
@@ -15,9 +17,11 @@ public:
 
 protected:
 
-	virtual bool SaveAsset(UObject* Asset) const override;
+	UE_API virtual bool SaveAsset(UObject* Asset) const override;
 
-	virtual bool IsRuntimeOrPIE() const override;
+	UE_API virtual bool IsRuntimeOrPIE() const override;
 
-	virtual bool ClearEditorSelection() const override;
+	UE_API virtual bool ClearEditorSelection() const override;
 };
+
+#undef UE_API

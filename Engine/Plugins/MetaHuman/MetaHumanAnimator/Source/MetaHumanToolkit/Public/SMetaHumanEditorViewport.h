@@ -8,11 +8,13 @@
 #include "SMetaHumanOverlayWidget.h"
 #include "STrackerImageViewer.h"
 
+#define UE_API METAHUMANTOOLKIT_API
+
 /**
  * A viewport to manage AB views with the ability to display editable tracker contours
  * as an overlay. This viewport can also display an extra widget at the bottom represented by the Content default slot.
  */
-class METAHUMANTOOLKIT_API SMetaHumanEditorViewport
+class SMetaHumanEditorViewport
 	: public SAssetEditorViewport
 {
 public:
@@ -33,25 +35,25 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
+	UE_API void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
 
 	/** Returns a reference to the STrackerImageViewer we are controlling */
-	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
+	UE_API TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
 
 	//~Begin SAssetEditorViewport interface
-	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
-	virtual void BindCommands() override;
-	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay) override;
-	virtual void OnFocusViewportToSelection() override;
-	virtual FReply OnKeyDown(const FGeometry& InMyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual void BindCommands() override;
+	UE_API virtual void PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay) override;
+	UE_API virtual void OnFocusViewportToSelection() override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& InMyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~End SAssetEditorViewport interface
 
 private:
 
-	bool IsShowingCurvesForCurrentView() const;
-	bool IsShowingPointsForCurrentView() const;
+	UE_API bool IsShowingCurvesForCurrentView() const;
+	UE_API bool IsShowingPointsForCurrentView() const;
 
-	TSharedRef<class FMetaHumanEditorViewportClient> GetMetaHumanViewportClient() const;
+	UE_API TSharedRef<class FMetaHumanEditorViewportClient> GetMetaHumanViewportClient() const;
 
 private:
 
@@ -67,3 +69,5 @@ private:
 	/** The AB command list used when showing the view menus A and B */
 	FMetaHumanABCommandList ABCommandList;
 };
+
+#undef UE_API

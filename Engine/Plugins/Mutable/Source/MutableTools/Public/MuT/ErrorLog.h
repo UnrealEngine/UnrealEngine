@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "Async/Mutex.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
@@ -37,7 +39,7 @@ namespace mu
 	/** Storage for mutable error, warning and information messages from several processes performed by the tools library, like compilation. 
 	* It support concurrent addition of messages, but not retrieval.
 	*/	
-	class MUTABLETOOLS_API FErrorLog
+	class FErrorLog
 	{
 	public:
 
@@ -71,41 +73,43 @@ namespace mu
 
 		//! Get the number of messages.
 		//! If a message type is provided, return the number of that type of message only.
-		int32 GetMessageCount() const;
+		UE_API int32 GetMessageCount() const;
 
 		//! Get the text of a message.
 		//! \param index index of the message from 0 to GetMessageCount()-1
-		const FString& GetMessageText( int32 index ) const;
+		UE_API const FString& GetMessageText( int32 index ) const;
 
 		//! Get the opaque context of a message.
 		//! \param index index of the message from 0 to GetMessageCount()-1
-		const void* GetMessageContext(int32 index) const;
-		const void* GetMessageContext2(int32 index) const;
+		UE_API const void* GetMessageContext(int32 index) const;
+		UE_API const void* GetMessageContext2(int32 index) const;
 
 		//!
-		ErrorLogMessageType GetMessageType( int32 index ) const;
+		UE_API ErrorLogMessageType GetMessageType( int32 index ) const;
 
 		//!
-		ErrorLogMessageSpamBin GetMessageSpamBin(int32 index) const;
+		UE_API ErrorLogMessageSpamBin GetMessageSpamBin(int32 index) const;
 
 		//! Get the attached data of a message.
 		//! \param index index of message data from 0 to GetMessageCount(ELMT_NONE)-1
-		ErrorLogMessageAttachedDataView GetMessageAttachedData( int32 index ) const;
+		UE_API ErrorLogMessageAttachedDataView GetMessageAttachedData( int32 index ) const;
 
 		//!
-		void Log() const;
+		UE_API void Log() const;
 
 		//!
-		void Merge( const FErrorLog* Other );
+		UE_API void Merge( const FErrorLog* Other );
 
 		//!
-		void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
-		void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, const void* Context2, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
+		UE_API void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
+		UE_API void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, const void* Context2, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 
 		//!
-		void Add(const FString& Message, const ErrorLogMessageAttachedDataView& Data, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
+		UE_API void Add(const FString& Message, const ErrorLogMessageAttachedDataView& Data, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 
 	};
 	
 	MUTABLETOOLS_API extern const TCHAR* s_opNames[];
 }
+
+#undef UE_API

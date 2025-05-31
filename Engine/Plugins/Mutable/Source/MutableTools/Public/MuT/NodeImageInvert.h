@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that inverts the colors of an image, channel by channel. */
-	class MUTABLETOOLS_API NodeImageInvert : public NodeImage
+	class NodeImageInvert : public NodeImage
 	{
 	public:
 
@@ -30,8 +32,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "GraphEditorDragDropAction.h"
 #include "DataflowGraphSchemaAction.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 struct FPropertyBagPropertyDesc;
 class IDataflowInstanceInterface;
 class UDataflow;
@@ -31,7 +33,7 @@ namespace UE::Dataflow
 * Action to add a node to the graph
 */
 USTRUCT()
-struct DATAFLOWEDITOR_API FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode : public FEdGraphSchemaAction
+struct FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 
@@ -41,10 +43,10 @@ public:
 	FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(const FName& InName, const FName& InType, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords)
 		: FEdGraphSchemaAction(InNodeCategory, InMenuDesc, InToolTip, 0, InKeywords), NodeName(InName), NodeTypeName(InType) {}
 
-	static TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> CreateAction(const UEdGraph* ParentGraph, const FName& NodeTypeName, const FName& InOverrideNodeName = NAME_None);
+	static UE_API TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> CreateAction(const UEdGraph* ParentGraph, const FName& NodeTypeName, const FName& InOverrideNodeName = NAME_None);
 
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 
 	FName NodeName;
 	FName NodeTypeName;
@@ -211,3 +213,5 @@ private:
 
 	TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> SubGraphAction;
 };
+
+#undef UE_API

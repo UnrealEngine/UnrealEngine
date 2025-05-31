@@ -5,17 +5,19 @@
 #include "FrameNumberTransformer.h"
 #include "IFramePathResolver.h"
 
+#define UE_API METAHUMANCAPTUREDATA_API
+
 namespace UE::MetaHuman
 {
 
-class METAHUMANCAPTUREDATA_API FFramePathResolver : public IFramePathResolver
+class FFramePathResolver : public IFramePathResolver
 {
 public:
-	FFramePathResolver(FString InFilePathTemplate);
-	FFramePathResolver(FString InFilePathTemplate, FFrameNumberTransformer InFrameNumberTransformer);
-	virtual ~FFramePathResolver() override;
+	UE_API FFramePathResolver(FString InFilePathTemplate);
+	UE_API FFramePathResolver(FString InFilePathTemplate, FFrameNumberTransformer InFrameNumberTransformer);
+	UE_API virtual ~FFramePathResolver() override;
 
-	virtual FString ResolvePath(int32 InFrameNumber) const override;
+	UE_API virtual FString ResolvePath(int32 InFrameNumber) const override;
 
 private:
 	FString FilePathTemplate;
@@ -23,3 +25,5 @@ private:
 };
 
 }
+
+#undef UE_API

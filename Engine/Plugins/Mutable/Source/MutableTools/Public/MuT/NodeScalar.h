@@ -4,11 +4,13 @@
 
 #include "MuT/Node.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** Base class of any node that outputs a scalar value. */
-	class MUTABLETOOLS_API NodeScalar : public Node
+	class NodeScalar : public Node
 	{
 	public:
 
@@ -23,8 +25,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

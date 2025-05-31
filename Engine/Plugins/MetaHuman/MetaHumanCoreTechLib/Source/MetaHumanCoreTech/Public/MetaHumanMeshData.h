@@ -8,7 +8,7 @@
 
 
 USTRUCT()
-struct METAHUMANCORETECH_API FMetaHumanMeshData
+struct FMetaHumanMeshData
 {
 	GENERATED_BODY()
 

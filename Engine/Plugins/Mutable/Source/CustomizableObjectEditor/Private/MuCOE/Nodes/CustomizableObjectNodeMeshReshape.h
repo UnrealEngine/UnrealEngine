@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeMeshReshape.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
@@ -39,23 +41,23 @@ struct FMeshReshapeColorUsage
 	EMeshReshapeVertexColorChannelUsage A = EMeshReshapeVertexColorChannelUsage::None;
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMeshReshape : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMeshReshape : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeMeshReshape();
+	UE_API UCustomizableObjectNodeMeshReshape();
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	FString GetRefreshMessage() const override;
-	virtual bool IsExperimental() const override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API FString GetRefreshMessage() const override;
+	UE_API virtual bool IsExperimental() const override;
 
 	inline UEdGraphPin* BaseMeshPin() const
 	{
@@ -72,7 +74,7 @@ public:
 		return FindPin(TEXT("Target Shape"), EGPD_Input);
 	}
 
-	void Serialize(FArchive& Ar) override;
+	UE_API void Serialize(FArchive& Ar) override;
 
 	/** Enable the deformation of the vertices of the base mesh. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
@@ -121,3 +123,4 @@ public:
 	bool bDeformAllPhysicsBodies_DEPRECATED = false;
 };
 
+#undef UE_API

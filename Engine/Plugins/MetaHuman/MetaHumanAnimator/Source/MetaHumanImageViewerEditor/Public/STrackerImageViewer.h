@@ -6,6 +6,8 @@
 #include "MetaHumanContourData.h"
 #include "MetaHumanCurveDragOperations.h"
 
+#define UE_API METAHUMANIMAGEVIEWEREDITOR_API
+
 struct FViewerStatesForFrame
 {
 	/** Dense points used to draw the curves as lines between the points */
@@ -33,7 +35,7 @@ struct FViewerStatesForFrame
 	int32 HighlightedPointID = 0;
 };
 
-class METAHUMANIMAGEVIEWEREDITOR_API STrackerImageViewer
+class STrackerImageViewer
 	: public SABImage
 {
 public:
@@ -52,78 +54,78 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
-	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
+	UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
 		const FSlateRect& InWidgetClippingRect, FSlateWindowElementList& OutDrawElements,
 		int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool InParentEnabled) const override;
 
 	/** Sets the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
-	void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
+	UE_API void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
 
 	/** Set the tracker image screen rect used to place the tracking contours in the correct location on screen. By default this will be the entire widget area */
-	void ResetTrackerImageScreenRect(const FBox2D& InTrackerScreenRect = FBox2D{ ForceInit });
+	UE_API void ResetTrackerImageScreenRect(const FBox2D& InTrackerScreenRect = FBox2D{ ForceInit });
 
 	/** A function connected to a callback in controller when curve selection is changed */
-	void UpdateCurveSelection(bool bClearPointSelection);
+	UE_API void UpdateCurveSelection(bool bClearPointSelection);
 
-	void SetDataControllerForCurrentFrame(TSharedPtr<class FMetaHumanCurveDataController> InShapeAnnotation);
+	UE_API void SetDataControllerForCurrentFrame(TSharedPtr<class FMetaHumanCurveDataController> InShapeAnnotation);
 
 	/** Sets whether or not the points and curves can be edited user interaction */
-	void SetEditCurvesAndPointsEnabled(bool bInCanEdit);
+	UE_API void SetEditCurvesAndPointsEnabled(bool bInCanEdit);
 
 	/** */
-	virtual void ResetView() override;
+	UE_API virtual void ResetView() override;
 
 	/** Update visual data for points and curves on this widget from underlying contour data */
-	void UpdateDisplayedDataForWidget();
+	UE_API void UpdateDisplayedDataForWidget();
 
 	/** A wrapper around Update point position for CVar */
-	void UpdatePointPositionFullCurve(IConsoleVariable* InVar);
+	UE_API void UpdatePointPositionFullCurve(IConsoleVariable* InVar);
 
 	/** Returns image coordinates for specified screen position */
-	FVector2D GetPointPositionOnImage(const FVector2D& InScreenPosition, bool bUseImageUV = true) const;
+	UE_API FVector2D GetPointPositionOnImage(const FVector2D& InScreenPosition, bool bUseImageUV = true) const;
 
 	/** Returns a reference to selected points ids stored in the viewport */
-	TSet<int32>& GetViewportSelectedPointIds();
+	UE_API TSet<int32>& GetViewportSelectedPointIds();
 
 protected:
 
 	/** */
-	bool CanEditCurvesAndPoints() const;
+	UE_API bool CanEditCurvesAndPoints() const;
 
-	FVector2D GetPointPositionOnScreen(const FVector2D& InOriginalPosition, const FBox2D& InUV, const FVector2D& InWidgetSize) const;
-	FLinearColor GetPointColor(const int32 InPointID) const;
-	FLinearColor GetCurveColor(const FString& InCurveName) const;
+	UE_API FVector2D GetPointPositionOnScreen(const FVector2D& InOriginalPosition, const FBox2D& InUV, const FVector2D& InWidgetSize) const;
+	UE_API FLinearColor GetPointColor(const int32 InPointID) const;
+	UE_API FLinearColor GetCurveColor(const FString& InCurveName) const;
 
 	/** Returns a curve name and closest position on that curve to mouse pos. OutParam is the closest index on dense spline */
-	TPair<FString, FVector2D> GetClosestInsertionPosition(const FVector2D& InMousePosition, const float InDistanceToCheck) const;
+	UE_API TPair<FString, FVector2D> GetClosestInsertionPosition(const FVector2D& InMousePosition, const float InDistanceToCheck) const;
 
 	/** Returns the map of curves with corresponding dense spline point ID within a check distance from mouse */
-	TMap<FString, int32> GetClosestSplinePointOnCurves(const FVector2D& InMousePosition, const float InDistanceToCheck) const;
+	UE_API TMap<FString, int32> GetClosestSplinePointOnCurves(const FVector2D& InMousePosition, const float InDistanceToCheck) const;
 
-	void DrawControlVertices(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
-	void DrawTrackingCurves(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
-	void DrawTrackingCurvesFromAllPoints(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
+	UE_API void DrawControlVertices(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
+	UE_API void DrawTrackingCurves(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
+	UE_API void DrawTrackingCurvesFromAllPoints(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& AllottedGeometry) const;
 
-	void ResolveHighlightingForMouseMove(const FVector2D& InMousePosition);
-	void ResolveSelectionFromMarquee(const FSlateRect& InSelectionMarquee);
-	void PopulateSelectionListForMouseClick();
-	void AddRemoveKey(const FVector2D& InMousePos, bool bAdd);
+	UE_API void ResolveHighlightingForMouseMove(const FVector2D& InMousePosition);
+	UE_API void ResolveSelectionFromMarquee(const FSlateRect& InSelectionMarquee);
+	UE_API void PopulateSelectionListForMouseClick();
+	UE_API void AddRemoveKey(const FVector2D& InMousePos, bool bAdd);
 
-	TArray<FVector2D> GetPointAtPosition(const FVector2D& InScreenPosition) const;
-	bool SetHighlightingFromPoint(const FVector2D& InMousePos);
-	bool SetHighlightingFromCurve(const FVector2D& InMousePos);
-	bool ResolveSelectionForMouseClick(const FPointerEvent& InMouseEvent, const FVector2D& InMousePos);
-	bool SetManipulationStateForMouseClick(const FPointerEvent& InMouseEvent, const FVector2D& InMousePos);
+	UE_API TArray<FVector2D> GetPointAtPosition(const FVector2D& InScreenPosition) const;
+	UE_API bool SetHighlightingFromPoint(const FVector2D& InMousePos);
+	UE_API bool SetHighlightingFromCurve(const FVector2D& InMousePos);
+	UE_API bool ResolveSelectionForMouseClick(const FPointerEvent& InMouseEvent, const FVector2D& InMousePos);
+	UE_API bool SetManipulationStateForMouseClick(const FPointerEvent& InMouseEvent, const FVector2D& InMousePos);
 
 	bool bCanEditPointsAndCurves = true;
 	TAttribute<bool> bShouldDrawPoints;
@@ -150,3 +152,5 @@ protected:
 	double MouseMoveElapsed = 0;
 	static constexpr float DistanceToCurveForHighlighting = 5.0;
 };
+
+#undef UE_API

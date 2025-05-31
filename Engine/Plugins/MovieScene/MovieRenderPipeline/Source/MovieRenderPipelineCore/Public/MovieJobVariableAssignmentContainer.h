@@ -9,6 +9,8 @@
 
 #include "MovieJobVariableAssignmentContainer.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMovieGraphConfig;
 class UMovieGraphVariable;
 
@@ -17,8 +19,8 @@ class UMovieGraphVariable;
  * added manually. Instead, UpdateGraphVariableOverrides() should be called which will update, add, or remove overrides
  * as appropriate. After the update, overrides can have their values retrieved and set.
  */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieJobVariableAssignmentContainer : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieJobVariableAssignmentContainer : public UObject
 {
 	GENERATED_BODY()
 
@@ -29,69 +31,69 @@ public:
 	 * Sets the graph config associated with the variable assignments.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Graph")
-	void SetGraphConfig(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfig);
+	UE_API void SetGraphConfig(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfig);
 
 	/** Gets the graph that is associated with this container. */
 	UFUNCTION(BlueprintCallable, Category="Graph")
-	TSoftObjectPtr<UMovieGraphConfig> GetGraphConfig() const;
+	UE_API TSoftObjectPtr<UMovieGraphConfig> GetGraphConfig() const;
 
 	/** Gets the number of variable assignments present in this container. Assignments that are disabled are counted. */
-	uint32 GetNumAssignments() const;
+	UE_API uint32 GetNumAssignments() const;
 
 	/** Gets the bool value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueBool(const UMovieGraphVariable* InGraphVariable, bool& bOutValue) const;
+	UE_API bool GetValueBool(const UMovieGraphVariable* InGraphVariable, bool& bOutValue) const;
 
 	/** Gets the byte value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueByte(const UMovieGraphVariable* InGraphVariable, uint8& OutValue) const;
+	UE_API bool GetValueByte(const UMovieGraphVariable* InGraphVariable, uint8& OutValue) const;
 
 	/** Gets the int32 value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueInt32(const UMovieGraphVariable* InGraphVariable, int32& OutValue) const;
+	UE_API bool GetValueInt32(const UMovieGraphVariable* InGraphVariable, int32& OutValue) const;
 
 	/** Gets the int64 value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueInt64(const UMovieGraphVariable* InGraphVariable, int64& OutValue) const;
+	UE_API bool GetValueInt64(const UMovieGraphVariable* InGraphVariable, int64& OutValue) const;
 
 	/** Gets the float value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueFloat(const UMovieGraphVariable* InGraphVariable, float& OutValue) const;
+	UE_API bool GetValueFloat(const UMovieGraphVariable* InGraphVariable, float& OutValue) const;
 
 	/** Gets the double value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueDouble(const UMovieGraphVariable* InGraphVariable, double& OutValue) const;
+	UE_API bool GetValueDouble(const UMovieGraphVariable* InGraphVariable, double& OutValue) const;
 
 	/** Gets the FName value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueName(const UMovieGraphVariable* InGraphVariable, FName& OutValue) const;
+	UE_API bool GetValueName(const UMovieGraphVariable* InGraphVariable, FName& OutValue) const;
 
 	/** Gets the FString value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueString(const UMovieGraphVariable* InGraphVariable, FString& OutValue) const;
+	UE_API bool GetValueString(const UMovieGraphVariable* InGraphVariable, FString& OutValue) const;
 
 	/** Gets the FText value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueText(const UMovieGraphVariable* InGraphVariable, FText& OutValue) const;
+	UE_API bool GetValueText(const UMovieGraphVariable* InGraphVariable, FText& OutValue) const;
 
 	/** Gets the enum value (for a specific enum) of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueEnum(const UMovieGraphVariable* InGraphVariable, uint8& OutValue, const UEnum* RequestedEnum = nullptr) const;
+	UE_API bool GetValueEnum(const UMovieGraphVariable* InGraphVariable, uint8& OutValue, const UEnum* RequestedEnum = nullptr) const;
 
 	/** Gets the struct value (for a specific struct) of the specified property. Returns true on success, else false. */
-	bool GetValueStruct(const UMovieGraphVariable* InGraphVariable, FStructView& OutValue, const UScriptStruct* RequestedStruct = nullptr) const;
+	UE_API bool GetValueStruct(const UMovieGraphVariable* InGraphVariable, FStructView& OutValue, const UScriptStruct* RequestedStruct = nullptr) const;
 
 	/** Gets the object value (for a specific class) of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* OutValue, const UClass* RequestedClass = nullptr) const;
+	UE_API bool GetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* OutValue, const UClass* RequestedClass = nullptr) const;
 
 	/** Gets the UClass value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool GetValueClass(const UMovieGraphVariable* InGraphVariable, UClass*& OutValue) const;
+	UE_API bool GetValueClass(const UMovieGraphVariable* InGraphVariable, UClass*& OutValue) const;
 
 	/** Gets the serialized string value of the specified property. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	FString GetValueSerializedString(const UMovieGraphVariable* InGraphVariable);
+	UE_API FString GetValueSerializedString(const UMovieGraphVariable* InGraphVariable);
 
 	/** Gets the enum value of the specified property. Returns true on success, else false. */
 	template <typename T>
@@ -119,58 +121,58 @@ public:
 
 	/** Sets the bool value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueBool(const UMovieGraphVariable* InGraphVariable, const bool bInValue);
+	UE_API bool SetValueBool(const UMovieGraphVariable* InGraphVariable, const bool bInValue);
 
 	/** Sets the byte value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueByte(const UMovieGraphVariable* InGraphVariable, const uint8 InValue);
+	UE_API bool SetValueByte(const UMovieGraphVariable* InGraphVariable, const uint8 InValue);
 
 	/** Sets the int32 value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueInt32(const UMovieGraphVariable* InGraphVariable, const int32 InValue);
+	UE_API bool SetValueInt32(const UMovieGraphVariable* InGraphVariable, const int32 InValue);
 
 	/** Sets the int64 value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueInt64(const UMovieGraphVariable* InGraphVariable, const int64 InValue);
+	UE_API bool SetValueInt64(const UMovieGraphVariable* InGraphVariable, const int64 InValue);
 
 	/** Sets the float value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueFloat(const UMovieGraphVariable* InGraphVariable, const float InValue);
+	UE_API bool SetValueFloat(const UMovieGraphVariable* InGraphVariable, const float InValue);
 
 	/** Sets the double value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueDouble(const UMovieGraphVariable* InGraphVariable, const double InValue);
+	UE_API bool SetValueDouble(const UMovieGraphVariable* InGraphVariable, const double InValue);
 
 	/** Sets the FName value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueName(const UMovieGraphVariable* InGraphVariable, const FName InValue);
+	UE_API bool SetValueName(const UMovieGraphVariable* InGraphVariable, const FName InValue);
 
 	/** Sets the FString value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueString(const UMovieGraphVariable* InGraphVariable, const FString& InValue);
+	UE_API bool SetValueString(const UMovieGraphVariable* InGraphVariable, const FString& InValue);
 
 	/** Sets the FText value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueText(const UMovieGraphVariable* InGraphVariable, const FText& InValue);
+	UE_API bool SetValueText(const UMovieGraphVariable* InGraphVariable, const FText& InValue);
 
 	/** Sets the enum value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueEnum(const UMovieGraphVariable* InGraphVariable, const uint8 InValue, const UEnum* Enum);
+	UE_API bool SetValueEnum(const UMovieGraphVariable* InGraphVariable, const uint8 InValue, const UEnum* Enum);
 
 	/** Sets the struct value of the specified property. Returns true on success, else false. */
-	bool SetValueStruct(const UMovieGraphVariable* InGraphVariable, FConstStructView InValue);
+	UE_API bool SetValueStruct(const UMovieGraphVariable* InGraphVariable, FConstStructView InValue);
 
 	/** Sets the object value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* InValue);
+	UE_API bool SetValueObject(const UMovieGraphVariable* InGraphVariable, UObject* InValue);
 
 	/** Sets the class value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueClass(const UMovieGraphVariable* InGraphVariable, UClass* InValue);
+	UE_API bool SetValueClass(const UMovieGraphVariable* InGraphVariable, UClass* InValue);
 
 	/** Sets the serialized value of this member. The string should be the serialized representation of the value. Returns true on success, else false.*/
 	UFUNCTION(BlueprintCallable, Category="Value")
-	bool SetValueSerializedString(const UMovieGraphVariable* InGraphVariable, const FString& NewValue);
+	UE_API bool SetValueSerializedString(const UMovieGraphVariable* InGraphVariable, const FString& NewValue);
 
 	/** Sets the enum value of the specified property. Returns true on success, else false. */
 	template <typename T>
@@ -195,35 +197,35 @@ public:
 
 	/** Gets the type of the value stored in the specified property. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	EMovieGraphValueType GetValueType(const UMovieGraphVariable* InGraphVariable) const;
+	UE_API EMovieGraphValueType GetValueType(const UMovieGraphVariable* InGraphVariable) const;
 
 	/** Gets the object that defines the enum, struct, or class stored in the specified property. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	const UObject* GetValueTypeObject(const UMovieGraphVariable* InGraphVariable) const;
+	UE_API const UObject* GetValueTypeObject(const UMovieGraphVariable* InGraphVariable) const;
 
 	/** Gets the container type of the stored value in the specified property. */
 	UFUNCTION(BlueprintCallable, Category="Value")
-	EMovieGraphContainerType GetValueContainerType(const UMovieGraphVariable* InGraphVariable) const;
+	UE_API EMovieGraphContainerType GetValueContainerType(const UMovieGraphVariable* InGraphVariable) const;
 
 	/**
 	 * Gets a value container object rather than a strongly-typed value. Useful if the type of the value is not known
 	 * ahead of time. If no property for the specified variable exists, OutValueContainer will not be modified.
 	 */
-	bool GetValueContainer(const UMovieGraphVariable* InGraphVariable, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer);
+	UE_API bool GetValueContainer(const UMovieGraphVariable* InGraphVariable, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer);
 
 	/**
 	 * Updates an existing variable assignment for the provided graph variable to a new enable state, or adds a new
 	 * assignment and updates its enable state. Returns true on success, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
-	bool SetVariableAssignmentEnableState(const UMovieGraphVariable* InGraphVariable, bool bIsEnabled);
+	UE_API bool SetVariableAssignmentEnableState(const UMovieGraphVariable* InGraphVariable, bool bIsEnabled);
 
 	/**
 	 * Gets the enable state of the variable assignment for the provided graph variable. The enable state is provided
 	 * via bOutIsEnabled. Returns true if an enable state was set on the variable and bOutIsEnabled was changed, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
-	bool GetVariableAssignmentEnableState(const UMovieGraphVariable* InGraphVariable, bool& bOutIsEnabled);
+	UE_API bool GetVariableAssignmentEnableState(const UMovieGraphVariable* InGraphVariable, bool& bOutIsEnabled);
 
 #if WITH_EDITOR
 	/**
@@ -233,7 +235,7 @@ public:
 	 * existing overrides.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Graph")
-	void UpdateGraphVariableOverrides();
+	UE_API void UpdateGraphVariableOverrides();
 #endif
 
 protected:
@@ -241,21 +243,21 @@ protected:
 	 * Add a variable assignment for the graph. Returns true if the variable was added or it already exists,
 	 * else false.
 	 */
-	bool AddVariableAssignment(const UMovieGraphVariable* InGraphVariable);
+	UE_API bool AddVariableAssignment(const UMovieGraphVariable* InGraphVariable);
 	
 	/**
 	 * Finds a variable assignment for the provided variable, or adds one if one does not already exist (and
 	 * bAddIfNotExists is set to true). Returns nullptr if the operation failed. 
 	 */
-	bool FindOrGenerateVariableOverride(const UMovieGraphVariable* InGraphVariable, FPropertyBagPropertyDesc* OutPropDesc = nullptr,
+	UE_API bool FindOrGenerateVariableOverride(const UMovieGraphVariable* InGraphVariable, FPropertyBagPropertyDesc* OutPropDesc = nullptr,
 		FPropertyBagPropertyDesc* OutEditConditionPropDesc = nullptr, bool bGenerateIfNotExists = true);
 
 	/** Generates a variable override for the provided variable, as well as the associated EditCondition for it. */
-	bool GenerateVariableOverride(const UMovieGraphVariable* InGraphVariable, FPropertyBagPropertyDesc* OutPropDesc = nullptr,
+	UE_API bool GenerateVariableOverride(const UMovieGraphVariable* InGraphVariable, FPropertyBagPropertyDesc* OutPropDesc = nullptr,
 		FPropertyBagPropertyDesc* OutEditConditionPropDesc = nullptr);
 
 	/** Given a graph variable, retrieve the hidden internal name used by our actual property bag. */
-	FName ConvertVariableToInternalName(const UMovieGraphVariable* InGraphVariable) const;
+	UE_API FName ConvertVariableToInternalName(const UMovieGraphVariable* InGraphVariable) const;
 
 private:
 	/* The metadata key on properties that is associated with a value which identifies a graph variable (by GUID). */
@@ -281,3 +283,5 @@ private:
 	UPROPERTY()
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
 };
+
+#undef UE_API

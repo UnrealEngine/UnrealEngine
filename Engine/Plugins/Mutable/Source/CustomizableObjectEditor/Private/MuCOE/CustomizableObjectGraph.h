@@ -6,35 +6,37 @@
 
 #include "CustomizableObjectGraph.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UObject;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectGraph : public UEdGraph
+UCLASS(MinimalAPI)
+class UCustomizableObjectGraph : public UEdGraph
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectGraph();
+	UE_API UCustomizableObjectGraph();
 
 	// UObject Interface
-	virtual void PostLoad() override;
-	void PostRename(UObject * OldOuter, const FName OldName) override;
+	UE_API virtual void PostLoad() override;
+	UE_API void PostRename(UObject * OldOuter, const FName OldName) override;
 
 	// Own Interface
-	void NotifyNodeIdChanged(const FGuid& OldGuid, const FGuid& NewGuid);
+	UE_API void NotifyNodeIdChanged(const FGuid& OldGuid, const FGuid& NewGuid);
 
-	FGuid RequestNotificationForNodeIdChange(const FGuid& OldGuid, const FGuid& NodeToNotifyGuid);
+	UE_API FGuid RequestNotificationForNodeIdChange(const FGuid& OldGuid, const FGuid& NodeToNotifyGuid);
 
-	void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API void PostDuplicate(bool bDuplicateForPIE) override;
 
 	/** Adds the necessary nodes for a CO to work */
-	void AddEssentialGraphNodes();
+	UE_API void AddEssentialGraphNodes();
 
-	void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
+	UE_API void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
-	void PostBackwardsCompatibleFixup();
+	UE_API void PostBackwardsCompatibleFixup();
 
-	bool IsMacro() const;
+	UE_API bool IsMacro() const;
 
 private:
 
@@ -45,3 +47,4 @@ private:
 	TMap<FGuid, FGuid> NotifiedNodeIdsMap;
 };
 
+#undef UE_API

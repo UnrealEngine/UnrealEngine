@@ -5,14 +5,18 @@
 #include "CoreMinimal.h"
 #include "AssetTypeActions_Base.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 /**
  * The asset actions for the URigMapperLinkedDefinitions data asset class and link to its asset editor toolkit
  */
-class RIGMAPPEREDITOR_API FRigMapperLinkedDefinitionsAssetTypeActions : public FAssetTypeActions_Base
+class FRigMapperLinkedDefinitionsAssetTypeActions : public FAssetTypeActions_Base
 {
 public:
-	virtual UClass* GetSupportedClass() const override;
-	virtual FText GetName() const override;
-	virtual FColor GetTypeColor() const override;
-	virtual uint32 GetCategories() override;
+	UE_API virtual UClass* GetSupportedClass() const override;
+	UE_API virtual FText GetName() const override;
+	UE_API virtual FColor GetTypeColor() const override;
+	UE_API virtual uint32 GetCategories() override;
 };
+
+#undef UE_API

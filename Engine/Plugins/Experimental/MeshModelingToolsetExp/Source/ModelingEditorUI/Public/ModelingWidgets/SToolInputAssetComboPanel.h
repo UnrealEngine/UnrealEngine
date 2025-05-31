@@ -12,6 +12,8 @@
 #include "AssetThumbnail.h"
 #include "IContentBrowserSingleton.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 class SComboButton;
 class FAssetThumbnailPool;
 class FAssetThumbnail;
@@ -40,7 +42,7 @@ enum class EThumbnailDisplayMode
 * 
 * Note that "No Selection" is valid option by default
 */
-class MODELINGEDITORUI_API SToolInputAssetComboPanel : public SCompoundWidget
+class SToolInputAssetComboPanel : public SCompoundWidget
 {
 public:
 
@@ -150,12 +152,12 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	// refresh the thumbnail using the AssetComboPanel's Property
-	void RefreshThumbnailFromProperty();
+	UE_API void RefreshThumbnailFromProperty();
 	// refresh the thumbnail using provided AssetData, for cases where Property may not be available
-	void RefreshThumbnail(const FAssetData& InAssetData) const;
+	UE_API void RefreshThumbnail(const FAssetData& InAssetData) const;
 
 protected:
 
@@ -187,14 +189,16 @@ protected:
 	TArray<TSharedPtr<FAssetThumbnail>> RecentThumbnails;
 	TArray<TSharedPtr<SBox>> RecentThumbnailWidgets;
 
-	void UpdateRecentAssets();
+	UE_API void UpdateRecentAssets();
 
-	virtual void NewAssetSelected(const FAssetData& AssetData);
-	virtual FReply OnAssetThumbnailDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
+	UE_API virtual void NewAssetSelected(const FAssetData& AssetData);
+	UE_API virtual FReply OnAssetThumbnailDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
 
-	TSharedRef<ITableRow> OnGenerateWidgetForRecentList(TSharedPtr<FRecentAssetInfo> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateWidgetForRecentList(TSharedPtr<FRecentAssetInfo> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	TArray<FNamedCollectionList> CollectionSets;
 	int32 ActiveCollectionSetIndex = -1;
-	TSharedRef<SWidget> MakeCollectionSetsButtonPanel(TSharedRef<SToolInputAssetPicker> AssetPickerView);
+	UE_API TSharedRef<SWidget> MakeCollectionSetsButtonPanel(TSharedRef<SToolInputAssetPicker> AssetPickerView);
 };
+
+#undef UE_API

@@ -10,57 +10,59 @@
 #include "UObject/Package.h"
 #include "ScalableConeGizmo.generated.h"
 
+#define UE_API LIGHTGIZMOS_API
+
 class UTransformProxy;
 struct FHitResult;
 
-UCLASS()
-class LIGHTGIZMOS_API UScalableConeGizmoBuilder : public UInteractiveGizmoBuilder
+UCLASS(MinimalAPI)
+class UScalableConeGizmoBuilder : public UInteractiveGizmoBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UInteractiveGizmo* BuildGizmo(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveGizmo* BuildGizmo(const FToolBuilderState& SceneState) const override;
 };
 
 /**
  * UScalableConeGizmo provides a cone that can be scaled (changing its angle)
  * by dragging the base of the cone outwards/inwards
  */
-UCLASS()
-class LIGHTGIZMOS_API UScalableConeGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UScalableConeGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	// UInteractiveGizmo interface
 
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// Set the target to attach the gizmo to
-	virtual void SetTarget(UTransformProxy* InTarget);
+	UE_API virtual void SetTarget(UTransformProxy* InTarget);
 
 	// Gettors and Settors for the Angle and Length
-	void SetAngleDegrees(float InAngle);
-	void SetLength(float InLength);
-	float GetLength();
-	float GetAngleDegrees();
+	UE_API void SetAngleDegrees(float InAngle);
+	UE_API void SetLength(float InLength);
+	UE_API float GetLength();
+	UE_API float GetAngleDegrees();
 
 	// IHoverBehaviorTarget interface
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
-	virtual void OnBeginDrag(const FInputDeviceRay& Ray);
-	virtual void OnUpdateDrag(const FInputDeviceRay& Ray);
-	virtual void OnEndDrag(const FInputDeviceRay& Ray);
+	UE_API virtual void OnBeginDrag(const FInputDeviceRay& Ray);
+	UE_API virtual void OnUpdateDrag(const FInputDeviceRay& Ray);
+	UE_API virtual void OnEndDrag(const FInputDeviceRay& Ray);
 
 	/** Check if the input ray hits the cone. The hit testable parts of the cone currently is just 
 	 *  the circle at its base
 	 */
-	bool HitTest(const FRay& Ray, FHitResult& OutHit, FVector& OutAxis, FTransform& OutTransform);
+	UE_API bool HitTest(const FRay& Ray, FHitResult& OutHit, FVector& OutAxis, FTransform& OutTransform);
 
 	// The maximum angle the cone can be stretched to
 	UPROPERTY()
@@ -133,20 +135,20 @@ private:
 /**
  * A behavior that forwards clicking and dragging to the gizmo.
  */
-UCLASS()
-class LIGHTGIZMOS_API UScalableConeGizmoInputBehavior : public UAnyButtonInputBehavior
+UCLASS(MinimalAPI)
+class UScalableConeGizmoInputBehavior : public UAnyButtonInputBehavior
 {
 	GENERATED_BODY()
 
 public:
 	virtual FInputCapturePriority GetPriority() override { return FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY); }
 
-	virtual void Initialize(UScalableConeGizmo* Gizmo);
+	UE_API virtual void Initialize(UScalableConeGizmo* Gizmo);
 
-	virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& input) override;
-	virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& input, EInputCaptureSide eSide) override;
-	virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& input, const FInputCaptureData& data) override;
-	virtual void ForceEndCapture(const FInputCaptureData& data) override;
+	UE_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& input) override;
+	UE_API virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& input, EInputCaptureSide eSide) override;
+	UE_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& input, const FInputCaptureData& data) override;
+	UE_API virtual void ForceEndCapture(const FInputCaptureData& data) override;
 
 protected:
 	UScalableConeGizmo* Gizmo;
@@ -155,3 +157,5 @@ protected:
 	bool bInputDragCaptured;
 
 };
+
+#undef UE_API

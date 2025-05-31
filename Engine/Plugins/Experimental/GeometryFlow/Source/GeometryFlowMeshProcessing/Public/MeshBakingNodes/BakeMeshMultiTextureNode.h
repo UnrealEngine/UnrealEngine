@@ -7,10 +7,12 @@
 
 #include "BakeMeshMultiTextureNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 class UTexture2D;
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FBakeMeshMultiTextureSettings : public FBakeMeshTextureImageSettings
+struct FBakeMeshMultiTextureSettings : public FBakeMeshTextureImageSettings
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::BakeMultiTextureSettings);
@@ -25,7 +27,7 @@ namespace GeometryFlow
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FBakeMeshMultiTextureSettings, BakeMeshMultiTexture, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FBakeMeshMultiTextureNode : public FNode
+class FBakeMeshMultiTextureNode : public FNode
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FBakeMeshMultiTextureNode, Version, FNode)
@@ -48,7 +50,7 @@ public:
 		AddOutput(OutParamTextureImage(), MakeUnique<TBasicNodeOutput<FTextureImage, FTextureImage::DataTypeIdentifier>>());
 	}
 
-	virtual void Evaluate(
+	UE_API virtual void Evaluate(
 		const FNamedDataMap& DatasIn,
 		FNamedDataMap& DatasOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
@@ -56,3 +58,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

@@ -10,12 +10,14 @@
 #include "Math/Vector4.h"
 #include "Math/MathFwd.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that defines a colour model parameter.
 	*/
-	class MUTABLETOOLS_API NodeColourParameter : public NodeColour
+	class NodeColourParameter : public NodeColour
 	{
 	public:
 
@@ -38,9 +40,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

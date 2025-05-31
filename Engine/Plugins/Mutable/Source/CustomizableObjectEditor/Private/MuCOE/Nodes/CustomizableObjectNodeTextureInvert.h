@@ -5,31 +5,35 @@
 
 #include "CustomizableObjectNodeTextureInvert.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
 class UCustomizableObjectNodeRemapPins;
 class UObject;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureInvert : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTextureInvert : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 	
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TittleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UEdGraphPin* GetBaseImagePin() const;
+	UE_API UEdGraphPin* GetBaseImagePin() const;
 
 private:
 	UPROPERTY()
 	FEdGraphPinReference BaseImagePinReference;
 };
+
+#undef UE_API

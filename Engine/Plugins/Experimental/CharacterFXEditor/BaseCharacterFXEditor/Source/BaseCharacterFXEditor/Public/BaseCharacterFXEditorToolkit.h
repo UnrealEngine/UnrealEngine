@@ -7,6 +7,8 @@
 #include "BaseCharacterFXEditorModeUILayer.h"
 #include "PreviewScene.h"
 
+#define UE_API BASECHARACTERFXEDITOR_API
+
 class UBaseCharacterFXEditorMode;
 
 /**
@@ -18,20 +20,20 @@ class UBaseCharacterFXEditorMode;
  * Thus, the FBaseCharacterFXEditorToolkit ends up being the central place for the CharacterFX Asset Editor setup.
  */
 
-class BASECHARACTERFXEDITOR_API FBaseCharacterFXEditorToolkit : public FBaseAssetToolkit
+class FBaseCharacterFXEditorToolkit : public FBaseAssetToolkit
 {
 public:
 	    
-	FBaseCharacterFXEditorToolkit(UAssetEditor* InOwningAssetEditor, const FName& ModuleName);
+	UE_API FBaseCharacterFXEditorToolkit(UAssetEditor* InOwningAssetEditor, const FName& ModuleName);
 
-	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
-	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
-	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
+	UE_API virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
 
-	virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
-	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
-	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
+	UE_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
+	UE_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;
+	UE_API virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
 
 protected:
 
@@ -41,19 +43,19 @@ protected:
 	// Helpers for PostInitAssetEditor
 	
 	// Override this to create the concrete CharacterFXEditorModeUILayer
-	virtual void CreateEditorModeUILayer();
+	UE_API virtual void CreateEditorModeUILayer();
 
 	// Override this to provide the EdMode with any custom data it needs
-	virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode);
+	UE_API virtual void InitializeEdMode(UBaseCharacterFXEditorMode* EdMode);
 
-	virtual void PostInitAssetEditor() override;
+	UE_API virtual void PostInitAssetEditor() override;
 
 	// Called from FBaseAssetToolkit::CreateWidgets.
-	virtual void CreateEditorModeManager() override;
+	UE_API virtual void CreateEditorModeManager() override;
 	
 	// Called from FBaseAssetToolkit::CreateWidgets to populate ViewportClient, but otherwise only used 
 	// in our own viewport delegate
-	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	UE_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 
 	// Handles the hosting of additional toolkits, such as the mode toolkit
 	TSharedPtr<FBaseCharacterFXEditorModeUILayer> ModeUILayer;
@@ -68,3 +70,4 @@ protected:
 	bool bForceViewportTab = true;
 };
 
+#undef UE_API

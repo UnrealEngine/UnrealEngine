@@ -7,6 +7,8 @@
 #include "Containers/UnrealString.h"
 #include "Misc/NotNull.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 enum class EMetaHumanQualityLevel : uint8;
 class FZipArchiveReader;
 
@@ -17,28 +19,28 @@ class IMetaHumanBulkImportHandler;
 class IMetaHumanImportAutomationHandler;
 
 // Class that handles the layout and filenames of a MetaHuman that has been added to a project.
-class METAHUMANSDKEDITOR_API FInstalledMetaHuman
+class FInstalledMetaHuman
 {
 public:
-	FInstalledMetaHuman(const FString& InName, const FString& InCharacterFilePath, const FString& InCommonFilePath);
+	UE_API FInstalledMetaHuman(const FString& InName, const FString& InCharacterFilePath, const FString& InCommonFilePath);
 
 	const FString& GetName() const
 	{
 		return Name;
 	}
 
-	FString GetRootAsset() const;
+	UE_API FString GetRootAsset() const;
 
-	FName GetRootPackage() const;
+	UE_API FName GetRootPackage() const;
 
-	FMetaHumanVersion GetVersion() const;
+	UE_API FMetaHumanVersion GetVersion() const;
 
-	EMetaHumanQualityLevel GetQualityLevel() const;
+	UE_API EMetaHumanQualityLevel GetQualityLevel() const;
 
-	FString GetCommonAssetPath() const;
+	UE_API FString GetCommonAssetPath() const;
 
 	// Finds MetaHumans in the destination of a given import
-	static TArray<FInstalledMetaHuman> GetInstalledMetaHumans(const FString& CharactersFolder, const FString& CommonAssetsFolder);
+	static UE_API TArray<FInstalledMetaHuman> GetInstalledMetaHumans(const FString& CharactersFolder, const FString& CommonAssetsFolder);
 
 private:
 	FString Name;
@@ -70,3 +72,5 @@ public:
 	static void METAHUMANSDKEDITOR_API CopyVersionMetadata(TNotNull<class UObject*> InSourceObject, TNotNull<class UObject*> InDestObject);
 };
 } // namespace UE::MetaHuman
+
+#undef UE_API

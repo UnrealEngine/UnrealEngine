@@ -6,9 +6,11 @@
 #include "MovieRenderPipelineDataTypes.h" // For EMoviePipelineShutterTiming
 #include "MovieGraphCameraNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** A node which configures global camera settings that are shared among all renders. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphCameraSettingNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphCameraSettingNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
@@ -20,13 +22,13 @@ public:
 	{}
 
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override { return EMovieGraphBranchRestriction::Globals; }
-	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 public:
@@ -75,3 +77,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_bRenderAllCameras"))
 	bool bRenderAllCameras;
 };
+
+#undef UE_API

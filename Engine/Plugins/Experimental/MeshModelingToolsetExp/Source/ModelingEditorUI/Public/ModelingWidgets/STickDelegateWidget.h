@@ -7,12 +7,14 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 /**
  * Simple widget that calls its OnTickDelegate in its Tick function, to allow for custom
  * tick behavior via composition instead of having to create a class and override the method,
  * for instance when creating custom slate in-line somewhere.
  */
-class MODELINGEDITORUI_API STickDelegateWidget : public SCompoundWidget
+class STickDelegateWidget : public SCompoundWidget
 {
 public:
 
@@ -23,11 +25,13 @@ public:
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 protected:
 
 	FOnTick OnTickDelegate;
 };
+
+#undef UE_API

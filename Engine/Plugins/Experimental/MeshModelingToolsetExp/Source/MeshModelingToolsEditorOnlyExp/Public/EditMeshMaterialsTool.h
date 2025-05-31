@@ -5,18 +5,20 @@
 #include "MeshSelectionTool.h"
 #include "EditMeshMaterialsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UEditMeshMaterialsToolBuilder : public UMeshSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UEditMeshMaterialsToolBuilder : public UMeshSelectionToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -24,8 +26,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UEditMeshMaterialsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshMaterialsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -39,8 +41,8 @@ public:
 	UPROPERTY(meta = (TransientToolProperty))
 	TArray<FString> MaterialNamesList;
 
-	void UpdateFromMaterialsList();
-	int32 GetSelectedMaterialIndex() const;
+	UE_API void UpdateFromMaterialsList();
+	UE_API int32 GetSelectedMaterialIndex() const;
 
 	UPROPERTY(EditAnywhere, Category=Materials)
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
@@ -59,8 +61,8 @@ enum class EEditMeshMaterialsToolActions
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UEditMeshMaterialsEditActions : public UMeshSelectionToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshMaterialsEditActions : public UMeshSelectionToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -71,7 +73,7 @@ public:
 		PostMaterialAction(EEditMeshMaterialsToolActions::AssignMaterial);
 	}
 
-	void PostMaterialAction(EEditMeshMaterialsToolActions Action);
+	UE_API void PostMaterialAction(EEditMeshMaterialsToolActions Action);
 };
 
 
@@ -82,63 +84,63 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UEditMeshMaterialsTool : public UMeshSelectionTool
+UCLASS(MinimalAPI)
+class UEditMeshMaterialsTool : public UMeshSelectionTool
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Setup() override;
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	void RequestMaterialAction(EEditMeshMaterialsToolActions ActionType);
+	UE_API void RequestMaterialAction(EEditMeshMaterialsToolActions ActionType);
 
 protected:
 	UPROPERTY()
 	TObjectPtr<UEditMeshMaterialsToolProperties> MaterialProps;
 
-	virtual UMeshSelectionToolActionPropertySet* CreateEditActions() override;
-	virtual void AddSubclassPropertySets() override;
+	UE_API virtual UMeshSelectionToolActionPropertySet* CreateEditActions() override;
+	UE_API virtual void AddSubclassPropertySets() override;
 
 	bool bHavePendingSubAction = false;
 	EEditMeshMaterialsToolActions PendingSubAction = EEditMeshMaterialsToolActions::NoAction;
 
-	void ApplyMaterialAction(EEditMeshMaterialsToolActions ActionType);
-	void AssignMaterialToSelectedTriangles();
+	UE_API void ApplyMaterialAction(EEditMeshMaterialsToolActions ActionType);
+	UE_API void AssignMaterialToSelectedTriangles();
 
 	TArray<UMaterialInterface*> CurrentMaterials;
-	void OnMaterialSetChanged();
+	UE_API void OnMaterialSetChanged();
 
 	struct FMaterialSetKey
 	{
 		TArray<void*> Values;
 		bool operator!=(const FMaterialSetKey& Key2) const;
 	};
-	FMaterialSetKey GetMaterialKey();
+	UE_API FMaterialSetKey GetMaterialKey();
 
 	FMaterialSetKey InitialMaterialKey;
 	bool bHaveModifiedMaterials = false;
 	bool bShowingMaterialSetError = false;
 	bool bShowingNotEnoughMaterialsError = false;
 
-	virtual void ApplyShutdownAction(EToolShutdownType ShutdownType) override;
+	UE_API virtual void ApplyShutdownAction(EToolShutdownType ShutdownType) override;
 
-	void ExternalUpdateMaterialSet(const TArray<UMaterialInterface*>& NewMaterialSet);
+	UE_API void ExternalUpdateMaterialSet(const TArray<UMaterialInterface*>& NewMaterialSet);
 	friend class FEditMeshMaterials_MaterialSetChange;
 
 private:
 
 	// @return the max material ID used in the PreviewMesh
-	int32 FindMaxActiveMaterialID() const;
+	UE_API int32 FindMaxActiveMaterialID() const;
 
 	// Clamp material IDs to be less than the number of materials
-	bool FixInvalidMaterialIDs();
+	UE_API bool FixInvalidMaterialIDs();
 
 	// Update error messages regarding whether we have enough materials on the current mesh
-	void UpdateMaterialSetErrors();
+	UE_API void UpdateMaterialSetErrors();
 
 	int32 MaterialSetWatchIndex = -1;
 };
@@ -148,19 +150,20 @@ private:
 
 /**
  */
-class MESHMODELINGTOOLSEDITORONLYEXP_API FEditMeshMaterials_MaterialSetChange : public FToolCommandChange
+class FEditMeshMaterials_MaterialSetChange : public FToolCommandChange
 {
 public:
 	TArray<UMaterialInterface*> MaterialsBefore;
 	TArray<UMaterialInterface*> MaterialsAfter;
 
 	/** Makes the change to the object */
-	virtual void Apply(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
 
 	/** Reverts change to the object */
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 
 	/** Describes this change (for debugging) */
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 };
 
+#undef UE_API

@@ -6,21 +6,23 @@
 
 #include "MetaHumanEditorSettings.generated.h"
 
+#define UE_API METAHUMANCOREEDITOR_API
+
 DECLARE_MULTICAST_DELEGATE(FMetaHumanEditorSettingsChanged);
 
 
-UCLASS(Config = EditorPerProjectUserSettings)
-class METAHUMANCOREEDITOR_API UMetaHumanEditorSettings
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
+class UMetaHumanEditorSettings
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanEditorSettings();
+	UE_API UMetaHumanEditorSettings();
 
 	//~ UObject Interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangeEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangeEvent) override;
 
 public:
 
@@ -68,3 +70,5 @@ public:
 	// Delegate called when a property changes
 	FMetaHumanEditorSettingsChanged OnSettingsChanged;
 };
+
+#undef UE_API

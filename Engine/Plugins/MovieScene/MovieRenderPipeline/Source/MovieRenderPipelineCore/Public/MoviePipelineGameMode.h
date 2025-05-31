@@ -6,8 +6,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "MoviePipelineGameMode.generated.h"
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API AMoviePipelineGameMode : public AGameModeBase
+UCLASS(MinimalAPI)
+class AMoviePipelineGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 public:

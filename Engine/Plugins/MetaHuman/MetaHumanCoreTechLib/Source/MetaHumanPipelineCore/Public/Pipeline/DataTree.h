@@ -6,10 +6,12 @@
 #include "Pipeline/DataTreeTypes.h"
 #include "Pipeline/Pin.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FDataTree
+class FDataTree
 {
 public:
 
@@ -98,9 +100,9 @@ public:
 		return MoveTemp(Child->Data.Get<T>());
 	}
 
-	void MoveTo(TSharedPtr<FDataTree> InOther);
+	UE_API void MoveTo(TSharedPtr<FDataTree> InOther);
 
-	FString ToString(int32 InDepth = 0) const;
+	UE_API FString ToString(int32 InDepth = 0) const;
 
 private:
 
@@ -109,8 +111,10 @@ private:
 
 	mutable FCriticalSection Mutex;
 
-	TSharedPtr<FDataTree> GetChild(const FString& InName) const;
-	TSharedPtr<FDataTree> GetChildOrCreate(const FString& InName);
+	UE_API TSharedPtr<FDataTree> GetChild(const FString& InName) const;
+	UE_API TSharedPtr<FDataTree> GetChildOrCreate(const FString& InName);
 };
 
 }
+
+#undef UE_API

@@ -14,17 +14,19 @@
 
 #include "GeometryCacheTrackUSD.generated.h"
 
+#define UE_API GEOMETRYCACHEUSD_API
+
 /** GeometryCacheTrack for querying USD */
 UCLASS(collapsecategories, hidecategories = Object, BlueprintType, config = Engine)
 
-class GEOMETRYCACHEUSD_API UGeometryCacheTrackUsd : public UGeometryCacheTrack
+class UGeometryCacheTrackUsd : public UGeometryCacheTrack
 {
 	GENERATED_BODY()
 
-	UGeometryCacheTrackUsd();
+	UE_API UGeometryCacheTrackUsd();
 
 public:
-	void Initialize(
+	UE_API void Initialize(
 		const UE::FUsdStage& InStage,
 		const FString& InPrimPath,
 		int32 InStartFrameIndex,
@@ -33,7 +35,7 @@ public:
 	);
 
 	UE_DEPRECATED(5.3, "The RenderContext and InMaterialToPrimvarToUVIndex parameters are no longer used.")
-	void Initialize(
+	UE_API void Initialize(
 		const UE::FUsdStage& InStage,
 		const FString& InPrimPath,
 		const FName& InRenderContext,
@@ -44,43 +46,43 @@ public:
 	);
 
 	//~ Begin UObject Interface.
-	virtual void BeginDestroy() override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface.
 
 	//~ Begin UGeometryCacheTrack Interface.
-	virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData)
+	UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData)
 		override;
-	virtual const bool UpdateBoundsData(
+	UE_API virtual const bool UpdateBoundsData(
 		const float Time,
 		const bool bLooping,
 		const bool bIsPlayingBackward,
 		int32& InOutBoundsSampleIndex,
 		FBox& OutBounds
 	) override;
-	virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping) override;
-	virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) override;
-	virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) override;
-	virtual void UpdateTime(float Time, bool bLooping) override;
+	UE_API virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping) override;
+	UE_API virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual void UpdateTime(float Time, bool bLooping) override;
 	//~ End UGeometryCacheTrack Interface.
 
-	const int32 FindSampleIndexFromTime(const float Time, const bool bLooping) const;
-	float GetTimeFromSampleIndex(int32 SampleIndex) const;
-	void GetFractionalFrameIndexFromTime(const float Time, const bool bLooping, int& OutFrameIndex, float& OutFraction) const;
+	UE_API const int32 FindSampleIndexFromTime(const float Time, const bool bLooping) const;
+	UE_API float GetTimeFromSampleIndex(int32 SampleIndex) const;
+	UE_API void GetFractionalFrameIndexFromTime(const float Time, const bool bLooping, int& OutFrameIndex, float& OutFraction) const;
 	// GetSampleInfo version that avoids converting time to index. Prefer this version when the index is already available
-	const FGeometryCacheTrackSampleInfo& GetSampleInfo(int32 SampleIndex);
+	UE_API const FGeometryCacheTrackSampleInfo& GetSampleInfo(int32 SampleIndex);
 
-	bool GetMeshData(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData);
+	UE_API bool GetMeshData(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData);
 
 	// Upgrades our CurrentStageWeak into CurrentStagePinned, or re-opens the stage if its stale. Returns whether the stage was successfully opened or
 	// not
-	bool LoadUsdStage();
+	UE_API bool LoadUsdStage();
 
 	// Discards our CurrentStagePinned to release the stage
-	void UnloadUsdStage();
+	UE_API void UnloadUsdStage();
 
-	void RegisterStream();
-	void UnregisterStream();
+	UE_API void RegisterStream();
+	UE_API void UnregisterStream();
 
 public:
 	double FramesPerSecond;
@@ -103,3 +105,5 @@ private:
 
 	TUniquePtr<FGeometryCacheUsdStream> UsdStream;
 };
+
+#undef UE_API

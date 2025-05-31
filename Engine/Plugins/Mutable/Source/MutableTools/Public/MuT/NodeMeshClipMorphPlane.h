@@ -8,12 +8,14 @@
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     //! This node applies a geometric transform represented by a 4x4 matrix to a mesh
-    class MUTABLETOOLS_API NodeMeshClipMorphPlane : public NodeMesh
+    class NodeMeshClipMorphPlane : public NodeMesh
 	{
 	public:
 
@@ -32,21 +34,21 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Source mesh to be clipped and morphed
-        NodeMeshPtr GetSource() const;
-		void SetSource( NodeMesh* );
+        UE_API NodeMeshPtr GetSource() const;
+		UE_API void SetSource( NodeMesh* );
 
-		void SetPlane(FVector3f Center, FVector3f Normal);
-		void SetParams(float dist, float factor);
-		void SetMorphEllipse(float radius1, float radius2, float rotation);
+		UE_API void SetPlane(FVector3f Center, FVector3f Normal);
+		UE_API void SetParams(float dist, float factor);
+		UE_API void SetMorphEllipse(float radius1, float radius2, float rotation);
 
 		//! Define an axis-aligned box that will select the vertices to be morphed.
 		//! If this is not set, or the size of the box is 0, all vertices will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		void SetVertexSelectionBox(FVector3f Center, FVector3f Radius);
+		UE_API void SetVertexSelectionBox(FVector3f Center, FVector3f Radius);
 
 		//! Define the root bone of the subhierarchy of the mesh that will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
+		UE_API void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
 
 
 	protected:
@@ -56,9 +58,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

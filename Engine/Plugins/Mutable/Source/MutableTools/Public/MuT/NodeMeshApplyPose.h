@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** Node that applies a pose to a mesh, baking it into the vertex data. */
-    class MUTABLETOOLS_API NodeMeshApplyPose : public NodeMesh
+    class NodeMeshApplyPose : public NodeMesh
 	{
 	public:
 
@@ -31,8 +33,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

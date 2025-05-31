@@ -11,39 +11,41 @@
 #include "Templates/SharedPointer.h"
 #include "Engine/EngineTypes.h"
 
+#define UE_API EDITORTELEMETRY_API
+
 class FTelemetryRouter;
 struct FTimerHandle;
 
 /**
  * A class that implements a variety of pre-configured Core and Editor telemetry events that can be used to evaluate the efficiency of the most common developer workflows
  */
-class EDITORTELEMETRY_API FEditorTelemetry
+class FEditorTelemetry
 {
 public:
 
 	FEditorTelemetry() = default;
 	~FEditorTelemetry() = default;
 
-	static FEditorTelemetry& Get();
+	static UE_API FEditorTelemetry& Get();
 
-	void StartSession();
-	void EndSession();
+	UE_API void StartSession();
+	UE_API void EndSession();
 
 	/** Useful event recording functions */
-	void RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_Loading(const FString& Context, double LoadingSeconds, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_DDCResource(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_DDCSummary(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_VirtualAssets(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RegisterCollectionWorkflowDelegates(FTelemetryRouter& Router);
+	UE_API void RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_Loading(const FString& Context, double LoadingSeconds, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_DDCResource(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_DDCSummary(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_VirtualAssets(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RegisterCollectionWorkflowDelegates(FTelemetryRouter& Router);
 
 private:	
 
-	void HitchSamplerCallback();
-	void HeartbeatCallback();
+	UE_API void HitchSamplerCallback();
+	UE_API void HeartbeatCallback();
 	
 	TSharedPtr<IAnalyticsSpan> EditorSpan;
 	TSharedPtr<IAnalyticsSpan> EditorBootSpan;
@@ -98,3 +100,4 @@ private:
 };
 
 
+#undef UE_API

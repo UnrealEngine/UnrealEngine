@@ -7,6 +7,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Features/IModularFeature.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declare
 class UMoviePipelineExecutorBase;
 class UMoviePipelineQueue;
@@ -49,25 +51,25 @@ namespace MoviePipelineErrorCodes
 	constexpr uint8 NoConfig = 3;
 }
 
-class MOVIERENDERPIPELINECORE_API FMovieRenderPipelineCoreModule : public IModuleInterface
+class FMovieRenderPipelineCoreModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	static void SetTickInfo(const FMoviePipelineLightweightTickInfo& InTickInfo);
+	static UE_API void SetTickInfo(const FMoviePipelineLightweightTickInfo& InTickInfo);
 	const FMoviePipelineLightweightTickInfo& GetTickInfo() const { return TickInfo; }
 
 private:
-	bool IsTryingToRenderMovieFromCommandLine(FString& OutSequenceAssetPath, FString& OutConfigAssetPath, FString& OutExecutorType, FString& OutPipelineType) const;
-	void OnMapLoadFinished(class UWorld* InWorld);
-	void QueueInitialize(class UWorld* InWorld);
-	void InitializeCommandLineMovieRender();
+	UE_API bool IsTryingToRenderMovieFromCommandLine(FString& OutSequenceAssetPath, FString& OutConfigAssetPath, FString& OutExecutorType, FString& OutPipelineType) const;
+	UE_API void OnMapLoadFinished(class UWorld* InWorld);
+	UE_API void QueueInitialize(class UWorld* InWorld);
+	UE_API void InitializeCommandLineMovieRender();
 
-	void OnCommandLineMovieRenderCompleted(UMoviePipelineExecutorBase* InExecutor, bool bSuccess);
-	void OnCommandLineMovieRenderErrored(UMoviePipelineExecutorBase* InExecutor, UMoviePipeline* InPipelineWithError, bool bIsFatal, FText ErrorText);
+	UE_API void OnCommandLineMovieRenderCompleted(UMoviePipelineExecutorBase* InExecutor, bool bSuccess);
+	UE_API void OnCommandLineMovieRenderErrored(UMoviePipelineExecutorBase* InExecutor, UMoviePipeline* InPipelineWithError, bool bIsFatal, FText ErrorText);
 
-	uint8 ParseMovieRenderData(const FString& InSequenceAssetPath, const FString& InConfigAssetPath, const FString& InExecutorType, const FString& InPipelineType,
+	UE_API uint8 ParseMovieRenderData(const FString& InSequenceAssetPath, const FString& InConfigAssetPath, const FString& InExecutorType, const FString& InPipelineType,
 		UMoviePipelineQueue*& OutQueue, UMoviePipelineExecutorBase*& OutExecutor) const;
 
 private:
@@ -78,14 +80,16 @@ private:
 	FString SettingsAssetValue;
 };
 
-class MOVIERENDERPIPELINECORE_API IMoviePipelineBurnInExtension : public IModularFeature
+class IMoviePipelineBurnInExtension : public IModularFeature
 {
 public:
 	virtual ~IMoviePipelineBurnInExtension() {}
-	static FName ModularFeatureName;
+	static UE_API FName ModularFeatureName;
 
 	virtual FText GetEngineChangelistLabel() const { return FText(); }
 };
 
 MOVIERENDERPIPELINECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMovieRenderPipeline, Log, All);
 MOVIERENDERPIPELINECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMovieRenderPipelineIO, Log, All);
+
+#undef UE_API

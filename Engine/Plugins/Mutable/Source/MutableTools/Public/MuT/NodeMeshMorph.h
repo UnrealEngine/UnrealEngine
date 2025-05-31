@@ -9,11 +9,13 @@
 #include "MuT/NodeScalar.h"
 #include "MuR/Skeleton.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that morphs a base mesh with one weighted target. */
-	class MUTABLETOOLS_API NodeMeshMorph : public NodeMesh
+	class NodeMeshMorph : public NodeMesh
 	{
 	public:
 
@@ -40,8 +42,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

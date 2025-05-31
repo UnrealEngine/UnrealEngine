@@ -9,11 +9,13 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeColour.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node applies a layer blending effect on a base image using a mask and a colour. */
-	class MUTABLETOOLS_API NodeImageLayerColour : public NodeImage
+	class NodeImageLayerColour : public NodeImage
 	{
 	public:
 
@@ -35,8 +37,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

@@ -10,12 +10,14 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class UNiagaraHierarchyScriptParameter;
 class FNiagaraObjectSelection;
 class FNiagaraScriptToolkit;
 class SComboButton;
 
-class NIAGARAEDITOR_API SNiagaraScriptInputPreviewPanel : public SCompoundWidget, public FGCObject, public FSelfRegisteringEditorUndoClient
+class SNiagaraScriptInputPreviewPanel : public SCompoundWidget, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraScriptInputPreviewPanel)
@@ -24,18 +26,18 @@ public:
 
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, TSharedRef<FNiagaraScriptToolkit> InScriptToolkit, TSharedRef<FNiagaraObjectSelection> InVariableObjectSelection);
-	virtual ~SNiagaraScriptInputPreviewPanel() override;
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FNiagaraScriptToolkit> InScriptToolkit, TSharedRef<FNiagaraObjectSelection> InVariableObjectSelection);
+	UE_API virtual ~SNiagaraScriptInputPreviewPanel() override;
 	
-	void Refresh();
-	void SetupDelegates();
-	void RemoveDelegates();
+	UE_API void Refresh();
+	UE_API void SetupDelegates();
+	UE_API void RemoveDelegates();
 private:
-	TSharedRef<ITableRow> OnGenerateRow(UHierarchyElement* Item, const TSharedRef<STableViewBase>& TableViewBase) const;
-	void OnGetChildren(UHierarchyElement* Item, TArray<UHierarchyElement*>& OutChildren) const;
-	void OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(UHierarchyElement* Item, const TSharedRef<STableViewBase>& TableViewBase) const;
+	UE_API void OnGetChildren(UHierarchyElement* Item, TArray<UHierarchyElement*>& OutChildren) const;
+	UE_API void OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData);
 
-	FReply SummonHierarchyEditor() const;
+	UE_API FReply SummonHierarchyEditor() const;
 
 	struct FSearchItem
 	{
@@ -54,22 +56,22 @@ private:
 		}
 	};
 
-	void OnSearchTextChanged(const FText& Text);
-	void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
-	void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
-	void GenerateSearchItems(UHierarchyElement* Root, TArray<UHierarchyElement*> ParentChain, TArray<FSearchItem>& OutSearchItems);
-	void ExpandSourceSearchResults();
-	void SelectNextSourceSearchResult();
-	void SelectPreviousSourceSearchResult();
-	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+	UE_API void OnSearchTextChanged(const FText& Text);
+	UE_API void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	UE_API void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
+	UE_API void GenerateSearchItems(UHierarchyElement* Root, TArray<UHierarchyElement*> ParentChain, TArray<FSearchItem>& OutSearchItems);
+	UE_API void ExpandSourceSearchResults();
+	UE_API void SelectNextSourceSearchResult();
+	UE_API void SelectPreviousSourceSearchResult();
+	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 
 	/** FGCObject */
-	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/** FSelfRegisteringEditorUndoClient */
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 private:
 	TArray<UHierarchyElement*> RootArray;
 	TWeakPtr<FNiagaraScriptToolkit> ScriptToolkit;
@@ -84,3 +86,5 @@ private:
 	TOptional<FSearchItem> FocusedSearchResult;
 	TSharedPtr<SComboButton> AddParameterButton;
 };
+
+#undef UE_API

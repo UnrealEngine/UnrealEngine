@@ -8,6 +8,8 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/GCObject.h"
 
+#define UE_API MEDIAPLAYEREDITOR_API
+
 class UMediaPlayer;
 class UMediaSource;
 class UMediaTexture;
@@ -15,7 +17,7 @@ class UMediaTexture;
 /**
  * Implements an Editor toolkit for media sources.
  */
-class MEDIAPLAYEREDITOR_API FMediaSourceEditorToolkit
+class FMediaSourceEditorToolkit
 	: public FAssetEditorToolkit
 	, public FEditorUndoClient
 	, public FGCObject
@@ -27,10 +29,10 @@ public:
 	 *
 	 * @param InStyle The style set to use.
 	 */
-	FMediaSourceEditorToolkit(const TSharedRef<ISlateStyle>& InStyle);
+	UE_API FMediaSourceEditorToolkit(const TSharedRef<ISlateStyle>& InStyle);
 
 	/** Virtual destructor. */
-	virtual ~FMediaSourceEditorToolkit();
+	UE_API virtual ~FMediaSourceEditorToolkit();
 
 public:
 
@@ -41,31 +43,31 @@ public:
 	 * @param InMode The mode to create the toolkit in.
 	 * @param InToolkitHost The toolkit host.
 	 */
-	void Initialize(UMediaSource* InMediaSource, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost);
+	UE_API void Initialize(UMediaSource* InMediaSource, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost);
 
 public:
 
 	//~ FAssetEditorToolkit interface
 
-	virtual FString GetDocumentationLink() const override;
-	virtual void OnClose() override;
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual FString GetDocumentationLink() const override;
+	UE_API virtual void OnClose() override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 
 public:
 
 	//~ IToolkit interface
 
-	virtual FText GetBaseToolkitName() const override;
-	virtual FName GetToolkitFName() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
 
 public:
 
 	//~ FGCObject interface
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FMediaSourceEditorToolkit");
@@ -75,45 +77,45 @@ protected:
 
 	//~ FEditorUndoClient interface
 
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	UE_API virtual void PostUndo(bool bSuccess) override;
+	UE_API virtual void PostRedo(bool bSuccess) override;
 
 protected:
 	/**
 	 * Validates that the given player can open the media source with the selected desired player.
 	 * If not, the desired player is reset to fallback to the media source selection.
 	 */
-	static void ValidateDesiredPlayer(UMediaPlayer* InMediaPlayer, UMediaSource* InMediaSource);
+	static UE_API void ValidateDesiredPlayer(UMediaPlayer* InMediaPlayer, UMediaSource* InMediaSource);
 
 	/** Binds the UI commands to delegates. */
-	void BindCommands();
+	UE_API void BindCommands();
 
 	/** Builds the toolbar widget for the media player editor. */
-	void ExtendToolBar();
+	UE_API void ExtendToolBar();
 
 	/**
 	 * Gets the playback rate for fast forward.
 	 *
 	 * @return Forward playback rate.
 	 */
-	float GetForwardRate() const;
+	UE_API float GetForwardRate() const;
 
 	/**
 	 * Gets the playback rate for reverse.
 	 *
 	 * @return Reverse playback rate.
 	 */
-	float GetReverseRate() const;
+	UE_API float GetReverseRate() const;
 
 	/**
 	 * Enqueues rendering commands to generate a thumbnail.
 	 */
-	void GenerateThumbnail();
+	UE_API void GenerateThumbnail();
 
 private:
 
 	/** Callback for spawning tabs. */
-	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
+	UE_API TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
 
 private:
 
@@ -129,3 +131,5 @@ private:
 	/** Pointer to the style set to use for toolkits. */
 	TSharedRef<ISlateStyle> Style;
 };
+
+#undef UE_API

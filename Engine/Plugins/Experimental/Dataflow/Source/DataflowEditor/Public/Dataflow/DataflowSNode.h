@@ -8,6 +8,8 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowSEditorInterface.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class UDataflowEdNode;
 class SCheckBox;
 class SImage;
@@ -17,7 +19,7 @@ class STextBlock;
 // SDataflowEdNode
 //
 
-class DATAFLOWEDITOR_API SDataflowEdNode : public SGraphNode , public FGCObject
+class SDataflowEdNode : public SGraphNode , public FGCObject
 {
 	typedef SGraphNode Super;
 
@@ -31,18 +33,18 @@ public:
 	SLATE_ARGUMENT(FDataflowSEditorInterface*, DataflowInterface)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, UDataflowEdNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, UDataflowEdNode* InNode);
 
 	// SGraphNode interface
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const override;
-	virtual void UpdateErrorInfo() override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const override;
+	UE_API virtual void UpdateErrorInfo() override;
 	virtual void RequestRenameOnSpawn() override { /* No auto rename on spawn, because it can interfere with Copy/Paste and cause a crash */ }
 
-	static void CopyDataflowNodeSettings(TSharedPtr<FDataflowNode> SourceDataflowNode, TSharedPtr<FDataflowNode> TargetDataflowNode);
+	static UE_API void CopyDataflowNodeSettings(TSharedPtr<FDataflowNode> SourceDataflowNode, TSharedPtr<FDataflowNode> TargetDataflowNode);
 
 	//~ Begin FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("SDataflowEdNode");
@@ -53,21 +55,21 @@ public:
 private:
 	// SGraphNode interface
 	/** Override this to create a button to add pins on the input side of the node */
-	virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
+	UE_API virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
 	/** Override this to create a button to add pins on the output side of the node */
-	virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
+	UE_API virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
 	/** Callback function executed when Add pin button is clicked */
-	virtual FReply OnAddPin() override;
+	UE_API virtual FReply OnAddPin() override;
 	/** Checks whether Add pin button should currently be visible */
-	virtual EVisibility IsAddPinButtonVisible() const;
+	UE_API virtual EVisibility IsAddPinButtonVisible() const;
 
 	/** when clicking on the show/hide input pins button */
-	FReply OnShowHideInputs();
+	UE_API FReply OnShowHideInputs();
 
-	const FSlateBrush* GetPinButtonImage() const;
+	UE_API const FSlateBrush* GetPinButtonImage() const;
 
-	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
-	virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
+	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 
 	TObjectPtr<UDataflowEdNode> DataflowGraphNode = nullptr;	
 
@@ -84,3 +86,4 @@ private:
 
 };
 
+#undef UE_API

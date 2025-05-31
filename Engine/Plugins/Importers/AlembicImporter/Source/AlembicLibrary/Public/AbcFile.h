@@ -43,58 +43,58 @@ enum class EFrameReadFlags : uint8
 
 ENUM_CLASS_FLAGS(EFrameReadFlags);
 
-class ALEMBICLIBRARY_API FAbcFile
+class FAbcFile
 {
 public:
-	FAbcFile(const FString& InFilePath);
-	~FAbcFile();
+	ALEMBICLIBRARY_API FAbcFile(const FString& InFilePath);
+	ALEMBICLIBRARY_API ~FAbcFile();
 
 	/** Opens the ABC file and reads initial data for import options  */
-	EAbcImportError Open();
+	ALEMBICLIBRARY_API EAbcImportError Open();
 	/** Sets up import data and propagates import settings to read objects */
-	EAbcImportError Import(UAbcImportSettings* InImportSettings);
+	ALEMBICLIBRARY_API EAbcImportError Import(UAbcImportSettings* InImportSettings);
 
 	/** Get file path for currently opened ABC file*/
-	const FString GetFilePath() const;
+	ALEMBICLIBRARY_API const FString GetFilePath() const;
 
 	/** Process all to-import frames for each poly mesh inside of the ABC file, optional SlowTask to interrupt process and returns 'completed' */
-	bool ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, const EFrameReadFlags InFlags, const FSlowTask* SlowTask = nullptr);
+	ALEMBICLIBRARY_API bool ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, const EFrameReadFlags InFlags, const FSlowTask* SlowTask = nullptr);
 	
 	/** Returns ABC specific frame and timing information */
-	const int32 GetMinFrameIndex() const; // index of the first frame with data regardless of the imported range
-	const int32 GetMaxFrameIndex() const;
-	const float GetImportTimeOffset() const;
-	const float GetImportLength() const;
-	const int32 GetImportNumFrames() const;
-	const float GetFramerate() const;
-	const float GetSecondsPerFrame() const;
-	const FBoxSphereBounds& GetArchiveBounds() const;
-	const bool ContainsHeterogeneousMeshes() const;
+	ALEMBICLIBRARY_API const int32 GetMinFrameIndex() const; // index of the first frame with data regardless of the imported range
+	ALEMBICLIBRARY_API const int32 GetMaxFrameIndex() const;
+	ALEMBICLIBRARY_API const float GetImportTimeOffset() const;
+	ALEMBICLIBRARY_API const float GetImportLength() const;
+	ALEMBICLIBRARY_API const int32 GetImportNumFrames() const;
+	ALEMBICLIBRARY_API const float GetFramerate() const;
+	ALEMBICLIBRARY_API const float GetSecondsPerFrame() const;
+	ALEMBICLIBRARY_API const FBoxSphereBounds& GetArchiveBounds() const;
+	ALEMBICLIBRARY_API const bool ContainsHeterogeneousMeshes() const;
 
 	/** Returns start/end frame index of imported playback range */
-	const int32 GetStartFrameIndex() const;
-	const int32 GetEndFrameIndex() const;
+	ALEMBICLIBRARY_API const int32 GetStartFrameIndex() const;
+	ALEMBICLIBRARY_API const int32 GetEndFrameIndex() const;
 
 	/** Returns user specified import settings */
-	const UAbcImportSettings* GetImportSettings() const;	
+	ALEMBICLIBRARY_API const UAbcImportSettings* GetImportSettings() const;	
 
 	/** Return array of PolyMeshes inside of the ABC file */
-	const TArray<FAbcPolyMesh*>& GetPolyMeshes() const;
+	ALEMBICLIBRARY_API const TArray<FAbcPolyMesh*>& GetPolyMeshes() const;
 	/** Return number of PolyMeshes inside of the ABC file */
-	const int32 GetNumPolyMeshes() const;
+	ALEMBICLIBRARY_API const int32 GetNumPolyMeshes() const;
 	/** Return array of Transform Objects inside of the ABC file */
-	const TArray<FAbcTransform*>& GetTransforms() const;
+	ALEMBICLIBRARY_API const TArray<FAbcTransform*>& GetTransforms() const;
 
 	/** Return mesh utilities module ptr (used in non-gamethread jobs)*/
-	IMeshUtilities* GetMeshUtilities() const;
+	ALEMBICLIBRARY_API IMeshUtilities* GetMeshUtilities() const;
 	/** Returns a material for the specified material(faceset) name or null if it wasn't created or found */
-	UMaterialInterface** GetMaterialByName(const FString& InMaterialName);		
+	ALEMBICLIBRARY_API UMaterialInterface** GetMaterialByName(const FString& InMaterialName);		
 	/** Returns frame index equivalent to a given time, based on the frame rate of the file */
-	int32 GetFrameIndex(float Time);
+	ALEMBICLIBRARY_API int32 GetFrameIndex(float Time);
 	/** Reads the frame data for the given FrameIndex, with the ReadIndex used to specify the current read when doing concurrent reads (up to 8 at the same time) */
-	void ReadFrame(int32 FrameIndex, const EFrameReadFlags InFlags, const int32 ReadIndex = INDEX_NONE);
+	ALEMBICLIBRARY_API void ReadFrame(int32 FrameIndex, const EFrameReadFlags InFlags, const int32 ReadIndex = INDEX_NONE);
 	/** Cleans up frame data. Must be called after ReadFrame when the frame data (with matching ReadIndex) is not needed anymore */
-	void CleanupFrameData(const int32 ReadIndex);
+	ALEMBICLIBRARY_API void CleanupFrameData(const int32 ReadIndex);
 	/** Returns the list of unique face set names from the meshes to be imported */
 	const TArray<FString>& GetUniqueFaceSetNames() const { return UniqueFaceSetNames; }
 	/** Returns the mapping from material index (stored in per triangle material indices of FAbcMeshSample) to material slot (one for each unique faceset name) */
@@ -104,13 +104,13 @@ public:
 
 	typedef TPair<FString, FString> FMetaData;
 	/** Returns the metadata of the Alembic archive */
-	TArray<FMetaData> GetArchiveMetaData() const;
+	ALEMBICLIBRARY_API TArray<FMetaData> GetArchiveMetaData() const;
 
-	static const FString NoFaceSetNameStr;
+	static ALEMBICLIBRARY_API const FString NoFaceSetNameStr;
 
 protected:
-	void TraverseAbcHierarchy(const Alembic::Abc::IObject& InObject, IAbcObject* InParent);
-	void ExtractCustomAttributes(const Alembic::AbcGeom::IPolyMesh& InMesh);
+	ALEMBICLIBRARY_API void TraverseAbcHierarchy(const Alembic::Abc::IObject& InObject, IAbcObject* InParent);
+	ALEMBICLIBRARY_API void ExtractCustomAttributes(const Alembic::AbcGeom::IPolyMesh& InMesh);
 protected:
 	/** File path for the ABC file */
 	const FString FilePath;

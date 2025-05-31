@@ -8,11 +8,13 @@
 #include "MuR/ImageTypes.h"
 #include "MuR/Ptr.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/**  */
-	class MUTABLETOOLS_API NodeImageTransform : public NodeImage
+	class NodeImageTransform : public NodeImage
 	{
 	public:
 
@@ -42,8 +44,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

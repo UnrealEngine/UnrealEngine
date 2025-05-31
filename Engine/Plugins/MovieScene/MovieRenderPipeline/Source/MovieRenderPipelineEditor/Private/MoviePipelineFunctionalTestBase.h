@@ -11,6 +11,8 @@
 
 #include "MoviePipelineFunctionalTestBase.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 class UMoviePipelineQueue;
 class UMoviePipeline;
 
@@ -18,28 +20,28 @@ class UMoviePipeline;
 * Base class for Movie Pipeline functional tests which render pre-made queues
 * and compare their output against pre-existing render outputs.
 */
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINEEDITOR_API AMoviePipelineFunctionalTestBase : public AFunctionalTest
+UCLASS(MinimalAPI, Blueprintable)
+class AMoviePipelineFunctionalTestBase : public AFunctionalTest
 {
 	GENERATED_BODY()
 
 public:
-	AMoviePipelineFunctionalTestBase();
+	UE_API AMoviePipelineFunctionalTestBase();
 
 protected:
 	// AFunctionalTest
-	virtual void PrepareTest() override;
-	virtual bool IsReady_Implementation() override;
-	virtual void StartTest() override;
+	UE_API virtual void PrepareTest() override;
+	UE_API virtual bool IsReady_Implementation() override;
+	UE_API virtual void StartTest() override;
 	// ~AFunctionalTest
 	virtual bool IsEditorOnlyLoadedInPIE() const override
 	{
 		return true;
 	}
 
-	void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
-	void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
-	void CompareRenderOutputToGroundTruth(FMoviePipelineOutputData InOutputData);
+	UE_API void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
+	UE_API void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
+	UE_API void CompareRenderOutputToGroundTruth(FMoviePipelineOutputData InOutputData);
 
 protected:
 
@@ -67,3 +69,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoviePipelineQueue> ActiveQueue;
 };
+
+#undef UE_API

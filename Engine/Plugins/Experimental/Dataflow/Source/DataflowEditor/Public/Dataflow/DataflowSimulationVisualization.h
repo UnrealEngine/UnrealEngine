@@ -21,12 +21,12 @@ namespace UE::Dataflow
 	public:
 		virtual ~IDataflowSimulationVisualization() = default;
 
-		DATAFLOWEDITOR_API virtual FName GetName() const = 0;
-		DATAFLOWEDITOR_API virtual void ExtendSimulationVisualizationMenu(const TSharedPtr<FDataflowSimulationViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) {};
-		DATAFLOWEDITOR_API virtual void Draw(const FDataflowSimulationScene* SimulationScene, FPrimitiveDrawInterface* PDI) {};
-		DATAFLOWEDITOR_API virtual void DrawCanvas(const FDataflowSimulationScene* SimulationScene, FCanvas* Canvas, const FSceneView* SceneView) {};
-		DATAFLOWEDITOR_API virtual FText GetDisplayString(const FDataflowSimulationScene* SimulationScene) const { return FText(); };
-		DATAFLOWEDITOR_API virtual void SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene) {};
+		virtual FName GetName() const = 0;
+		virtual void ExtendSimulationVisualizationMenu(const TSharedPtr<FDataflowSimulationViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) {};
+		virtual void Draw(const FDataflowSimulationScene* SimulationScene, FPrimitiveDrawInterface* PDI) {};
+		virtual void DrawCanvas(const FDataflowSimulationScene* SimulationScene, FCanvas* Canvas, const FSceneView* SceneView) {};
+		virtual FText GetDisplayString(const FDataflowSimulationScene* SimulationScene) const { return FText(); };
+		virtual void SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene) {};
 	};
 
 	class FDataflowSimulationVisualizationRegistry

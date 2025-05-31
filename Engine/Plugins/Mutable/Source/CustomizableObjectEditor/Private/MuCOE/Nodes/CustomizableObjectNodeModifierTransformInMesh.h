@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeModifierTransformInMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
@@ -15,8 +17,8 @@ class UEdGraphPin;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierTransformInMesh : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierTransformInMesh : public UCustomizableObjectNodeModifierBase
 {
 	GENERATED_BODY()
 
@@ -32,25 +34,26 @@ public:
 	
 public:
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsExperimental() const override { return true; }
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// UCustomizableObjectNodeModifierBase interface
-	virtual UEdGraphPin* GetOutputPin() const override;
+	UE_API virtual UEdGraphPin* GetOutputPin() const override;
 
 	// Own interface
-	UEdGraphPin* GetBoundingMeshPin() const;
-	UEdGraphPin* GetTransformPin() const;
+	UE_API UEdGraphPin* GetBoundingMeshPin() const;
+	UE_API UEdGraphPin* GetTransformPin() const;
 
 private:
-	static const TCHAR* OutputPinName;
-	static const TCHAR* BoundingMeshPinName;
-	static const TCHAR* TransformPinName;
+	static UE_API const TCHAR* OutputPinName;
+	static UE_API const TCHAR* BoundingMeshPinName;
+	static UE_API const TCHAR* TransformPinName;
 	
 };
 
+#undef UE_API

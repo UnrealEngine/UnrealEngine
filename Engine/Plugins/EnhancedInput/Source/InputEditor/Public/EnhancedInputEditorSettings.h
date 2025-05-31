@@ -7,6 +7,8 @@
 
 #include "EnhancedInputEditorSettings.generated.h"
 
+#define UE_API INPUTEDITOR_API
+
 struct FDefaultContextSetting;
 
 class UEnhancedPlayerInput;
@@ -33,13 +35,13 @@ public:
 /**
  * A collection of useful individual user settings when using the EnhancedInputEditorSubsystem.
  */
-UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Enhanced Input Editor Settings"))
-class INPUTEDITOR_API UEnhancedInputEditorSettings : public UDeveloperSettingsBackedByCVars
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Enhanced Input Editor Settings"))
+class UEnhancedInputEditorSettings : public UDeveloperSettingsBackedByCVars
 {
 	GENERATED_BODY()
 public:
 
-	UEnhancedInputEditorSettings();
+	UE_API UEnhancedInputEditorSettings();
 
 	/**
 	 * If true then the Enhanced Input Editor subsystem will log all input that is being processed by it (keypresses, analog values, etc)
@@ -56,3 +58,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Blueprints, meta = (Bitmask, BitmaskEnum = "/Script/EnhancedInput.ETriggerEvent"))
 	uint8 VisibleEventPinsByDefault;
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "NiagaraStackScriptHierarchyRoot.h"
 #include "NiagaraStackFunctionInput.generated.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class UNiagaraHierarchyScriptParameter;
 class UNiagaraNodeFunctionCall;
 class UNiagaraNodeCustomHlsl;
@@ -59,10 +61,10 @@ public:
 		None
 	};
 
-	struct NIAGARAEDITOR_API FNiagaraAvailableParameterInfo
+	struct FNiagaraAvailableParameterInfo
 	{
-		FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase);
-		FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase, UNiagaraScript* InConversionScript);
+		UE_API FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase);
+		UE_API FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase, UNiagaraScript* InConversionScript);
 
 		/** The variable this info struct is about. */
 		FNiagaraVariableBase Variable;
@@ -173,7 +175,7 @@ public:
 	NIAGARAEDITOR_API void SetLinkedParameterValueViaConversionScript(const FNiagaraVariableBase& InParameter, UNiagaraScript& ConversionScript);
 
 	/** Gets the current set of available parameter handles which can be assigned to this input. Optionally returns possible conversion scripts. */
-	struct NIAGARAEDITOR_API FGetAvailableParameterArgs
+	struct FGetAvailableParameterArgs
 	{
 		bool bIncludeConversionScripts = true;
 		bool bIncludeParameterDefinitions = false;
@@ -594,3 +596,5 @@ FORCEINLINE uint32 GetTypeHash(const UNiagaraStackFunctionInput::FNiagaraAvailab
 {
 	return GetTypeHash(ParameterInfo.Variable);
 }
+
+#undef UE_API

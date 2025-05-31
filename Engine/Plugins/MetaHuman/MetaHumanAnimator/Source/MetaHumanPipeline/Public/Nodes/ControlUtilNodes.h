@@ -6,20 +6,24 @@
 #include "Pipeline/PipelineData.h"
 #include "FrameRange.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINE_API FDropFrameNode : public FNode
+class FDropFrameNode : public FNode
 {
 public:
 
-	FDropFrameNode(const FString& InName);
+	UE_API FDropFrameNode(const FString& InName);
 
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	int32 DropEvery = -1;
 	TArray<FFrameRange> ExcludedFrames;
 };
 
 }
+
+#undef UE_API

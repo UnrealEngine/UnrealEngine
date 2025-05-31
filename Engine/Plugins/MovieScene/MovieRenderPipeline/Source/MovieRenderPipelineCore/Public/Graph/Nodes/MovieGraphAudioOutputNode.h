@@ -7,30 +7,32 @@
 
 #include "MovieGraphAudioOutputNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
  * A node which outputs .wav audio after all renders have completed.
  */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphAudioOutputNode : public UMovieGraphFileOutputNode
+UCLASS(MinimalAPI)
+class UMovieGraphAudioOutputNode : public UMovieGraphFileOutputNode
 {
 	GENERATED_BODY()
 	
 public:
-	UMovieGraphAudioOutputNode();
+	UE_API UMovieGraphAudioOutputNode();
 
 	// UMovieGraphSettingNode Interface
-	virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	// ~UMovieGraphSettingNode Interface
 
 	// UMovieGraphNode Interface
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
-	virtual FText GetKeywords() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 	// ~UMovieGraphNode Interface
 
@@ -46,9 +48,9 @@ public:
 
 protected:
 	// UMovieGraphFileOutputNode Interface
-	virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
-	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk) override;
-	virtual bool IsFinishedWritingToDiskImpl() const override;
+	UE_API virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
+	UE_API virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk) override;
+	UE_API virtual bool IsFinishedWritingToDiskImpl() const override;
 	// ~UMovieGraphFileOutputNode Interface
 
 private:
@@ -62,25 +64,25 @@ private:
 	};
 
 	/** Generate the final output path for the audio file. */
-	FString GenerateOutputPath(const FMovieGraphRenderDataIdentifier& InRenderIdentifier, const TObjectPtr<UMoviePipelineExecutorShot>& InShot) const;
+	UE_API FString GenerateOutputPath(const FMovieGraphRenderDataIdentifier& InRenderIdentifier, const TObjectPtr<UMoviePipelineExecutorShot>& InShot) const;
 
 	/** Generates final audio data from all of the audio segments that were collected during render time. */
-	void GenerateFinalAudioData(TArray<FFinalAudioData>& OutFinalAudioData);
+	UE_API void GenerateFinalAudioData(TArray<FFinalAudioData>& OutFinalAudioData);
 
 	/** Begins the audio export process. */
-	void StartAudioExport();
+	UE_API void StartAudioExport();
 	
 	/** Returns true if there should be one export per shot, else false. */
-	bool NeedsPerShotFlushing() const;
+	UE_API bool NeedsPerShotFlushing() const;
 
 // The pipeline generates many instances of the same node throughout its execution; however, some nodes need to have persistent data throughout the
 // pipeline's lifetime. This static data enables the node to have shared data across instances.
 private:
 	/** Kept alive during finalization because the writer writes async to disk but doesn't expect to fall out of scope. */
-	inline static TArray<TUniquePtr<Audio::FSoundWavePCMWriter>> ActiveWriters;
+	UE_API inline static TArray<TUniquePtr<Audio::FSoundWavePCMWriter>> ActiveWriters;
 
 	/** Keep track of segments that have already been written to disk to avoid re-writing them (and generating new output futures). */
-	inline static TSet<FGuid> AlreadyWrittenSegments;
+	UE_API inline static TSet<FGuid> AlreadyWrittenSegments;
 
 private:
 	/** The pipeline that is running this node. */
@@ -92,3 +94,5 @@ private:
 	 */
 	TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedGraph;
 };
+
+#undef UE_API

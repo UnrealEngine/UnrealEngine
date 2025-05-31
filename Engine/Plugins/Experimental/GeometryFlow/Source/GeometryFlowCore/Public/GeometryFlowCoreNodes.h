@@ -8,7 +8,7 @@
 #include "GeometryFlowCoreNodes.generated.h"
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FInt32Setting
+struct FInt32Setting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Integer);
@@ -18,7 +18,7 @@ struct GEOMETRYFLOWCORE_API FInt32Setting
 };
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FFloatSetting
+struct FFloatSetting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Float);
@@ -28,7 +28,7 @@ struct GEOMETRYFLOWCORE_API FFloatSetting
 };
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FDoubleSetting
+struct FDoubleSetting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Double);
@@ -39,7 +39,7 @@ struct GEOMETRYFLOWCORE_API FDoubleSetting
 
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FVector3fSetting
+struct FVector3fSetting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Vector3f);
@@ -49,7 +49,7 @@ struct GEOMETRYFLOWCORE_API FVector3fSetting
 };	
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FVector3dSetting
+struct FVector3dSetting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Vector3d);
@@ -60,7 +60,7 @@ struct GEOMETRYFLOWCORE_API FVector3dSetting
 
 
 USTRUCT()
-struct GEOMETRYFLOWCORE_API FNameSetting
+struct FNameSetting
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EDataTypes::Name);

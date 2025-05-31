@@ -6,9 +6,11 @@
 #include "MoviePipelineSetting.h"
 #include "MoviePipelineConfigBase.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
 
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineConfigBase : public UObject
+
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMoviePipelineConfigBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -34,11 +36,11 @@ public:
 public:
 	/** Removes the specific instance from our Setting list. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	virtual void RemoveSetting(UMoviePipelineSetting* InSetting);
+	UE_API virtual void RemoveSetting(UMoviePipelineSetting* InSetting);
 
 	/** Copy this configuration from another existing configuration. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	virtual void CopyFrom(UMoviePipelineConfigBase* InConfig);
+	UE_API virtual void CopyFrom(UMoviePipelineConfigBase* InConfig);
 
 	int32 GetSettingsSerialNumber() const { return SettingsSerialNumber; }
 
@@ -189,3 +191,5 @@ private:
 	
 	int32 SettingsSerialNumber;
 };
+
+#undef UE_API

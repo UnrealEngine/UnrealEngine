@@ -5,9 +5,13 @@
 #include "Modules/ModuleInterface.h"
 #include "CoreMinimal.h"
 
-class METAHUMANCALIBRATIONLIB_API FMetaHumanCalibrationLibModule : public IModuleInterface
+#define UE_API METAHUMANCALIBRATIONLIB_API
+
+class FMetaHumanCalibrationLibModule : public IModuleInterface
 {
 public:
 
-	static FString GetVersion();
+	static UE_API FString GetVersion();
 };
+
+#undef UE_API

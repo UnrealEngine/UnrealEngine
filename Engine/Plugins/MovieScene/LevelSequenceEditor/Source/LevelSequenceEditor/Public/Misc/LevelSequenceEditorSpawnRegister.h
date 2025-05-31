@@ -5,6 +5,8 @@
 #include "LevelSequenceSpawnRegister.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API LEVELSEQUENCEEDITOR_API
+
 struct FNewSpawnable;
 
 class IMovieScenePlayer;
@@ -16,55 +18,55 @@ class FObjectPreSaveContext;
 /**
  * Spawn register used in the editor to add some usability features like maintaining selection states, and projecting spawned state onto spawnable defaults
  */
-class LEVELSEQUENCEEDITOR_API FLevelSequenceEditorSpawnRegister
+class FLevelSequenceEditorSpawnRegister
 	: public FLevelSequenceSpawnRegister
 {
 public:
 
 	/** Constructor */
-	FLevelSequenceEditorSpawnRegister();
+	UE_API FLevelSequenceEditorSpawnRegister();
 
 	/** Destructor. */
-	~FLevelSequenceEditorSpawnRegister();
+	UE_API ~FLevelSequenceEditorSpawnRegister();
 
 public:
 
-	void SetSequencer(const TSharedPtr<ISequencer>& Sequencer);
+	UE_API void SetSequencer(const TSharedPtr<ISequencer>& Sequencer);
 
 public:
 
 	// FLevelSequenceSpawnRegister interface
 	// Prevents clang warning on the old deprecated SpawnObject overload that takes a FMovieSceneSpawnable
 	using FLevelSequenceSpawnRegister::SpawnObject;
-	virtual UObject* SpawnObject(const FGuid& BindingId, UMovieScene& MovieScene, FMovieSceneSequenceIDRef Template, TSharedRef<const FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex);
-	virtual void PreDestroyObject(UObject& Object, const FGuid& BindingId, int32 BindingIndex, FMovieSceneSequenceIDRef TemplateID) override;
+	UE_API virtual UObject* SpawnObject(const FGuid& BindingId, UMovieScene& MovieScene, FMovieSceneSequenceIDRef Template, TSharedRef<const FSharedPlaybackState> SharedPlaybackState, int32 BindingIndex);
+	UE_API virtual void PreDestroyObject(UObject& Object, const FGuid& BindingId, int32 BindingIndex, FMovieSceneSequenceIDRef TemplateID) override;
 #if WITH_EDITOR
-	virtual void SaveDefaultSpawnableState(const FGuid& BindingId, int32 BindingIndex, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const FSharedPlaybackState> SharedPlaybackState) override;
-	virtual TValueOrError<FNewSpawnable, FText> CreateNewSpawnableType(UObject& SourceObject, UMovieScene& OwnerMovieScene, UActorFactory* ActorFactory = nullptr) override;
-	virtual void SetupDefaultsForSpawnable(UObject* SpawnedObject, const FGuid& Guid, const TOptional<FTransformData>& TransformData, TSharedRef<ISequencer> Sequencer, USequencerSettings* Settings) override;
-	virtual void HandleConvertPossessableToSpawnable(UObject* OldObject, TSharedRef<const FSharedPlaybackState> SharedPlaybackState, TOptional<FTransformData>& OutTransformData) override;
-	virtual bool CanConvertSpawnableToPossessable(FMovieSceneSpawnable& Spawnable) const override;
+	UE_API virtual void SaveDefaultSpawnableState(const FGuid& BindingId, int32 BindingIndex, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const FSharedPlaybackState> SharedPlaybackState) override;
+	UE_API virtual TValueOrError<FNewSpawnable, FText> CreateNewSpawnableType(UObject& SourceObject, UMovieScene& OwnerMovieScene, UActorFactory* ActorFactory = nullptr) override;
+	UE_API virtual void SetupDefaultsForSpawnable(UObject* SpawnedObject, const FGuid& Guid, const TOptional<FTransformData>& TransformData, TSharedRef<ISequencer> Sequencer, USequencerSettings* Settings) override;
+	UE_API virtual void HandleConvertPossessableToSpawnable(UObject* OldObject, TSharedRef<const FSharedPlaybackState> SharedPlaybackState, TOptional<FTransformData>& OutTransformData) override;
+	UE_API virtual bool CanConvertSpawnableToPossessable(FMovieSceneSpawnable& Spawnable) const override;
 #endif
 
 private:
 
 	/** Called when the editor selection has changed. */
-	void HandleActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
+	UE_API void HandleActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
 
 	/** Saves the default state for the specified spawnable, if an instance for it currently exists */
-	void SaveDefaultSpawnableStateImpl(const FGuid& BindingId, int32 BindingIndex, UMovieSceneSequence* Sequence, UObject* SpawnedObject, TSharedRef<const FSharedPlaybackState> SharedPlaybackState);
+	UE_API void SaveDefaultSpawnableStateImpl(const FGuid& BindingId, int32 BindingIndex, UMovieSceneSequence* Sequence, UObject* SpawnedObject, TSharedRef<const FSharedPlaybackState> SharedPlaybackState);
 
 	/** Called from the editor when a blueprint object replacement has occurred */
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
 
 	/** Called whenever an object is modified in the editor */
-	void OnObjectModified(UObject* ModifiedObject);
+	UE_API void OnObjectModified(UObject* ModifiedObject);
 
 	/** Called before an object is saved in the editor */
-	void OnPreObjectSaved(UObject* Object, FObjectPreSaveContext SaveContext);
+	UE_API void OnPreObjectSaved(UObject* Object, FObjectPreSaveContext SaveContext);
 
 	/** Called on pre/post GC */
-	void UpdateIsEngineCollectingGarbage(bool bIsCollectingGarbage);
+	UE_API void UpdateIsEngineCollectingGarbage(bool bIsCollectingGarbage);
 
 
 private:
@@ -119,3 +121,5 @@ private:
 	FDelegateHandle OnPreGarbageCollectHandle;
 	FDelegateHandle OnPostGarbageCollectHandle;
 };
+
+#undef UE_API

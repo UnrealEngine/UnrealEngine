@@ -7,12 +7,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** This node removes from a mesh A all the faces that are also part of a mesh B. */
-    class MUTABLETOOLS_API NodeMeshMakeMorph : public NodeMesh
+    class NodeMeshMakeMorph : public NodeMesh
 	{
 	public:
 
@@ -34,8 +36,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

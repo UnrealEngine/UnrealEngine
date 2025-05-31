@@ -22,39 +22,39 @@ namespace UE
 			class FFbxParser;
 		}
 
-		class INTERCHANGEFBXPARSER_API FInterchangeFbxParser
+		class FInterchangeFbxParser
 		{
 		public:
-			FInterchangeFbxParser();
-			~FInterchangeFbxParser();
+			INTERCHANGEFBXPARSER_API FInterchangeFbxParser();
+			INTERCHANGEFBXPARSER_API ~FInterchangeFbxParser();
 			
-			void ReleaseResources();
+			INTERCHANGEFBXPARSER_API void ReleaseResources();
 
-			void Reset();
+			INTERCHANGEFBXPARSER_API void Reset();
 
-			void SetResultContainer(UInterchangeResultsContainer* Result);
+			INTERCHANGEFBXPARSER_API void SetResultContainer(UInterchangeResultsContainer* Result);
 
-			void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace);
+			INTERCHANGEFBXPARSER_API void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace);
 			/**
 			 * Parse a file support by the fbx sdk. It just extract all the fbx node and create a FBaseNodeContainer and dump it in a json file inside the ResultFolder
 			 * @param - Filename is the file that the fbx sdk will read (.fbx or .obj)
 			 * @param - ResultFolder is the folder where we must put any result file
 			 */
-			void LoadFbxFile(const FString& Filename, const FString& ResultFolder);
+			INTERCHANGEFBXPARSER_API void LoadFbxFile(const FString& Filename, const FString& ResultFolder);
 
 			/**
 			 * Parse a file support by the fbx sdk. It just extract all the fbx node and create a FBaseNodeContainer and dump it in a json file inside the ResultFolder
 			 * @param - Filename is the file that the fbx sdk will read (.fbx or .obj)
 			 * @param - BaseNodecontainer is the container of the scene graph
 			 */
-			void LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodecontainer);
+			INTERCHANGEFBXPARSER_API void LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodecontainer);
 
 			/**
 			 * Extract payload data from the fbx, the key tell the translator what payload the client ask
 			 * @param - PayloadKey is the key that describe the payload data to extract from the fbx file
 			 * @param - ResultFolder is the folder where we must put any result file
 			 */
-			void FetchPayload(const FString& PayloadKey, const FString& ResultFolder);
+			INTERCHANGEFBXPARSER_API void FetchPayload(const FString& PayloadKey, const FString& ResultFolder);
 
 			/**
 			 * Extract mesh payload data from the fbx, the key tell the translator what payload the client ask
@@ -63,7 +63,7 @@ namespace UE
 			 * @param - ResultFolder is the folder where we must put any result file
 			 * @return - Return the 'ResultPayloads' key unique id. We cannot use only the payload key because the mesh global transform can be different.
 			 */
-			FString FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& ResultFolder);
+			INTERCHANGEFBXPARSER_API FString FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& ResultFolder);
 
 #if WITH_ENGINE
 			/**
@@ -72,14 +72,14 @@ namespace UE
 			 * @param - MeshGlobalTransform is the transform we want to apply to the mesh vertex
 			 * @param - OutMeshPayloadData structure receiving the data
 			 */
-			void FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData);
+			INTERCHANGEFBXPARSER_API void FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData);
 #endif
 			
 			/**
 			 * Extract bake transform animation payload data from the fbx
 			 */
-			void FetchAnimationBakeTransformPayloads(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries, const FString& ResultFolder);
-			TMap<FString, FString> FetchAnimationBakeTransformPayloads(const FString& PayloadQueriesJsonString, const FString& ResultFolder);
+			INTERCHANGEFBXPARSER_API void FetchAnimationBakeTransformPayloads(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries, const FString& ResultFolder);
+			INTERCHANGEFBXPARSER_API TMap<FString, FString> FetchAnimationBakeTransformPayloads(const FString& PayloadQueriesJsonString, const FString& ResultFolder);
 
 			FString GetResultFilepath() const { return ResultFilepath; }
 			FString GetResultPayloadFilepath(const FString& PayloadKey) const
@@ -95,7 +95,7 @@ namespace UE
 			/**
 			 * Transform the results container into an array of Json strings
 			 */
-			TArray<FString> GetJsonLoadMessages() const;
+			INTERCHANGEFBXPARSER_API TArray<FString> GetJsonLoadMessages() const;
 
 			template <typename T>
 			T* AddMessage()
@@ -108,7 +108,7 @@ namespace UE
 			}
 
 		private:
-			UInterchangeResultsContainer* GetResultContainer() const;
+			INTERCHANGEFBXPARSER_API UInterchangeResultsContainer* GetResultContainer() const;
 
 			TObjectPtr<UInterchangeResultsContainer> InternalResultsContainer = nullptr;
 			TStrongObjectPtr<UInterchangeResultsContainer> ResultsContainer = nullptr;

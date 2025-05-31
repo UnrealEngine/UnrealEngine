@@ -10,6 +10,8 @@
 
 #include "FractureModeSettings.generated.h"
 
+#define UE_API FRACTUREEDITOR_API
+
 class FGeometryCollection;
 
 // Control the default asset folder presented when using the "New" tool to create a Geometry Collection in Fracture Mode
@@ -29,8 +31,8 @@ enum class EFractureModeNewAssetLocation
 /**
  * Settings for the Fracture Editor Mode.
  */
-UCLASS(config = Editor)
-class FRACTUREEDITOR_API UFractureModeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Editor)
+class UFractureModeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -98,13 +100,13 @@ public:
 	
 
 	// Apply Convex Generation Defaults to a GeometryCollection
-	void ApplyDefaultConvexSettings(FGeometryCollection& GeometryCollection) const;
+	UE_API void ApplyDefaultConvexSettings(FGeometryCollection& GeometryCollection) const;
 
 	// Apply Proximity Detection Defaults to a GeometryCollection
-	void ApplyDefaultProximitySettings(FGeometryCollection& GeometryCollection) const;
+	UE_API void ApplyDefaultProximitySettings(FGeometryCollection& GeometryCollection) const;
 
 	// Apply all default settings to a GeometryCollection
-	void ApplyDefaultSettings(FGeometryCollection& GeometryCollection) const;
+	UE_API void ApplyDefaultSettings(FGeometryCollection& GeometryCollection) const;
 
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(UFractureModeSettingsModified, UObject*, FProperty*);
@@ -119,3 +121,5 @@ public:
 
 
 };
+
+#undef UE_API

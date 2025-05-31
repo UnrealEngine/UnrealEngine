@@ -6,15 +6,17 @@
 
 #include "Async/EventSourceUtils.h"
 
+#define UE_API METAHUMANCAPTURESOURCE_API
+
 class IFootageIngestAPI;
 class FBaseCommandArgs;
 
 namespace UE::MetaHuman
 {
 
-struct METAHUMANCAPTURESOURCE_API FIngesterParams
+struct FIngesterParams
 {
-	FIngesterParams(
+	UE_API FIngesterParams(
 		EMetaHumanCaptureSourceType InCaptureSourceType,
 		FDirectoryPath InStoragePath,
 		FDeviceAddress InDeviceAddress,
@@ -39,53 +41,55 @@ struct METAHUMANCAPTURESOURCE_API FIngesterParams
 	EMetaHumanCaptureDepthResolutionType DepthResolution;
 };
 
-class METAHUMANCAPTURESOURCE_API FIngester : public FCaptureEventSource
+class FIngester : public FCaptureEventSource
 {
 public:
 	using FRefreshCallback = TManagedDelegate<FMetaHumanCaptureVoidResult>;
 	using FGetTakesCallbackPerTake = TManagedDelegate<FMetaHumanCapturePerTakeVoidResult>;
 
-	explicit FIngester(FIngesterParams InIngesterParams);
-	virtual ~FIngester();
+	UE_API explicit FIngester(FIngesterParams InIngesterParams);
+	UE_API virtual ~FIngester();
 
-	void SetParams(FIngesterParams InIngesterParams);
+	UE_API void SetParams(FIngesterParams InIngesterParams);
 
-	bool CanStartup() const;
-	bool CanIngestTakes() const;
-	bool CanCancel() const;
+	UE_API bool CanStartup() const;
+	UE_API bool CanIngestTakes() const;
+	UE_API bool CanCancel() const;
 
 	/**
 	 * @brief Startup the footage ingest API. Get information on the available takes based on the type of this Capture Source
 	 * @param bSynchronous If true, this will be a blocking function. Useful when initializing from blueprints or python
 	 */
-	void Startup(ETakeIngestMode InMode = ETakeIngestMode::Async);
-	void Refresh(FRefreshCallback InCallback);
+	UE_API void Startup(ETakeIngestMode InMode = ETakeIngestMode::Async);
+	UE_API void Refresh(FRefreshCallback InCallback);
 
-	void SetTargetPath(const FString& InTargetIngestDirectory, const FString& InTargetFolderAssetPath);
-	void Shutdown();
-	bool IsProcessing() const;
-	bool IsCancelling() const;
+	UE_API void SetTargetPath(const FString& InTargetIngestDirectory, const FString& InTargetFolderAssetPath);
+	UE_API void Shutdown();
+	UE_API bool IsProcessing() const;
+	UE_API bool IsCancelling() const;
 
-	void CancelProcessing(const TArray<TakeId>& InTakeIdList);
-	int32 GetNumTakes() const;
-	TArray<TakeId> GetTakeIds() const;
-	bool GetTakeInfo(TakeId InTakeId, FMetaHumanTakeInfo& OutTakeInfo) const;
+	UE_API void CancelProcessing(const TArray<TakeId>& InTakeIdList);
+	UE_API int32 GetNumTakes() const;
+	UE_API TArray<TakeId> GetTakeIds() const;
+	UE_API bool GetTakeInfo(TakeId InTakeId, FMetaHumanTakeInfo& OutTakeInfo) const;
 
-	bool GetTakes(const TArray<TakeId>& InTakeIdList, FGetTakesCallbackPerTake InCallback);
-	TOptional<float> GetProcessingProgress(TakeId InTakeId) const;
-	FText GetProcessName(TakeId InTakeId) const;
-	bool ExecuteCommand(class TSharedPtr<class FBaseCommandArgs> InCommand);
+	UE_API bool GetTakes(const TArray<TakeId>& InTakeIdList, FGetTakesCallbackPerTake InCallback);
+	UE_API TOptional<float> GetProcessingProgress(TakeId InTakeId) const;
+	UE_API FText GetProcessName(TakeId InTakeId) const;
+	UE_API bool ExecuteCommand(class TSharedPtr<class FBaseCommandArgs> InCommand);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGetTakesFinished, const TArray<FMetaHumanTake>& InTakes)
 	FOnGetTakesFinished OnGetTakesFinishedDelegate;
 
-	EMetaHumanCaptureSourceType GetCaptureSourceType() const;
+	UE_API EMetaHumanCaptureSourceType GetCaptureSourceType() const;
 
 private:
-	void ProxyEvent(TSharedPtr<const FCaptureEvent> Event);
+	UE_API void ProxyEvent(TSharedPtr<const FCaptureEvent> Event);
 
 	TUniquePtr<class IFootageIngestAPI> FootageIngestAPI;
 	FIngesterParams Params;
 };
 
 }
+
+#undef UE_API

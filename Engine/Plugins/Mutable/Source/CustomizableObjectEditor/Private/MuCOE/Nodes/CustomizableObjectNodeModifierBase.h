@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeModifierBase.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 enum class EMutableMultipleTagPolicy:uint8;
 
 
@@ -28,8 +30,8 @@ struct FLegacyTag
 };
 
 
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierBase : public UCustomizableObjectNode
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeModifierBase : public UCustomizableObjectNode
 {
 
 	GENERATED_BODY()
@@ -47,29 +49,29 @@ public:
 public:
 
 	// EdGraphNode interface
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostBackwardsCompatibleFixup() override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostBackwardsCompatibleFixup() override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// Own interface
-	virtual UEdGraphPin* GetOutputPin() const;
-	virtual UEdGraphPin* RequiredTagsPin() const;
-	TArray<FString> GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API virtual UEdGraphPin* GetOutputPin() const;
+	UE_API virtual UEdGraphPin* RequiredTagsPin() const;
+	UE_API TArray<FString> GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 
 	/** Return true if the tags and policy in this node would make this node modify the given parameter node. */
-	bool IsApplicableTo(UCustomizableObjectNode* Candidate);
+	UE_API bool IsApplicableTo(UCustomizableObjectNode* Candidate);
 
 	/** Get the list of all nodes of this object that may be affected by this modifier. This is an approximate
 	* query: it includes all nodes that may be affected by this modifier but it may include nodes that will not 
 	* be modified by this modifier because of other conditions.
 	*/
-	void GetPossiblyModifiedNodes(TArray<UCustomizableObjectNode*>&);
+	UE_API void GetPossiblyModifiedNodes(TArray<UCustomizableObjectNode*>&);
 
 	/** Generate a tag that is unique and stable for the given node. */
-	static FString MakeNodeAutoTag(UEdGraphNode*);
+	static UE_API FString MakeNodeAutoTag(UEdGraphNode*);
 
 protected:
 
@@ -86,3 +88,4 @@ private:
 
 };
 
+#undef UE_API

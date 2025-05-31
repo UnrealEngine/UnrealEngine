@@ -5,6 +5,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API REMOTESESSION_API
+
 class IRemoteSessionRole;
 class IRemoteSessionUnmanagedRole;
 enum class ERemoteSessionChannelMode : int32;
@@ -15,7 +17,7 @@ REMOTESESSION_API DECLARE_LOG_CATEGORY_EXTERN(LogRemoteSession, Log, All);
 
 class IRemoteSessionChannelFactoryWorker;
 
-class REMOTESESSION_API IRemoteSessionModule : public IModuleInterface
+class IRemoteSessionModule : public IModuleInterface
 {
 public:
 
@@ -49,9 +51,9 @@ public:
 	/** Stops the client. After this CreateClient() must be called if a new connection is desired */
 	virtual void StopClient(TSharedPtr<IRemoteSessionRole> Client, const FString& InReason) = 0;
 
-	static FString 		GetLocalVersion();
+	static UE_API FString 		GetLocalVersion();
 
-	static FString		GetLastSupportedVersion();
+	static UE_API FString		GetLastSupportedVersion();
     
 public:
 	/** Server implementation */
@@ -74,3 +76,5 @@ public:
 	/** Returns host that is not controlled by the module */
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const = 0;
 };
+
+#undef UE_API

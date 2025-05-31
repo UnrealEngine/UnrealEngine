@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeEnumParameter.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
@@ -14,7 +16,7 @@ struct FPropertyChangedEvent;
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeEnumValue
+struct FCustomizableObjectNodeEnumValue
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -26,8 +28,8 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeEnumValue
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeEnumParameter : public UCustomizableObjectNodeParameter
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeEnumParameter : public UCustomizableObjectNodeParameter
 {
 public:
 	GENERATED_BODY()
@@ -40,14 +42,15 @@ public:
 
 
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Begin EdGraphNode interface
-	virtual FText GetTooltipText() const override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 
 };
 
+#undef UE_API

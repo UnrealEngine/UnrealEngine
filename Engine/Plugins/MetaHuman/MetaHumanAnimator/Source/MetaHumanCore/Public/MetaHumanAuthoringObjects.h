@@ -5,16 +5,18 @@
 #include "CoreMinimal.h"
 #include "UObject/SoftObjectPtr.h"
 
+#define UE_API METAHUMANCORE_API
 
 
-class METAHUMANCORE_API FMetaHumanAuthoringObjects
+
+class FMetaHumanAuthoringObjects
 {
 public:
 
-	static bool ArePresent();
+	static UE_API bool ArePresent();
 
-	static bool FindObject(FString& InOutObjectPath);
-	static bool FindObject(FString& InOutObjectPath, bool& bOutWasFound, bool& bOutHasMoved);
+	static UE_API bool FindObject(FString& InOutObjectPath);
+	static UE_API bool FindObject(FString& InOutObjectPath, bool& bOutWasFound, bool& bOutHasMoved);
 
 	template<class T>
 	static bool FindObject(TSoftObjectPtr<T>& InSoftObjectPtr)
@@ -38,3 +40,5 @@ public:
 		return bFindObjectFailed;
 	}
 };
+
+#undef UE_API

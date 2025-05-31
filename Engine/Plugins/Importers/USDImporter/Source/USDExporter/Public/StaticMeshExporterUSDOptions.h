@@ -13,8 +13,8 @@ struct FAnalyticsEventAttribute;
 /**
  * Options for exporting static meshes to USD format.
  */
-UCLASS(Config = Editor, Blueprintable)
-class USDEXPORTER_API UStaticMeshExporterUSDOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class UStaticMeshExporterUSDOptions : public UObject
 {
 	GENERATED_BODY()
 

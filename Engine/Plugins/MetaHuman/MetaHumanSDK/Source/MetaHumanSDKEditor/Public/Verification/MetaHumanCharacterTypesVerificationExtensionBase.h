@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "UObject/ObjectMacros.h"
@@ -27,14 +27,14 @@ class UMetaHumanCharacterTypesVerificationExtensionBase : public UObject
 
 public:
 	// WardrobeItem verification
-	METAHUMANSDKEDITOR_API virtual void VerifyGroomWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> GroomBindingAsset, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyGroomWardrobeItem_Implementation,);
-	METAHUMANSDKEDITOR_API virtual void VerifySkelMeshClothingWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> SkeletalMesh, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifySkelMeshClothingWardrobeItem_Implementation,);
-	METAHUMANSDKEDITOR_API virtual void VerifyOutfitWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> OutfitAsset, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyOutfitWardrobeItem_Implementation,);
+	virtual void VerifyGroomWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> GroomBindingAsset, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyGroomWardrobeItem_Implementation,);
+	virtual void VerifySkelMeshClothingWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> SkeletalMesh, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifySkelMeshClothingWardrobeItem_Implementation,);
+	virtual void VerifyOutfitWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> OutfitAsset, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyOutfitWardrobeItem_Implementation,);
 
 	// Custom verification for individual types
-	METAHUMANSDKEDITOR_API virtual void VerifyOutfitAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyOutfitAsset_Implementation,);
-	METAHUMANSDKEDITOR_API virtual void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyMetaHumanCharacterAsset_Implementation,);
+	virtual void VerifyOutfitAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyOutfitAsset_Implementation,);
+	virtual void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyMetaHumanCharacterAsset_Implementation,);
 
 	// Technical details for individual types
-	METAHUMANSDKEDITOR_API virtual FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::GetDetailsForClothingAsset_Implementation, return {};);
+	virtual FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::GetDetailsForClothingAsset_Implementation, return {};);
 };

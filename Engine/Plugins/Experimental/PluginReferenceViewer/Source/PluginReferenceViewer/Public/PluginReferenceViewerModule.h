@@ -7,9 +7,11 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#define UE_API PLUGINREFERENCEVIEWER_API
+
 class FPluginReferenceViewerGraphPanelNodeFactory;
 
-class PLUGINREFERENCEVIEWER_API FPluginReferenceViewerModule : public IModuleInterface
+class FPluginReferenceViewerModule : public IModuleInterface
 {
 public:
 	static inline FPluginReferenceViewerModule& Get()
@@ -18,18 +20,20 @@ public:
 	}
 
 	// IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	// End of IModuleInterface interface
 
-	void OpenPluginReferenceViewerUI(const TSharedRef<class IPlugin>& Plugin);
+	UE_API void OpenPluginReferenceViewerUI(const TSharedRef<class IPlugin>& Plugin);
 
 private:
-	void OnLaunchReferenceViewerFromPluginBrowser(TSharedPtr<IPlugin> Plugin);
+	UE_API void OnLaunchReferenceViewerFromPluginBrowser(TSharedPtr<IPlugin> Plugin);
 
-	static const FName PluginReferenceViewerTabName;
+	static UE_API const FName PluginReferenceViewerTabName;
 
-	TSharedRef<SDockTab> SpawnPluginReferenceViewerTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnPluginReferenceViewerTab(const FSpawnTabArgs& Args);
 
 	TSharedPtr<FPluginReferenceViewerGraphPanelNodeFactory> PluginReferenceViewerGraphPanelNodeFactory;
 };
+
+#undef UE_API

@@ -7,12 +7,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Select different component subgraphs based on active tags. */
-    class MUTABLETOOLS_API NodeComponentVariation : public NodeComponent
+    class NodeComponentVariation : public NodeComponent
     {
 	public:
 
@@ -42,9 +44,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 	
 	};
 
 
 } // namespace mu
+
+#undef UE_API

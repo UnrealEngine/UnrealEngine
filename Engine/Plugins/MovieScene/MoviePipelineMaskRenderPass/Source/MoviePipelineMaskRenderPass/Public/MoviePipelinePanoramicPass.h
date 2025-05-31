@@ -6,6 +6,8 @@
 #include "Templates/PimplPtr.h"
 #include "MoviePipelinePanoramicPass.generated.h"
 
+#define UE_API MOVIEPIPELINEMASKRENDERPASS_API
+
 class FCanvas;
 class FOpenColorIODisplayExtension;
 
@@ -61,45 +63,45 @@ struct FPanoramicImagePixelDataPayload : public FImagePixelDataPayload
 * Each render is a traditional 2D render and then they are blended together afterwards. For each horizontal step we render n
 * many vertical steps. Each of these renders is called a 'Pane' to avoid confusion with the High Resolution 'Tiles' which only apply to 2D.
 */
-UCLASS(BlueprintType)
-class MOVIEPIPELINEMASKRENDERPASS_API UMoviePipelinePanoramicPass final : public UMoviePipelineImagePassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelinePanoramicPass final : public UMoviePipelineImagePassBase
 {
 	GENERATED_BODY()
 
 public:
-	UMoviePipelinePanoramicPass();
+	UE_API UMoviePipelinePanoramicPass();
 	
 protected:
 	// UMoviePipelineRenderPass API
-	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
-	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
-	virtual void TeardownImpl() override;
+	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	UE_API virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
+	UE_API virtual void TeardownImpl() override;
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "PanoramicRenderPassSetting_DisplayName", "Panoramic Rendering"); }
 #endif
-	virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
-	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
+	UE_API virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
+	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
 	virtual bool IsAntiAliasingSupported() const { return true; }
 	virtual int32 GetOutputFileSortingOrder() const override { return 1; }
-	virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload) override;
-	virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload, int32 CubeFaceIndex) override;
-	virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) override;
+	UE_API virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload) override;
+	UE_API virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload, int32 CubeFaceIndex) override;
+	UE_API virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) override;
 	virtual bool IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const override { return AutoExposureViewStates.Num() > 0; }
-	virtual FSceneView* GetSceneViewForSampleState(FSceneViewFamily* ViewFamily, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) override;
-	virtual TWeakObjectPtr<UTextureRenderTarget2D> GetOrCreateViewRenderTarget(const FIntPoint& InSize, IViewCalcPayload* OptPayload = nullptr) override;
-	virtual TSharedPtr<FMoviePipelineSurfaceQueue, ESPMode::ThreadSafe> GetOrCreateSurfaceQueue(const FIntPoint& InSize, IViewCalcPayload* OptPayload = nullptr) override;
+	UE_API virtual FSceneView* GetSceneViewForSampleState(FSceneViewFamily* ViewFamily, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) override;
+	UE_API virtual TWeakObjectPtr<UTextureRenderTarget2D> GetOrCreateViewRenderTarget(const FIntPoint& InSize, IViewCalcPayload* OptPayload = nullptr) override;
+	UE_API virtual TSharedPtr<FMoviePipelineSurfaceQueue, ESPMode::ThreadSafe> GetOrCreateSurfaceQueue(const FIntPoint& InSize, IViewCalcPayload* OptPayload = nullptr) override;
 	// ~UMoviePipelineRenderPass
 
 	// FGCObject Interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	// ~FGCObject Interface
 
-	void ScheduleReadbackAndAccumulation(const FMoviePipelineRenderPassMetrics& InSampleState, const FPanoPane& InPane, FCanvas& InCanvas);
-	void GetFieldOfView(float& OutHorizontal, float& OutVertical, const bool bInStereo) const;
-	FIntPoint GetPaneResolution(const FIntPoint& InSize) const;
-	FIntPoint GetPayloadPaneResolution(const FIntPoint& InSize, IViewCalcPayload* OptPayload) const;
+	UE_API void ScheduleReadbackAndAccumulation(const FMoviePipelineRenderPassMetrics& InSampleState, const FPanoPane& InPane, FCanvas& InCanvas);
+	UE_API void GetFieldOfView(float& OutHorizontal, float& OutVertical, const bool bInStereo) const;
+	UE_API FIntPoint GetPaneResolution(const FIntPoint& InSize) const;
+	UE_API FIntPoint GetPayloadPaneResolution(const FIntPoint& InSize, IViewCalcPayload* OptPayload) const;
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 
@@ -182,3 +184,5 @@ protected:
 
 	TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
 };
+
+#undef UE_API

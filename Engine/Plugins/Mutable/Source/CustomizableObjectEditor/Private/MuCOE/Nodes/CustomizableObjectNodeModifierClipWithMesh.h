@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeModifierClipWithMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
@@ -16,8 +18,8 @@ struct FGuid;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipWithMesh : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierClipWithMesh : public UCustomizableObjectNodeModifierBase
 {
 	GENERATED_BODY()
 
@@ -49,21 +51,22 @@ public:
 	
 public:
 
-	UCustomizableObjectNodeModifierClipWithMesh();
+	UE_API UCustomizableObjectNodeModifierClipWithMesh();
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Own interface
-	virtual UEdGraphPin* GetOutputPin() const override;
+	UE_API virtual UEdGraphPin* GetOutputPin() const override;
 
-	UEdGraphPin* GetClipMeshPin() const;
+	UE_API UEdGraphPin* GetClipMeshPin() const;
 
 };
 
+#undef UE_API

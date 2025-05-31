@@ -7,11 +7,13 @@
 #include "MuT/NodeRange.h"
 #include "Math/Matrix.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
-	class MUTABLETOOLS_API NodeMatrixParameter : public NodeMatrix
+	class NodeMatrixParameter : public NodeMatrix
 	{
 	public:
 		FMatrix44f DefaultValue;
@@ -30,7 +32,9 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 	};
 
 }
+
+#undef UE_API

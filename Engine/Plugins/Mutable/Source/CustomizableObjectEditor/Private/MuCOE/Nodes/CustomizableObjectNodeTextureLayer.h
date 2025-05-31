@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeTextureLayer.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -32,7 +34,7 @@ enum ECustomizableObjectTextureLayerEffect : int
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectTextureLayer
+struct FCustomizableObjectTextureLayer
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -46,40 +48,40 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectTextureLayer
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureLayer : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTextureLayer : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeTextureLayer();
+	UE_API UCustomizableObjectNodeTextureLayer();
 
 	/**  */
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TArray<FCustomizableObjectTextureLayer> Layers;
 
 	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
-	void PrepareForCopying() override;
-	void PostPasteNode() override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
+	UE_API void PrepareForCopying() override;
+	UE_API void PostPasteNode() override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
 		
 	UEdGraphPin* BasePin() const
 	{
 		return FindPin(TEXT("Base"));
 	}
 
-	UEdGraphPin* OutputPin() const;
+	UE_API UEdGraphPin* OutputPin() const;
 
 	UEdGraphPin* LayerPin(int32 Index) const
 	{
@@ -116,11 +118,12 @@ protected:
 		TArray<FCustomizableObjectTextureLayer> Layers;
 		UEdGraph* Graph; // Graph that contained this node
 	};
-	static int32 GetIndexInArrayDestroyedNodes(UCustomizableObjectNodeTextureLayer* Node);
-	static TArray<TextureLayerLayersData> ArrayDestroyedNodes;
+	static UE_API int32 GetIndexInArrayDestroyedNodes(UCustomizableObjectNodeTextureLayer* Node);
+	static UE_API TArray<TextureLayerLayersData> ArrayDestroyedNodes;
 
 private:
 	UPROPERTY()
 	FEdGraphPinReference OutputPinReference;
 };
 
+#undef UE_API

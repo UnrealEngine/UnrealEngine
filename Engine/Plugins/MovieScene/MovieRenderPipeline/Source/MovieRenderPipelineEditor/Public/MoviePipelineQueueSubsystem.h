@@ -6,10 +6,12 @@
 #include "MoviePipelineExecutor.h"
 #include "MoviePipelineQueueSubsystem.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 DECLARE_MULTICAST_DELEGATE(FOnMoviePipelineQueueLoaded)
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelineQueueSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineQueueSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 	
@@ -36,14 +38,14 @@ public:
 	 * "unattended" mode because the dialog is auto-accepted.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	bool LoadQueue(UMoviePipelineQueue* QueueToLoad, const bool bPromptOnReplacingDirtyQueue = true);
+	UE_API bool LoadQueue(UMoviePipelineQueue* QueueToLoad, const bool bPromptOnReplacingDirtyQueue = true);
 
 	/**
 	 * Returns true if the current queue has been modified since it was loaded, else returns false. Note that the empty
 	 * queue that is in use upon the initial load of MRQ is not considered dirty.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	bool IsQueueDirty() const;
+	UE_API bool IsQueueDirty() const;
 
 	/** Returns the active executor (if there is one). This can be used to subscribe to events on an already in-progress render. May be null. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
@@ -62,11 +64,11 @@ public:
 			  until it has finished (or been canceled). Register for progress reports and various callbacks on this instance.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InExecutorType"), Category = "Movie Render Pipeline|Rendering")
-	UMoviePipelineExecutorBase* RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
+	UE_API UMoviePipelineExecutorBase* RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
 
 	/** Like RenderQueueWithExecutor(), but a specific queue instance is used rather than the current queue. */
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InExecutorType"), Category = "Movie Render Pipeline|Rendering")
-	UMoviePipelineExecutorBase* RenderQueueInstanceWithExecutor(UMoviePipelineQueue* InQueue, TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
+	UE_API UMoviePipelineExecutorBase* RenderQueueInstanceWithExecutor(UMoviePipelineQueue* InQueue, TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
 
 	/**
 	* Starts processing the current queue with the supplied executor. This starts an async process which
@@ -76,11 +78,11 @@ public:
 	* @param InExecutor	Instance of a subclass of UMoviePipelineExecutorBase.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	void RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor);
+	UE_API void RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor);
 
 	/** Like RenderQueueWithExecutorInstance(), but a specific queue instance is used rather than the current queue. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	void RenderQueueInstanceWithExecutorInstance(UMoviePipelineQueue* InQueue, UMoviePipelineExecutorBase* InExecutor);
+	UE_API void RenderQueueInstanceWithExecutorInstance(UMoviePipelineQueue* InQueue, UMoviePipelineExecutorBase* InExecutor);
 
 	/**
 	* Returns true if there is an active executor working on producing a movie. This could be actively rendering frames,
@@ -99,8 +101,8 @@ public:
 
 private:
 	/** Called when the executor is finished so that we can release it and stop reporting IsRendering() == true. */
-	void OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess);
-	void OnSequencerContextBinding(bool& bAllowBinding);
+	UE_API void OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess);
+	UE_API void OnSequencerContextBinding(bool& bAllowBinding);
 
 private:
 	UPROPERTY(Transient)
@@ -109,3 +111,5 @@ private:
 	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UMoviePipelineQueue> CurrentQueue;
 };
+
+#undef UE_API

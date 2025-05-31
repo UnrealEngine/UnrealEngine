@@ -4,6 +4,8 @@
 
 #include "RemoteSessionChannel.h"
 
+#define UE_API REMOTESESSION_API
+
 enum class ERemoteSessionChannelMode : int32;
 
 
@@ -11,18 +13,18 @@ class FBackChannelOSCDispatch;
 class IBackChannelPacket;
 
 
-class REMOTESESSION_API FRemoteSessionLiveLinkChannel :	public IRemoteSessionChannel
+class FRemoteSessionLiveLinkChannel :	public IRemoteSessionChannel
 {
 public:
 
-	FRemoteSessionLiveLinkChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
+	UE_API FRemoteSessionLiveLinkChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
 
-	virtual ~FRemoteSessionLiveLinkChannel();
+	UE_API virtual ~FRemoteSessionLiveLinkChannel();
 
-	virtual void Tick(const float InDeltaTime) override;
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	/** Sends the current location and rotation for the XRTracking system to the remote */
-	void SendLiveLinkHello(const FStringView InSubjectName);
+	UE_API void SendLiveLinkHello(const FStringView InSubjectName);
 
 	/* Begin IRemoteSessionChannel implementation */
 	static const TCHAR* StaticType() { return TEXT("FRemoteSessionLiveLinkChannel"); }
@@ -33,7 +35,7 @@ protected:
 	
 
 	/** Handles data coming from the client */
-	void ReceiveLiveLinkHello(IBackChannelPacket& Message);
+	UE_API void ReceiveLiveLinkHello(IBackChannelPacket& Message);
 
 	TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> Connection;
 
@@ -43,3 +45,5 @@ protected:
 	FDelegateHandle RouteHandle;
 
 };
+
+#undef UE_API

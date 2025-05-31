@@ -6,6 +6,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "MoviePipelineBurnInSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINESETTINGS_API
+
 class FWidgetRenderer;
 class SVirtualWindow;
 class UTextureRenderTarget2D;
@@ -13,8 +15,8 @@ class UMoviePipelineBurnInWidget;
 
 namespace MoviePipeline { struct FMoviePipelineRenderPassInitSettings; }
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINESETTINGS_API UMoviePipelineBurnInSetting : public UMoviePipelineRenderPass
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineBurnInSetting : public UMoviePipelineRenderPass
 {
 	GENERATED_BODY()
 
@@ -26,10 +28,10 @@ class MOVIERENDERPIPELINESETTINGS_API UMoviePipelineBurnInSetting : public UMovi
 
 protected:
 	// UMoviePipelineRenderPass Interface
-	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
-	virtual void TeardownImpl() override;
-	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
-	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
+	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	UE_API virtual void TeardownImpl() override;
+	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
+	UE_API virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
 	// ~UMoviePipelineRenderPass Interface
 
 
@@ -59,5 +61,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMoviePipelineBurnInWidget>> BurnInWidgetInstances;
 public:
-	static FString DefaultBurnInWidgetAsset;
+	static UE_API FString DefaultBurnInWidgetAsset;
 };
+
+#undef UE_API

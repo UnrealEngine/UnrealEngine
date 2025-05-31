@@ -19,6 +19,8 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 
 class FDataflowEditorToolkit;
 class FDataflowGraphEditorNodeFactory;
@@ -36,7 +38,7 @@ namespace UE::Dataflow {
  * 
  * see(SDataprepGraphEditor for reference)
  */
-class DATAFLOWEDITOR_API SDataflowGraphEditor : public SGraphEditor, public FGCObject, public FDataflowSEditorInterface
+class SDataflowGraphEditor : public SGraphEditor, public FGCObject, public FDataflowSEditorInterface
 {
 public:
 
@@ -63,104 +65,104 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNodeDeletedMulticast, const FGraphPanelSelectionSet&)
 	FOnNodeDeletedMulticast OnNodeDeletedMulticast;
 
-	virtual ~SDataflowGraphEditor();
+	UE_API virtual ~SDataflowGraphEditor();
 
 	// SWidget overrides
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	bool IsControlDown() const;
-	bool IsAltDown() const;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API bool IsControlDown() const;
+	UE_API bool IsAltDown() const;
 	//virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	//virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 	// end SWidget
 
 	/** */
-	void Construct(const FArguments& InArgs, UObject* AssetOwner);
+	UE_API void Construct(const FArguments& InArgs, UObject* AssetOwner);
 
 	/** */
-	void EvaluateNode();
+	UE_API void EvaluateNode();
 
 	/** */
-	void FreezeNodes();
+	UE_API void FreezeNodes();
 
 	/** */
-	void UnfreezeNodes();
+	UE_API void UnfreezeNodes();
 
 	/** */
-	void DeleteNode();
+	UE_API void DeleteNode();
 
 	/** */
-	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
+	UE_API void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
 	/** */
-	void CreateComment();
+	UE_API void CreateComment();
 
 	/** */
-	void AlignTop();
+	UE_API void AlignTop();
 
 	/** */
-	void AlignMiddle();
+	UE_API void AlignMiddle();
 
 	/** */
-	void AlignBottom();
+	UE_API void AlignBottom();
 
 	/** */
-	void AlignLeft();
+	UE_API void AlignLeft();
 
 	/** */
-	void AlignCenter();
+	UE_API void AlignCenter();
 
 	/** */
-	void AlignRight();
+	UE_API void AlignRight();
 
 	/** */
-	void StraightenConnections();
+	UE_API void StraightenConnections();
 
 	/** */
-	void DistributeHorizontally();
+	UE_API void DistributeHorizontally();
 
 	/** */
-	void DistributeVertically();
+	UE_API void DistributeVertically();
 
 	/** */
-	void ToggleEnabledState();
+	UE_API void ToggleEnabledState();
 
 	/** */
-	void DuplicateSelectedNodes();
+	UE_API void DuplicateSelectedNodes();
 
 	/** */
-	void ZoomToFitGraph();
+	UE_API void ZoomToFitGraph();
 
 	/** */
-	void CopySelectedNodes();
+	UE_API void CopySelectedNodes();
 
 	/** */
-	void CutSelectedNodes();
+	UE_API void CutSelectedNodes();
 
 	/** */
-	void PasteSelectedNodes();
+	UE_API void PasteSelectedNodes();
 
 	/** */
-	void RenameNode();
-	bool CanRenameNode() const;
+	UE_API void RenameNode();
+	UE_API bool CanRenameNode() const;
 
 	/** Add a new variable for this dataflow graph */
-	void AddNewVariable() const;
+	UE_API void AddNewVariable() const;
 
 	/** Add a new SubGraph for this dataflow graph */
-	void AddNewSubGraph() const;
+	UE_API void AddNewSubGraph() const;
 
 	SGraphEditor* GetGraphEditor() { return (SGraphEditor*)this; }
 
 	/** FGCObject interface */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("SDataflowGraphEditor"); }
 
 	/** FDataflowSNodeInterface */
-	virtual TSharedPtr<UE::Dataflow::FContext> GetDataflowContext() const override;
-	virtual void OnRenderToggleChanged() const override;
+	UE_API virtual TSharedPtr<UE::Dataflow::FContext> GetDataflowContext() const override;
+	UE_API virtual void OnRenderToggleChanged() const override;
 
 	const TSharedPtr<FUICommandList> GetCommands() const { return GraphEditorCommands; }
 
@@ -173,40 +175,40 @@ public:
 
 private:
 	/** Add an additional option pin to all selected Dataflow nodes for those that overrides the AddPin function. */
-	void OnAddOptionPin();
+	UE_API void OnAddOptionPin();
 	/** Return whether all currently selected Dataflow nodes can execute the AddPin function. */
-	bool CanAddOptionPin() const;
+	UE_API bool CanAddOptionPin() const;
 
 	/** Remove an option pin from all selected Dataflow nodes for those that overrides the RemovePin function. */
-	void OnRemoveOptionPin();
+	UE_API void OnRemoveOptionPin();
 	/** Return whether all currently selected Dataflow nodes can execute the RemovePin function. */
-	bool CanRemoveOptionPin() const;
+	UE_API bool CanRemoveOptionPin() const;
 
-	void OnStartWatchingPin();
-	bool CanStartWatchingPin() const;
-	void OnStopWatchingPin();
-	bool CanStopWatchingPin() const;
+	UE_API void OnStartWatchingPin();
+	UE_API bool CanStartWatchingPin() const;
+	UE_API void OnStopWatchingPin();
+	UE_API bool CanStopWatchingPin() const;
 
-	bool GetPinVisibility(SGraphEditor::EPinVisibility InVisibility) const;
+	UE_API bool GetPinVisibility(SGraphEditor::EPinVisibility InVisibility) const;
 
 	/** Create a widget to display an overlaid message in the graph editor panel */
-	void InitGraphEditorMessageBar();
+	UE_API void InitGraphEditorMessageBar();
 
 	/** Create a widget to display teh progress of the evaluation of the graph */
-	void InitEvaluationProgressBar();
+	UE_API void InitEvaluationProgressBar();
 
 	/** Text for overlay message in graph editor panel */
-	FText GetGraphEditorOverlayText() const;
+	UE_API FText GetGraphEditorOverlayText() const;
 
 	/** get the dataflow asset from the edGraph being edited */
-	UDataflow* GetDataflowAsset() const;
+	UE_API UDataflow* GetDataflowAsset() const;
 
 	FDataflowEditorCommands::FOnDragDropEventCallback OnDragDropEventCallback;
 	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
 
-	FActionMenuContent OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed);
-	void OnActionMenuFilterByAssetTypeChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu);
-	ECheckBoxState IsActionMenuFilterByAssetTypeChecked() const;
+	UE_API FActionMenuContent OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed);
+	UE_API void OnActionMenuFilterByAssetTypeChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu);
+	UE_API ECheckBoxState IsActionMenuFilterByAssetTypeChecked() const;
 
 	/** The asset that ownes this dataflow graph */
 	TWeakObjectPtr<UObject> AssetOwner;
@@ -221,13 +223,13 @@ private:
 	TSharedPtr<IStructureDetailsView> DetailsView;
 
 	/** Factory to create the associated SGraphNode classes for Dataprep graph's UEdGraph classes */
-	static TSharedPtr<FDataflowGraphEditorNodeFactory> NodeFactory;
+	static UE_API TSharedPtr<FDataflowGraphEditorNodeFactory> NodeFactory;
 
 	/** The current graph editor when the selection callback is invoked. */
-	static TWeakPtr<SDataflowGraphEditor> SelectedGraphEditor;
+	static UE_API TWeakPtr<SDataflowGraphEditor> SelectedGraphEditor;
 
 	/** The last graph editor used when a action context  menu was brough up in the graph. */
-	static TWeakPtr<SDataflowGraphEditor> LastActionMenuGraphEditor;
+	static UE_API TWeakPtr<SDataflowGraphEditor> LastActionMenuGraphEditor;
 
 	/** Editor for the content */
 	UDataflowEditor* DataflowEditor = nullptr;
@@ -246,3 +248,4 @@ private:
 	FText MessageBarText;
 };
 
+#undef UE_API

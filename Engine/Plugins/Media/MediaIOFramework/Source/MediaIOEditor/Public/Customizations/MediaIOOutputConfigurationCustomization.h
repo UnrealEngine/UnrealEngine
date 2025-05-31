@@ -6,21 +6,25 @@
 #include "Input/Reply.h"
 #include "MediaIOCoreDefinitions.h"
 
+#define UE_API MEDIAIOEDITOR_API
+
 /**
  * Implements a details view customization for the FMediaIOOutputConfiguration
  */
-class MEDIAIOEDITOR_API FMediaIOOutputConfigurationCustomization : public FMediaIOCustomizationBase
+class FMediaIOOutputConfigurationCustomization : public FMediaIOCustomizationBase
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 private:
-	virtual TAttribute<FText> GetContentText() override;
-	virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
+	UE_API virtual TAttribute<FText> GetContentText() override;
+	UE_API virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
 
-	void OnSelectionChanged(FMediaIOOutputConfiguration SelectedItem);
-	FReply OnButtonClicked() const;
+	UE_API void OnSelectionChanged(FMediaIOOutputConfiguration SelectedItem);
+	UE_API FReply OnButtonClicked() const;
 
 	TWeakPtr<SWidget> PermutationSelector;
 	FMediaIOOutputConfiguration SelectedConfiguration;
 };
+
+#undef UE_API

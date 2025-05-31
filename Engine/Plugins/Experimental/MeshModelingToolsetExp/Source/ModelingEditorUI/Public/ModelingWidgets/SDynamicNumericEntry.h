@@ -8,11 +8,13 @@
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Math/Interval.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 
 /**
  * SNumericEntryBox wrapper that supports custom Get/SetValue and dynamic value/UI range
  */
-class MODELINGEDITORUI_API SDynamicNumericEntry : public SCompoundWidget
+class SDynamicNumericEntry : public SCompoundWidget
 {
 public:
 
@@ -47,9 +49,9 @@ public:
 	*
 	* @param	InArgs	The declaration data for this widget
 	*/
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
-	static TSharedPtr<FDataSource> MakeSimpleDataSource(TSharedPtr<IPropertyHandle> PropertyHandle, TInterval<float> ValueRange, TInterval<float> UIRange);
+	static UE_API TSharedPtr<FDataSource> MakeSimpleDataSource(TSharedPtr<IPropertyHandle> PropertyHandle, TInterval<float> ValueRange, TInterval<float> UIRange);
 
 protected:
 	TSharedPtr<FDataSource> Source;
@@ -57,10 +59,12 @@ protected:
 	TSharedPtr<TDefaultNumericTypeInterface<float>> TypeInterface;
 
 	float LastSliderCommittedValue;
-	void OnValueChanged(float NewValue);
-	void OnValueCommitted(float NewValue, ETextCommit::Type CommitInfo);
+	UE_API void OnValueChanged(float NewValue);
+	UE_API void OnValueCommitted(float NewValue, ETextCommit::Type CommitInfo);
 
 	bool bIsUsingSlider = false;
-	void OnBeginSliderMovement();
-	void OnEndSliderMovement(float NewValue);
+	UE_API void OnBeginSliderMovement();
+	UE_API void OnEndSliderMovement(float NewValue);
 };
+
+#undef UE_API

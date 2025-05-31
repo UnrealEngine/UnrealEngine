@@ -6,8 +6,10 @@
 
 #include "MeshRepackUVsNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshRepackUVsSettings
+struct FMeshRepackUVsSettings
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::RepackUVsSettings);
@@ -39,7 +41,7 @@ namespace GeometryFlow
 
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshRepackUVsSettings, MeshRepackUVs, 1);
 
-class GEOMETRYFLOWMESHPROCESSING_API FMeshRepackUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshRepackUVsSettings>
+class FMeshRepackUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshRepackUVsSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshRepackUVsNode, Version, FNode)
@@ -70,7 +72,7 @@ public:
 		RepackUVsForMesh(MeshInOut, Settings);
 	}
 
-	void RepackUVsForMesh(FDynamicMesh3& EditMesh, const FMeshRepackUVsSettings& Settings);
+	UE_API void RepackUVsForMesh(FDynamicMesh3& EditMesh, const FMeshRepackUVsSettings& Settings);
 };
 
 
@@ -79,3 +81,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end 
+
+#undef UE_API

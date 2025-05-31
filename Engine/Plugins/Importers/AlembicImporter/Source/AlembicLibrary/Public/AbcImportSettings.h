@@ -4,6 +4,8 @@
 
 #include "AbcImportSettings.generated.h"
 
+#define UE_API ALEMBICLIBRARY_API
+
 /** Enum that describes type of asset to import */
 UENUM(BlueprintType)
 enum class EAlembicImportType : uint8
@@ -304,13 +306,13 @@ struct FAbcGeometryCacheSettings
 };
 
 /** Class that contains all options for importing an alembic file */
-UCLASS(Blueprintable)
-class ALEMBICLIBRARY_API UAbcImportSettings : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UAbcImportSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 	/** Accessor and initializer **/
-	static UAbcImportSettings* Get();
+	static UE_API UAbcImportSettings* Get();
 
 	/** Type of asset to import from Alembic file */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Alembic)
@@ -341,5 +343,7 @@ class ALEMBICLIBRARY_API UAbcImportSettings : public UObject
 	int32 NumThreads;
 
 public:
-	virtual void Serialize(class FArchive& Archive) override;
+	UE_API virtual void Serialize(class FArchive& Archive) override;
 };
+
+#undef UE_API

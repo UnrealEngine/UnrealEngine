@@ -17,7 +17,7 @@ class FSpeech2FaceInternal;
 /**
  * Class for generating face animation for animating RigLogic rigs using the provided speech recording.
  */
-class METAHUMANSPEECH2FACE_API FSpeech2Face final
+class FSpeech2Face final
 {
 public:
 	struct FAudioParams
@@ -38,7 +38,7 @@ public:
 	static constexpr float AudioEncoderOutputFps = 100.0f;
 	static constexpr float AudioEncoderWarmUpSec = 0.;
 
-	~FSpeech2Face();
+	METAHUMANSPEECH2FACE_API ~FSpeech2Face();
 
 	/**
 	 * Creates a FSpeech2Face instance. The instance can be reused and can be used to generate different animation in parallel. The necessary neural 
@@ -46,7 +46,7 @@ public:
 	 * 
 	 * @return Returns the instance of FSpeech2Face if successful, nullptr otherwise.
 	 */
-	static TUniquePtr<FSpeech2Face> Create();
+	static METAHUMANSPEECH2FACE_API TUniquePtr<FSpeech2Face> Create();
 
 	/**
 	 * Creates a FSpeech2Face instance, using the specified models. The instance can be reused and can be used to
@@ -54,17 +54,17 @@ public:
 	 *
 	 * @return Returns the instance of FSpeech2Face if successful, nullptr otherwise.
 	 */
-	static TUniquePtr<FSpeech2Face> Create(const FAudioDrivenAnimationModels& InModels);
+	static METAHUMANSPEECH2FACE_API TUniquePtr<FSpeech2Face> Create(const FAudioDrivenAnimationModels& InModels);
 
 	/** 
 	* Sets the desired mood for the resulting animation.
 	*/
-	void SetMood(const EAudioDrivenAnimationMood& InMood); 
+	METAHUMANSPEECH2FACE_API void SetMood(const EAudioDrivenAnimationMood& InMood); 
 
 	/**
 	* Sets the desired mood intensity for the resulting animation.
 	*/
-	void SetMoodIntensity(float InMoodIntensity); 
+	METAHUMANSPEECH2FACE_API void SetMoodIntensity(float InMoodIntensity); 
 
 	/**
 	 * Generates RigLogic face animation based on the input audio. Generated animation uses the so called "face board" rig controls.
@@ -78,7 +78,7 @@ public:
 	 * @param OutHeadAnimation Generated animation for the head pose. Each AnimationFrame is map that maps a rig control to it's value for that frame.
 	 * @return Returns true if the operation was successful and false otherwise.
 	 */
-	bool GenerateFaceAnimation(const FAudioParams& InAudioParams,
+	METAHUMANSPEECH2FACE_API bool GenerateFaceAnimation(const FAudioParams& InAudioParams,
 							   float InOutputAnimationFps,
 							   bool bInGenerateBlinks,
 							   TFunction<bool()> InShouldCancelCallback,
@@ -87,7 +87,7 @@ public:
 
 
 private:
-	FSpeech2Face(TUniquePtr<FSpeech2FaceInternal> InPimpl);
+	METAHUMANSPEECH2FACE_API FSpeech2Face(TUniquePtr<FSpeech2FaceInternal> InPimpl);
 	TUniquePtr<FSpeech2FaceInternal> Pimpl;
 };
 

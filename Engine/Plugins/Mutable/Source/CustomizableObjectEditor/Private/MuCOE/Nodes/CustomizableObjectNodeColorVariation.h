@@ -6,11 +6,13 @@
 
 #include "CustomizableObjectNodeColorVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 struct FCustomizableObjectColorVariation;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeColorVariation : public UCustomizableObjectNodeVariation
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeColorVariation : public UCustomizableObjectNodeVariation
 {
 public:
 	GENERATED_BODY()
@@ -20,9 +22,10 @@ public:
 	TArray<FCustomizableObjectColorVariation> Variations_DEPRECATED;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// UCustomizableObjectNodeVariation interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 };
 
+#undef UE_API

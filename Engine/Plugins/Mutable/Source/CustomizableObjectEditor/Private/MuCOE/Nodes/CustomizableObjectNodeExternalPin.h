@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeExternalPin.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -18,47 +20,47 @@ class UObject;
 
 
 /** Import Node. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExternalPin : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeExternalPin : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
 	// UObject interface.
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	// EdGraphNode interface 
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostBackwardsCompatibleFixup() override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
-	virtual void BeginPostDuplicate(bool bDuplicateForPIE) override;
-	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
-	virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode) override;
-	virtual void UpdateReferencedNodeId(const FGuid& NewGuid) override;
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool IsNodeSupportedInMacros() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostBackwardsCompatibleFixup() override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+	UE_API virtual void BeginPostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
+	UE_API virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode) override;
+	UE_API virtual void UpdateReferencedNodeId(const FGuid& NewGuid) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool IsNodeSupportedInMacros() const override;
 	
 	// Own interface
 	
 	/** Set the linked Node Expose Pin node guid. */
-	void SetExternalObjectNodeId(FGuid Guid);
+	UE_API void SetExternalObjectNodeId(FGuid Guid);
 
 	/** Return the external pin. Can return nullptr. */
-	UEdGraphPin* GetExternalPin() const;
+	UE_API UEdGraphPin* GetExternalPin() const;
 
 	/** Return the linked Expose Pin node. Return nullptr if not set. */
-	UCustomizableObjectNodeExposePin* GetNodeExposePin() const;
+	UE_API UCustomizableObjectNodeExposePin* GetNodeExposePin() const;
 
 private:
-	void PrePropagateConnectionChanged();
-	void PropagateConnectionChanged();
+	UE_API void PrePropagateConnectionChanged();
+	UE_API void PropagateConnectionChanged();
 	
 public:
 	// This is actually PinCategory
@@ -82,3 +84,4 @@ private:
 	TArray<UEdGraphPin*> PropagatePreviousPin;
 };
 
+#undef UE_API

@@ -5,10 +5,12 @@
 #include "MediaCapture.h"
 #include "RemoteSessionMediaOutput.generated.h"
 
+#define UE_API REMOTESESSION_API
+
 class FRemoteSessionImageChannel;
 
-UCLASS(BlueprintType)
-class REMOTESESSION_API URemoteSessionMediaOutput : public UMediaOutput
+UCLASS(MinimalAPI, BlueprintType)
+class URemoteSessionMediaOutput : public UMediaOutput
 {
 	GENERATED_BODY()
 
@@ -18,12 +20,12 @@ public:
 	virtual EPixelFormat GetRequestedPixelFormat() const override { return EPixelFormat::PF_B8G8R8A8; }
 	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override { return EMediaCaptureConversionOperation::SET_ALPHA_ONE; }
 protected:
-	virtual UMediaCapture* CreateMediaCaptureImpl() override;
+	UE_API virtual UMediaCapture* CreateMediaCaptureImpl() override;
 	//~ End UMediaOutput interface
 
 public:
 
-	void SetImageChannel(TWeakPtr<FRemoteSessionImageChannel> ImageChannel);
+	UE_API void SetImageChannel(TWeakPtr<FRemoteSessionImageChannel> ImageChannel);
 	TWeakPtr<FRemoteSessionImageChannel> GetImageChannel() const { return ImageChannel; }
 
 private:
@@ -32,23 +34,25 @@ private:
 };
 
 
-UCLASS(BlueprintType)
-class REMOTESESSION_API URemoteSessionMediaCapture : public UMediaCapture
+UCLASS(MinimalAPI, BlueprintType)
+class URemoteSessionMediaCapture : public UMediaCapture
 {
 	GENERATED_BODY()
 
 public:
 
 	//~ Begin UMediaCapture interface
-	virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int BytesPerRow) override;
-	virtual bool InitializeCapture() override;
+	UE_API virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int BytesPerRow) override;
+	UE_API virtual bool InitializeCapture() override;
 	//~ End UMediaCapture interface
 
 private:
 
-	void CacheValues();
+	UE_API void CacheValues();
 
 private:
 
 	TSharedPtr<FRemoteSessionImageChannel> ImageChannel;
 };
+
+#undef UE_API

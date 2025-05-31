@@ -15,6 +15,8 @@
 
 #include "MovieGraphDataTypes.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class UMovieGraphPipeline;
 class UMovieGraphEvaluatedConfig;
@@ -57,11 +59,11 @@ struct FMovieGraphImagePreviewData
 };
 
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphInitConfig
+struct FMovieGraphInitConfig
 {
 	GENERATED_BODY()
 	
-	FMovieGraphInitConfig();
+	UE_API FMovieGraphInitConfig();
 	
 	/**
 	* Which class should the UMovieGraphPipeline use to look for render layers and
@@ -94,8 +96,8 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphInitConfig
 	bool bRenderViewport;
 };
 
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphTimeStepBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphTimeStepBase : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -121,16 +123,16 @@ public:
 	*/
 	virtual bool IsExpansionForTSRequired(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const { return false; }
 
-	UMovieGraphPipeline* GetOwningGraph() const;
+	UE_API UMovieGraphPipeline* GetOwningGraph() const;
 };
 
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphEngineTimeStep : public UEngineCustomTimeStep
+UCLASS(MinimalAPI)
+class UMovieGraphEngineTimeStep : public UEngineCustomTimeStep
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphEngineTimeStep();
+	UE_API UMovieGraphEngineTimeStep();
 
 	struct FTimeStepCache
 	{
@@ -171,12 +173,12 @@ public:
 	};
 
 public:
-	void SetCachedFrameTiming(const FTimeStepCache& InTimeCache);
+	UE_API void SetCachedFrameTiming(const FTimeStepCache& InTimeCache);
 
 	// UEngineCustomTimeStep Interface
-	virtual bool Initialize(UEngine* InEngine) override;
-	virtual void Shutdown(UEngine* InEngine) override;
-	virtual bool UpdateTimeStep(UEngine* InEngine) override;
+	UE_API virtual bool Initialize(UEngine* InEngine) override;
+	UE_API virtual void Shutdown(UEngine* InEngine) override;
+	UE_API virtual bool UpdateTimeStep(UEngine* InEngine) override;
 	virtual ECustomTimeStepSynchronizationState GetSynchronizationState() const override { return ECustomTimeStepSynchronizationState::Synchronized; }
 	// ~UEngineCustomTimeStep Interface
 
@@ -209,8 +211,8 @@ namespace UE::MovieGraph
 	};
 }
 
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphRendererBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphRendererBase : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -231,7 +233,7 @@ public:
 	/** InCameraIndex can be -1 (for primary camera when not using multi-layer rendering) or 0...n for sidecar cameras. */
 	virtual UE::MovieGraph::FMinimalCameraInfo GetMinimalCameraInfo(const int32 InCameraIndex) const { return UE::MovieGraph::FMinimalCameraInfo(); }
 
-	UMovieGraphPipeline* GetOwningGraph() const;
+	UE_API UMovieGraphPipeline* GetOwningGraph() const;
 };
 
 /**
@@ -242,8 +244,8 @@ public:
 * figures out how to move around within that time step, before calling some functions
 * to synchronize your external data source to actually match the evaluated time.
 */
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphDataSourceBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphDataSourceBase : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -284,12 +286,12 @@ public:
 		const int32 InRightDeltaFrames, const bool bInPrepass) {}
 	virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const { return TArray<UE::MovieGraph::FMinimalCameraInfo>(); }
 
-	UMovieGraphPipeline* GetOwningGraph() const;
+	UE_API UMovieGraphPipeline* GetOwningGraph() const;
 };
 
 /** Base class for generating audio while the pipeline is running. */
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphAudioRendererBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphAudioRendererBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -310,10 +312,10 @@ public:
 	virtual void TeardownAudioRendering() const {}
 
 	/** Gets the pipeline that owns this audio output instance. */
-	UMovieGraphPipeline* GetOwningGraph() const;
+	UE_API UMovieGraphPipeline* GetOwningGraph() const;
 
 	/** Gets the current state of the audio renderer. This is the main data source that audio-related nodes can reference. */
-	const MoviePipeline::FAudioState& GetAudioState() const;
+	UE_API const MoviePipeline::FAudioState& GetAudioState() const;
 
 protected:
 	MoviePipeline::FAudioState AudioState;
@@ -577,3 +579,5 @@ namespace UE::MovieGraph
 		virtual TQueue<FMovieGraphOutputMergerFrame>& GetFinishedFrames() = 0;
 	};
 }
+
+#undef UE_API

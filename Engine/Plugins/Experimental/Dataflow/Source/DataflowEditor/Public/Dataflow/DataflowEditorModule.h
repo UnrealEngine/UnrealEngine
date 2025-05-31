@@ -5,21 +5,23 @@
 #include "CoreMinimal.h"
 #include "BaseCharacterFXEditorModule.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 
 class FDataflowSNodeFactory;
 
 /**
  * The public interface to this module
  */
-class DATAFLOWEDITOR_API FDataflowEditorModule : public FBaseCharacterFXEditorModule
+class FDataflowEditorModule : public FBaseCharacterFXEditorModule
 {
 public:
 
-	static const FColor SurfaceColor;
+	static UE_API const FColor SurfaceColor;
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	UE_API virtual void StartupModule();
+	UE_API virtual void ShutdownModule();
 
 private:
 
@@ -27,3 +29,4 @@ private:
 
 };
 
+#undef UE_API

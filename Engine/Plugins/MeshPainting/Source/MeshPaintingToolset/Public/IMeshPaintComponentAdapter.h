@@ -4,6 +4,8 @@
 
 #include "Math/Matrix.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class FReferenceCollector;
 class UMeshComponent;
 class UTexture;
@@ -22,7 +24,7 @@ namespace ERHIFeatureLevel { enum Type : int; }
 /**
  * Interface for a class to provide mesh painting support for a subclass of UMeshComponent
  */
-class MESHPAINTINGTOOLSET_API IMeshPaintComponentAdapter
+class IMeshPaintComponentAdapter
 {
 public:
 	/** Constructs the adapter for a specific LOD index using the mesh component */
@@ -93,10 +95,10 @@ public:
 
 	/** Default functionality for applying or remove a texture override */
 	UE_DEPRECATED(5.4, "This method will be removed because its implementation is not able to handle an material instance being edited. Please inherit from or use an UE::MeshPaintingToolset::FDefaultTextureOverride object and use it function ApplyOrRemoveTextureOverride.")
-	static void DefaultApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture);
+	static UE_API void DefaultApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture);
 
 	/** Default functionality for querying textures from a mesh component which are suitable for texture painting */
-	static void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
+	static UE_API void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
 
 	/** Returns the triangle indices which intersect with the given sphere */
 	virtual TArray<uint32> SphereIntersectTriangles(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const = 0;
@@ -121,19 +123,21 @@ namespace UE::MeshPaintingToolset
 	 * Provide a default implementation for the texture override(s) needed when painting a mesh component
 	 * This object will keep track of the overridden material resources and remove the override when they are no longer referred by an default texture override
 	 */
-	class MESHPAINTINGTOOLSET_API FDefaultTextureOverride final
+	class FDefaultTextureOverride final
 	{
 	public:
-		void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, const UTexture* SourceTexture, UTexture* OverrideTexture) const;
+		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, const UTexture* SourceTexture, UTexture* OverrideTexture) const;
 
-		~FDefaultTextureOverride();
+		UE_API ~FDefaultTextureOverride();
 
 		FDefaultTextureOverride() = default;
 
-		FDefaultTextureOverride(const FDefaultTextureOverride& InOther);
-		FDefaultTextureOverride(FDefaultTextureOverride&& InOther);
+		UE_API FDefaultTextureOverride(const FDefaultTextureOverride& InOther);
+		UE_API FDefaultTextureOverride(FDefaultTextureOverride&& InOther);
 
-		FDefaultTextureOverride& operator=(const FDefaultTextureOverride& InOther);
-		FDefaultTextureOverride& operator=(FDefaultTextureOverride&& InOther);
+		UE_API FDefaultTextureOverride& operator=(const FDefaultTextureOverride& InOther);
+		UE_API FDefaultTextureOverride& operator=(FDefaultTextureOverride&& InOther);
 	};
 }
+
+#undef UE_API

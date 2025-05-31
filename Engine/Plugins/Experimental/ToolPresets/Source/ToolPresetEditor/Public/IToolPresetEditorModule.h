@@ -8,7 +8,7 @@
 
 TOOLPRESETEDITOR_API extern const FName PresetEditorTabName;
 
-class TOOLPRESETEDITOR_API IToolPresetEditorModule : public IModuleInterface
+class IToolPresetEditorModule : public IModuleInterface
 {
 public:
 	static IToolPresetEditorModule& Get()

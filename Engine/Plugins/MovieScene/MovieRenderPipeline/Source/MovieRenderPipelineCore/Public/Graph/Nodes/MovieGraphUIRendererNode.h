@@ -7,26 +7,28 @@
 
 #include "MovieGraphUIRendererNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class UMovieGraphDefaultRenderer;
 class UWidget;
 struct FMovieGraphRenderPassLayerData;
 
 /** A node which renders the viewport's UMG widget to a standalone image, or composited on top of a render layer. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphUIRendererNode : public UMovieGraphWidgetRendererBaseNode
+UCLASS(MinimalAPI)
+class UMovieGraphUIRendererNode : public UMovieGraphWidgetRendererBaseNode
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 public:
-	static const FString RendererName;
+	static UE_API const FString RendererName;
 
 protected:
 	/** A UI pass for a specific render layer. Instances are stored on the UMovieGraphWidgetRendererBaseNode CDO. */
@@ -38,10 +40,12 @@ protected:
 	};
 	
 	// UMovieGraphWidgetRendererBaseNode Interface
-	virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() override;
+	UE_API virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() override;
 	// ~UMovieGraphWidgetRendererBaseNode Interface
 	
 	// UMovieGraphRenderPassNode Interface
 	virtual FString GetRendererNameImpl() const override { return RendererName; }
 	// ~UMovieGraphRenderPassNode Interface
 };
+
+#undef UE_API

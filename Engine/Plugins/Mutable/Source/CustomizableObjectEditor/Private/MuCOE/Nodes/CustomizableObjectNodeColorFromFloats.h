@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeColorFromFloats.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
@@ -14,24 +16,24 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeColorFromFloats : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeColorFromFloats : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeColorFromFloats();
+	UE_API UCustomizableObjectNodeColorFromFloats();
 
 	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	UEdGraphPin* RPin() const
 	{
@@ -57,3 +59,4 @@ public:
 	virtual bool IsAffectedByLOD() const override { return false; }
 };
 
+#undef UE_API

@@ -94,7 +94,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API void RegisterCallbacks(TUniquePtr<ICallbackInterface> InCallbacks);
 		DATAFLOWEDITOR_API void DeregisterCallbacks(const FRenderKey& Key);
 
-		DATAFLOWEDITOR_API bool Contains(const FRenderKey& InKey) const { return CallbackMap.Contains(InKey); }
+		bool Contains(const FRenderKey& InKey) const { return CallbackMap.Contains(InKey); }
 		DATAFLOWEDITOR_API void RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const FGraphRenderingState& State);
 		DATAFLOWEDITOR_API bool CanRenderNodeOutput(const FGraphRenderingState& State) const;
 

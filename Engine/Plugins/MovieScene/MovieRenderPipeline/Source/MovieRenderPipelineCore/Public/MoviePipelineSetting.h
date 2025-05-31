@@ -5,6 +5,8 @@
 #include "Internationalization/Text.h"
 #include "MoviePipelineSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMoviePipeline;
 struct FSlateBrush;
 struct FMoviePipelineFormatArgs;
@@ -22,19 +24,19 @@ enum class EMoviePipelineValidationState : uint8
 /**
 * A base class for all Movie Render Pipeline settings.
 */
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineSetting : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMoviePipelineSetting : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMoviePipelineSetting();
+	UE_API UMoviePipelineSetting();
 
 	/**
 	* This is called once on a setting when the movie pipeline is first set up. If the setting
 	* only exists as part of a shot override, it will be called once when the shot is initialized.
 	*/
-	void OnMoviePipelineInitialized(UMoviePipeline* InPipeline);
+	UE_API void OnMoviePipelineInitialized(UMoviePipeline* InPipeline);
 
 	/**
 	* This is called once on a setting when the movie pipeline is shut down. If the setting
@@ -70,7 +72,7 @@ public:
 	void ValidateState() { ValidateStateImpl(); }
 
 	// UObject Interface
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	// ~UObject Interface
 
 	// Post Finalize Export
@@ -82,7 +84,7 @@ public:
 	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const { }
 
 protected:
-	UMoviePipeline* GetPipeline() const;
+	UE_API UMoviePipeline* GetPipeline() const;
 
 	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) {}
 	virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) {}
@@ -91,7 +93,7 @@ protected:
 	
 public:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Warning: This gets called on the CDO of the object */
 	virtual FText GetDisplayText() const { return this->GetClass()->GetDisplayNameText(); }
@@ -134,7 +136,7 @@ public:
 	virtual void ValidateStateImpl() { ValidationResults.Reset(); ValidationState = EMoviePipelineValidationState::Valid; }
 
 	/** Get a human-readable text describing what validation errors (if any) the call to ValidateState() produced. */
-	virtual TArray<FText> GetValidationResults() const;
+	UE_API virtual TArray<FText> GetValidationResults() const;
 
 	/** Return Key/Value pairs that you wish to be usable in the Output File Name format string or file metadata. This allows settings to add format strings based on their values. */
 	virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const {}
@@ -170,3 +172,5 @@ protected:
 	/** If ValidationState isn't valid, what text do we want to show the user to explain to them why? */
 	TArray<FText> ValidationResults;
 };
+
+#undef UE_API

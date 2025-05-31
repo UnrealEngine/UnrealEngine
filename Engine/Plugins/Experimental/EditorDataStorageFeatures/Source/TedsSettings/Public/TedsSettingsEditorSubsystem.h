@@ -7,21 +7,23 @@
 
 #include "TedsSettingsEditorSubsystem.generated.h"
 
+#define UE_API TEDSSETTINGS_API
+
 class FTedsSettingsManager;
 
-UCLASS()
-class TEDSSETTINGS_API UTedsSettingsEditorSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UTedsSettingsEditorSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
 
-	UTedsSettingsEditorSubsystem();
+	UE_API UTedsSettingsEditorSubsystem();
 
-	const bool IsEnabled() const;
+	UE_API const bool IsEnabled() const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnEnabledChanged)
-	FOnEnabledChanged& OnEnabledChanged();
+	UE_API FOnEnabledChanged& OnEnabledChanged();
 
 	/** 
 	 * Finds an existing row (may be active or inactive).
@@ -43,7 +45,7 @@ public:
 	 *
 	 * @return	The row that was either found or added, or InvalidRowHandle if data storage is not available.
 	 */
-	UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
+	UE_API UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
 
 	/**
 	 * Gets the settings section details for the given row.
@@ -55,12 +57,12 @@ public:
 	 *
 	 * @return	True if the settings section details are successfully returned in the out parameters.
 	 */
-	bool GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName);
+	UE_API bool GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName);
 
 protected: // USubsystem
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 private:
 
@@ -68,3 +70,5 @@ private:
 	FOnEnabledChanged EnabledChangedDelegate;
 
 };
+
+#undef UE_API

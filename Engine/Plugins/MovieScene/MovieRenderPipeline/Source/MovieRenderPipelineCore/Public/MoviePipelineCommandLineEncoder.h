@@ -6,6 +6,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineCommandLineEncoder.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 UENUM(BlueprintType)
 enum class EMoviePipelineEncodeQuality : uint8
 {
@@ -15,8 +17,8 @@ enum class EMoviePipelineEncodeQuality : uint8
 	Epic = 3
 };
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineCommandLineEncoder : public UMoviePipelineSetting
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineCommandLineEncoder : public UMoviePipelineSetting
 {
 	struct FEncoderParams
 	{
@@ -27,26 +29,26 @@ class MOVIERENDERPIPELINECORE_API UMoviePipelineCommandLineEncoder : public UMov
 
 	GENERATED_BODY()
 public:
-	UMoviePipelineCommandLineEncoder();
-	void StartEncodingProcess(TArray<FMoviePipelineShotOutputData>& InOutData, const bool bInIsShotEncode);
+	UE_API UMoviePipelineCommandLineEncoder();
+	UE_API void StartEncodingProcess(TArray<FMoviePipelineShotOutputData>& InOutData, const bool bInIsShotEncode);
 public:
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "CommandLineEncode_DisplayText", "Command Line Encoder"); }
 	virtual FText GetCategoryText() const override { return NSLOCTEXT("MovieRenderPipeline", "ExportsCategoryName_Text", "Exports"); }
 	virtual bool CanBeDisabled() const override { return true; }
 #endif
-	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline);
-	virtual void ValidateStateImpl() override;
+	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline);
+	UE_API virtual void ValidateStateImpl() override;
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
-	virtual bool HasFinishedExportingImpl() override;
-	virtual void BeginExportImpl() override;
+	UE_API virtual bool HasFinishedExportingImpl() override;
+	UE_API virtual void BeginExportImpl() override;
 	
 protected:
-	bool NeedsPerShotFlushing() const;
-	void LaunchEncoder(const FEncoderParams& InParams);
-	void OnTick();
-	FString GetQualitySettingString() const;
+	UE_API bool NeedsPerShotFlushing() const;
+	UE_API void LaunchEncoder(const FEncoderParams& InParams);
+	UE_API void OnTick();
+	UE_API FString GetQualitySettingString() const;
 
 public:
 	/** 
@@ -95,3 +97,5 @@ private:
 
 	TArray<FActiveJob> ActiveEncodeJobs;
 };
+
+#undef UE_API

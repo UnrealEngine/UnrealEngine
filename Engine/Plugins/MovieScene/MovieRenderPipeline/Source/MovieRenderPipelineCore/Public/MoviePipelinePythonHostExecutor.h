@@ -5,6 +5,8 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelinePythonHostExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 
 /**
 * This is a dummy executor that is designed to host a executor implemented in
@@ -13,8 +15,8 @@
 * and overriding which UClass to latently spawn, this class can just forward certain
 * events onto Python (by overriding the relevant function).
 */
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelinePythonHostExecutor : public UMoviePipelineExecutorBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelinePythonHostExecutor : public UMoviePipelineExecutorBase
 {
 	GENERATED_BODY()
 
@@ -25,11 +27,11 @@ public:
 	}
 
 	// UMoviePipelineExecutorBase Interface
-	virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
+	UE_API virtual void Execute_Implementation(UMoviePipelineQueue* InPipelineQueue) override;
 	virtual bool IsRendering_Implementation() const override { return false; }
 
 	/** You should override this method to implement canceling jobs. */
-	virtual void CancelAllJobs_Implementation() override;
+	UE_API virtual void CancelAllJobs_Implementation() override;
 	/** You only need to override this methond if your executor supports multiple queued jobs. */
 	virtual void CancelCurrentJob_Implementation() override { CancelAllJobs_Implementation(); };
 
@@ -37,18 +39,18 @@ public:
 
 	// Python/Blueprint API
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void ExecuteDelayed(UMoviePipelineQueue* InPipelineQueue);
+	UE_API void ExecuteDelayed(UMoviePipelineQueue* InPipelineQueue);
 	virtual void ExecuteDelayed_Implementation(UMoviePipelineQueue* InPipelineQueue) {}
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void OnMapLoad(UWorld* InWorld);
+	UE_API void OnMapLoad(UWorld* InWorld);
 	virtual void OnMapLoad_Implementation(UWorld* InWorld) {}
 	// ~Python/Blueprint API
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UWorld* GetLastLoadedWorld() const { return LastLoadedWorld; }
 private:
-	void OnMapLoadFinished(UWorld* NewWorld);
+	UE_API void OnMapLoadFinished(UWorld* NewWorld);
 
 public:
 	/** You should override this class type on the CDO of the object with your Python type when Python is initialized. */
@@ -61,3 +63,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> LastLoadedWorld;
 };
+
+#undef UE_API

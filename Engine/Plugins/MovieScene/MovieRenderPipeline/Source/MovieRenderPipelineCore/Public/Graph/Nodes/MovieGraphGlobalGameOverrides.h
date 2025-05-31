@@ -7,6 +7,8 @@
 
 #include "MovieGraphGlobalGameOverrides.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** Scalability quality levels available for use in renders generated from the graph. */
 UENUM(BlueprintType)
 enum class EMovieGraphScalabilityQualityLevel : uint8
@@ -19,24 +21,24 @@ enum class EMovieGraphScalabilityQualityLevel : uint8
 };
 
 /** A node which configures the global game overrides. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphGlobalGameOverridesNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphGlobalGameOverridesNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphGlobalGameOverridesNode();
+	UE_API UMovieGraphGlobalGameOverridesNode();
 
 	// UMovieGraphNode interface
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override { return EMovieGraphBranchRestriction::Globals; }
 	// ~UMovieGraphNode interface
 
 	// UMovieGraphSettingNode interface
-	virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
+	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
 	// ~UMovieGraphSettingNode interface
 
 	// UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~UObject interface
 
 	/**
@@ -44,19 +46,19 @@ public:
 	 * settings are before they are set, so bOverrideValues can be set to false to revert them to their original
 	 * values. The world needs to be provided as context for any commands that are executed.
 	 */
-	void ApplySettings(const bool bOverrideValues, UWorld* InWorld);
+	UE_API void ApplySettings(const bool bOverrideValues, UWorld* InWorld);
 
 	/**
 	 * Gets the game mode override if the job specified is using a graph configuration, otherwise gets the game mode
 	 * override from the legacy non-graph config system.
 	 */
-	static TSubclassOf<AGameModeBase> GetGameModeOverride(const UMoviePipelineExecutorJob* InJob);
+	static UE_API TSubclassOf<AGameModeBase> GetGameModeOverride(const UMoviePipelineExecutorJob* InJob);
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 public:
@@ -250,3 +252,5 @@ private:
 	int32 PreviousGeoCacheStreamerBlockTillFinish;
 #endif
 };
+
+#undef UE_API

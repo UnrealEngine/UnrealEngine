@@ -6,6 +6,8 @@
 #include "Extensions/ISequenceInactivableExtension.h"
 #include "NavigationToolTrack.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class UMovieSceneSequence;
 class UMovieSceneSection;
 class UMovieSceneSubTrack;
@@ -13,7 +15,7 @@ class UMovieSceneSubTrack;
 namespace UE::SequenceNavigator
 {
 
-class SEQUENCENAVIGATOR_API FNavigationToolSubTrack
+class FNavigationToolSubTrack
 	: public FNavigationToolTrack
 	, public ISequenceInactivableExtension
 	, public IMarkerVisibilityExtension
@@ -24,7 +26,7 @@ public:
 		, ISequenceInactivableExtension
 		, IMarkerVisibilityExtension);
 
-	FNavigationToolSubTrack(INavigationTool& InTool
+	UE_API FNavigationToolSubTrack(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
 		, UMovieSceneSubTrack* const InSubTrack
 		, const TWeakObjectPtr<UMovieSceneSequence>& InSequence
@@ -32,22 +34,24 @@ public:
         , const int32 InSubSectionIndex);
 
 	//~ Begin INavigationToolItem
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
-	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
-	virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	UE_API virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
+	UE_API virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
 	//~ End INavigationToolItem
 
-	UMovieSceneSubTrack* GetSubTrack() const;
+	UE_API UMovieSceneSubTrack* GetSubTrack() const;
 
 	//~ Begin ISequenceDeactivatableExtension
-	virtual EItemSequenceInactiveState GetInactiveState() const override;
-	virtual void SetIsInactive(const bool bInIsInactive) override;
+	UE_API virtual EItemSequenceInactiveState GetInactiveState() const override;
+	UE_API virtual void SetIsInactive(const bool bInIsInactive) override;
 	//~ End ISequenceDeactivatableExtension
 
 	//~ Begin IMarkerVisibilityExtension
-	virtual EItemMarkerVisibility GetMarkerVisibility() const override;
-	virtual void SetMarkerVisibility(const bool bInVisible) override;
+	UE_API virtual EItemMarkerVisibility GetMarkerVisibility() const override;
+	UE_API virtual void SetMarkerVisibility(const bool bInVisible) override;
 	//~ End IMarkerVisibilityExtension
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

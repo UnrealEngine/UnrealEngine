@@ -9,11 +9,13 @@
 #include "MuT/NodeRange.h"
 #include "MuT/NodeLayout.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** */
-	class MUTABLETOOLS_API NodeMeshParameter : public NodeMesh
+	class NodeMeshParameter : public NodeMesh
 	{
 	public:
 		/** */
@@ -44,8 +46,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

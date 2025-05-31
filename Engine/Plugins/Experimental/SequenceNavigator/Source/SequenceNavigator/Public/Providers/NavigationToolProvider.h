@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -25,8 +25,8 @@ public:
 	SEQUENCENAVIGATOR_API virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
 	SEQUENCENAVIGATOR_API virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
 
-	SEQUENCENAVIGATOR_API virtual bool ShouldLockTool() const override { return false; }
-	SEQUENCENAVIGATOR_API virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const override { return false; }
+	virtual bool ShouldLockTool() const override { return false; }
+	virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const override { return false; }
 
 	SEQUENCENAVIGATOR_API virtual void UpdateItemIdContexts(const INavigationTool& InTool) final override;
 

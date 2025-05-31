@@ -7,20 +7,22 @@
 #include "ImageWriteTypes.h"
 #include "FileMediaCapture.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 /**
  * 
  */
-UCLASS()
-class MEDIAIOCORE_API UFileMediaCapture : public UMediaCapture
+UCLASS(MinimalAPI)
+class UFileMediaCapture : public UMediaCapture
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow) override;
-	virtual bool InitializeCapture() override;
+	UE_API virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow) override;
+	UE_API virtual bool InitializeCapture() override;
 
 private:
-	void CacheMediaOutputValues();
+	UE_API void CacheMediaOutputValues();
 
 private:
 	FString BaseFilePathName;
@@ -30,3 +32,5 @@ private:
 	int32 CompressionQuality;
 	bool bAsync;
 };
+
+#undef UE_API

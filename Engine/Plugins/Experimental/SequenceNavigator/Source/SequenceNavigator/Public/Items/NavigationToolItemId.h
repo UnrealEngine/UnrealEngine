@@ -6,6 +6,8 @@
 #include "NavigationToolDefines.h"
 #include "SequencerCoreFwd.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class UMovieSceneSequence;
 class UMovieSceneSection;
 class UObject;
@@ -16,13 +18,13 @@ namespace UE::SequenceNavigator
 class INavigationToolItem;
 
 /** Struct to identify an item in the Navigation Tool */
-struct SEQUENCENAVIGATOR_API FNavigationToolItemId
+struct FNavigationToolItemId
 {
-	static FString GetObjectPath(const UObject* const InObject);
+	static UE_API FString GetObjectPath(const UObject* const InObject);
 
-	static void AddSeparatedSegment(FString& OutString, const FString& InSegment);
+	static UE_API void AddSeparatedSegment(FString& OutString, const FString& InSegment);
 
-	static FNavigationToolItemId RootId;
+	static UE_API FNavigationToolItemId RootId;
 
 	static constexpr const TCHAR* Separator = TEXT(",");
 
@@ -30,7 +32,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	FNavigationToolItemId() = default;
 
 	/** More flexible option to just specify the string directly. Could be used for folders (e.g. for a nested folder C could be "A/B/C" */
-	FNavigationToolItemId(const FString& InUniqueId);
+	UE_API FNavigationToolItemId(const FString& InUniqueId);
 
 	/**
 	 * Ctor used for Objects that are expected to appear multiple times in the Navigation Tool (e.g. a Material Ref)
@@ -47,7 +49,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * @param InReferencingItem The Item holding a reference to the object (e.g. a Primitive Comp referencing a Material)
 	 * @param InReferencingId The Id to differentiate this reference from other references within the same object (e.g. can be slot or property name)
 	 */
-	FNavigationToolItemId(const UObject* InObject
+	UE_API FNavigationToolItemId(const UObject* InObject
 		, const FNavigationToolItemPtr& InReferencingItem
 		, const FString& InReferencingId);
 
@@ -57,7 +59,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * @param InParentItem The parent item holding the item proxy
 	 * @param InItemProxyFactory The factory responsible for creating the item proxy
 	 */
-	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const INavigationToolItemProxyFactory& InItemProxyFactory);
 
 	/**
@@ -65,7 +67,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * @param InParentItem The parent item holding the item proxy
 	 * @param InItemProxy The item proxy under the parent item
 	 */
-	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const INavigationToolItem& InItemProxy);
 
 	/**
@@ -76,7 +78,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
 	 * @param InReferenceId The optional additional reference string
 	 */
-	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const UMovieSceneSequence* const InSequence
 		, const UMovieSceneSection* const InSection = nullptr
 		, const int32 InSectionIndex = 0
@@ -86,15 +88,15 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * Ctor used for making the Item Id from a Sequencer view model
 	 * @param InViewModel The view model to construct the Id from
 	 */
-	FNavigationToolItemId(const UE::Sequencer::FViewModelPtr& InViewModel);
+	UE_API FNavigationToolItemId(const UE::Sequencer::FViewModelPtr& InViewModel);
 
-	FNavigationToolItemId(const FNavigationToolItemId& Other);
-	FNavigationToolItemId(FNavigationToolItemId&& Other) noexcept;
+	UE_API FNavigationToolItemId(const FNavigationToolItemId& Other);
+	UE_API FNavigationToolItemId(FNavigationToolItemId&& Other) noexcept;
 
-	FNavigationToolItemId& operator=(const FNavigationToolItemId& Other);
-	FNavigationToolItemId& operator=(FNavigationToolItemId&& Other) noexcept;
+	UE_API FNavigationToolItemId& operator=(const FNavigationToolItemId& Other);
+	UE_API FNavigationToolItemId& operator=(FNavigationToolItemId&& Other) noexcept;
 
-	bool operator==(const FNavigationToolItemId& Other) const;
+	UE_API bool operator==(const FNavigationToolItemId& Other) const;
 
 	friend uint32 GetTypeHash(const FNavigationToolItemId& InItemId)
 	{
@@ -102,9 +104,9 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	}
 
 	/** Returns whether this Id has a cached hash (i.e. ran any ctor except the default one) */
-	bool IsValidId() const;
+	UE_API bool IsValidId() const;
 
-	FString GetStringId() const;
+	UE_API FString GetStringId() const;
 
 private:
 	/**
@@ -115,13 +117,13 @@ private:
 	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
 	 * @param InReferenceId The optional additional reference string
 	 */
-	void ConstructId(const FNavigationToolItemPtr& InParentItem
+	UE_API void ConstructId(const FNavigationToolItemPtr& InParentItem
 		, const UMovieSceneSequence* const InSequence
 		, const UMovieSceneSection* const InSection = nullptr
 		, const int32 InSectionIndex = 0
 		, const FString& InReferenceId = FString());
 
-	void CalculateTypeHash();
+	UE_API void CalculateTypeHash();
 
 	FString Id;
 
@@ -130,3 +132,5 @@ private:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

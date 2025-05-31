@@ -11,7 +11,7 @@
 struct FAnalyticsEventAttribute;
 
 USTRUCT(BlueprintType)
-struct USDEXPORTER_API FUsdMaterialBakingOptions
+struct FUsdMaterialBakingOptions
 {
 	GENERATED_BODY()
 
@@ -46,7 +46,7 @@ struct USDEXPORTER_API FUsdMaterialBakingOptions
 };
 
 USTRUCT(BlueprintType)
-struct USDEXPORTER_API FUsdMeshAssetOptions
+struct FUsdMeshAssetOptions
 {
 	GENERATED_BODY()
 

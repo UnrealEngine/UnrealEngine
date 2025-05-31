@@ -7,10 +7,12 @@
 #include "MuR/RefCounted.h"
 #include "MuT/NodeExtensionData.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
-	class MUTABLETOOLS_API NodeExtensionDataVariation : public NodeExtensionData
+	class NodeExtensionDataVariation : public NodeExtensionData
 	{
 	public:
 
@@ -35,14 +37,14 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 		// Own Interface
 		//-----------------------------------------------------------------------------------------
-		void SetDefaultValue(Ptr<NodeExtensionData> InValue);
+		UE_API void SetDefaultValue(Ptr<NodeExtensionData> InValue);
 
-		void SetVariationCount(int32 InCount);
-		int GetVariationCount() const;
+		UE_API void SetVariationCount(int32 InCount);
+		UE_API int GetVariationCount() const;
 
-		void SetVariationTag(int32 InIndex, const FString& InTag);
+		UE_API void SetVariationTag(int32 InIndex, const FString& InTag);
 
-		void SetVariationValue(int32 InIndex, Ptr<NodeExtensionData> InValue);
+		UE_API void SetVariationValue(int32 InIndex, Ptr<NodeExtensionData> InValue);
 
 
 	protected:
@@ -52,7 +54,9 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 }
+
+#undef UE_API

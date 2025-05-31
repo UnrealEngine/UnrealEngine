@@ -3,11 +3,15 @@
 #pragma once
 #include "ComponentVisualizer.h"
 
-class PHYSICSCONTROLEDITOR_API FPhysicsControlComponentVisualizer : public FComponentVisualizer
+#define UE_API PHYSICSCONTROLEDITOR_API
+
+class FPhysicsControlComponentVisualizer : public FComponentVisualizer
 {
 private:
-	virtual void DrawVisualization(
+	UE_API virtual void DrawVisualization(
 		const UActorComponent*   Component, 
 		const FSceneView*        View, 
 		FPrimitiveDrawInterface* PDI) override;
 };
+
+#undef UE_API

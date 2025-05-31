@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 
 #include "MovieGraphApplyViewportLookNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class FLevelEditorViewportClient;
 class FSceneView;
 
@@ -14,8 +16,8 @@ class FSceneView;
 // be created by Quick Render only. This node will not properly provide all of its functionality outside of Quick Render.
 
 /** A node which applies the look of the viewport to the render (show flags, view mode, OCIO, etc). */
-UCLASS(HideDropDown, NotBlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphApplyViewportLookNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI, HideDropDown, NotBlueprintType)
+class UMovieGraphApplyViewportLookNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
@@ -23,24 +25,24 @@ public:
 	UMovieGraphApplyViewportLookNode() = default;
 
 	//~ Begin UMovieGraphNode interface (not editor-only)
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	//~ End UMovieGraphNode interface
 
 #if WITH_EDITOR
 	/** Gets the viewport client for the currently active viewport. */
-	static FLevelEditorViewportClient* GetViewportClient();
+	static UE_API FLevelEditorViewportClient* GetViewportClient();
 	
 	/** Gets the show flags and view mode index for the currently active viewport. */
-	bool GetViewportInfo(FEngineShowFlags& OutShowFlags, EViewModeIndex& OutViewModeIndex) const;
+	UE_API bool GetViewportInfo(FEngineShowFlags& OutShowFlags, EViewModeIndex& OutViewModeIndex) const;
 
 	/** Updates the given scene view to be like the current viewport's scene view. */
-	void UpdateSceneView(FSceneView* InSceneView) const;
+	UE_API void UpdateSceneView(FSceneView* InSceneView) const;
 
 	//~ Begin UMovieGraphNode interface (editor-only)
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	//~ End UMovieGraphNode interface
 #endif
 
@@ -73,3 +75,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Viewport Look", meta=(EditCondition="bOverride_bVisibility"))
 	bool bVisibility;
 };
+
+#undef UE_API

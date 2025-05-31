@@ -6,6 +6,8 @@
 #include "Graph/MovieGraphRenderDataIdentifier.h"
 #include "MovieGraphFilenameResolveParams.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declare
 class UMoviePipelineExecutorJob;
 class UMovieGraphEvaluatedConfig;
@@ -45,7 +47,7 @@ struct FMovieGraphResolveArgs
 * be preserved so the resulting string back would say "my_seq_name/{frame_number}".
 */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphFilenameResolveParams
+struct FMovieGraphFilenameResolveParams
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphFilenameResolveParams
 	}
 
 	/** Convenience function to make filename resolve parameters for output files, or OCIO contexts. */
-	static FMovieGraphFilenameResolveParams MakeResolveParams(
+	static UE_API FMovieGraphFilenameResolveParams MakeResolveParams(
 		const FMovieGraphRenderDataIdentifier& InRenderId,
 		const UMovieGraphPipeline* InPipeline,
 		const TObjectPtr<UMovieGraphEvaluatedConfig>& InEvaluatedConfig,
@@ -175,3 +177,5 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphFilenameResolveParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	FFrameRate DefaultFrameRate;
 };
+
+#undef UE_API

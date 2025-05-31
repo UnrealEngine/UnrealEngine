@@ -7,9 +7,11 @@
 
 #include "MovieGraphSetStartEndConsoleCommandsNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** Console commands that can execute within the UMovieGraphSetStartEndConsoleCommandsNode. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphStartEndConsoleCommands : public UObject, public IMovieGraphTraversableObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphStartEndConsoleCommands : public UObject, public IMovieGraphTraversableObject
 {
 	GENERATED_BODY()
 
@@ -34,34 +36,34 @@ public:
 	TArray<FString> RemoveEndCommands;
 
 	// IMovieGraphTraversableObject interface
-	virtual void Merge(const IMovieGraphTraversableObject* InSourceObject) override;
-	virtual TArray<TPair<FString, FString>> GetMergedProperties() const override;
+	UE_API virtual void Merge(const IMovieGraphTraversableObject* InSourceObject) override;
+	UE_API virtual TArray<TPair<FString, FString>> GetMergedProperties() const override;
 	// ~IMovieGraphTraversableObject interface
 };
 
 /** A node which can set console commands to run at the start and end of a render. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphSetStartEndConsoleCommandsNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphSetStartEndConsoleCommandsNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphSetStartEndConsoleCommandsNode();
+	UE_API UMovieGraphSetStartEndConsoleCommandsNode();
 
 	//~ Begin UMovieGraphNode interface
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	//~ End UMovieGraphNode interface
 
 #if WITH_EDITOR
 	//~ Begin UMovieGraphNode interface
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FText GetKeywords() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	//~ End UMovieGraphNode interface
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
@@ -72,3 +74,5 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category="Settings", meta=(EditCondition="bOverride_ConsoleCommands"))
 	TObjectPtr<UMovieGraphStartEndConsoleCommands> ConsoleCommands;
 };
+
+#undef UE_API

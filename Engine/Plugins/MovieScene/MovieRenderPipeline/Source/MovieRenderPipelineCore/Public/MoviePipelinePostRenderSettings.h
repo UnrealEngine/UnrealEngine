@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "UObject/ObjectMacros.h"
 
 #include "MoviePipelinePostRenderSettings.generated.h"
+
+#define UE_API MOVIERENDERPIPELINECORE_API
 
 /** The type of viewer that should be used to play back media. */
 UENUM(BlueprintType)
@@ -99,11 +101,11 @@ enum class EMovieGraphOutputTypePlayback : uint8
 
 /** Options that dictate how videos should be played back after a render completes. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderVideoPlayOptions
+struct FMovieGraphPostRenderVideoPlayOptions
 {
 	GENERATED_BODY()
 	
-	FMovieGraphPostRenderVideoPlayOptions();
+	UE_API FMovieGraphPostRenderVideoPlayOptions();
 	
 	/** Determines which application is used to open rendered media for playback. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -128,11 +130,11 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderVideoPlayOptions
 
 /** Options that dictate how images should be played back after a render completes. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderImageSequencePlayOptions : public FMovieGraphPostRenderVideoPlayOptions
+struct FMovieGraphPostRenderImageSequencePlayOptions : public FMovieGraphPostRenderVideoPlayOptions
 {
 	GENERATED_BODY()
 
-	FMovieGraphPostRenderImageSequencePlayOptions();
+	UE_API FMovieGraphPostRenderImageSequencePlayOptions();
 
 	/** The symbol that will be used to replace the frame number in image paths when providing those paths to external viewers. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (DisplayAfter = "AdditionalCommandLineArguments", EditCondition = "PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer", EditConditionHides))
@@ -145,11 +147,11 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderImageSequencePlayOptions
 
 /** Settings that dictate how media is played back after a render finishes. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
+struct FMovieGraphPostRenderSettings
 {
 	GENERATED_BODY()
 
-	FMovieGraphPostRenderSettings();
+	UE_API FMovieGraphPostRenderSettings();
 
 	/**
 	 * When deciding which media to play, media with extensions ranked higher in this list will play instead of media ranked lower.
@@ -189,3 +191,5 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
 	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Command Line Encoder")
 	// FMovieGraphPostRenderVideoPlayOptions PostRenderCommandLineEncoderOptions;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 class FTransformGizmoDataBinder;
 class SBorder;
 namespace UE::ToolWidgets { class SDraggableBoxOverlay; }
@@ -26,7 +28,7 @@ class UInteractiveToolsContext;
  * MakeNumericalUISubMenu creates a submenu that can be slotted somewhere to enable/disable the UI
  * panel or to reset its position in the viewport.
  */
-class MODELINGEDITORUI_API STransformGizmoNumericalUIOverlay : public SCompoundWidget
+class STransformGizmoNumericalUIOverlay : public SCompoundWidget
 {
 public:
 
@@ -54,39 +56,39 @@ public:
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual ~STransformGizmoNumericalUIOverlay();
+	UE_API virtual ~STransformGizmoNumericalUIOverlay();
 
 	/**
 	 * Binding to the context object makes it so that the overlay gets attached to any subsequently created 
 	 * transform gizmos.
 	 */
-	bool BindToGizmoContextObject(UInteractiveToolsContext* ToolsContext);
+	UE_API bool BindToGizmoContextObject(UInteractiveToolsContext* ToolsContext);
 
 	virtual bool IsEnabled() { return bIsEnabled; }
-	virtual void SetEnabled(bool bEnabledIn);
+	UE_API virtual void SetEnabled(bool bEnabledIn);
 
 	/**
 	 * Resets the position of the draggable UI box in the overlay to its default.
 	 */
-	virtual void ResetPositionInViewport();
+	UE_API virtual void ResetPositionInViewport();
 
 	/**
 	 * Creates a submenu to deal with the numerical UI, for placement in some toolbar by the mode/editor.
 	 */
-	virtual void MakeNumericalUISubMenu(FMenuBuilder& MenuBuilder);
+	UE_API virtual void MakeNumericalUISubMenu(FMenuBuilder& MenuBuilder);
 
 	/**
 	 * Clears all gizmo bindings
 	 */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Allows the positional (translation) copmonent to be displayed in different units than the gizmo world, for
 	 * instance in a UV editor where the world coordinates are not actually 0 to 1.
 	 */
-	virtual void SetCustomDisplayConversionFunctions(
+	UE_API virtual void SetCustomDisplayConversionFunctions(
 		TFunction<FVector3d(const FVector3d& InternalValue)> InternalToDisplayConversionIn,
 		TFunction<FVector3d(const FVector3d& DisplayValue)> DisplayToInternalConversionIn,
 		double TranslationScrubSensitivityIn = 1.0);
@@ -98,7 +100,7 @@ public:
 	 * delta mode in such a case, but the 2D editor can provide the used plane's reference transform 
 	 * to allow the gizmos to be usable in destination mode as well.
 	 */
-	virtual void SetDefaultLocalReferenceTransform(const TOptional<FTransform>& CustomReferenceTransform);
+	UE_API virtual void SetDefaultLocalReferenceTransform(const TOptional<FTransform>& CustomReferenceTransform);
 
 protected:
 
@@ -120,16 +122,16 @@ protected:
 	float DefaultVerticalPadding = 75.0f;
 
 	// Helpers for building the UI when changing gizmo
-	TSharedRef<SWidget> CreateWidgetForGizmo(ETransformGizmoSubElements GizmoElements);
-	SNumericEntryBox<double>::FArguments CreateComponentBaseArgs(FVector3d& TargetVector, int ComponentIndex, TAttribute<bool> IsEnabled);
-	TSharedRef<SWidget> CreateTranslationComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
-	TSharedRef<SWidget> CreateRotationComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
-	TSharedRef<SWidget> CreateScaleComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
+	UE_API TSharedRef<SWidget> CreateWidgetForGizmo(ETransformGizmoSubElements GizmoElements);
+	UE_API SNumericEntryBox<double>::FArguments CreateComponentBaseArgs(FVector3d& TargetVector, int ComponentIndex, TAttribute<bool> IsEnabled);
+	UE_API TSharedRef<SWidget> CreateTranslationComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
+	UE_API TSharedRef<SWidget> CreateRotationComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
+	UE_API TSharedRef<SWidget> CreateScaleComponent(int ComponentIndex, TAttribute<bool> IsEnabled);
 
 	// We have to respond to coordinate system changes for the gizmo, and to do that we need to be able to poll
 	// on tick, since we don't get notifications about it.
 	EToolContextCoordinateSystem LastCoordinateSystem;
-	void OnTickWidget(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API void OnTickWidget(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 
 	// Modifier for scrubbing translation, if we're using custom display functions.
 	double TranslationScrubSensitivity = 1;
@@ -137,3 +139,5 @@ protected:
 	bool bIsEnabled = true;
 	bool bPositionRelativeToBottom = true;
 };
+
+#undef UE_API

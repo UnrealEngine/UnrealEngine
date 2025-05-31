@@ -7,8 +7,10 @@
 #include "IPropertyTypeCustomization.h"
 #include "ScopedTransaction.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 /* Customizes how named resolutions are displayed in the details pane. */
-class MOVIERENDERPIPELINEEDITOR_API FMovieGraphNamedResolutionCustomization : public IPropertyTypeCustomization
+class FMovieGraphNamedResolutionCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
@@ -16,7 +18,7 @@ public:
 		return MakeShared<FMovieGraphNamedResolutionCustomization>();
 	}
 
-	virtual ~FMovieGraphNamedResolutionCustomization() override;
+	UE_API virtual ~FMovieGraphNamedResolutionCustomization() override;
 
 protected:
 
@@ -24,20 +26,20 @@ protected:
 	* Update ComboBoxOptions with the latest values in the Project Settings,
 	* and adds the "Custom" entry as well.
 	*/
-	void UpdateComboBoxOptions();
+	UE_API void UpdateComboBoxOptions();
 
 	/*
 	* Gets the text that should be displayed in the widget for the specified option.
 	* In the form of "{name} - {x}x{y}" unless bSuppressResolution is true, at which
 	* point it will just be in the form of "{name}"
 	*/
-	FText GetWidgetTextForOption(const FName InOption, const bool bSuppressResolution) const;
+	UE_API FText GetWidgetTextForOption(const FName InOption, const bool bSuppressResolution) const;
 	/** The above, but for the currently selected (ie: "root" of combo box). */
-	FText GetWidgetTextForCurrent() const;
+	UE_API FText GetWidgetTextForCurrent() const;
 	/** Gets the description property for the specified option */
-	FText GetWidgetTooltipTextForOption(const FName InOption) const;
+	UE_API FText GetWidgetTooltipTextForOption(const FName InOption) const;
 	/** The above, but for the currently selected (ie: "root" of combo box). */
-	FText GetWidgetTooltipTextForCurrent() const;
+	UE_API FText GetWidgetTooltipTextForCurrent() const;
 
 
 	FSlateFontInfo GetWidgetFontForOptions() const
@@ -46,72 +48,72 @@ protected:
 	}
 
 	/** Called to generate a widget for each entry in the dropdown when you open the dropdown. */
-	TSharedRef<SWidget> MakeWidgetForOptionInDropdown(FName InOption) const;
+	UE_API TSharedRef<SWidget> MakeWidgetForOptionInDropdown(FName InOption) const;
 	/** Called to generate the widget for the "root" of the combo box that is always visible. */
-	TSharedRef<SWidget> MakeWidgetForSelectedItem() const;
+	UE_API TSharedRef<SWidget> MakeWidgetForSelectedItem() const;
 
 	/** Create the actual ComboBox Widget */
-	TSharedRef<SWidget> CreateComboBoxWidget();
+	UE_API TSharedRef<SWidget> CreateComboBoxWidget();
 
 	/** Binds to the Project Settings to know when a user has added or removed a preset. */
-	void BindToOnProjectSettingsModified();
+	UE_API void BindToOnProjectSettingsModified();
 
 	/** Get the icon to use for the Aspect Ratio Locked widget, could be a locked or unlocked icon. */
-	const FSlateBrush* GetAspectRatioLockBrush() const;
+	UE_API const FSlateBrush* GetAspectRatioLockBrush() const;
 
 	/** Get the current tooltip for the aspect ratio lock */
-	FText GetAspectRatioLockTooltipText() const;
+	UE_API FText GetAspectRatioLockTooltipText() const;
 	
 	//~ Begin IPropertyTypeCustomization interface
-	virtual void CustomizeHeader(
+	UE_API virtual void CustomizeHeader(
 		TSharedRef<IPropertyHandle> InStructPropertyHandle,
 		FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	virtual void CustomizeChildren(
+	UE_API virtual void CustomizeChildren(
 		TSharedRef<IPropertyHandle> InStructPropertyHandle,
 		IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	//~ End IPropertyTypeCustomization interface
 
 	/** Update the aspect ratio lock image based on current lock setting. */
-	void UpdateAspectRatioLockImage();
+	UE_API void UpdateAspectRatioLockImage();
 
 	/** On click, toggle the current lock state. */
-	void ToggleAspectRatioLock();
+	UE_API void ToggleAspectRatioLock();
 
 	/** Create the Aspect Ratio Lock widget that is added in the customization. */
-	TSharedRef<SWidget> MakeAspectRatioLockWidget();
+	UE_API TSharedRef<SWidget> MakeAspectRatioLockWidget();
 
 	/** Calculates the aspect ratio of the current resolution. */
-	float CalculateAspectRatio();
+	UE_API float CalculateAspectRatio();
 
 	/** 
 	* Gets the effective resolution for the current resolution. For profiles this looks it up in the Project Settings, 
 	* so that if the project setting has been changed since the resolution was last updated, we reflect the correct
 	* value. MRQ will also look it up from the Project Setting at runtime.
 	*/
-	FIntPoint GetEffectiveResolution() const;
+	UE_API FIntPoint GetEffectiveResolution() const;
 
 	/** Called when dragging the slider starts. Used to open a transaction to encapsulate all changes into one. */
-	void OnCustomSliderBeginMovement();
+	UE_API void OnCustomSliderBeginMovement();
 	/** Called when the slider stops dragging. Closes the transaction. */
-	void OnCustomSliderEndMovement(uint32 NewValue);
+	UE_API void OnCustomSliderEndMovement(uint32 NewValue);
 
 	/** Gets the resolution for the given axis. */
-	int32 GetCurrentlySelectedResolutionByAxis(const EAxis::Type Axis);
+	UE_API int32 GetCurrentlySelectedResolutionByAxis(const EAxis::Type Axis);
 
 	/** Called when dragging the slider, or after typing in a number and hitting enter. */
-	void OnCustomSliderValueChanged(uint32 NewValue, EAxis::Type Axis);
+	UE_API void OnCustomSliderValueChanged(uint32 NewValue, EAxis::Type Axis);
 
 	/** Adds a row to the customization for the given axis. */
-	void AddCustomRowForResolutionAxis(
+	UE_API void AddCustomRowForResolutionAxis(
 		EAxis::Type Axis, IDetailChildrenBuilder& StructBuilder, const FString& FilterString,
 		TSharedRef<SWidget> NameContentWidget, TSharedPtr<SWidget> AspectRatioLockExtensionWidget = nullptr);
 
 
 	/** Callback bound when project setting changes. */
-	void OnProjectSettingsChanged(UObject*, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnProjectSettingsChanged(UObject*, FPropertyChangedEvent& PropertyChangedEvent);
 
 	/** Called when the user selects a new preset from the combo box dropdown. */
-	void OnComboBoxSelectionChanged(const FName NewValue, ESelectInfo::Type InType);
+	UE_API void OnComboBoxSelectionChanged(const FName NewValue, ESelectInfo::Type InType);
 
 	/** The widget that allows the end user to select the output resolution */
 	TSharedPtr<SWidget> ComboBoxWidget;
@@ -153,3 +155,5 @@ protected:
 	*/
 	TUniquePtr<FScopedTransaction> InteractiveResolutionEditTransaction;
 };
+
+#undef UE_API

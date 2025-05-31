@@ -7,6 +7,8 @@
 
 #include "PackagePathWidget.generated.h"
 
+#define UE_API TEDSUI_API
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
@@ -15,47 +17,49 @@ namespace UE::Editor::DataStorage
 class SWidget;
 class UScriptStruct;
 
-UCLASS()
-class TEDSUI_API UPackagePathWidgetFactory : public UEditorDataStorageFactory
+UCLASS(MinimalAPI)
+class UPackagePathWidgetFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
 	~UPackagePathWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
-struct TEDSUI_API FPackagePathWidgetConstructor : public FTypedElementWidgetConstructor
+struct FPackagePathWidgetConstructor : public FTypedElementWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FPackagePathWidgetConstructor();
+	UE_API FPackagePathWidgetConstructor();
 	~FPackagePathWidgetConstructor() override = default;
 
 protected:
-	explicit FPackagePathWidgetConstructor(const UScriptStruct* InTypeInfo);
+	UE_API explicit FPackagePathWidgetConstructor(const UScriptStruct* InTypeInfo);
 
-	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	UE_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
 
 USTRUCT()
-struct TEDSUI_API FLoadedPackagePathWidgetConstructor : public FPackagePathWidgetConstructor
+struct FLoadedPackagePathWidgetConstructor : public FPackagePathWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FLoadedPackagePathWidgetConstructor();
+	UE_API FLoadedPackagePathWidgetConstructor();
 	~FLoadedPackagePathWidgetConstructor() override = default;
 
 protected:
-	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
+
+#undef UE_API

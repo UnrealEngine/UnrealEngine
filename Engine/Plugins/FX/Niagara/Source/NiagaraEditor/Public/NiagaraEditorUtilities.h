@@ -14,6 +14,8 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "DataHierarchyViewModelBase.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class UNiagaraClipboardContent;
 class UNiagaraNodeInput;
 class UNiagaraNodeOutput;
@@ -61,9 +63,9 @@ struct FRefreshAllScriptsFromExternalChangesArgs
 	UNiagaraParameterDefinitions* OriginatingParameterDefinitions = nullptr;
 };
 
-struct NIAGARAEDITOR_API FNiagaraEditorSharedTexts
+struct FNiagaraEditorSharedTexts
 {
-	static const FText DebugDrawUIActionBaseText;
+	static UE_API const FText DebugDrawUIActionBaseText;
 };
 
 namespace FNiagaraEditorUtilities
@@ -625,3 +627,4 @@ private:
 	static FCriticalSection CacheLock;
 };
 
+#undef UE_API

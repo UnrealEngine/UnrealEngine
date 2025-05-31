@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 enum class ERigMapperNodeType : uint8;
 class SSearchBox;
 class URigMapperDefinition;
@@ -14,7 +16,7 @@ class URigMapperDefinition;
 /**
  * 
  */
-class RIGMAPPEREDITOR_API SRigMapperDefinitionStructureView : public SCompoundWidget
+class SRigMapperDefinitionStructureView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigMapperDefinitionStructureView)
@@ -26,43 +28,43 @@ public:
 	DECLARE_DELEGATE_FiveParams(FOnSelectionChanged, ESelectInfo::Type, TArray<FString>, TArray<FString>, TArray<FString>, TArray<FString>);
 	
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
+	UE_API void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
 
-	bool SelectNode(const FString& NodeName, ERigMapperNodeType NodeType, bool bSelected);
-	void RebuildTree();
-	void ClearSelection() const;
-	bool IsNodeOrChildSelected(ERigMapperNodeType NodeType, int32 ArrayIndex) const;
-	bool IsSelectionEmpty() const;
+	UE_API bool SelectNode(const FString& NodeName, ERigMapperNodeType NodeType, bool bSelected);
+	UE_API void RebuildTree();
+	UE_API void ClearSelection() const;
+	UE_API bool IsNodeOrChildSelected(ERigMapperNodeType NodeType, int32 ArrayIndex) const;
+	UE_API bool IsSelectionEmpty() const;
 	
 public:
 	FOnSelectionChanged OnSelectionChanged;
 
 private:
-	void GenerateParentNodes();
-	void GenerateChildrenNodes();
-	void HandleTreeNodesSelectionChanged(TSharedPtr<FString> Node, ESelectInfo::Type SelectInfo);
-	void TransformElementToString(TSharedPtr<FString> String, TArray<FString>& Strings);
-	void OnFilterTextChanged(const FText& Text);
-	void FilterNodes(const TArray<TSharedPtr<FString>>& ParentNodes, TArray<TSharedPtr<FString>>& FilteredNodes);
+	UE_API void GenerateParentNodes();
+	UE_API void GenerateChildrenNodes();
+	UE_API void HandleTreeNodesSelectionChanged(TSharedPtr<FString> Node, ESelectInfo::Type SelectInfo);
+	UE_API void TransformElementToString(TSharedPtr<FString> String, TArray<FString>& Strings);
+	UE_API void OnFilterTextChanged(const FText& Text);
+	UE_API void FilterNodes(const TArray<TSharedPtr<FString>>& ParentNodes, TArray<TSharedPtr<FString>>& FilteredNodes);
 
-	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<FString> NodeName, const TSharedRef<STableViewBase>& TableViewBase);
-	void OnGetTreeNodeChildren(TSharedPtr<FString> NodeName, TArray<TSharedPtr<FString>>& Children);
+	UE_API TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<FString> NodeName, const TSharedRef<STableViewBase>& TableViewBase);
+	UE_API void OnGetTreeNodeChildren(TSharedPtr<FString> NodeName, TArray<TSharedPtr<FString>>& Children);
 
-	TSharedPtr<FString> GetParentAndChildrenNodes(ERigMapperNodeType NodeType, TArray<TSharedPtr<FString>>& OutChildren);
-	TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType);
-	const TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType) const;
+	UE_API TSharedPtr<FString> GetParentAndChildrenNodes(ERigMapperNodeType NodeType, TArray<TSharedPtr<FString>>& OutChildren);
+	UE_API TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType);
+	UE_API const TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType) const;
 	
 private:
-	static const int32 NumNodeTypes;
-	static const int32 NumFeatureTypes;
+	static UE_API const int32 NumNodeTypes;
+	static UE_API const int32 NumFeatureTypes;
 	
-	static const FString InputsNodeName;
-	static const FString FeaturesNodeName;
-	static const FString MultiplyNodeName;
-	static const FString WsNodeName;
-	static const FString SdkNodeName;
-	static const FString OutputNodeName;
-	static const FString NullOutputNodeName;
+	static UE_API const FString InputsNodeName;
+	static UE_API const FString FeaturesNodeName;
+	static UE_API const FString MultiplyNodeName;
+	static UE_API const FString WsNodeName;
+	static UE_API const FString SdkNodeName;
+	static UE_API const FString OutputNodeName;
+	static UE_API const FString NullOutputNodeName;
 
 	TObjectPtr<URigMapperDefinition> Definition;
 
@@ -77,3 +79,5 @@ private:
 	TMap<TSharedPtr<FString>, TArray<TSharedPtr<FString>>> ParentsAndChildrenNodes;
 	TMap<ERigMapperNodeType, TSharedPtr<FString>> ParentNodesMapping;
 };
+
+#undef UE_API

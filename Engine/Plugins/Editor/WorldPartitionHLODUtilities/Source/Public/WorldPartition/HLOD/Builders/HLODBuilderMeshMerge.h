@@ -11,12 +11,12 @@ class UMaterial;
 class UMaterialInterface;
 
 
-UCLASS(Blueprintable)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshMergeSettings : public UHLODBuilderSettings
+UCLASS(MinimalAPI, Blueprintable)
+class UHLODBuilderMeshMergeSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
 
 	/**
      * Merge mesh will only reuse the source materials when not merging the materials. In this case, the created mesh
@@ -37,14 +37,14 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshMergeSettings : public UHL
 /**
  * Build a merged mesh using geometry from the provided actors
  */
-UCLASS(HideDropdown)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshMerge : public UHLODBuilder
+UCLASS(MinimalAPI, HideDropdown)
+class UHLODBuilderMeshMerge : public UHLODBuilder
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
-	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
 };
 
 

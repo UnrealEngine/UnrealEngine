@@ -8,6 +8,8 @@
 #include "Scalability.h"
 #include "MoviePipelineGameOverrideSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 UENUM(BlueprintType)
 enum class EMoviePipelineTextureStreamingMethod : uint8
 {
@@ -19,8 +21,8 @@ enum class EMoviePipelineTextureStreamingMethod : uint8
 	FullyLoad UMETA(DisplayName = "Fully Load Used Textures")
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineGameOverrideSetting : public UMoviePipelineSetting
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineGameOverrideSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
@@ -56,18 +58,18 @@ public:
 #endif
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
-	virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
-	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
-	virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
+	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
+	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
+	UE_API virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
 	// Used to ensure we set the default values even if the user forgets to add it.
 	virtual bool IgnoreTransientFilters() const override { return true; }
 
 	//~ Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 protected:
-	void ApplyCVarSettings(const bool bOverrideValues);
+	UE_API void ApplyCVarSettings(const bool bOverrideValues);
 
 public:
 	/** Optional Game Mode to override the map's default game mode with. This can be useful if the game's normal mode displays UI elements or loading screens that you don't want captured. */
@@ -186,3 +188,5 @@ private:
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
 	bool PreviousAlphaOutput;
 };
+
+#undef UE_API

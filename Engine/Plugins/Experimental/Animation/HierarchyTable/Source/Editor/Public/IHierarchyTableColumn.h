@@ -7,7 +7,7 @@
 
 class UHierarchyTable;
 
-struct HIERARCHYTABLEEDITOR_API IHierarchyTableColumn
+struct IHierarchyTableColumn
 {
 public:
 	virtual FName GetColumnId() const = 0;

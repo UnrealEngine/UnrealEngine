@@ -4,17 +4,21 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API USDSTAGEIMPORTER_API
+
 struct FUsdStageImportContext;
 
-class USDSTAGEIMPORTER_API UUsdStageImporter
+class UUsdStageImporter
 {
 public:
-	void ImportFromFile(FUsdStageImportContext& ImportContext);
+	UE_API void ImportFromFile(FUsdStageImportContext& ImportContext);
 
-	bool ReimportSingleAsset(
+	UE_API bool ReimportSingleAsset(
 		FUsdStageImportContext& ImportContext,
 		UObject* OriginalAsset,
 		const FString& OriginalPrimPath,
 		UObject*& OutReimportedAsset
 	);
 };
+
+#undef UE_API

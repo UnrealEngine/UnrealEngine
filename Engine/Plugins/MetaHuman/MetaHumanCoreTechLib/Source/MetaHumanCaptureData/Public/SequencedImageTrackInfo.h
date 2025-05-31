@@ -4,20 +4,22 @@
 
 #include "Misc/FrameRate.h"
 
+#define UE_API METAHUMANCAPTUREDATA_API
+
 class UImgMediaSource;
 
 namespace UE::MetaHuman
 {
 
 /** Brings together some sequencer and image sequence information for a specific track (A Sequenced "Image Track") */
-class METAHUMANCAPTUREDATA_API FSequencedImageTrackInfo
+class FSequencedImageTrackInfo
 {
 public:
-	FSequencedImageTrackInfo(FFrameRate InSourceFrameRate, TRange<FFrameNumber> InSequenceFrameRange);
-	~FSequencedImageTrackInfo();
+	UE_API FSequencedImageTrackInfo(FFrameRate InSourceFrameRate, TRange<FFrameNumber> InSequenceFrameRange);
+	UE_API ~FSequencedImageTrackInfo();
 
-	FFrameRate GetSourceFrameRate() const;
-	TRange<FFrameNumber> GetSequenceFrameRange() const;
+	UE_API FFrameRate GetSourceFrameRate() const;
+	UE_API TRange<FFrameNumber> GetSequenceFrameRange() const;
 
 private:
 	FFrameRate SourceFrameRate;
@@ -41,3 +43,5 @@ METAHUMANCAPTUREDATA_API TArray<FFrameNumber> CalculateRateMatchingDropFrames(
 );
 
 }
+
+#undef UE_API

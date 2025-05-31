@@ -4,22 +4,26 @@
 
 #include "Objects/USDSchemaTranslator.h"
 
+#define UE_API USDSCHEMAS_API
+
 #if USE_USD_SDK
 
-class USDSCHEMAS_API FUsdShadeMaterialTranslator : public FUsdSchemaTranslator
+class FUsdShadeMaterialTranslator : public FUsdSchemaTranslator
 {
 public:
 	using FUsdSchemaTranslator::FUsdSchemaTranslator;
 
-	virtual void CreateAssets() override;
+	UE_API virtual void CreateAssets() override;
 
-	virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
-	virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
+	UE_API virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
+	UE_API virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
 
-	virtual TSet<UE::FSdfPath> CollectAuxiliaryPrims() const override;
+	UE_API virtual TSet<UE::FSdfPath> CollectAuxiliaryPrims() const override;
 
 protected:
-	virtual void PostImportMaterial(const FString& PrefixedMaterialHash, UMaterialInterface* ImportedMaterial);
+	UE_API virtual void PostImportMaterial(const FString& PrefixedMaterialHash, UMaterialInterface* ImportedMaterial);
 };
 
 #endif	  // #if USE_USD_SDK
+
+#undef UE_API

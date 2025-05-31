@@ -4,26 +4,30 @@
 
 #include "Items/NavigationToolItemProxy.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 namespace UE::SequenceNavigator
 {
 
-class SEQUENCENAVIGATOR_API FNavigationToolComponentProxy : public FNavigationToolItemProxy
+class FNavigationToolComponentProxy : public FNavigationToolItemProxy
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolComponentProxy, FNavigationToolItemProxy)
 
-	FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
+	UE_API FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
 	
 	//~ Begin INavigationToolItem
-	virtual FText GetDisplayName() const override;
-	virtual FSlateIcon GetIcon() const override;
-	virtual FText GetIconTooltipText() const override;
-	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual FSlateIcon GetIcon() const override;
+	UE_API virtual FText GetIconTooltipText() const override;
+	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	//~ End INavigationToolItem
 	
 	//~ Begin FNavigationToolItemProxy
-	virtual void GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive) override;
+	UE_API virtual void GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive) override;
 	//~ End FNavigationToolItemProxy
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

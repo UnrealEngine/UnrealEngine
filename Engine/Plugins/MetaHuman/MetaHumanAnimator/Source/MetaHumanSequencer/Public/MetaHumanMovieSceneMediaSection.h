@@ -7,28 +7,32 @@
 
 #include "MetaHumanMovieSceneMediaSection.generated.h"
 
+#define UE_API METAHUMANSEQUENCER_API
+
 /**
  * Implements a MovieSceneMediaSection
  */
 
-UCLASS()
-class METAHUMANSEQUENCER_API UMetaHumanMovieSceneMediaSection
+UCLASS(MinimalAPI)
+class UMetaHumanMovieSceneMediaSection
 	: public UMovieSceneMediaSection
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanMovieSceneMediaSection(const FObjectInitializer& ObjectInitializer);
+	UE_API UMetaHumanMovieSceneMediaSection(const FObjectInitializer& ObjectInitializer);
 
-	FMovieSceneChannelDataKeyAddedEvent& OnKeyAddedEventDelegate();
-	FMovieSceneChannelDataKeyDeletedEvent& OnKeyDeletedEventDelegate();
+	UE_API FMovieSceneChannelDataKeyAddedEvent& OnKeyAddedEventDelegate();
+	UE_API FMovieSceneChannelDataKeyDeletedEvent& OnKeyDeletedEventDelegate();
 	
-	FMetaHumanMovieSceneChannel& GetMetaHumanChannelRef();
+	UE_API FMetaHumanMovieSceneChannel& GetMetaHumanChannelRef();
 	
-	void AddChannelToMovieSceneSection();
+	UE_API void AddChannelToMovieSceneSection();
 
 private:
 
 	UPROPERTY()
 	FMetaHumanMovieSceneChannel MetaHumanChannel;
 };
+
+#undef UE_API

@@ -7,7 +7,7 @@
 class IRemoteSessionChannel;
 
 
-class REMOTESESSION_API IRemoteSessionRole
+class IRemoteSessionRole
 {
 public:
 	virtual~IRemoteSessionRole() {}
@@ -53,7 +53,7 @@ public:
 
 };
 
-class REMOTESESSION_API IRemoteSessionUnmanagedRole : public IRemoteSessionRole
+class IRemoteSessionUnmanagedRole : public IRemoteSessionRole
 {
 public:
 	virtual void Tick(float DeltaTime) = 0;

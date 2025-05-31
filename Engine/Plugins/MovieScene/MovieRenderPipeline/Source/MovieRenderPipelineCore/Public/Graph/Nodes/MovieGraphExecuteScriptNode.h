@@ -6,6 +6,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieGraphExecuteScriptNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
 * This is the base class used for writing scripts that can be executed as part
 * of a Movie Graph Pipeline. After creating a UMovieGraphExecuteScriptNode 
@@ -43,8 +45,8 @@
 * See /Engine/Plugins/MovieScene/MovieRenderPipeline/Content/Python/MovieGraphScriptNodeExample.py 
 * for more python examples.
 */
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphScriptBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphScriptBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -74,7 +76,7 @@ public:
 	*					 accidental mutation of assests on disk.
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Graph")
-	void OnJobStart(UMoviePipelineExecutorJob* InJobCopy);
+	UE_API void OnJobStart(UMoviePipelineExecutorJob* InJobCopy);
 	virtual void OnJobStart_Implementation(UMoviePipelineExecutorJob* InJobCopy) {}
 
 	/**
@@ -101,7 +103,7 @@ public:
 	*						data for all shots rendered up to this point.
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Graph")
-	void OnJobFinished(UMoviePipelineExecutorJob* InJobCopy, const FMoviePipelineOutputData& InOutputData);
+	UE_API void OnJobFinished(UMoviePipelineExecutorJob* InJobCopy, const FMoviePipelineOutputData& InOutputData);
 	virtual void OnJobFinished_Implementation(UMoviePipelineExecutorJob* InJobCopy, const FMoviePipelineOutputData& InOutputData ) {}
 
 	/**
@@ -121,7 +123,7 @@ public:
 	* @param InShotCopy - A copy of the shot that is about to be started.
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Graph")
-	void OnShotStart(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy);
+	UE_API void OnShotStart(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy);
 	virtual void OnShotStart_Implementation(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy) {}
 
 	/**
@@ -144,7 +146,7 @@ public:
 	* 						by the movie render (use OnJobFinished for that).
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Graph")
-	void OnShotFinished(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy, const FMoviePipelineOutputData& OutputData);
+	UE_API void OnShotFinished(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy, const FMoviePipelineOutputData& OutputData);
 	virtual void OnShotFinished_Implementation(UMoviePipelineExecutorJob* InJobCopy, UMoviePipelineExecutorShot* InShotCopy, const FMoviePipelineOutputData& OutputData) {}
 
 
@@ -161,7 +163,7 @@ public:
 	*		return False
 	*/
 	UFUNCTION(BlueprintNativeEvent, Category = "Movie Graph")
-	bool IsPerShotCallbackNeeded() const;
+	UE_API bool IsPerShotCallbackNeeded() const;
 	virtual bool IsPerShotCallbackNeeded_Implementation() const
 	{
 		return false;
@@ -174,8 +176,8 @@ public:
  These bits of script can be implemented in either C++, or in Python (as a UClass) because we don't serialize the
  object and only create it at runtime during the render. See UMovieGraphScriptBase for details.
 */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphExecuteScriptNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphExecuteScriptNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
@@ -183,20 +185,20 @@ public:
 	UMovieGraphExecuteScriptNode() = default;
 
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override { return EMovieGraphBranchRestriction::Globals; }
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 	/** 
 	* Allocate an instance of the specifed script type.
 	* Can return nullptr.
 	*/
-	UMovieGraphScriptBase* AllocateScriptInstance() const;
+	UE_API UMovieGraphScriptBase* AllocateScriptInstance() const;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -212,3 +214,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_Script", MetaClass = "/Script/MovieRenderPipelineCore.MovieGraphScriptBase"))
 	FSoftClassPath Script;
 };
+
+#undef UE_API

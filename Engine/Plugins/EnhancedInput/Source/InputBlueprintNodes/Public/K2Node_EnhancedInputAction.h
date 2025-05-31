@@ -9,6 +9,8 @@
 
 #include "K2Node_EnhancedInputAction.generated.h"
 
+#define UE_API INPUTBLUEPRINTNODES_API
+
 class UInputAction;
 enum class ETriggerEvent : uint8;
 namespace ENodeTitleType { enum Type : int; }
@@ -39,8 +41,8 @@ private:
 	TWeakObjectPtr<const UInputAction> WeakActionPtr = nullptr;
 };
 
-UCLASS()
-class INPUTBLUEPRINTNODES_API UK2Node_EnhancedInputAction : public UK2Node, public IK2Node_EventNodeInterface
+UCLASS(MinimalAPI)
+class UK2Node_EnhancedInputAction : public UK2Node, public IK2Node_EventNodeInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -48,46 +50,48 @@ class INPUTBLUEPRINTNODES_API UK2Node_EnhancedInputAction : public UK2Node, publ
 	TObjectPtr<const UInputAction> InputAction;
 
 	//~ Begin UEdGraphNode Interface.
-	virtual void AllocateDefaultPins() override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual void JumpToDefinition() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual void JumpToDefinition() const override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node Interface
-	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
+	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
 	virtual bool ShouldShowNodeProperties() const override { return true; }
-	virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual FText GetMenuCategory() const override;
+	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
+	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
+	UE_API virtual FText GetMenuCategory() const override;
 	virtual bool CanUserEditPinAdvancedViewFlag() const override { return true; }
-	virtual FBlueprintNodeSignature GetSignature() const override;
-	virtual void PostReconstructNode();
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin);
-	virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
+	UE_API virtual FBlueprintNodeSignature GetSignature() const override;
+	UE_API virtual void PostReconstructNode();
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin);
+	UE_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	//~ End UK2Node Interface
 
 	//~ Begin IK2Node_EventNodeInterface Interface.
-	virtual TSharedPtr<FEdGraphSchemaAction> GetEventNodeAction(const FText& ActionCategory) override;
+	UE_API virtual TSharedPtr<FEdGraphSchemaAction> GetEventNodeAction(const FText& ActionCategory) override;
 	//~ End IK2Node_EventNodeInterface Interface.
 
-	bool HasAnyConnectedEventPins() const;
+	UE_API bool HasAnyConnectedEventPins() const;
 
 private:
-	FName GetActionName() const;
-	void HideEventPins(UEdGraphPin* RetainPin);
+	UE_API FName GetActionName() const;
+	UE_API void HideEventPins(UEdGraphPin* RetainPin);
 
 	// Iterates each connected trigger event pin until Predicate returns false or we've iterated all active pins 
-	void ForEachActiveEventPin(TFunctionRef<bool(ETriggerEvent, UEdGraphPin&)> Predicate) const;
+	UE_API void ForEachActiveEventPin(TFunctionRef<bool(ETriggerEvent, UEdGraphPin&)> Predicate) const;
 
 	/** Gets the ETriggerEvent from an exec pin based on the Pins name. */
-	const ETriggerEvent GetTriggerTypeFromExecPin(const UEdGraphPin* ExecPin) const;
+	UE_API const ETriggerEvent GetTriggerTypeFromExecPin(const UEdGraphPin* ExecPin) const;
 	
 	/** Constructing FText strings can be costly, so we cache the node's title/tooltip */
 	FNodeTextCache CachedTooltip;
 	FNodeTextCache CachedNodeTitle;
 };
+
+#undef UE_API

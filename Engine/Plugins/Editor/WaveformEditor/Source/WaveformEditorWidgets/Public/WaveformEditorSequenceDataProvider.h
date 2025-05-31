@@ -7,6 +7,8 @@
 #include "IWaveformTransformation.h"
 #include "WaveformTransformationRenderLayerFactory.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 class IWaveformTransformationRenderer;
 class FWaveformTransformationDurationRenderer;
 class USoundWave;
@@ -49,28 +51,28 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLayersChainGenerated, FTransformationRen
 // reflected in the render data. 	
 
 
-class WAVEFORMEDITORWIDGETS_API FWaveformEditorSequenceDataProvider : public IFixedSampledSequenceViewProvider, public TSharedFromThis<FWaveformEditorSequenceDataProvider>
+class FWaveformEditorSequenceDataProvider : public IFixedSampledSequenceViewProvider, public TSharedFromThis<FWaveformEditorSequenceDataProvider>
 {
 public:
 
-	FWaveformEditorSequenceDataProvider(
+	UE_API FWaveformEditorSequenceDataProvider(
 		TObjectPtr<USoundWave> InSoundWave,
 		FOnTransformationsPropertiesRequired InTransformationChainPropertiesHandler
 	);
 
-	virtual FFixedSampledSequenceView RequestSequenceView(const TRange<double> DataRatioRange) override;
+	UE_API virtual FFixedSampledSequenceView RequestSequenceView(const TRange<double> DataRatioRange) override;
 
 	/** Used to generate the stack of transformations UI					*/
 	/** Should be called when the waveform transformation chain is changed	*/
-	void GenerateLayersChain();
+	UE_API void GenerateLayersChain();
 
 	/** Used to generate updated sequence data and pass transformation info to the widgets */
 	/** Should be called when the transformations parameters are changed				 */
-	void UpdateRenderElements();
+	UE_API void UpdateRenderElements();
 
-	TArrayView<const FTransformationRenderLayerInfo> GetTransformLayers() const;
+	UE_API TArrayView<const FTransformationRenderLayerInfo> GetTransformLayers() const;
 
-	const TRange<double> GetTransformedWaveformBounds() const;
+	UE_API const TRange<double> GetTransformedWaveformBounds() const;
 
 	/** Called when a new layer chain of transformations UI is created */
 	FOnLayersChainGenerated OnLayersChainGenerated;
@@ -82,14 +84,14 @@ public:
 	FOnDataViewGenerated OnDataViewGenerated;
 
 private:
-	void GenerateSequenceDataInternal();
+	UE_API void GenerateSequenceDataInternal();
 
-	void UpdateTransformedWaveformBounds(const uint32 FirstEditedSample, const uint32 LastEditedSample, const uint32 NumOriginalSamples);
+	UE_API void UpdateTransformedWaveformBounds(const uint32 FirstEditedSample, const uint32 LastEditedSample, const uint32 NumOriginalSamples);
 
-	void CreateDurationHighlightLayer();
+	UE_API void CreateDurationHighlightLayer();
 
-	TArray<Audio::FTransformationPtr> CreateTransformations() const;
-	const bool CanChainChangeFileLength(const TArray<Audio::FTransformationPtr>& TransformationArray) const;
+	UE_API TArray<Audio::FTransformationPtr> CreateTransformations() const;
+	UE_API const bool CanChainChangeFileLength(const TArray<Audio::FTransformationPtr>& TransformationArray) const;
 
 	TArray<TObjectPtr<UWaveformTransformationBase>> TransformationsToRender;
 	TArray<FTransformationRenderLayerInfo> RenderLayers;
@@ -113,3 +115,5 @@ private:
 	/* The bounds of the transformed waveform in relation to the original */
 	TRange<double> TransformedWaveformBounds = TRange<double>::Inclusive(0, 1);
 };
+
+#undef UE_API

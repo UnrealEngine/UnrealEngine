@@ -7,6 +7,8 @@
 #include "Util/ProgressCancel.h"
 #include "Serialization/Archive.h"
 
+#define UE_API GEOMETRYFLOWCORE_API
+
 class FProgressCancel;
 
 GEOMETRYFLOWCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogGeometryFlowGraph, Display, All);
@@ -37,7 +39,7 @@ enum class ENodeCachingStrategy
 //
 
 
-class GEOMETRYFLOWCORE_API FGraph
+class FGraph
 {
 
 	// version used in serialization 
@@ -45,7 +47,7 @@ class GEOMETRYFLOWCORE_API FGraph
 
 public:
 
-	~FGraph();
+	UE_API ~FGraph();
 
 	float GetVersionID() const { return FGraph::SerializationVersion;}
 
@@ -131,7 +133,7 @@ public:
 	}
 
 	// Add a node of specified type to the graph.  An invalid FHandle will be returned if failed (e.g. node type not registered)
-	FHandle AddNodeOfType(
+	UE_API FHandle AddNodeOfType(
 		const FName TypeName,
 		const FString& Identifier = FString(""),
 		ENodeCachingStrategy CachingStrategy = ENodeCachingStrategy::Default);
@@ -149,17 +151,17 @@ public:
 	// special cases:
 	// will return false if either handle is invalid,
 	// if both handles are the same (and valid) it will return true.
-	bool IsDependent(FHandle DependentNode, FHandle IndependentNode) const;
+	UE_API bool IsDependent(FHandle DependentNode, FHandle IndependentNode) const;
 
 	// returns EGeometryFlowResult::Ok if the Connection can be added, otherwise returns the reason for failure
-	EGeometryFlowResult CanAddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput) const;
+	UE_API EGeometryFlowResult CanAddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput) const;
 
-	EGeometryFlowResult AddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput);
+	UE_API EGeometryFlowResult AddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput);
 
-	EGeometryFlowResult InferConnection(FHandle FromNode, FHandle ToNode);
+	UE_API EGeometryFlowResult InferConnection(FHandle FromNode, FHandle ToNode);
 	
 	// find all the input connections for the specified node.
-	EGeometryFlowResult FindInputConnections(FHandle ToNode, TArray<FGraph::FConnection>& ConnectionsOut) const;
+	UE_API EGeometryFlowResult FindInputConnections(FHandle ToNode, TArray<FGraph::FConnection>& ConnectionsOut) const;
 
 	// remove input connections to the specifed node
 	void RemoveNodeInputConnections(FHandle NodeHandle)
@@ -190,10 +192,10 @@ public:
 		RemoveNodeOutputConnections(NodeHandle);
 	}
 
-	EGeometryFlowResult RemoveConnectionForInput(FHandle ToNode, FString ToInput);
+	UE_API EGeometryFlowResult RemoveConnectionForInput(FHandle ToNode, FString ToInput);
 
-	TSet<FHandle> GetSourceNodes() const;
-	TSet<FHandle> GetNodesWithNoConnectedInputs() const;
+	UE_API TSet<FHandle> GetSourceNodes() const;
+	UE_API TSet<FHandle> GetNodesWithNoConnectedInputs() const;
 
 	template<typename T>
 	EGeometryFlowResult EvaluateResult(
@@ -249,13 +251,13 @@ public:
 		return EGeometryFlowResult::NodeDoesNotExist;
 	}
 
-	EGeometryFlowResult GetInputTypeForNode(FHandle NodeHandle, FString InputName, int32& Type) const;
-	EGeometryFlowResult GetOutputTypeForNode(FHandle NodeHandle, FString OutputName, int32& Type) const;
+	UE_API EGeometryFlowResult GetInputTypeForNode(FHandle NodeHandle, FString InputName, int32& Type) const;
+	UE_API EGeometryFlowResult GetOutputTypeForNode(FHandle NodeHandle, FString OutputName, int32& Type) const;
 
-	void ConfigureCachingStrategy(ENodeCachingStrategy NewStrategy);
-	EGeometryFlowResult SetNodeCachingStrategy(FHandle NodeHandle, ENodeCachingStrategy Strategy);
+	UE_API void ConfigureCachingStrategy(ENodeCachingStrategy NewStrategy);
+	UE_API EGeometryFlowResult SetNodeCachingStrategy(FHandle NodeHandle, ENodeCachingStrategy Strategy);
 
-	FString DebugDumpGraph(TFunction<bool(TSafeSharedPtr<FNode>)> IncludeNodeFn) const;
+	UE_API FString DebugDumpGraph(TFunction<bool(TSafeSharedPtr<FNode>)> IncludeNodeFn) const;
 
 	/**
 	* Serialization operator for FGraph.
@@ -264,14 +266,14 @@ public:
 	* @param Graph Graph to serialize.
 	* @returns Passing down serializing archive.
 	*/
-	friend GEOMETRYFLOWCORE_API FArchive& operator<<(FArchive& Ar, FGraph& Graph)
+	friend FArchive& operator<<(FArchive& Ar, FGraph& Graph)
 	{
 		Graph.Serialize(Ar);
 		return Ar;
 	}
 
 	/** Serialize this graph to an archive. */
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 
 
 protected:
@@ -376,25 +378,25 @@ protected:
 	TMap<FHandle, FNodeInfo> AllNodes;
 	TMap<FHandle, TSafeSharedPtr<FRWLock>> AllNodeLocks;
 
-	TSafeSharedPtr<FNode> FindNode(FHandle Handle) const;
+	UE_API TSafeSharedPtr<FNode> FindNode(FHandle Handle) const;
 	
-	ENodeCachingStrategy GetCachingStrategyForNode(FHandle NodeHandle) const;
-	TSafeSharedPtr<FRWLock> FindNodeLock(FHandle Handle) const;
+	UE_API ENodeCachingStrategy GetCachingStrategyForNode(FHandle NodeHandle) const;
+	UE_API TSafeSharedPtr<FRWLock> FindNodeLock(FHandle Handle) const;
 
 	TArray<FConnection> Connections;
 
-	EGeometryFlowResult FindConnectionForInput(FHandle ToNode, FString ToInput, FConnection& ConnectionOut) const;
+	UE_API EGeometryFlowResult FindConnectionForInput(FHandle ToNode, FString ToInput, FConnection& ConnectionOut) const;
 
-	int32 CountOutputConnections(FHandle FromNode, const FString& FromOutput) const;
+	UE_API int32 CountOutputConnections(FHandle FromNode, const FString& FromOutput) const;
 
-	TSafeSharedPtr<IData> ComputeOutputData(
+	UE_API TSafeSharedPtr<IData> ComputeOutputData(
 		FHandle Node, 
 		FString OutputName, 
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo,
 		bool bStealOutputData = false);
 
 	// retrun @true if all the graph connections needed for this computation exist
-	bool CanComputeOutput(
+	UE_API bool CanComputeOutput(
 		FHandle Node,
 		FString OutputName);
 
@@ -403,7 +405,7 @@ protected:
 	* Terminates if Vistor returns true, or if the upstream graph is exhausted.
 	* @return true if terminated by the Visitor.
 	*/
-	bool VistDependencies(FHandle NodeHandle, TFunctionRef<bool(FGraph::FHandle)> Vistor) const;
+	UE_API bool VistDependencies(FHandle NodeHandle, TFunctionRef<bool(FGraph::FHandle)> Vistor) const;
 
 	bool IsInCycle(FHandle NodeHandle)
 	{
@@ -431,3 +433,5 @@ inline uint32 GetTypeHash(FGraph::FHandle Handle)
 
 }	// end namespace GeometryFlow
 }	//
+
+#undef UE_API

@@ -1,30 +1,32 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObject;
 
 
-struct CUSTOMIZABLEOBJECTEDITOR_API FCompilationRequest
+struct FCompilationRequest
 {
-	FCompilationRequest(UCustomizableObject& CustomizableObject);
+	UE_API FCompilationRequest(UCustomizableObject& CustomizableObject);
 
-	UCustomizableObject* GetCustomizableObject();
+	UE_API UCustomizableObject* GetCustomizableObject();
 	
-	void SetDerivedDataCachePolicy(UE::DerivedData::ECachePolicy InCachePolicy);
-	UE::DerivedData::ECachePolicy GetDerivedDataCachePolicy() const;
+	UE_API void SetDerivedDataCachePolicy(UE::DerivedData::ECachePolicy InCachePolicy);
+	UE_API UE::DerivedData::ECachePolicy GetDerivedDataCachePolicy() const;
 
-	void BuildDerivedDataCacheKey();
-	UE::DerivedData::FCacheKey GetDerivedDataCacheKey() const;
+	UE_API void BuildDerivedDataCacheKey();
+	UE_API UE::DerivedData::FCacheKey GetDerivedDataCacheKey() const;
 
-	void SetCompilationState(ECompilationStatePrivate InState, ECompilationResultPrivate InResult);
+	UE_API void SetCompilationState(ECompilationStatePrivate InState, ECompilationResultPrivate InResult);
 
-	ECompilationStatePrivate GetCompilationState() const;
-	ECompilationResultPrivate GetCompilationResult() const;
+	UE_API ECompilationStatePrivate GetCompilationState() const;
+	UE_API ECompilationResultPrivate GetCompilationResult() const;
 	
-	bool operator==(const FCompilationRequest& Other) const;
+	UE_API bool operator==(const FCompilationRequest& Other) const;
 
 private:
 	TWeakObjectPtr<UCustomizableObject> CustomizableObject;
@@ -50,3 +52,4 @@ public:
 	bool bSilentCompilation = true;
 };
 
+#undef UE_API

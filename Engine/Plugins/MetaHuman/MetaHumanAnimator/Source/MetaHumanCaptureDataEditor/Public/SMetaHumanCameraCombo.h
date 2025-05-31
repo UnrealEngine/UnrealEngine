@@ -7,9 +7,11 @@
 #include "PropertyHandle.h"
 #include "UObject/Object.h"
 
+#define UE_API METAHUMANCAPTUREDATAEDITOR_API
 
 
-class METAHUMANCAPTUREDATAEDITOR_API SMetaHumanCameraCombo : public SCompoundWidget
+
+class SMetaHumanCameraCombo : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCameraCombo)
@@ -19,18 +21,18 @@ public:
 
 	typedef TSharedPtr<FString> FComboItemType;
 
-	void Construct(const FArguments& InArgs, const TArray<TSharedPtr<FString>>* InOptionsSource, const FString* InCamera, TObjectPtr<UObject> InPropertyOwner, TSharedPtr<IPropertyHandle> InProperty);
+	UE_API void Construct(const FArguments& InArgs, const TArray<TSharedPtr<FString>>* InOptionsSource, const FString* InCamera, TObjectPtr<UObject> InPropertyOwner, TSharedPtr<IPropertyHandle> InProperty);
 
-	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
-	void HandleSourceDataChanged(bool bInResetRanges);
+	UE_API void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
+	UE_API void HandleSourceDataChanged(bool bInResetRanges);
 
-	TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption);
+	UE_API TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption);
 
-	void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type);
+	UE_API void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type);
 
-	FText GetCurrentItemLabel() const;
+	UE_API FText GetCurrentItemLabel() const;
 
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 private:
 
@@ -39,3 +41,5 @@ private:
 	TSharedPtr<IPropertyHandle> Property;
 	TSharedPtr<SComboBox<FComboItemType>> Combo;
 };
+
+#undef UE_API

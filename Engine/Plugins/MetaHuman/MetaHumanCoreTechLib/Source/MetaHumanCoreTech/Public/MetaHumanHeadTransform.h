@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANCORETECH_API
+
 
 
 // Functions to convert a transformation that is applied to a 
@@ -11,13 +13,15 @@
 // head bone of a full MetaHuman (that uses that head mesh) such
 // that the head remains in a constant pose.
 
-class METAHUMANCORETECH_API FMetaHumanHeadTransform
+class FMetaHumanHeadTransform
 {
 public:
 
-	static FTransform MeshToBone(const FTransform& InTransform);
-	static FTransform BoneToMesh(const FTransform& InTransform);
+	static UE_API FTransform MeshToBone(const FTransform& InTransform);
+	static UE_API FTransform BoneToMesh(const FTransform& InTransform);
 
-	static FTransform HeadToRoot(const FTransform& InTransform);
-	static FTransform RootToHead(const FTransform& InTransform);
+	static UE_API FTransform HeadToRoot(const FTransform& InTransform);
+	static UE_API FTransform RootToHead(const FTransform& InTransform);
 };
+
+#undef UE_API

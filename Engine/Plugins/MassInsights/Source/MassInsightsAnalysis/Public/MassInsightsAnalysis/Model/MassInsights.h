@@ -9,10 +9,12 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API MASSINSIGHTSANALYSIS_API
+
 namespace MassInsightsAnalysis
 {
 
-struct MASSINSIGHTSANALYSIS_API FMassInsights
+struct FMassInsights
 {
 	double BeginTime = std::numeric_limits<double>::infinity();
 	double EndTime = std::numeric_limits<double>::infinity();
@@ -22,7 +24,7 @@ struct MASSINSIGHTSANALYSIS_API FMassInsights
 	int32 Depth = -1;
 };
 
-class MASSINSIGHTSANALYSIS_API FMassInsightsLane
+class FMassInsightsLane
 {
 	friend class FMassInsightsProvider;
 
@@ -36,7 +38,7 @@ public:
 	 * @param Callback a callback called for each region. Return false to abort iteration.
 	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
 	 */
-	bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FMassInsights&)> Callback) const;
+	UE_API bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FMassInsights&)> Callback) const;
 
 private:
 	TraceServices::TPagedArray<FMassInsights> Regions;
@@ -50,7 +52,7 @@ enum class EFragmentType : uint8
 	Shared
 };
 
-struct MASSINSIGHTSANALYSIS_API FMassFragmentInfo
+struct FMassFragmentInfo
 {
 	uint64 Id;
 	FString Name;
@@ -60,7 +62,7 @@ struct MASSINSIGHTSANALYSIS_API FMassFragmentInfo
 	const TCHAR* GetName() const { return *Name; }
 };
 
-struct MASSINSIGHTSANALYSIS_API FMassArchetypeInfo
+struct FMassArchetypeInfo
 {
 	uint64 Id;
 	TArray<const FMassFragmentInfo*> Fragments;
@@ -86,7 +88,7 @@ struct FMassEntityEventRecord
 	EMassEntityEventType Operation;
 };
 
-class MASSINSIGHTSANALYSIS_API IMassInsightsProvider
+class IMassInsightsProvider
 	: public TraceServices::IProvider
 {
 protected:
@@ -212,3 +214,5 @@ MASSINSIGHTSANALYSIS_API const IMassInsightsProvider& ReadMassInsightsProvider(c
 MASSINSIGHTSANALYSIS_API IEditableMassInsightsProvider& EditMassInsightsProvider(TraceServices::IAnalysisSession& Session);
 	
 } // namespace MassInsightsAnalysis
+
+#undef UE_API

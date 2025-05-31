@@ -4,17 +4,19 @@
 
 #include "Pipeline/Pin.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
 class FPipelineData;
 
-class METAHUMANPIPELINECORE_API FNode
+class FNode
 {
 public:
 
-	FNode(const FString& InTypeName, const FString& InName);
-	virtual ~FNode();
+	UE_API FNode(const FString& InTypeName, const FString& InName);
+	UE_API virtual ~FNode();
 
 	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) { return true; }
 	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) { return true; }
@@ -32,9 +34,11 @@ public:
 
 	int32 QueueSize = 1;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	const bool *bAbort = nullptr;
 };
 
 }
+
+#undef UE_API

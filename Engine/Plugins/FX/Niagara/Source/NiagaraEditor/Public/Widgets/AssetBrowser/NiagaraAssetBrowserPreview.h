@@ -7,10 +7,12 @@
 #include "SEditorViewport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 /**
  * 
  */
-class NIAGARAEDITOR_API SNiagaraAssetBrowserPreview : public SEditorViewport, public FGCObject
+class SNiagaraAssetBrowserPreview : public SEditorViewport, public FGCObject
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraAssetBrowserPreview)
@@ -19,18 +21,18 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
-	virtual ~SNiagaraAssetBrowserPreview() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SNiagaraAssetBrowserPreview() override;
 
-	void SetEmitter(UNiagaraEmitter& Emitter);
-	void SetSystem(UNiagaraSystem& System);
-	void ResetAsset();
+	UE_API void SetEmitter(UNiagaraEmitter& Emitter);
+	UE_API void SetSystem(UNiagaraSystem& System);
+	UE_API void ResetAsset();
 	
 	UNiagaraComponent* GetPreviewComponent() { return PreviewComponent; }
 private:
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("SNiagaraAssetBrowserPreview");
@@ -47,5 +49,7 @@ private:
 
 protected:
 	/** SEditorViewport interface */
-	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+	UE_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 };
+
+#undef UE_API

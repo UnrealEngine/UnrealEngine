@@ -10,6 +10,8 @@
 
 #include "MeshAutoGenerateUVsNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSINGEDITOR_API
+
 UENUM()
 enum class EGeometryFlow_AutoUVMethod : uint8
 {
@@ -20,7 +22,7 @@ enum class EGeometryFlow_AutoUVMethod : uint8
 
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSINGEDITOR_API FMeshAutoGenerateUVsSettings
+struct FMeshAutoGenerateUVsSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -95,7 +97,7 @@ GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshAutoGenerateUVsSettings, MeshAu
 
 
 
-class GEOMETRYFLOWMESHPROCESSINGEDITOR_API FMeshAutoGenerateUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshAutoGenerateUVsSettings>
+class FMeshAutoGenerateUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshAutoGenerateUVsSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshAutoGenerateUVsNode, Version, FNode)
@@ -114,7 +116,7 @@ public:
 		GenerateUVs(MeshIn, Settings, MeshOut, EvaluationInfo);
 	}
 
-	virtual void GenerateUVs(const FDynamicMesh3& MeshIn, 
+	UE_API virtual void GenerateUVs(const FDynamicMesh3& MeshIn, 
 		const FMeshAutoGenerateUVsSettings& Settings, 
 		FDynamicMesh3& MeshOut, 
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo);
@@ -127,3 +129,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

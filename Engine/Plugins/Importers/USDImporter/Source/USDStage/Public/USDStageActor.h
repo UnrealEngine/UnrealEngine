@@ -17,6 +17,8 @@
 
 #include "USDStageActor.generated.h"
 
+#define UE_API USDSTAGE_API
+
 class FUsdInfoCache;
 class ISequencer;
 class ULevelSequence;
@@ -575,11 +577,11 @@ protected:
 	FFilePath OldRootLayer;
 };
 
-class USDSTAGE_API FScopedBlockNoticeListening final
+class FScopedBlockNoticeListening final
 {
 public:
-	explicit FScopedBlockNoticeListening(AUsdStageActor* InStageActor);
-	~FScopedBlockNoticeListening();
+	UE_API explicit FScopedBlockNoticeListening(AUsdStageActor* InStageActor);
+	UE_API ~FScopedBlockNoticeListening();
 
 	FScopedBlockNoticeListening() = delete;
 	FScopedBlockNoticeListening(const FScopedBlockNoticeListening&) = delete;
@@ -590,3 +592,5 @@ public:
 private:
 	TWeakObjectPtr<AUsdStageActor> StageActor;
 };
+
+#undef UE_API

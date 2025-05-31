@@ -9,7 +9,7 @@ namespace UE::MetaHuman::Pipeline
 {
 
 template<EPinType PinEnum, typename PinData>
-class METAHUMANPIPELINE_API FReplaceNode : public FNode
+class FReplaceNode : public FNode
 {
 public:
 

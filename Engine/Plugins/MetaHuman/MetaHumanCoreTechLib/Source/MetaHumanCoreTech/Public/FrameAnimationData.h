@@ -7,6 +7,8 @@
 
 #include "FrameAnimationData.generated.h"
 
+#define UE_API METAHUMANCORETECH_API
+
 UENUM()
 enum class EFrameAnimationQuality : uint8
 {
@@ -26,7 +28,7 @@ enum class EAudioProcessingMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCORETECH_API FFrameAnimationData
+struct FFrameAnimationData
 {
 	GENERATED_BODY()
 
@@ -51,7 +53,7 @@ struct METAHUMANCORETECH_API FFrameAnimationData
 	UPROPERTY()
 	EAudioProcessingMode AudioProcessingMode = EAudioProcessingMode::Undefined;
 
-	bool ContainsData() const;
+	UE_API bool ContainsData() const;
 
 	friend FArchive& operator<<(FArchive& Ar, FFrameAnimationData& P)
 	{
@@ -59,5 +61,7 @@ struct METAHUMANCORETECH_API FFrameAnimationData
 		return Ar;
 	}
 
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 };
+
+#undef UE_API

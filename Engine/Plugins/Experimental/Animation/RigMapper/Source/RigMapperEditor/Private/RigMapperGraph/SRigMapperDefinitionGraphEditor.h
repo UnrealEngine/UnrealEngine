@@ -6,6 +6,8 @@
 #include "GraphEditor.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 class URigMapperDefinitionEditorGraph;
@@ -13,7 +15,7 @@ class URigMapperDefinitionEditorGraph;
 /**
  * 
  */
-class RIGMAPPEREDITOR_API SRigMapperDefinitionGraphEditor : public SCompoundWidget
+class SRigMapperDefinitionGraphEditor : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRigMapperDefinitionGraphEditor)
@@ -22,20 +24,20 @@ public:
 
 	SLATE_END_ARGS()
 
-	virtual ~SRigMapperDefinitionGraphEditor() override;
+	UE_API virtual ~SRigMapperDefinitionGraphEditor() override;
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
+	UE_API void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void SelectNodes(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs);
-	void RebuildGraph();
+	UE_API void SelectNodes(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs);
+	UE_API void RebuildGraph();
 
 private:
-	void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
-	static void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);
-	void HandleSelectionChanged(const TSet<UObject*>& Nodes);
+	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
+	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);
+	UE_API void HandleSelectionChanged(const TSet<UObject*>& Nodes);
 
 public:
 	SGraphEditor::FOnSelectionChanged OnSelectionChanged;
@@ -50,3 +52,5 @@ private:
 
 	bool bDeferZoom = false;
 };
+
+#undef UE_API

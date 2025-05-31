@@ -15,8 +15,8 @@ struct FAnalyticsEventAttribute;
 /**
  * Options for level sequences to the USD format.
  */
-UCLASS(Config = Editor, Blueprintable)
-class USDEXPORTER_API ULevelSequenceExporterUsdOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable)
+class ULevelSequenceExporterUsdOptions : public UObject
 {
 	GENERATED_BODY()
 

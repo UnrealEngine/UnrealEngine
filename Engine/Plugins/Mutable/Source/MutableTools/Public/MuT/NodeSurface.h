@@ -7,6 +7,8 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
@@ -18,7 +20,7 @@ namespace mu
 
 
     /** This class is the parent of all nodes that output a Surface. */
-    class MUTABLETOOLS_API NodeSurface : public Node
+    class NodeSurface : public Node
 	{
 	public:
 
@@ -33,9 +35,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

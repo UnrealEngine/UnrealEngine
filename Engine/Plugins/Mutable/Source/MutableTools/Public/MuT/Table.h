@@ -6,6 +6,8 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
@@ -30,47 +32,47 @@ namespace mu
 	//! colours, etc. for every column. It is useful to define a big number of similarly structured
 	//! objects, by using the NodeDatabase in a model expression.
 	//! \ingroup model
-	class MUTABLETOOLS_API FTable : public RefCounted
+	class FTable : public RefCounted
 	{
 	public:
 
-		FTable();
+		UE_API FTable();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
 		//!
-		void SetName(const FString&);
-		const FString& GetName() const;
+		UE_API void SetName(const FString&);
+		UE_API const FString& GetName() const;
 
 		//!
-		int32 AddColumn(const FString&, ETableColumnType );
+		UE_API int32 AddColumn(const FString&, ETableColumnType );
 
 		//! Return the column index with the given name. -1 if not found.
-		int32 FindColumn(const FString&) const;
+		UE_API int32 FindColumn(const FString&) const;
 
 		//!
-        void AddRow( uint32 id );
+        UE_API void AddRow( uint32 id );
 
 		//!
-        void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
-        void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
-		void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);
-		void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
-        void SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext = nullptr);
+        UE_API void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
+        UE_API void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
+		UE_API void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);
+		UE_API void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
+        UE_API void SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext = nullptr);
 
 
 		//-----------------------------------------------------------------------------------------
 		// Interface pattern
 		//-----------------------------------------------------------------------------------------
 		class Private;
-		Private* GetPrivate() const;
+		UE_API Private* GetPrivate() const;
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~FTable();
+		UE_API ~FTable();
 
 	private:
 
@@ -79,3 +81,5 @@ namespace mu
 	};
 
 }
+
+#undef UE_API

@@ -9,22 +9,24 @@
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FDiscoveryResponse
+#define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
+
+class FDiscoveryResponse
 {
 public:
 
-	static const uint32 MinPayloadSize;
+	static UE_API const uint32 MinPayloadSize;
 
     using FServerId = TStaticArray<uint8, 16>;
 
-    FDiscoveryResponse(FServerId InServerId, uint16 InControlPort, TArray<uint16> InSupportedVersions);
+    UE_API FDiscoveryResponse(FServerId InServerId, uint16 InControlPort, TArray<uint16> InSupportedVersions);
 
-    static TProtocolResult<FDiscoveryResponse> Deserialize(const FDiscoveryPacket& InPacket);
-    static TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryResponse& InResponse);
+    static UE_API TProtocolResult<FDiscoveryResponse> Deserialize(const FDiscoveryPacket& InPacket);
+    static UE_API TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryResponse& InResponse);
 
-    const FServerId& GetServerId() const;
-    uint16 GetControlPort() const;
-	const TArray<uint16>& GetSupportedVersions() const;
+    UE_API const FServerId& GetServerId() const;
+    UE_API uint16 GetControlPort() const;
+	UE_API const TArray<uint16>& GetSupportedVersions() const;
 
 private:
 
@@ -32,3 +34,5 @@ private:
     uint16 ControlPort;
 	TArray<uint16> SupportedVersions;
 };
+
+#undef UE_API

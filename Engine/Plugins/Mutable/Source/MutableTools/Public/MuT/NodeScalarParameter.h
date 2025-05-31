@@ -9,11 +9,13 @@
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeRange.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	//! Node that defines a scalar model parameter.
-	class MUTABLETOOLS_API NodeScalarParameter : public NodeScalar
+	class NodeScalarParameter : public NodeScalar
 	{
 	public:
 
@@ -36,9 +38,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

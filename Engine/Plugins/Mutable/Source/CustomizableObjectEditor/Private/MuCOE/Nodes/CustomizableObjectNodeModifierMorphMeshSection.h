@@ -6,14 +6,16 @@
 
 #include "CustomizableObjectNodeModifierMorphMeshSection.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierMorphMeshSection: public UCustomizableObjectNodeModifierEditMeshSectionBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierMorphMeshSection: public UCustomizableObjectNodeModifierEditMeshSectionBase
 {
 
 	GENERATED_BODY()
@@ -26,22 +28,22 @@ public:
 public:
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual FString GetRefreshMessage() const override;
-	virtual bool IsSingleOutputNode() const override;
-	virtual bool CreateStaticStringPinWidget() const override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual FString GetRefreshMessage() const override;
+	UE_API virtual bool IsSingleOutputNode() const override;
+	UE_API virtual bool CreateStaticStringPinWidget() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	UEdGraphPin* FactorPin() const
 	{
 		return FindPin(TEXT("Factor"));
 	}
 
-	UEdGraphPin* MorphTargetNamePin() const;
+	UE_API UEdGraphPin* MorphTargetNamePin() const;
 
 private:
 
@@ -50,3 +52,4 @@ private:
 
 };
 
+#undef UE_API

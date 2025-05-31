@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeAnimationPose.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FString;
@@ -16,29 +18,30 @@ class UPoseAsset;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeAnimationPose : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeAnimationPose : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeAnimationPose();
+	UE_API UCustomizableObjectNodeAnimationPose();
 
 	UPROPERTY(EditAnywhere, Category=NoCategory)
 	TObjectPtr<UPoseAsset> PoseAsset;
 	
 	// Begin EdGraphNode interface
-	UEdGraphPin* GetInputMeshPin() const;
-	UEdGraphPin* GetTablePosePin() const;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API UEdGraphPin* GetInputMeshPin() const;
+	UE_API UEdGraphPin* GetTablePosePin() const;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	// End EdGraphNode interface
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// Retrieve the pose information from the PoseAsset
-	static void StaticRetrievePoseInformation(UPoseAsset* PoseAsset, class USkeletalMesh* RefSkeletalMesh, TArray<FName>& OutArrayBoneName, TArray<FTransform>& OutArrayTransform);
+	static UE_API void StaticRetrievePoseInformation(UPoseAsset* PoseAsset, class USkeletalMesh* RefSkeletalMesh, TArray<FName>& OutArrayBoneName, TArray<FTransform>& OutArrayTransform);
 };
 
+#undef UE_API

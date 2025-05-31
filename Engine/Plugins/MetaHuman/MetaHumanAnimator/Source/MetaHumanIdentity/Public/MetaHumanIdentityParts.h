@@ -15,6 +15,8 @@
 
 #include "MetaHumanIdentityParts.generated.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 enum class EIdentityErrorCode : uint8;
 
 enum class EIdentityPartMeshes : uint8
@@ -49,8 +51,8 @@ ENUM_RANGE_BY_COUNT(ETargetTemplateCompatibility, ETargetTemplateCompatibility::
 /**
  * The base class for any Part that can be added to a MetaHumanIdentity
  */
-UCLASS(Abstract, BlueprintType)
-class METAHUMANIDENTITY_API UMetaHumanIdentityPart
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UMetaHumanIdentityPart
 	: public UObject
 {
 	GENERATED_BODY()
@@ -99,236 +101,236 @@ enum class EConformType
 	Copy,
 };
 
-UCLASS(HideCategories = ("Preview"))
-class METAHUMANIDENTITY_API UMetaHumanIdentityFace
+UCLASS(MinimalAPI, HideCategories = ("Preview"))
+class UMetaHumanIdentityFace
 	: public UMetaHumanIdentityPart
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanIdentityFace();
+	UE_API UMetaHumanIdentityFace();
 
 	//~UMetaHumanIdentityFace Interface
-	virtual void Initialize() override;
-	virtual FText GetPartName() const override;
-	virtual FText GetPartDescription() const override;
-	virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
-	virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
-	virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual FText GetPartName() const override;
+	UE_API virtual FText GetPartDescription() const override;
+	UE_API virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
 
 	//~UObject Interface
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
 	/** Return true if the face has all the required information to run the MetaHuman Identity solve (conforming) */
-	bool CanConform() const;
+	UE_API bool CanConform() const;
 
 	/** Return true if the face can be submitted to the AutoRigging service, which means is already conformed and the Neutral Pose has a valid Capture Data */
-	bool CanSubmitToAutorigging() const;
+	UE_API bool CanSubmitToAutorigging() const;
 
 	/** MetaHuman Identity solve */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Solve")
-	EIdentityErrorCode Conform(EConformType InConformType = EConformType::Solve);
+	UE_API EIdentityErrorCode Conform(EConformType InConformType = EConformType::Solve);
 
 	/** Returns true if the conformal rig component is valid and points to a valid skeletal mesh */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Rig")
-	bool IsConformalRigValid() const;
+	UE_API bool IsConformalRigValid() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
-	void ExportTemplateMesh(const FString& InPath, const FString& InAssetName);
+	UE_API void ExportTemplateMesh(const FString& InPath, const FString& InAssetName);
 
 #if WITH_EDITOR
 
 	/** Resets face part to its initial state and optionally creates new rig component. */
-	void ResetRigComponent(bool bInCreateNewRigComponent = true);
+	UE_API void ResetRigComponent(bool bInCreateNewRigComponent = true);
 
 	/** Reset the template mesh */
-	void ResetTemplateMesh();
+	UE_API void ResetTemplateMesh();
 
 	/** TODO: Come up with good explanation */
-	void CopyMeshVerticesFromExistingMesh(class UCaptureData* CaptureData);
+	UE_API void CopyMeshVerticesFromExistingMesh(class UCaptureData* CaptureData);
 
 	/** Converts ETargetTemplateCompatibility to a string */
-	static FString TargetTemplateCompatibilityAsString(ETargetTemplateCompatibility InCompatibility);
+	static UE_API FString TargetTemplateCompatibilityAsString(ETargetTemplateCompatibility InCompatibility);
 	
 	/** Helper function to evaluate the compatibility of a given mesh to be used as template */ 
-	static ETargetTemplateCompatibility CheckTargetTemplateMesh(const UObject* InAsset);
+	static UE_API ETargetTemplateCompatibility CheckTargetTemplateMesh(const UObject* InAsset);
 
 	/** Returns the DNA Reader for the plugin archetype DNA */
-	static TSharedPtr<class IDNAReader> GetPluginArchetypeDNAReader();
+	static UE_API TSharedPtr<class IDNAReader> GetPluginArchetypeDNAReader();
 
 	/**
 	 * Apply a DNA to the Rig
 	 * Depending on the level of detail and usage (e.g.only LOD0 has blend shapes), these options can be turned off to save time/memory
 	 */
-	EIdentityErrorCode ApplyDNAToRig(TSharedPtr<class IDNAReader> InDNAReader, bool bInUpdateBlendShapes = true, bool bInUpdateSkinWeights = true);
+	UE_API EIdentityErrorCode ApplyDNAToRig(TSharedPtr<class IDNAReader> InDNAReader, bool bInUpdateBlendShapes = true, bool bInUpdateSkinWeights = true);
 
 	/**
 	 * Populates predictive solver task config.
 	 * Returns true if it was populated successfully, false otherwise.
 	 */
-	bool GetPredictiveSolversTaskConfig(FPredictiveSolversTaskConfig& OutConfig) const;
+	UE_API bool GetPredictiveSolversTaskConfig(FPredictiveSolversTaskConfig& OutConfig) const;
 
 	/**
 	 * Runs predictive solvers training externally (through python script or UE editor).
 	 * Returns true if the process was successful, false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Face")
-	bool RunPredictiveSolverTraining();
+	UE_API bool RunPredictiveSolverTraining();
 
 	/**
 	 * Runs predictive solvers training asynchronously.
 	 * Returns true if task was successfully scheduled, false otherwise.
 	 */
-	bool RunAsyncPredictiveSolverTraining(FOnPredictiveSolversProgress InOnProgressCallback, FOnPredictiveSolversCompleted InOnCompletedCallback);
+	UE_API bool RunAsyncPredictiveSolverTraining(FOnPredictiveSolversProgress InOnProgressCallback, FOnPredictiveSolversCompleted InOnCompletedCallback);
 	
 	/**
 	 * Returns true if predictive solver training is in progress, false otherwise.
 	 */
-	bool IsAsyncPredictiveSolverTrainingActive() const;
+	UE_API bool IsAsyncPredictiveSolverTrainingActive() const;
 
 	/**
 	 * Returns true if predictive solver training is in cancelling phase, false otherwise.
 	 */
-	bool IsAsyncPredictiveSolverTrainingCancelling() const;
+	UE_API bool IsAsyncPredictiveSolverTrainingCancelling() const;
 
 	/**
 	 * Cancels active solver training, if any.
 	 */
-	void CancelAsyncPredictiveSolverTraining();
+	UE_API void CancelAsyncPredictiveSolverTraining();
 
 	/**
 	 * Poll active solver training progress. Output progress range is [0..1].
 	 * Returns true if successful (task is active), false otherwise.
 	 */
-	bool PollAsyncPredictiveSolverTrainingProgress(float& OutProgress);
+	UE_API bool PollAsyncPredictiveSolverTrainingProgress(float& OutProgress);
 
 	/**
 	 * Apply a combined DNA. If debugging is turned on, the DNA is saved;
 	 */
-	EIdentityErrorCode ApplyCombinedDNAToRig(TSharedPtr<class IDNAReader> InDNAReader);
+	UE_API EIdentityErrorCode ApplyCombinedDNAToRig(TSharedPtr<class IDNAReader> InDNAReader);
 
 	/** Returns true if provided DNA is compatible with the Face archetype, false otherwise */
-	bool CheckDNACompatible(class IDNAReader* InDNAReader) const;
+	UE_API bool CheckDNACompatible(class IDNAReader* InDNAReader) const;
 
 	/** Returns true if provided DNA is compatible with the Face archetype, false otherwise. It also outputs message listing differences between DNAs */
-	bool CheckDNACompatible(class IDNAReader* InDNAReader, FString& OutCompatibilityMsg) const;
+	UE_API bool CheckDNACompatible(class IDNAReader* InDNAReader, FString& OutCompatibilityMsg) const;
 
 	/** Returns true if the face rig component is compatible with the Face archetype, false otherwise */
-	bool CheckRigCompatible() const;
+	UE_API bool CheckRigCompatible() const;
 
 	/** Returns true if the face rig component is compatible with the Face archetype, false otherwise. It also outputs message listing differences between DNAs */
-	bool CheckRigCompatible(FString& OutCompatibilityMsg) const;
+	UE_API bool CheckRigCompatible(FString& OutCompatibilityMsg) const;
 
 #endif
 
 	/** Finds a Pose of given type. Returns nullptr if one is not found. */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Poses")
-	UMetaHumanIdentityPose* FindPoseByType(EIdentityPoseType InPoseType) const;
+	UE_API UMetaHumanIdentityPose* FindPoseByType(EIdentityPoseType InPoseType) const;
 
 	/** Adds the given pose to this face. Does nothing if a pose of the same type already exists */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Poses")
-	void AddPoseOfType(EIdentityPoseType InPoseType, UMetaHumanIdentityPose* InPose);
+	UE_API void AddPoseOfType(EIdentityPoseType InPoseType, UMetaHumanIdentityPose* InPose);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Poses")
-	bool RemovePose(UMetaHumanIdentityPose* InPose);
+	UE_API bool RemovePose(UMetaHumanIdentityPose* InPose);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Poses")
-	const TArray<UMetaHumanIdentityPose*>& GetPoses() const;
+	UE_API const TArray<UMetaHumanIdentityPose*>& GetPoses() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Data")
-	bool HasDNABuffer() const;
+	UE_API bool HasDNABuffer() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Data")
-	bool HasPredictiveSolvers() const;
+	UE_API bool HasPredictiveSolvers() const;
 
 	/** Set the head mesh for the given pose type to be the active head mesh in the template mesh component */
-	void ShowHeadMeshForPose(EIdentityPoseType InPoseType);
+	UE_API void ShowHeadMeshForPose(EIdentityPoseType InPoseType);
 
 	/** Returns the head alignment transform for frontal promoted frame of the Neutral Pose or the MetaHuman Identity transform if there is no frontal frame */
-	FTransform GetFrontalViewFrameTransform() const;
+	UE_API FTransform GetFrontalViewFrameTransform() const;
 
 	/** Sets the transform for the conformal mesh and notifies subscribers */
-	void SetTemplateMeshTransform(const FTransform& InTransform, bool bInUpdateRigTransform = false);
+	UE_API void SetTemplateMeshTransform(const FTransform& InTransform, bool bInUpdateRigTransform = false);
 
 	/** Reset the transform the template mesh to its default value */
-	void ResetTemplateMeshTransform();
+	UE_API void ResetTemplateMeshTransform();
 
 	/** Return the vertices of the conformed mesh transformed to the space required by the autorigging backend, for face mesh, left eye mesh and right eye mesh 
 	if eyes have been fitted. Note that teeth are not available at this stage as we have the neutral pose only and the teeth have not been fitted yet. */
-	void GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
+	UE_API void GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
 											TArray<FVector>& OutConformedLeftEyeVertices, 
 											TArray<FVector>& OutConformedRightEyeVertices) const;
 
 	/** Return world position of conformal face mesh vertices */
-	TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesWorldPos(EIdentityPoseType InPoseType) const;
+	UE_API TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesWorldPos(EIdentityPoseType InPoseType) const;
 
 	/** Return conformal face mesh vertices for a given transform */
-	TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesForTransform(const FTransform& InMeshTransform, EIdentityPoseType InPoseType) const;
+	UE_API TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesForTransform(const FTransform& InMeshTransform, EIdentityPoseType InPoseType) const;
 
 	/** Returns whether or not teeth can be conformed */
-	bool CanFitTeeth() const;
+	UE_API bool CanFitTeeth() const;
 
-	bool HasValidPromotedFramesForPose(EIdentityPoseType InPoseType) const;
+	UE_API bool HasValidPromotedFramesForPose(EIdentityPoseType InPoseType) const;
 
 	/** Fit the teeth to RawCombinedDNABuffer to generate final DNABuffer */
-	EIdentityErrorCode FitTeeth();
+	UE_API EIdentityErrorCode FitTeeth();
 
 	/** Finalize changes after DNA has been altered (updates skelmesh and create PCA model using DNABuffer) */
-	EIdentityErrorCode Finalize();
+	UE_API EIdentityErrorCode Finalize();
 
 	/** Exports DNA Buffer and Brows data to specified files */
-	bool ExportDNADataToFiles(const FString& InDnaPathWithName, const FString& InBrowsPathWithName);
+	UE_API bool ExportDNADataToFiles(const FString& InDnaPathWithName, const FString& InBrowsPathWithName);
 
 	/** Functions to store and retrieve bulk data */
 
-	void SetRawDNABuffer(TConstArrayView<uint8> InRawDNABuffer);
-	TArray<uint8> GetRawDNABuffer() const;
-	bool HasRawDNABuffer() const;
-	void ClearRawDNABuffer();
+	UE_API void SetRawDNABuffer(TConstArrayView<uint8> InRawDNABuffer);
+	UE_API TArray<uint8> GetRawDNABuffer() const;
+	UE_API bool HasRawDNABuffer() const;
+	UE_API void ClearRawDNABuffer();
 
-	void SetRawDeltaDNABuffer(TConstArrayView<uint8> InRawDeltaDNABuffer);
-	TArray<uint8> GetRawDeltaDNABuffer() const;
-	bool HasRawDeltaDNABuffer() const;
-	void ClearRawDeltaDNABuffer();
+	UE_API void SetRawDeltaDNABuffer(TConstArrayView<uint8> InRawDeltaDNABuffer);
+	UE_API TArray<uint8> GetRawDeltaDNABuffer() const;
+	UE_API bool HasRawDeltaDNABuffer() const;
+	UE_API void ClearRawDeltaDNABuffer();
 
-	void SetCombinedDNABuffer(TConstArrayView<uint8> InRawCombinedDNABuffer);
-	TArray<uint8> GetCombinedDNABuffer() const;
-	bool HasCombinedDNABuffer() const;
-	void ClearCombinedDNABuffer();
+	UE_API void SetCombinedDNABuffer(TConstArrayView<uint8> InRawCombinedDNABuffer);
+	UE_API TArray<uint8> GetCombinedDNABuffer() const;
+	UE_API bool HasCombinedDNABuffer() const;
+	UE_API void ClearCombinedDNABuffer();
 
-	void SetDNABuffer(TConstArrayView<uint8> InDNABuffer);
-	TArray<uint8> GetDNABuffer() const;
-	void ClearDNABuffer();
+	UE_API void SetDNABuffer(TConstArrayView<uint8> InDNABuffer);
+	UE_API TArray<uint8> GetDNABuffer() const;
+	UE_API void ClearDNABuffer();
 
-	void SetPCARig(TConstArrayView<uint8> InPCARig);
-	TArray<uint8> GetPCARig() const;
-	bool HasPCARig() const;
-	void ClearPCARig();
+	UE_API void SetPCARig(TConstArrayView<uint8> InPCARig);
+	UE_API TArray<uint8> GetPCARig() const;
+	UE_API bool HasPCARig() const;
+	UE_API void ClearPCARig();
 
-	void SetBrowsBuffer(TConstArrayView<uint8> InBrowsBuffer);
-	TArray<uint8> GetBrowsBuffer() const;
-	bool HasBrowsBuffer() const;
-	void ClearBrowsBuffer();
+	UE_API void SetBrowsBuffer(TConstArrayView<uint8> InBrowsBuffer);
+	UE_API TArray<uint8> GetBrowsBuffer() const;
+	UE_API bool HasBrowsBuffer() const;
+	UE_API void ClearBrowsBuffer();
 
-	void SetPredictiveSolvers(TConstArrayView<uint8> InPredictiveSolvers);
-	TArray<uint8> GetPredictiveSolvers() const;
-	void ClearPredictiveSolvers();
+	UE_API void SetPredictiveSolvers(TConstArrayView<uint8> InPredictiveSolvers);
+	UE_API TArray<uint8> GetPredictiveSolvers() const;
+	UE_API void ClearPredictiveSolvers();
 
-	void SetPredictiveWithoutTeethSolver(TConstArrayView<uint8> InPredictiveWithoutTeethSolver);
-	TArray<uint8> GetPredictiveWithoutTeethSolver() const;
-	bool HasPredictiveWithoutTeethSolver() const;
-	void ClearPredictiveWithoutTeethSolver();
+	UE_API void SetPredictiveWithoutTeethSolver(TConstArrayView<uint8> InPredictiveWithoutTeethSolver);
+	UE_API TArray<uint8> GetPredictiveWithoutTeethSolver() const;
+	UE_API bool HasPredictiveWithoutTeethSolver() const;
+	UE_API void ClearPredictiveWithoutTeethSolver();
 
 	/** Get the camera calibrations associated with the provided pose and frame index, and also return the full camera name for that pose and frame*/
-	TArray<FCameraCalibration> GetCalibrationsForPoseAndFrame(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame) const;
+	UE_API TArray<FCameraCalibration> GetCalibrationsForPoseAndFrame(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame) const;
 
 	/** Get the full camera name associated with the provided pose and frame index, given a base camera name which may be empty for M2MH, or a RGB or depth camera name for F2MH */
-	FString GetFullCameraName(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame, const FString& InBaseCameraName) const;
+	UE_API FString GetFullCameraName(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame, const FString& InBaseCameraName) const;
 
 public:
 
@@ -447,13 +449,13 @@ private:
 	* A private function uses to apply the supplied DNA to the rig component.
 	* Depending on the level of detail and usage (e.g.only LOD0 has blend shapes), these options can be turned off to save time/memory
 	*/
-	void ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>  InDNAReader, bool bInUpdateBlendShapes = false, bool bInUpdateSkinWeights = true);
+	UE_API void ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>  InDNAReader, bool bInUpdateBlendShapes = false, bool bInUpdateSkinWeights = true);
 
 	/** Loads default solvers for face fitting */
-	void LoadDefaultFaceFittingSolvers();
+	UE_API void LoadDefaultFaceFittingSolvers();
 
 	// Calls the interchange system to create skelmesh/skeleton assets from the archetype dna file in the plugin content
-	class USkeletalMesh* CreateFaceArchetypeSkelmesh(const FString& InNewRigAssetName, const FString& InNewRigPath);
+	UE_API class USkeletalMesh* CreateFaceArchetypeSkelmesh(const FString& InNewRigAssetName, const FString& InNewRigPath);
 
 	/** An array of poses that will be used to fit the conformal mesh to the input data. See UMetaHumanIdentityPose */
 	UPROPERTY(VisibleAnywhere, Category = "Poses")
@@ -476,7 +478,7 @@ private:
 #if WITH_EDITOR
 
 	/** Initializes the Rig by copying the Face Archetype provided by the plugin */
-	EIdentityErrorCode InitializeRig();
+	UE_API EIdentityErrorCode InitializeRig();
 
 	/** Currently active predictive solver task */
 	class FPredictiveSolversTask* CurrentPredictiveSolversTask = nullptr;
@@ -484,26 +486,26 @@ private:
 #endif
 
 	/** Returns initial template mesh transform */
-	FTransform GetTemplateMeshInitialTransform() const;
+	UE_API FTransform GetTemplateMeshInitialTransform() const;
 
 	/** Get the filename for the device specific DNA to PCA config*/
-	FString GetDeviceDNAToPCAConfig(class UCaptureData* InCaptureData) const;
+	UE_API FString GetDeviceDNAToPCAConfig(class UCaptureData* InCaptureData) const;
 
 	/** Moves rig component to the template mesh position. */
-	void UpdateRigTransform();
+	UE_API void UpdateRigTransform();
 
-	bool SetConformerCameraParameters(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer) const;
-	bool SetConformerScanInputData(const UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer, bool &bOutInvalidMeshTopology) const;
-	bool SetConformerDepthInputData(const UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer) const;
-	EIdentityErrorCode RunMeshConformer(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer);
+	UE_API bool SetConformerCameraParameters(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer) const;
+	UE_API bool SetConformerScanInputData(const UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer, bool &bOutInvalidMeshTopology) const;
+	UE_API bool SetConformerDepthInputData(const UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer) const;
+	UE_API EIdentityErrorCode RunMeshConformer(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer);
 
-	void WriteConformalVerticesToFile(const FString& InNameSuffix = TEXT("")) const;
-	void WriteTargetMeshToFile(class UStaticMesh* InTargetMesh, const FString& InNameSuffix = TEXT("")) const;
+	UE_API void WriteConformalVerticesToFile(const FString& InNameSuffix = TEXT("")) const;
+	UE_API void WriteTargetMeshToFile(class UStaticMesh* InTargetMesh, const FString& InNameSuffix = TEXT("")) const;
 
-	FString GetPluginContentDir() const;
+	UE_API FString GetPluginContentDir() const;
 
 	/** Returns a name for a promoted frame suitable to be used with the conforming API */
-	FString GetFrameNameForConforming(class UMetaHumanIdentityPromotedFrame* InPromotedFrame, int32 InFrameIndex) const;
+	UE_API FString GetFrameNameForConforming(class UMetaHumanIdentityPromotedFrame* InPromotedFrame, int32 InFrameIndex) const;
 
 	/** combine frame name and view name to give a unique identifier */
 	static FString CombineFrameNameAndCameraViewName(const FString& InFrameName, const FString& InCameraViewName)
@@ -511,50 +513,50 @@ private:
 		return FString::Format(TEXT("{0}_{1}"), { InFrameName, InCameraViewName });
 	}
 
-	bool SaveDebuggingData(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer, const FString& InAssetSavedFolder) const;
+	UE_API bool SaveDebuggingData(UMetaHumanIdentityPose* InPose, UE::Wrappers::FMetaHumanConformer& OutConformer, const FString& InAssetSavedFolder) const;
 
 	/** The list of curves required to be active when eye fitting is enabled */
-	static const TArray<FString> CurveNamesForEyeFitting;
+	static UE_API const TArray<FString> CurveNamesForEyeFitting;
 
 	/** Updates ImportData structs for SkeletalMesh to preserve the mesh */
-	void UpdateSourceData(class USkeletalMesh* SkelMesh, class IDNAReader* DNAReader, class FDNAToSkelMeshMap* DNAToSkelMeshMap);
+	UE_API void UpdateSourceData(class USkeletalMesh* SkelMesh, class IDNAReader* DNAReader, class FDNAToSkelMeshMap* DNAToSkelMeshMap);
 
 	/** Sets the head alignments for the given pose */
-	void SetHeadAlignmentForPose(class UMetaHumanIdentityPose* InPose, TConstArrayView<FMatrix44f> InStackedTransforms, TConstArrayView<float> InStackedScales);
+	UE_API void SetHeadAlignmentForPose(class UMetaHumanIdentityPose* InPose, TConstArrayView<FMatrix44f> InStackedTransforms, TConstArrayView<float> InStackedScales);
 
 	/** Updates the capture data config name in each pose */
-	void UpdateCaptureDataConfigName();
+	UE_API void UpdateCaptureDataConfigName();
 
 	/** Get the camera calibrations associated with the provided pose */
-	TArray<FCameraCalibration> GetCalibrations(UMetaHumanIdentityPose* InPose) const;
+	UE_API TArray<FCameraCalibration> GetCalibrations(UMetaHumanIdentityPose* InPose) const;
 
 	/** Get the calibration(s) for the supplied promoted frame and frame index */
-	TArray<FCameraCalibration> GetCalibrations(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame, int32 InFrameIndex) const;
+	UE_API TArray<FCameraCalibration> GetCalibrations(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame, int32 InFrameIndex) const;
 
 };
 
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityBody
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityBody
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityBody
 	: public UMetaHumanIdentityPart
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanIdentityBody();
+	UE_API UMetaHumanIdentityBody();
 
 	//~UMetaHumanIdentityBody Interface
 	virtual void Initialize() override {}
-	virtual FText GetPartName() const override;
-	virtual FText GetPartDescription() const override;
-	virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
-	virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
-	virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
+	UE_API virtual FText GetPartName() const override;
+	UE_API virtual FText GetPartDescription() const override;
+	UE_API virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
 
 #if WITH_EDITOR
-	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif
 
 public:
@@ -571,72 +573,72 @@ public:
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityHands
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityHands
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityHands
 	: public UMetaHumanIdentityPart
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanIdentityHands();
+	UE_API UMetaHumanIdentityHands();
 
 	//~UMetaHumanIdentityHands Interface
 	virtual void Initialize() override {}
-	virtual FText GetPartName() const override;
-	virtual FText GetPartDescription() const override;
-	virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
-	virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
-	virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
+	UE_API virtual FText GetPartName() const override;
+	UE_API virtual FText GetPartDescription() const override;
+	UE_API virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
 
 };
 
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityOutfit
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityOutfit
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityOutfit
 	: public UMetaHumanIdentityPart
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanIdentityOutfit();
+	UE_API UMetaHumanIdentityOutfit();
 
 	//~UMetaHumanIdentityOutfit Interface
 	virtual void Initialize() override {}
-	virtual FText GetPartName() const override;
-	virtual FText GetPartDescription() const override;
-	virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
-	virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
-	virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
+	UE_API virtual FText GetPartName() const override;
+	UE_API virtual FText GetPartDescription() const override;
+	UE_API virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
 };
 
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityProp
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityProp
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityProp
 	: public UMetaHumanIdentityPart
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanIdentityProp();
+	UE_API UMetaHumanIdentityProp();
 
 	//~UMetaHumanIdentityProp Interface
 	virtual void Initialize() override {}
-	virtual FText GetPartName() const override;
-	virtual FText GetPartDescription() const override;
-	virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
-	virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
-	virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
+	UE_API virtual FText GetPartName() const override;
+	UE_API virtual FText GetPartDescription() const override;
+	UE_API virtual FSlateIcon GetPartIcon(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual FText GetPartTooltip(const FName& InPropertyName = NAME_None) const override;
+	UE_API virtual bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const override;
 };
 
 /////////////////////////////////////////////////////
 // UMetaHumanTemplateMesh
 
-UCLASS(HideCategories = (DynamicMeshComponent, Physics, Collision, HLOD, Navigation, VirtualTexture, Tags, ComponentReplication, Activation, Variable, Cooking, MaterialParameters, TextureStreaming, Mobile, AssetUserData))
-class METAHUMANIDENTITY_API UMetaHumanTemplateMesh
+UCLASS(MinimalAPI, HideCategories = (DynamicMeshComponent, Physics, Collision, HLOD, Navigation, VirtualTexture, Tags, ComponentReplication, Activation, Variable, Cooking, MaterialParameters, TextureStreaming, Mobile, AssetUserData))
+class UMetaHumanTemplateMesh
 	: public UDynamicMeshComponent
 {
 	GENERATED_BODY()
@@ -646,3 +648,5 @@ public:
 	UPROPERTY()
 	int32 MaskPreset = 0;
 };
+
+#undef UE_API

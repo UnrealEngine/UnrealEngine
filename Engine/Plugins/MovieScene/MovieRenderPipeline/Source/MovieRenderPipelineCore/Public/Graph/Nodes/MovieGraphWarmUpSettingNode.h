@@ -5,21 +5,23 @@
 #include "Misc/FrameRate.h"
 #include "MovieGraphWarmUpSettingNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphWarmUpSettingNode : public UMovieGraphSettingNode
+
+UCLASS(MinimalAPI)
+class UMovieGraphWarmUpSettingNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphWarmUpSettingNode();
+	UE_API UMovieGraphWarmUpSettingNode();
 
 	// UMovieGraphSettingNode Interface
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 	// ~UMovieGraphSettingNode Interface
 
@@ -40,3 +42,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_bEmulateMotionBlur"))
 	bool bEmulateMotionBlur;
 };
+
+#undef UE_API

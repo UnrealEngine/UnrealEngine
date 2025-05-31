@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/Workflow/SWizard.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class UNiagaraClipboardContent;
 class FNiagaraScratchPadScriptViewModel;
 class IDetailsView;
@@ -16,7 +18,7 @@ class IDetailsView;
 namespace UE::Niagara::Wizard
 {
 	// a single page in the wizard
-	struct NIAGARAEDITOR_API FModuleWizardPage : TSharedFromThis<FModuleWizardPage>
+	struct FModuleWizardPage : TSharedFromThis<FModuleWizardPage>
 	{
 		FModuleWizardPage() = default;
 		virtual ~FModuleWizardPage() = default;
@@ -27,17 +29,17 @@ namespace UE::Niagara::Wizard
 		// If true then the wizard as a whole can be finished, even if it's not the last page
 		virtual bool CanCompleteWizard() const { return true; };
 
-		virtual TSharedRef<SWidget> GetContent();
+		UE_API virtual TSharedRef<SWidget> GetContent();
 
 		// called when the page is activated
-		virtual void RefreshContent();
+		UE_API virtual void RefreshContent();
 
 		// name in the breadcrumb view
 		FText Name;
 	};
 
 	// data model for the wizard holding all the pages in order. The model has no concept of branching, it follows the pages in linear order.
-	struct NIAGARAEDITOR_API FModuleWizardModel : TSharedFromThis<FModuleWizardModel>
+	struct FModuleWizardModel : TSharedFromThis<FModuleWizardModel>
 	{
 		FModuleWizardModel() = default;
 		virtual ~FModuleWizardModel() = default;
@@ -49,13 +51,13 @@ namespace UE::Niagara::Wizard
 		};
 
 		// child classes can override this if they want to generate more than one module in the system or change the location of the generated module
-		virtual TArray<FModuleCreationEntry> GetModulesToCreate(UNiagaraNodeOutput* ProvidedOutputNode, int32 ProvidedTargetIndex, TSharedPtr<FNiagaraSystemViewModel> SystemModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel); 
+		UE_API virtual TArray<FModuleCreationEntry> GetModulesToCreate(UNiagaraNodeOutput* ProvidedOutputNode, int32 ProvidedTargetIndex, TSharedPtr<FNiagaraSystemViewModel> SystemModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel); 
 
 		// called when the scratch pad is generated and the graph can be modified, but before the scratch pad is added to the stack
-		virtual void GenerateNewModuleContent(TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel, const TArray<const UNiagaraNodeFunctionCall*>& PreviouslyCreatedModules);
+		UE_API virtual void GenerateNewModuleContent(TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel, const TArray<const UNiagaraNodeFunctionCall*>& PreviouslyCreatedModules);
 
 		// called after the generated module is added to the stack - returning true will apply the modified clipboard content to the module inputs
-		virtual bool UpdateModuleInputs(UNiagaraClipboardContent* NewModule, const TArray<const UNiagaraNodeFunctionCall*>& PreviouslyCreatedModules);
+		UE_API virtual bool UpdateModuleInputs(UNiagaraClipboardContent* NewModule, const TArray<const UNiagaraNodeFunctionCall*>& PreviouslyCreatedModules);
 
 		// a unique name to identify this wizard with. Used in menus.
 		virtual FName GetIdentifier() const { return "ModuleWizardModel"; }
@@ -89,7 +91,7 @@ namespace UE::Niagara::Wizard
 	};
 
 	// subclasses can be registered with FNiagaraEditorModule::RegisterModuleWizards() to automatically add wizards to the "add module" menu in the stack 
-	class NIAGARAEDITOR_API FModuleWizardGenerator
+	class FModuleWizardGenerator
 	{
 	public:
 		struct FAction
@@ -142,3 +144,5 @@ namespace UE::Niagara::Wizard
 		NIAGARAEDITOR_API void SetTooltip(UNiagaraGraph* Graph, const FName& VarName, const FText& Tooltip);
 	}
 }
+
+#undef UE_API

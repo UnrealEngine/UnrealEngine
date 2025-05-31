@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "IFixedSampledSequenceViewReceiver.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 enum class ESampledSequenceDisplayUnit;
 struct FNotifyingAudioWidgetStyle;
 
@@ -24,7 +26,7 @@ class SWaveformEditorInputRoutingOverlay;
 class SWaveformTransformationsOverlay;
 class UWaveformEditorWidgetsSettings;
 
-class WAVEFORMEDITORWIDGETS_API STransformedWaveformViewPanel : public SCompoundWidget, public IFixedSampledSequenceViewReceiver 
+class STransformedWaveformViewPanel : public SCompoundWidget, public IFixedSampledSequenceViewReceiver 
 {
 public: 
 	SLATE_BEGIN_ARGS(STransformedWaveformViewPanel) {}
@@ -45,37 +47,37 @@ public:
 
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InView);
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual void ReceiveSequenceView(const FFixedSampledSequenceView InView, const uint32 FirstSampleIndex = 0) override;
-	void SetPlayheadRatio(const float InRatio);
+	UE_API void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InView);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void ReceiveSequenceView(const FFixedSampledSequenceView InView, const uint32 FirstSampleIndex = 0) override;
+	UE_API void SetPlayheadRatio(const float InRatio);
 
-	void SetOnPlayheadOverlayMouseButtonUp(FPointerEventHandler InEventHandler);
-	void SetOnTimeRulerMouseButtonUp(FPointerEventHandler InEventHandler);
-	void SetOnTimeRulerMouseButtonDown(FPointerEventHandler InEventHandler);
-	void SetOnTimeRulerMouseMove(FPointerEventHandler InEventHandler);
-	void SetOnMouseWheel(FPointerEventHandler InEventHandler);
+	UE_API void SetOnPlayheadOverlayMouseButtonUp(FPointerEventHandler InEventHandler);
+	UE_API void SetOnTimeRulerMouseButtonUp(FPointerEventHandler InEventHandler);
+	UE_API void SetOnTimeRulerMouseButtonDown(FPointerEventHandler InEventHandler);
+	UE_API void SetOnTimeRulerMouseMove(FPointerEventHandler InEventHandler);
+	UE_API void SetOnMouseWheel(FPointerEventHandler InEventHandler);
 
-	FReply LaunchTimeRulerContextMenu();
+	UE_API FReply LaunchTimeRulerContextMenu();
 
 private:
-	void CreateLayout();
+	UE_API void CreateLayout();
 
-	void SetUpGridData();
-	void SetupPlayheadOverlay();
-	void SetUpTimeRuler(TSharedRef<FWaveformEditorGridData> InGridData);
-	void SetUpWaveformViewer(TSharedRef<FWaveformEditorGridData> InGridData, const FFixedSampledSequenceView& InView);
-	void SetUpInputRoutingOverlay();
-	void SetUpInputOverrides(const FArguments& InArgs);
-	void SetUpValueGridOverlay();
-	void SetUpBackground();
+	UE_API void SetUpGridData();
+	UE_API void SetupPlayheadOverlay();
+	UE_API void SetUpTimeRuler(TSharedRef<FWaveformEditorGridData> InGridData);
+	UE_API void SetUpWaveformViewer(TSharedRef<FWaveformEditorGridData> InGridData, const FFixedSampledSequenceView& InView);
+	UE_API void SetUpInputRoutingOverlay();
+	UE_API void SetUpInputOverrides(const FArguments& InArgs);
+	UE_API void SetUpValueGridOverlay();
+	UE_API void SetUpBackground();
 
 
-	void UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit);
-	void UpdatePlayheadPosition(const float PaintedWidth);
-	void UpdateBackground(const FSampledSequenceViewerStyle UpdatedStyle);
+	UE_API void UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit);
+	UE_API void UpdatePlayheadPosition(const float PaintedWidth);
+	UE_API void UpdateBackground(const FSampledSequenceViewerStyle UpdatedStyle);
 
-	void OnWaveEditorWidgetSettingsUpdated(const FName& PropertyName, const UWaveformEditorWidgetsSettings* Settings);
+	UE_API void OnWaveEditorWidgetSettingsUpdated(const FName& PropertyName, const UWaveformEditorWidgetsSettings* Settings);
 
 	TSharedPtr<FWaveformEditorGridData> GridData;
 
@@ -96,5 +98,7 @@ private:
 	FFixedSampledSequenceView DataView;
 	
 	float CachedPlayheadRatio = 0.f;
-	const UWaveformEditorWidgetsSettings* GetWaveformEditorWidgetsSettings();
+	UE_API const UWaveformEditorWidgetsSettings* GetWaveformEditorWidgetsSettings();
 };
+
+#undef UE_API

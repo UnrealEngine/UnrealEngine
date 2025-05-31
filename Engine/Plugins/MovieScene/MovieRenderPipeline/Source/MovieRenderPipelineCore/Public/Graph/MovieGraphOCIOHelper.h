@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -12,7 +12,7 @@
 /**
 * Provides utilities for nodes that need to include OCIO output functionality.
 */
-class MOVIERENDERPIPELINECORE_API FMovieGraphOCIOHelper
+class FMovieGraphOCIOHelper
 {
 public:
 	FMovieGraphOCIOHelper() = default;
@@ -22,7 +22,7 @@ public:
 	 * Generates a new OCIO pixel PreProcessor and appends it to OutPixelPreProcessors. An OCIO context is generated
 	 * based on the provided payload, pipeline, and evaluated graph.
 	 */
-	static bool GenerateOcioPixelPreProcessor(
+	static MOVIERENDERPIPELINECORE_API bool GenerateOcioPixelPreProcessor(
 		const UE::MovieGraph::FMovieGraphSampleState* InPayload, const UMovieGraphPipeline* InPipeline, const TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig,
 		const FOpenColorIODisplayConfiguration& InConfiguration, const TMap<FString, FString>& InContext, TArray<FPixelPreProcessor>& OutPixelPreProcessors);
 
@@ -30,7 +30,7 @@ public:
 	 * Generates a new OCIO pixel PreProcessor and appends it to OutPixelPreProcessors. The context used by OCIO is
 	 * provided via InResolvedContext.
 	 */
-	static bool GenerateOcioPixelPreProcessorWithContext(
+	static MOVIERENDERPIPELINECORE_API bool GenerateOcioPixelPreProcessorWithContext(
 		const UE::MovieGraph::FMovieGraphSampleState* InPayload, const FOpenColorIODisplayConfiguration& InConfiguration,
 		const TMap<FString, FString>& InResolvedContext, TArray<FPixelPreProcessor>& OutPixelPreProcessors);
 #endif	// WITH_OCIO
@@ -40,7 +40,7 @@ public:
 	 *
 	 * @return The resolved key/value context.
 	 */
-	static TMap<FString, FString> ResolveOpenColorIOContext(
+	static MOVIERENDERPIPELINECORE_API TMap<FString, FString> ResolveOpenColorIOContext(
 		const TMap<FString, FString>& InContext,
 		const FMovieGraphRenderDataIdentifier& InRenderId,
 		const UMovieGraphPipeline* InPipeline,
@@ -64,9 +64,9 @@ private:
 	 *
 	 * @return The pixel preprocessor if successful, nullptr otherwise.
 	*/
-	static FPixelPreProcessor CreateOpenColorIOPixelPreProcessor(const FOpenColorIOColorConversionSettings& InConversionSettings, const TMap<FString, FString>& InContext);
+	static MOVIERENDERPIPELINECORE_API FPixelPreProcessor CreateOpenColorIOPixelPreProcessor(const FOpenColorIOColorConversionSettings& InConversionSettings, const TMap<FString, FString>& InContext);
 #endif
 
 	/* Utility function to warn the user in case they forgot to check "Disable Tone Curve", which in turn controls the render's scene capture source. */
-	static void ValidateDisableTonecurve(const UE::MovieGraph::FMovieGraphSampleState& InPayload);
+	static MOVIERENDERPIPELINECORE_API void ValidateDisableTonecurve(const UE::MovieGraph::FMovieGraphSampleState& InPayload);
 };

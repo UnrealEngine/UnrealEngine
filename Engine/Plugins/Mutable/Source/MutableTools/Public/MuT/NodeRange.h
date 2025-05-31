@@ -7,11 +7,13 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** Base class of any node that outputs a range. */
-    class MUTABLETOOLS_API NodeRange : public Node
+    class NodeRange : public Node
 	{
 	public:
 
@@ -26,9 +28,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
 
+#undef UE_API

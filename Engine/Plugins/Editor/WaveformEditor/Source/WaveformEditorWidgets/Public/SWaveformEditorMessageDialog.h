@@ -4,9 +4,11 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 class SWindow;
 
-class WAVEFORMEDITORWIDGETS_API SWaveformEditorMessageDialog : public SCompoundWidget
+class SWaveformEditorMessageDialog : public SCompoundWidget
 {
 public:
 
@@ -20,13 +22,15 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private: 
 	/** The parent window of this widget */
 	TWeakPtr<SWindow> ParentWindowPtr;
 
-	bool CanPressCloseButton() const;
+	UE_API bool CanPressCloseButton() const;
 	
-	FReply OnCloseButtonPressed() const;
+	UE_API FReply OnCloseButtonPressed() const;
 };
+
+#undef UE_API

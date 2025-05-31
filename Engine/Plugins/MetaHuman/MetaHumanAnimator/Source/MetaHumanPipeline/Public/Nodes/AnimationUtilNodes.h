@@ -5,6 +5,8 @@
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -14,13 +16,13 @@ namespace UE::MetaHuman::Pipeline
 // set of AnimationData contains a key not present in the first, then an error occurs. However,
 // the second set of AnimationData can be a sub-set of the first.
  
-class METAHUMANPIPELINE_API FAnimationMergeNode : public FNode
+class FAnimationMergeNode : public FNode
 {
 public:
 
-	FAnimationMergeNode(const FString& InName);
+	UE_API FAnimationMergeNode(const FString& InName);
 
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	enum ErrorCode
 	{
@@ -29,3 +31,5 @@ public:
 };
 
 }
+
+#undef UE_API

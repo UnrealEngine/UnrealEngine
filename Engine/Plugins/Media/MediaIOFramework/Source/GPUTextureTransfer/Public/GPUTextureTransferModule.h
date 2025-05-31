@@ -10,6 +10,8 @@
 
 #include <atomic>
 
+#define UE_API GPUTEXTURETRANSFER_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogGPUTextureTransfer, Log, All);
 
 namespace UE::GPUTextureTransfer
@@ -17,43 +19,43 @@ namespace UE::GPUTextureTransfer
 	using TextureTransferPtr = TSharedPtr<ITextureTransfer>;
 }
 
-class GPUTEXTURETRANSFER_API FGPUTextureTransferModule : public IModuleInterface
+class FGPUTextureTransferModule : public IModuleInterface
 {
 public:
-	static FGPUTextureTransferModule& Get();
+	static UE_API FGPUTextureTransferModule& Get();
 
 	UE_DEPRECATED(5.6, "Use IsInitialized() and IsEnabled() instead.")
-	static bool IsAvailable();
+	static UE_API bool IsAvailable();
 
 	//~ Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	//~ End IModuleInterface
 
 	/** Load the DVP DLL and intialize the API.Note: This is a blocking call and could take upwards of 2s. */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Get a texture transfer object that acts as a layer above the DVP library. */
-	UE::GPUTextureTransfer::TextureTransferPtr GetTextureTransfer();
+	UE_API UE::GPUTextureTransfer::TextureTransferPtr GetTextureTransfer();
 
 	/** Returns whether the DVP library was loaded and initialized. If this returns false, GetTextureTransfer will trigger the library to initialize. */
-	bool IsInitialized() const;
+	UE_API bool IsInitialized() const;
 
 	/** Returns whether GPUDirect is enabled. This reflects the value of MediaIO.EnableGPUDirect. You should check IsAvailable to know if the library is initialized. */
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 private:
 	/** Load the DVP dll. */
-	bool LoadGPUDirectBinary();
+	UE_API bool LoadGPUDirectBinary();
 
 	/** Initialize the DVP library and creates the ITextureTransfer objects. */
-	void InitializeTextureTransfer();
+	UE_API void InitializeTextureTransfer();
 
 	/** Clean up and uninitializes the DVP library. */
-	void UninitializeTextureTransfer();
+	UE_API void UninitializeTextureTransfer();
 
 	/** Initializes the DVP library when MediaIO.EnableGPUDirect is set to 1. */
-	void OnEnableGPUDirectCVarChange(class IConsoleVariable* ConsoleVariable);
+	UE_API void OnEnableGPUDirectCVarChange(class IConsoleVariable* ConsoleVariable);
 	
 private:
 	/** Max number of RHIs that GPUTextureTransfer supports. */
@@ -71,3 +73,5 @@ private:
 	/** Cached information about the GPU Driver. */
 	FGPUDriverInfo CachedDriverInfo;
 };
+
+#undef UE_API

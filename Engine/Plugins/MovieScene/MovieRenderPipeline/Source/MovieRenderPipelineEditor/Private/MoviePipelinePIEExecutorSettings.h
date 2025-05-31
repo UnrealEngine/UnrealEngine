@@ -8,8 +8,8 @@
 * This is the implementation responsible for executing the rendering of
 * multiple movie pipelines within the editor using PIE.
 */
-UCLASS(BlueprintType, config = Editor, defaultconfig, meta = (DisplayName = "Movie Pipeline In Editor"))
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelinePIEExecutorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, config = Editor, defaultconfig, meta = (DisplayName = "Movie Pipeline In Editor"))
+class UMoviePipelinePIEExecutorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

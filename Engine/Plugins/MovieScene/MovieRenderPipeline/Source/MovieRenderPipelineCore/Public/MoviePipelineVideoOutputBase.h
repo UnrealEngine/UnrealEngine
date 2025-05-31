@@ -10,6 +10,8 @@
 #include "Stats/Stats.h"
 #include "MoviePipelineVideoOutputBase.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 namespace MovieRenderPipeline
 {
 	struct IVideoCodecWriter
@@ -71,23 +73,23 @@ typedef TTuple<TUniquePtr<MovieRenderPipeline::IVideoCodecWriter>, TPromise<bool
 * This allows an encoder to do more expensive operations (such as image quantization) without implementing
 * threading yourself, nor having to worry about blocking the game thread.
 */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineVideoOutputBase : public UMoviePipelineOutputBase
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineVideoOutputBase : public UMoviePipelineOutputBase
 {
 	GENERATED_BODY()
 
 public:
-	UMoviePipelineVideoOutputBase();
+	UE_API UMoviePipelineVideoOutputBase();
 
 protected:
 	// UMoviePipelineOutputBase Interface
-	virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
-	virtual bool HasFinishedProcessingImpl() override;
-	virtual void BeginFinalizeImpl() override;
-	virtual void FinalizeImpl() override;
-	virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
+	UE_API virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
+	UE_API virtual bool HasFinishedProcessingImpl() override;
+	UE_API virtual void BeginFinalizeImpl() override;
+	UE_API virtual void FinalizeImpl() override;
+	UE_API virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk) override;
 #if WITH_EDITOR
-	virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
+	UE_API virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 #endif
 	// ~UMoviePipelineOutputBase Interface
 
@@ -107,3 +109,5 @@ private:
 
 	FGraphEventArray OutstandingTasks;
 };
+
+#undef UE_API

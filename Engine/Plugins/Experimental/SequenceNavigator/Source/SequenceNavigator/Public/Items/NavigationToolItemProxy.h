@@ -4,6 +4,8 @@
 
 #include "NavigationToolItem.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 namespace UE::SequenceNavigator
 {
 
@@ -14,19 +16,19 @@ namespace UE::SequenceNavigator
  * NOTE: Although Item Proxies by default require a parent to be visible in Navigation Tool,
  * they can be created without a parent as a means to override behavior (e.g. DisplayName, Icon, etc)
  */
-class SEQUENCENAVIGATOR_API FNavigationToolItemProxy : public FNavigationToolItem
+class FNavigationToolItemProxy : public FNavigationToolItem
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolItemProxy, FNavigationToolItem);
 
-	FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
+	UE_API FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
 
 	//~ Begin INavigationToolItem
-	virtual bool IsItemValid() const override;
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bRecursive) override final;
-	virtual void SetParent(FNavigationToolItemPtr InParent) override;
-	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
-	virtual bool CanAutoExpand() const override;
+	UE_API virtual bool IsItemValid() const override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bRecursive) override final;
+	UE_API virtual void SetParent(FNavigationToolItemPtr InParent) override;
+	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
+	UE_API virtual bool CanAutoExpand() const override;
 	virtual FText GetClassName() const override { return FText::GetEmpty(); }
 	//~ End INavigationToolItem
 
@@ -38,7 +40,7 @@ public:
 
 protected:
 	//~ Begin FNavigationToolItem
-	virtual FNavigationToolItemId CalculateItemId() const override;
+	UE_API virtual FNavigationToolItemId CalculateItemId() const override;
 	//~ End FNavigationToolItem
 
 private:
@@ -47,3 +49,5 @@ private:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

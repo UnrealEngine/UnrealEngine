@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 class FNiagaraSimCacheViewModel;
 class SWidget;
 
@@ -13,10 +15,12 @@ class SWidget;
  *
  * See FNiagaraDataChannelCacheVisualizer for an example implementation.
  */
-class NIAGARAEDITOR_API INiagaraDataInterfaceSimCacheVisualizer
+class INiagaraDataInterfaceSimCacheVisualizer
 {
 public:
 	virtual ~INiagaraDataInterfaceSimCacheVisualizer() = default;
 	
-	virtual TSharedPtr<SWidget> CreateWidgetFor(const UObject* CachedData, TSharedPtr<FNiagaraSimCacheViewModel> ViewModel);
+	UE_API virtual TSharedPtr<SWidget> CreateWidgetFor(const UObject* CachedData, TSharedPtr<FNiagaraSimCacheViewModel> ViewModel);
 };
+
+#undef UE_API

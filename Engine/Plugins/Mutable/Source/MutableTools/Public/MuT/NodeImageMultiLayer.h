@@ -9,13 +9,15 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeRange.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** This node applies any numbre of layer blending effect on a base image using a mask and a
     * blended image. The number of layers depends on a scalar input of this node.
 	*/
-    class MUTABLETOOLS_API NodeImageMultiLayer : public NodeImage
+    class NodeImageMultiLayer : public NodeImage
 	{
 	public:
 
@@ -38,8 +40,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

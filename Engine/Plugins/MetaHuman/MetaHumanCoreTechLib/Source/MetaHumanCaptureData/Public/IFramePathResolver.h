@@ -7,7 +7,7 @@
 namespace UE::MetaHuman
 {
 
-struct METAHUMANCAPTUREDATA_API IFramePathResolver
+struct IFramePathResolver
 {
 	virtual ~IFramePathResolver() = default;
 	virtual FString ResolvePath(int32 InFrameNumber) const = 0;

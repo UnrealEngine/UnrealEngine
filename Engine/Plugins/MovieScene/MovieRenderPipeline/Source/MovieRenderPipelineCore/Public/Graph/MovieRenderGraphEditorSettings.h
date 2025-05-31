@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -10,21 +10,25 @@
 
 #include "MovieRenderGraphEditorSettings.generated.h"
 
-UCLASS(BlueprintType, Config=EditorPerProjectUserSettings, meta=(DisplayName="Movie Render Graph"))
-class MOVIERENDERPIPELINECORE_API UMovieRenderGraphEditorSettings : public UDeveloperSettings
+#define UE_API MOVIERENDERPIPELINECORE_API
+
+UCLASS(MinimalAPI, BlueprintType, Config=EditorPerProjectUserSettings, meta=(DisplayName="Movie Render Graph"))
+class UMovieRenderGraphEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UMovieRenderGraphEditorSettings();
+	UE_API UMovieRenderGraphEditorSettings();
 
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
 	/** If PostRenderBehavior is set to PlayRenderOutput, these settings are used to determine how to play media. */
 	UPROPERTY(Config, EditAnywhere, Category="Play Render Output (Quick Render only)", meta=(ShowOnlyInnerProperties))
 	FMovieGraphPostRenderSettings PostRenderSettings;
 };
+
+#undef UE_API

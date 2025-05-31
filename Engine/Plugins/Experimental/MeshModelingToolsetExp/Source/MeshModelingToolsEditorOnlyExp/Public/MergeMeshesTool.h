@@ -8,14 +8,16 @@
 #include "CompositionOps/VoxelMergeMeshesOp.h"
 #include "MergeMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 
 
 
 /**
  * Standard properties of the Merge Meshes operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMergeMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMergeMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -37,8 +39,8 @@ public:
 	bool bAutoSimplify = false;
 };
 
-UCLASS()  
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMergeMeshesTool : public UBaseVoxelTool
+UCLASS(MinimalAPI)
+class UMergeMeshesTool : public UBaseVoxelTool
 {
 	GENERATED_BODY()
 
@@ -48,16 +50,16 @@ public:
 
 protected:
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UMergeMeshesToolProperties> MergeProps;
@@ -67,8 +69,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMergeMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UMergeMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -83,3 +85,4 @@ public:
 };
 
 
+#undef UE_API

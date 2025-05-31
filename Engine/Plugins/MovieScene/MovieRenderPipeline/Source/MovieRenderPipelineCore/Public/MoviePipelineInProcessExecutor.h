@@ -5,6 +5,8 @@
 #include "MoviePipeline.h"
 #include "MoviePipelineInProcessExecutor.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UWorld;
 
 /**
@@ -14,8 +16,8 @@ class UWorld;
 * running world/game instance instead of launching a new world instance like 
 * the editor only PIE.
 */
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineInProcessExecutor : public UMoviePipelineLinearExecutorBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineInProcessExecutor : public UMoviePipelineLinearExecutorBase
 {
 	GENERATED_BODY()
 
@@ -37,18 +39,18 @@ public:
 	}
 
 protected:
-	virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
-	virtual void CancelAllJobs_Implementation() override;
-	virtual void CancelCurrentJob_Implementation() override;
+	UE_API virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
+	UE_API virtual void CancelAllJobs_Implementation() override;
+	UE_API virtual void CancelCurrentJob_Implementation() override;
 private:
-	void OnMapLoadFinished(UWorld* NewWorld);
-	void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
-	void OnApplicationQuit();
-	void OnTick();
+	UE_API void OnMapLoadFinished(UWorld* NewWorld);
+	UE_API void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
+	UE_API void OnApplicationQuit();
+	UE_API void OnTick();
 
-	void BackupState();
-	void ModifyState(const UMoviePipelineExecutorJob* InJob);
-	void RestoreState();
+	UE_API void BackupState();
+	UE_API void ModifyState(const UMoviePipelineExecutorJob* InJob);
+	UE_API void RestoreState();
 
 private:
 	/** If using delayed initialization, how many frames are left before we call Initialize. Will be -1 if not actively counting down. */
@@ -71,3 +73,5 @@ private:
 	FSavedState SavedState;
 	FMoviePipelineWorkFinishedNative OnIndividualJobFinishedDelegateNative;
 };
+
+#undef UE_API

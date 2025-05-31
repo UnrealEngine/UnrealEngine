@@ -4,6 +4,8 @@
 
 #include "Containers/UnrealString.h"
 
+#define UE_API METAHUMANCAPTURESOURCE_API
+
 enum EMetaHumanCaptureError
 {
 	InvalidArguments,
@@ -16,18 +18,20 @@ enum EMetaHumanCaptureError
 };
 
 // This is designed to be used with TResult, which is why there is no "NoError" code
-class METAHUMANCAPTURESOURCE_API FMetaHumanCaptureError
+class FMetaHumanCaptureError
 {
 public:
 
-	FMetaHumanCaptureError();
-	FMetaHumanCaptureError(EMetaHumanCaptureError InCode, FString InMessage = TEXT(""));
+	UE_API FMetaHumanCaptureError();
+	UE_API FMetaHumanCaptureError(EMetaHumanCaptureError InCode, FString InMessage = TEXT(""));
 
-	const FString& GetMessage() const;
-	EMetaHumanCaptureError GetCode() const;
+	UE_API const FString& GetMessage() const;
+	UE_API EMetaHumanCaptureError GetCode() const;
 
 private:
 
 	EMetaHumanCaptureError Code;
 	FString Message;
 };
+
+#undef UE_API

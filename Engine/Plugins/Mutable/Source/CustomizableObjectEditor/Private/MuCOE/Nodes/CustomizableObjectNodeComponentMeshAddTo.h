@@ -6,43 +6,45 @@
 
 #include "CustomizableObjectNodeComponentMeshAddTo.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectNodeMacroInstance;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNode, public ICustomizableObjectNodeComponentMeshInterface
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNode, public ICustomizableObjectNodeComponentMeshInterface
 {
 	GENERATED_BODY()
 
 public:
 
 	// UEdGraphNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool GetCanRenameNode() const override { return true; }
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	//UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const override;
-	bool IsSingleOutputNode() const;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsAffectedByLOD() const override;
+	UE_API bool IsSingleOutputNode() const;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// ComponentMesh Interface
-	virtual int32 GetNumLODs() override;
-	virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
-	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	virtual UEdGraphPin* GetOutputPin() const;
-	virtual void SetOutputPin(const UEdGraphPin* Pin);
-	virtual const UCustomizableObjectNode* GetOwningNode() const;
+	UE_API virtual int32 GetNumLODs() override;
+	UE_API virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
+	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
+	UE_API virtual UEdGraphPin* GetOutputPin() const;
+	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin);
+	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const;
 
 	// Own interface
-	FName GetParentComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
-	void SetParentComponentName(const FName& InComponentName);
-	UEdGraphPin* GetParentComponentNamePin() const;
+	UE_API FName GetParentComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	UE_API void SetParentComponentName(const FName& InComponentName);
+	UE_API UEdGraphPin* GetParentComponentNamePin() const;
 
 private:
 
@@ -69,3 +71,5 @@ private:
 	FEdGraphPinReference ParentComponentNamePin;
 
 };
+
+#undef UE_API

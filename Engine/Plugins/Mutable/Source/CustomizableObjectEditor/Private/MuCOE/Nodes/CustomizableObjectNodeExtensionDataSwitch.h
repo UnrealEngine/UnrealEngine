@@ -7,8 +7,10 @@
 
 #include "CustomizableObjectNodeExtensionDataSwitch.generated.h"
 
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExtensionDataSwitch
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeExtensionDataSwitch
 	: public UCustomizableObjectNodeSwitchBase
 	, public ICustomizableObjectExtensionNode
 {
@@ -17,15 +19,17 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeExtensionDataSwitch
 public:
 
 	//~Begin UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const override;
+	UE_API virtual bool IsAffectedByLOD() const override;
 	//~End UCustomizableObjectNode interface
 
 	//~Begin UCustomizableObjectNodeSwitchBase interface
-	virtual bool ShouldAddToContextMenu(FText& OutCategory) const override;
-	virtual FString GetPinPrefix() const override;
+	UE_API virtual bool ShouldAddToContextMenu(FText& OutCategory) const override;
+	UE_API virtual FString GetPinPrefix() const override;
 	//~End UCustomizableObjectNodeSwitchBase interface
 
 	//~Begin ICustomizableObjectExtensionNode interface
-	mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(class FExtensionDataCompilerInterface& InCompilerInterface) const override;
+	UE_API mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(class FExtensionDataCompilerInterface& InCompilerInterface) const override;
 	//~End ICustomizableObjectExtensionNode interface
 };
+
+#undef UE_API

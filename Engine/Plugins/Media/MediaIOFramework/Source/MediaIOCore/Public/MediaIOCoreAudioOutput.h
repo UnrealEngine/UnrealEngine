@@ -19,7 +19,7 @@ class FAudioDeviceHandle;
 
 DECLARE_DELEGATE_TwoParams(FOnBufferReceived, uint8* Buffer, int32 BufferSize);
 
-class MEDIAIOCORE_API FMediaIOAudioOutput
+class FMediaIOAudioOutput
 {
 public:
 	struct FAudioOptions
@@ -31,7 +31,7 @@ public:
 		uint32 InOutputSampleRate = 0;
 	};
 	
-	FMediaIOAudioOutput(Audio::FPatchOutputStrongPtr InPatchOutput, const FAudioOptions& InAudioOptions);
+	MEDIAIOCORE_API FMediaIOAudioOutput(Audio::FPatchOutputStrongPtr InPatchOutput, const FAudioOptions& InAudioOptions);
 	
 	template <typename OutputType>
 	static TArray<OutputType> ConvertAndUpmixBuffer(TConstArrayView<float> InBuffer, int32 InNumInputChannels, int32 InNumOutputChannels)
@@ -133,8 +133,8 @@ public:
 	uint32 OutputSampleRate;
 
 private:
-	int32 GetAudioBuffer(int32 InNumSamplesToPop, float* OutBuffer) const;
-	Audio::FAlignedFloatBuffer GetFloatBuffer(uint32 NumSamplesToGet) const;
+	MEDIAIOCORE_API int32 GetAudioBuffer(int32 InNumSamplesToPop, float* OutBuffer) const;
+	MEDIAIOCORE_API Audio::FAlignedFloatBuffer GetFloatBuffer(uint32 NumSamplesToGet) const;
 
 	/** Sample conversion helper template. */
 	template <typename OutputType>

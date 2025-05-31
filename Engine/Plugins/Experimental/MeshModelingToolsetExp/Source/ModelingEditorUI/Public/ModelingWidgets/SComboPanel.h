@@ -9,6 +9,8 @@
 #include "Widgets/Views/STileView.h"
 #include "Styling/CoreStyle.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 class SComboButton;
 
 /**
@@ -21,7 +23,7 @@ class SComboButton;
 * 
 * 
 */
-class MODELINGEDITORUI_API SComboPanel : public SCompoundWidget
+class SComboPanel : public SCompoundWidget
 {
 public:
 	/** Item in the Combo Flyout (ie selectable option). */
@@ -91,14 +93,14 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/**
 	* Sets the currently selected index without user interaction.
 	* 
 	* @param InSelectionIndex The new selection index for the widget
 	*/
-	void SetSelectionIndex(int InSelectionIndex);
+	UE_API void SetSelectionIndex(int InSelectionIndex);
 
 protected:
 	FVector2D ComboButtonTileSize;
@@ -112,17 +114,17 @@ protected:
 	FOnSelectionChanged OnSelectionChanged;
 
 	// STileView functions
-	virtual TSharedRef<ITableRow> CreateFlyoutIconTile(
+	UE_API virtual TSharedRef<ITableRow> CreateFlyoutIconTile(
 		TSharedPtr<FComboPanelItem> Item,
 		const TSharedRef<STableViewBase>& OwnerTable);
-	virtual void FlyoutSelectionChanged(
+	UE_API virtual void FlyoutSelectionChanged(
 		TSharedPtr<FComboPanelItem> SelectedItemIn,
 		ESelectInfo::Type SelectInfo);
 
 
 	// SComboButton functions
-	TSharedRef<SWidget> OnGetMenuContent();
-	void OnMenuOpenChanged(bool bOpen);
+	UE_API TSharedRef<SWidget> OnGetMenuContent();
+	UE_API void OnMenuOpenChanged(bool bOpen);
 
 	/** Icon to use when Item does not have a valid icon */
 	TSharedPtr<FSlateBrush> MissingIcon;
@@ -133,3 +135,5 @@ protected:
 	TSharedPtr<STileView<TSharedPtr<FComboPanelItem>>> TileView;
 	TSharedPtr<SBox> TileViewContainer;
 };
+
+#undef UE_API

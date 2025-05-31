@@ -12,6 +12,8 @@
 #include "Misc/FrameRate.h"
 #include "Templates/RefCounting.h"
 
+#define UE_API MEDIAIOCORE_API
+
 class FMediaIOCorePlayerBase;
 class FMediaIOCoreTextureSampleConverter;
 class FRHITexture;
@@ -55,7 +57,7 @@ namespace UE::MediaIOCore
 
 
 /** Used to setup JITR data for a sample */
-struct MEDIAIOCORE_API FMediaIOCoreSampleJITRConfigurationArgs
+struct FMediaIOCoreSampleJITRConfigurationArgs
 {
 	/** Width of the sample in pixels */
 	uint32 Width = 0;
@@ -86,14 +88,14 @@ struct MEDIAIOCORE_API FMediaIOCoreSampleJITRConfigurationArgs
 /**
  * Implements the IMediaTextureSample/IMediaPoolable interface.
  */
-class MEDIAIOCORE_API FMediaIOCoreTextureSampleBase
+class FMediaIOCoreTextureSampleBase
 	: public IMediaTextureSample
 	, public IMediaPoolable
 	, public IMediaTextureSampleColorConverter
 {
 
 public:
-	FMediaIOCoreTextureSampleBase();
+	UE_API FMediaIOCoreTextureSampleBase();
 
 	/**
 	 * Initialize the sample.
@@ -109,7 +111,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InColorFormatArgs Information about the texture color encoding and color space.
 	 */
-	bool Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
 
 	/**
 	 * Initialize the sample.
@@ -124,7 +126,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InColorFormatArgs Information about the texture color encoding and color space.
 	 */
-	bool Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
 
 	/**
 	 * Initialize the sample.
@@ -139,7 +141,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InColorFormatArgs Information about the texture color encoding and color space.
 	 */
-	bool Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
 
 	/**
 	 * Initialize the sample.
@@ -147,21 +149,21 @@ public:
 	 * @param InVideoBuffer The video frame data.
 	 * @param InBufferSize The size of the video buffer.
 	 */
-	bool SetBuffer(const void* InVideoBuffer, uint32 InBufferSize);
+	UE_API bool SetBuffer(const void* InVideoBuffer, uint32 InBufferSize);
 
 	/**
 	 * Set the sample buffer.
 	 *
 	 * @param InVideoBuffer The video frame data.
 	 */
-	bool SetBuffer(const TArray<uint8>& InVideoBuffer);
+	UE_API bool SetBuffer(const TArray<uint8>& InVideoBuffer);
 
 	/**
 	 * Set the sample buffer.
 	 *
 	 * @param InVideoBuffer The video frame data.
 	 */
-	bool SetBuffer(TArray<uint8>&& InVideoBuffer);
+	UE_API bool SetBuffer(TArray<uint8>&& InVideoBuffer);
 
 	/**
 	 * Set the sample properties.
@@ -175,7 +177,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InColorFormatArgs Information about the texture color encoding and color space.
 	 */
-	bool SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
 
 	/**
 	 * Initialize the sample with half it's original height and take only the odd or even line.
@@ -190,7 +192,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InColorFormatArgs Information about the texture color encoding and color space.
 	 */
-	bool InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
 
 	/**
 	 * Set the sample buffer with half it's original height and take only the odd or even line.
@@ -201,12 +203,12 @@ public:
 	 * @param InStride The number of channel of the video buffer.
 	 * @param InHeight The sample rate of the video buffer.
 	 */
-	bool SetBufferWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InHeight);
+	UE_API bool SetBufferWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InHeight);
 
 	/**
 	 * Set the OCIO settings used for color conversion.
 	 */
-	void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings);
+	UE_API void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings);
 
 	/**
 	 * Request an uninitialized sample buffer.
@@ -215,7 +217,7 @@ public:
 	 *
 	 * @param InBufferSize The size of the video buffer.
 	 */
-	virtual void* RequestBuffer(uint32 InBufferSize);
+	UE_API virtual void* RequestBuffer(uint32 InBufferSize);
 
 
 	/**
@@ -223,7 +225,7 @@ public:
 	 *
 	 * @param Args JITR configuration parameters.
 	 */
-	virtual bool InitializeJITR(const FMediaIOCoreSampleJITRConfigurationArgs& Args);
+	UE_API virtual bool InitializeJITR(const FMediaIOCoreSampleJITRConfigurationArgs& Args);
 
 	/** Marks this sample as one that is ready and awaiting for fast GPUDirect texture transfer */
 	void SetAwaitingForGPUTransfer(bool bIsAwaitingGPUTransfer = true)
@@ -238,7 +240,7 @@ public:
 	}
 
 	/** Returns the player that created this sample */
-	TSharedPtr<FMediaIOCorePlayerBase> GetPlayer() const;
+	UE_API TSharedPtr<FMediaIOCorePlayerBase> GetPlayer() const;
 
 	/** Returns time evaluated on the game thread for JITR */
 	double GetEvaluationOffsetInSeconds() const
@@ -247,12 +249,12 @@ public:
 	}
 
 	/** Copies all neccessary data from a source sample to render JIT */
-	virtual void CopyConfiguration(const TSharedPtr<FMediaIOCoreTextureSampleBase>& SourceSample);
+	UE_API virtual void CopyConfiguration(const TSharedPtr<FMediaIOCoreTextureSampleBase>& SourceSample);
 protected:
 	/**
 	* Method that caches color conversion settings on Game thread.
 	*/
-	void CacheColorCoversionSettings_GameThread();
+	UE_API void CacheColorCoversionSettings_GameThread();
 
 public:
 	//~ IMediaTextureSample interface
@@ -312,14 +314,14 @@ public:
 		return true;
 	}
 
-	virtual bool IsOutputSrgb() const override;
+	UE_API virtual bool IsOutputSrgb() const override;
 	
-	virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override;
-	virtual UE::Color::EEncoding GetEncodingType() const override;
-	virtual float GetHDRNitsNormalizationFactor() const override;
+	UE_API virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override;
+	UE_API virtual UE::Color::EEncoding GetEncodingType() const override;
+	UE_API virtual float GetHDRNitsNormalizationFactor() const override;
 	
 	/**Method that returns this sample's colorspace type.*/
-	virtual UE::Color::EColorSpace GetColorSpaceType() const;
+	UE_API virtual UE::Color::EColorSpace GetColorSpaceType() const;
 
 	virtual const void* GetBuffer() override
 	{
@@ -343,7 +345,7 @@ public:
 	 *
 	 * @param InBufferSize The size of the required video buffer.
 	 */
-	virtual void* GetOrRequestBuffer(uint32 InBufferSize);
+	UE_API virtual void* GetOrRequestBuffer(uint32 InBufferSize);
 
 
 	virtual uint64 GetFrameNumber() const
@@ -362,7 +364,7 @@ public:
 	}
 
 	//~ IMediaTextureSampleColorConverter interface
-	virtual bool ApplyColorConversion(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InSrcTexture, FTextureRHIRef& InDstTexture) override;
+	UE_API virtual bool ApplyColorConversion(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InSrcTexture, FTextureRHIRef& InDstTexture) override;
 
 	void* GetMutableBuffer()
 	{
@@ -375,10 +377,10 @@ public:
 	}
 
 #if WITH_ENGINE
-	virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
-	virtual FRHITexture* GetTexture() const override;
+	UE_API virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
+	UE_API virtual FRHITexture* GetTexture() const override;
 
-	virtual IMediaTextureSampleColorConverter* GetMediaTextureSampleColorConverter() override;
+	UE_API virtual IMediaTextureSampleColorConverter* GetMediaTextureSampleColorConverter() override;
 #endif //WITH_ENGINE
 
 	void SetBuffer(void* InBuffer)
@@ -386,9 +388,9 @@ public:
 		ExternalBuffer = InBuffer;
 	}
 
-	void SetTexture(TRefCountPtr<FRHITexture> InRHITexture);
-	void SetDestructionCallback(TFunction<void(TRefCountPtr<FRHITexture>)> InDestructionCallback);
-	EPixelFormat GetPixelFormat();
+	UE_API void SetTexture(TRefCountPtr<FRHITexture> InRHITexture);
+	UE_API void SetDestructionCallback(TFunction<void(TRefCountPtr<FRHITexture>)> InDestructionCallback);
+	UE_API EPixelFormat GetPixelFormat();
 private:
 	/** Hold a texture to be used for gpu texture transfers. */
 	TRefCountPtr<FRHITexture> Texture;
@@ -399,7 +401,7 @@ private:
 public:
 	//~ IMediaPoolable interface
 
-	virtual void ShutdownPoolable() override;
+	UE_API virtual void ShutdownPoolable() override;
 
 protected:
 	virtual void FreeSample()
@@ -416,7 +418,7 @@ protected:
 	 *
 	 * @return MediaIOCore Yuv To Rgb matrix
 	 */
-	virtual const FMatrix& GetYUVToRGBMatrix() const override;
+	UE_API virtual const FMatrix& GetYUVToRGBMatrix() const override;
 
 protected:
 	/** Duration for which the sample is valid. */
@@ -483,3 +485,5 @@ private:
 	/** Cached rendering resources used for the color conversion pass when using OCIO. */
 	TSharedPtr<struct FOpenColorIORenderPassResources> CachedOCIOResources;
 };
+
+#undef UE_API

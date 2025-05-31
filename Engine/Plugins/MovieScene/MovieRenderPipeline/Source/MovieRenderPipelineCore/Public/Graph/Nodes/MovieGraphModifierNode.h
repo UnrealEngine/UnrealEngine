@@ -8,6 +8,8 @@
 
 #include "MovieGraphModifierNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /** A container which allows an array of modifiers to be merged correctly. */
 UCLASS()
 class UMovieGraphMergeableModifierContainer final : public UObject, public IMovieGraphTraversableObject
@@ -32,22 +34,22 @@ public:
 * A collection node specifies an interface for doing dynamic scene queries for actors in the world. Collections work in tandem with
 * UMovieGraphModifiers to select which actors the modifiers should be run on.
 */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphModifierNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphModifierNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphModifierNode();
+	UE_API UMovieGraphModifierNode();
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
@@ -55,45 +57,45 @@ public:
 
 	/** Gets the modifier of the specified type, or nullptr if one does not exist on this node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UMovieGraphCollectionModifier* GetModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType) const;
+	UE_API UMovieGraphCollectionModifier* GetModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType) const;
 
 	/** Gets all modifiers currently added to the node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	const TArray<UMovieGraphCollectionModifier*>& GetModifiers() const;
+	UE_API const TArray<UMovieGraphCollectionModifier*>& GetModifiers() const;
 
 	/**
 	 * Adds a new modifier of the specified type. Returns a pointer to the new modifier, or nullptr if a modifier of the specified type already
 	 * exists on this node (only one modifier of each type can be added to the node).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UMovieGraphCollectionModifier* AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
+	UE_API UMovieGraphCollectionModifier* AddModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
 
 	/** Removes the modifier of the specified type. Returns true on success, or false if a modifier of the specified type does not exist on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	bool RemoveModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
+	UE_API bool RemoveModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType);
 
 	/** Add a collection identified by the given name which will be affected by the modifiers on this node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	void AddCollection(const FName& InCollectionName);
+	UE_API void AddCollection(const FName& InCollectionName);
 
 	/** Remove a collection identified by the given name. Returns true if the collection was found and removed successfully, else false. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	bool RemoveCollection(const FName& InCollectionName);
+	UE_API bool RemoveCollection(const FName& InCollectionName);
 
 	/** Gets all collections that will be affected by the modifiers on this node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	const TArray<FName>& GetCollections() const;
+	UE_API const TArray<FName>& GetCollections() const;
 
 	/**
 	 * Sets the enable state (within this modifier) of the collection with the given name. Disabled collections will not be modified by this modifier
 	 * node. Collections that are added to the modifier are enabled by default.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	void SetCollectionEnabled(const FName& InCollectionName, const bool bIsCollectionEnabled);
+	UE_API void SetCollectionEnabled(const FName& InCollectionName, const bool bIsCollectionEnabled);
 
 	/** Gets the enable state (within this modifier) of the collection with the given name. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	bool IsCollectionEnabled(const FName& InCollectionName) const;
+	UE_API bool IsCollectionEnabled(const FName& InCollectionName) const;
 
 public:
 	UPROPERTY()
@@ -127,3 +129,5 @@ private:
 	UPROPERTY()
 	TSet<FName> DisabledCollections;
 };
+
+#undef UE_API

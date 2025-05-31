@@ -7,6 +7,8 @@
 
 #include "MetaHumanTemplateMeshComponent.generated.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 enum class EIdentityPoseType : uint8;
 
 enum class ETemplateVertexConversion : uint8
@@ -22,84 +24,84 @@ enum class ETemplateVertexConversion : uint8
  * It can be used to store one mesh for each supported pose type, currently these are Neutral and Teeth.
  * ShowHeadMeshForPose can be used to change which is currently active Head Mesh being displayed
  */
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanTemplateMeshComponent
+UCLASS(MinimalAPI)
+class UMetaHumanTemplateMeshComponent
 	: public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanTemplateMeshComponent();
+	UE_API UMetaHumanTemplateMeshComponent();
 
 	//~Begin UActorComponent Interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void OnVisibilityChanged() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void OnVisibilityChanged() override;
 	//~End UActorComponent Interface
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~End UActorComponent Interface
 
 	//~Begin USceneComponent interface
-	virtual FBoxSphereBounds CalcBounds(const FTransform& InLocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& InLocalToWorld) const override;
 	//~End USceneComponent interface
 
 public:
 	/** Load the mesh assets used by the template */
-	void LoadMeshAssets();
+	UE_API void LoadMeshAssets();
 
 	/** Set the override materials for template component meshes. Only needs to happen once */
-	void LoadMaterialsForMeshes();
+	UE_API void LoadMaterialsForMeshes();
 
 	/** Returns the dynamic mesh object for the given pose type */
-	class UDynamicMesh* GetPoseHeadMesh(EIdentityPoseType InPoseType) const;
+	UE_API class UDynamicMesh* GetPoseHeadMesh(EIdentityPoseType InPoseType) const;
 
 	/** Set the currently active head pose mesh */
-	void ShowHeadMeshForPose(EIdentityPoseType InPoseType) const;
+	UE_API void ShowHeadMeshForPose(EIdentityPoseType InPoseType) const;
 
 	/** Set the pose head mesh from the given array of vertices. The conversion type is used to perform conversions between the different spaces MetaHuman Identity operates in */
-	void SetPoseHeadMeshVertices(EIdentityPoseType InPoseType, TConstArrayView<FVector3f> InNewVertices, ETemplateVertexConversion InConversionType) const;
+	UE_API void SetPoseHeadMeshVertices(EIdentityPoseType InPoseType, TConstArrayView<FVector3f> InNewVertices, ETemplateVertexConversion InConversionType) const;
 
 	/** Returns the vertices for the head mesh of the given pose type. The conversion type can be used to convert from UE space to rig space, which is the space expected by the autorigging service for example */
-	void GetPoseHeadMeshVertices(EIdentityPoseType InPoseType, const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutPoseHeadVertices) const;
+	UE_API void GetPoseHeadMeshVertices(EIdentityPoseType InPoseType, const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutPoseHeadVertices) const;
 
 	/** Returns the vertices for both left and right eyes. A transform can be passed in to be baked in the vertices before doing the conversion to the requested space */
-	void GetEyeMeshesVertices(const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutLeftEyeVertices, TArray<FVector>& OutRightEyeVertices) const;
+	UE_API void GetEyeMeshesVertices(const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutLeftEyeVertices, TArray<FVector>& OutRightEyeVertices) const;
 
 	/** Returns the vertices for teeth mesh. A transform can be passed in to be baked in the vertices before doing the conversion to the requested space */
-	void GetTeethMeshVertices(const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutTeethVertices) const;
+	UE_API void GetTeethMeshVertices(const FTransform& InTransform, ETemplateVertexConversion InConversionType, TArray<FVector>& OutTeethVertices) const;
 
 	/** Set the vertices for both left and right eyes. The conversion type can be used to convert from rig to UE space or vice versa */
-	void SetEyeMeshesVertices(TConstArrayView<FVector3f> InLeftEyeVertices, TConstArrayView<FVector3f> InRightEyeVertices, ETemplateVertexConversion InConversionType);
+	UE_API void SetEyeMeshesVertices(TConstArrayView<FVector3f> InLeftEyeVertices, TConstArrayView<FVector3f> InRightEyeVertices, ETemplateVertexConversion InConversionType);
 
 	/** Updates the eye meshes visibility */
-	void SetEyeMeshesVisibility(bool bInVisible);
+	UE_API void SetEyeMeshesVisibility(bool bInVisible);
 
 	/** Updates the teeth mesh visibility */
-	void SetTeethMeshVisibility(bool bInVisible);
+	UE_API void SetTeethMeshVisibility(bool bInVisible);
 
 	/** Bake a transform into the vertices of the eye meshes */
-	void BakeEyeMeshesTransform(const FTransform& InTransform);
+	UE_API void BakeEyeMeshesTransform(const FTransform& InTransform);
 
 	/** Set the vertices of the teeth mesh */
-	void SetTeethMeshVertices(TConstArrayView<FVector3f> InNewVertices, ETemplateVertexConversion InConversionType) const;
+	UE_API void SetTeethMeshVertices(TConstArrayView<FVector3f> InNewVertices, ETemplateVertexConversion InConversionType) const;
 
 	/** Bake a transform into the vertices of the teeth meshes */
-	void BakeTeethMeshTransform(const FTransform& InTransform);
+	UE_API void BakeTeethMeshTransform(const FTransform& InTransform);
 
 	/** Resets the template mesh */
-	void ResetMeshes();
+	UE_API void ResetMeshes();
 
 	/** Convert a vector from one coordinate system to another */
-	static FVector ConvertVertex(const FVector& InVertex, ETemplateVertexConversion InConversionType);
+	static UE_API FVector ConvertVertex(const FVector& InVertex, ETemplateVertexConversion InConversionType);
 
 public:
 
 	/** Transform that can be used with the Bake functions to align the meshes with conformed data */
-	static FTransform UEToRigSpaceTransform;
+	static UE_API FTransform UEToRigSpaceTransform;
 
 public:
 
@@ -146,3 +148,5 @@ public:
 	/** Delegate called any time one of the mesh components is modified. This is mainly used to update component instances */
 	FSimpleMulticastDelegate OnTemplateMeshChanged;
 };
+
+#undef UE_API

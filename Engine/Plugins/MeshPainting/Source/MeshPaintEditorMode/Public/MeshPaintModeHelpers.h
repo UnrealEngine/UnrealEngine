@@ -5,6 +5,8 @@
 #include "EditorSubsystem.h"
 #include "MeshPaintModeHelpers.generated.h"
 
+#define UE_API MESHPAINTEDITORMODE_API
+
 class FMeshPaintParameters;
 class UImportVertexColorOptions;
 class UTexture2D;
@@ -36,27 +38,27 @@ enum class EMeshPaintActiveMode : uint8
 
 enum class EMeshPaintDataColorViewMode : uint8;
 
-class MESHPAINTEDITORMODE_API UMeshPaintModeSubsystem : public UEditorSubsystem
+class UMeshPaintModeSubsystem : public UEditorSubsystem
 {
 public:
 	/** Forces the Viewport Client to render using the given Viewport Color ViewMode */
-	void SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool);
+	UE_API void SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool);
 
 	/** Sets whether or not the viewport should be real time rendered */
-	void SetRealtimeViewport(FEditorViewportClient* ViewportClient, bool bRealtime);
+	UE_API void SetRealtimeViewport(FEditorViewportClient* ViewportClient, bool bRealtime);
 
 
 	/** Helper function to import Vertex Colors from a Texture to the specified MeshComponent (makes use of SImportVertexColorsOptions Widget) */
-	void ImportVertexColorsFromTexture(UMeshComponent* MeshComponent);
+	UE_API void ImportVertexColorsFromTexture(UMeshComponent* MeshComponent);
 
 	/** Imports vertex colors from a Texture to the specified Skeletal Mesh according to user-set options */
-	void ImportVertexColorsToSkeletalMesh(USkeletalMesh* SkeletalMesh, const UImportVertexColorOptions* Options, UTexture2D* Texture);
+	UE_API void ImportVertexColorsToSkeletalMesh(USkeletalMesh* SkeletalMesh, const UImportVertexColorOptions* Options, UTexture2D* Texture);
 
 	/** Helper function to import Vertex Colors from a the MeshPaintTexture on the mesh component */
-	void ImportVertexColorsFromMeshPaintTexture(UMeshComponent* MeshComponent);
+	UE_API void ImportVertexColorsFromMeshPaintTexture(UMeshComponent* MeshComponent);
 
 	/** Helper function to import the MeshPaintTexture on the mesh component from the vertex colors */
-	void ImportMeshPaintTextureFromVertexColors(UMeshComponent* MeshComponent);
+	UE_API void ImportMeshPaintTextureFromVertexColors(UMeshComponent* MeshComponent);
 
 	struct FPaintRay
 	{
@@ -67,24 +69,26 @@ public:
 	};
 
 
-	bool RetrieveViewportPaintRays(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI, TArray<FPaintRay>& OutPaintRays);
+	UE_API bool RetrieveViewportPaintRays(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI, TArray<FPaintRay>& OutPaintRays);
 
 	/** Imports vertex colors from a Texture to the specified Static Mesh according to user-set options */
-	void ImportVertexColorsToStaticMesh(UStaticMesh* StaticMesh, const UImportVertexColorOptions* Options, UTexture2D* Texture);
+	UE_API void ImportVertexColorsToStaticMesh(UStaticMesh* StaticMesh, const UImportVertexColorOptions* Options, UTexture2D* Texture);
 
 	/** Imports vertex colors from a Texture to the specified Static Mesh Component according to user-set options */
-	void ImportVertexColorsToStaticMeshComponent(UStaticMeshComponent* StaticMeshComponent, const UImportVertexColorOptions* Options, UTexture2D* Texture);
+	UE_API void ImportVertexColorsToStaticMeshComponent(UStaticMeshComponent* StaticMeshComponent, const UImportVertexColorOptions* Options, UTexture2D* Texture);
 
-	void PropagateVertexColors(const TArray<UStaticMeshComponent *> StaticMeshComponents);
-	bool CanPropagateVertexColors(TArray<UStaticMeshComponent*>& StaticMeshComponents, TArray<UStaticMesh*>& StaticMeshes, int32 NumInstanceVertexColorBytes);
-	void CopyVertexColors(const TArray<UStaticMeshComponent*> StaticMeshComponents, TArray<FPerComponentVertexColorData>& CopiedVertexColors);
-	bool CanCopyInstanceVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, int32 PaintingMeshLODIndex);
-	void PasteVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, TArray<FPerComponentVertexColorData>& CopiedColorsByComponent);
-	bool CanPasteInstanceVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, const TArray<FPerComponentVertexColorData>& CopiedColorsByComponent);
-	void RemovePerLODColors(const TArray<UMeshComponent*>& PaintableComponents);
+	UE_API void PropagateVertexColors(const TArray<UStaticMeshComponent *> StaticMeshComponents);
+	UE_API bool CanPropagateVertexColors(TArray<UStaticMeshComponent*>& StaticMeshComponents, TArray<UStaticMesh*>& StaticMeshes, int32 NumInstanceVertexColorBytes);
+	UE_API void CopyVertexColors(const TArray<UStaticMeshComponent*> StaticMeshComponents, TArray<FPerComponentVertexColorData>& CopiedVertexColors);
+	UE_API bool CanCopyInstanceVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, int32 PaintingMeshLODIndex);
+	UE_API void PasteVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, TArray<FPerComponentVertexColorData>& CopiedColorsByComponent);
+	UE_API bool CanPasteInstanceVertexColors(const TArray<UStaticMeshComponent*>& StaticMeshComponents, const TArray<FPerComponentVertexColorData>& CopiedColorsByComponent);
+	UE_API void RemovePerLODColors(const TArray<UMeshComponent*>& PaintableComponents);
 	
-	bool CanFixTextureColors(const TArray<UMeshComponent*>& Components);
-	void FixTextureColors(const TArray<UMeshComponent*>& Components);
+	UE_API bool CanFixTextureColors(const TArray<UMeshComponent*>& Components);
+	UE_API void FixTextureColors(const TArray<UMeshComponent*>& Components);
 
-	void SwapColors();
+	UE_API void SwapColors();
 };
+
+#undef UE_API

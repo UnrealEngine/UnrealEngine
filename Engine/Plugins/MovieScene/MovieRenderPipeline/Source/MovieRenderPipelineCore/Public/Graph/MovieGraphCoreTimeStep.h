@@ -9,6 +9,8 @@
 
 #include "MovieGraphCoreTimeStep.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class UMovieGraphEngineTimeStep;
 
@@ -19,27 +21,27 @@ class UMovieGraphEngineTimeStep;
  * shutter is open and break it into that many sub-samples. Subclasses must implement GetNextTemporalRangeIndex() to
  * indicate the index of the next temporal sub-sample. 
  */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphCoreTimeStep : public UMovieGraphTimeStepBase
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphCoreTimeStep : public UMovieGraphTimeStepBase
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphCoreTimeStep();
+	UE_API UMovieGraphCoreTimeStep();
 
 	// UMovieGraphTimeStepBase Interface
-	virtual void Initialize() override;
-	virtual void Shutdown() override;
-	virtual void TickProducingFrames() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void TickProducingFrames() override;
 	virtual FMovieGraphTimeStepData GetCalculatedTimeData() const override { return CurrentTimeStepData; }
-	virtual bool IsExpansionForTSRequired(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const override;
+	UE_API virtual bool IsExpansionForTSRequired(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const override;
 	// ~UMovieGraphTimeStepBase Interface
 
 protected:
 	/** Update CurrentFrameData.RangeShutterOpen and CurrentFrameData.RangeShutterClosed. */
-	virtual void UpdateShutterRanges();
+	UE_API virtual void UpdateShutterRanges();
 	
 	/** Update CurrentFrameData.TemporalRanges. */
-	virtual void UpdateTemporalRanges();
+	UE_API virtual void UpdateTemporalRanges();
 
 	/**
 	 * Gets the index of the next temporal range. The index returned should not be the index returned by the prior call
@@ -48,16 +50,16 @@ protected:
 	virtual int32 GetNextTemporalRangeIndex() const PURE_VIRTUAL(UMovieGraphCoreTimeStep::GetNextTemporalRangeIndex, return 0; );
 
 	/** Determines if the current sample being rendered is the last. */
-	virtual bool IsLastTemporalSample() const;
+	UE_API virtual bool IsLastTemporalSample() const;
 
 	/** Gets the number of samples that should be used in each frame. */
 	virtual int32 GetTemporalSampleCount() const PURE_VIRTUAL(UMovieGraphCoreTimeStep::UpdateTemporalSampleCount, return 0; ); 
 	
-	virtual void UpdateFrameMetrics();
-	virtual bool IsFirstTemporalSample() const;
-	virtual void ResetForEndOfOutputFrame();
-	virtual float GetBlendedMotionBlurAmount();
-	virtual int32 GetTemporalSampleCountFromConfig(UMovieGraphEvaluatedConfig* InConfig) const;
+	UE_API virtual void UpdateFrameMetrics();
+	UE_API virtual bool IsFirstTemporalSample() const;
+	UE_API virtual void ResetForEndOfOutputFrame();
+	UE_API virtual float GetBlendedMotionBlurAmount();
+	UE_API virtual int32 GetTemporalSampleCountFromConfig(UMovieGraphEvaluatedConfig* InConfig) const;
 
 protected:
 	/** This is the output data needed by the rest of MRQ to produce a frame. */
@@ -163,3 +165,5 @@ protected:
 	*/
 	bool bPrevWorldAllowTimeDilation = true;
 };
+
+#undef UE_API

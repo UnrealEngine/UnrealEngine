@@ -10,11 +10,13 @@
 
 #include "ToolPresetSettings.generated.h"
 
+#define UE_API TOOLPRESETEDITOR_API
+
 /**
  * Implements the settings for the PresetEditor.
  */
-UCLASS(EditorConfig = "UToolPresetUserSettings")
-class TOOLPRESETEDITOR_API UToolPresetUserSettings : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig = "UToolPresetUserSettings")
+class UToolPresetUserSettings : public UEditorConfigBase
 {
 	GENERATED_BODY()
 	
@@ -31,19 +33,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Interactive Tool Presets|Collections", meta = (EditorConfig))
 	bool bDefaultCollectionEnabled = true;
 
-	static void Initialize();
-	static UToolPresetUserSettings* Get();
+	static UE_API void Initialize();
+	static UE_API UToolPresetUserSettings* Get();
 
 private:
-	static TObjectPtr<UToolPresetUserSettings> Instance;
+	static UE_API TObjectPtr<UToolPresetUserSettings> Instance;
 };
 
 
 /**
  * Implements the settings for the Tool Project Preset Collections.
  */
-UCLASS(config = Editor)
-class TOOLPRESETEDITOR_API UToolPresetProjectSettings
+UCLASS(MinimalAPI, config = Editor)
+class UToolPresetProjectSettings
 	: public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -63,3 +65,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Interactive Tool Presets|Collections", meta = (AllowedClasses = "/Script/ToolPresetAsset.InteractiveToolsPresetCollectionAsset"))
 	TSet<FSoftObjectPath> LoadedPresetCollections;
 };
+
+#undef UE_API

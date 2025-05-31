@@ -51,7 +51,7 @@
 class SHorizontalBox;
 
 template <typename ItemType>
-class MEDIAIOEDITOR_API TMediaPermutationsSelectorBuilder
+class TMediaPermutationsSelectorBuilder
 {
 public:
 	static bool IdenticalProperty(FName ColumnName, ItemType Left, ItemType Right) { return Left == Right; }

@@ -11,12 +11,12 @@ class UMaterial;
 class UMaterialInterface;
 
 
-UCLASS(Blueprintable)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshApproximateSettings : public UHLODBuilderSettings
+UCLASS(MinimalAPI, Blueprintable)
+class UHLODBuilderMeshApproximateSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
 
 	/** Mesh approximation settings */
 	UPROPERTY(EditAnywhere, Category = HLOD, meta=(EditInline))
@@ -31,14 +31,14 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshApproximateSettings : publ
 /**
  * Build an approximated mesh using geometry from the provided actors
  */
-UCLASS(HideDropdown)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshApproximate : public UHLODBuilder
+UCLASS(MinimalAPI, HideDropdown)
+class UHLODBuilderMeshApproximate : public UHLODBuilder
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
-	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
 };
 
 

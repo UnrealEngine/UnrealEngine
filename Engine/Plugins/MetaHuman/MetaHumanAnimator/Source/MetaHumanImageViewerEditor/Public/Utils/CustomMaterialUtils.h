@@ -10,14 +10,16 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-class METAHUMANIMAGEVIEWEREDITOR_API CustomMaterialUtils
+#define UE_API METAHUMANIMAGEVIEWEREDITOR_API
+
+class CustomMaterialUtils
 {
 public:
 
-	static void SetupExpression(class UMaterialExpressionTextureObjectParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
-	static void SetupExpression(class UMaterialExpressionScalarParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
-	static void SetupExpression(class UMaterialExpressionVectorParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
-	static void SetupExpression(class UMaterialExpression* InExpression, const FName& InName, bool bInUseExternalSampler);
+	static UE_API void SetupExpression(class UMaterialExpressionTextureObjectParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
+	static UE_API void SetupExpression(class UMaterialExpressionScalarParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
+	static UE_API void SetupExpression(class UMaterialExpressionVectorParameter* InExpression, const FName& InName, bool bInUseExternalSampler);
+	static UE_API void SetupExpression(class UMaterialExpression* InExpression, const FName& InName, bool bInUseExternalSampler);
 
 	template<typename T>
 	static void AddInput(const FName& InName, UMaterial* InMaterial, UMaterialExpressionCustom* InCustomNode, bool bInUseExternalSampler = false)
@@ -41,7 +43,7 @@ public:
 	//		"ShowContours"	Scalar		If >0.5 overlay is applied
 	//		"DepthNear"		Scalar		Minium visible depth value
 	//		"DepthFar"		Scalar		Maximum visible depth value
-	static UMaterialInstanceDynamic* CreateMovieContourDepthMaterial(const FName& InName, bool bInUseExternalSampler, int32 InDepthComponent);
+	static UE_API UMaterialInstanceDynamic* CreateMovieContourDepthMaterial(const FName& InName, bool bInUseExternalSampler, int32 InDepthComponent);
 
 	// A material that can show depth data as a 3D mesh. Material parameters are:
 	//		"Movie"				Texture		Depth texture
@@ -54,5 +56,7 @@ public:
 	//		"InvExtrinsicRow1	Vector		The second row of the depth camera extrinsic matrix
 	//		"InvExtrinsicRow2	Vector		The third row of the depth camera extrinsic matrix
 	//		"InvExtrinsicRow3	Vector		The fourth row of the depth camera extrinsic matrix
-	static UMaterialInstanceDynamic* CreateDepthMeshMaterial(const FName& InName);
+	static UE_API UMaterialInstanceDynamic* CreateDepthMeshMaterial(const FName& InName);
 };
+
+#undef UE_API

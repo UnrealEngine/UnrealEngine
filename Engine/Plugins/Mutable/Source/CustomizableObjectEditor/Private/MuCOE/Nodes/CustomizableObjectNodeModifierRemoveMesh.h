@@ -6,14 +6,16 @@
 
 #include "CustomizableObjectNodeModifierRemoveMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierRemoveMesh : public UCustomizableObjectNodeModifierEditMeshSectionBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierRemoveMesh : public UCustomizableObjectNodeModifierEditMeshSectionBase
 {
 	GENERATED_BODY()
 
@@ -25,18 +27,19 @@ public:
 public:
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void PinConnectionListChanged(UEdGraphPin * Pin);
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin * Pin);
 
 	UEdGraphPin* RemoveMeshPin() const
 	{
 		return FindPin(TEXT("Remove Mesh"));
 	}
 
-	bool IsSingleOutputNode() const override;
+	UE_API bool IsSingleOutputNode() const override;
 };
 
+#undef UE_API

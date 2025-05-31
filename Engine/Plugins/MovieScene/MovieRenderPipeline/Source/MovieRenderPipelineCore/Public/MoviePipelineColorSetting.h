@@ -7,17 +7,19 @@
 #include "OpenColorIOColorSpace.h"
 #include "MoviePipelineColorSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineColorSetting : public UMoviePipelineSetting
+
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineColorSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
-	UMoviePipelineColorSetting();
+	UE_API UMoviePipelineColorSetting();
 public:
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "ColorSetting", "Color Output"); }
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
@@ -33,3 +35,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Misc")
 	bool bDisableToneCurve;
 };
+
+#undef UE_API

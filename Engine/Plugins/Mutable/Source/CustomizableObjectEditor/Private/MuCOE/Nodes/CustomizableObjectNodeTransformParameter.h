@@ -6,11 +6,13 @@
 
 #include "CustomizableObjectNodeTransformParameter.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTransformParameter : public UCustomizableObjectNodeParameter
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTransformParameter : public UCustomizableObjectNodeParameter
 {
 	GENERATED_BODY()
 
@@ -19,9 +21,11 @@ public:
 	FTransform DefaultValue = FTransform::Identity;
 
 	// Begin EdGraphNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 	
 };
+
+#undef UE_API

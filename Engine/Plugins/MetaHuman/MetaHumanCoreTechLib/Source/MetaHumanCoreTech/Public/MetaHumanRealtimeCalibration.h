@@ -4,26 +4,30 @@
 
 #include "CoreMinimal.h"
 
-class METAHUMANCORETECH_API FMetaHumanRealtimeCalibration
+#define UE_API METAHUMANCORETECH_API
+
+class FMetaHumanRealtimeCalibration
 {
 public:
 	
-	FMetaHumanRealtimeCalibration(const TArray<FName>& InProperties, const TArray<float>& InNeutralFrame, const float InAlpha);
+	UE_API FMetaHumanRealtimeCalibration(const TArray<FName>& InProperties, const TArray<float>& InNeutralFrame, const float InAlpha);
 
-	static TArray<FName> GetDefaultProperties();
+	static UE_API TArray<FName> GetDefaultProperties();
 
-	void SetProperties(const TArray<FName>& InProperties);
-	void SetAlpha(float Alpha);
-	void SetNeutralFrame(const TArray<float>& InNeutralFrame);
+	UE_API void SetProperties(const TArray<FName>& InProperties);
+	UE_API void SetAlpha(float Alpha);
+	UE_API void SetNeutralFrame(const TArray<float>& InNeutralFrame);
 	
-	bool ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame) const;
+	UE_API bool ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame) const;
 	
 private:
 
-	static TArray<FName> DefaultProperties;
+	static UE_API TArray<FName> DefaultProperties;
 	
 	TArray<FName> Properties;
 	TArray<float> NeutralFrame;
 	float Alpha = 1.0;
 
 };
+
+#undef UE_API

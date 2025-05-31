@@ -11,12 +11,12 @@ class UMaterial;
 class UMaterialInterface;
 
 
-UCLASS(Blueprintable)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshSimplifySettings : public UHLODBuilderSettings
+UCLASS(MinimalAPI, Blueprintable)
+class UHLODBuilderMeshSimplifySettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual uint32 GetCRC() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual uint32 GetCRC() const override;
 
 	/** Simplified mesh generation settings */
 	UPROPERTY(EditAnywhere, Category = HLOD)
@@ -31,14 +31,14 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshSimplifySettings : public 
 /**
  * Build a simplified mesh using geometry from the provided actors
  */
-UCLASS(HideDropdown)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshSimplify : public UHLODBuilder
+UCLASS(MinimalAPI, HideDropdown)
+class UHLODBuilderMeshSimplify : public UHLODBuilder
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
-	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
+	WORLDPARTITIONHLODUTILITIES_API virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
 };
 
 

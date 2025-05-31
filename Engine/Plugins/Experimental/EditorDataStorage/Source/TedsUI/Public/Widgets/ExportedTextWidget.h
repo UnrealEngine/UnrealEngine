@@ -8,6 +8,8 @@
 
 #include "ExportedTextWidget.generated.h"
 
+#define UE_API TEDSUI_API
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
@@ -15,34 +17,34 @@ namespace UE::Editor::DataStorage
 
 class UScriptStruct;
 
-UCLASS()
-class TEDSUI_API UExportedTextWidgetFactory : public UEditorDataStorageFactory
+UCLASS(MinimalAPI)
+class UExportedTextWidgetFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
 	virtual ~UExportedTextWidgetFactory() override = default;
 
-	virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
-struct TEDSUI_API FExportedTextWidgetConstructor : public FSimpleWidgetConstructor
+struct FExportedTextWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FExportedTextWidgetConstructor();
+	UE_API FExportedTextWidgetConstructor();
 	virtual ~FExportedTextWidgetConstructor() override = default;
 
-	virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
-	virtual const UE::Editor::DataStorage::Queries::FConditions* GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const override;
+	UE_API virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
+	UE_API virtual const UE::Editor::DataStorage::Queries::FConditions* GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const override;
 
-	virtual FText CreateWidgetDisplayNameText(
+	UE_API virtual FText CreateWidgetDisplayNameText(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const override;
 	
-	virtual TSharedPtr<SWidget> CreateWidget(
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
@@ -55,7 +57,9 @@ protected:
 };
 
 USTRUCT(meta = (DisplayName = "Exported text widget"))
-struct TEDSUI_API FExportedTextWidgetTag : public FEditorDataStorageTag
+struct FExportedTextWidgetTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

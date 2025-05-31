@@ -4,7 +4,9 @@
 
 #include "Control/Communication/ControlPacket.h"
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FControlMessage final
+#define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
+
+class FControlMessage final
 {
 public:
 
@@ -17,7 +19,7 @@ public:
         Invalid
     };
 
-    FControlMessage(FString InAddressPath, EType InType, TSharedPtr<FJsonObject> InBody);
+    UE_API FControlMessage(FString InAddressPath, EType InType, TSharedPtr<FJsonObject> InBody);
 
     FControlMessage(const FControlMessage& InOther) = default;
     FControlMessage(FControlMessage&& InOther) = default;
@@ -25,23 +27,23 @@ public:
     FControlMessage& operator=(const FControlMessage& InOther) = default;
     FControlMessage& operator=(FControlMessage&& InOther) = default;
 
-    static TProtocolResult<FControlMessage> Deserialize(const FControlPacket& InPacket);
-    static TProtocolResult<FControlPacket> Serialize(const FControlMessage& InMessage);
+    static UE_API TProtocolResult<FControlMessage> Deserialize(const FControlPacket& InPacket);
+    static UE_API TProtocolResult<FControlPacket> Serialize(const FControlMessage& InMessage);
 
-    void SetSessionId(FString InSessionId);
-    void SetTransactionId(uint32 InTransactionId);
-    void SetTimestamp(uint64 InTimestamp);
+    UE_API void SetSessionId(FString InSessionId);
+    UE_API void SetTransactionId(uint32 InTransactionId);
+    UE_API void SetTimestamp(uint64 InTimestamp);
 
-    const FString& GetSessionId() const;
-    const FString& GetAddressPath() const;
-    uint32 GetTransactionId() const;
-    uint64 GetTimestamp() const;
-    EType GetType() const;
-    const TSharedPtr<FJsonObject>& GetBody() const;
-    TSharedPtr<FJsonObject>& GetBody();
+    UE_API const FString& GetSessionId() const;
+    UE_API const FString& GetAddressPath() const;
+    UE_API uint32 GetTransactionId() const;
+    UE_API uint64 GetTimestamp() const;
+    UE_API EType GetType() const;
+    UE_API const TSharedPtr<FJsonObject>& GetBody() const;
+    UE_API TSharedPtr<FJsonObject>& GetBody();
 
-    const FString& GetErrorName() const;
-    const FString& GetErrorDescription() const;
+    UE_API const FString& GetErrorName() const;
+    UE_API const FString& GetErrorDescription() const;
 
 private:
 
@@ -51,7 +53,7 @@ private:
         FString Description = TEXT("");
     };
 
-    FControlMessage(FString InSessionId, 
+    UE_API FControlMessage(FString InSessionId, 
                     FString InAddressPath, 
                     uint32 InTransactionId, 
                     uint64 InTimestamp, 
@@ -59,8 +61,8 @@ private:
                     TSharedPtr<FJsonObject> InBody,
                     FErrorResponse InError);
 
-    static EType DeserializeType(FString InMessageTypeStr);
-    static FString SerializeType(EType InMessageType);
+    static UE_API EType DeserializeType(FString InMessageTypeStr);
+    static UE_API FString SerializeType(EType InMessageType);
 
     FString SessionId;
     FString AddressPath;
@@ -70,3 +72,5 @@ private:
     TSharedPtr<FJsonObject> Body;
     FErrorResponse Error;
 };
+
+#undef UE_API

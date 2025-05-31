@@ -4,20 +4,24 @@
 
 #include "MeshPaintStaticMeshAdapter.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForSplineMeshes
 
-class MESHPAINTINGTOOLSET_API FMeshPaintSplineMeshComponentAdapter : public FMeshPaintStaticMeshComponentAdapter
+class FMeshPaintSplineMeshComponentAdapter : public FMeshPaintStaticMeshComponentAdapter
 {
 public:
-	virtual bool InitializeVertexData() override;
+	UE_API virtual bool InitializeVertexData() override;
 };
 
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForSplineMeshesFactory
 
-class MESHPAINTINGTOOLSET_API FMeshPaintSplineMeshComponentAdapterFactory : public FMeshPaintStaticMeshComponentAdapterFactory
+class FMeshPaintSplineMeshComponentAdapterFactory : public FMeshPaintStaticMeshComponentAdapterFactory
 {
 public:
-	virtual TSharedPtr<IMeshPaintComponentAdapter> Construct(class UMeshComponent* InComponent, int32 MeshLODIndex) const override;
+	UE_API virtual TSharedPtr<IMeshPaintComponentAdapter> Construct(class UMeshComponent* InComponent, int32 MeshLODIndex) const override;
 };
+
+#undef UE_API

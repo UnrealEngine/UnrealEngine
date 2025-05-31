@@ -4,6 +4,8 @@
 
 #include "NavigationToolBinding.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class UActorComponent;
 
 namespace UE::SequenceNavigator
@@ -12,43 +14,45 @@ namespace UE::SequenceNavigator
 /**
  * Navigation Tool Item representing an Actor Component binding
  */
-class SEQUENCENAVIGATOR_API FNavigationToolComponent
+class FNavigationToolComponent
 	: public FNavigationToolBinding
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolComponent
 		, FNavigationToolBinding);
 
-	FNavigationToolComponent(INavigationTool& InTool
+	UE_API FNavigationToolComponent(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
 		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
 
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
-	virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	UE_API virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
 
-	virtual bool IsAllowedInTool() const override;
-	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
+	UE_API virtual bool IsAllowedInTool() const override;
+	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual bool CanReceiveParentVisibilityPropagation() const override { return false; }
-	virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) override;
+	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 
-	virtual FLinearColor GetItemTintColor() const override;
-	virtual TArray<FName> GetTags() const override;
+	UE_API virtual FLinearColor GetItemTintColor() const override;
+	UE_API virtual TArray<FName> GetTags() const override;
 
 	virtual bool ShowVisibility() const override { return true; }
-	virtual bool GetVisibility() const override;
-	virtual void OnVisibilityChanged(const bool bInNewVisibility) override;
+	UE_API virtual bool GetVisibility() const override;
+	UE_API virtual void OnVisibilityChanged(const bool bInNewVisibility) override;
 
 	//~ End INavigationToolItem
 
 	//~ Begin IRenameableExtension
-	virtual bool CanRename() const override;
-	virtual bool Rename(const FString& InName) override;
+	UE_API virtual bool CanRename() const override;
+	UE_API virtual bool Rename(const FString& InName) override;
 	//~ End IRenameableExtension
 
-	UActorComponent* GetComponent() const;
+	UE_API UActorComponent* GetComponent() const;
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

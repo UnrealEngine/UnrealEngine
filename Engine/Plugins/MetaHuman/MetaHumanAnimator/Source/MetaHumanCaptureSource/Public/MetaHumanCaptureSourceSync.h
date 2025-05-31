@@ -6,67 +6,69 @@
 
 #include "MetaHumanCaptureSourceSync.generated.h"
 
+#define UE_API METAHUMANCAPTURESOURCE_API
+
 namespace UE::MetaHuman
 {
 class FIngester;
 }
 
-UCLASS(BlueprintType)
-class METAHUMANCAPTURESOURCE_API UMetaHumanCaptureSourceSync
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanCaptureSourceSync
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMetaHumanCaptureSourceSync();
-	UMetaHumanCaptureSourceSync(FVTableHelper& Helper);
-	virtual ~UMetaHumanCaptureSourceSync();
+	UE_API UMetaHumanCaptureSourceSync();
+	UE_API UMetaHumanCaptureSourceSync(FVTableHelper& Helper);
+	UE_API virtual ~UMetaHumanCaptureSourceSync();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool CanStartup() const;
+	UE_API bool CanStartup() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool CanIngestTakes() const;
+	UE_API bool CanIngestTakes() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool CanCancel() const;
+	UE_API bool CanCancel() const;
 
 	/**
 	 * @brief Startup the MetaHuman|Footage Ingest API. Get information on the available takes based on the type of this Capture Source
 	 * @param bSynchronous If true, this will be a blocking function. Useful when initializing from blueprints or python
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	void Startup();
+	UE_API void Startup();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	TArray<FMetaHumanTakeInfo> Refresh();
+	UE_API TArray<FMetaHumanTakeInfo> Refresh();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	void SetTargetPath(const FString& InTargetIngestDirectory, const FString& InTargetFolderAssetPath);
+	UE_API void SetTargetPath(const FString& InTargetIngestDirectory, const FString& InTargetFolderAssetPath);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	void Shutdown();
+	UE_API void Shutdown();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool IsProcessing() const;
+	UE_API bool IsProcessing() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool IsCancelling() const;
+	UE_API bool IsCancelling() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	void CancelProcessing(const TArray<int32>& InTakeIdList);
+	UE_API void CancelProcessing(const TArray<int32>& InTakeIdList);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	int32 GetNumTakes() const;
+	UE_API int32 GetNumTakes() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	TArray<int32> GetTakeIds() const;
+	UE_API TArray<int32> GetTakeIds() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	bool GetTakeInfo(int32 InTakeId, FMetaHumanTakeInfo& OutTakeInfo) const;
+	UE_API bool GetTakeInfo(int32 InTakeId, FMetaHumanTakeInfo& OutTakeInfo) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Footage Ingest API")
-	TArray<FMetaHumanTake> GetTakes(const TArray<int32>& InTakeIdList);
+	UE_API TArray<FMetaHumanTake> GetTakes(const TArray<int32>& InTakeIdList);
 
 public:
 
@@ -124,7 +126,7 @@ public:
 	EMetaHumanCaptureDepthResolutionType DepthResolution = EMetaHumanCaptureDepthResolutionType::Full;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
 private:
@@ -134,3 +136,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCaptureSource> MetaHumanCaptureSource;
 };
+
+#undef UE_API

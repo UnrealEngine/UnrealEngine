@@ -6,33 +6,37 @@
 
 #include "CustomizableObjectNodeMeshMorphStackApplication.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMeshMorphStackApplication : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMeshMorphStackApplication : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType)const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TittleType)const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// Own interface
 	/** Fills the list with all the morphs */
-	TArray<FString> GetMorphList() const;
+	UE_API TArray<FString> GetMorphList() const;
 	
 	/** Returns the mesh pin. */
-	UEdGraphPin* GetMeshPin() const;
+	UE_API UEdGraphPin* GetMeshPin() const;
 
 	/** Returns the stack pin. */
-	UEdGraphPin* GetStackPin() const;
+	UE_API UEdGraphPin* GetStackPin() const;
 };
+
+#undef UE_API

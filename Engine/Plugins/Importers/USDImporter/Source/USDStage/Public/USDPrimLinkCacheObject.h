@@ -7,6 +7,8 @@
 
 #include "USDPrimLinkCacheObject.generated.h"
 
+#define UE_API USDSTAGE_API
+
 class FUsdPrimLinkCache;
 namespace UE
 {
@@ -18,21 +20,23 @@ namespace UE
  * from USDSchemas which is an RTTI-enabled module, but also to be owned by an independently
  * serializable UObject
  */
-UCLASS()
-class USDSTAGE_API UUsdPrimLinkCache : public UObject
+UCLASS(MinimalAPI)
+class UUsdPrimLinkCache : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UUsdPrimLinkCache();
+	UE_API UUsdPrimLinkCache();
 
 	// Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject interface
 
-	FUsdPrimLinkCache& GetInner();
-	const FUsdPrimLinkCache& GetInner() const;
+	UE_API FUsdPrimLinkCache& GetInner();
+	UE_API const FUsdPrimLinkCache& GetInner() const;
 
 private:
 	TPimplPtr<FUsdPrimLinkCache> Impl;
 };
+
+#undef UE_API

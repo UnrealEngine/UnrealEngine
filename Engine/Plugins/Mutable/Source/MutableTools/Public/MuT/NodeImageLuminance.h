@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Calculate the luminance of an image into a new single - channel image. */
-	class MUTABLETOOLS_API NodeImageLuminance : public NodeImage
+	class NodeImageLuminance : public NodeImage
 	{
 	public:
 
@@ -30,8 +32,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

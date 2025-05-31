@@ -6,20 +6,24 @@
 #include "Pipeline/PipelineData.h"
 #include "HAL/ThreadSafeBool.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 
 
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FNeutralFrameNode : public FNode
+class FNeutralFrameNode : public FNode
 {
 public:
 
-	FNeutralFrameNode(const FString& InName);
+	UE_API FNeutralFrameNode(const FString& InName);
 
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FThreadSafeBool bIsNeutralFrame = false;
 };
 
 }
+
+#undef UE_API

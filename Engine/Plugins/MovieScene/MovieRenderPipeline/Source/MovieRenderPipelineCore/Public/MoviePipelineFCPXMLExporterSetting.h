@@ -5,6 +5,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineFCPXMLExporterSetting.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 UENUM(BlueprintType)
 enum class FCPXMLExportDataSource : uint8
 {
@@ -12,8 +14,8 @@ enum class FCPXMLExportDataSource : uint8
 	SequenceData
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineFCPXMLExporter : public UMoviePipelineOutputBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineFCPXMLExporter : public UMoviePipelineOutputBase
 {
 	GENERATED_BODY()
 public:
@@ -28,9 +30,9 @@ public:
 #endif
 protected:
 	virtual bool HasFinishedExportingImpl() { return bHasFinishedExporting; }
-	virtual void BeginExportImpl() override;
+	UE_API virtual void BeginExportImpl() override;
 
-	bool EnsureWritableFile();
+	UE_API bool EnsureWritableFile();
 	bool bOverwriteFile;
 public:
 	/** File name format string override. If specified it will override the FileNameFormat from the Output setting. Can include folder prefixes, and format string tags ({sequence_name}, etc.) */
@@ -47,3 +49,5 @@ protected:
 
 	bool bHasFinishedExporting;
 };
+
+#undef UE_API

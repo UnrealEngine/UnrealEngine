@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeFloatArithmeticOp.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
@@ -23,22 +25,22 @@ enum class EFloatArithmeticOperation : uint8
 	E_Div	UMETA(DisplayName = "/")
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeFloatArithmeticOp : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeFloatArithmeticOp : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeFloatArithmeticOp();
+	UE_API UCustomizableObjectNodeFloatArithmeticOp();
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	virtual bool ShouldOverridePinNames() const override { return true; }
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// First Operand
 	UEdGraphPin* XPin() const
@@ -60,3 +62,4 @@ public:
 
 };
 
+#undef UE_API

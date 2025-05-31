@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeTexture.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class SOverlay;
@@ -58,8 +60,8 @@ public:
 };
 
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureBase : public UCustomizableObjectNode
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeTextureBase : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
@@ -68,15 +70,15 @@ public:
 	bool bCollapsed = true;
 
 	// Creates the SGraph Node widget for the thumbnail
-	TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	UE_API TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
 	/** */
 	virtual TObjectPtr<UTexture> GetTexture() PURE_VIRTUAL(UCustomizableObjectNodeTextureBase::GetTexture, return {};);
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTexture : public UCustomizableObjectNodeTextureBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTexture : public UCustomizableObjectNodeTextureBase
 {
 public:
 	GENERATED_BODY()
@@ -85,14 +87,16 @@ public:
 	TObjectPtr<UTexture2D> Texture = nullptr;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UCustomizableObjectNodeTextureBase interface
-	virtual TObjectPtr<UTexture> GetTexture() override;
+	UE_API virtual TObjectPtr<UTexture> GetTexture() override;
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 };
+
+#undef UE_API

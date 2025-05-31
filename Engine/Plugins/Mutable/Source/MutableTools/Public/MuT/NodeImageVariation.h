@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
     /** */
-    class MUTABLETOOLS_API NodeImageVariation : public NodeImage
+    class NodeImageVariation : public NodeImage
     {
 	public:
 
@@ -38,9 +40,10 @@ namespace mu
 
     private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 	
 	};
 
 }
 
+#undef UE_API

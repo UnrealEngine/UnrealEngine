@@ -6,43 +6,45 @@
 
 #include "MetaHumanDepthMeshComponent.generated.h"
 
-UCLASS()
-class METAHUMANIMAGEVIEWEREDITOR_API UMetaHumanDepthMeshComponent
+#define UE_API METAHUMANIMAGEVIEWEREDITOR_API
+
+UCLASS(MinimalAPI)
+class UMetaHumanDepthMeshComponent
 	: public UProceduralMeshComponent
 {
 	GENERATED_BODY()
 public:
 
-	UMetaHumanDepthMeshComponent(const FObjectInitializer& InObjectInitializer);
+	UE_API UMetaHumanDepthMeshComponent(const FObjectInitializer& InObjectInitializer);
 
 	//~ Begin UActorComponent Interface.
-	void OnRegister() override;
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void OnRegister() override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UActorComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& InLocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& InLocalToWorld) const override;
 	//~ End USceneComponent Interface.
 
 	/** Sets the texture with depth data to display the mesh */
-	void SetDepthTexture(class UTexture* InDepthTexture);
+	UE_API void SetDepthTexture(class UTexture* InDepthTexture);
 
 	/** Sets the camera calibration to calculate the placement of the depth mesh on the viewport */
-	void SetCameraCalibration(class UCameraCalibration* InCameraCalibration);
+	UE_API void SetCameraCalibration(class UCameraCalibration* InCameraCalibration);
 
 	/** Set the depth near and far planes to clamp the display of depth data */
-	void SetDepthRange(float InDepthNear, float InDepthFar);
+	UE_API void SetDepthRange(float InDepthNear, float InDepthFar);
 
 	/** Set the resolution of the depth mesh  */
-	void SetSize(int32 InWidth, int32 InHeight);
+	UE_API void SetSize(int32 InWidth, int32 InHeight);
 
 private:
 	/** Sets depth plane transform based on the depth far plane */
-	void SetDepthPlaneTransform(bool bInNotifyMaterial = false);
+	UE_API void SetDepthPlaneTransform(bool bInNotifyMaterial = false);
 
-	void UpdateMaterialDepth();
-	void UpdateMaterialTexture();
-	void UpdateMaterialCameraIntrinsics();
+	UE_API void UpdateMaterialDepth();
+	UE_API void UpdateMaterialTexture();
+	UE_API void UpdateMaterialCameraIntrinsics();
 
 private:
 
@@ -64,3 +66,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = DepthRange)
 	float DepthFar = 55.5f;
 };
+
+#undef UE_API

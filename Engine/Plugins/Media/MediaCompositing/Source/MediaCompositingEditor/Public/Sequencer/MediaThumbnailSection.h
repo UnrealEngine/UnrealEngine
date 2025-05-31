@@ -10,6 +10,8 @@
 #include "TrackEditorThumbnail/TrackEditorThumbnail.h"
 #include "UObject/GCObject.h"
 
+#define UE_API MEDIACOMPOSITINGEDITOR_API
+
 class FSlateTextureRenderTarget2DResource;
 class FTrackEditorThumbnailPool;
 class ISequencer;
@@ -22,7 +24,7 @@ class UMovieSceneMediaSection;
 /**
  * Implements a thumbnail section for media tracks.
  */
-class MEDIACOMPOSITINGEDITOR_API FMediaThumbnailSection
+class FMediaThumbnailSection
 	: public FGCObject
 	, public FThumbnailSection
 	, public ICustomThumbnailClient
@@ -36,16 +38,16 @@ public:
 	 * @param InThumbnailPool The thumbnail pool to use for drawing media frame thumbnails.
 	 * @param InSequencer The Sequencer object that owns this section.
 	 */
-	FMediaThumbnailSection(UMovieSceneMediaSection& InSection, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, TSharedPtr<ISequencer> InSequencer);
+	UE_API FMediaThumbnailSection(UMovieSceneMediaSection& InSection, TSharedPtr<FTrackEditorThumbnailPool> InThumbnailPool, TSharedPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FMediaThumbnailSection();
+	UE_API virtual ~FMediaThumbnailSection();
 
 public:
 
 	//~ FGCObject interface
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FMediaThumbnailSection");
@@ -55,26 +57,26 @@ public:
 
 	//~ FThumbnailSection interface
 
-	virtual FMargin GetContentPadding() const override;
-	virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
-	virtual FText GetSectionTitle() const override;
-	virtual void SetSingleTime(double GlobalTime) override;
-	virtual int32 OnPaintSection(FSequencerSectionPainter& InPainter) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const FGeometry& ClippedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual FMargin GetContentPadding() const override;
+	UE_API virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
+	UE_API virtual FText GetSectionTitle() const override;
+	UE_API virtual void SetSingleTime(double GlobalTime) override;
+	UE_API virtual int32 OnPaintSection(FSequencerSectionPainter& InPainter) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const FGeometry& ClippedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	// ISequencerSection interface
 
-	virtual void BeginResizeSection() override;
-	virtual void ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime) override;
-	virtual void BeginSlipSection() override;
-	virtual void SlipSection(FFrameNumber SlipTime) override;
+	UE_API virtual void BeginResizeSection() override;
+	UE_API virtual void ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime) override;
+	UE_API virtual void BeginSlipSection() override;
+	UE_API virtual void SlipSection(FFrameNumber SlipTime) override;
 
 public:
 
 	//~ ICustomThumbnailClient interface
 
-	virtual void Draw(FTrackEditorThumbnail& TrackEditorThumbnail) override;
-	virtual void Setup() override;
+	UE_API virtual void Draw(FTrackEditorThumbnail& TrackEditorThumbnail) override;
+	UE_API virtual void Setup() override;
 
 protected:
 
@@ -84,7 +86,7 @@ protected:
 	 * @param InPainter The object that paints the geometry.
 	 * @param SectionSize The size of the section (in local coordinates).
 	 */
-	void DrawFilmBorder(FSequencerSectionPainter& InPainter, FVector2D SectionSize) const;
+	UE_API void DrawFilmBorder(FSequencerSectionPainter& InPainter, FVector2D SectionSize) const;
 
 	/**
 	 * Draw indicators for where the media source is looping.
@@ -92,10 +94,10 @@ protected:
 	 * @param InPainter The object that paints the geometry.
 	 * @param SectionSize The size of the section (in local coordinates).
 	 */
-	void DrawLoopIndicators(FSequencerSectionPainter& InPainter, FTimespan MediaDuration, FVector2D SectionSize) const;
+	UE_API void DrawLoopIndicators(FSequencerSectionPainter& InPainter, FTimespan MediaDuration, FVector2D SectionSize) const;
 
 	/** Draw the caching state of the given media samples. */
-	void DrawSampleStates(FSequencerSectionPainter& InPainter, FTimespan MediaDuration, FVector2D SectionSize, const TRangeSet<FTimespan>& RangeSet, const FLinearColor& Color) const;
+	UE_API void DrawSampleStates(FSequencerSectionPainter& InPainter, FTimespan MediaDuration, FVector2D SectionSize, const TRangeSet<FTimespan>& RangeSet, const FLinearColor& Color) const;
 
 	/**
 	 * Draw the info about the current media.
@@ -104,34 +106,34 @@ protected:
 	 * @param MediaPlayer		The player to get media info from.
 	 * @param SectionSize		The size of the section (in local coordinates).
 	 */
-	void DrawMediaInfo(FSequencerSectionPainter& InPainter, UMediaPlayer* MediaPlayer, FVector2D SectionSize) const;
+	UE_API void DrawMediaInfo(FSequencerSectionPainter& InPainter, UMediaPlayer* MediaPlayer, FVector2D SectionSize) const;
 
 	/**
 	 * Helper function to get the media source.
 	 */
-	UMediaSource* GetMediaSource() const;
+	UE_API UMediaSource* GetMediaSource() const;
 
 	/**
 	 * Get the media player that is used by the evaluation template.
 	 *
 	 * @return The media player, or nullptr if not found.
 	 */
-	UMediaPlayer* GetTemplateMediaPlayer() const;
+	UE_API UMediaPlayer* GetTemplateMediaPlayer() const;
 
 	/**
 	 * Helper function to copy a texture.
 	 */
-	void CopyTexture(FSlateTextureRenderTarget2DResource* RenderTarget, FTextureReferenceRHIRef SourceTexture);
+	UE_API void CopyTexture(FSlateTextureRenderTarget2DResource* RenderTarget, FTextureReferenceRHIRef SourceTexture);
 
 private:
 	/** Called when sequencer begins scrubbing. */
-	void OnBeginScrubbingEvent();
+	UE_API void OnBeginScrubbingEvent();
 
 	/** Called when sequencer ends scrubbing. */
-	void OnEndScrubbingEvent();
+	UE_API void OnEndScrubbingEvent();
 
 	/** Update cached information from the player. (called every tick) */
-	void UpdateCachedMediaInfo(const UMediaPlayer* InMediaPlayer);
+	UE_API void UpdateCachedMediaInfo(const UMediaPlayer* InMediaPlayer);
 	
 	/** The section object that owns this section. */
 	TWeakObjectPtr<UMovieSceneMediaSection> SectionPtr;
@@ -151,3 +153,5 @@ private:
 	/** True if the sequencer is currently scrubbing. */
 	bool bIsSequencerScrubbing = false;
 };
+
+#undef UE_API

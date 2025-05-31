@@ -5,15 +5,17 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API BASECHARACTERFXEDITOR_API
+
 class FLayoutExtender;
 
-class BASECHARACTERFXEDITOR_API FBaseCharacterFXEditorModule : public IModuleInterface
+class FBaseCharacterFXEditorModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	// Used by the EditorUISubsystem
 	DECLARE_EVENT_OneParam(FExampleCharacterFXEditorModule, FOnRegisterLayoutExtensions, FLayoutExtender&);
@@ -24,3 +26,5 @@ private:
 	FOnRegisterLayoutExtensions	RegisterLayoutExtensions;
 
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 
 #include "MetaHumanServiceRequest.generated.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 class FSharedBuffer;
 
 // service results that can be used by all services
@@ -86,7 +88,7 @@ namespace UE::MetaHuman
 
 		NOTE: This class is not intended to be used directly (and indeed it can't)
 	*/
-	class METAHUMANSDKEDITOR_API FMetaHumanServiceRequestBase : public TSharedFromThis<FMetaHumanServiceRequestBase, ESPMode::ThreadSafe>
+	class FMetaHumanServiceRequestBase : public TSharedFromThis<FMetaHumanServiceRequestBase, ESPMode::ThreadSafe>
 	{
 		friend class FRequestContextBase;
 	public:		
@@ -107,9 +109,9 @@ namespace UE::MetaHuman
 		// the subclass is expected to package this into a adapter and forward to a service specific user delegate
 		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr MaybeContext) = 0;
 		// create a request, but don't start executing it
-		TSharedPtr<IHttpRequest> CreateRequest(FRequestContextBasePtr Context);
+		UE_API TSharedPtr<IHttpRequest> CreateRequest(FRequestContextBasePtr Context);
 		// Create and execute a request directly
-		void ExecuteRequestAsync(FRequestContextBasePtr Context);
+		UE_API void ExecuteRequestAsync(FRequestContextBasePtr Context);
 		// can be overriden in the subclass if a context is needed
 		// should always be super:: invoked
 		virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext)
@@ -119,3 +121,5 @@ namespace UE::MetaHuman
 		}
 	};
 }
+
+#undef UE_API

@@ -5,8 +5,8 @@
 #include "BaseTools/BaseBrushTool.h"
 #include "BaseMeshPaintingToolProperties.generated.h"
 
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshPaintingToolProperties : public UBrushBaseProperties
+UCLASS(MinimalAPI)
+class UMeshPaintingToolProperties : public UBrushBaseProperties
 {
 	GENERATED_BODY()
 

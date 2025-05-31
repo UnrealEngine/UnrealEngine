@@ -4,8 +4,10 @@
 
 #include "LevelSequenceEditorSettings.generated.h"
 
+#define UE_API LEVELSEQUENCEEDITOR_API
+
 USTRUCT()
-struct LEVELSEQUENCEEDITOR_API FLevelSequencePropertyTrackSettings
+struct FLevelSequencePropertyTrackSettings
 {
 	GENERATED_BODY()
 
@@ -20,7 +22,7 @@ struct LEVELSEQUENCEEDITOR_API FLevelSequencePropertyTrackSettings
 
 
 USTRUCT()
-struct LEVELSEQUENCEEDITOR_API FLevelSequenceTrackSettings
+struct FLevelSequenceTrackSettings
 {
 	GENERATED_BODY()
 
@@ -49,15 +51,15 @@ struct LEVELSEQUENCEEDITOR_API FLevelSequenceTrackSettings
 /**
  * Level Sequence Editor settings.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class LEVELSEQUENCEEDITOR_API ULevelSequenceEditorSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class ULevelSequenceEditorSettings
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	ULevelSequenceEditorSettings(const FObjectInitializer& ObjectInitializer);
+	UE_API ULevelSequenceEditorSettings(const FObjectInitializer& ObjectInitializer);
 
 	/** Specifies class properties for which movie scene tracks will be created automatically. */
 	UPROPERTY(config, EditAnywhere, Category=Tracks)
@@ -75,8 +77,8 @@ public:
 /**
  * Level Sequence With Shots Settings.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class LEVELSEQUENCEEDITOR_API ULevelSequenceWithShotsSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class ULevelSequenceWithShotsSettings
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -111,3 +113,4 @@ public:
 	bool bInstanceSubSequences;
 };
 
+#undef UE_API

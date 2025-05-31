@@ -7,6 +7,8 @@
 
 #include "UsdWrappers/ForwardDeclarations.h"
 
+#define UE_API USDSTAGE_API
+
 class AUsdStageActor;
 class FScopedBlockMonitoringChangesForTransaction;
 class FUsdInfoCache;
@@ -24,62 +26,62 @@ namespace UE
 /**
  * Builds and maintains the level sequence and subsequences for a Usd Stage
  */
-class USDSTAGE_API FUsdLevelSequenceHelper
+class FUsdLevelSequenceHelper
 {
 public:
-	FUsdLevelSequenceHelper();
-	virtual ~FUsdLevelSequenceHelper();
+	UE_API FUsdLevelSequenceHelper();
+	UE_API virtual ~FUsdLevelSequenceHelper();
 
 	// Copy semantics are there for convenience only. Copied FUsdLevelSequenceHelper are empty and require a call to Init().
-	FUsdLevelSequenceHelper(const FUsdLevelSequenceHelper& Other);
-	FUsdLevelSequenceHelper& operator=(const FUsdLevelSequenceHelper& Other);
+	UE_API FUsdLevelSequenceHelper(const FUsdLevelSequenceHelper& Other);
+	UE_API FUsdLevelSequenceHelper& operator=(const FUsdLevelSequenceHelper& Other);
 
-	FUsdLevelSequenceHelper(FUsdLevelSequenceHelper&& Other);
-	FUsdLevelSequenceHelper& operator=(FUsdLevelSequenceHelper&& Other);
+	UE_API FUsdLevelSequenceHelper(FUsdLevelSequenceHelper&& Other);
+	UE_API FUsdLevelSequenceHelper& operator=(FUsdLevelSequenceHelper&& Other);
 
 public:
 	/** Creates the main level sequence and subsequences from the usd stage layers */
-	ULevelSequence* Init(const UE::FUsdStage& UsdStage);
+	UE_API ULevelSequence* Init(const UE::FUsdStage& UsdStage);
 
 	/** Allows serialization for transaction support */
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Sets the asset cache to use when fetching assets and asset info required for the level sequence animation, like UAnimSequences */
 	UE_DEPRECATED(5.5, "Use SetPrimLinkCache instead")
-	void SetInfoCache(TSharedPtr<FUsdInfoCache> InInfoCache);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API void SetInfoCache(TSharedPtr<FUsdInfoCache> InInfoCache);
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache);
 
 	/** Sets the BBoxCache to use when importing bound animations for prims. Needed for importing, where we don't have a stage actor to take the
 	 * BBoxCache from */
-	void SetBBoxCache(TSharedPtr<UE::FUsdGeomBBoxCache> InBBoxCache);
+	UE_API void SetBBoxCache(TSharedPtr<UE::FUsdGeomBBoxCache> InBBoxCache);
 
 	/* Returns true if we have at least one possessable or a reference to a subsequence */
-	bool HasData() const;
+	UE_API bool HasData() const;
 
 	/** Call this whenever the stage actor is renamed, to replace the possessable binding with a new one */
-	void OnStageActorRenamed();
+	UE_API void OnStageActorRenamed();
 
 	/** Resets the helper, abandoning all managed LevelSequences */
-	void Clear();
+	UE_API void Clear();
 
 	/** Creates the time track for the StageActor. This will also set the root handling mode to the provided actor's, if any */
-	void BindToUsdStageActor(AUsdStageActor* StageActor);
-	void UnbindFromUsdStageActor();
+	UE_API void BindToUsdStageActor(AUsdStageActor* StageActor);
+	UE_API void UnbindFromUsdStageActor();
 
 	/**
 	 * Gets the current root motion handling mode.
 	 * We use this to prevent animation that has already been baked into AnimSequences as root joint motion from also
 	 * being parsed as LevelSequence tracks.
 	 */
-	EUsdRootMotionHandling GetRootMotionHandling() const;
+	UE_API EUsdRootMotionHandling GetRootMotionHandling() const;
 
 	/**
 	 * Sets the current root motion handling mode.
 	 */
-	void SetRootMotionHandling(EUsdRootMotionHandling NewValue);
+	UE_API void SetRootMotionHandling(EUsdRootMotionHandling NewValue);
 
 	/**
 	 * Adds the necessary tracks for a given prim to the level sequence.
@@ -90,35 +92,35 @@ public:
 	 * We'll check the prim for animated bounds and add bounds tracks, unless bHasAnimatedBounds
 	 * already provides whether the prim has animated bounds or not.
 	 */
-	void AddPrim(UUsdPrimTwin& PrimTwin, bool bForceVisibilityTracks = false, TOptional<bool> HasAnimatedBounds = {});
+	UE_API void AddPrim(UUsdPrimTwin& PrimTwin, bool bForceVisibilityTracks = false, TOptional<bool> HasAnimatedBounds = {});
 
 	/** Removes any track associated with this prim */
-	void RemovePrim(const UUsdPrimTwin& PrimTwin);
+	UE_API void RemovePrim(const UUsdPrimTwin& PrimTwin);
 
-	void UpdateControlRigTracks(UUsdPrimTwin& PrimTwin);
+	UE_API void UpdateControlRigTracks(UUsdPrimTwin& PrimTwin);
 
 	/** Blocks updating the level sequences & tracks from object changes. */
-	void StartMonitoringChanges();
-	void StopMonitoringChanges();
-	void BlockMonitoringChangesForThisTransaction();
+	UE_API void StartMonitoringChanges();
+	UE_API void StopMonitoringChanges();
+	UE_API void BlockMonitoringChangesForThisTransaction();
 
-	ULevelSequence* GetMainLevelSequence() const;
-	TArray<ULevelSequence*> GetSubSequences() const;
+	UE_API ULevelSequence* GetMainLevelSequence() const;
+	UE_API TArray<ULevelSequence*> GetSubSequences() const;
 
 	DECLARE_EVENT_OneParam(FUsdLevelSequenceHelper, FOnSkelAnimationBaked, const FString& /*SkeletonPrimPath*/);
-	FOnSkelAnimationBaked& GetOnSkelAnimationBaked();
+	UE_API FOnSkelAnimationBaked& GetOnSkelAnimationBaked();
 
 private:
 	friend class FScopedBlockMonitoringChangesForTransaction;
 	TUniquePtr<FUsdLevelSequenceHelperImpl> UsdSequencerImpl;
 };
 
-class USDSTAGE_API FScopedBlockMonitoringChangesForTransaction final
+class FScopedBlockMonitoringChangesForTransaction final
 {
 public:
-	explicit FScopedBlockMonitoringChangesForTransaction(FUsdLevelSequenceHelper& InHelper);
-	explicit FScopedBlockMonitoringChangesForTransaction(FUsdLevelSequenceHelperImpl& InHelperImpl);
-	~FScopedBlockMonitoringChangesForTransaction();
+	UE_API explicit FScopedBlockMonitoringChangesForTransaction(FUsdLevelSequenceHelper& InHelper);
+	UE_API explicit FScopedBlockMonitoringChangesForTransaction(FUsdLevelSequenceHelperImpl& InHelperImpl);
+	UE_API ~FScopedBlockMonitoringChangesForTransaction();
 
 	FScopedBlockMonitoringChangesForTransaction() = delete;
 	FScopedBlockMonitoringChangesForTransaction(const FScopedBlockMonitoringChangesForTransaction&) = delete;
@@ -130,3 +132,5 @@ private:
 	FUsdLevelSequenceHelperImpl& HelperImpl;
 	bool bStoppedMonitoringChanges = false;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Dataflow/DataflowContent.h"
 #include "InputBehaviorSet.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class FDataflowEditorToolkit;
 class ADataflowActor;
 class UTransformProxy;
@@ -16,25 +18,25 @@ class FTransformGizmoDataBinder;
 class FDataflowPreviewSceneBase;
 class UInputBehaviorSet;
 
-class DATAFLOWEDITOR_API FDataflowSimulationViewportClient : public FDataflowEditorViewportClientBase
+class FDataflowSimulationViewportClient : public FDataflowEditorViewportClientBase
 {
 
 public:
 	using Super = FDataflowEditorViewportClientBase;
 
-	FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
+	UE_API FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
 
-	virtual ~FDataflowSimulationViewportClient();
+	UE_API virtual ~FDataflowSimulationViewportClient();
 
 	/** Set the data flow toolkit used to create the client*/
-	void SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> DataflowToolkit);
+	UE_API void SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> DataflowToolkit);
 	
 	/** Get the data flow toolkit  */
 	const TWeakPtr<FDataflowEditorToolkit>& GetDataflowEditorToolkit() const { return DataflowEditorToolkitPtr; }
 
 	/** Set the tool command list */
-	void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
+	UE_API void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
 
 	// FGCObject Interface
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowSimulationViewportClient"); }
@@ -45,13 +47,13 @@ public:
 private:
 
 	// FDataflowEditorViewportClientBase
-	virtual void OnViewportClicked(HHitProxy* HitProxy) override;
+	UE_API virtual void OnViewportClicked(HHitProxy* HitProxy) override;
 
 	// FEditorViewportClient interface
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
-	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
+	UE_API virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 
 	/** Toolkit used to create the viewport client */
 	TWeakPtr<FDataflowEditorToolkit> DataflowEditorToolkitPtr = nullptr;
@@ -62,3 +64,5 @@ private:
 	/** Flag to enable scene ticking from the client */
 	bool bEnableSceneTicking = false;
 };
+
+#undef UE_API

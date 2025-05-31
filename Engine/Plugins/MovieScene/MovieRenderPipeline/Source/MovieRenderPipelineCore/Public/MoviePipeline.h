@@ -39,24 +39,24 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FMoviePipelineFinishedNative, UMoviePipelin
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMoviePipelineFinished, UMoviePipeline*, MoviePipeline, bool, bFatalError);
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipeline : public UMoviePipelineBase
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipeline : public UMoviePipelineBase
 {
 	GENERATED_BODY()
 	
 public:
-	UMoviePipeline();
+	MOVIERENDERPIPELINECORE_API UMoviePipeline();
 
 	/** 
 	* Initialize the movie pipeline with the specified settings. This kicks off the rendering process. 
 	* @param InJob	- This contains settings and sequence to render this Movie Pipeline with.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void Initialize(UMoviePipelineExecutorJob* InJob);
+	MOVIERENDERPIPELINECORE_API void Initialize(UMoviePipelineExecutorJob* InJob);
 
 	// UMoviePipelineBase Interface
-	virtual void RequestShutdownImpl(bool bIsError) override;
-	virtual void ShutdownImpl(bool bError ) override;
+	MOVIERENDERPIPELINECORE_API virtual void RequestShutdownImpl(bool bIsError) override;
+	MOVIERENDERPIPELINECORE_API virtual void ShutdownImpl(bool bError ) override;
 	virtual bool IsShutdownRequestedImpl() const override { return bShutdownRequested; }
 	virtual EMovieRenderPipelineState GetPipelineStateImpl() const override { return PipelineState; }
 	virtual bool IsPostShotCallbackNeeded() const override { return IsFlushDiskWritesPerShot(); }
@@ -93,7 +93,7 @@ public:
 	* configurations which can contain their own settings.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	UMoviePipelinePrimaryConfig* GetPipelinePrimaryConfig() const;
+	MOVIERENDERPIPELINECORE_API UMoviePipelinePrimaryConfig* GetPipelinePrimaryConfig() const;
 	
 public:
 	ULevelSequence* GetTargetSequence() const { return TargetSequence; }
@@ -111,23 +111,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UMoviePipelineExecutorJob* GetCurrentJob() const { return CurrentJob; }
 
-	FMoviePipelineOutputData GetOutputDataParams();
+	MOVIERENDERPIPELINECORE_API FMoviePipelineOutputData GetOutputDataParams();
 
-	void GetSidecarCameraData(UMoviePipelineExecutorShot* InShot, int32 InCameraIndex, FMinimalViewInfo& OutViewInfo, class UCameraComponent** OutCameraComponent) const;
-	bool GetSidecarCameraViewPoints(UMoviePipelineExecutorShot* InShot, TArray<FVector>& OutSidecarViewLocations, TArray<FRotator>& OutSidecarViewRotations) const;
+	MOVIERENDERPIPELINECORE_API void GetSidecarCameraData(UMoviePipelineExecutorShot* InShot, int32 InCameraIndex, FMinimalViewInfo& OutViewInfo, class UCameraComponent** OutCameraComponent) const;
+	MOVIERENDERPIPELINECORE_API bool GetSidecarCameraViewPoints(UMoviePipelineExecutorShot* InShot, TArray<FVector>& OutSidecarViewLocations, TArray<FRotator>& OutSidecarViewRotations) const;
 
 	/** Gets any cached overscan for the specified camera, or 0 if no cached overscan was found */
-	float GetCachedCameraOverscan(int32 InCameraIndex) const;
+	MOVIERENDERPIPELINECORE_API float GetCachedCameraOverscan(int32 InCameraIndex) const;
 
 	/** Gets whether there is a cached overscan value for the specified camera */
-	bool HasCachedCameraOverscan(int32 InCameraIndex) const;
+	MOVIERENDERPIPELINECORE_API bool HasCachedCameraOverscan(int32 InCameraIndex) const;
 
 	/** Caches the provided overscan value for the specified camera */
-	void CacheCameraOverscan(int32 InCameraIndex, float InCameraOverscan);
+	MOVIERENDERPIPELINECORE_API void CacheCameraOverscan(int32 InCameraIndex, float InCameraOverscan);
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
 	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
-	void WarnAboutAnimatedOverscan(float InInitialOverscan);
+	MOVIERENDERPIPELINECORE_API void WarnAboutAnimatedOverscan(float InInitialOverscan);
 	
 #if WITH_EDITOR
 	const FMovieSceneExportMetadata& GetOutputMetadata() const { return OutputMetadata; }
@@ -135,13 +135,13 @@ public:
 
 public:
 #if WITH_EDITOR
-	void AddFrameToOutputMetadata(const FString& ClipName, const FString& ImageSequenceFileName, const FMoviePipelineFrameOutputState& FrameOutputState, const FString& Extension, const bool bHasAlpha);
+	MOVIERENDERPIPELINECORE_API void AddFrameToOutputMetadata(const FString& ClipName, const FString& ImageSequenceFileName, const FMoviePipelineFrameOutputState& FrameOutputState, const FString& Extension, const bool bHasAlpha);
 #endif
-	void AddOutputFuture(TFuture<bool>&& OutputFuture, const MoviePipeline::FMoviePipelineOutputFutureData& InData);
+	MOVIERENDERPIPELINECORE_API void AddOutputFuture(TFuture<bool>&& OutputFuture, const MoviePipeline::FMoviePipelineOutputFutureData& InData);
 
-	void ProcessOutstandingFinishedFrames();
-	void ProcessOutstandingFutures();
-	void OnSampleRendered(TUniquePtr<FImagePixelData>&& OutputSample);
+	MOVIERENDERPIPELINECORE_API void ProcessOutstandingFinishedFrames();
+	MOVIERENDERPIPELINECORE_API void ProcessOutstandingFutures();
+	MOVIERENDERPIPELINECORE_API void OnSampleRendered(TUniquePtr<FImagePixelData>&& OutputSample);
 	const MoviePipeline::FAudioState& GetAudioState() const { return AudioState; }
 	void SetFlushDiskWritesPerShot(const bool bFlushWrites) { bFlushDiskWritesPerShot = bFlushWrites; }
 	bool IsFlushDiskWritesPerShot() const { return bFlushDiskWritesPerShot; }
@@ -165,7 +165,7 @@ public:
 		return Result;
 	}
 
-	TArray<UMoviePipelineSetting*> FindSettingsForShot(TSubclassOf<UMoviePipelineSetting> InSetting, const UMoviePipelineExecutorShot* InShot) const;
+	MOVIERENDERPIPELINECORE_API TArray<UMoviePipelineSetting*> FindSettingsForShot(TSubclassOf<UMoviePipelineSetting> InSetting, const UMoviePipelineExecutorShot* InShot) const;
 
 	/**
 	* Resolves the provided InFormatString by converting {format_strings} into settings provided by the primary config.
@@ -179,7 +179,7 @@ public:
 	* @param	InFrameNumberOffset	(optional) Frame offset of the frame we want the filename for, if not the current frame
 	*								as specified in InOutputState
 	*/
-	void ResolveFilenameFormatArguments(const FString& InFormatString, const TMap<FString, FString>& InFormatOverrides, FString& OutFinalPath, FMoviePipelineFormatArgs& OutFinalFormatArgs, const FMoviePipelineFrameOutputState* InOutputState=nullptr, const int32 InFrameNumberOffset=0) const;
+	MOVIERENDERPIPELINECORE_API void ResolveFilenameFormatArguments(const FString& InFormatString, const TMap<FString, FString>& InFormatOverrides, FString& OutFinalPath, FMoviePipelineFormatArgs& OutFinalFormatArgs, const FMoviePipelineFrameOutputState* InOutputState=nullptr, const int32 InFrameNumberOffset=0) const;
 
 	/**
 	* Allows initialization of some viewport-related arguments that aren't related to the job. Needs to
@@ -192,82 +192,82 @@ protected:
 	* This function should be called by the Executor when execution has finished (this should still be called in the event of an error)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	virtual void OnMoviePipelineFinishedImpl();
+	MOVIERENDERPIPELINECORE_API virtual void OnMoviePipelineFinishedImpl();
 private:
 
 	/** Instantiate our Debug UI Widget and initialize it to ourself. */
-	void LoadDebugWidget();
+	MOVIERENDERPIPELINECORE_API void LoadDebugWidget();
 	
 	/** Called before the Engine ticks for the given frame. We use this to calculate delta times that the frame should use. */
-	void OnEngineTickBeginFrame();
+	MOVIERENDERPIPELINECORE_API void OnEngineTickBeginFrame();
 	
 	/** Called after the Engine has ticked for a given frame. Everything in the world has been updated by now so we can submit things to render. */
-	void OnEngineTickEndFrame();
+	MOVIERENDERPIPELINECORE_API void OnEngineTickEndFrame();
 
-	void ValidateSequenceAndSettings() const;
+	MOVIERENDERPIPELINECORE_API void ValidateSequenceAndSettings() const;
 
 
 	/** Runs the per-tick logic when doing the ProducingFrames state. */
-	void TickProducingFrames();
+	MOVIERENDERPIPELINECORE_API void TickProducingFrames();
 
-	void ProcessEndOfCameraCut(UMoviePipelineExecutorShot* InCameraCut);
+	MOVIERENDERPIPELINECORE_API void ProcessEndOfCameraCut(UMoviePipelineExecutorShot* InCameraCut);
 
 
 	/** Called once when first moving to the Finalize state. */
-	void BeginFinalize();
+	MOVIERENDERPIPELINECORE_API void BeginFinalize();
 	/** Called once when first moving to the Export state. */
-	void BeginExport();
+	MOVIERENDERPIPELINECORE_API void BeginExport();
 
 	/** Attempts to start an Unreal Insights capture to a file on disk adjacent to the movie output. */
-	void StartUnrealInsightsCapture();
+	MOVIERENDERPIPELINECORE_API void StartUnrealInsightsCapture();
 	/** Attempts to stop an already started Unreal Insights capture. */
-	void StopUnrealInsightsCapture();
+	MOVIERENDERPIPELINECORE_API void StopUnrealInsightsCapture();
 
 	/** 
 	* Runs the per-tick logic when doing the Finalize state.
 	*
 	* @param bInForceFinish		If true, this function will not return until all Output Containers say they have finalized.
 	*/
-	void TickFinalizeOutputContainers(const bool bInForceFinish);
+	MOVIERENDERPIPELINECORE_API void TickFinalizeOutputContainers(const bool bInForceFinish);
 	/** 
 	* Runs the per-tick logic when doing the Export state. This is spread over multiple ticks to allow non-blocking background 
 	* processes (such as extra encoding).
 	*
 	* @param bInForceFinish		If true, this function will not return until all exports say they have finished.
 	*/
-	void TickPostFinalizeExport(const bool bInForceFinish);
+	MOVIERENDERPIPELINECORE_API void TickPostFinalizeExport(const bool bInForceFinish);
 
 	/** Return true if we should early out of the TickProducingFrames function. Decrements the remaining number of steps when false. */
-	bool DebugFrameStepPreTick();
+	MOVIERENDERPIPELINECORE_API bool DebugFrameStepPreTick();
 	/** Returns true if we are idling because of debug frame stepping. */
-	bool IsDebugFrameStepIdling() const;
+	MOVIERENDERPIPELINECORE_API bool IsDebugFrameStepIdling() const;
 
 	/** Debugging/Information. Don't hinge any logic on this as it will get called multiple times per frame in some cases. */
-	void OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
+	MOVIERENDERPIPELINECORE_API void OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 
 	/** Set up per-shot state for the specific shot, tearing down old state (if it exists) */
-	void InitializeShot(UMoviePipelineExecutorShot* InShot);
-	void TeardownShot(UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API void InitializeShot(UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API void TeardownShot(UMoviePipelineExecutorShot* InShot);
 
 	/** Initialize the rendering pipeline for the given shot. This should not get called if rendering work is still in progress for a previous shot. */
-	void SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API void SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot);
 	/** Deinitialize the rendering pipeline for the given shot. */
-	void TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API void TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot);
 
 	/** Flush any async resources in the engine that need to be finalized before submitting anything to the GPU, ie: Streaming Levels and Shaders */
-	void FlushAsyncEngineSystems();
+	MOVIERENDERPIPELINECORE_API void FlushAsyncEngineSystems();
 
 	/** If the log verbosity is high enough, prints out the files specified in the shot output data. */
-	void PrintVerboseLogForFiles(const TArray<FMoviePipelineShotOutputData>& InOutputData) const;
+	MOVIERENDERPIPELINECORE_API void PrintVerboseLogForFiles(const TArray<FMoviePipelineShotOutputData>& InOutputData) const;
 
 	/** Tell our submixes to start capturing the data they are generating. Should only be called once output frames are being produced. */
-	void StartAudioRecording();
+	MOVIERENDERPIPELINECORE_API void StartAudioRecording();
 	/** Tell our submixes to stop capturing the data, and then store a copy of it. */
-	void StopAudioRecording();
+	MOVIERENDERPIPELINECORE_API void StopAudioRecording();
 	/** Attempt to process the audio thread work. This is complicated by our non-linear time steps */
-	void ProcessAudioTick();
-	void SetupAudioRendering();
-	void TeardownAudioRendering();
+	MOVIERENDERPIPELINECORE_API void ProcessAudioTick();
+	MOVIERENDERPIPELINECORE_API void SetupAudioRendering();
+	MOVIERENDERPIPELINECORE_API void TeardownAudioRendering();
 	
 	/** 
 	* Renders the next frame in the Pipeline. This updates/ticks all scene view render states
@@ -275,47 +275,47 @@ private:
 	* accumulating together to produce an output. frame.
 	* Should not be called if we're idling (debug), not initialized yet, or finalizing/exporting. 
 	*/
-	void RenderFrame();
+	MOVIERENDERPIPELINECORE_API void RenderFrame();
 
 	/** Allow any Settings to modify the (already duplicated) sequence. This allows inserting automatic pre-roll, etc. */
-	void ModifySequenceViaExtensions(ULevelSequence* InSequence);
+	MOVIERENDERPIPELINECORE_API void ModifySequenceViaExtensions(ULevelSequence* InSequence);
 
 	/**
 	* Should the Progress UI be visible on the player's screen?
 	*/
-	void SetProgressWidgetVisible(bool bVisible);
+	MOVIERENDERPIPELINECORE_API void SetProgressWidgetVisible(bool bVisible);
 
 	/** Returns list of render passes for a given shot */
-	TArray<UMoviePipelineRenderPass*> GetAllRenderPasses(const UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API TArray<UMoviePipelineRenderPass*> GetAllRenderPasses(const UMoviePipelineExecutorShot* InShot);
 
 
 private:
 	/** Iterates through the changes we've made to a shot and applies the original settings. */
-	void RestoreTargetSequenceToOriginalState();
+	MOVIERENDERPIPELINECORE_API void RestoreTargetSequenceToOriginalState();
 
 	/** Initialize a new Level Sequence Actor to evaluate our target sequence. Disables any existing Level Sequences pointed at our original sequence. */
-	void InitializeLevelSequenceActor();
+	MOVIERENDERPIPELINECORE_API void InitializeLevelSequenceActor();
 
 	/** This builds the shot list from the target sequence, and expands Playback Bounds to cover any future evaluation we may need. */
-	void BuildShotListFromSequence();
+	MOVIERENDERPIPELINECORE_API void BuildShotListFromSequence();
 
 	/** 
 	* Modifies the TargetSequence to ensure that only the specified Shot has it's associated Cinematic Shot Section enabled.
 	* This way when Handle Frames are enabled and the sections are expanded, we don't end up evaluating the previous shot. 
 	*/
-	void SetSoloShot(UMoviePipelineExecutorShot* InShot);
+	MOVIERENDERPIPELINECORE_API void SetSoloShot(UMoviePipelineExecutorShot* InShot);
 
 	/* Expands the specified shot (and contained camera cuts)'s ranges for the given settings. */
-	void ExpandShot(UMoviePipelineExecutorShot* InShot, const int32 InNumHandleFrames, const bool bIsPrePass);
+	MOVIERENDERPIPELINECORE_API void ExpandShot(UMoviePipelineExecutorShot* InShot, const int32 InNumHandleFrames, const bool bIsPrePass);
 
 	/** Calculates lots of useful numbers used in timing based off of the current shot. These are constant for a given shot. */
-	MoviePipeline::FFrameConstantMetrics CalculateShotFrameMetrics(const UMoviePipelineExecutorShot* InShot) const;
+	MOVIERENDERPIPELINECORE_API MoviePipeline::FFrameConstantMetrics CalculateShotFrameMetrics(const UMoviePipelineExecutorShot* InShot) const;
 
 	/** It can be useful to know where the data we're generating was relative to the original Timeline, so this calculates that. */
-	void CalculateFrameNumbersForOutputState(const MoviePipeline::FFrameConstantMetrics& InFrameMetrics, const UMoviePipelineExecutorShot* InCameraCut, FMoviePipelineFrameOutputState& InOutOutputState) const;
+	MOVIERENDERPIPELINECORE_API void CalculateFrameNumbersForOutputState(const MoviePipeline::FFrameConstantMetrics& InFrameMetrics, const UMoviePipelineExecutorShot* InCameraCut, FMoviePipelineFrameOutputState& InOutOutputState) const;
 
 	/** Handles transitioning between states, preventing reentrancy. Normal state flow should be respected, does not handle arbitrary x to y transitions. */
-	void TransitionToState(const EMovieRenderPipelineState InNewState);
+	MOVIERENDERPIPELINECORE_API void TransitionToState(const EMovieRenderPipelineState InNewState);
 private:
 	/** Custom TimeStep used to drive the engine while rendering. */
 	UPROPERTY(Transient, Instanced)
@@ -443,7 +443,7 @@ private:
 	bool bHasWarnedAboutAnimatedOverscan = false;
 	
 public:
-	static FString DefaultDebugWidgetAsset;
+	static MOVIERENDERPIPELINECORE_API FString DefaultDebugWidgetAsset;
 };
 
 

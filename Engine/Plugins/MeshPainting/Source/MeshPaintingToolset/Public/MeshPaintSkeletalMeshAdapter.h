@@ -6,6 +6,8 @@
 #include "BaseMeshPaintComponentAdapter.h"
 #include "MeshPaintComponentAdapterFactory.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class UBodySetup;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -17,43 +19,43 @@ class UMeshComponent;
 
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForSkeletalMeshes
-class MESHPAINTINGTOOLSET_API FMeshPaintSkeletalMeshComponentAdapter : public FBaseMeshPaintComponentAdapter
+class FMeshPaintSkeletalMeshComponentAdapter : public FBaseMeshPaintComponentAdapter
 {
 public:
-	static void InitializeAdapterGlobals();
-	static void AddReferencedObjectsGlobals(FReferenceCollector& Collector);
-	static void CleanupGlobals();
+	static UE_API void InitializeAdapterGlobals();
+	static UE_API void AddReferencedObjectsGlobals(FReferenceCollector& Collector);
+	static UE_API void CleanupGlobals();
 	/** Start IMeshPaintGeometryAdapter Overrides */
-	virtual bool Construct(UMeshComponent* InComponent, int32 InMeshLODIndex) override;
-	virtual ~FMeshPaintSkeletalMeshComponentAdapter();
-	virtual bool Initialize() override;
-	virtual void OnAdded() override;
-	virtual void OnRemoved() override;
+	UE_API virtual bool Construct(UMeshComponent* InComponent, int32 InMeshLODIndex) override;
+	UE_API virtual ~FMeshPaintSkeletalMeshComponentAdapter();
+	UE_API virtual bool Initialize() override;
+	UE_API virtual void OnAdded() override;
+	UE_API virtual void OnRemoved() override;
 	virtual bool IsValid() const override { return SkeletalMeshComponent.IsValid() && ReferencedSkeletalMesh && SkeletalMeshComponent->GetSkeletalMeshAsset() == ReferencedSkeletalMesh; }
 	virtual bool SupportsTexturePaint() const override { return true; }
 	virtual bool SupportsTextureColorPaint() const override { return false; }
 	virtual bool SupportsVertexPaint() const override { return SkeletalMeshComponent.IsValid(); }
-	virtual int32 GetNumUVChannels() const override;
-	virtual bool LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const override;
-	virtual void QueryPaintableTextures(int32 MaterialIndex, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList) override;
-	virtual void ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual void PreEdit() override;
-	virtual void PostEdit() override;
-	virtual void GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const override;
-	virtual void GetVertexColor(int32 VertexIndex, FColor& OutColor, bool bInstance = true) const override;
-	virtual void SetVertexColor(int32 VertexIndex, FColor Color, bool bInstance = true) override;
-	virtual FMatrix GetComponentToWorldMatrix() const override;
+	UE_API virtual int32 GetNumUVChannels() const override;
+	UE_API virtual bool LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const override;
+	UE_API virtual void QueryPaintableTextures(int32 MaterialIndex, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList) override;
+	UE_API virtual void ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void PreEdit() override;
+	UE_API virtual void PostEdit() override;
+	UE_API virtual void GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const override;
+	UE_API virtual void GetVertexColor(int32 VertexIndex, FColor& OutColor, bool bInstance = true) const override;
+	UE_API virtual void SetVertexColor(int32 VertexIndex, FColor Color, bool bInstance = true) override;
+	UE_API virtual FMatrix GetComponentToWorldMatrix() const override;
 	/** End IMeshPaintGeometryAdapter Overrides */
 		
 	/** Start FBaseMeshPaintGeometryAdapter Overrides */
-	virtual bool InitializeVertexData();
+	UE_API virtual bool InitializeVertexData();
 	/** End FBaseMeshPaintGeometryAdapter Overrides */
 protected:
 	/** Callback for when the skeletal mesh on the component is changed */
-	void OnSkeletalMeshChanged();
+	UE_API void OnSkeletalMeshChanged();
 	/** Callback for when skeletal mesh DDC data is rebuild */
-	void OnPostMeshCached(USkeletalMesh* SkeletalMesh);
+	UE_API void OnPostMeshCached(USkeletalMesh* SkeletalMesh);
 
 	/** Delegate called when skeletal mesh is changed on the component */
 	FDelegateHandle SkeletalMeshChangedHandle;	
@@ -79,11 +81,13 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForSkeletalMeshesFactory
 
-class MESHPAINTINGTOOLSET_API FMeshPaintSkeletalMeshComponentAdapterFactory : public IMeshPaintComponentAdapterFactory
+class FMeshPaintSkeletalMeshComponentAdapterFactory : public IMeshPaintComponentAdapterFactory
 {
 public:
-	virtual TSharedPtr<IMeshPaintComponentAdapter> Construct(UMeshComponent* InComponent, int32 InMeshLODIndex) const override;
+	UE_API virtual TSharedPtr<IMeshPaintComponentAdapter> Construct(UMeshComponent* InComponent, int32 InMeshLODIndex) const override;
 	virtual void InitializeAdapterGlobals() override { FMeshPaintSkeletalMeshComponentAdapter::InitializeAdapterGlobals(); }
 	virtual void AddReferencedObjectsGlobals(FReferenceCollector& Collector) override { FMeshPaintSkeletalMeshComponentAdapter::AddReferencedObjectsGlobals(Collector); }
 	virtual void CleanupGlobals() override { FMeshPaintSkeletalMeshComponentAdapter::CleanupGlobals(); }
 };
+
+#undef UE_API

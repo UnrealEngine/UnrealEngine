@@ -7,12 +7,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** This node selects an output Scalar from a set of input Scalars based on a parameter. */
-    class MUTABLETOOLS_API NodeScalarSwitch : public NodeScalar
+    class NodeScalarSwitch : public NodeScalar
 	{
 	public:
 
@@ -32,9 +34,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

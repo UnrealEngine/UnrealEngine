@@ -4,15 +4,19 @@
 
 #include "Customizations/MediaIOCustomizationBase.h"
 
+#define UE_API MEDIAIOEDITOR_API
+
 /**
  * Implements a details view customization for the FMediaIODevice
  */
-class MEDIAIOEDITOR_API FMediaIODeviceCustomization : public FMediaIOCustomizationBase
+class FMediaIODeviceCustomization : public FMediaIOCustomizationBase
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 private:
-	virtual TAttribute<FText> GetContentText() override;
-	virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
+	UE_API virtual TAttribute<FText> GetContentText() override;
+	UE_API virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
 };
+
+#undef UE_API

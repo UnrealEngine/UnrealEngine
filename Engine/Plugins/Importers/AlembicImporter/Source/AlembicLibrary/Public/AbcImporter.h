@@ -80,11 +80,11 @@ struct FMeshSection
 	uint32 NumUVSets;
 };
 
-class ALEMBICLIBRARY_API FAbcImporter
+class FAbcImporter
 {
 public:
-	FAbcImporter();
-	~FAbcImporter();
+	ALEMBICLIBRARY_API FAbcImporter();
+	ALEMBICLIBRARY_API ~FAbcImporter();
 public:
 	/**
 	* Opens and caches basic data from the Alembic file to be used for populating the importer UI
@@ -92,7 +92,7 @@ public:
 	* @param InFilePath - Path to the Alembic file to be opened
 	* @return - Possible error code 
 	*/
-	const EAbcImportError OpenAbcFileForImport(const FString InFilePath);
+	ALEMBICLIBRARY_API const EAbcImportError OpenAbcFileForImport(const FString InFilePath);
 
 	/**
 	* Imports the individual tracks from the Alembic file
@@ -100,7 +100,7 @@ public:
 	* @param InNumThreads - Number of threads to use for importing
 	* @return - Possible error code
 	*/
-	const EAbcImportError ImportTrackData(const int32 InNumThreads, UAbcImportSettings* ImportSettings);
+	ALEMBICLIBRARY_API const EAbcImportError ImportTrackData(const int32 InNumThreads, UAbcImportSettings* ImportSettings);
 	
 	/**
 	* Import Alembic meshes as a StaticMeshInstance
@@ -109,7 +109,7 @@ public:
 	* @param Flags - Object flags
 	* @return FStaticMesh*
 	*/
-	const TArray<UStaticMesh*> ImportAsStaticMesh(UObject* InParent, EObjectFlags Flags);
+	ALEMBICLIBRARY_API const TArray<UStaticMesh*> ImportAsStaticMesh(UObject* InParent, EObjectFlags Flags);
 
 	/**
 	* Import an Alembic file as a GeometryCache
@@ -118,9 +118,9 @@ public:
 	* @param Flags - Object flags
 	* @return UGeometryCache*
 	*/
-	UGeometryCache* ImportAsGeometryCache(UObject* InParent, EObjectFlags Flags);
+	ALEMBICLIBRARY_API UGeometryCache* ImportAsGeometryCache(UObject* InParent, EObjectFlags Flags);
 
-	TArray<UObject*> ImportAsSkeletalMesh(UObject* InParent, EObjectFlags Flags);	
+	ALEMBICLIBRARY_API TArray<UObject*> ImportAsSkeletalMesh(UObject* InParent, EObjectFlags Flags);	
 
 	/**
 	* Reimport an Alembic mesh
@@ -128,7 +128,7 @@ public:
 	* @param Mesh - Current StaticMesh instance
 	* @return FStaticMesh*
 	*/
-	const TArray<UStaticMesh*> ReimportAsStaticMesh(UStaticMesh* Mesh);
+	ALEMBICLIBRARY_API const TArray<UStaticMesh*> ReimportAsStaticMesh(UStaticMesh* Mesh);
 
 	/**
 	* Reimport an Alembic file as a GeometryCache
@@ -136,7 +136,7 @@ public:
 	* @param GeometryCache - Current GeometryCache instance
 	* @return UGeometryCache*
 	*/
-	UGeometryCache* ReimportAsGeometryCache(UGeometryCache* GeometryCache);
+	ALEMBICLIBRARY_API UGeometryCache* ReimportAsGeometryCache(UGeometryCache* GeometryCache);
 
 	/**
 	* Reimport an Alembic file as a SkeletalMesh
@@ -144,22 +144,22 @@ public:
 	* @param SkeletalMesh - Current SkeletalMesh instance
 	* @return USkeletalMesh*
 	*/
-	TArray<UObject*> ReimportAsSkeletalMesh(USkeletalMesh* SkeletalMesh);
+	ALEMBICLIBRARY_API TArray<UObject*> ReimportAsSkeletalMesh(USkeletalMesh* SkeletalMesh);
 
 	/** Returns the array of imported PolyMesh objects */
-	const TArray<class FAbcPolyMesh*>& GetPolyMeshes() const;
+	ALEMBICLIBRARY_API const TArray<class FAbcPolyMesh*>& GetPolyMeshes() const;
 	
 	/** Returns the lowest frame index containing data for the imported Alembic file */
-	const uint32 GetStartFrameIndex() const;
+	ALEMBICLIBRARY_API const uint32 GetStartFrameIndex() const;
 
 	/** Returns the highest frame index containing data for the imported Alembic file */
-	const uint32 GetEndFrameIndex() const;
+	ALEMBICLIBRARY_API const uint32 GetEndFrameIndex() const;
 
 	/** Returns the number of tracks found in the imported Alembic file */
-	const uint32 GetNumMeshTracks() const;
+	ALEMBICLIBRARY_API const uint32 GetNumMeshTracks() const;
 
-	void UpdateAssetImportData(UAbcAssetImportData* AssetImportData);
-	void RetrieveAssetImportData(UAbcAssetImportData* ImportData);
+	ALEMBICLIBRARY_API void UpdateAssetImportData(UAbcAssetImportData* AssetImportData);
+	ALEMBICLIBRARY_API void RetrieveAssetImportData(UAbcAssetImportData* ImportData);
 private:
 	/**
 	* Creates an template object instance taking into account existing Instances and Objects (on reimporting)
@@ -182,33 +182,33 @@ private:
 	* @param Sample - The FAbcMeshSample from which the static mesh should be constructed
 	* @return UStaticMesh*
 	*/
-	UStaticMesh* CreateStaticMeshFromSample(UObject* InParent, const FString& Name, EObjectFlags Flags, const TArray<FString>& UniqueFaceSetNames, const TArray<int32>& LookupMaterialSlot, const FAbcMeshSample* Sample);
+	ALEMBICLIBRARY_API UStaticMesh* CreateStaticMeshFromSample(UObject* InParent, const FString& Name, EObjectFlags Flags, const TArray<FString>& UniqueFaceSetNames, const TArray<int32>& LookupMaterialSlot, const FAbcMeshSample* Sample);
 
 	/** Generates and populate a FMeshDescription instance from the given sample*/
-	void GenerateMeshDescriptionFromSample(const TArray<FString>& UniqueFaceSetNames, const TArray<int32>& LookupMaterialSlot, const FAbcMeshSample* Sample, FMeshDescription* MeshDescription);
+	ALEMBICLIBRARY_API void GenerateMeshDescriptionFromSample(const TArray<FString>& UniqueFaceSetNames, const TArray<int32>& LookupMaterialSlot, const FAbcMeshSample* Sample, FMeshDescription* MeshDescription);
 	
 	/** Compresses the imported animation data, returns true if compression was successful and compressed data was populated */
-	const bool CompressAnimationDataUsingPCA(const FAbcCompressionSettings& InCompressionSettings, const bool bRunComparison = false);	
+	ALEMBICLIBRARY_API const bool CompressAnimationDataUsingPCA(const FAbcCompressionSettings& InCompressionSettings, const bool bRunComparison = false);	
 	/** Performs the actual SVD compression to retrieve the bases and weights used to set up the Skeletal mesh's morph targets */
-	const int32 PerformSVDCompression(const TArray64<float>& OriginalMatrix, const TArray64<float>& OriginalNormalsMatrix, const uint32 NumSamples, const float InPercentage, const int32 InFixedNumValue,
+	ALEMBICLIBRARY_API const int32 PerformSVDCompression(const TArray64<float>& OriginalMatrix, const TArray64<float>& OriginalNormalsMatrix, const uint32 NumSamples, const float InPercentage, const int32 InFixedNumValue,
 		TArray64<float>& OutU, TArray64<float>& OutNormalsU, TArray64<float>& OutV);
 
 	/** Functionality for comparing the matrices and calculating the difference from the original animation */
-	void CompareCompressionResult(const TArray64<float>& OriginalMatrix, const uint32 NumSamples, const uint32 NumUsedSingularValues, const TArrayView64<float>& OutU, const TArray64<float>& OutV, const float Tolerance);
+	ALEMBICLIBRARY_API void CompareCompressionResult(const TArray64<float>& OriginalMatrix, const uint32 NumSamples, const uint32 NumUsedSingularValues, const TArrayView64<float>& OutU, const TArray64<float>& OutV, const float Tolerance);
 	
 	/** Build a skeletal mesh from the PCA compressed data */
-	bool BuildSkeletalMesh(FSkeletalMeshLODModel& LODModel, const FReferenceSkeleton& RefSkeleton, FAbcMeshSample* Sample, 
+	ALEMBICLIBRARY_API bool BuildSkeletalMesh(FSkeletalMeshLODModel& LODModel, const FReferenceSkeleton& RefSkeleton, FAbcMeshSample* Sample, 
 		int32 NumMaterialSlots, const TArray<int32> LookupMaterialSlot, 
 		TArray<int32>& OutMorphTargetVertexRemapping, TArray<int32>& OutUsedVertexIndicesForMorphs);
 	
 	/** Generate morph target vertices from the PCA compressed bases */
-	void GenerateMorphTargetVertices(FAbcMeshSample* BaseSample, TArray<FMorphTargetDelta> &MorphDeltas, FAbcMeshSample* AverageSample, uint32 WedgeOffset, const TArray<int32>& RemapIndices, const TArray<int32>& UsedVertexIndicesForMorphs, const uint32 VertexOffset, const uint32 IndexOffset);
+	ALEMBICLIBRARY_API void GenerateMorphTargetVertices(FAbcMeshSample* BaseSample, TArray<FMorphTargetDelta> &MorphDeltas, FAbcMeshSample* AverageSample, uint32 WedgeOffset, const TArray<int32>& RemapIndices, const TArray<int32>& UsedVertexIndicesForMorphs, const uint32 VertexOffset, const uint32 IndexOffset);
 	
 	/** Set up correct morph target weights from the PCA compressed data */
-	void SetupMorphTargetCurves(USkeleton* Skeleton, FName ConstCurveName, UAnimSequence* Sequence, const TArray<float> &CurveValues, const TArray<float>& TimeValues, IAnimationDataController& Controller, bool bShouldTransact);
+	ALEMBICLIBRARY_API void SetupMorphTargetCurves(USkeleton* Skeleton, FName ConstCurveName, UAnimSequence* Sequence, const TArray<float> &CurveValues, const TArray<float>& TimeValues, IAnimationDataController& Controller, bool bShouldTransact);
 	
 	/** Set the Alembic archive metadata on the given objects */
-	void SetMetaData(const TArray<UObject*>& Objects);
+	ALEMBICLIBRARY_API void SetMetaData(const TArray<UObject*>& Objects);
 
 private:
 	/** Cached ptr for the import settings */

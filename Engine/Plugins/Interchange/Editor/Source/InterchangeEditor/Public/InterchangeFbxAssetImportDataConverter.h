@@ -9,14 +9,18 @@
 
 #include "InterchangeFbxAssetImportDataConverter.generated.h"
 
-UCLASS()
-class INTERCHANGEEDITOR_API UInterchangeFbxAssetImportDataConverter : public UInterchangeAssetImportDataConverterBase
+#define UE_API INTERCHANGEEDITOR_API
+
+UCLASS(MinimalAPI)
+class UInterchangeFbxAssetImportDataConverter : public UInterchangeAssetImportDataConverterBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanConvertClass(const UClass* SourceClass, const UClass* DestinationClass) const override;
+	UE_API virtual bool CanConvertClass(const UClass* SourceClass, const UClass* DestinationClass) const override;
 
-	virtual bool ConvertImportData(UObject* Asset, const FString& ToExtension) const override;
-	virtual bool ConvertImportData(const UObject* SourceImportData, const UClass* DestinationClass, UObject** DestinationImportData) const override;
+	UE_API virtual bool ConvertImportData(UObject* Asset, const FString& ToExtension) const override;
+	UE_API virtual bool ConvertImportData(const UObject* SourceImportData, const UClass* DestinationClass, UObject** DestinationImportData) const override;
 };
+
+#undef UE_API

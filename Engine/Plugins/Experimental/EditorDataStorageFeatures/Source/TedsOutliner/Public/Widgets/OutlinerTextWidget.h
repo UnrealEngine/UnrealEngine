@@ -34,7 +34,7 @@ struct FOutlinerTextWidgetConstructor : public FSimpleWidgetConstructor
 public:
 	TEDSOUTLINER_API FOutlinerTextWidgetConstructor();
 	TEDSOUTLINER_API FOutlinerTextWidgetConstructor(const UScriptStruct* InTypeInfo);
-	TEDSOUTLINER_API virtual ~FOutlinerTextWidgetConstructor() override = default;
+	virtual ~FOutlinerTextWidgetConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,

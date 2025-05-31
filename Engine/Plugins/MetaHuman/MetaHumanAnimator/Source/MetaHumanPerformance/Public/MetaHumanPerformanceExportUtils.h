@@ -11,6 +11,8 @@
 
 #include "MetaHumanPerformanceExportUtils.generated.h"
 
+#define UE_API METAHUMANPERFORMANCE_API
+
 UENUM()
 enum class EPerformanceExportRange : uint8
 {
@@ -21,8 +23,8 @@ enum class EPerformanceExportRange : uint8
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportAnimationSettings
 
-UCLASS(BlueprintType)
-class METAHUMANPERFORMANCE_API UMetaHumanPerformanceExportAnimationSettings
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanPerformanceExportAnimationSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -78,21 +80,21 @@ public:
 
 	/** Returns the target Skeleton derived from TargetSkeletonOrSkeletalMesh */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Compatibility")
-	USkeleton* GetTargetSkeleton() const;
+	UE_API USkeleton* GetTargetSkeleton() const;
 
 	/**
 	 * Checks if the Target Skeleton set in TargetSkeletonOrSkeletalMesh may have compatibility issues.
 	 * The compatibility test will check if the the skeleton has all the requested curves and will return the missing curves in OutMissingCurvesInSkeleton.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Compatibility")
-	bool IsTargetSkeletonCompatible(const TSet<FString>& InCurves, TArray<FString>& OutMissingCurvesInSkeleton) const;
+	UE_API bool IsTargetSkeletonCompatible(const TSet<FString>& InCurves, TArray<FString>& OutMissingCurvesInSkeleton) const;
 };
 
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportLevelSequenceSettings
 
-UCLASS(BlueprintType)
-class METAHUMANPERFORMANCE_API UMetaHumanPerformanceExportLevelSequenceSettings
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanPerformanceExportLevelSequenceSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -201,8 +203,8 @@ public:
 /**
  * Utility functions to export data from a Performance
  */
-UCLASS()
-class METAHUMANPERFORMANCE_API UMetaHumanPerformanceExportUtils
+UCLASS(MinimalAPI)
+class UMetaHumanPerformanceExportUtils
 	: public UObject
 {
 	GENERATED_BODY()
@@ -211,46 +213,46 @@ public:
 
 	/** Returns a UMetaHumanPerformanceExportAnimationSettings configured based on the given Performance */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export Settings")
-	static UMetaHumanPerformanceExportAnimationSettings* GetExportAnimationSequenceSettings(const class UMetaHumanPerformance* InPerformance);
+	static UE_API UMetaHumanPerformanceExportAnimationSettings* GetExportAnimationSequenceSettings(const class UMetaHumanPerformance* InPerformance);
 
 	/** Returns a UMetaHumanPerformanceExportLevelSequenceSettings configured based on the given Performance */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export Settings")
-	static UMetaHumanPerformanceExportLevelSequenceSettings* GetExportLevelSequenceSettings(const class UMetaHumanPerformance* InPerformance);
+	static UE_API UMetaHumanPerformanceExportLevelSequenceSettings* GetExportLevelSequenceSettings(const class UMetaHumanPerformance* InPerformance);
 
 	/** Exports an animation sequence from a Performance using the given settings */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
-	static class UAnimSequence* ExportAnimationSequence(class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings = nullptr);
+	static UE_API class UAnimSequence* ExportAnimationSequence(class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings = nullptr);
 
 	/** Exports a Level Sequence from a Performance using the given settings object */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
-	static class ULevelSequence* ExportLevelSequence(class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportLevelSequenceSettings* InExportSettings = nullptr);
+	static UE_API class ULevelSequence* ExportLevelSequence(class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportLevelSequenceSettings* InExportSettings = nullptr);
 
 	/** Bake Control Rig animation data of a particular frame from a Performance in the given Control Rig section */
-	static void BakeControlRigAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieSceneControlRigParameterSection* InControlRigSection, const FTransform& InReferenceFrameRootPose, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, class UControlRig* InRecordControlRig = nullptr, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
+	static UE_API void BakeControlRigAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieSceneControlRigParameterSection* InControlRigSection, const FTransform& InReferenceFrameRootPose, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, class UControlRig* InRecordControlRig = nullptr, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
 
 	/** Bake Transform animation data of a particular frame from a Performance in the given 3D Transform section */
-	static void BakeTransformAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieScene3DTransformSection* InTransformSection, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, const FTransform& InOffsetTransform = FTransform::Identity, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
+	static UE_API void BakeTransformAnimationData(class UMetaHumanPerformance* InPerformance, class UMovieSceneSequence* InSequence, int32 InFrameNumber, class UMovieScene3DTransformSection* InTransformSection, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant, const FTransform& InOffsetTransform = FTransform::Identity, const FVector& InVisualizeMeshHeightOffset = FVector::ZeroVector);
 
 	/** Enables or disables the HeadControlSwitch in the given control rig track */
-	static void SetHeadControlSwitchEnabled(class UMovieSceneControlRigParameterTrack* InControlRigTrack, bool bInEnableHeadControl);
+	static UE_API void SetHeadControlSwitchEnabled(class UMovieSceneControlRigParameterTrack* InControlRigTrack, bool bInEnableHeadControl);
 
-	static bool CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance);
-	static bool CanExportVideoTrack(const class UMetaHumanPerformance* InPerformance);
-	static bool CanExportDepthTrack(const class UMetaHumanPerformance* InPerformance);
-	static bool CanExportAudioTrack(const class UMetaHumanPerformance* InPerformance);
-	static bool CanExportIdentity(const class UMetaHumanPerformance* InPerformance);
-	static bool CanExportLensDistortion(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportVideoTrack(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportDepthTrack(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportAudioTrack(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportIdentity(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportLensDistortion(const class UMetaHumanPerformance* InPerformance);
 
 	/** Calculates the global transform of a bone in a given reference skeleton. Returns false if the requested bone was not found in the Skeleton */
-	static bool GetBoneGlobalTransform(const class USkeleton* InSkeleton, const FName& InBoneName, FTransform& OutTransform);
+	static UE_API bool GetBoneGlobalTransform(const class USkeleton* InSkeleton, const FName& InBoneName, FTransform& OutTransform);
 
 private:
 
 	/** Function used to record the given ControlRig controls in the section for the given frame number */
-	static void RecordControlRigKeys(class UMovieSceneControlRigParameterSection* InSection, FFrameNumber InFrameNumber, class UControlRig* InControlRig, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant);
+	static UE_API void RecordControlRigKeys(class UMovieSceneControlRigParameterSection* InSection, FFrameNumber InFrameNumber, class UControlRig* InControlRig, ERichCurveInterpMode InCurveInterpolation = RCIM_Constant);
 
 	/** Function used to record the animation sequence once the new Animation Sequence asset is created */
-	static bool RecordAnimationSequence(const TArray<UObject*>& InNewAssets, class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings);
+	static UE_API bool RecordAnimationSequence(const TArray<UObject*>& InNewAssets, class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings);
 
 	struct FBakeControlRigTrackParams
 	{
@@ -265,8 +267,10 @@ private:
 	};
 
 	/** Internal helper function to bake the Animation data from a MetaHuman Performance into a Control Rig Track */
-	static void BakeControlRigTrack(const FBakeControlRigTrackParams& InParams);
+	static UE_API void BakeControlRigTrack(const FBakeControlRigTrackParams& InParams);
 	
 	/** Apply neutral pose calibration */
-	static bool ApplyNeutralPoseCalibration(const UMetaHumanPerformance* InPerformance, const int32 InFrameNumber, FFrameAnimationData& InOutAnimationFrame);
+	static UE_API bool ApplyNeutralPoseCalibration(const UMetaHumanPerformance* InPerformance, const int32 InFrameNumber, FFrameAnimationData& InOutAnimationFrame);
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "MeshMakeCleanGeometryNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
 struct  FMeshMakeCleanGeometrySettings 
 {
@@ -57,21 +59,21 @@ typedef FMeshMakeCleanGeometrySettings FMeshMakeCleanGeometrySettings;
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshMakeCleanGeometrySettings, MeshMakeCleanGeometry, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FMeshMakeCleanGeometryNode : public TProcessMeshWithSettingsBaseNode<FMeshMakeCleanGeometrySettings>
+class FMeshMakeCleanGeometryNode : public TProcessMeshWithSettingsBaseNode<FMeshMakeCleanGeometrySettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshMakeCleanGeometryNode, Version, FNode)
 
 public:
 
-	void ProcessMesh(
+	UE_API void ProcessMesh(
 		const FNamedDataMap& DatasIn,
 		const FMeshMakeCleanGeometrySettings& SettingsIn,
 		const FDynamicMesh3& MeshIn,
 		FDynamicMesh3& MeshOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
 
-	void ProcessMeshInPlace(
+	UE_API void ProcessMeshInPlace(
 		const FNamedDataMap& DatasIn,
 		const FMeshMakeCleanGeometrySettings& Settings,
 		FDynamicMesh3& MeshInOut,
@@ -79,10 +81,12 @@ public:
 
 protected:
 
-	void ApplyMakeCleanGeometry(FDynamicMesh3& MeshInOut, const FMeshMakeCleanGeometrySettings& Settings);
+	UE_API void ApplyMakeCleanGeometry(FDynamicMesh3& MeshInOut, const FMeshMakeCleanGeometrySettings& Settings);
 	
 };
 
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

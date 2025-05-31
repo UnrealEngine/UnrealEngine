@@ -7,6 +7,8 @@
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -14,7 +16,7 @@ namespace mu
 	* It allows to extend, cut and morph the parent component's meshes.
 	* It also allows to patch the parent component's textures.
 	*/
-	class MUTABLETOOLS_API NodeComponentEdit : public NodeComponent
+	class NodeComponentEdit : public NodeComponent
 	{
 	public:
 
@@ -27,7 +29,7 @@ namespace mu
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
         // NodeComponent interface
-		virtual const class NodeComponentNew* GetParentComponentNew() const override;
+		UE_API virtual const class NodeComponentNew* GetParentComponentNew() const override;
 
 	protected:
 
@@ -36,8 +38,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

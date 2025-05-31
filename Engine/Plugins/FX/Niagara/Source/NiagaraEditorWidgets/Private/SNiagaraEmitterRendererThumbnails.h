@@ -8,6 +8,8 @@
 #include "ViewModels/Stack/NiagaraStackRenderItemGroup.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API NIAGARAEDITORWIDGETS_API
+
 
 struct FNiagaraRendererStackEntryObserver : public TSharedFromThis<FNiagaraRendererStackEntryObserver>
 {
@@ -33,7 +35,7 @@ private:
 /**
  * 
  */
-class NIAGARAEDITORWIDGETS_API SNiagaraEmitterRendererThumbnails : public SCompoundWidget
+class SNiagaraEmitterRendererThumbnails : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnRendererThumbnailClicked, UNiagaraStackRendererItem* StackRendererItem);
@@ -44,12 +46,12 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, TSharedRef<FNiagaraEmitterHandleViewModel> InEmitterHandleViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<FNiagaraEmitterHandleViewModel> InEmitterHandleViewModel);
 private:
-	void RefreshThumbnails();
+	UE_API void RefreshThumbnails();
 
-	static void SetupRendererThumbnailTooltip(TSharedPtr<SWidget> InWidget, TSharedPtr<SWidget> InTooltipWidget);
-	FReply OnRendererThumbnailClicked(UNiagaraStackRendererItem* StackRendererItem) const;
+	static UE_API void SetupRendererThumbnailTooltip(TSharedPtr<SWidget> InWidget, TSharedPtr<SWidget> InTooltipWidget);
+	UE_API FReply OnRendererThumbnailClicked(UNiagaraStackRendererItem* StackRendererItem) const;
 
 private:
 	TSharedPtr<SBox> Content;
@@ -57,3 +59,5 @@ private:
 	TWeakPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModelWeak;
 	FOnRendererThumbnailClicked OnRendererThumbnailClickedDelegate;
 };
+
+#undef UE_API

@@ -4,24 +4,28 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
-class INSTANCEDATAOBJECTFIXUPTOOL_API FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
+#define UE_API INSTANCEDATAOBJECTFIXUPTOOL_API
+
+class FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	bool OpenInstanceDataObjectFixupTool() const;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
+	UE_API bool OpenInstanceDataObjectFixupTool() const;
 	static FInstanceDataObjectFixupToolModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
 	}
 
 	// opens the fixup tool 
-	TSharedRef<SDockTab> CreateInstanceDataObjectFixupTab(
+	UE_API TSharedRef<SDockTab> CreateInstanceDataObjectFixupTab(
 		const FSpawnTabArgs& TabArgs, 
 		TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, 
 		TObjectPtr<UObject> InstanceDataObjectsOwner = nullptr) const;
 	
-	void CreateInstanceDataObjectFixupDialog(
+	UE_API void CreateInstanceDataObjectFixupDialog(
 		TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, 
 		TObjectPtr<UObject> InstanceDataObjectsOwner = nullptr) const;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "MoviePipeline.h"
 #include "MoviePipelineQueueEngineSubsystem.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 
 /**
 * This subsystem is intended for use when rendering in a shipping game (but can also be used in PIE
@@ -18,8 +20,8 @@
 * to be notified when the render finished. You can optionally call SetConfiguration(...) before
 * RenderJob to configure some advanced options.
 */
-UCLASS(BlueprintType, meta=(DisplayName="MoviePipeline Runtime Subsystem"))
-class MOVIERENDERPIPELINECORE_API UMoviePipelineQueueEngineSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, BlueprintType, meta=(DisplayName="MoviePipeline Runtime Subsystem"))
+class UMoviePipelineQueueEngineSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 	
@@ -56,7 +58,7 @@ public:
 			  until it has finished (or been canceled). Register for progress reports and various callbacks on this instance.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InExecutorType"), Category = "Movie Render Pipeline|Rendering")
-	UMoviePipelineExecutorBase* RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
+	UE_API UMoviePipelineExecutorBase* RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
 
 	/** 
 	* Starts processing the current queue with the supplied executor. This starts an async process which
@@ -66,7 +68,7 @@ public:
 	* @param InExecutor	Instance of a subclass of UMoviePipelineExecutorBase.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	void RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor);
+	UE_API void RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor);
 
 	/**
 	* Returns true if there is an active executor working on producing a movie. This could be actively rendering frames,
@@ -94,7 +96,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	void SetConfiguration(TSubclassOf<UMovieRenderDebugWidget> InProgressWidgetClass = nullptr, const bool bRenderPlayerViewport = false);
+	UE_API void SetConfiguration(TSubclassOf<UMovieRenderDebugWidget> InProgressWidgetClass = nullptr, const bool bRenderPlayerViewport = false);
 
 	/**
 	* Convenience function for creating a UMoviePipelineExecutorJob out of the given Level Sequence asset. The 
@@ -110,7 +112,7 @@ public:
 	* being made to create the job.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	UMoviePipelineExecutorJob* AllocateJob(ULevelSequence* InSequence);
+	UE_API UMoviePipelineExecutorJob* AllocateJob(ULevelSequence* InSequence);
 
 	/**
 	* Convenience function for rendering the specified job. Calling this will render the specified job (if it was
@@ -124,7 +126,7 @@ public:
 	* being made to render the job.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	void RenderJob(UMoviePipelineExecutorJob* InJob);
+	UE_API void RenderJob(UMoviePipelineExecutorJob* InJob);
 
 	/**
 	* Assign a function to this delegate to get notified when each individual job is finished.
@@ -141,8 +143,8 @@ public:
 
 private:
 	/** Called when the executor is finished so that we can release it and stop reporting IsRendering() == true. */
-	void OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess);
-	void OnIndividualJobFinished(FMoviePipelineOutputData Results);
+	UE_API void OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess);
+	UE_API void OnIndividualJobFinished(FMoviePipelineOutputData Results);
 
 private:
 	UPROPERTY(Transient)
@@ -155,3 +157,5 @@ private:
 	TSubclassOf<UMovieRenderDebugWidget> CachedProgressWidgetClass;
 	bool bCachedRenderPlayerViewport;
 };
+
+#undef UE_API

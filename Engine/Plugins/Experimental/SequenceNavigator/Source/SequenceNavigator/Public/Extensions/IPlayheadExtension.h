@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,7 +20,7 @@ class IPlayheadExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IPlayheadExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual EItemContainsPlayhead ContainsPlayhead() const = 0;
+	virtual EItemContainsPlayhead ContainsPlayhead() const = 0;
 };
 
 } // namespace UE::SequenceNavigator

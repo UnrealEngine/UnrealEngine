@@ -7,11 +7,13 @@
 
 #include "CustomizableObjectNodeModifierWithMaterial.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UObject;
 
 
-UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierWithMaterial : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI, abstract)
+class UCustomizableObjectNodeModifierWithMaterial : public UCustomizableObjectNodeModifierBase
 {
 
 	GENERATED_BODY()
@@ -32,25 +34,26 @@ public:
 public:
 
 	//
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// UCustomizableObjectNode interface
-	virtual bool IsNodeOutDatedAndNeedsRefresh() override;
+	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
 
 	// Own interface
 
 	/** */
-	bool UsesImage(const FNodeMaterialParameterId& ImageId) const;
+	UE_API bool UsesImage(const FNodeMaterialParameterId& ImageId) const;
 
 	/** */
-	const UEdGraphPin* GetUsedImagePin(const FNodeMaterialParameterId& ImageId) const;
+	UE_API const UEdGraphPin* GetUsedImagePin(const FNodeMaterialParameterId& ImageId) const;
 
 	/** */
-	int32 GetNumParameters(const EMaterialParameterType Type) const;
-	FNodeMaterialParameterId GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const;
-	FName GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const;
-	static int32 GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex);
-	int32 GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const;
-	FText GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const;
+	UE_API int32 GetNumParameters(const EMaterialParameterType Type) const;
+	UE_API FNodeMaterialParameterId GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const;
+	UE_API FName GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const;
+	static UE_API int32 GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex);
+	UE_API int32 GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const;
+	UE_API FText GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const;
 };
 
+#undef UE_API

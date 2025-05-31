@@ -7,16 +7,20 @@
 
 #include "GeneralWidgetRegistrationFactory.generated.h"
 
-UCLASS()
-class TEDSUI_API UGeneralWidgetRegistrationFactory : public UEditorDataStorageFactory
+#define UE_API TEDSUI_API
+
+UCLASS(MinimalAPI)
+class UGeneralWidgetRegistrationFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	static const FName LargeCellPurpose;
-	static const FName HeaderPurpose;
+	static UE_API const FName LargeCellPurpose;
+	static UE_API const FName HeaderPurpose;
 
 	~UGeneralWidgetRegistrationFactory() override = default;
 
-	void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+	UE_API void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
+
+#undef UE_API

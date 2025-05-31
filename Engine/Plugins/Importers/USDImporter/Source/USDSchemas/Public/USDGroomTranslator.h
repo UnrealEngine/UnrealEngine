@@ -6,24 +6,24 @@
 
 #include "USDGeometryCacheTranslator.h"
 
-class USDSCHEMAS_API FUsdGroomTranslator : public FUsdGeometryCacheTranslator
+class FUsdGroomTranslator : public FUsdGeometryCacheTranslator
 {
 public:
 	using Super = FUsdGeometryCacheTranslator;
 	using FUsdGeometryCacheTranslator::FUsdGeometryCacheTranslator;
 
-	virtual void CreateAssets() override;
+	USDSCHEMAS_API virtual void CreateAssets() override;
 
-	virtual USceneComponent* CreateComponents() override;
-	virtual void UpdateComponents(USceneComponent* SceneComponent) override;
+	USDSCHEMAS_API virtual USceneComponent* CreateComponents() override;
+	USDSCHEMAS_API virtual void UpdateComponents(USceneComponent* SceneComponent) override;
 
-	virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
-	virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
+	USDSCHEMAS_API virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
+	USDSCHEMAS_API virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
 
-	virtual TSet<UE::FSdfPath> CollectAuxiliaryPrims() const override;
+	USDSCHEMAS_API virtual TSet<UE::FSdfPath> CollectAuxiliaryPrims() const override;
 
 private:
-	bool IsGroomPrim() const;
+	USDSCHEMAS_API bool IsGroomPrim() const;
 };
 
 #endif	  // #if USE_USD_SDK

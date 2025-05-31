@@ -8,12 +8,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Node that composes a new image by gathering pixel data from channels in other images. */
-	class MUTABLETOOLS_API NodeImageFormat : public NodeImage
+	class NodeImageFormat : public NodeImage
 	{
 	public:
 
@@ -34,10 +36,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
 
+#undef UE_API

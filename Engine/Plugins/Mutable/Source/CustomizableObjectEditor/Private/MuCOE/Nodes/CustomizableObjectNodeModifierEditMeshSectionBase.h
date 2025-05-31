@@ -6,12 +6,14 @@
 
 #include "CustomizableObjectNodeModifierEditMeshSectionBase.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObject;
 class UEdGraphPin;
 
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierEditMeshSectionBase : public UCustomizableObjectNodeModifierWithMaterial
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeModifierEditMeshSectionBase : public UCustomizableObjectNodeModifierWithMaterial
 {
 	GENERATED_BODY()
 	
@@ -33,15 +35,16 @@ public:
 public:
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
 
 	/** Scan all the related objects and find a candidate layout where this modifier can be applied. */
-	UCustomizableObjectLayout* GetPossibleParentLayout();
+	UE_API UCustomizableObjectLayout* GetPossibleParentLayout();
 
 private:
 
 
 };
 
+#undef UE_API

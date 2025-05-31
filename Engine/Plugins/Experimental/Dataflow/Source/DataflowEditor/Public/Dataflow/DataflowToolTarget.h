@@ -13,14 +13,16 @@
 
 #include "DataflowToolTarget.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 class UDataflow;
 
 /**
  * A tool target backed by a read-only dataflow asset that can provide and take a mesh
  * description.
  */
-UCLASS(Transient)
-class DATAFLOWEDITOR_API UDataflowReadOnlyToolTarget :
+UCLASS(MinimalAPI, Transient)
+class UDataflowReadOnlyToolTarget :
 	public UToolTarget,
 	public IMeshDescriptionProvider,
 	public IDynamicMeshProvider, 
@@ -31,20 +33,20 @@ class DATAFLOWEDITOR_API UDataflowReadOnlyToolTarget :
 public:
 
 	// UToolTarget implementation
-	virtual bool IsValid() const override;
+	UE_API virtual bool IsValid() const override;
 
 	// IMeshDescriptionProvider implementation
-	virtual const FMeshDescription* GetMeshDescription(const FGetMeshParameters& GetMeshParams = FGetMeshParameters()) override;
-	virtual FMeshDescription GetEmptyMeshDescription() override;
+	UE_API virtual const FMeshDescription* GetMeshDescription(const FGetMeshParameters& GetMeshParams = FGetMeshParameters()) override;
+	UE_API virtual FMeshDescription GetEmptyMeshDescription() override;
 
 	// IMaterialProvider implementation
-	virtual int32 GetNumMaterials() const override;
-	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
-	virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const override;
-	virtual bool CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset) override;
+	UE_API virtual int32 GetNumMaterials() const override;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	UE_API virtual void GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const override;
+	UE_API virtual bool CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset) override;
 
 	// IDynamicMeshProvider
-	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh() override;
+	UE_API virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh() override;
 
 protected:
 	// So that the tool target factory can poke into Component.
@@ -70,8 +72,8 @@ protected:
  * A tool target backed by a dataflow asset that can provide and take a mesh
  * description.
  */
-UCLASS(Transient)
-class DATAFLOWEDITOR_API UDataflowToolTarget :
+UCLASS(MinimalAPI, Transient)
+class UDataflowToolTarget :
 	public UDataflowReadOnlyToolTarget,
 	public IMeshDescriptionCommitter,
 	public IDynamicMeshCommitter
@@ -80,11 +82,11 @@ class DATAFLOWEDITOR_API UDataflowToolTarget :
 
 public:
 	// IMeshDescriptionCommitter implementation
-	virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitParams = FCommitMeshParameters()) override;
+	UE_API virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitParams = FCommitMeshParameters()) override;
 	using IMeshDescriptionCommitter::CommitMeshDescription; // unhide the other overload
 
 	// IDynamicMeshCommitter
-	virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
+	UE_API virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
 protected:
@@ -94,28 +96,30 @@ protected:
 
 
 /** Factory for UDataflowReadOnlyToolTarget to be used by the target manager. */
-UCLASS(Transient)
-class DATAFLOWEDITOR_API UDataflowReadOnlyToolTargetFactory : public UToolTargetFactory
+UCLASS(MinimalAPI, Transient)
+class UDataflowReadOnlyToolTargetFactory : public UToolTargetFactory
 {
 	GENERATED_BODY()
 
 public:
 
 	// UToolTargetFactory implementation
-	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
-	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
+	UE_API virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
+	UE_API virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
 };
 
 
 /** Factory for UDataflowToolTarget to be used by the target manager. */
-UCLASS(Transient)
-class DATAFLOWEDITOR_API UDataflowToolTargetFactory : public UToolTargetFactory
+UCLASS(MinimalAPI, Transient)
+class UDataflowToolTargetFactory : public UToolTargetFactory
 {
 	GENERATED_BODY()
 
 public:
 
 	// UToolTargetFactory implementation
-	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
-	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
+	UE_API virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
+	UE_API virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
 };
+
+#undef UE_API

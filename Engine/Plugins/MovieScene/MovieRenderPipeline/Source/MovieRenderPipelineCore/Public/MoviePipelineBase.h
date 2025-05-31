@@ -8,8 +8,8 @@
 DECLARE_MULTICAST_DELEGATE_OneParam(FMoviePipelineWorkFinishedNative, FMoviePipelineOutputData);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMoviePipelineWorkFinished, FMoviePipelineOutputData, Results);
 
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMoviePipelineBase : public UObject
 {
 	GENERATED_BODY()
 public:

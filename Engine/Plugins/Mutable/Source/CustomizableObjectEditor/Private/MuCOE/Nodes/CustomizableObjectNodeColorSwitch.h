@@ -6,17 +6,20 @@
 
 #include "CustomizableObjectNodeColorSwitch.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeColorSwitch : public UCustomizableObjectNodeSwitchBase
+
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeColorSwitch : public UCustomizableObjectNodeSwitchBase
 {
 public:
 	GENERATED_BODY()
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UCustomizableObjectNodeSwitchBase interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 };
 
+#undef UE_API

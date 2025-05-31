@@ -9,11 +9,13 @@
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMatrix.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 /** */
-class MUTABLETOOLS_API NodeModifierMeshTransformInMesh : public NodeModifier
+class NodeModifierMeshTransformInMesh : public NodeModifier
 {
 public:
 
@@ -35,8 +37,10 @@ protected:
 
 private:
 
-	static FNodeType StaticType;
+	static UE_API FNodeType StaticType;
 
 };
 
 }
+
+#undef UE_API

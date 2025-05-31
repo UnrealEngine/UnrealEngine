@@ -17,6 +17,8 @@
 #include "Graph/MovieGraphRenderDataIdentifier.h"
 #include "MovieRenderPipelineDataTypes.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMovieSceneCinematicShotSection;
 
 template<typename ElementType> class TRange;
@@ -142,12 +144,12 @@ public:
  * Represents a console variable override that can be enabled/disabled.
  */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMoviePipelineConsoleVariableEntry
+struct FMoviePipelineConsoleVariableEntry
 {
 	GENERATED_BODY()
 	
-	FMoviePipelineConsoleVariableEntry(const FString& InName, const float InValue, const bool bInIsEnabled = true);
-	FMoviePipelineConsoleVariableEntry();
+	UE_API FMoviePipelineConsoleVariableEntry(const FString& InName, const float InValue, const bool bInIsEnabled = true);
+	UE_API FMoviePipelineConsoleVariableEntry();
 
 	/* The name of the console variable. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
@@ -222,7 +224,7 @@ namespace MoviePipeline
 		FString PassName;
 	};
 
-	struct MOVIERENDERPIPELINECORE_API FTileWeight1D
+	struct FTileWeight1D
 	{
 	public:
 		/**
@@ -263,7 +265,7 @@ namespace MoviePipeline
 		}
 
 		/** Is equal operator.**/
-		bool operator==(const FTileWeight1D& Rhs) const;
+		UE_API bool operator==(const FTileWeight1D& Rhs) const;
 
 		/**
 		 * The full tile is of size PadLeft + SizeCenter + PadRight
@@ -277,11 +279,11 @@ namespace MoviePipeline
 		 *           X0                  X1                  X2              X3
 		 * Also note that PadLeft and PadRight are allowed to be zero, but SizeCenter must be > 0;
 		 **/
-		void InitHelper(int32 PadLeft, int32 SizeCenter, int32 PadRight);
+		UE_API void InitHelper(int32 PadLeft, int32 SizeCenter, int32 PadRight);
 
-		float CalculateWeight(int32 Pixel) const;
+		UE_API float CalculateWeight(int32 Pixel) const;
 
-		void CalculateArrayWeight(TArray<float>& WeightData, int Size) const;
+		UE_API void CalculateArrayWeight(TArray<float>& WeightData, int Size) const;
 
 		int32 X0;
 		int32 X1;
@@ -1202,7 +1204,7 @@ struct FImagePixelDataPayload : IImagePixelDataPayload, public TSharedFromThis<F
 	}
 };
 
-struct MOVIERENDERPIPELINECORE_API FMoviePipelineMergerOutputFrame
+struct FMoviePipelineMergerOutputFrame
 {
 public:
 	FMoviePipelineMergerOutputFrame() {}
@@ -1270,16 +1272,16 @@ public:
 namespace MoviePipeline
 {
 	/** The interface that all accumulators should derive from. */
-	struct MOVIERENDERPIPELINECORE_API IMoviePipelineAccumulator
+	struct IMoviePipelineAccumulator
 	{
 	};
 
 	/** The interface that all accumulation args should derive from. */
-	struct MOVIERENDERPIPELINECORE_API IMoviePipelineAccumulationArgs
+	struct IMoviePipelineAccumulationArgs
 	{
 	};
 	
-	struct MOVIERENDERPIPELINECORE_API IMoviePipelineOverlappedAccumulator : IMoviePipelineAccumulator, TSharedFromThis<IMoviePipelineOverlappedAccumulator>
+	struct IMoviePipelineOverlappedAccumulator : IMoviePipelineAccumulator, TSharedFromThis<IMoviePipelineOverlappedAccumulator>
 	{
 	};
 
@@ -1791,3 +1793,5 @@ struct TAsyncCropImage
 	/** the rectangle to crop the source image to */
 	FIntRect CropRect;
 };
+
+#undef UE_API

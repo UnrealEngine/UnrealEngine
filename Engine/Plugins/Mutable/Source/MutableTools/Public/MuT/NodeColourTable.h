@@ -8,13 +8,15 @@
 #include "MuT/NodeColour.h"
 #include "MuT/Table.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** This node provides the meshes stored in the column of a table.
 	*/
-	class MUTABLETOOLS_API NodeColourTable : public NodeColour
+	class NodeColourTable : public NodeColour
 	{
 	public:
 
@@ -37,9 +39,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

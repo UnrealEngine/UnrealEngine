@@ -3,27 +3,31 @@
 #pragma once
 #include "Nodes/HyprsenseNodeBase.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 namespace UE::MetaHuman::Pipeline
 {
-	class METAHUMANPIPELINE_API FHyprsenseSparseNode : public FHyprsenseNodeBase
+	class FHyprsenseSparseNode : public FHyprsenseNodeBase
 	{
 	public:
-		FHyprsenseSparseNode(const FString& InName);
+		UE_API FHyprsenseSparseNode(const FString& InName);
 
-		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 		
-		bool SetTrackers(const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceTracker, const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceDetector);
+		UE_API bool SetTrackers(const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceTracker, const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceDetector);
 	};
 
 
 	// The managed node is a version of the above that take care of loading the correct NNE models
 	// rather than these being specified by an externally.
 
-	class METAHUMANPIPELINE_API FHyprsenseSparseManagedNode : public FHyprsenseSparseNode
+	class FHyprsenseSparseManagedNode : public FHyprsenseSparseNode
 	{
 	public:
-		FHyprsenseSparseManagedNode(const FString& InName);
+		UE_API FHyprsenseSparseManagedNode(const FString& InName);
 
 	};
 }
+
+#undef UE_API

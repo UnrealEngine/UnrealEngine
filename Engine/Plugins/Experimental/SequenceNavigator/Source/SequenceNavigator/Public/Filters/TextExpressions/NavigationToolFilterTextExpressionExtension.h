@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,8 +17,8 @@ class FNavigationToolFilterTextExpressionContext;
 /**
  * Derive from this class to make additional track filter text expressions available in Sequencer.
  */
-UCLASS(Abstract)
-class SEQUENCENAVIGATOR_API UNavigationToolFilterTextExpressionExtension : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UNavigationToolFilterTextExpressionExtension : public UObject
 {
 	GENERATED_BODY()
 

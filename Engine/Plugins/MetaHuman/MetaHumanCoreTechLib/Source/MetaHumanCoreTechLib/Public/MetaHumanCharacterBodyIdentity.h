@@ -7,6 +7,8 @@
 #include "Memory/SharedBuffer.h"
 #include "MetaHumanCharacterBodyIdentity.generated.h"
 
+#define UE_API METAHUMANCORETECHLIB_API
+
 struct FMetaHumanRigEvaluatedState;
 
 UENUM(BlueprintType)
@@ -26,23 +28,23 @@ enum class EMetaHumanCharacterBodyFitOptions : uint8
 	FitFromMeshToFixedSkeleton	UMETA(Tooltip="Uses mesh from the DNA file and the core (animation) skeleton from the current MHC state")
 };
 
-class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity
+class FMetaHumanCharacterBodyIdentity
 {
 public:
-	FMetaHumanCharacterBodyIdentity();
-	~FMetaHumanCharacterBodyIdentity();
+	UE_API FMetaHumanCharacterBodyIdentity();
+	UE_API ~FMetaHumanCharacterBodyIdentity();
 
-	bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath);
+	UE_API bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath);
 
 	class FState;
-	TSharedPtr<FState> CreateState() const;
+	UE_API TSharedPtr<FState> CreateState() const;
 
 private:
 	struct FImpl;
 	TPimplPtr<FImpl> Impl;
 };
 
-struct METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyConstraint
+struct FMetaHumanCharacterBodyConstraint
 {
 	FName Name;
 	bool bIsActive = false;	
@@ -51,99 +53,99 @@ struct METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyConstraint
 	float MaxMeasurement = 50.0f;
 };
 
-struct METAHUMANCORETECHLIB_API PhysicsBodyVolume
+struct PhysicsBodyVolume
 {
 	FVector Center;
 	FVector Extent;
 };
 
 //! a Simple struct representing an Eigen::Triplet in UE types which can be mem copied from Eigen::Triplet<float>
-struct METAHUMANCORETECHLIB_API FFloatTriplet
+struct FFloatTriplet
 {
 	int32 Row;
 	int32 Col;
 	float Value;
 };
 
-class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity::FState
+class FMetaHumanCharacterBodyIdentity::FState
 {
 public:
 	FState();
-	~FState();
+	UE_API ~FState();
 	FState(const FState& InOther);
 
 	/** Get the body constraints from the model */
-	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints();
+	UE_API TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints();
 
 	/** Set the body constraints and evaluate the DNA vertices based on the state */
-	void EvaluateBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& BodyConstraints);
+	UE_API void EvaluateBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& BodyConstraints);
 
 	/* Get the DNA vertices and vertex normals from the state */
-	FMetaHumanRigEvaluatedState GetVerticesAndVertexNormals() const;
+	UE_API FMetaHumanRigEvaluatedState GetVerticesAndVertexNormals() const;
 
 	/* Get the number of vertices per LOD */
-	TArray<int32> GetNumVerticesPerLOD() const;
+	UE_API TArray<int32> GetNumVerticesPerLOD() const;
 
 	/** Get vertex in UE coordinate system for a specific dna mesh and dna vertex index */
-	FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
+	UE_API FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
 
 	/** Get gizmo positions used for blending regions */
-	TArray<FVector3f> GetRegionGizmos() const;
+	UE_API TArray<FVector3f> GetRegionGizmos() const;
 
 	/** Blend region based on preset weights */
-	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBodyBlendOptions InBodyBlendOptions);
+	UE_API void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBodyBlendOptions InBodyBlendOptions);
 
 	/** Get the number of constraints from the model */
-	int32 GetNumberOfConstraints() const;
+	UE_API int32 GetNumberOfConstraints() const;
 
 	/* Get the actual measurement on the mesh for a particular constraint */
-	float GetMeasurement(int32 ConstraintIndex) const;
+	UE_API float GetMeasurement(int32 ConstraintIndex) const;
 
 	/** Obtains measurements map (string to float) for given face and body DNAs */
-	void GetMeasurementsForFaceAndBody(TSharedRef<IDNAReader> InFaceDNA, TSharedRef<IDNAReader> InBodyDNA, TMap<FString, float>& OutMeasurements) const;
+	UE_API void GetMeasurementsForFaceAndBody(TSharedRef<IDNAReader> InFaceDNA, TSharedRef<IDNAReader> InBodyDNA, TMap<FString, float>& OutMeasurements) const;
 
 	/* Get the contour vertex positions on the mesh for a particular constraint */
-	TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
+	UE_API TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
 
 	/* Copy the bind pose transforms */
-	TArray<FMatrix44f> CopyBindPose() const;
+	UE_API TArray<FMatrix44f> CopyBindPose() const;
 
-	int32 GetNumberOfJoints() const;
-	void GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const;
+	UE_API int32 GetNumberOfJoints() const;
+	UE_API void GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const;
 
 	/* Copy the combined body model skinning weights as an array of triplets which can be used to reconstruct a sparse matrix of skinning weights*/
-	void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;
+	UE_API void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;
 
 	/** Reset the body to the archetype */
-	void Reset();
+	UE_API void Reset();
 
 	/** Get MetaHuman body type */
-	EMetaHumanBodyType GetMetaHumanBodyType() const;
+	UE_API EMetaHumanBodyType GetMetaHumanBodyType() const;
 
 	/** Set MetaHuman body type */
-	void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, bool bFitFromLegacy = false);
+	UE_API void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, bool bFitFromLegacy = false);
 
 	/* Fit the Character to the supplied DNA */ 
-	bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/* Fit the Character to the supplied vertices */ 
-	bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/* Get and set the body vertex and joint global delta scale */
-	float GetGlobalDeltaScale() const;
-	void SetGlobalDeltaScale(float InVertexDelta);
+	UE_API float GetGlobalDeltaScale() const;
+	UE_API void SetGlobalDeltaScale(float InVertexDelta);
 
 	/** Serialize/Deserialize */
-	bool Serialize(FSharedBuffer& OutArchive) const;
-	bool Deserialize(const FSharedBuffer& InArchive);
+	UE_API bool Serialize(FSharedBuffer& OutArchive) const;
+	UE_API bool Deserialize(const FSharedBuffer& InArchive);
 
 	/** Create updated dna from state */
-	TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
+	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
 
-	TSharedRef<IDNAReader> StateToDna(UDNAAsset* InBodyDna) const;
+	UE_API TSharedRef<IDNAReader> StateToDna(UDNAAsset* InBodyDna) const;
 
 	/* Get the list of physics volumes for a joint */
-	TArray<PhysicsBodyVolume> GetPhysicsBodyVolumes(const FName& InJointName) const;
+	UE_API TArray<PhysicsBodyVolume> GetPhysicsBodyVolumes(const FName& InJointName) const;
 
 	friend class FMetaHumanCharacterBodyIdentity;
 	friend class FMetaHumanCharacterIdentity;
@@ -153,3 +155,4 @@ private:
 	TPimplPtr<FImpl> Impl;
 };
 
+#undef UE_API

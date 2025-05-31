@@ -9,6 +9,8 @@
 
 #include "CounterWidget.generated.h"
 
+#define UE_API TEDSUI_API
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
@@ -18,29 +20,29 @@ namespace UE::Editor::DataStorage
 class SWindow;
 class UScriptStruct;
 
-UCLASS()
-class TEDSUI_API UCounterWidgetFactory : public UEditorDataStorageFactory
+UCLASS(MinimalAPI)
+class UCounterWidgetFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	static UE::Editor::DataStorage::IUiProvider::FPurposeID LevelEditorWidgetPurpose;
+	static UE_API UE::Editor::DataStorage::IUiProvider::FPurposeID LevelEditorWidgetPurpose;
 
-	UCounterWidgetFactory();
+	UE_API UCounterWidgetFactory();
 	~UCounterWidgetFactory() override = default;
 
-	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
-	void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE_API void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	UE_API void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+	UE_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
-	static void EnableCounterWidgets();
+	static UE_API void EnableCounterWidgets();
 
 private:
-	static void SetupMainWindowIntegrations(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
+	static UE_API void SetupMainWindowIntegrations(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
 
-	static bool bAreCounterWidgetsEnabled;
-	static bool bHasBeenSetup;
+	static UE_API bool bAreCounterWidgetsEnabled;
+	static UE_API bool bHasBeenSetup;
 };
 
 /**
@@ -50,30 +52,32 @@ private:
  * entry found and otherwise "MyCounters".
  */
 USTRUCT()
-struct TEDSUI_API FCounterWidgetConstructor : public FTypedElementWidgetConstructor
+struct FCounterWidgetConstructor : public FTypedElementWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FCounterWidgetConstructor();
+	UE_API FCounterWidgetConstructor();
 	~FCounterWidgetConstructor() override = default;
 
-	TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
+	UE_API TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 
 	FText ToolTipText{ NSLOCTEXT("TypedElementUI_CounterWidget", "Tooltip", "Shows the total number found in the editor.") };
 	FText LabelText{ NSLOCTEXT("TypedElementUI_CounterWidget", "Label", "Counted") };
 	UE::Editor::DataStorage::QueryHandle Query;
 
 protected:
-	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	bool SetColumns(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	UE_API bool SetColumns(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) override;
 };
 
 USTRUCT(meta = (DisplayName = "Counter widget"))
-struct TEDSUI_API FCounterWidgetColumn : public FEditorDataStorageColumn
+struct FCounterWidgetColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
 	FTextFormat LabelTextFormatter;
 	UE::Editor::DataStorage::QueryHandle Query;
 };
+
+#undef UE_API

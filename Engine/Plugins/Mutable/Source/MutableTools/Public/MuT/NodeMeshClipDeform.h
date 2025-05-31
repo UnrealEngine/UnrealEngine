@@ -7,12 +7,14 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeMesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	//! 
-	class MUTABLETOOLS_API NodeMeshClipDeform : public NodeMesh
+	class NodeMeshClipDeform : public NodeMesh
 	{
 	public:
 
@@ -33,8 +35,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

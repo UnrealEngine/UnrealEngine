@@ -6,8 +6,10 @@
 
 #include "GenerateConvexHullMeshNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FGenerateConvexHullMeshSettings
+struct FGenerateConvexHullMeshSettings
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::GenerateConvexHullMeshSettings);
@@ -32,7 +34,7 @@ typedef FGenerateConvexHullMeshSettings FGenerateConvexHullMeshSettings;
 GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FGenerateConvexHullMeshSettings, GenerateConvexHullMesh, 1);
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FGenerateConvexHullMeshNode : public TProcessMeshWithSettingsBaseNode<FGenerateConvexHullMeshSettings>
+class FGenerateConvexHullMeshNode : public TProcessMeshWithSettingsBaseNode<FGenerateConvexHullMeshSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FGenerateConvexHullMeshNode, Version, FNode)
@@ -49,7 +51,7 @@ public:
 		MakeConvexHullMesh(MeshIn, SettingsIn, MeshOut, EvaluationInfo);
 	}
 
-	EGeometryFlowResult MakeConvexHullMesh(const FDynamicMesh3& MeshIn,
+	UE_API EGeometryFlowResult MakeConvexHullMesh(const FDynamicMesh3& MeshIn,
 		const FGenerateConvexHullMeshSettings& Settings,
 		FDynamicMesh3& MeshOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo);
@@ -58,3 +60,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
+
+#undef UE_API

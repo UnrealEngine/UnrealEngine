@@ -4,11 +4,13 @@
 
 #include "USDGeomXformableTranslator.h"
 
+#define UE_API USDSCHEMAS_API
+
 #if USE_USD_SDK
 
 class USceneComponent;
 
-class USDSCHEMAS_API FUsdLuxLightTranslator : public FUsdGeomXformableTranslator
+class FUsdLuxLightTranslator : public FUsdGeomXformableTranslator
 {
 	using Super = FUsdGeomXformableTranslator;
 
@@ -16,12 +18,14 @@ public:
 
 	using FUsdGeomXformableTranslator::FUsdGeomXformableTranslator;
 
-	virtual void CreateAssets() override;
-	virtual USceneComponent* CreateComponents() override;
-	virtual void UpdateComponents(USceneComponent* SceneComponent);
+	UE_API virtual void CreateAssets() override;
+	UE_API virtual USceneComponent* CreateComponents() override;
+	UE_API virtual void UpdateComponents(USceneComponent* SceneComponent);
 
-	virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
-	virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
+	UE_API virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
+	UE_API virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;
 };
 
 #endif	  // #if USE_USD_SDK
+
+#undef UE_API

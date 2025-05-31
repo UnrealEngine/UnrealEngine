@@ -7,11 +7,13 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** */
-	class MUTABLETOOLS_API NodeMeshVariation : public NodeMesh
+	class NodeMeshVariation : public NodeMesh
     {
 	public:
 
@@ -38,9 +40,10 @@ namespace mu
 
     private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
     };
 
 }
 
+#undef UE_API

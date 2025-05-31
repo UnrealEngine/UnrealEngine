@@ -6,18 +6,20 @@
 
 #include "MoviePipelineDebugSettings.generated.h"
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineDebugSettings : public UMoviePipelineSetting
+#define UE_API MOVIERENDERPIPELINECORE_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineDebugSettings : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
-	UMoviePipelineDebugSettings();
+	UE_API UMoviePipelineDebugSettings();
 public:
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DebugSettingDisplayName", "Debug Options"); }
-	virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
+	UE_API virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 	virtual bool CanBeDisabled() const override { return true; }
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
@@ -47,3 +49,5 @@ public:
 private:
 	bool bIsRenderDebugCaptureAvailable;
 };
+
+#undef UE_API

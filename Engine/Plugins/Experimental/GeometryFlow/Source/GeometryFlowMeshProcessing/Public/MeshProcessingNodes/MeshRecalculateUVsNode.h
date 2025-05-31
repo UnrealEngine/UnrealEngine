@@ -6,6 +6,8 @@
 
 #include "MeshRecalculateUVsNode.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 UENUM()
 enum class EGeometryFlow_RecalculateUVsUnwrapType : uint8
 {
@@ -15,7 +17,7 @@ enum class EGeometryFlow_RecalculateUVsUnwrapType : uint8
 };
 
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshRecalculateUVsSettings 
+struct FMeshRecalculateUVsSettings 
 {
 	GENERATED_USTRUCT_BODY()
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::RecalculateUVsSettings);
@@ -56,7 +58,7 @@ GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshRecalculateUVsSettings, MeshRec
 
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FMeshRecalculateUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshRecalculateUVsSettings>
+class FMeshRecalculateUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshRecalculateUVsSettings>
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FMeshRecalculateUVsNode, Version, FNode)
@@ -87,7 +89,7 @@ public:
 		RecalculateUVsOnMesh(MeshInOut, Settings);
 	}
 
-	void RecalculateUVsOnMesh(FDynamicMesh3& EditMesh, const FMeshRecalculateUVsSettings& Settings);
+	UE_API void RecalculateUVsOnMesh(FDynamicMesh3& EditMesh, const FMeshRecalculateUVsSettings& Settings);
 };
 
 
@@ -96,3 +98,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end 
+
+#undef UE_API

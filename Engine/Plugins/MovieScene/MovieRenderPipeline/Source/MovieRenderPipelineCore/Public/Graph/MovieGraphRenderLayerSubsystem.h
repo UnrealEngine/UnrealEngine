@@ -46,13 +46,13 @@ enum class EMovieGraphConditionGroupQueryOpType : uint8
 };
 
 /** Base class that all condition group queries must inherit from. */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphConditionGroupQueryBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphConditionGroupQueryBase();
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase();
 
 	/** Delegate which is called when the contents of a query has changed. */
 	DECLARE_DELEGATE(FMovieGraphConditionGroupQueryContentsChanged)
@@ -62,11 +62,11 @@ public:
 	 * in the condition group (the first is always Union).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetOperationType(const EMovieGraphConditionGroupQueryOpType OperationType);
+	MOVIERENDERPIPELINECORE_API void SetOperationType(const EMovieGraphConditionGroupQueryOpType OperationType);
 
 	/** Gets the condition group query operation type. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	EMovieGraphConditionGroupQueryOpType GetOperationType() const;
+	MOVIERENDERPIPELINECORE_API EMovieGraphConditionGroupQueryOpType GetOperationType() const;
 
 	/**
 	 * Determines which of the provided actors (in the given world) match the query. Matches are added to OutMatchingActors.
@@ -74,14 +74,14 @@ public:
 	 * be called instead.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const;
 
 	/**
 	 * Similar to Evaluate(), but returns both actors and components if the query can match both.
 	 * Note that this method will only be called if ShouldEvaluateComponents() returns true.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const;
 
 	/**
 	 * Determines if the public properties on the query class will have their names hidden in the details panel. Returns
@@ -90,34 +90,34 @@ public:
 	 * show the property name).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual bool ShouldHidePropertyNames() const;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldHidePropertyNames() const;
 
 	/**
 	 * Determines if this query should additionally match components, rather than just matching actors. Off by default. If this returns true, then
 	 * EvaluateActorsAndComponents() will be called during evaluation instead of Evaluate().
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual bool ShouldEvaluateComponents() const;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const;
 
 	/** Gets the icon that represents this query class in the UI. */
-	virtual const FSlateIcon& GetIcon() const;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const;
 
 	/** Gets the display name for this query class as shown in the UI. */
-	virtual const FText& GetDisplayName() const;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const;
 
 #if WITH_EDITOR
 	/**
 	 * Gets the widgets that should be displayed for this query. If no custom widgets are specified (returning an empty array), the default
 	 * name/value widgets will be shown for all query properties tagged with EditAnywhere.
 	 */
-	virtual TArray<TSharedRef<SWidget>> GetWidgets();
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets();
 
 	/**
 	 * Returns true if this query should expose an Add menu, or false if no Add menu is visible.
 	 *
 	 * @see GetAddMenuContents()
 	 */
-	virtual bool HasAddMenu() const;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const;
 
 	/**
 	 * Gets the contents of the "Add" menu in the UI, if any. When the Add menu updates properties within the query, OnAddFinished should be called
@@ -126,31 +126,31 @@ public:
 	 *
 	 * @see HasAddMenu()
 	 */
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished);
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished);
 #endif
 
 	/** Determines if this query is only respected when run within the editor. Used for providing a UI hint. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual bool IsEditorOnlyQuery() const;
+	MOVIERENDERPIPELINECORE_API virtual bool IsEditorOnlyQuery() const;
 
 	/** Sets whether this query is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetEnabled(const bool bEnabled);
+	MOVIERENDERPIPELINECORE_API void SetEnabled(const bool bEnabled);
 
 	/** Determines if this query is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool IsEnabled() const;
+	MOVIERENDERPIPELINECORE_API bool IsEnabled() const;
 
 	/** Determines if this is the first condition group query under the parent condition group. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool IsFirstConditionGroupQuery() const;
+	MOVIERENDERPIPELINECORE_API bool IsFirstConditionGroupQuery() const;
 
 protected:
 	/**
 	 * Utility that returns the given actor in the current world. If currently in PIE, converts editor actors to PIE actors, and vice-versa. If no
 	 * conversion is needed, returns the provided actor as-is.
 	 */
-	static AActor* GetActorForCurrentWorld(AActor* InActorToConvert);
+	static MOVIERENDERPIPELINECORE_API AActor* GetActorForCurrentWorld(AActor* InActorToConvert);
 
 private:
 	/** The operation type that the query is using. */
@@ -164,11 +164,11 @@ private:
 
 /** Contains the actors and components to match within the Actor condition group query. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphActorQueryEntry
+struct FMovieGraphActorQueryEntry
 {
 	GENERATED_BODY()
 	
-	bool operator==(const FMovieGraphActorQueryEntry& InOther) const;
+	MOVIERENDERPIPELINECORE_API bool operator==(const FMovieGraphActorQueryEntry& InOther) const;
 	
 	/**
 	 * The query must match this actor in order to be a match. If these are editor actors, they will be converted to PIE actors automatically.
@@ -183,39 +183,39 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphActorQueryEntry
 };
 
 /** Query type which filters actors via an explicit actor list. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_Actor final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_Actor final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
-	virtual bool ShouldEvaluateComponents() const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
-	virtual void PostLoad() override;
+	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
 
 private:
 #if WITH_EDITOR
 	/** Adds the provided actors to the query, updating the UI as needed. Calls InOnAddFinished when done. Can optionally close the Add menu. */
-	void AddActors(const TArray<AActor*>& InActors, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished, const bool bCloseAddMenu = true);
+	MOVIERENDERPIPELINECORE_API void AddActors(const TArray<AActor*>& InActors, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished, const bool bCloseAddMenu = true);
 
 	/** Removes the provided entries from the query, updating the UI as needed. */
-	void RemoveEntries(const TArray<FMovieGraphActorQueryEntry>& InEntries);
+	MOVIERENDERPIPELINECORE_API void RemoveEntries(const TArray<FMovieGraphActorQueryEntry>& InEntries);
 
 	/** Gets the context menu for an entry in the list widget. */
-	void GetListContextMenu(FMenuBuilder& InMenuBuilder, TArray<TSharedPtr<FMovieGraphActorQueryEntry>> SelectedEntries);
+	MOVIERENDERPIPELINECORE_API void GetListContextMenu(FMenuBuilder& InMenuBuilder, TArray<TSharedPtr<FMovieGraphActorQueryEntry>> SelectedEntries);
 
 	/** Refreshes the list's data source to reflect the data model. */
-	void RefreshListDataSource();
+	MOVIERENDERPIPELINECORE_API void RefreshListDataSource();
 #endif
 
 public:
@@ -283,18 +283,18 @@ private:
 };
 
 /** Query type which filters actors via tags on actors. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ActorTagName final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ActorTagName final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
 #endif
 
 public:
@@ -316,21 +316,21 @@ public:
 };
 
 /** Query type which filters actors via their name (label). */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ActorName final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ActorName final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
 #endif
 
-	virtual bool IsEditorOnly() const override;
+	MOVIERENDERPIPELINECORE_API virtual bool IsEditorOnly() const override;
 
 public:
 	/**
@@ -351,20 +351,20 @@ public:
 };
 
 /** Query type which filters actors by type. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ActorType final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ActorType final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 public:
@@ -374,11 +374,11 @@ public:
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(TObjectPtr<UClass> InActorType);
-	static FText GetRowText(TObjectPtr<UClass> InActorType);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TObjectPtr<UClass> InActorType);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(TObjectPtr<UClass> InActorType);
 	
 	/** Adds the provided actor types to the query, updating the UI as needed. Calls InOnAddFinished when done. */
-	void AddActorTypes(const TArray<UClass*>& InActorTypes, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
+	MOVIERENDERPIPELINECORE_API void AddActorTypes(const TArray<UClass*>& InActorTypes, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
 
 	/** Displays the actor types which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<TObjectPtr<UClass>>> ActorTypesList;
@@ -389,26 +389,26 @@ private:
 };
 
 /** Query type which filters actors by tags on their components. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentTagName final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ComponentTagName final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphConditionGroupQuery_ComponentTagName();
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentTagName();
 	
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
-	virtual bool ShouldEvaluateComponents() const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
 #endif
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	MOVIERENDERPIPELINECORE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 public:
@@ -434,34 +434,34 @@ public:
 };
 
 /** Query type which filters actors via the components contained in them. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentType final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ComponentType final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphConditionGroupQuery_ComponentType();
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentType();
 	
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
-	virtual bool ShouldEvaluateComponents() const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	MOVIERENDERPIPELINECORE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(TObjectPtr<UClass> InComponentType);
-	static FText GetRowText(TObjectPtr<UClass> InComponentType);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TObjectPtr<UClass> InComponentType);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(TObjectPtr<UClass> InComponentType);
 
 	/** Displays the component types which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<TObjectPtr<UClass>>> ComponentTypesList;
@@ -481,30 +481,30 @@ public:
 };
 
 /** Query type which filters actors via the editor folder that they're contained in. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_EditorFolder final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_EditorFolder final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
-	virtual bool IsEditorOnlyQuery() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual bool IsEditorOnlyQuery() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(FName InFolderPath);
-	static FText GetRowText(FName InFolderPath);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(FName InFolderPath);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(FName InFolderPath);
 
 	/** Adds the provided folders to the query, updating the UI as needed. Calls InOnAddFinished when done. */
-	void AddFolders(const TArray<FName>& InFolderPaths, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
+	MOVIERENDERPIPELINECORE_API void AddFolders(const TArray<FName>& InFolderPaths, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
 
 	/** Displays the paths of folders which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<FName>> FolderPathsList;
@@ -520,32 +520,32 @@ public:
 };
 
 /** Query type which filters actors via the sublevel that they're contained in. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_Sublevel final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_Sublevel final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
-	static FText GetRowText(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
 
 	/** Adds the provided levels to the query, updating the UI as needed. Calls InOnAddFinished when done. */
-	void AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
+	MOVIERENDERPIPELINECORE_API void AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
 
 	/** Refreshes the list's data source to reflect the data model. */
-	void RefreshListDataSource();
+	MOVIERENDERPIPELINECORE_API void RefreshListDataSource();
 
 	/** Displays the names of sublevels which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<TSharedPtr<TSoftObjectPtr<UWorld>>>> SublevelsList;
@@ -565,30 +565,30 @@ public:
 };
 
 /** Query type which filters actors via Actor Layers. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ActorLayer final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ActorLayer final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
-	virtual bool IsEditorOnly() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual bool IsEditorOnly() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(FName InLayerName);
-	static FText GetRowText(FName InLayerName);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(FName InLayerName);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(FName InLayerName);
 
 	/** Adds the provided actor layers to the query, updating the UI as needed. Calls InOnAddFinished when done. */
-	void AddActorLayers(const TArray<FName>& InActorLayers, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
+	MOVIERENDERPIPELINECORE_API void AddActorLayers(const TArray<FName>& InActorLayers, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
 
 	/** Displays the layers which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<FName>> LayerNamesList;
@@ -604,32 +604,32 @@ public:
 };
 
 /** Query type which filters actors via World Partition Data Layers. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_DataLayer final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_DataLayer final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
-	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
-	virtual bool HasAddMenu() const override;
-	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual bool HasAddMenu() const override;
+	MOVIERENDERPIPELINECORE_API virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UDataLayerAsset>> InDataLayer);
-	static FText GetRowText(TSharedPtr<TSoftObjectPtr<UDataLayerAsset>> InDataLayer);
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UDataLayerAsset>> InDataLayer);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(TSharedPtr<TSoftObjectPtr<UDataLayerAsset>> InDataLayer);
 	
 	/** Adds the provided data layers to the query, updating the UI as needed. Calls InOnAddFinished when done. */
-	void AddDataLayers(const TArray<const UDataLayerAsset*>& InDataLayers, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
+	MOVIERENDERPIPELINECORE_API void AddDataLayers(const TArray<const UDataLayerAsset*>& InDataLayers, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
 
 	/** Refreshes the list's data source to reflect the data model. */
-	void RefreshListDataSource();
+	MOVIERENDERPIPELINECORE_API void RefreshListDataSource();
 
 	/** Displays the layers which have been chosen. */
 	TSharedPtr<SMovieGraphSimpleList<TSharedPtr<TSoftObjectPtr<UDataLayerAsset>>>> DataLayersList;
@@ -649,15 +649,15 @@ public:
 };
 
 /** Query type which filters actors by their spawnable status. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_IsSpawnable final : public UMovieGraphConditionGroupQueryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_IsSpawnable final : public UMovieGraphConditionGroupQueryBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
-	virtual const FSlateIcon& GetIcon() const override;
-	virtual const FText& GetDisplayName() const override;
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
 
 public:
 	/** Whether the actor is a spawnable or not. */
@@ -667,27 +667,27 @@ public:
 
 /** Provides the actors/components returned by a collection or condition group evaluation. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult
+struct FMovieGraphEvaluationResult
 {
 	GENERATED_BODY()
 
 	FMovieGraphEvaluationResult() = default;
-	FMovieGraphEvaluationResult(TSet<TObjectPtr<AActor>>&& InActors, TSet<TObjectPtr<UActorComponent>>&& InComponents);
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult(TSet<TObjectPtr<AActor>>&& InActors, TSet<TObjectPtr<UActorComponent>>&& InComponents);
 
 	/** Empties this evaluation result and resets it to defaults. */
-	void Reset();
+	MOVIERENDERPIPELINECORE_API void Reset();
 
 	/** Appends the actors/components in InOther to the actors/components in this evaluation result. */
-	void Append(const FMovieGraphEvaluationResult& InOther);
+	MOVIERENDERPIPELINECORE_API void Append(const FMovieGraphEvaluationResult& InOther);
 
 	/** Unions this evaluation result with InOther. */
-	FMovieGraphEvaluationResult Union(const FMovieGraphEvaluationResult& InOther) const;
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult Union(const FMovieGraphEvaluationResult& InOther) const;
 
 	/** Intersects this evaluation result with InOther. */
-	FMovieGraphEvaluationResult Intersect(const FMovieGraphEvaluationResult& InOther) const;
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult Intersect(const FMovieGraphEvaluationResult& InOther) const;
 
 	/** Differences this evaluation result with InOther. */
-	FMovieGraphEvaluationResult Difference(const FMovieGraphEvaluationResult& InOther) const;
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult Difference(const FMovieGraphEvaluationResult& InOther) const;
 
 	/** Gets all components of the specified type across MatchingActors and MatchingComponents. */
 	template<typename T>
@@ -703,33 +703,33 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult
 };
 
 /** A group of queries which can be added to a collection. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroup : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroup : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphConditionGroup();
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroup();
 
 	/**
 	 * Sets how the condition group interacts with the collection. This call is ignored for the first condition group
 	 * in the collection (the first is always Union).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetOperationType(const EMovieGraphConditionGroupOpType OperationType);
+	MOVIERENDERPIPELINECORE_API void SetOperationType(const EMovieGraphConditionGroupOpType OperationType);
 
 	/** Gets the condition group operation type. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	EMovieGraphConditionGroupOpType GetOperationType() const;
+	MOVIERENDERPIPELINECORE_API EMovieGraphConditionGroupOpType GetOperationType() const;
 
 	/** Determines the actors that match the condition group by running the queries contained in it. */
 	UE_DEPRECATED(5.6, "Please use EvaluateActorsAndComponents() instead.")
 	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Please use EvaluateActorsAndComponents() instead."))
-	TSet<AActor*> Evaluate(const UWorld* InWorld) const;
+	MOVIERENDERPIPELINECORE_API TSet<AActor*> Evaluate(const UWorld* InWorld) const;
 
 	/** Determines the actors and components that match the condition group by running the queries contained in it. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
 
 	/**
 	 * Adds a new condition group query to the condition group and returns a ptr to it. The condition group owns the
@@ -737,36 +737,36 @@ public:
 	 * should be placed in a specific location among the existing queries.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	UMovieGraphConditionGroupQueryBase* AddQuery(const TSubclassOf<UMovieGraphConditionGroupQueryBase>& InQueryType, const int32 InsertIndex = -1);
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase* AddQuery(const TSubclassOf<UMovieGraphConditionGroupQueryBase>& InQueryType, const int32 InsertIndex = -1);
 
 	/** Gets all queries currently contained in the condition group. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	const TArray<UMovieGraphConditionGroupQueryBase*>& GetQueries() const;
+	MOVIERENDERPIPELINECORE_API const TArray<UMovieGraphConditionGroupQueryBase*>& GetQueries() const;
 
 	/** Removes the specified query from the condition group if it exists. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool RemoveQuery(UMovieGraphConditionGroupQueryBase* InQuery);
+	MOVIERENDERPIPELINECORE_API bool RemoveQuery(UMovieGraphConditionGroupQueryBase* InQuery);
 
 	/**
 	 * Duplicates the condition group query at the specified index. The duplicate is placed at the end of the query list. Returns the duplicate
 	 * query on success, else nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	UMovieGraphConditionGroupQueryBase* DuplicateQuery(const int32 QueryIndex);
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase* DuplicateQuery(const int32 QueryIndex);
 
 	/** Determines if this is the first condition group under the parent collection. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool IsFirstConditionGroup() const;
+	MOVIERENDERPIPELINECORE_API bool IsFirstConditionGroup() const;
 
 	/**
 	 * Move the specified query to a new index within the condition group. Returns false if the query was not found or the index
 	 * specified is invalid, else true.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool MoveQueryToIndex(UMovieGraphConditionGroupQueryBase* InQuery, const int32 NewIndex);
+	MOVIERENDERPIPELINECORE_API bool MoveQueryToIndex(UMovieGraphConditionGroupQueryBase* InQuery, const int32 NewIndex);
 
 	/** Gets a persistent unique identifier for this condition group. */
-	const FGuid& GetId() const;
+	MOVIERENDERPIPELINECORE_API const FGuid& GetId() const;
 
 private:
 	/** A unique identifier for this condition group. Needed in some cases because condition groups do not have names. */
@@ -791,8 +791,8 @@ private:
 };
 
 /** A group of actors generated by actor queries. */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphCollection : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphCollection : public UObject
 {
 	GENERATED_BODY()
 
@@ -804,17 +804,17 @@ public:
 	
 #if WITH_EDITOR
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
 	/** Sets the name of the collection as seen in the UI. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetCollectionName(const FString& InName);
+	MOVIERENDERPIPELINECORE_API void SetCollectionName(const FString& InName);
 
 	/** Gets the name of the collection as seen in the UI. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	const FString& GetCollectionName() const;
+	MOVIERENDERPIPELINECORE_API const FString& GetCollectionName() const;
 
 	/**
 	 * Gets matching actors by having condition groups evaluate themselves, and performing set operations on the
@@ -822,39 +822,39 @@ public:
 	 */
 	UE_DEPRECATED(5.6, "Please use EvaluateActorsAndComponents() instead.")
 	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Please use EvaluateActorsAndComponents() instead."))
-	TSet<AActor*> Evaluate(const UWorld* InWorld) const;
+	MOVIERENDERPIPELINECORE_API TSet<AActor*> Evaluate(const UWorld* InWorld) const;
 
 	/**
 	 * Gets matching actors and components by having condition groups evaluate themselves, and performing set operations on the
 	 * condition group results (eg, union'ing condition group A and B).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
+	MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
 
 	/**
 	 * Adds a new condition group to the collection and returns a ptr to it. The collection owns the created
 	 * condition group.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	UMovieGraphConditionGroup* AddConditionGroup();
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroup* AddConditionGroup();
 
 	/** Gets all condition groups currently contained in the collection. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	const TArray<UMovieGraphConditionGroup*>& GetConditionGroups() const;
+	MOVIERENDERPIPELINECORE_API const TArray<UMovieGraphConditionGroup*>& GetConditionGroups() const;
 
 	/**
 	 * Removes the specified condition group from the collection if it exists. Returns true on success, else false.
 	 * Removes all child queries that belong to this group at the same time.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool RemoveConditionGroup(UMovieGraphConditionGroup* InConditionGroup);
+	MOVIERENDERPIPELINECORE_API bool RemoveConditionGroup(UMovieGraphConditionGroup* InConditionGroup);
 
 	/**
 	 * Move the specified condition group to a new index within the collection. Returns false if the condition group was not found or the index
 	 * specified is invalid, else true.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool MoveConditionGroupToIndex(UMovieGraphConditionGroup* InConditionGroup, const int32 NewIndex);
+	MOVIERENDERPIPELINECORE_API bool MoveConditionGroupToIndex(UMovieGraphConditionGroup* InConditionGroup, const int32 NewIndex);
 
 public:
 #if WITH_EDITOR
@@ -875,15 +875,15 @@ private:
 /**
  * Base class for providing actor modification functionality via collections.
  */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphCollectionModifier : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphCollectionModifier : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Adds a collection to the existing set of collections in this modifier. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void AddCollection(UMovieGraphCollection* Collection);
+	MOVIERENDERPIPELINECORE_API void AddCollection(UMovieGraphCollection* Collection);
 
 	/** Overwrites the existing collections with the provided array of collections. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
@@ -904,8 +904,8 @@ protected:
 /**
  * Modifies actor materials.
  */
-UCLASS(BlueprintType, DisplayName="Material")
-class MOVIERENDERPIPELINECORE_API UMovieGraphMaterialModifier : public UMovieGraphCollectionModifier
+UCLASS(MinimalAPI, BlueprintType, DisplayName="Material")
+class UMovieGraphMaterialModifier : public UMovieGraphCollectionModifier
 {
 	GENERATED_BODY()
 
@@ -914,10 +914,10 @@ public:
 	void SetMaterial(TSoftObjectPtr<UMaterialInterface> InMaterial) { Material = InMaterial; }
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void ApplyModifier(const UWorld* World) override;
+	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void UndoModifier() override;
+	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() override;
 
 private:
 	typedef TTuple<int32, TSoftObjectPtr<UMaterialInterface>> FMaterialSlotAssignment;
@@ -937,18 +937,18 @@ public:
 /**
  * Modifies actor visibility.
  */
-UCLASS(BlueprintType, DisplayName="Visibility")
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderPropertyModifier : public UMovieGraphCollectionModifier
+UCLASS(MinimalAPI, BlueprintType, DisplayName="Visibility")
+class UMovieGraphRenderPropertyModifier : public UMovieGraphCollectionModifier
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphRenderPropertyModifier();
+	MOVIERENDERPIPELINECORE_API UMovieGraphRenderPropertyModifier();
 
 	// ~UObject interface
-	virtual void PostLoad() override;
+	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// ~UObject Interface
 	
@@ -959,10 +959,10 @@ public:
 	bool IsHidden() const { return bIsHidden; }
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void ApplyModifier(const UWorld* World) override;
+	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	virtual void UndoModifier() override;
+	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() override;
 
 private:
 	/** Various visibility properties for an actor. */
@@ -991,10 +991,10 @@ private:
 	 * state will be ignored; the node's state will be applied to all actors and components that are currently cached. This is typically used to set
 	 * the state of actors and components before a render after their state has been cached out.
 	 */
-	void SetActorAndComponentState(const TArray<FActorState>& InActorState, const TArray<FComponentState>& InComponentState, const bool bUseStateFromNode);
+	MOVIERENDERPIPELINECORE_API void SetActorAndComponentState(const TArray<FActorState>& InActorState, const TArray<FComponentState>& InComponentState, const bool bUseStateFromNode);
 
 	/** Convenience function to ensure that output alpha and primitive alpha holdout settings are enabled if required. */
-	void ValidateProjectSettings() const;
+	MOVIERENDERPIPELINECORE_API void ValidateProjectSettings() const;
 
 private:
 	/** Tracks relevant actor state prior to having the modifier applied. Only actors that are affected are included in the cache. */
@@ -1061,8 +1061,8 @@ public:
 /**
  * Provides a means of assembling modifiers together to generate a desired view of a scene. 
  */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderLayer : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphRenderLayer : public UObject
 {
 	GENERATED_BODY()
 
@@ -1076,22 +1076,22 @@ public:
 	void SetRenderLayerName(const FName& NewName) { RenderLayerName = NewName; }
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	UMovieGraphCollection* GetCollectionByName(const FString& Name) const;
+	MOVIERENDERPIPELINECORE_API UMovieGraphCollection* GetCollectionByName(const FString& Name) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void AddModifier(UMovieGraphCollectionModifier* Modifier);
+	MOVIERENDERPIPELINECORE_API void AddModifier(UMovieGraphCollectionModifier* Modifier);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	TArray<UMovieGraphCollectionModifier*> GetModifiers() const { return Modifiers; };
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void RemoveModifier(UMovieGraphCollectionModifier* Modifier);
+	MOVIERENDERPIPELINECORE_API void RemoveModifier(UMovieGraphCollectionModifier* Modifier);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void Apply(const UWorld* World);
+	MOVIERENDERPIPELINECORE_API void Apply(const UWorld* World);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void Revert();
+	MOVIERENDERPIPELINECORE_API void Revert();
 
 private:
 	/** The name of this render layer. */
@@ -1108,8 +1108,8 @@ private:
  * made active in order to view them. Collections and modifiers can also be viewed, but they do not need to be added to
  * the subsystem ahead of time.
  */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderLayerSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UMovieGraphRenderLayerSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -1118,24 +1118,24 @@ public:
 
 	/* Get this subsystem for a specific world. Handy for use from Python. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	static UMovieGraphRenderLayerSubsystem* GetFromWorld(const UWorld* World);
+	static MOVIERENDERPIPELINECORE_API UMovieGraphRenderLayerSubsystem* GetFromWorld(const UWorld* World);
 
 	//~ Begin USubsystem interface
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override { return true; }
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MOVIERENDERPIPELINECORE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MOVIERENDERPIPELINECORE_API virtual void Deinitialize() override;
 	//~ End USubsystem interface
 
 	/** Clear out all tracked render layers and collections. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void Reset();
+	MOVIERENDERPIPELINECORE_API void Reset();
 
 	/**
 	 * Adds a render layer to the system, which can later be made active by SetActiveRenderLayer*(). Returns true
 	 * if the layer was added successfully, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool AddRenderLayer(UMovieGraphRenderLayer* RenderLayer);
+	MOVIERENDERPIPELINECORE_API bool AddRenderLayer(UMovieGraphRenderLayer* RenderLayer);
 
 	/** Gets all render layers which are currently tracked by the system. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
@@ -1143,7 +1143,7 @@ public:
 
 	/** Removes the render layer with the given name. After removal it can no longer be made active with SetActiveRenderLayerBy*(). */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void RemoveRenderLayer(const FString& RenderLayerName);
+	MOVIERENDERPIPELINECORE_API void RemoveRenderLayer(const FString& RenderLayerName);
 
 	/** Gets the currently active render layer (the layer with its modifiers applied). */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
@@ -1151,22 +1151,22 @@ public:
 
 	/** Applies the layer with the given name. The layer needs to have been registered with AddRenderLayer(). */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetActiveRenderLayerByName(const FName& RenderLayerName);
+	MOVIERENDERPIPELINECORE_API void SetActiveRenderLayerByName(const FName& RenderLayerName);
 
 	/** Applies the given layer. The layer does not need to have been registered with AddRenderLayer(). */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void SetActiveRenderLayerByObj(UMovieGraphRenderLayer* RenderLayer);
+	MOVIERENDERPIPELINECORE_API void SetActiveRenderLayerByObj(UMovieGraphRenderLayer* RenderLayer);
 
 	/** Clears the currently active render layer and reverts its modifiers. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	void ClearActiveRenderLayer();
+	MOVIERENDERPIPELINECORE_API void ClearActiveRenderLayer();
 
 private:
 	/** Clears the currently active render layer and reverts its modifiers. */
-	void RevertAndClearActiveRenderLayer();
+	MOVIERENDERPIPELINECORE_API void RevertAndClearActiveRenderLayer();
 
 	/** Sets the active render layer and applies its modifiers. */
-	void SetAndApplyRenderLayer(UMovieGraphRenderLayer* RenderLayer);
+	MOVIERENDERPIPELINECORE_API void SetAndApplyRenderLayer(UMovieGraphRenderLayer* RenderLayer);
 
 private:
 	/** Render layers which have been added/registered with the subsystem. These can be found by name. */

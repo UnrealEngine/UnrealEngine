@@ -9,6 +9,8 @@
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 class FJsonObject;
 class FSourceMetaHuman;
 class FZipArchiveReader;
@@ -144,7 +146,7 @@ struct FAssetGroupImportDescription
 /**
  * Utility class handling the import or MetaHumans into a project.
  */
-class METAHUMANSDKEDITOR_API FMetaHumanImport
+class FMetaHumanImport
 {
 public:
 	// Delegate called when a MetaHuman starts being imported into the project. If this delegate is bound and returns false it will skip the import process
@@ -166,7 +168,7 @@ public:
 	 * @param ImportDescription the parameters for the import
 	 * @return The main asset for the imported item
 	 */
-	TOptional<UObject*> ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
+	UE_API TOptional<UObject*> ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
 
 
 	/**
@@ -175,31 +177,33 @@ public:
 	 * @param ImportDescription the parameters for the import
 	 * @return The main asset for the imported item
 	 */
-	TOptional<UObject*> ImportAssetGroup(const FAssetGroupImportDescription ImportDescription) const;
+	UE_API TOptional<UObject*> ImportAssetGroup(const FAssetGroupImportDescription ImportDescription) const;
 
 	/**
 	 *
 	 * @param Handler the automation handler to be used for subsequent calls to ImportMetaHuman
 	 */
-	void SetAutomationHandler(IMetaHumanImportAutomationHandler* Handler);
+	UE_API void SetAutomationHandler(IMetaHumanImportAutomationHandler* Handler);
 
 	/**
 	 *
 	 * @param Handler bulk import handler to be used if a version conflict requiring the bulk import of multiple
 	 * MetaHumans is required.
 	 */
-	void SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler);
+	UE_API void SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler);
 
 	/**
 	 *
 	 * @return Get the singleton instance of this class
 	 */
-	static TSharedPtr<FMetaHumanImport> Get();
+	static UE_API TSharedPtr<FMetaHumanImport> Get();
 
 private:
 	FMetaHumanImport() = default;
 	IMetaHumanImportAutomationHandler* AutomationHandler{nullptr};
 	IMetaHumanBulkImportHandler* BulkImportHandler{nullptr};
-	static TSharedPtr<FMetaHumanImport> MetaHumanImportInst;
+	static UE_API TSharedPtr<FMetaHumanImport> MetaHumanImportInst;
 };
 }
+
+#undef UE_API

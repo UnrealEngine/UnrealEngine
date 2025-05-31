@@ -5,16 +5,20 @@
 
 #include "VerifyMetaHumanSkeletalClothing.generated.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 /**
  * Verifies that a piece of clothing conforms to the standard for skeletal mesh-based clothing packages
  */
-UCLASS()
-class METAHUMANSDKEDITOR_API UVerifyMetaHumanSkeletalClothing : public UMetaHumanVerificationRuleBase
+UCLASS(MinimalAPI)
+class UVerifyMetaHumanSkeletalClothing : public UMetaHumanVerificationRuleBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
+	UE_API virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
 
-	static void VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report);
+	static UE_API void VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report);
 };
+
+#undef UE_API

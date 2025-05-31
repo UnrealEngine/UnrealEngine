@@ -8,6 +8,8 @@
 
 #include "InputEditorModule.generated.h"
 
+#define UE_API INPUTEDITOR_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogEnhancedInputEditor, Log, All);
 
 ////////////////////////////////////////////////////////////////////
@@ -55,19 +57,19 @@ private:
 ////////////////////////////////////////////////////////////////////
 // Asset factories
 
-UCLASS()
-class INPUTEDITOR_API UInputMappingContext_Factory : public UFactory
+UCLASS(MinimalAPI)
+class UInputMappingContext_Factory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 public:
 	UPROPERTY(EditAnywhere, Category=InputMappingContext)
 	TSubclassOf<class UInputMappingContext> InputMappingContextClass;
 
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 
 	/** Set the array of initial actions that the resulting IMC should be populated with */
-	void SetInitialActions(TArray<TWeakObjectPtr<UInputAction>> InInitialActions);
+	UE_API void SetInitialActions(TArray<TWeakObjectPtr<UInputAction>> InInitialActions);
 	
 protected:
 
@@ -76,16 +78,16 @@ protected:
 	
 };
 
-UCLASS()
-class INPUTEDITOR_API UInputAction_Factory : public UFactory
+UCLASS(MinimalAPI)
+class UInputAction_Factory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 public:
 	UPROPERTY(EditAnywhere, Category=InputAction)
 	TSubclassOf<UInputAction> InputActionClass;
 
-	virtual bool ConfigureProperties() override;
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
 
 UCLASS(deprecated)
@@ -95,3 +97,5 @@ class UE_DEPRECATED(5.3, "UPlayerMappableInputConfig has been deprecated, please
 public:
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
+
+#undef UE_API

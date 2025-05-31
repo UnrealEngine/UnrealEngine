@@ -5,19 +5,23 @@
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "HLODModifierMeshDestruction.generated.h"
 
+#define UE_API WORLDPARTITIONHLODUTILITIES_API
+
 
 class FDestructionMeshMergeExtension;
 
 
-UCLASS()
-class WORLDPARTITIONHLODUTILITIES_API UWorldPartitionHLODModifierMeshDestruction : public UWorldPartitionHLODModifier
+UCLASS(MinimalAPI)
+class UWorldPartitionHLODModifierMeshDestruction : public UWorldPartitionHLODModifier
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const;
-	virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext);
-	virtual void EndHLODBuild(TArray<UActorComponent*>&InOutComponents);
+	UE_API virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const;
+	UE_API virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext);
+	UE_API virtual void EndHLODBuild(TArray<UActorComponent*>&InOutComponents);
 
 private:
 	FDestructionMeshMergeExtension* DestructionMeshMergeExtension;
 };
+
+#undef UE_API

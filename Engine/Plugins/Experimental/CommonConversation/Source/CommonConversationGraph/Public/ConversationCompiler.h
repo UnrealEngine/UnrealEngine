@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 class FName;
 class FString;
 template <typename FuncType> class TFunctionRef;
@@ -13,24 +15,26 @@ class UConversationGraph;
 class UConversationDatabase;
 class UEdGraphPin;
 
-class COMMONCONVERSATIONGRAPH_API FConversationCompiler
+class FConversationCompiler
 {
 public:
-	static int32 GetNumGraphs(UConversationDatabase* ConversationAsset);
-	static UConversationGraph* GetGraphFromBank(UConversationDatabase* ConversationAsset, int32 Index);
-	static void RebuildBank(UConversationDatabase* ConversationAsset);
-	static UConversationGraph* AddNewGraph(UConversationDatabase* ConversationAsset, const FString& DesiredName);
+	static UE_API int32 GetNumGraphs(UConversationDatabase* ConversationAsset);
+	static UE_API UConversationGraph* GetGraphFromBank(UConversationDatabase* ConversationAsset, int32 Index);
+	static UE_API void RebuildBank(UConversationDatabase* ConversationAsset);
+	static UE_API UConversationGraph* AddNewGraph(UConversationDatabase* ConversationAsset, const FString& DesiredName);
 
-	static int32 GetCompilerVersion();
+	static UE_API int32 GetCompilerVersion();
 
-	static void ScanAndRecompileOutOfDateCompiledConversations();
+	static UE_API void ScanAndRecompileOutOfDateCompiledConversations();
 
 private:
 	FConversationCompiler() {}
 
 	// Creates a new graph but does not add it
-	static UConversationGraph* CreateNewGraph(UConversationDatabase* ConversationAsset, FName GraphName);
+	static UE_API UConversationGraph* CreateNewGraph(UConversationDatabase* ConversationAsset, FName GraphName);
 
 	// Skips over knots.
-	static void ForeachConnectedOutgoingConversationNode(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate);
+	static UE_API void ForeachConnectedOutgoingConversationNode(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate);
 };
+
+#undef UE_API

@@ -9,10 +9,12 @@
 
 #include "MediaIOCoreDeinterlacer.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 namespace UE::MediaIOCore
 {
 	/** Description of a video frame. */
-	struct MEDIAIOCORE_API FVideoFrame
+	struct FVideoFrame
 	{
 		FVideoFrame(const void* InVideoBuffer
 		, uint32 InBufferSize
@@ -52,7 +54,7 @@ namespace UE::MediaIOCore
 	/**
 	 * Handles deinterlacing a video signal.
 	 */
-	class MEDIAIOCORE_API FDeinterlacer
+	class FDeinterlacer
 	{
 	public:
 		DECLARE_DELEGATE_RetVal(TSharedPtr<FMediaIOCoreTextureSampleBase>, FOnAcquireSample_AnyThread);
@@ -71,7 +73,7 @@ namespace UE::MediaIOCore
 		 * @param InVideoFrame The video buffer and its metadata.
 		 * @return One or more sample depending on the deinterlacing method.
 		 */
-		virtual TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const FVideoFrame& InVideoFrame) const;
+		UE_API virtual TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const FVideoFrame& InVideoFrame) const;
 	protected:
 		/** Delegate called to acquire samples. */
 		FOnAcquireSample_AnyThread AcquireSampleDelegate;
@@ -118,8 +120,8 @@ namespace UE::MediaIOCore
 /**
  * Represents a deinterlacing algorithm. Will dictate how the incoming video signal is converted from interlace to a progressive signal.
  */
-UCLASS(Abstract, editinlinenew)
-class MEDIAIOCORE_API UVideoDeinterlacer : public UObject
+UCLASS(MinimalAPI, Abstract, editinlinenew)
+class UVideoDeinterlacer : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -131,8 +133,8 @@ public:
 
 
 /** Double field lines, keeping temporal resolution but halving texture vertical resolution. */
-UCLASS()
-class MEDIAIOCORE_API UBobDeinterlacer : public UVideoDeinterlacer
+UCLASS(MinimalAPI)
+class UBobDeinterlacer : public UVideoDeinterlacer
 {
 	GENERATED_BODY()
 public:
@@ -143,8 +145,8 @@ public:
 };
 
 /** Blend the top and bottom field, keeping temporal resolution but halving texture vertical resoluton. */
-UCLASS()
-class MEDIAIOCORE_API UBlendDeinterlacer : public UVideoDeinterlacer
+UCLASS(MinimalAPI)
+class UBlendDeinterlacer : public UVideoDeinterlacer
 {
 	GENERATED_BODY()
 public:
@@ -155,8 +157,8 @@ public:
 };
 
 /** Discards one of the field entirely (based on InterlaceFieldOrder), halving both temporal and spatial resolutions. */
-UCLASS()
-class MEDIAIOCORE_API UDiscardDeinterlacer : public UVideoDeinterlacer
+UCLASS(MinimalAPI)
+class UDiscardDeinterlacer : public UVideoDeinterlacer
 {
 	GENERATED_BODY()
 public:
@@ -165,3 +167,5 @@ public:
 		return MakeShared<UE::MediaIOCore::FDiscardDeinterlacer>(MoveTemp(InAcquireSampleDelegate), InInterlaceFieldOrder);
 	}
 };
+
+#undef UE_API

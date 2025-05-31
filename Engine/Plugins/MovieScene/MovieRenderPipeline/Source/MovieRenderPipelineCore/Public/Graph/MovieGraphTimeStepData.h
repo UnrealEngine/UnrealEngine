@@ -13,7 +13,7 @@ class UMovieGraphEvaluatedConfig;
 * as the delta time, if this is the first/last sample for an output frame, etc.
 */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphTimeStepData
+struct FMovieGraphTimeStepData
 {
 	GENERATED_BODY()
 

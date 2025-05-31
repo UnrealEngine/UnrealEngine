@@ -8,10 +8,12 @@
 #include "MuT/NodeExtensionData.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
-	class MUTABLETOOLS_API NodeExtensionDataSwitch : public NodeExtensionData
+	class NodeExtensionDataSwitch : public NodeExtensionData
 	{
 	public:
 
@@ -29,13 +31,13 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 		// Own Interface
 		//-----------------------------------------------------------------------------------------
-		Ptr<NodeScalar> GetParameter() const;
-		void SetParameter(Ptr<NodeScalar> InParameter);
+		UE_API Ptr<NodeScalar> GetParameter() const;
+		UE_API void SetParameter(Ptr<NodeScalar> InParameter);
 
-		void SetOptionCount(int);
+		UE_API void SetOptionCount(int);
 
-		Ptr<NodeExtensionData> GetOption(int32 t) const;
-		void SetOption(int32 t, Ptr<NodeExtensionData>);
+		UE_API Ptr<NodeExtensionData> GetOption(int32 t) const;
+		UE_API void SetOption(int32 t, Ptr<NodeExtensionData>);
 
 
 	protected:
@@ -45,7 +47,9 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 }
+
+#undef UE_API

@@ -12,12 +12,14 @@
 
 #include "MoviePipelineQueue.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMoviePipelinePrimaryConfig;
 class ULevel;
 class ULevelSequence;
 
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMoviePipelineSidecarCamera
+struct FMoviePipelineSidecarCamera
 {
 	GENERATED_BODY()
 public:
@@ -45,8 +47,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineShotGraphPresetChanged, UMo
 * configure some aspects about the segment (such as disabling it). When the movie pipeline
 * starts, it will use the already existing ones, or generate new ones as needed.
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineExecutorShot : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineExecutorShot : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -70,7 +72,7 @@ public:
 	* @param InStatus	The status message you wish the executor to have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusMessage(const FString& InStatus);
+	UE_API void SetStatusMessage(const FString& InStatus);
 
 	/**
 	* Get the current status message for this shot. May be an empty string.
@@ -82,7 +84,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	FString GetStatusMessage() const;
+	UE_API FString GetStatusMessage() const;
 
 	/**
 	* Set the progress of this shot to the given value. If a positive value is provided
@@ -99,7 +101,7 @@ public:
 	* @param InProgress	The progress (0-1 range) the executor should have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusProgress(const float InProgress);
+	UE_API void SetStatusProgress(const float InProgress);
 
 	/**
 	* Get the current progress as last set by SetStatusProgress. 0 by default.
@@ -111,16 +113,16 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	float GetStatusProgress() const;
+	UE_API float GetStatusProgress() const;
 
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InConfigType"), Category = "Movie Render Pipeline", meta=(InConfigType="/Script/MovieRenderPipelineCore.MoviePipelineShotConfig"))
-	UMoviePipelineShotConfig* AllocateNewShotOverrideConfig(TSubclassOf<UMoviePipelineShotConfig> InConfigType);
+	UE_API UMoviePipelineShotConfig* AllocateNewShotOverrideConfig(TSubclassOf<UMoviePipelineShotConfig> InConfigType);
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetShotOverrideConfiguration(UMoviePipelineShotConfig* InPreset);
+	UE_API void SetShotOverrideConfiguration(UMoviePipelineShotConfig* InPreset);
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetShotOverridePresetOrigin(UMoviePipelineShotConfig* InPreset);
+	UE_API void SetShotOverridePresetOrigin(UMoviePipelineShotConfig* InPreset);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UMoviePipelineShotConfig* GetShotOverrideConfiguration() const
@@ -138,7 +140,7 @@ public:
 	 * Returns true if this job is using graph-style configuration, else false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	bool IsUsingGraphConfiguration() const;
+	UE_API bool IsUsingGraphConfiguration() const;
 
 	/**
 	 * Gets the graph-style preset that this job is using. If the job is not using a graph-style preset, returns nullptr.
@@ -157,7 +159,7 @@ public:
 	 * @param bUpdateVariableAssignments - Set to false if variable assignments should NOT be automatically updated to reflect the graph preset being used. This is normally not what you want and should be used with caution.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetGraphPreset(const UMovieGraphConfig* InGraphPreset, const bool bUpdateVariableAssignments = true);
+	UE_API void SetGraphPreset(const UMovieGraphConfig* InGraphPreset, const bool bUpdateVariableAssignments = true);
 
 	/**
 	* This method will return you the object which contains variable overrides for either the Job's Primary or the Shot's GraphPreset. UMoviePipelineExecutorShot
@@ -181,7 +183,7 @@ public:
 	* on jobs without actually editing the default asset.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", DisplayName = "Get or Create Variable Overrides", meta = (ScriptName = "GetOrCreateVariableOverrides"))
-	UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides = false);
+	UE_API UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides = false);
 
 	/** Returns whether this should should be rendered */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
@@ -201,9 +203,9 @@ public:
 	}
 
 	// UObject Interface
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~UObject Interface
 
 	/**
@@ -213,7 +215,7 @@ public:
 	 * The assignments are updated before they are returned. To opt-out of this, set bUpdateAssignments to false (generally not recommended unless
 	 * there is very specific behavior that is needed).
 	 */
-	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetGraphVariableAssignments(const bool bUpdateAssignments = true);
+	UE_API TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetGraphVariableAssignments(const bool bUpdateAssignments = true);
 
 	/**
 	 * Gets overrides on the variables in the primary graph (and its subgraphs) associated with this job.
@@ -221,10 +223,10 @@ public:
 	 * The assignments are updated before they are returned. To opt-out of this, set bUpdateAssignments to false (generally not recommended unless
 	 * there is very specific behavior that is needed).
 	 */
-	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetPrimaryGraphVariableAssignments(const bool bUpdateAssignments = true);
+	UE_API TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetPrimaryGraphVariableAssignments(const bool bUpdateAssignments = true);
 
 	/** Refreshes the variable assignments associated with this shot, both for the shot's own graph preset and the associated primary graph. */
-	void RefreshAllVariableAssignments();
+	UE_API void RefreshAllVariableAssignments();
 	
 protected:
 	// UMoviePipipelineExecutorShot Interface
@@ -234,7 +236,7 @@ protected:
 	virtual float GetStatusProgress_Implementation() const { return Progress; }
 	// ~UMoviePipipelineExecutorShot Interface
 	
-	void OnGraphPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext);
+	UE_API void OnGraphPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext);
 
 public:
 
@@ -298,8 +300,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineJobGraphPresetChanged, UMov
 /**
 * A particular job within the Queue
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineExecutorJob : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineExecutorJob : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -327,7 +329,7 @@ public:
 	* @param InStatus	The status message you wish the executor to have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusMessage(const FString& InStatus);
+	UE_API void SetStatusMessage(const FString& InStatus);
 
 	/**
 	* Get the current status message for this job. May be an empty string.
@@ -339,7 +341,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	FString GetStatusMessage() const;
+	UE_API FString GetStatusMessage() const;
 
 	/**
 	* Set the progress of this job to the given value. If a positive value is provided
@@ -356,7 +358,7 @@ public:
 	* @param InProgress	The progress (0-1 range) the executor should have.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetStatusProgress(const float InProgress);
+	UE_API void SetStatusProgress(const float InProgress);
 
 	/**
 	* Get the current progress as last set by SetStatusProgress. 0 by default.
@@ -368,7 +370,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	float GetStatusProgress() const;
+	UE_API float GetStatusProgress() const;
 
 	/**
 	* Set the job to be consumed. A consumed job is disabled in the UI and should not be
@@ -386,7 +388,7 @@ public:
 	* @param bInConsumed	True if the job should be consumed and disabled for editing in the UI.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetConsumed(const bool bInConsumed);
+	UE_API void SetConsumed(const bool bInConsumed);
 
 	/**
 	* Gets whether or not the job has been marked as being consumed. A consumed job is not editable
@@ -400,7 +402,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	bool IsConsumed() const;
+	UE_API bool IsConsumed() const;
 
 	/**
 	* Set the job to be enabled/disabled. This is exposed to the user in the Queue UI
@@ -414,7 +416,7 @@ public:
 	* @param bInEnabled	True if the job should be enabled and rendered.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void SetIsEnabled(const bool bInEnabled);
+	UE_API void SetIsEnabled(const bool bInEnabled);
 
 	/**
 	* Gets whether or not the job has been marked as being enabled. 
@@ -426,7 +428,7 @@ public:
 	*		return ?
 	*/
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 	/**
 	* Should be called to clear status and user data after duplication so that jobs stay
@@ -438,10 +440,10 @@ public:
 	*	def on_duplicated(self):
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
-	void OnDuplicated();
+	UE_API void OnDuplicated();
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetPresetOrigin(UMoviePipelinePrimaryConfig* InPreset);
+	UE_API void SetPresetOrigin(UMoviePipelinePrimaryConfig* InPreset);
 
 	/**
 	 * Gets the preset for this job, but only if the preset has not been modified. If it has been modified, or the preset
@@ -467,7 +469,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetConfiguration(UMoviePipelinePrimaryConfig* InPreset);
+	UE_API void SetConfiguration(UMoviePipelinePrimaryConfig* InPreset);
 
 	/**
 	 * Returns true if this job is using graph-style configuration, else false.
@@ -497,15 +499,15 @@ public:
 	 * @param bUpdateVariableAssignments - Set to false if variable assignments should NOT be automatically updated to reflect the graph preset being used. This is normally not what you want and should be used with caution.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	void SetGraphPreset(const UMovieGraphConfig* InGraphPreset, const bool bUpdateVariableAssignments = true);
+	UE_API void SetGraphPreset(const UMovieGraphConfig* InGraphPreset, const bool bUpdateVariableAssignments = true);
 
 	UFUNCTION(BlueprintSetter, Category = "Movie Render Pipeline")
-	void SetSequence(FSoftObjectPath InSequence);
+	UE_API void SetSequence(FSoftObjectPath InSequence);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSequenceSet, UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
 
 	/** Retrieve multicast delegate for when a sequence is set. */
-	static FOnSequenceSet& OnSequenceSetEvent();
+	static UE_API FOnSequenceSet& OnSequenceSetEvent();
 	
 	/**
 	* This method will return you the object which contains variable overrides for the Primary Graph assigned to this job. You need to provide
@@ -522,16 +524,16 @@ public:
 	* on jobs without actually editing the default asset.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", DisplayName = "Get or Create Variable Overrides", meta=(ScriptName ="GetOrCreateVariableOverrides"))
-	UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph);
+	UE_API UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph);
 
 public:
 	// UObject Interface
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 #endif
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~UObject Interface
 	
 	/**
@@ -541,10 +543,10 @@ public:
 	 * The assignments are updated before they are returned. To opt-out of this, set bUpdateAssignments to false (generally not recommended unless
 	 * there is very specific behavior that is needed).
 	 */
-	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetGraphVariableAssignments(const bool bUpdateAssignments = true);
+	UE_API TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& GetGraphVariableAssignments(const bool bUpdateAssignments = true);
 
 	/** Refreshes the variable assignments associated with this job, both for the jobs's own graph preset and the associated shot graphs. */
-	void RefreshAllVariableAssignments();
+	UE_API void RefreshAllVariableAssignments();
 
 protected:
 	// UMoviePipelineExecutorJob Interface
@@ -554,7 +556,7 @@ protected:
 	virtual FString GetStatusMessage_Implementation() const { return StatusMessage; }
 	virtual float GetStatusProgress_Implementation() const { return StatusProgress; }
 	virtual bool IsConsumed_Implementation() const { return bIsConsumed; }
-	virtual void OnDuplicated_Implementation();
+	UE_API virtual void OnDuplicated_Implementation();
 	virtual void SetIsEnabled_Implementation(const bool bInEnabled)
 	{
 		// Call Modify() so OnObjectModified picks up this change.
@@ -565,7 +567,7 @@ protected:
 	virtual bool IsEnabled_Implementation() const { return bEnabled; }
 	// ~UMoviePipelineExecutorJob Interface
 
-	void OnGraphPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext);
+	UE_API void OnGraphPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext);
 	
 public:
 	/** (Optional) Name of the job. Shown on the default burn-in. */
@@ -646,13 +648,13 @@ private:
 * A queue is a list of jobs that have been executed, are executing and are waiting to be executed. These can be saved
 * to specific assets to allow 
 */
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineQueue : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineQueue : public UObject
 {
 	GENERATED_BODY()
 public:
 	
-	UMoviePipelineQueue();
+	UE_API UMoviePipelineQueue();
 	
 	/**
 	* Allocates a new Job in this Queue. The Queue owns the jobs for memory management purposes,
@@ -662,7 +664,7 @@ public:
 	* @return	The created Executor job instance.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InClass"), Category = "Movie Render Pipeline|Queue", meta=(InJobType="/Script/MovieRenderPipelineCore.MoviePipelineExecutorJob"))
-	UMoviePipelineExecutorJob* AllocateNewJob(TSubclassOf<UMoviePipelineExecutorJob> InJobType);
+	UE_API UMoviePipelineExecutorJob* AllocateNewJob(TSubclassOf<UMoviePipelineExecutorJob> InJobType);
 
 	/**
 	* Deletes the specified job from the Queue. 
@@ -670,13 +672,13 @@ public:
 	* @param InJob	The job to look for and delete. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
-	void DeleteJob(UMoviePipelineExecutorJob* InJob);
+	UE_API void DeleteJob(UMoviePipelineExecutorJob* InJob);
 
 	/**
 	* Delete all jobs from the Queue.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue", meta = (Keywords = "Clear Empty"))
-	void DeleteAllJobs();
+	UE_API void DeleteAllJobs();
 
 	/**
 	* Duplicate the specific job and return the duplicate. Configurations are duplicated and not shared.
@@ -685,7 +687,7 @@ public:
 	* @return The duplicated instance or nullptr if a duplicate could not be made.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
-	UMoviePipelineExecutorJob* DuplicateJob(UMoviePipelineExecutorJob* InJob);
+	UE_API UMoviePipelineExecutorJob* DuplicateJob(UMoviePipelineExecutorJob* InJob);
 	
 	/**
 	* Get all of the Jobs contained in this Queue.
@@ -715,11 +717,11 @@ public:
 	* Returns a pointer to this queue if the copy was successful, else nullptr.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
-	UMoviePipelineQueue* CopyFrom(UMoviePipelineQueue* InQueue);
+	UE_API UMoviePipelineQueue* CopyFrom(UMoviePipelineQueue* InQueue);
 	
 	/* Set the index of the given job */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
-	void SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 Index);
+	UE_API void SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 Index);
 
 #if WITH_EDITOR
 	/**
@@ -752,12 +754,12 @@ public:
 	}
 
 	// UObject Interface
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	// ~UObject interface
 
 private:
 #if WITH_EDITOR
-	void OnAnyObjectModified(UObject* InModifiedObject);
+	UE_API void OnAnyObjectModified(UObject* InModifiedObject);
 #endif
 
 private:
@@ -775,3 +777,5 @@ private:
 	 * have been made. */
 	bool bIsDirty;
 };
+
+#undef UE_API

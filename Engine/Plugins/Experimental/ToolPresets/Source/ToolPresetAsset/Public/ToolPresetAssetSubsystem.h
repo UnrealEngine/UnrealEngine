@@ -6,28 +6,32 @@
 #include "EditorSubsystem.h"
 #include "ToolPresetAssetSubsystem.generated.h"
 
+#define UE_API TOOLPRESETASSET_API
+
 class UInteractiveToolsPresetCollectionAsset;
 
 /**
  * Using an editor subsystem allows us to make sure that we have a default preset asset whenever the editor exists
  *  (and to avoid accidentally trying to make one when it doesn't, such as when running cooking scripts).
  */
-UCLASS()
-class TOOLPRESETASSET_API UToolPresetAssetSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UToolPresetAssetSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
-	UInteractiveToolsPresetCollectionAsset* GetDefaultCollection();
-	bool SaveDefaultCollection();
+	UE_API UInteractiveToolsPresetCollectionAsset* GetDefaultCollection();
+	UE_API bool SaveDefaultCollection();
 
 
 protected:
-	void InitializeDefaultCollection();
+	UE_API void InitializeDefaultCollection();
 
 	UPROPERTY()
 	TObjectPtr<UInteractiveToolsPresetCollectionAsset> DefaultCollection;
 };
+
+#undef UE_API

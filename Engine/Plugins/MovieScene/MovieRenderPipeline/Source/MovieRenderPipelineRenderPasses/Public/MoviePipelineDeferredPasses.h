@@ -6,6 +6,8 @@
 #include "OpenColorIODisplayExtension.h"
 #include "MoviePipelineDeferredPasses.generated.h"
 
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
 class UTextureRenderTarget2D;
 struct FImageOverlappedAccumulator;
 class FSceneViewFamily;
@@ -14,7 +16,7 @@ struct FAccumulatorPool;
 struct FSceneViewStateSystemMemoryMirror;
 
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINERENDERPASSES_API FMoviePipelinePostProcessPass
+struct FMoviePipelinePostProcessPass
 {
 	GENERATED_BODY()
 
@@ -43,74 +45,74 @@ public:
 	bool bHighPrecisionOutput = false;
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPassBase : public UMoviePipelineImagePassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPassBase : public UMoviePipelineImagePassBase
 {
 	GENERATED_BODY()
 
 public:
-	UMoviePipelineDeferredPassBase();
+	UE_API UMoviePipelineDeferredPassBase();
 	
 	// UObject Interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~UObject Interface
 
 protected:
 	// UMoviePipelineRenderPass API
-	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
-	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
-	virtual void OnTileStartImpl(FIntPoint TileIndexes) override;
-	virtual void OnTileEndImpl(FIntPoint TileIndexes) override;
-	virtual void TeardownImpl() override;
+	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	UE_API virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
+	UE_API virtual void OnTileStartImpl(FIntPoint TileIndexes) override;
+	UE_API virtual void OnTileEndImpl(FIntPoint TileIndexes) override;
+	UE_API virtual void TeardownImpl() override;
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DeferredBasePassSetting_DisplayName_Lit", "Deferred Rendering"); }
 #endif
-	virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
-	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
+	UE_API virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
+	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
 	virtual bool IsAntiAliasingSupported() const { return !bDisableMultisampleEffects; }
 	virtual int32 GetOutputFileSortingOrder() const override { return 0; }
-	virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr) override;
-	virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) override;
-	virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) override;
-	virtual bool IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const override;
-	virtual void BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr);
-	virtual UE::MoviePipeline::FImagePassCameraViewData GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) const;
+	UE_API virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr) override;
+	UE_API virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) override;
+	UE_API virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) override;
+	UE_API virtual bool IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const override;
+	UE_API virtual void BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr);
+	UE_API virtual UE::MoviePipeline::FImagePassCameraViewData GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) const;
 	// ~UMoviePipelineRenderPass
 
 	// FGCObject Interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	// ~FGCObject Interface
 
-	TFunction<void(TUniquePtr<FImagePixelData>&&)> MakeForwardingEndpoint(const FMoviePipelinePassIdentifier InPassIdentifier, const FMoviePipelineRenderPassMetrics& InSampleState);
-	virtual void PostRendererSubmission(const FMoviePipelineRenderPassMetrics& InSampleState, const FMoviePipelinePassIdentifier InPassIdentifier, const int32 InSortingOrder, FCanvas& InCanvas);
+	UE_API TFunction<void(TUniquePtr<FImagePixelData>&&)> MakeForwardingEndpoint(const FMoviePipelinePassIdentifier InPassIdentifier, const FMoviePipelineRenderPassMetrics& InSampleState);
+	UE_API virtual void PostRendererSubmission(const FMoviePipelineRenderPassMetrics& InSampleState, const FMoviePipelinePassIdentifier InPassIdentifier, const int32 InSortingOrder, FCanvas& InCanvas);
 
-	virtual int32 GetNumCamerasToRender() const;
-	virtual int32 GetCameraIndexForRenderPass(const int32 InCameraIndex) const;
-	virtual FString GetCameraName(const int32 InCameraIndex) const;
-	virtual FString GetCameraNameOverride(const int32 InCameraIndex) const;
+	UE_API virtual int32 GetNumCamerasToRender() const;
+	UE_API virtual int32 GetCameraIndexForRenderPass(const int32 InCameraIndex) const;
+	UE_API virtual FString GetCameraName(const int32 InCameraIndex) const;
+	UE_API virtual FString GetCameraNameOverride(const int32 InCameraIndex) const;
 
-	virtual FMoviePipelineRenderPassMetrics GetRenderPassMetricsForCamera(const int32 InCameraIndex, const FMoviePipelineRenderPassMetrics& InSampleState) const;
+	UE_API virtual FMoviePipelineRenderPassMetrics GetRenderPassMetricsForCamera(const int32 InCameraIndex, const FMoviePipelineRenderPassMetrics& InSampleState) const;
 
 	UE_DEPRECATED(5.6, "GetEffectiveOutputResolutionForCamera is deprecated. Use GetOverscannedResolutionForCamera instead")
-	virtual FIntPoint GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const;
-	virtual FIntPoint GetOverscannedResolutionForCamera(const int32 InCameraIndex) const;
-	bool GetManualExposureEnabledForCamera(const int32 InCameraIndex) const;
+	UE_API virtual FIntPoint GetEffectiveOutputResolutionForCamera(const int32 InCameraIndex) const;
+	UE_API virtual FIntPoint GetOverscannedResolutionForCamera(const int32 InCameraIndex) const;
+	UE_API bool GetManualExposureEnabledForCamera(const int32 InCameraIndex) const;
 
-	bool IsUsingDataLayers() const;
-	int32 GetNumStencilLayers() const;
-	TArray<FString> GetStencilLayerNames() const;
-	bool IsActorInLayer(AActor* InActor, int32 InLayerIndex) const;
-	bool IsActorInAnyStencilLayer(AActor* InActor) const;
-	FSoftObjectPath GetValidDataLayerByIndex(const int32 InIndex) const;
+	UE_API bool IsUsingDataLayers() const;
+	UE_API int32 GetNumStencilLayers() const;
+	UE_API TArray<FString> GetStencilLayerNames() const;
+	UE_API bool IsActorInLayer(AActor* InActor, int32 InLayerIndex) const;
+	UE_API bool IsActorInAnyStencilLayer(AActor* InActor) const;
+	UE_API FSoftObjectPath GetValidDataLayerByIndex(const int32 InIndex) const;
 
-	bool CheckIfPathTracerIsSupported() const;
-	void PathTracerValidationImpl();
+	UE_API bool CheckIfPathTracerIsSupported() const;
+	UE_API void PathTracerValidationImpl();
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 private:
 	/** Gets the name for a post-process material (either the custom-specified name, or the material name). */
-	FString GetNameForPostProcessMaterial(const UMaterialInterface* InMaterial);
+	UE_API FString GetNameForPostProcessMaterial(const UMaterialInterface* InMaterial);
 
 public:
 	/**
@@ -212,9 +214,9 @@ protected:
 	/** The lifetime of this SceneViewExtension is only during the rendering process. It is destroyed as part of TearDown. */
 	TSharedPtr<FOpenColorIODisplayExtension, ESPMode::ThreadSafe> OCIOSceneViewExtension;
 public:
-	static FString StencilLayerMaterialAsset;
-	static FString DefaultDepthAsset;
-	static FString DefaultMotionVectorsAsset;
+	static UE_API FString StencilLayerMaterialAsset;
+	static UE_API FString DefaultDepthAsset;
+	static UE_API FString DefaultMotionVectorsAsset;
 
 private:
 	/** Cached de-duplicated stencil layer names. */
@@ -223,8 +225,8 @@ private:
 
 
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPass_Unlit : public UMoviePipelineDeferredPassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPass_Unlit : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
@@ -245,8 +247,8 @@ public:
 
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPass_DetailLighting : public UMoviePipelineDeferredPassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPass_DetailLighting : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
@@ -268,8 +270,8 @@ public:
 
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPass_LightingOnly : public UMoviePipelineDeferredPassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPass_LightingOnly : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
@@ -291,8 +293,8 @@ public:
 
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPass_ReflectionsOnly : public UMoviePipelineDeferredPassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPass_ReflectionsOnly : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
@@ -314,8 +316,8 @@ public:
 };
 
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineDeferredPass_PathTracer : public UMoviePipelineDeferredPassBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineDeferredPass_PathTracer : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
@@ -326,7 +328,7 @@ public:
 	}
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DeferredBasePassSetting_DisplayName_PathTracer", "Path Tracer"); }
-	virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
+	UE_API virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 #endif
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
@@ -338,13 +340,13 @@ public:
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
 
 	virtual bool IsAntiAliasingSupported() const { return false; }
-	virtual void ValidateStateImpl() override;
-	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	UE_API virtual void ValidateStateImpl() override;
+	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
 
-	virtual TSharedPtr<FSceneViewFamilyContext> CalculateViewFamily(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload) override;
+	UE_API virtual TSharedPtr<FSceneViewFamilyContext> CalculateViewFamily(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload) override;
 
 	virtual bool NeedsFrameThrottle() const override { return true; }
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 	/** When enabled, the path tracer will blend all spatial and temporal samples prior to the denoising and will disable post-processed motion blur.
 	 *  In this mode it is possible to use higher temporal sample counts to improve the motion blur quality.
@@ -353,3 +355,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reference Motion Blur")
 	bool bReferenceMotionBlur;
 };
+
+#undef UE_API

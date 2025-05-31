@@ -10,6 +10,8 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Ptr.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
@@ -18,7 +20,7 @@ namespace mu
     * It allows to extend, cut and morph the parent Surface's meshes.
     * It also allows to patch the parent Surface's textures.
 	*/
-    class MUTABLETOOLS_API NodeModifierSurfaceEdit : public NodeModifier
+    class NodeModifierSurfaceEdit : public NodeModifier
 	{
 	public:
 
@@ -94,7 +96,7 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
@@ -102,3 +104,4 @@ namespace mu
 
 }
 
+#undef UE_API

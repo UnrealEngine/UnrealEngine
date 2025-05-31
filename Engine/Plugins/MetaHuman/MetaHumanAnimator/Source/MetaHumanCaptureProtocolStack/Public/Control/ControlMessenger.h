@@ -19,6 +19,8 @@
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
 
+#define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
+
 class FKeepAliveCounter
 {
 public:
@@ -33,7 +35,7 @@ private:
 	std::atomic<uint16> Counter;
 };
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FControlMessenger final
+class FControlMessenger final
 {
 public:
 
@@ -44,19 +46,19 @@ public:
 
     static constexpr int32 ResponseWaitTime = 3; // Seconds
     static constexpr int32 KeepAliveInterval = 5; // Seconds
-    static const TCHAR* HandshakeSessionId;
+    static UE_API const TCHAR* HandshakeSessionId;
 
-    FControlMessenger();
-    ~FControlMessenger();
+    UE_API FControlMessenger();
+    UE_API ~FControlMessenger();
     
-    void RegisterUpdateHandler(FString InAddressPath, FControlUpdate::FOnUpdateMessage InUpdateHandler);
-	void RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHandler);
+    UE_API void RegisterUpdateHandler(FString InAddressPath, FControlUpdate::FOnUpdateMessage InUpdateHandler);
+	UE_API void RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHandler);
 
-	TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort);
-	TProtocolResult<void> Stop();
+	UE_API TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort);
+	UE_API TProtocolResult<void> Stop();
 
-	TProtocolResult<void> StartSession();
-    TProtocolResult<FGetServerInformationResponse> GetServerInformation();
+	UE_API TProtocolResult<void> StartSession();
+    UE_API TProtocolResult<FGetServerInformationResponse> GetServerInformation();
 
     template<class RequestType>
 	TProtocolResult<typename RequestType::ResponseType> SendRequest(RequestType InRequest)
@@ -163,17 +165,17 @@ private:
         TPromise<TProtocolResult<FControlMessage>> Promise;
     };
 
-    void SendPacket(FControlPacket InPacket);
-    void KeepAlive();
-    void MessageHandler(FControlPacket InPacket);
+    UE_API void SendPacket(FControlPacket InPacket);
+    UE_API void KeepAlive();
+    UE_API void MessageHandler(FControlPacket InPacket);
 
-	uint32 GenerateTransactionId() const;
-	uint64 GetTimestamp() const;
+	UE_API uint32 GenerateTransactionId() const;
+	UE_API uint64 GetTimestamp() const;
 
-    void StartKeepAliveTimer();
-    void StopKeepAliveTimer();
+    UE_API void StartKeepAliveTimer();
+    UE_API void StopKeepAliveTimer();
 
-	void OnAsyncRequestProcess(FAsyncRequestDelegate InAsyncDelegate);
+	UE_API void OnAsyncRequestProcess(FAsyncRequestDelegate InAsyncDelegate);
 
     FControlCommunication Communication;
 
@@ -194,3 +196,5 @@ private:
 
 	FRandomStream RandomStream;
 };
+
+#undef UE_API

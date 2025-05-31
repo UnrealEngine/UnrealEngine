@@ -11,30 +11,34 @@
 
 #include "Utility/Error.h"
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FDiscoveryMessenger final
+#define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
+
+class FDiscoveryMessenger final
 {
 public:
 
     DECLARE_DELEGATE_OneParam(FOnResponseArrived, FDiscoveryResponse InResponse);
     DECLARE_DELEGATE_OneParam(FOnNotifyArrived, FDiscoveryNotify InResponse);
 
-    FDiscoveryMessenger();
-    ~FDiscoveryMessenger();
+    UE_API FDiscoveryMessenger();
+    UE_API ~FDiscoveryMessenger();
 
-    TProtocolResult<void> Start();
-    TProtocolResult<void> Stop();
+    UE_API TProtocolResult<void> Start();
+    UE_API TProtocolResult<void> Stop();
 
-    TProtocolResult<void> SendMulticastRequest();
+    UE_API TProtocolResult<void> SendMulticastRequest();
 
-    void SetResponseHandler(FOnResponseArrived InOnResponse);
-    void SetNotifyHandler(FOnNotifyArrived InOnNotify);
+    UE_API void SetResponseHandler(FOnResponseArrived InOnResponse);
+    UE_API void SetNotifyHandler(FOnNotifyArrived InOnNotify);
 
 private:
 
-    void OnPacketArrived(FDiscoveryPacket InPacket);
+    UE_API void OnPacketArrived(FDiscoveryPacket InPacket);
 
     FDiscoveryCommunication Communication;
 
     FOnResponseArrived OnResponse;
     FOnNotifyArrived OnNotify;
 };
+
+#undef UE_API

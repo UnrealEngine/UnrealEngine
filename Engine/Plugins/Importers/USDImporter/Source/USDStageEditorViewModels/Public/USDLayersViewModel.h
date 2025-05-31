@@ -8,7 +8,9 @@
 #include "UsdWrappers/UsdStage.h"
 #include "Widgets/IUSDTreeViewItem.h"
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdLayerModel : public TSharedFromThis<FUsdLayerModel>
+#define UE_API USDSTAGEEDITORVIEWMODELS_API
+
+class FUsdLayerModel : public TSharedFromThis<FUsdLayerModel>
 {
 public:
 	FString DisplayName;
@@ -18,45 +20,45 @@ public:
 	bool bIsInIsolatedStage = true;
 };
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdLayerViewModel : public IUsdTreeViewItem
+class FUsdLayerViewModel : public IUsdTreeViewItem
 {
 public:
-	explicit FUsdLayerViewModel(
+	UE_API explicit FUsdLayerViewModel(
 		FUsdLayerViewModel* InParentItem,
 		const UE::FUsdStageWeak& InUsdStage,
 		const UE::FUsdStageWeak& InIsolatedStage,
 		const FString& InLayerIdentifier
 	);
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	TArray<TSharedRef<FUsdLayerViewModel>> GetChildren();
+	UE_API TArray<TSharedRef<FUsdLayerViewModel>> GetChildren();
 
-	void FillChildren();
+	UE_API void FillChildren();
 
-	void RefreshData();
+	UE_API void RefreshData();
 
-	UE::FSdfLayer GetLayer() const;
-	FText GetDisplayName() const;
+	UE_API UE::FSdfLayer GetLayer() const;
+	UE_API FText GetDisplayName() const;
 
-	bool IsLayerMuted() const;
-	bool CanMuteLayer() const;
-	void ToggleMuteLayer();
+	UE_API bool IsLayerMuted() const;
+	UE_API bool CanMuteLayer() const;
+	UE_API void ToggleMuteLayer();
 
-	bool IsEditTarget() const;
-	bool CanEditLayer() const;
-	bool EditLayer();
+	UE_API bool IsEditTarget() const;
+	UE_API bool CanEditLayer() const;
+	UE_API bool EditLayer();
 
-	bool IsInIsolatedStage() const;
+	UE_API bool IsInIsolatedStage() const;
 
-	void AddSubLayer(const TCHAR* SubLayerIdentifier);
-	void NewSubLayer(const TCHAR* SubLayerIdentifier);
-	bool RemoveSubLayer(int32 SubLayerIndex);
+	UE_API void AddSubLayer(const TCHAR* SubLayerIdentifier);
+	UE_API void NewSubLayer(const TCHAR* SubLayerIdentifier);
+	UE_API bool RemoveSubLayer(int32 SubLayerIndex);
 
-	bool IsLayerDirty() const;
+	UE_API bool IsLayerDirty() const;
 
-	bool CanReload() const;
-	void Reload();
+	UE_API bool CanReload() const;
+	UE_API void Reload();
 
 public:
 	TSharedRef<FUsdLayerModel> LayerModel;
@@ -67,3 +69,5 @@ public:
 	UE::FUsdStageWeak IsolatedStage;
 	FString LayerIdentifier;
 };
+
+#undef UE_API

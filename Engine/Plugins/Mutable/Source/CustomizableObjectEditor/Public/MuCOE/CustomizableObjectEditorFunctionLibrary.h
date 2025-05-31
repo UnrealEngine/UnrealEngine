@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectEditorFunctionLibrary.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 // This mirrors the logic in CustomizableObjectEditor.cpp
 
 UENUM()
@@ -45,8 +47,8 @@ struct FNewCustomizableObjectParameters
  * Functions we want to be able to call on CustomizableObjects at edit time - could
  * be exposed to cook as well.
  */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectEditorFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UCustomizableObjectEditorFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -61,7 +63,7 @@ public:
 	 * @return	The final ECustomizableObjectCompilationState - typically Completed or Failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CustomizableObject")
-	static ECustomizableObjectCompilationState CompileCustomizableObjectSynchronously(
+	static UE_API ECustomizableObjectCompilationState CompileCustomizableObjectSynchronously(
 		UCustomizableObject* CustomizableObject, 
 		ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::None, 
 		ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast,
@@ -69,6 +71,7 @@ public:
 
 	/** Create a new Customizable Object inside a package. */
 	UFUNCTION(BlueprintCallable, Category = "CustomizableObject")
-	static UCustomizableObject* NewCustomizableObject(const FNewCustomizableObjectParameters& Parameters);
+	static UE_API UCustomizableObject* NewCustomizableObject(const FNewCustomizableObjectParameters& Parameters);
 };
 
+#undef UE_API

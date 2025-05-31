@@ -6,6 +6,8 @@
 #include "WorldPartition/HLOD/HLODBuilder.h"
 #include "HLODBuilderInstancing.generated.h"
 
+#define UE_API WORLDPARTITIONHLODUTILITIES_API
+
 UENUM()
 enum class EInstanceFilteringType : uint8
 {
@@ -15,12 +17,12 @@ enum class EInstanceFilteringType : uint8
 	FilterMinimumVolume,
 };
 
-UCLASS(Blueprintable, Config = Engine, PerObjectConfig)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancingSettings : public UHLODBuilderSettings
+UCLASS(MinimalAPI, Blueprintable, Config = Engine, PerObjectConfig)
+class UHLODBuilderInstancingSettings : public UHLODBuilderSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual uint32 GetCRC() const override;
+	UE_API virtual uint32 GetCRC() const override;
 
 	/**
      * By definition, instancing means reusing the source assets.
@@ -57,14 +59,16 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancingSettings : public UH
 /**
  * Build a AWorldPartitionHLOD whose components are ISMC
  */
-UCLASS(HideDropdown)
-class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancing : public UHLODBuilder
+UCLASS(MinimalAPI, HideDropdown)
+class UHLODBuilderInstancing : public UHLODBuilder
 {
 	 GENERATED_UCLASS_BODY()
 
 public:
 	virtual bool RequiresWarmup() const override { return false; }
 	virtual bool ShouldIgnoreBatchingPolicy() const override { return true; }
-	virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
-	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
+	UE_API virtual TSubclassOf<UHLODBuilderSettings> GetSettingsClass() const override;
+	UE_API virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const override;
 };
+
+#undef UE_API

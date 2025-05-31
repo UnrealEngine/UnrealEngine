@@ -11,13 +11,15 @@
 
 #include "AddPivotActorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class UDragAlignmentMechanic;
 class UCombinedTransformGizmo;
 class UTransformProxy;
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UPivotActorTransformProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPivotActorTransformProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -31,18 +33,18 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UAddPivotActorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UAddPivotActorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	
-	void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
+	UE_API void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 /** 
@@ -50,23 +52,23 @@ protected:
  * specified using the gizmo. This is useful for creating a permanent alternate pivot to use in
  * animation.
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UAddPivotActorTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UAddPivotActorTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 public:
 
 	virtual void SetPivotRepositionMode(AActor* PivotActor) { ExistingPivotActor = PivotActor; }
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasAccept() const override { return true; }
 	virtual bool HasCancel() const override { return true; }
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	// Uses the base class CanAccept
 
@@ -89,8 +91,10 @@ protected:
 	TValueWatcher<FVector> GizmoPositionWatcher;
 	TValueWatcher<FQuat> GizmoRotationWatcher;
 
-	void UpdateGizmoFromProperties();
-	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void UpdateGizmoFromProperties();
+	UE_API void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
 
 	FTransform ExistingPivotOriginalTransform;
 };
+
+#undef UE_API

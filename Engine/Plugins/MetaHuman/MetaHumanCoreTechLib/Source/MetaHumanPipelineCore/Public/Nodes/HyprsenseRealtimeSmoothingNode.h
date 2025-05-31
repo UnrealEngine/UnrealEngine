@@ -6,20 +6,22 @@
 #include "Pipeline/PipelineData.h"
 #include "MetaHumanRealtimeSmoothing.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 
 
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINECORE_API FHyprsenseRealtimeSmoothingNode : public FNode
+class FHyprsenseRealtimeSmoothingNode : public FNode
 {
 public:
 
-	FHyprsenseRealtimeSmoothingNode(const FString& InName);
+	UE_API FHyprsenseRealtimeSmoothingNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	TMap<FName, FMetaHumanRealtimeSmoothingParam> Parameters;
 	double DeltaTime = 0;
@@ -36,3 +38,5 @@ private:
 };
 
 }
+
+#undef UE_API

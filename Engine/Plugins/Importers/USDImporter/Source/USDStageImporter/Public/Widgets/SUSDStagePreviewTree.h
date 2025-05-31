@@ -8,6 +8,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API USDSTAGEIMPORTER_API
+
 using FUsdPrimPreviewModelViewRef = TSharedRef<struct FUsdPrimPreviewModelView>;
 using FUsdPrimPreviewModelViewPtr = TSharedPtr<struct FUsdPrimPreviewModelView>;
 using FUsdPrimPreviewModelViewWeak = TWeakPtr<struct FUsdPrimPreviewModelView>;
@@ -43,7 +45,7 @@ struct FUsdPrimPreviewModelView : public IUsdTreeViewItem
 	TArray<FUsdPrimPreviewModelViewRef> Children;
 };
 
-class USDSTAGEIMPORTER_API SUsdStagePreviewTree : public SUsdTreeView<FUsdPrimPreviewModelViewRef>
+class SUsdStagePreviewTree : public SUsdTreeView<FUsdPrimPreviewModelViewRef>
 {
 public:
 	SLATE_BEGIN_ARGS(SUsdStagePreviewTree)
@@ -51,11 +53,11 @@ public:
 	}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const UE::FUsdStage& InStage);
+	UE_API void Construct(const FArguments& InArgs, const UE::FUsdStage& InStage);
 
-	TArray<FString> GetSelectedFullPrimPaths() const;
+	UE_API TArray<FString> GetSelectedFullPrimPaths() const;
 
-	void SetFilterText(const FText& NewText);
+	UE_API void SetFilterText(const FText& NewText);
 	const FText& GetFilterText() const
 	{
 		return CurrentFilterText;
@@ -70,27 +72,27 @@ public:
 		return ItemModels[ModelIndex];
 	}
 
-	void CheckItemsRecursively(const TArray<FUsdPrimPreviewModelViewRef>& Items, bool bCheck);
-	void ExpandItemsRecursively(const TArray<FUsdPrimPreviewModelViewRef>& Items, bool bExpand);
+	UE_API void CheckItemsRecursively(const TArray<FUsdPrimPreviewModelViewRef>& Items, bool bCheck);
+	UE_API void ExpandItemsRecursively(const TArray<FUsdPrimPreviewModelViewRef>& Items, bool bExpand);
 
 private:
 	// Begin SUsdTreeView interface
-	virtual TSharedRef<ITableRow> OnGenerateRow(FUsdPrimPreviewModelViewRef InDisplayNode, const TSharedRef<STableViewBase>& OwnerTable) override;
+	UE_API virtual TSharedRef<ITableRow> OnGenerateRow(FUsdPrimPreviewModelViewRef InDisplayNode, const TSharedRef<STableViewBase>& OwnerTable) override;
 
-	virtual void OnGetChildren(FUsdPrimPreviewModelViewRef InParent, TArray<FUsdPrimPreviewModelViewRef>& OutChildren) const override;
+	UE_API virtual void OnGetChildren(FUsdPrimPreviewModelViewRef InParent, TArray<FUsdPrimPreviewModelViewRef>& OutChildren) const override;
 
-	virtual void SetupColumns() override;
+	UE_API virtual void SetupColumns() override;
 	// End SUsdTreeView interface
 
 	// Returns all selected model views, excluding child views of any other selected view.
 	// i.e. if both a child and an ancestor view are selected, the returned array will contain only the ancestor.
-	TArray<FUsdPrimPreviewModelViewRef> GetAncestorSelectedViews();
+	UE_API TArray<FUsdPrimPreviewModelViewRef> GetAncestorSelectedViews();
 
-	TSharedPtr<SWidget> ConstructPrimContextMenu();
+	UE_API TSharedPtr<SWidget> ConstructPrimContextMenu();
 
 	// Rebuilds our RootItems array of FUsdPrimPreviewModelViewRefs based on CurrentFilterText and the ItemModels that
 	// pass the filter
-	void RebuildModelViews();
+	UE_API void RebuildModelViews();
 
 private:
 	FText CurrentFilterText;
@@ -100,7 +102,7 @@ private:
 };
 
 // Custom row so that we can fetch the owning SUsdStagePreviewTree from the columns
-class USDSTAGEIMPORTER_API SUsdStagePreviewTreeRow : public SUsdTreeRow<FUsdPrimPreviewModelViewRef>
+class SUsdStagePreviewTreeRow : public SUsdTreeRow<FUsdPrimPreviewModelViewRef>
 {
 public:
 	SLATE_BEGIN_ARGS(SUsdStagePreviewTreeRow)
@@ -108,12 +110,14 @@ public:
 	}
 	SLATE_END_ARGS()
 
-	void Construct(
+	UE_API void Construct(
 		const FArguments& InArgs,
 		FUsdPrimPreviewModelViewRef InTreeItem,
 		const TSharedRef<STableViewBase>& OwnerTable,
 		TSharedPtr<FSharedUsdTreeData> InSharedData
 	);
 
-	TSharedPtr<SUsdStagePreviewTree> GetOwnerTree() const;
+	UE_API TSharedPtr<SUsdStagePreviewTree> GetOwnerTree() const;
 };
+
+#undef UE_API

@@ -5,10 +5,12 @@
 #include "MuT/NodeMatrix.h"
 #include "Math/Matrix.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
-	class MUTABLETOOLS_API NodeMatrixConstant : public NodeMatrix
+	class NodeMatrixConstant : public NodeMatrix
 	{
 	public:
 		FMatrix44f Value;
@@ -24,7 +26,9 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 	};
 
 }
+
+#undef UE_API

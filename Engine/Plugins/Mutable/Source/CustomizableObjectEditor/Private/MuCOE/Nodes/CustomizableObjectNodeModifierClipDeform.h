@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeModifierClipDeform.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
@@ -19,8 +21,8 @@ enum class EShapeBindingMethod : uint32
 	NormalProject = 2
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipDeform : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierClipDeform : public UCustomizableObjectNodeModifierBase
 {
 
 	GENERATED_BODY()
@@ -39,17 +41,18 @@ public:
 public:
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual bool IsExperimental() const override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsExperimental() const override;
 
 	// Own interface
 
 	/** Input pins. */
-	UEdGraphPin* ClipShapePin() const;
+	UE_API UEdGraphPin* ClipShapePin() const;
 };
 
+#undef UE_API

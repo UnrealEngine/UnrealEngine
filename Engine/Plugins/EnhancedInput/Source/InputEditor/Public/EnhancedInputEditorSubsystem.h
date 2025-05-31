@@ -7,6 +7,8 @@
 #include "Tickable.h"
 #include "EnhancedInputEditorSubsystem.generated.h"
 
+#define UE_API INPUTEDITOR_API
+
 struct FInputKeyParams;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogEditorInput, Log, All);
@@ -23,34 +25,34 @@ class FEnhancedInputEditorProcessor;
  * This allows you to hook up Input Action delegates in Editor Utilities to make editor tools driven by
  * input.
  */
-UCLASS()
-class INPUTEDITOR_API UEnhancedInputEditorSubsystem : public UEditorSubsystem, public IEnhancedInputSubsystemInterface, public FTickableGameObject
+UCLASS(MinimalAPI)
+class UEnhancedInputEditorSubsystem : public UEditorSubsystem, public IEnhancedInputSubsystemInterface, public FTickableGameObject
 {
 	GENERATED_BODY()
 
 public:
 
 	//~ Begin USubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	//~ End USubsystem interface
 	
 	//~ Begin FTickableGameObject interface
-	virtual UWorld* GetTickableGameObjectWorld() const override;
+	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
 	virtual bool IsTickableInEditor() const { return true; }
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual bool IsTickable() const override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UEnhancedInputEditorSubsystem, STATGROUP_Tickables); }
 	//~ End FTickableGameObject interface
 
 	//~ UObject interface
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	//~ End UObject interface
 	
 	//~ Begin IEnhancedInputSubsystemInterface
-	virtual UEnhancedPlayerInput* GetPlayerInput() const override;
+	UE_API virtual UEnhancedPlayerInput* GetPlayerInput() const override;
 protected:
 	virtual TMap<TObjectPtr<const UInputAction>, FInjectedInput>& GetContinuouslyInjectedInputs() override { return ContinuouslyInjectedInputs; }
 	//~ End IEnhancedInputSubsystemInterface
@@ -58,32 +60,32 @@ protected:
 public:
 	/** Pushes this input component onto the stack to be processed by this subsystem's tick function */
 	UFUNCTION(BlueprintCallable, Category = "Input|Editor")
-	void PushInputComponent(UInputComponent* InInputComponent);
+	UE_API void PushInputComponent(UInputComponent* InInputComponent);
 
 	/** Removes this input component onto the stack to be processed by this subsystem's tick function */
 	UFUNCTION(BlueprintCallable, Category = "Input|Editor")
-	bool PopInputComponent(UInputComponent* InInputComponent);
+	UE_API bool PopInputComponent(UInputComponent* InInputComponent);
 
 	/** Start the consumption of input messages in this subsystem. This is required to have any Input Action delegates be fired. */
 	UFUNCTION(BlueprintCallable, Category = "Input|Editor")
-	void StartConsumingInput();
+	UE_API void StartConsumingInput();
 
 	/** Tells this subsystem to stop ticking and consuming any input. This will stop any Input Action Delegates from being called. */
 	UFUNCTION(BlueprintCallable, Category = "Input|Editor")
-	void StopConsumingInput();
+	UE_API void StopConsumingInput();
 
 	/** Returns true if this subsystem is currently consuming input */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Input|Editor")
 	bool IsConsumingInput() const { return bIsCurrentlyConsumingInput; }
 
 	/** Inputs a key on this subsystem's player input which can then be processed as normal during Tick. */
-	bool InputKey(const FInputKeyEventArgs& Params);
+	UE_API bool InputKey(const FInputKeyEventArgs& Params);
 	
 	/** Adds all the default mapping contexts from the UEnhancedInputEditorSettings */
-	void AddDefaultMappingContexts();
+	UE_API void AddDefaultMappingContexts();
 
 	/** Removes all the default mapping contexts from the UEnhancedInputEditorSettings */
-	void RemoveDefaultMappingContexts();
+	UE_API void RemoveDefaultMappingContexts();
 	
 private:
 
@@ -109,3 +111,5 @@ protected:
 	UPROPERTY(Transient) 
 	TMap<TObjectPtr<const UInputAction>, FInjectedInput> ContinuouslyInjectedInputs;
 };
+
+#undef UE_API

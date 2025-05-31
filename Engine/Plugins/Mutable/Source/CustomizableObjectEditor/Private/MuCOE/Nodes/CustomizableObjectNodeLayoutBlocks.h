@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeLayoutBlocks.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UCustomizableObjectLayout;
 enum class ECustomizableObjectTextureLayoutPackingStrategy : uint8;
 namespace ENodeTitleType { enum Type : int; }
@@ -18,13 +20,13 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeLayoutBlocks : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeLayoutBlocks : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeLayoutBlocks();
+	UE_API UCustomizableObjectNodeLayoutBlocks();
 
 	UPROPERTY()
 	FIntPoint GridSize_DEPRECATED;
@@ -43,14 +45,16 @@ public:
 	TObjectPtr<UCustomizableObjectLayout> Layout = nullptr;
 
 	// EdGraphNode interface
-	void Serialize(FArchive& Ar) override;
+	UE_API void Serialize(FArchive& Ar) override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	UEdGraphPin* OutputPin() const
 	{
 		return FindPin(TEXT("Layout"));
 	}
 };
+
+#undef UE_API

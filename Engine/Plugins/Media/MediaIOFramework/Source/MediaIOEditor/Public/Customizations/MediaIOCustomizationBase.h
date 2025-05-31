@@ -8,15 +8,17 @@
 #include "PropertyHandle.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API MEDIAIOEDITOR_API
+
 /**
  * Base implementation of different MediaIO details view customization
  */
-class MEDIAIOEDITOR_API FMediaIOCustomizationBase : public IPropertyTypeCustomization
+class FMediaIOCustomizationBase : public IPropertyTypeCustomization
 {
 public:
 	/** IPropertyTypeCustomization interface */
-	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& PropertyTypeCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& PropertyTypeCustomizationUtils) override;
+	UE_API virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& PropertyTypeCustomizationUtils) override;
+	UE_API virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& PropertyTypeCustomizationUtils) override;
 
 protected:
 	template<class T>
@@ -46,13 +48,15 @@ protected:
 	virtual TAttribute<FText> GetContentText() = 0;
 	virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() = 0;
 	TSharedPtr<IPropertyHandle> GetMediaProperty() const { return MediaProperty; };
-	TArray<UObject*> GetCustomizedObjects() const;
+	UE_API TArray<UObject*> GetCustomizedObjects() const;
 
 	FName DeviceProviderName;
 
 private:
-	void AssignValueImpl(const void* NewValue) const;
+	UE_API void AssignValueImpl(const void* NewValue) const;
 
 	/** Pointer to the property handle. */
 	TSharedPtr<IPropertyHandle> MediaProperty;
 };
+
+#undef UE_API

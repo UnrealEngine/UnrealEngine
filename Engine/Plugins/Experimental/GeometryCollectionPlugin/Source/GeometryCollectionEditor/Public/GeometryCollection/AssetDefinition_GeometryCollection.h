@@ -6,20 +6,23 @@
 
 #include "AssetDefinition_GeometryCollection.generated.h"
 
-UCLASS()
-class GEOMETRYCOLLECTIONEDITOR_API UAssetDefinition_GeometryCollection : public UAssetDefinitionDefault
+#define UE_API GEOMETRYCOLLECTIONEDITOR_API
+
+UCLASS(MinimalAPI)
+class UAssetDefinition_GeometryCollection : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
 private:
 
-	virtual FText GetAssetDisplayName() const override;
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
-	virtual FLinearColor GetAssetColor() const override;
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
-	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
+	UE_API virtual FText GetAssetDisplayName() const override;
+	UE_API virtual TSoftClassPtr<UObject> GetAssetClass() const override;
+	UE_API virtual FLinearColor GetAssetColor() const override;
+	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
+	UE_API virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
 
-	virtual	FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	UE_API virtual	FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const;
+	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 };
 
+#undef UE_API

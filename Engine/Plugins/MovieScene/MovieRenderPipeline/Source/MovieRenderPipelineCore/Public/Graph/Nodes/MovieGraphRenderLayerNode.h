@@ -5,27 +5,29 @@
 #include "Graph/MovieGraphNode.h"
 #include "MovieGraphRenderLayerNode.generated.h"
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderLayerNode : public UMovieGraphSettingNode
+#define UE_API MOVIERENDERPIPELINECORE_API
+
+UCLASS(MinimalAPI)
+class UMovieGraphRenderLayerNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphRenderLayerNode();
+	UE_API UMovieGraphRenderLayerNode();
 
 	FString GetRenderLayerName() const { return LayerName; }
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -34,3 +36,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_LayerName"))
 	FString LayerName;
 };
+
+#undef UE_API

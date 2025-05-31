@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectInstanceBaker.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 // Forward declarations
 class UCustomizableObjectInstance;
 struct FUpdateContext;
@@ -27,8 +29,8 @@ DECLARE_DELEGATE(FOnBakerFinishedWork);
  * for baking is not allowed. This prohibition is enforced by the update methods that we call prior to the baking operation. No more than one update for baking can
  * be run at the same time.
  */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectInstanceBaker : public UObject
+UCLASS(MinimalAPI)
+class UCustomizableObjectInstanceBaker : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -39,26 +41,26 @@ public:
 	 * @param InBakingConfig Configuration structure that determines how the baking is going to be made
 	 * @param InOnBakerFinishedWork Delegate used to determine if the baker has completed its operation. Does not provide any other data than that so we can perform some post-bake actions.
 	 */
-	void BakeInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig, const TSharedPtr<const FOnBakerFinishedWork> InOnBakerFinishedWork = nullptr);
+	UE_API void BakeInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig, const TSharedPtr<const FOnBakerFinishedWork> InOnBakerFinishedWork = nullptr);
 	
 private:
 	
 	/**
 	 * Takes care of updating and generating the instance resources so we can later bake them.
 	 */
-	void UpdateInstance();
+	UE_API void UpdateInstance();
 	
 	/**
 	 * Callback executed when the instance finishes its update. It does not matter if it is successful or not
 	 * @param Result The result returned by the instance updating operation once the operation is completed.
 	 */
-	void OnInstanceUpdate(const FUpdateContext& Result) const;
+	UE_API void OnInstanceUpdate(const FUpdateContext& Result) const;
 
 	/**
 	 * Actual baking method. It will take care of baking the already updated instance and saving it's resources to disk. It will also log the paths
 	 * to the generated packages. 
 	 */
-	void Bake() const;
+	UE_API void Bake() const;
 
 	/**
 	 * Closes the baking operation by reporting the assets saved ans also , if bound, running the callback that reports that the baker has completed
@@ -66,7 +68,7 @@ private:
 	 * @param bBakeWasSuccessful Was the baking operation successful or not?
 	 * @param InSavedPackagesData Data from the baked packages. Can be null if no package was saved.
 	 */
-	void FinishBakingOperation(const bool bBakeWasSuccessful, TArray<FBakedResourceData>* InSavedPackagesData) const;
+	UE_API void FinishBakingOperation(const bool bBakeWasSuccessful, TArray<FBakedResourceData>* InSavedPackagesData) const;
 	
 	/**
 	 * Cached configuration provided by the user
@@ -85,3 +87,5 @@ private:
 	 */
 	TSharedPtr<const FOnBakerFinishedWork> OnWorkFinished;
 };
+
+#undef UE_API

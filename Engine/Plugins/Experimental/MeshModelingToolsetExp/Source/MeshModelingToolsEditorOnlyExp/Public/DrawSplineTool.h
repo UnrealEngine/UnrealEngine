@@ -13,6 +13,8 @@
 
 #include "DrawSplineTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class AActor;
 class APreviewGeometryActor;
 class UConstructionPlaneMechanic;
@@ -69,8 +71,8 @@ enum class EDrawSplineUpVectorMode : uint8
 	UseHitNormal,
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UDrawSplineToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDrawSplineToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -180,8 +182,8 @@ public:
 	bool bRerunConstructionScriptOnDrag = true;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UDrawSplineTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UDrawSplineTool : public UInteractiveTool
 	, public IClickBehaviorTarget
 	, public IClickDragBehaviorTarget
 {
@@ -189,31 +191,31 @@ class MESHMODELINGTOOLSEDITORONLYEXP_API UDrawSplineTool : public UInteractiveTo
 
 public:
 
-	virtual void SetSelectedActor(AActor* Actor);
+	UE_API virtual void SetSelectedActor(AActor* Actor);
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 	virtual UWorld* GetTargetWorld() { return TargetWorld.Get(); }
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IClickBehaviorTarget
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
-	virtual void OnClicked(const FInputDeviceRay& ClickPos);
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos);
 
 	// IClickDragBehaviorTarget
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos);
-	virtual void OnClickPress(const FInputDeviceRay& PressPos);
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos);
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos);
-	virtual void OnTerminateDragSequence();
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos);
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos);
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos);
+	UE_API virtual void OnTerminateDragSequence();
 private:
 
 	UPROPERTY()
@@ -246,12 +248,12 @@ private:
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;
 
-	bool Raycast(const FRay& WorldRay, FVector3d& HitLocationOut, FVector3d& HitNormalOut, double& HitTOut);
-	void AddSplinePoint(const FVector3d& HitLocation, const FVector3d& UpVector);
-	FVector3d GetUpVectorToUse(const FVector3d& HitLocation, const FVector3d& HitNormal, int32 NumSplinePointsBeforehand);
+	UE_API bool Raycast(const FRay& WorldRay, FVector3d& HitLocationOut, FVector3d& HitNormalOut, double& HitTOut);
+	UE_API void AddSplinePoint(const FVector3d& HitLocation, const FVector3d& UpVector);
+	UE_API FVector3d GetUpVectorToUse(const FVector3d& HitLocation, const FVector3d& HitNormal, int32 NumSplinePointsBeforehand);
 
-	void TransitionOutputMode();
-	void GenerateAsset();
+	UE_API void TransitionOutputMode();
+	UE_API void GenerateAsset();
 	
 	// Used to restore visibility of previous actor when switching to a different one, and to avoid switching
 	//  target actors if the new value is invalid (e.g., user clicked the preview actor with the actor picker)
@@ -288,13 +290,15 @@ public:
 
 
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEDITORONLYEXP_API UDrawSplineToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI, Transient)
+class UDrawSplineToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
+
+#undef UE_API

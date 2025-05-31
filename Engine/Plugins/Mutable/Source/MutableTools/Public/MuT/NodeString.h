@@ -7,12 +7,14 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** Base class of any node that outputs a string value. */
-	class MUTABLETOOLS_API NodeString : public Node
+	class NodeString : public Node
 	{
 	public:
 
@@ -27,9 +29,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

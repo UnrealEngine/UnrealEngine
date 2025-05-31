@@ -8,8 +8,8 @@
 
 class FWaveformEditor;
 
-UCLASS()
-class WAVEFORMEDITOR_API UWaveformEditorToolMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UWaveformEditorToolMenuContext : public UObject
 {
 	GENERATED_BODY()
 

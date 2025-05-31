@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeTransformConstant.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 
 class UCustomizableObjectNodeTransformConstant;
 
@@ -52,8 +54,8 @@ private:
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTransformConstant : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTransformConstant : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 
@@ -63,19 +65,21 @@ public:
 	FTransform Value = FTransform::Identity;
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 	// End EdGraphNode interface
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsAffectedByLOD() const override { return false; }
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Creates the SGraph Node widget for the Color Editor
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
 	// Determines if the Node is collapsed or not
 	bool bCollapsed = true;
 };
+
+#undef UE_API

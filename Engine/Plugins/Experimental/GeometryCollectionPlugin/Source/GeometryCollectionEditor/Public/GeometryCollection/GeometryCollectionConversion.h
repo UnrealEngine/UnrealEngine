@@ -3,6 +3,8 @@
 #pragma once
 #include "Engine/World.h"
 
+#define UE_API GEOMETRYCOLLECTIONEDITOR_API
+
 class UStaticMesh;
 class USkeletalMesh;
 class UGeometryCollection;
@@ -15,7 +17,7 @@ typedef TTuple<const USkeletalMesh *, const USkeletalMeshComponent *, FTransform
 /**
 * The public interface to this module
 */
-class GEOMETRYCOLLECTIONEDITOR_API FGeometryCollectionConversion
+class FGeometryCollectionConversion
 {
 public:
 
@@ -26,7 +28,7 @@ public:
 	*  @param StaticMeshTransform : Mesh transform.
 	*  @param GeometryCollection  : Collection to append the mesh into.
 	*/
-	static void AppendStaticMesh(const UStaticMesh* StaticMesh, const TArray<UMaterialInterface*>& Materials, const FTransform& StaticMeshTransform, UGeometryCollection* GeometryCollectionObject, bool ReindexMaterials = true);
+	static UE_API void AppendStaticMesh(const UStaticMesh* StaticMesh, const TArray<UMaterialInterface*>& Materials, const FTransform& StaticMeshTransform, UGeometryCollection* GeometryCollectionObject, bool ReindexMaterials = true);
 
 	/**
 	*  Appends a static mesh to a GeometryCollectionComponent.
@@ -34,7 +36,7 @@ public:
 	*  @param StaticMeshTransform : Mesh transform.
 	*  @param GeometryCollection  : Collection to append the mesh into.
 	*/
-	static void AppendStaticMesh(const UStaticMesh * StaticMesh, const UStaticMeshComponent *StaticMeshComponent, const FTransform & StaticMeshTransform, UGeometryCollection * GeometryCollection, bool ReindexMaterials = true);
+	static UE_API void AppendStaticMesh(const UStaticMesh * StaticMesh, const UStaticMeshComponent *StaticMeshComponent, const FTransform & StaticMeshTransform, UGeometryCollection * GeometryCollection, bool ReindexMaterials = true);
 
 	/**
 	*  Appends a skeletal mesh to a GeometryCollectionComponent.
@@ -42,7 +44,7 @@ public:
 	*  @param SkeletalMeshTransform : Mesh transform.
 	*  @param GeometryCollection    : Collection to append the mesh into.
 	*/
-	static void AppendSkeletalMesh(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent *SkeletalMeshComponent, const FTransform & SkeletalMeshTransform, UGeometryCollection * GeometryCollection, bool ReindexMaterials = true);
+	static UE_API void AppendSkeletalMesh(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent *SkeletalMeshComponent, const FTransform & SkeletalMeshTransform, UGeometryCollection * GeometryCollection, bool ReindexMaterials = true);
 
 	/**
 	*  Appends a GeometryCollection to a GeometryCollectionComponent.
@@ -51,7 +53,7 @@ public:
 	*  @param GeometryCollectionTransform : GeometryCollection transform.
 	*  @param TargetGeometryCollection  : Collection to append the GeometryCollection into.
 	*/
-	static void AppendGeometryCollection(const UGeometryCollection* SourceGeometryCollection, const TArray<UMaterialInterface*>& Materials, const FTransform& GeometryCollectionTransform, UGeometryCollection* TargetGeometryCollectionObject, bool ReindexMaterials = true);
+	static UE_API void AppendGeometryCollection(const UGeometryCollection* SourceGeometryCollection, const TArray<UMaterialInterface*>& Materials, const FTransform& GeometryCollectionTransform, UGeometryCollection* TargetGeometryCollectionObject, bool ReindexMaterials = true);
 
 	/**
 	*  Appends a GeometryCollection to a GeometryCollectionComponent.
@@ -59,24 +61,26 @@ public:
 	*  @param GeometryCollectionTransform : GeometryCollection transform.
 	*  @param TargetGeometryCollection  : Collection to append the GeometryCollection into.
 	*/
-	static void AppendGeometryCollection(const UGeometryCollection* SourceGeometryCollection, const UGeometryCollectionComponent* GeometryCollectionComponent, const FTransform& GeometryCollectionTransform, UGeometryCollection* TargetGeometryCollectionObject, bool ReindexMaterials = true);
+	static UE_API void AppendGeometryCollection(const UGeometryCollection* SourceGeometryCollection, const UGeometryCollectionComponent* GeometryCollectionComponent, const FTransform& GeometryCollectionTransform, UGeometryCollection* TargetGeometryCollectionObject, bool ReindexMaterials = true);
 
 
 	/**
 	*  Command invoked from "GeometryCollection.CreatGeometryCollection", uses the selected Actors to create a GeometryCollection Asset
 	*  @param World
 	*/
-	static void CreateGeometryCollectionCommand(UWorld * World);
+	static UE_API void CreateGeometryCollectionCommand(UWorld * World);
 
 	/**
 	*  Command invoked from "GeometryCollection.CreateFromSelectedActors", uses the selected Actors to create a GeometryCollection Asset
 	*  @param World
 	*/
-	static void CreateFromSelectedActorsCommand(UWorld * World);
+	static UE_API void CreateFromSelectedActorsCommand(UWorld * World);
 
 	/**
 	*  Command invoked from "GeometryCollection.CreateFromSelectedAssets", uses the selected Assets to create a GeometryCollection Asset
 	*  @param World
 	*/
-	static void CreateFromSelectedAssetsCommand(UWorld * World);
+	static UE_API void CreateFromSelectedAssetsCommand(UWorld * World);
 };
+
+#undef UE_API

@@ -4,26 +4,28 @@
 
 #include "Misc/FrameRate.h"
 
+#define UE_API METAHUMANCAPTUREDATA_API
+
 namespace UE::MetaHuman
 {
 
-class METAHUMANCAPTUREDATA_API FFrameNumberTransformer
+class FFrameNumberTransformer
 {
 public:
 	/** Pass-through transform (no change) */
-	FFrameNumberTransformer();
+	UE_API FFrameNumberTransformer();
 
 	/** Apply a simple offset */
-	explicit FFrameNumberTransformer(int32 InFrameNumberOffset);
+	UE_API explicit FFrameNumberTransformer(int32 InFrameNumberOffset);
 
 	/** Adjust for differences in frame rate */
-	FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate);
+	UE_API FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate);
 
 	/** Adjust for differences in frame rate and apply an offset */
-	FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate, int32 InFrameNumberOffset);
+	UE_API FFrameNumberTransformer(FFrameRate InSourceFrameRate, FFrameRate InTargetFrameRate, int32 InFrameNumberOffset);
 
 	/* Transforms the input frame number */
-	int32 Transform(int32 InFrameNumber) const;
+	UE_API int32 Transform(int32 InFrameNumber) const;
 
 private:
 	FFrameRate SourceFrameRate;
@@ -34,3 +36,5 @@ private:
 };
 
 }
+
+#undef UE_API

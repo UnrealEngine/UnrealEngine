@@ -11,8 +11,8 @@
 
 #include "MoviePipelineHighResSetting.generated.h"
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineHighResSetting : public UMoviePipelineSetting
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineHighResSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:

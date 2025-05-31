@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
+#define UE_API TEDSTABLEVIEWER_API
+
 struct FTypedElementWidgetConstructor;
 
 namespace UE::Editor::DataStorage
@@ -33,7 +35,7 @@ namespace UE::Editor::DataStorage
 	using RowDetailsItemPtr = TSharedPtr<FRowDetailsItem>;
 
 	// A widget to display all the columns/tags on a given row
-	class TEDSTABLEVIEWER_API SRowDetails : public SCompoundWidget
+	class SRowDetails : public SCompoundWidget
 	{
 	public:
 		
@@ -52,17 +54,17 @@ namespace UE::Editor::DataStorage
 		
 		SLATE_END_ARGS()
 		
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		// Set the row to view
-		void SetRow(RowHandle Row);
+		UE_API void SetRow(RowHandle Row);
 
 		// Clear the row to view
-		void ClearRow();
+		UE_API void ClearRow();
 		
 	private:
 		
-		TSharedRef<ITableRow> CreateRow(RowDetailsItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		UE_API TSharedRef<ITableRow> CreateRow(RowDetailsItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 		TSharedPtr<SListView<RowDetailsItemPtr>> ListView;
 
@@ -98,3 +100,5 @@ namespace UE::Editor::DataStorage
 		IUiProvider* DataStorageUi = nullptr;
 	};
 } // namespace UE::Editor::DataStorage
+
+#undef UE_API

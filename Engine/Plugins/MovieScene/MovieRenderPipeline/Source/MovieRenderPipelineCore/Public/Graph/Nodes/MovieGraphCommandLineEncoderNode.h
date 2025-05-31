@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,38 +6,40 @@
 
 #include "MovieGraphCommandLineEncoderNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMovieGraphPipeline;
 struct FMovieGraphRenderOutputData;
 
 /**
  * A node which kicks off an encode process after all renders have completed.
  */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphCommandLineEncoderNode : public UMovieGraphSettingNode, public IMovieGraphPostRenderNode
+UCLASS(MinimalAPI)
+class UMovieGraphCommandLineEncoderNode : public UMovieGraphSettingNode, public IMovieGraphPostRenderNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphCommandLineEncoderNode();
+	UE_API UMovieGraphCommandLineEncoderNode();
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 	// UMovieGraphNode interface
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	// ~UMovieGraphNode interface
 
 	/** Begins the encode process (as long as there are no validation errors). */
-	void StartEncodingProcess(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode);
+	UE_API void StartEncodingProcess(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode);
 	
 	// IMovieGraphPostRenderNode interface
-	virtual void BeginExport(UMovieGraphPipeline* InMoviePipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
-	virtual void BeginShotExport(UMovieGraphPipeline* InMoviePipeline) override;
-	virtual bool HasFinishedExporting() override;
+	UE_API virtual void BeginExport(UMovieGraphPipeline* InMoviePipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
+	UE_API virtual void BeginShotExport(UMovieGraphPipeline* InMoviePipeline) override;
+	UE_API virtual bool HasFinishedExporting() override;
 	// ~IMovieGraphPostRenderNode interface
 
 public:
@@ -151,51 +153,53 @@ private:
 	 * Returns true if all project and node settings are valid. Returns false if there are validation errors (and
 	 * provides the errors in OutErrors).
 	 */
-	bool AreSettingsValid(TArray<FText>& OutErrors) const;
+	UE_API bool AreSettingsValid(TArray<FText>& OutErrors) const;
 
 	/** Manages the actively running encode jobs, potentially aborting them if pipeline needs to shut down. */
-	void OnTick();
+	UE_API void OnTick();
 
 	/** Returns true if there should be one export per shot, else false. */
-	bool NeedsPerShotFlushing() const;
+	UE_API bool NeedsPerShotFlushing() const;
 
 	/**
 	 * Generates encoder parameters for each shot (using only the first render layer that's found within the shot). Will only generate one set of
 	 * params if bInIsShotEncode is set to false (ie, this is a sequence encode).
 	 */
-	TMap<FMovieGraphRenderDataIdentifier, FEncoderParams> GenerateRenderLayerEncoderParams(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode) const;
+	UE_API TMap<FMovieGraphRenderDataIdentifier, FEncoderParams> GenerateRenderLayerEncoderParams(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode) const;
 
 	/** Gets the path to the file that the encode process should write to. */
-	FString GetResolvedOutputFilename(const FMovieGraphRenderDataIdentifier& RenderIdentifier, const TWeakObjectPtr<UMoviePipelineExecutorShot>& Shot, const FString& FileNameFormatString) const;
+	UE_API FString GetResolvedOutputFilename(const FMovieGraphRenderDataIdentifier& RenderIdentifier, const TWeakObjectPtr<UMoviePipelineExecutorShot>& Shot, const FString& FileNameFormatString) const;
 
 	/**
 	 * Generates the temporary video and audio input files that will be passed to the encoder process. These inputs
 	 * typically contain a list of the files (eg, image files) that will be used in the encode process.
 	 */
-	void GenerateTemporaryEncoderInputFiles(const FEncoderParams& InParams, TArray<FString>& OutVideoInputFilePaths, TArray<FString>& OutAudioInputFilePaths) const;
+	UE_API void GenerateTemporaryEncoderInputFiles(const FEncoderParams& InParams, TArray<FString>& OutVideoInputFilePaths, TArray<FString>& OutAudioInputFilePaths) const;
 
 	/** Generates the encoder command that should be executed. */
-	FString BuildEncoderCommand(const FEncoderParams& InParams, TArray<FString>& InVideoInputFilePaths, TArray<FString>& InAudioInputFilePaths) const;
+	UE_API FString BuildEncoderCommand(const FEncoderParams& InParams, TArray<FString>& InVideoInputFilePaths, TArray<FString>& InAudioInputFilePaths) const;
 
 	/** Starts the actual encoder process. After the process is started, it will be monitored in OnTick(). */
-	void LaunchEncoder(const FEncoderParams& InParams);
+	UE_API void LaunchEncoder(const FEncoderParams& InParams);
 
 	/** Gets a setting on the branch that this node exists on. */
 	template<typename T>
 	T* GetSettingOnBranch(const bool bIncludeCDOs = true, const bool bExactMatch = true) const;
 
 	/** Determines the appropriate evaluated config to use for the current context (primary job encode or shot based encode). */
-	TObjectPtr<UMovieGraphEvaluatedConfig> GetEvaluatedConfig() const;
+	UE_API TObjectPtr<UMovieGraphEvaluatedConfig> GetEvaluatedConfig() const;
 
 // The pipeline generates many instances of the same node throughout its execution; however, some nodes need to have persistent data throughout the
 // pipeline's lifetime. This static data enables the node to have shared data across instances.
 private:
 	/** Encode jobs which are currently running. */
-	static inline TArray<FActiveJob> ActiveEncodeJobs;
+	static UE_API inline TArray<FActiveJob> ActiveEncodeJobs;
 
 	/** The pipeline that started the export. */
-	static inline TWeakObjectPtr<UMovieGraphPipeline> CachedPipeline;
+	static UE_API inline TWeakObjectPtr<UMovieGraphPipeline> CachedPipeline;
 
 	/** The job-level graph that should be accessed during execution of the node. Do not access the graph from the pipeline as it will be invalid. */
-	static inline TObjectPtr<UMovieGraphEvaluatedConfig> PrimaryJobEvaluatedGraph;
+	static UE_API inline TObjectPtr<UMovieGraphEvaluatedConfig> PrimaryJobEvaluatedGraph;
 };
+
+#undef UE_API

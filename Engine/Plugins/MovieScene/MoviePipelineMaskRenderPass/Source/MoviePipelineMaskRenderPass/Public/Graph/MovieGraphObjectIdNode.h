@@ -7,11 +7,13 @@
 
 #include "MovieGraphObjectIdNode.generated.h"
 
+#define UE_API MOVIEPIPELINEMASKRENDERPASS_API
+
 enum class EMoviePipelineObjectIdPassIdType : uint8;
 
 /** A node which outputs layers compatible with the Cryptomatte standard. */
-UCLASS(BlueprintType)
-class MOVIEPIPELINEMASKRENDERPASS_API UMovieGraphObjectIdNode final : public UMovieGraphImagePassBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphObjectIdNode final : public UMovieGraphImagePassBaseNode
 {
 	GENERATED_BODY()
 
@@ -19,10 +21,10 @@ public:
 	UMovieGraphObjectIdNode() = default;
 
 	// UMovieGraphImagePassBaseNode Interface
-	virtual FEngineShowFlags GetShowFlags() const override;
-	virtual EViewModeIndex GetViewModeIndex() const override;
-	virtual bool GetAllowsShowFlagsCustomization() const override;
-	virtual bool GetAllowsCompositing() const override;
+	UE_API virtual FEngineShowFlags GetShowFlags() const override;
+	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
+	UE_API virtual bool GetAllowsShowFlagsCustomization() const override;
+	UE_API virtual bool GetAllowsCompositing() const override;
 	virtual int32 GetNumSpatialSamples() const override { return SpatialSampleCount; }
 	virtual int32 GetNumSpatialSamplesDuringWarmUp() const  override { return 0; }
 	// The ObjectID pass doesn't support any anti-aliasing so we force it to None so that their spatial samples turn into MRG-based camera jitter.
@@ -32,22 +34,22 @@ public:
 
 	// UMovieGraphNode Interface
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 	// ~UMovieGraphNode Interface
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 protected:
 	// UMovieGraphImagePassBaseNode Interface
-	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
+	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphRenderPassNode Interface
-	virtual FString GetRendererNameImpl() const override;
-	virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
-	virtual void TeardownImpl() override;
+	UE_API virtual FString GetRendererNameImpl() const override;
+	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
+	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface
 
 public:
@@ -82,3 +84,5 @@ private:
 	 */
 	bool bPrevAllowSelectTranslucent;
 };
+
+#undef UE_API

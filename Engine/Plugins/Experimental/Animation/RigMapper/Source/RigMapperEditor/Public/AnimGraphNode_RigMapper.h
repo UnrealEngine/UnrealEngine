@@ -8,11 +8,13 @@
 
 #include "AnimGraphNode_RigMapper.generated.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 /**
  * 
  */
-UCLASS()
-class RIGMAPPEREDITOR_API UAnimGraphNode_RigMapper : public UAnimGraphNode_Base
+UCLASS(MinimalAPI)
+class UAnimGraphNode_RigMapper : public UAnimGraphNode_Base
 {
 	GENERATED_UCLASS_BODY()
 
@@ -22,17 +24,19 @@ public:
 
 public:
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 	// End of UEdGraphNode interface
 
 	// UAnimGraphNode_Base interface
-	virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
-	virtual FEditorModeID GetEditorMode() const override;
-	virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const override;
-	virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* InPreviewNode) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
+	UE_API virtual FEditorModeID GetEditorMode() const override;
+	UE_API virtual EAnimAssetHandlerType SupportsAssetClass(const UClass* AssetClass) const override;
+	UE_API virtual void CopyNodeDataToPreviewNode(FAnimNode_Base* InPreviewNode) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UAnimGraphNode_Base interface
 };
+
+#undef UE_API

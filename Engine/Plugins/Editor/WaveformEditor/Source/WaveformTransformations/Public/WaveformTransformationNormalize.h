@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "WaveformTransformationNormalize.generated.h"
 
+#define UE_API WAVEFORMTRANSFORMATIONS_API
+
 UENUM()
 enum class ENormalizationMode : uint8
 {
@@ -15,12 +17,12 @@ enum class ENormalizationMode : uint8
 	COUNT UMETA(Hidden)
 };
 
-class WAVEFORMTRANSFORMATIONS_API FWaveTransformationNormalize : public Audio::IWaveTransformation
+class FWaveTransformationNormalize : public Audio::IWaveTransformation
 {
 public:
-	FWaveTransformationNormalize(float InTarget, float InMaxGain, ENormalizationMode InMode);
+	UE_API FWaveTransformationNormalize(float InTarget, float InMaxGain, ENormalizationMode InMode);
 
-	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
+	UE_API virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 private:
 	float Target = 0.f;
@@ -28,8 +30,8 @@ private:
 	ENormalizationMode Mode = ENormalizationMode::Peak;
 };
 
-UCLASS()
-class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationNormalize : public UWaveformTransformationBase
+UCLASS(MinimalAPI)
+class UWaveformTransformationNormalize : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 
@@ -46,5 +48,7 @@ class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationNormalize : public UWav
 	ENormalizationMode Mode;
 	
 public:
-	virtual Audio::FTransformationPtr CreateTransformation() const override;
+	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 };
+
+#undef UE_API

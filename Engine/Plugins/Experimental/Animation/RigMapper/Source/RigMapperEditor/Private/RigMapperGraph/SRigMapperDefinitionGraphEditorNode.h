@@ -5,12 +5,14 @@
 #include "CoreMinimal.h"
 #include "SGraphNode.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 class URigMapperDefinitionEditorGraphNode;
 
 /**
  * 
  */
-class RIGMAPPEREDITOR_API SRigMapperDefinitionGraphEditorNode : public SGraphNode
+class SRigMapperDefinitionGraphEditorNode : public SGraphNode
 {
 public:
 	SLATE_BEGIN_ARGS(SRigMapperDefinitionGraphEditorNode)
@@ -20,15 +22,17 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraphNode* InNode);
+	UE_API void Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraphNode* InNode);
 
 protected:
-	FSlateColor GetNodeColor() const;
-	FText GetNodeTitle() const;
-	FText GetNodeSubtitle() const;
+	UE_API FSlateColor GetNodeColor() const;
+	UE_API FText GetNodeTitle() const;
+	UE_API FText GetNodeSubtitle() const;
 	EVisibility GetShowNodeSubtitle() const { return GetNodeSubtitle().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; };
 	
 	// SGraphNode interface
-	virtual void UpdateGraphNode() override;
-	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
+	UE_API virtual void UpdateGraphNode() override;
+	UE_API virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
 };
+
+#undef UE_API

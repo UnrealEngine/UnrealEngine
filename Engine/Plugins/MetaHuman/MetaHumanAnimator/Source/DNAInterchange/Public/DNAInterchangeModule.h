@@ -5,22 +5,26 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-class DNAINTERCHANGE_API FDNAInterchangeModule : public IModuleInterface
+#define UE_API DNAINTERCHANGE_API
+
+class FDNAInterchangeModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	static FDNAInterchangeModule& GetModule();
+	static UE_API FDNAInterchangeModule& GetModule();
 
 	/** DNAInterchangeModule implementation */
 
-	class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath);
+	UE_API class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath);
 
 private:
 
-	void PopulateSkelMeshData(class USkeletalMesh* InSkelMesh, const FString& InPathToDNA);
-	void PopulateSkeletonData(class USkeleton* InSkeleton, const FString& InPluginDir);
+	UE_API void PopulateSkelMeshData(class USkeletalMesh* InSkelMesh, const FString& InPathToDNA);
+	UE_API void PopulateSkeletonData(class USkeleton* InSkeleton, const FString& InPluginDir);
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "FileMediaOutput.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 
 /** Texture format supported by UFileMediaOutput. */
 UENUM()
@@ -24,13 +26,13 @@ enum class EFileMediaOutputPixelFormat
  * @note	'Frame Buffer Pixel Format' must be set to at least 8 bits of alpha to enabled the Key.
  * @note	'Enable alpha channel support in post-processing' must be set to 'Allow through tonemapper' to enabled the Key.
  */
-UCLASS(BlueprintType)
-class MEDIAIOCORE_API UFileMediaOutput : public UMediaOutput
+UCLASS(MinimalAPI, BlueprintType)
+class UFileMediaOutput : public UMediaOutput
 {
 	GENERATED_BODY()
 
 public:
-	UFileMediaOutput();
+	UE_API UFileMediaOutput();
 
 public:
 	/** Options on how to save the images. */
@@ -67,16 +69,18 @@ public:
 
 	//~ UMediaOutput interface
 public:
-	virtual bool Validate(FString& FailureReason) const override;
-	virtual FIntPoint GetRequestedSize() const override;
-	virtual EPixelFormat GetRequestedPixelFormat() const override;
-	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
+	UE_API virtual bool Validate(FString& FailureReason) const override;
+	UE_API virtual FIntPoint GetRequestedSize() const override;
+	UE_API virtual EPixelFormat GetRequestedPixelFormat() const override;
+	UE_API virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
 
 #if WITH_EDITOR
 	virtual FString GetDescriptionString() const override;
 #endif //WITH_EDITOR
 	
 protected:
-	virtual UMediaCapture* CreateMediaCaptureImpl() override;
+	UE_API virtual UMediaCapture* CreateMediaCaptureImpl() override;
 	//~ End UMediaOutput interface
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 
 #include "CustomizableObjectNodeTable.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectLayout;
@@ -86,8 +88,8 @@ struct FTableNodeColumnData
 
 
 /** Base class for all Table Pins. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTableObjectPinData : public UCustomizableObjectNodePinData
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTableObjectPinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -112,16 +114,16 @@ public:
 
 
 /** Additional data for Image pins. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTableImagePinData : public UCustomizableObjectNodeTableObjectPinData
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTableImagePinData : public UCustomizableObjectNodeTableObjectPinData
 {
 	GENERATED_BODY()
 
 public:
 	// UObject interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 
 	UPROPERTY(EditAnywhere, Category = NoCategory,  DisplayName = "Texture Parameter Mode")
 	ETableTextureType ImageMode = ETableTextureType::MUTABLE_TEXTURE;
@@ -141,8 +143,8 @@ public:
 
 
 /** Additional data for Mesh pins. */
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTableMeshPinData : public UCustomizableObjectNodeTableObjectPinData
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTableMeshPinData : public UCustomizableObjectNodeTableObjectPinData
 {
 	GENERATED_BODY()
 
@@ -211,8 +213,8 @@ struct FTableNodeCompilationFilter
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTable : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTable : public UCustomizableObjectNode
 {
 public:
 	
@@ -283,53 +285,53 @@ public:
 	TArray<FTableNodeCompilationFilter> CompilationFilterOptions;
 
 	// Array with all the classes supported to be used as row filters
-	static const TArray<FFieldClass*> SupportedFilterTypes;
+	static UE_API const TArray<FFieldClass*> SupportedFilterTypes;
 
 public:
 
 	// UObject interface
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
 	// EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
-	virtual void OnRenameNode(const FString& NewName) override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
+	UE_API virtual void OnRenameNode(const FString& NewName) override;
 	virtual bool GetCanRenameNode() const override { return true; }
 	
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	bool IsNodeOutDatedAndNeedsRefresh() override;
-	FString GetRefreshMessage() const override;
-	virtual bool ProvidesCustomPinRelevancyTest() const override;
-	virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
-	UCustomizableObjectNodeTableRemapPins* CreateRemapPinsDefault() const;
-	virtual bool HasPinViewer() const override;
-	virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API bool IsNodeOutDatedAndNeedsRefresh() override;
+	UE_API FString GetRefreshMessage() const override;
+	UE_API virtual bool ProvidesCustomPinRelevancyTest() const override;
+	UE_API virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
+	UE_API UCustomizableObjectNodeTableRemapPins* CreateRemapPinsDefault() const;
+	UE_API virtual bool HasPinViewer() const override;
+	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	
 	/*** Allows to perform work when remapping the pin data. */
-	virtual void RemapPinsData(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap) override;
+	UE_API virtual void RemapPinsData(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap) override;
 	
 	// Own interface	
 	// Returns the reference Texture parameter from a Material
-	UTexture2D* FindReferenceTextureParameter(const UEdGraphPin* Pin, FString ParameterImageName) const;
+	UE_API UTexture2D* FindReferenceTextureParameter(const UEdGraphPin* Pin, FString ParameterImageName) const;
 
 	// Methods to get the UVs of the skeletal mesh 
-	UObject* GetDefaultMeshForLayout(const UCustomizableObjectLayout* Layout) const;
+	UE_API UObject* GetDefaultMeshForLayout(const UCustomizableObjectLayout* Layout) const;
 
 	// Methods to provide the Layouts to the Layout block editors
-	TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin* Pin) const;
+	UE_API TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin* Pin) const;
 
 	// Returns the name of the table column related to a pin
-	FString GetPinColumnName(const UEdGraphPin* Pin) const;
+	UE_API FString GetPinColumnName(const UEdGraphPin* Pin) const;
 
 	// Returns the LOD of the mesh associated to the input pin
-	void GetPinLODAndSection(const UEdGraphPin* Pin, int32& LODIndex, int32& SectionIndex) const;
+	UE_API void GetPinLODAndSection(const UEdGraphPin* Pin, int32& LODIndex, int32& SectionIndex) const;
 
 	// Get the anim blueprint and anim slot columns related to a mesh
-	void GetAnimationColumns(const FString& ColumnPropertyName, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const;
+	UE_API void GetAnimationColumns(const FString& ColumnPropertyName, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const;
 
 	template<class T> 
 	T* GetColumnDefaultAssetByType(FString ColumnPropertyName) const
@@ -394,52 +396,52 @@ public:
 
 	// Generation Mutable Source Methods
 	// We should do this in a template!
-	FSoftObjectPtr GetSkeletalMeshAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
-	TSoftClassPtr<UAnimInstance> GetAnimInstanceAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
+	UE_API FSoftObjectPtr GetSkeletalMeshAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
+	UE_API TSoftClassPtr<UAnimInstance> GetAnimInstanceAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const;
 	
 	// Returns the image mode of the column
-	ETableTextureType GetColumnImageMode(const FString& ColumnPropertyName) const;
+	UE_API ETableTextureType GetColumnImageMode(const FString& ColumnPropertyName) const;
 
 	// Returns the mesh type of the Pin
-	ETableMeshPinType GetPinMeshType(const UEdGraphPin* Pin) const;
+	UE_API ETableMeshPinType GetPinMeshType(const UEdGraphPin* Pin) const;
 
 	// Functions to generate the names of a mutable table's column
-	FString GenerateSkeletalMeshMutableColumName(const FString& PinName, int32 LODIndex, int32 MaterialIndex) const;
-	FString GenerateStaticMeshMutableColumName(const FString& PinName, int32 MaterialIndex) const;
+	UE_API FString GenerateSkeletalMeshMutableColumName(const FString& PinName, int32 LODIndex, int32 MaterialIndex) const;
+	UE_API FString GenerateStaticMeshMutableColumName(const FString& PinName, int32 MaterialIndex) const;
 
 	/** Returns the struct pointer used to gather data */
-	const UScriptStruct* GetTableNodeStruct() const;
+	UE_API const UScriptStruct* GetTableNodeStruct() const;
 
 	// Methods from UDataTable but modified to support ScriptStructs
 	/** Get an array of all the column titles, using the friendly display name from the property */
-	TArray<FString> GetColumnTitles() const;
+	UE_API TArray<FString> GetColumnTitles() const;
 	
 	/** Returns the property using its name. */
-	FProperty* FindTableProperty(const FName& PropertyName) const;
+	UE_API FProperty* FindTableProperty(const FName& PropertyName) const;
 
 	/** Returns the property linked to a pin */
-	FProperty* FindPinProperty(const UEdGraphPin& Pin) const;
+	UE_API FProperty* FindPinProperty(const UEdGraphPin& Pin) const;
 
 	/** Returns the property linked to a column display name. Useful for properties that do not generate a pin. */
-	FProperty* FindColumnProperty(const FName& ColumnDisplayName) const;
+	UE_API FProperty* FindColumnProperty(const FName& ColumnDisplayName) const;
 
 	/** Return the list of UDataTable that will be used to compose the final UDataTable. */
-	TArray<FAssetData> GetParentTables() const;
+	UE_API TArray<FAssetData> GetParentTables() const;
 
 	/** Returns the skeletal material associated to the given skeletal mesh output pin. */
-	FSkeletalMaterial* GetDefaultSkeletalMaterialFor(const UEdGraphPin& MeshPin) const;
+	UE_API FSkeletalMaterial* GetDefaultSkeletalMaterialFor(const UEdGraphPin& MeshPin) const;
 
 	/** Returns the index of the skeletal material associated to the given skeletal mesh output pin. */
-	int32 GetDefaultSkeletalMaterialIndexFor(const UEdGraphPin& MeshPin) const;
+	UE_API int32 GetDefaultSkeletalMaterialIndexFor(const UEdGraphPin& MeshPin) const;
 
 	/** Returns the SkeletalMesh section associated to the given skeletal mesh output pin. */
-	const FSkelMeshSection* GetDefaultSkeletalMeshSectionFor(const UEdGraphPin& MeshPin) const;
+	UE_API const FSkelMeshSection* GetDefaultSkeletalMeshSectionFor(const UEdGraphPin& MeshPin) const;
 
 	/** */
-	TArray<FName> GetEnabledRows(const UDataTable& DataTable) const;
+	UE_API TArray<FName> GetEnabledRows(const UDataTable& DataTable) const;
 
 	/** */
-	static uint8* GetCellData(const FName& RowName, const UDataTable& DataTable, const FProperty& ColumnProperty);
+	static UE_API uint8* GetCellData(const FName& RowName, const UDataTable& DataTable, const FProperty& ColumnProperty);
 
 private:
 	/** Number of properties to know when the node needs an update */
@@ -449,7 +451,7 @@ private:
 	FDelegateHandle OnTableChangedDelegateHandle;
 
 	// Checks if a pin already exists and if it has the same type as before the node refresh
-	bool CheckPinUpdated(const FString& PinName, const FName& PinType) const;
+	UE_API bool CheckPinUpdated(const FString& PinName, const FName& PinType) const;
 
 	/** If there is a bool column in the table, checked rows will not be compiled */
 	UPROPERTY()
@@ -470,3 +472,5 @@ private:
 	ETableCompilationFilterOperationType FilterOperationType_DEPRECATED = ETableCompilationFilterOperationType::TCFOT_OR;
 
 };
+
+#undef UE_API

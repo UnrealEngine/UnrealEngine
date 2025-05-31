@@ -9,6 +9,8 @@
 
 #include "CustomizableObjectNodeComponentPassthroughMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -61,8 +63,8 @@ class UCustomizableObjectNodeComponentMeshPinDataMaterial : public UCustomizable
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentPassthroughMesh : public UCustomizableObjectNodeComponent
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeComponentPassthroughMesh : public UCustomizableObjectNodeComponent
 {
 public:
 	GENERATED_BODY()
@@ -71,32 +73,34 @@ public:
 	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsExperimental() const override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual bool IsExperimental() const override;
 
 	// Own interface
 	
-	void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const;
+	UE_API void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex) const;
 
 	/** Find the pin for a given lod and section. */
-	UEdGraphPin* GetMaterialPin(const int32 LODIndex, const int32 SectionIndex) const;
+	UE_API UEdGraphPin* GetMaterialPin(const int32 LODIndex, const int32 SectionIndex) const;
 
 	/** Returns the material associated to the given output pin. */
-	UMaterialInterface* GetMaterialFor(const UEdGraphPin* Pin) const;
-	FSkeletalMaterial* GetSkeletalMaterialFor(const UEdGraphPin& Pin) const;
+	UE_API UMaterialInterface* GetMaterialFor(const UEdGraphPin* Pin) const;
+	UE_API FSkeletalMaterial* GetSkeletalMaterialFor(const UEdGraphPin& Pin) const;
 
 private:
-	UMaterialInterface* GetMaterialInterfaceFor(const int32 LODIndex, const int32 MaterialIndex, const FSkeletalMeshModel* ImportedModel = nullptr) const;
-	FSkeletalMaterial* GetSkeletalMaterialFor(const int32 LODIndex, const int32 MaterialIndex, const FSkeletalMeshModel* ImportedModel = nullptr) const;
+	UE_API UMaterialInterface* GetMaterialInterfaceFor(const int32 LODIndex, const int32 MaterialIndex, const FSkeletalMeshModel* ImportedModel = nullptr) const;
+	UE_API FSkeletalMaterial* GetSkeletalMaterialFor(const int32 LODIndex, const int32 MaterialIndex, const FSkeletalMeshModel* ImportedModel = nullptr) const;
 
-	static const FName OutputPinName;
+	static UE_API const FName OutputPinName;
 
 };
+
+#undef UE_API

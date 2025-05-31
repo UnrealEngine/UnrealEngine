@@ -4,15 +4,19 @@
 
 #include "Styling/SlateStyle.h"
 
-class METAHUMANTOOLKIT_API FMetaHumanToolkitStyle
+#define UE_API METAHUMANTOOLKIT_API
+
+class FMetaHumanToolkitStyle
 	: public FSlateStyleSet
 {
 public:
-	static FMetaHumanToolkitStyle& Get();
+	static UE_API FMetaHumanToolkitStyle& Get();
 
-	static void Register();
-	static void Unregister();
+	static UE_API void Register();
+	static UE_API void Unregister();
 
 private:
-	FMetaHumanToolkitStyle();
+	UE_API FMetaHumanToolkitStyle();
 };
+
+#undef UE_API

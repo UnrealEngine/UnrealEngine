@@ -7,6 +7,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "TexturePaintToolset.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class FTexture;
 
 class UMeshComponent;
@@ -62,38 +64,40 @@ class IMeshPaintComponentAdapter;
 struct FPaintableTexture;
 
 /** Helpers functions for texture painting functionality */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UTexturePaintToolset : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UTexturePaintToolset : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	/** Static: Copies a texture to a render target texture */
-	static void CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel);
+	static UE_API void CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel);
 
 	/** Will generate a mask texture, used for texture dilation, and store it in the passed in render target */
-	static bool GenerateSeamMask(UMeshComponent* MeshComponent, int32 UVSet, UTextureRenderTarget2D* SeamRenderTexture, UTexture2D* Texture, UTextureRenderTarget2D* RenderTargetTexture );
+	static UE_API bool GenerateSeamMask(UMeshComponent* MeshComponent, int32 UVSet, UTextureRenderTarget2D* SeamRenderTexture, UTexture2D* Texture, UTextureRenderTarget2D* RenderTargetTexture );
 
 	/** Returns the maximum bytes per pixel that are supported for source textures when painting. This limitation is set by CreateTempUncompressedTexture. */
-	static int32 GetMaxSupportedBytesPerPixelForPainting();
+	static UE_API int32 GetMaxSupportedBytesPerPixelForPainting();
 
 	/** Returns the pixel format that CreateTempUncompressedTexture uses to create render target data for painting. */
-	static EPixelFormat GetTempUncompressedTexturePixelFormat();
+	static UE_API EPixelFormat GetTempUncompressedTexturePixelFormat();
 
 	/** Static: Creates a temporary texture used to transfer data to a render target in memory */
-	static UTexture2D* CreateScratchUncompressedTexture(UTexture2D* SourceTexture);
+	static UE_API UTexture2D* CreateScratchUncompressedTexture(UTexture2D* SourceTexture);
 
 	/** Keep old legacy method of initializing render target data for the paint brush texture; @todo MeshPaint: Migrate to the method with texture re-use */
-	static void SetupInitialRenderTargetData(UTexture2D* InTextureSource, UTextureRenderTarget2D* InRenderTarget);
+	static UE_API void SetupInitialRenderTargetData(UTexture2D* InTextureSource, UTextureRenderTarget2D* InRenderTarget);
 
 	/** Tries to find Materials using the given Texture and retrieve the corresponding material indices from the MEsh Compon*/
-	static void FindMaterialIndicesUsingTexture(const UTexture* Texture, const UMeshComponent* MeshComponent, TArray<int32>& OutIndices);
+	static UE_API void FindMaterialIndicesUsingTexture(const UTexture* Texture, const UMeshComponent* MeshComponent, TArray<int32>& OutIndices);
 	
 	/** Retrieve LOD mesh sections from MeshComponent which use one of the given textures */
-	static void RetrieveMeshSectionsForTextures(const UMeshComponent* MeshComponent, int32 LODIndex, TArray<const UTexture*> Textures, TArray<FTexturePaintMeshSectionInfo>& OutSectionInfo);
+	static UE_API void RetrieveMeshSectionsForTextures(const UMeshComponent* MeshComponent, int32 LODIndex, TArray<const UTexture*> Textures, TArray<FTexturePaintMeshSectionInfo>& OutSectionInfo);
 
 	/** Retrieve LOD mesh sections from MeshComponent which contain one of the Material Indices */
-	static void RetrieveMeshSectionsForMaterialIndices(const UMeshComponent* MeshComponent, int32 LODIndex, const TArray<int32>& MaterialIndices, TArray<FTexturePaintMeshSectionInfo>& OutSectionInfo);
+	static UE_API void RetrieveMeshSectionsForMaterialIndices(const UMeshComponent* MeshComponent, int32 LODIndex, const TArray<int32>& MaterialIndices, TArray<FTexturePaintMeshSectionInfo>& OutSectionInfo);
 
 	/** Retrieves all Paintable Textures from the given MeshComponent */
-	static void RetrieveTexturesForComponent(const UMeshComponent* Component, IMeshPaintComponentAdapter* Adapter, int32& OutDefaultIndex, TArray<FPaintableTexture>& OutTextures);
+	static UE_API void RetrieveTexturesForComponent(const UMeshComponent* Component, IMeshPaintComponentAdapter* Adapter, int32& OutDefaultIndex, TArray<FPaintableTexture>& OutTextures);
 };
+
+#undef UE_API

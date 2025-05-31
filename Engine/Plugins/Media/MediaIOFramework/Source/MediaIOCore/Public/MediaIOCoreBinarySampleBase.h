@@ -5,17 +5,19 @@
 #include "IMediaBinarySample.h"
 #include "MediaObjectPool.h"
 
+#define UE_API MEDIAIOCORE_API
+
 /**
  * Implements a media binary data sample.
  */
-class MEDIAIOCORE_API FMediaIOCoreBinarySampleBase
+class FMediaIOCoreBinarySampleBase
 	: public IMediaBinarySample
 	, public IMediaPoolable
 {
 public:
 
 	/** Default constructor. */
-	FMediaIOCoreBinarySampleBase();
+	UE_API FMediaIOCoreBinarySampleBase();
 
 	/**
 	 * Initialize the sample.
@@ -26,7 +28,7 @@ public:
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
 	 */
-	bool Initialize(const uint8* InBinaryBuffer, uint32 InBufferSize, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
+	UE_API bool Initialize(const uint8* InBinaryBuffer, uint32 InBufferSize, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
 
 	/**
 	 * Initialize the sample.
@@ -35,7 +37,7 @@ public:
 	 * @param InTimecode The sample timecode if available.
 	 * @param InTime The sample time (in the player's own clock).
 	 */
-	bool Initialize(TArray<uint8> InBinaryBuffer, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
+	UE_API bool Initialize(TArray<uint8> InBinaryBuffer, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
 
 	/**
 	 * Set the sample buffer.
@@ -43,14 +45,14 @@ public:
 	 * @param InBinaryBuffer The metadata frame data.
 	 * @param InBufferSize The size of the InBinaryBuffer.
 	 */
-	bool SetBuffer(const uint8* InBinaryBuffer, uint32 InBufferSize);
+	UE_API bool SetBuffer(const uint8* InBinaryBuffer, uint32 InBufferSize);
 
 	/**
 	 * Set the sample buffer.
 	 *
 	 * @param InBinaryBuffer The metadata frame data.
 	 */
-	bool SetBuffer(TArray<uint8> InBinaryBuffer);
+	UE_API bool SetBuffer(TArray<uint8> InBinaryBuffer);
 
 	/**
 	 * Set the sample properties.
@@ -59,7 +61,7 @@ public:
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
 	 */
-	bool SetProperties(FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
+	UE_API bool SetProperties(FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode);
 
 	/**
 	 * Request an uninitialized sample buffer.
@@ -68,7 +70,7 @@ public:
 	 *
 	 * @param InBufferSize The size of the metadata buffer.
 	 */
-	virtual void* RequestBuffer(uint32 InBufferSize);
+	UE_API virtual void* RequestBuffer(uint32 InBufferSize);
 
 public:
 
@@ -128,3 +130,5 @@ protected:
 	/** Sample timecode. */
 	TOptional<FTimecode> Timecode;
 };
+
+#undef UE_API

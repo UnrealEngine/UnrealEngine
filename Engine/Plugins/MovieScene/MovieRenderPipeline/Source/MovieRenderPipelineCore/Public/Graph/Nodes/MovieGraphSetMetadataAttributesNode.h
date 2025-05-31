@@ -7,6 +7,8 @@
 
 #include "MovieGraphSetMetadataAttributesNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
  * Represents a metadata attribute that can be included in a file.
  */
@@ -40,8 +42,8 @@ struct FMovieGraphMetadataAttribute
 	bool bIsEnabled;
 };
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphMetadataAttributeCollection : public UObject, public IMovieGraphTraversableObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphMetadataAttributeCollection : public UObject, public IMovieGraphTraversableObject
 {
 	GENERATED_BODY()
 
@@ -53,31 +55,31 @@ public:
 	TArray<FMovieGraphMetadataAttribute> MetadataAttributes;
 
 	// IMovieGraphTraversableObject interface
-	virtual void Merge(const IMovieGraphTraversableObject* InSourceObject) override;
-	virtual TArray<TPair<FString, FString>> GetMergedProperties() const override;
+	UE_API virtual void Merge(const IMovieGraphTraversableObject* InSourceObject) override;
+	UE_API virtual TArray<TPair<FString, FString>> GetMergedProperties() const override;
 	// ~IMovieGraphTraversableObject interface
 };
 
 /** A node which can set a specific metadata attributes. */
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphSetMetadataAttributesNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphSetMetadataAttributesNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphSetMetadataAttributesNode();
+	UE_API UMovieGraphSetMetadataAttributesNode();
 
-	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FText GetKeywords() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
@@ -91,3 +93,5 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category="Metadata", meta=(DisplayName="Metadata Attribute Collection", EditCondition="bOverride_MetadataAttributeCollection"))
 	TObjectPtr<UMovieGraphMetadataAttributeCollection> MetadataAttributeCollection;
 };
+
+#undef UE_API

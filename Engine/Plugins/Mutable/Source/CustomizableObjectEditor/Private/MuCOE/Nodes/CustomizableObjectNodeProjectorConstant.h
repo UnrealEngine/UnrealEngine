@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeProjectorConstant.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObjectNodeRemapPins;
@@ -14,13 +16,13 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeProjectorConstant : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeProjectorConstant : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeProjectorConstant();
+	UE_API UCustomizableObjectNodeProjectorConstant();
 
 	/**  */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (ShowOnlyInnerProperties))
@@ -51,40 +53,40 @@ public:
 	FVector BoneComboBoxUpDirection;
 
 	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
 
-	ECustomizableObjectProjectorType GetProjectorType() const;
+	UE_API ECustomizableObjectProjectorType GetProjectorType() const;
 
-	FVector GetProjectorPosition() const;
+	UE_API FVector GetProjectorPosition() const;
 
-	void SetProjectorPosition(const FVector& Position);
+	UE_API void SetProjectorPosition(const FVector& Position);
 
-	FVector GetProjectorDirection() const;
+	UE_API FVector GetProjectorDirection() const;
 
-	void SetProjectorDirection(const FVector& Direction);
+	UE_API void SetProjectorDirection(const FVector& Direction);
 
-	FVector GetProjectorUp() const;
+	UE_API FVector GetProjectorUp() const;
 
-	void SetProjectorUp(const FVector& Up);
+	UE_API void SetProjectorUp(const FVector& Up);
 
-	FVector GetProjectorScale() const;
+	UE_API FVector GetProjectorScale() const;
 
-	void SetProjectorScale(const FVector& Scale);
+	UE_API void SetProjectorScale(const FVector& Scale);
 
-	float GetProjectorAngle() const;
+	UE_API float GetProjectorAngle() const;
 
-	void SetProjectorAngle(float Angle);
+	UE_API void SetProjectorAngle(float Angle);
 
 private:
 
@@ -92,3 +94,4 @@ private:
 	ECustomizableObjectProjectorType ProjectionType_DEPRECATED;
 };
 
+#undef UE_API

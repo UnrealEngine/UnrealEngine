@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeSwitchBase.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -14,51 +16,51 @@ class UObject;
 struct FFrame;
 
 
-UCLASS(Abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeSwitchBase : public UCustomizableObjectNode
+UCLASS(MinimalAPI, Abstract)
+class UCustomizableObjectNodeSwitchBase : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void PostPasteNode() override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FText GetTooltipText() const override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void PostPasteNode() override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void PostBackwardsCompatibleFixup() override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostBackwardsCompatibleFixup() override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	/** Get the output pin category. Override. */
 	virtual FName GetCategory() const PURE_VIRTUAL(UCustomizableObjectNodeSwitchBase::GetCategory, return {}; );
 
-	UEdGraphPin* OutputPin() const;
+	UE_API UEdGraphPin* OutputPin() const;
 
-	UEdGraphPin* SwitchParameter() const;
+	UE_API UEdGraphPin* SwitchParameter() const;
 
 	UEdGraphPin* GetElementPin(int32 Index) const
 	{
 		return FindPin(GetPinPrefix(Index));
 	}
 
-	int32 GetNumElements() const;
+	UE_API int32 GetNumElements() const;
 
 	/** Links the PostEditChangeProperty delegate */
-	void LinkPostEditChangePropertyDelegate(const UEdGraphPin& Pin);
+	UE_API void LinkPostEditChangePropertyDelegate(const UEdGraphPin& Pin);
 
 	/** Get the ouput pin name. Override. */
-	virtual FString GetOutputPinName() const;
+	UE_API virtual FString GetOutputPinName() const;
 
 private:
 	/** Get the pin prefix. Used for retrocompatibility. Override. */
-	virtual FString GetPinPrefix() const;
+	UE_API virtual FString GetPinPrefix() const;
 
 protected:
 	UPROPERTY()
@@ -69,16 +71,16 @@ protected:
 
 private:
 	/** Get the pin prefix with index. Used for retrocompatibility.*/
-	FString GetPinPrefix(int32 Index) const;
+	UE_API FString GetPinPrefix(int32 Index) const;
 
-	void ReloadEnumParam();
+	UE_API void ReloadEnumParam();
 
 	/** Last NodeEnumParameter connected. Used to remove the callback once disconnected. */
 	TWeakObjectPtr<UCustomizableObjectNode> LastNodeEnumParameterConnected;
 
 	/** NodeEnumParameter property changed callback function. Reconstructs the node. */
 	UFUNCTION()
-	void EnumParameterPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters);
+	UE_API void EnumParameterPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters);
 
 	/** The node has to be reconstructed. PinConnectionListChanged(...) can not reconstruct the node, flag used to reconstruct the node on NodeConnectionListChanged(). */
 	bool bMarkReconstruct = false;
@@ -88,3 +90,4 @@ private:
 	FEdGraphPinReference SwitchParameterPinReference;
 };
 
+#undef UE_API

@@ -11,8 +11,8 @@
 
 class SMediaPlayerEditorMedia;
 
-UCLASS(BlueprintType)
-class MEDIAPLAYEREDITOR_API UMediaPlayerEditorMediaContext : public UToolMenuContextBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMediaPlayerEditorMediaContext : public UToolMenuContextBase
 {
 	GENERATED_BODY()
 

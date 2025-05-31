@@ -19,13 +19,13 @@ enum class EAssetEditorGizmoFactoryPriority
 	High
 };
 
-UINTERFACE()
-class GIZMOEDMODE_API UAssetEditorGizmoFactory : public UInterface
+UINTERFACE(MinimalAPI)
+class UAssetEditorGizmoFactory : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class GIZMOEDMODE_API IAssetEditorGizmoFactory
+class IAssetEditorGizmoFactory
 {
 	GENERATED_BODY()
 public:

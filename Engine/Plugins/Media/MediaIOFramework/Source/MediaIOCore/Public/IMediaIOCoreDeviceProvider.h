@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 #include "MediaIOCoreDefinitions.h"
 
+#define UE_API MEDIAIOCORE_API
+
 class UMediaSource;
 
-class MEDIAIOCORE_API IMediaIOCoreDeviceProvider
+class IMediaIOCoreDeviceProvider
 {
 public:
 	virtual FName GetFName() = 0;
@@ -30,14 +32,14 @@ public:
 	virtual UMediaSource* CreateMediaSource(const FMediaIOConfiguration& InConfiguration,
 		UObject* Outer) const { return nullptr; }
 
-	virtual FText ToText(const FMediaIOConfiguration& InConfiguration, bool bInIsAutoDetected = false) const;
-	virtual FText ToText(const FMediaIOConnection& InConnection) const;
-	virtual FText ToText(const FMediaIODevice& InDevice) const;
-	virtual FText ToText(const FMediaIOMode& InMode) const;
-	virtual FText ToText(const FMediaIOInputConfiguration& InMode) const;
-	virtual FText ToText(const FMediaIOOutputConfiguration& InMode) const;
+	UE_API virtual FText ToText(const FMediaIOConfiguration& InConfiguration, bool bInIsAutoDetected = false) const;
+	UE_API virtual FText ToText(const FMediaIOConnection& InConnection) const;
+	UE_API virtual FText ToText(const FMediaIODevice& InDevice) const;
+	UE_API virtual FText ToText(const FMediaIOMode& InMode) const;
+	UE_API virtual FText ToText(const FMediaIOInputConfiguration& InMode) const;
+	UE_API virtual FText ToText(const FMediaIOOutputConfiguration& InMode) const;
 
-	static FText GetTransportName(EMediaIOTransportType InLinkType, EMediaIOQuadLinkTransportType InQuadLinkType);
+	static UE_API FText GetTransportName(EMediaIOTransportType InLinkType, EMediaIOQuadLinkTransportType InQuadLinkType);
 
 #if WITH_EDITOR
 	virtual bool ShowInputTransportInSelector() const { return true; }
@@ -47,3 +49,5 @@ public:
 	virtual bool ShowReferenceInSelector() const { return true; }
 #endif
 };
+
+#undef UE_API

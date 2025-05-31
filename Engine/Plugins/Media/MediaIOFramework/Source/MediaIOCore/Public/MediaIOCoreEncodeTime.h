@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "IMediaTextureSample.h"
 
+#define UE_API MEDIAIOCORE_API
+
 enum class EMediaIOCoreEncodePixelFormat
 {
 	A2B10G10R10,
@@ -13,18 +15,18 @@ enum class EMediaIOCoreEncodePixelFormat
 	YUVv210,
 };
 
-class MEDIAIOCORE_API FMediaIOCoreEncodeTime
+class FMediaIOCoreEncodeTime
 {
 public:
-	FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight);
-	void Render(uint32 InHours, uint32 InMinutes, uint32 InSeconds, uint32 InFrames) const;
+	UE_API FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InFormat, void* InBuffer, uint32 InPitch, uint32 InWidth, uint32 InHeight);
+	UE_API void Render(uint32 InHours, uint32 InMinutes, uint32 InSeconds, uint32 InFrames) const;
 
 protected:
 	using TColor = int32;
-	void DrawChar(uint32 InX, uint32 InChar) const;
-	void DrawTime(uint32 InX, uint32 InTime) const;
-	void SetPixelScaled(uint32 InX, uint32 InY, bool InSet, uint32 InScale) const;
-	void SetPixel(uint32 InX, uint32 InY, bool InSet) const;
+	UE_API void DrawChar(uint32 InX, uint32 InChar) const;
+	UE_API void DrawTime(uint32 InX, uint32 InTime) const;
+	UE_API void SetPixelScaled(uint32 InX, uint32 InY, bool InSet, uint32 InScale) const;
+	UE_API void SetPixel(uint32 InX, uint32 InY, bool InSet) const;
 
 	inline TColor& At(uint32 InX, uint32 InY) const
 	{
@@ -51,3 +53,5 @@ protected:
 	TColor ColorBlack;
 	TColor ColorWhite;
 };
+
+#undef UE_API

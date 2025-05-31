@@ -19,8 +19,8 @@ struct FMovieGraphTimeStepData;
 * the function on the CDO once, providing the information about all instances. This will allow the node to create any
 * number of instances (decoupled from the number of times the node is used in the graph).
 */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderPassNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphRenderPassNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:

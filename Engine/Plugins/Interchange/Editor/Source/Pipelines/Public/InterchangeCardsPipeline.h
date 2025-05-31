@@ -11,6 +11,8 @@
 
 #include "InterchangeCardsPipeline.generated.h"
 
+#define UE_API INTERCHANGEEDITORPIPELINES_API
+
 class UInterchangeBaseNodeContainer;
 class UInterchangeSourceData;
 /**
@@ -18,8 +20,8 @@ class UInterchangeSourceData;
  *
  * @note This is an import only pipeline that is execute only when importing from the interchange default dialog.
  */
-UCLASS()
-class INTERCHANGEEDITORPIPELINES_API UInterchangeCardsPipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI)
+class UInterchangeCardsPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
@@ -39,11 +41,11 @@ public:
 	/*
 	 * Set all factory node class to disabled.
 	 */
-	void SetDisabledFactoryNodes(TArray<UClass*> FactoryNodeClasses);
+	UE_API void SetDisabledFactoryNodes(TArray<UClass*> FactoryNodeClasses);
 
 protected:
 
-	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
+	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
 
 	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override
 	{
@@ -55,3 +57,5 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UClass>> FactoryNodeClassesToDisabled;
 };
+
+#undef UE_API

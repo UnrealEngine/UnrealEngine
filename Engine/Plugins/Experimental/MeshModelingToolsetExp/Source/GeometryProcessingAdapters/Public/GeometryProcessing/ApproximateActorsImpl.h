@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GeometryProcessingInterfaces/ApproximateActors.h"
 
+#define UE_API GEOMETRYPROCESSINGADAPTERS_API
+
 class UMaterialInterface;
 
 namespace UE
@@ -17,20 +19,20 @@ class FDynamicMesh3;
 /**
  * Implementation of IGeometryProcessing_ApproximateActors
  */
-class GEOMETRYPROCESSINGADAPTERS_API FApproximateActorsImpl : public IGeometryProcessing_ApproximateActors
+class FApproximateActorsImpl : public IGeometryProcessing_ApproximateActors
 {
 public:
-	virtual FOptions ConstructOptions(const FMeshApproximationSettings& MeshApproximationSettings) override;
+	UE_API virtual FOptions ConstructOptions(const FMeshApproximationSettings& MeshApproximationSettings) override;
 
-	virtual void ApproximateActors(const FInput& Input, const FOptions& Options, FResults& ResultsOut) override;
+	UE_API virtual void ApproximateActors(const FInput& Input, const FOptions& Options, FResults& ResultsOut) override;
 	
 
 
 protected:
 
-	virtual void GenerateApproximationForActorSet(const FInput& Input, const FOptions& Options, FResults& ResultsOut);
+	UE_API virtual void GenerateApproximationForActorSet(const FInput& Input, const FOptions& Options, FResults& ResultsOut);
 
-	virtual UStaticMesh* EmitGeneratedMeshAsset(
+	UE_API virtual UStaticMesh* EmitGeneratedMeshAsset(
 		const FOptions& Options,
 		FResults& ResultsOut,
 		FDynamicMesh3* FinalMesh,
@@ -41,3 +43,5 @@ protected:
 
 }
 }
+
+#undef UE_API

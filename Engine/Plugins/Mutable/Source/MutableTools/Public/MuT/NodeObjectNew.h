@@ -11,12 +11,14 @@
 #include "MuT/NodeExtensionData.h"
 #include "MuT/Compiler.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	//! Node that creates a new object by setting its levels-of-detail and its children.
-	class MUTABLETOOLS_API NodeObjectNew : public NodeObject
+	class NodeObjectNew : public NodeObject
 	{
 	public:
 
@@ -54,34 +56,34 @@ namespace mu
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 		// NodeObject Interface
-        virtual const FString& GetName() const override;
-		virtual void SetName( const FString& ) override;
-		virtual const FString& GetUid() const override;
-		virtual void SetUid( const FString& ) override;
+        UE_API virtual const FString& GetName() const override;
+		UE_API virtual void SetName( const FString& ) override;
+		UE_API virtual const FString& GetUid() const override;
+		UE_API virtual void SetUid( const FString& ) override;
 
 		// Own Interface
 
 		//! Set the number of states that the model can be in.
-		int32 GetStateCount() const;
-		void SetStateCount( int32 c );
+		UE_API int32 GetStateCount() const;
+		UE_API void SetStateCount( int32 c );
 
 		//! Set the name of a state
-		void SetStateName( int32 s, const FString& n );
+		UE_API void SetStateName( int32 s, const FString& n );
 
 		//! See if a state has a parameter as runtime.
-		bool HasStateParam( int32 s, const FString& param ) const;
+		UE_API bool HasStateParam( int32 s, const FString& param ) const;
 
 		//! Add a runtime parameter to the state.
-		void AddStateParam( int32 s, const FString& param );
+		UE_API void AddStateParam( int32 s, const FString& param );
 
         //! Set the optimisation properties of a state
-		void SetStateProperties(int32 StateIndex,
+		UE_API void SetStateProperties(int32 StateIndex,
 			ETextureCompressionStrategy TextureCompressionStrategy,
 			bool bOnlyFirstLOD,
 			uint8 NumExtraLODsToBuildAfterFirstLOD);
 
 		//! Connect a node that produces ExtensionData to be added to the final Instance, and provide a name to associate with the data
-		void AddExtensionDataNode(Ptr<NodeExtensionData> Node, const FString& Name);
+		UE_API void AddExtensionDataNode(Ptr<NodeExtensionData> Node, const FString& Name);
 
 	protected:
 
@@ -90,10 +92,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 
 }
+
+#undef UE_API

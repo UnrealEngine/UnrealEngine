@@ -8,12 +8,14 @@
 #include "IAnimationProvider.h"
 #include "TrajectoryLibrary.generated.h"
 
+#define UE_API TRAJECTORYTOOLS_API
+
 class UAnimSequence;
 struct FTrajectoryExportSettings;
 
 // @todo: Temp. This will be swapped for general purpose trajectory struct + poses array.
 USTRUCT()
-struct TRAJECTORYTOOLS_API FGameplayTrajectory
+struct FGameplayTrajectory
 {
 	GENERATED_BODY();
 	
@@ -65,7 +67,7 @@ struct TRAJECTORYTOOLS_API FGameplayTrajectory
 	}
 };
 
-struct TRAJECTORYTOOLS_API FTrajectoryToolsLibrary
+struct FTrajectoryToolsLibrary
 {
 	struct FRangeOverlapTestResult
 	{
@@ -73,15 +75,17 @@ struct TRAJECTORYTOOLS_API FTrajectoryToolsLibrary
 		TArray<int> Ranges;
 	};
 	
-	static void GetRangeOverlaps(const FGameplayTrajectory& InTrajectory, const TRange<int32>& InSampleRange, FRangeOverlapTestResult& InOutOverlapResult);
+	static UE_API void GetRangeOverlaps(const FGameplayTrajectory& InTrajectory, const TRange<int32>& InSampleRange, FRangeOverlapTestResult& InOutOverlapResult);
 	
-	static void GetSampleIndicesForMatchedSampleTime(const FGameplayTrajectory& InTrajectory, double InRequestedSampleTime, TPair<int32, int32>& OutMatchedSampleIndicesRange);
+	static UE_API void GetSampleIndicesForMatchedSampleTime(const FGameplayTrajectory& InTrajectory, double InRequestedSampleTime, TPair<int32, int32>& OutMatchedSampleIndicesRange);
 
-	static bool GetTransformAtTimeInTrajectory(const FGameplayTrajectory& InTrajectory, double InRequestedTime, FTransform& OuTransform);
+	static UE_API bool GetTransformAtTimeInTrajectory(const FGameplayTrajectory& InTrajectory, double InRequestedTime, FTransform& OuTransform);
 
-	static bool GetPoseAtTimeInTrajectory(const FGameplayTrajectory& InTrajectory, double InRequestedTime, TArray<FTransform>& OutCSPose);
+	static UE_API bool GetPoseAtTimeInTrajectory(const FGameplayTrajectory& InTrajectory, double InRequestedTime, TArray<FTransform>& OutCSPose);
 	
-	static void TransformTrajectoryToMatchFrameRate(const FGameplayTrajectory& InTrajectory, FFrameRate InFrameRate, FGameplayTrajectory& OutFrameMatchedTrajectory);
+	static UE_API void TransformTrajectoryToMatchFrameRate(const FGameplayTrajectory& InTrajectory, FFrameRate InFrameRate, FGameplayTrajectory& OutFrameMatchedTrajectory);
 
-	static void TransformTrajectoryToMatchExportSettings(const FGameplayTrajectory& InTrajectory, const FTrajectoryExportSettings& InExportSettings, FGameplayTrajectory& OutTransformedTrajectory);
+	static UE_API void TransformTrajectoryToMatchExportSettings(const FGameplayTrajectory& InTrajectory, const FTrajectoryExportSettings& InExportSettings, FGameplayTrajectory& OutTransformedTrajectory);
 };
+
+#undef UE_API

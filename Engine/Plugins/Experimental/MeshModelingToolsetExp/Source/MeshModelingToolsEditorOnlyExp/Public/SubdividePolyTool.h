@@ -13,26 +13,28 @@
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
 #include "SubdividePolyTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class USubdividePolyTool;
 class UPreviewGeometry;
 
 /**
  * Tool builder
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API USubdividePolyToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class USubdividePolyToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 /**
  * Properties
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API USubdividePolyToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USubdividePolyToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -84,21 +86,21 @@ public:
 /**
  * Tool actual
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API USubdividePolyTool : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class USubdividePolyTool : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	void OnTick(float DeltaTime);
+	UE_API void OnTick(float DeltaTime);
 
 protected:
 
@@ -119,18 +121,19 @@ protected:
 	TObjectPtr<UPreviewGeometry> PreviewGeometry = nullptr;
 
 	bool bPreviewGeometryNeedsUpdate;
-	void CreateOrUpdatePreviewGeometry();
+	UE_API void CreateOrUpdatePreviewGeometry();
 
 	// Determine if the mesh group topology can be used for Catmull-Clark or Bilinear subdivision. If not, we can only 
 	// Loop subdivision on the original triangle mesh.
-	bool CheckGroupTopology(FText& Message);
+	UE_API bool CheckGroupTopology(FText& Message);
 
-	void CapSubdivisionLevel(ESubdivisionScheme Scheme, int DesiredLevel);
+	UE_API void CapSubdivisionLevel(ESubdivisionScheme Scheme, int DesiredLevel);
 
 	double ExtraCornerDotProductThreshold = 2;
-	ESubdivisionScheme GetSubdivisionSchemeToUse();
+	UE_API ESubdivisionScheme GetSubdivisionSchemeToUse();
 	FText OverriddenSchemeMessage;
 	FText CappedSubdivisionMessage;
-	void UpdateDisplayedMessage();
+	UE_API void UpdateDisplayedMessage();
 };
 
+#undef UE_API

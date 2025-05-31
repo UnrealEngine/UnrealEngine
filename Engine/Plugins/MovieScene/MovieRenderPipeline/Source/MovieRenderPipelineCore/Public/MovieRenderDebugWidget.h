@@ -4,6 +4,8 @@
 #include "Blueprint/UserWidget.h"
 #include "MovieRenderDebugWidget.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 class UMoviePipeline;
 
 /**
@@ -11,13 +13,13 @@ class UMoviePipeline;
 * (but not burned into the output files) that allow us to easily visualize
 * the current state of the pipeline.
 */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieRenderDebugWidget : public UUserWidget
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMovieRenderDebugWidget : public UUserWidget
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnInitializedForPipeline(UMoviePipeline* ForPipeline);
+	UE_API void OnInitializedForPipeline(UMoviePipeline* ForPipeline);
 };
 
 /**
@@ -25,11 +27,13 @@ public:
 * (but not burned into the output files) that allow us to easily visualize
 * the current state of the pipeline. Used for Graph Based pipelines.
 */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphRenderPreviewWidget : public UUserWidget
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMovieGraphRenderPreviewWidget : public UUserWidget
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnInitializedForPipeline(UMovieGraphPipeline* InPipeline);
+	UE_API void OnInitializedForPipeline(UMovieGraphPipeline* InPipeline);
 };
+
+#undef UE_API

@@ -8,13 +8,15 @@
 #include "MuT/NodeColour.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
 	/** Obtain a colour by sampling an image at specific homogeneous coordinates.
 	*/
-	class MUTABLETOOLS_API NodeColourFromScalars : public NodeColour
+	class NodeColourFromScalars : public NodeColour
 	{
 	public:
 
@@ -36,9 +38,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

@@ -6,14 +6,17 @@
 
 #include "CustomizableObjectNodeComponentSwitch.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentSwitch : public UCustomizableObjectNodeSwitchBase
+
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeComponentSwitch : public UCustomizableObjectNodeSwitchBase
 {
 public:
 	GENERATED_BODY()
 	
 	// UCustomizableObjectNodeSwitchBase interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 };
 
+#undef UE_API

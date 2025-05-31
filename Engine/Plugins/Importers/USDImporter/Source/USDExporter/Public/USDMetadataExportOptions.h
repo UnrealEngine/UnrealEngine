@@ -7,7 +7,7 @@
 struct FAnalyticsEventAttribute;
 
 USTRUCT(BlueprintType)
-struct USDEXPORTER_API FUsdMetadataExportOptions
+struct FUsdMetadataExportOptions
 {
 	GENERATED_BODY()
 

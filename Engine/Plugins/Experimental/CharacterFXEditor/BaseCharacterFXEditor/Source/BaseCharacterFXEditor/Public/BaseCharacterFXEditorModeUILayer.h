@@ -5,17 +5,19 @@
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "BaseCharacterFXEditorModeUILayer.generated.h"
 
+#define UE_API BASECHARACTERFXEDITOR_API
+
 /** Handles the hosting of additional toolkits, such as the mode toolkit, within the CharacterFXEditor's toolkit. **/
 
-class BASECHARACTERFXEDITOR_API FBaseCharacterFXEditorModeUILayer : public FAssetEditorModeUILayer
+class FBaseCharacterFXEditorModeUILayer : public FAssetEditorModeUILayer
 {
 public:
-	FBaseCharacterFXEditorModeUILayer(const IToolkitHost* InToolkitHost);
-	void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
-	void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API FBaseCharacterFXEditorModeUILayer(const IToolkitHost* InToolkitHost);
+	UE_API void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
+	UE_API void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
 
-	void SetModeMenuCategory(TSharedPtr<FWorkspaceItem> MenuCategoryIn);
-	TSharedPtr<FWorkspaceItem> GetModeMenuCategory() const override;
+	UE_API void SetModeMenuCategory(TSharedPtr<FWorkspaceItem> MenuCategoryIn);
+	UE_API TSharedPtr<FWorkspaceItem> GetModeMenuCategory() const override;
 
 protected:
 
@@ -27,23 +29,23 @@ protected:
  * Interchange layer to manage built in tab locations within the editor's layout. 
  */
 
-UCLASS()
-class BASECHARACTERFXEDITOR_API UBaseCharacterFXEditorUISubsystem : public UAssetEditorUISubsystem
+UCLASS(MinimalAPI)
+class UBaseCharacterFXEditorUISubsystem : public UAssetEditorUISubsystem
 {
 	GENERATED_BODY()
 public:
 
 	// Adds RegisterLayoutExtensions as a callback to the module corresponding to GetModuleName()
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	// Removes RegisterLayoutExtensions callback from the module corresponding to GetModuleName()
-	virtual void Deinitialize() override;
+	UE_API virtual void Deinitialize() override;
 
 	// Docks the editor Mode tab in the Editor side panel area of the layout
-	virtual void RegisterLayoutExtensions(FLayoutExtender& Extender) override;
+	UE_API virtual void RegisterLayoutExtensions(FLayoutExtender& Extender) override;
 
 	// Identifier for the Layout extension in BaseCharacterFXEditorToolkit's StandaloneDefaultLayout
-	static const FName EditorSidePanelAreaName;
+	static UE_API const FName EditorSidePanelAreaName;
 
 protected:
 
@@ -54,3 +56,5 @@ protected:
 	}
 
 };
+
+#undef UE_API

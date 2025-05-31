@@ -8,6 +8,8 @@
 
 #include "RigMapperDefinitionEditorGraphNode.generated.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 class URigMapperDefinition;
 
 UENUM()
@@ -25,8 +27,8 @@ enum class ERigMapperNodeType : uint8
 /**
  * 
  */
-UCLASS()
-class RIGMAPPEREDITOR_API URigMapperDefinitionEditorGraphNode : public UEdGraphNode
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode : public UEdGraphNode
 {
 	GENERATED_BODY()
 
@@ -39,20 +41,20 @@ public:
 	
 	// UEdGraphNode implementation
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override { return NodeTitle; }
-	virtual FLinearColor GetNodeBodyTintColor() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	// !UEdGraphNode implementation
 
-	void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperNodeType InNodeType);
+	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperNodeType InNodeType);
 	const FString& GetNodeName() const { return NodeName; }
 	
-	void SetNodeType(ERigMapperNodeType InNodeType);
+	UE_API void SetNodeType(ERigMapperNodeType InNodeType);
 	ERigMapperNodeType GetNodeType() const { return NodeType; }
 	
 	const FText& GetSubtitle() const { return NodeSubtitle; }
 	
-	UEdGraphPin* CreateInputPin();
-	UEdGraphPin* CreateOutputPin();
+	UE_API UEdGraphPin* CreateInputPin();
+	UE_API UEdGraphPin* CreateOutputPin();
 	const TArray<UEdGraphPin*>& GetInputPins() const { return InputPins; }
 	UEdGraphPin* GetOutputPin() const { return OutputPins.IsEmpty() ? nullptr : OutputPins[0]; };
 
@@ -62,7 +64,7 @@ public:
 	void SetMargin(const FVector2D& InDMargin) { Margin = InDMargin; }
 	const FVector2D& GetMargin() const { return Margin; }
 
-	void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
+	UE_API void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 
 protected:
 	/** Cached title for the node */
@@ -89,3 +91,5 @@ protected:
 
 	ERigMapperNodeType NodeType = ERigMapperNodeType::Invalid;
 };
+
+#undef UE_API

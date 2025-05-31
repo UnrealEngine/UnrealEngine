@@ -13,6 +13,8 @@
 #include "IContentBrowserSingleton.h"
 #include "SourcesData.h"
 
+#define UE_API MODELINGEDITORUI_API
+
 class FAssetTextFilter;
 class FUICommandList;
 class SAssetSearchBox;
@@ -35,7 +37,7 @@ enum class ECheckBoxState : uint8;
  * you are looking for SToolInputAssetComboPanel, which provides a combobox/flyout-style
  * widget suitable for user interface panels.
  */
-class MODELINGEDITORUI_API SToolInputAssetPicker : public SCompoundWidget
+class SToolInputAssetPicker : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SToolInputAssetPicker ){}
@@ -45,13 +47,13 @@ public:
 
 	SLATE_END_ARGS()
 
-	virtual ~SToolInputAssetPicker();
+	UE_API virtual ~SToolInputAssetPicker();
 
 	/** Constructs this widget with InArgs */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	// SWidget implementation
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	// End of SWidget implementation
 
 	/** Return the associated AssetView */
@@ -61,41 +63,41 @@ public:
 	 * Update the set of input Assets to be only based on the given set of Collections
 	 * (or all Assets, if the Collections list is empty)
 	 */
-	virtual void UpdateAssetSourceCollections(TArray<FCollectionRef> Collections);
+	UE_API virtual void UpdateAssetSourceCollections(TArray<FCollectionRef> Collections);
 
 	UE_DEPRECATED(5.6, "Use the FCollectionRef overload instead.")
-	virtual void UpdateAssetSourceCollections(TArray<FCollectionNameType> Collections);
+	UE_API virtual void UpdateAssetSourceCollections(TArray<FCollectionNameType> Collections);
 
 private:
 	/** Focuses the search box post-construct */
-	EActiveTimerReturnType SetFocusPostConstruct( double InCurrentTime, float InDeltaTime );
+	UE_API EActiveTimerReturnType SetFocusPostConstruct( double InCurrentTime, float InDeltaTime );
 
 	/** Special case handling for SAssetSearchBox key commands */
-	FReply HandleKeyDownFromSearchBox(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API FReply HandleKeyDownFromSearchBox(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Called when the editable text needs to be set or cleared */
-	void SetSearchBoxText(const FText& InSearchText);
+	UE_API void SetSearchBoxText(const FText& InSearchText);
 
 	/** Called by the editable text control when the search text is changed by the user */
-	void OnSearchBoxChanged(const FText& InSearchText);
+	UE_API void OnSearchBoxChanged(const FText& InSearchText);
 
 	/** Called by the editable text control when the user commits a text change */
-	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
+	UE_API void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
 
 	/** Handler for when the "None" button is clicked */
-	FReply OnNoneButtonClicked();
+	UE_API FReply OnNoneButtonClicked();
 
 	/** Handle forwarding picking events. We wrap OnAssetSelected here to prevent 'Direct' selections being identified as user actions */
-	void HandleItemSelectionChanged(const FContentBrowserItem& InSelectedItem, ESelectInfo::Type InSelectInfo);
+	UE_API void HandleItemSelectionChanged(const FContentBrowserItem& InSelectedItem, ESelectInfo::Type InSelectInfo);
 
 	/** Handler for when the user double clicks, presses enter, or presses space on an asset */
-	void HandleItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod);
+	UE_API void HandleItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod);
 
 	/** Forces a refresh */
-	void RefreshAssetView(bool bRefreshSources);
+	UE_API void RefreshAssetView(bool bRefreshSources);
 
 	/** @return The text to highlight on the assets  */
-	FText GetHighlightedText() const;
+	UE_API FText GetHighlightedText() const;
 
 private:
 
@@ -132,3 +134,5 @@ private:
 	/** Current filter we are using, needed reset asset view after we have custom filtered */
 	FARFilter CurrentBackendFilter;
 };
+
+#undef UE_API

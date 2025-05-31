@@ -4,23 +4,27 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
 class FNode;
 
-class METAHUMANPIPELINECORE_API FConnection
+class FConnection
 {
 public:
 
-	FConnection(const TSharedPtr<FNode>& InFrom, const TSharedPtr<FNode>& InTo, int32 InFromGroup = 0, int32 InToGroup = 0);
+	UE_API FConnection(const TSharedPtr<FNode>& InFrom, const TSharedPtr<FNode>& InTo, int32 InFromGroup = 0, int32 InToGroup = 0);
 
 	TSharedPtr<FNode> From;
 	TSharedPtr<FNode> To;
 	int32 FromGroup;
 	int32 ToGroup;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 }
+
+#undef UE_API

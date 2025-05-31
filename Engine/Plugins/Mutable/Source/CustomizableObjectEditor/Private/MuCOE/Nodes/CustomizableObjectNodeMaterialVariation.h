@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeMaterialVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 struct FCustomizableObjectMaterialVariation;
 
 
@@ -17,8 +19,8 @@ enum class ECustomizableObjectNodeMaterialVariationType : uint8
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMaterialVariation : public UCustomizableObjectNodeVariation
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeMaterialVariation : public UCustomizableObjectNodeVariation
 {
 public:
 	GENERATED_BODY()
@@ -33,11 +35,12 @@ private:
 
 public:
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual bool IsSingleOutputNode() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsSingleOutputNode() const override;
 	
 	// UCustomizableObjectNodeVariation interface
-	virtual FName GetCategory() const override;
-	virtual bool IsInputPinArray() const override;
+	UE_API virtual FName GetCategory() const override;
+	UE_API virtual bool IsInputPinArray() const override;
 };
 
+#undef UE_API

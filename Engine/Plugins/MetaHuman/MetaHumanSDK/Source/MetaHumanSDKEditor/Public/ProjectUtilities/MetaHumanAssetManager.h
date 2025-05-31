@@ -9,6 +9,8 @@
 
 #include "MetaHumanAssetManager.generated.h"
 
+#define UE_API METAHUMANSDKEDITOR_API
+
 class UMetaHumanAssetReport;
 class USkeleton;
 class FZipArchiveWriter;
@@ -17,7 +19,7 @@ class FZipArchiveWriter;
  * Options to apply during the import of a MetaHuman Asset Archive
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanImportOptions
+struct FMetaHumanImportOptions
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ enum class EMetaHumanAssetType : uint8
  * Details about the assets contained in a MetaHuman Package
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanAggregateDetails
+struct FMetaHumanAggregateDetails
 {
 	GENERATED_BODY()
 
@@ -202,12 +204,12 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAggregateDetails
  * Description of a MetaHuman asset including verification status
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
+struct FMetaHumanAssetDescription
 {
 	GENERATED_BODY()
 
 	FMetaHumanAssetDescription() = default;
-	FMetaHumanAssetDescription(const FAssetData& InAssetData, EMetaHumanAssetType InAssetType, const FName& DisplayName = FName());
+	UE_API FMetaHumanAssetDescription(const FAssetData& InAssetData, EMetaHumanAssetType InAssetType, const FName& DisplayName = FName());
 
 	/**
 	 * The display name for the Asset. Normally the name of the Root Asset.
@@ -254,7 +256,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
  * Description of the contents of a multi-item archive
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanMultiArchiveDescription
+struct FMetaHumanMultiArchiveDescription
 {
 	GENERATED_BODY()
 
@@ -269,7 +271,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanMultiArchiveDescription
  * A single item in a MetaHuman Archive
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanArchiveEntry
+struct FMetaHumanArchiveEntry
 {
 	GENERATED_BODY()
 
@@ -290,7 +292,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanArchiveEntry
  * Description of the contents of a MetaHuman Archive
  */
 USTRUCT(BlueprintType)
-struct METAHUMANSDKEDITOR_API FMetaHumanArchiveContents
+struct FMetaHumanArchiveContents
 {
 	GENERATED_BODY()
 
@@ -301,8 +303,8 @@ struct METAHUMANSDKEDITOR_API FMetaHumanArchiveContents
 /**
  * Manages MetaHuman characters and compatible assets in the project
  */
-UCLASS(BlueprintType)
-class METAHUMANSDKEDITOR_API UMetaHumanAssetManager : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanAssetManager : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -314,7 +316,7 @@ public:
 	 * @return The found assets
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static TArray<FMetaHumanAssetDescription> FindAssetsForPackaging(EMetaHumanAssetType AssetType);
+	static UE_API TArray<FMetaHumanAssetDescription> FindAssetsForPackaging(EMetaHumanAssetType AssetType);
 
 	/**
 	 * Performs some simple tests to see if an asset is of the correct type and in the correct location to be
@@ -325,7 +327,7 @@ public:
 	 * @return Whether the asset is a packageable asset of the given type
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static bool IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType);
+	static UE_API bool IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType);
 
 
 	/**
@@ -334,7 +336,7 @@ public:
 	 * @param ToTest The Skeleton to test
 	 * @return whether ToTest is MetaHuman compatible
 	 */
-	static bool IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest);
+	static UE_API bool IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest);
 
 	/**
 	 * Tests whether the joint names and hierarchy in a skeleton match with those in the standard MetaHuman face skeleton
@@ -342,7 +344,7 @@ public:
 	 * @param ToTest The Skeleton to test
 	 * @return whether ToTest is MetaHuman compatible
 	 */
-	static bool IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest);
+	static UE_API bool IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest);
 
 	/**
 	 * Packages up the described MetaHuman Asset (including dependencies) into a zip file
@@ -352,7 +354,7 @@ public:
 	 * @return Whether the archive was successfully created
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static bool CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath);
+	static UE_API bool CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath);
 
 
 	/**
@@ -361,7 +363,7 @@ public:
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref)
+	static UE_API FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref)
 		FMetaHumanAssetDescription& Asset);
 
 
@@ -371,7 +373,7 @@ public:
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanAssetDescription& UpdateAssetDetails(UPARAM(ref)
+	static UE_API FMetaHumanAssetDescription& UpdateAssetDetails(UPARAM(ref)
 		FMetaHumanAssetDescription& Asset);
 
 	/**
@@ -382,21 +384,21 @@ public:
 	 * @param Report A report to fill out with the information about the import operation
 	 * @return a Future which will complete with the import status when the import is completed
 	 */
-	static TFuture<bool> ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report);
+	static UE_API TFuture<bool> ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report);
 
 	/**
 	 * Gives the root folder to use for discovering packageable Asset Groups
 	 * @param AssetType The type of asset to get the folder for
 	 * @return The root folder to use for discovering packageable Asset Groups of this type
 	 */
-	static FString GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType);
+	static UE_API FString GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType);
 
 	/**
 	 * Gives the UCLass corresponding to the main asset for an AssetGroup
 	 * @param AssetType The type of asset to get the Class for
 	 * @return The UCLass corresponding to the main asset for an AssetGroup of this type
 	 */
-	static FTopLevelAssetPath GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType);
+	static UE_API FTopLevelAssetPath GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType);
 
 	/**
 	 * Given a main asset from an Asset Group, find the package containing the relevant Wardrobe Item if it exists
@@ -404,5 +406,7 @@ public:
 	 * @param MainAssetPackage The main asset to use to look for a wardrobe item
 	 * @return The package containing the wardrobe Item or FName::None
 	 */
-	static FName GetWardrobeItemPackage(FName MainAssetPackage);
+	static UE_API FName GetWardrobeItemPackage(FName MainAssetPackage);
 };
+
+#undef UE_API

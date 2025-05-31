@@ -185,8 +185,8 @@ private:
 };
 #endif // WITH_UNREALEXR
 
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMoviePipelineImageSequenceOutput_EXR : public UMoviePipelineImageSequenceOutputBase
+UCLASS(MinimalAPI)
+class UMoviePipelineImageSequenceOutput_EXR : public UMoviePipelineImageSequenceOutputBase
 {
 	GENERATED_BODY()
 public:
@@ -202,7 +202,7 @@ public:
 		bMultipart = false;
 	}
 
-	virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
+	MOVIERENDERPIPELINERENDERPASSES_API virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
 	virtual bool IsAlphaAllowed() const override { return true; }
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 

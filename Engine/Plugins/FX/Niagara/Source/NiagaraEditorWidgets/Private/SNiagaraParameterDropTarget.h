@@ -13,7 +13,9 @@
 #include "Styling/StyleColors.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 
-class NIAGARAEDITORWIDGETS_API SNiagaraParameterDropTarget : public SDropTarget
+#define UE_API NIAGARAEDITORWIDGETS_API
+
+class SNiagaraParameterDropTarget : public SDropTarget
 {
 public:
     SLATE_BEGIN_ARGS(SNiagaraParameterDropTarget)
@@ -28,12 +30,14 @@ public:
 		SLATE_ARGUMENT(TOptional<FName>, ExecutionCategory)
     SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 protected:
-    virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+    UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 private:
 	TOptional<FName> ExecutionCategory;
 	TOptional<FNiagaraVariable> TargetParameter;
 	TOptional<FNiagaraTypeDefinition> TypeToTestAgainst;
 };
+
+#undef UE_API

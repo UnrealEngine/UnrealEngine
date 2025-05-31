@@ -5,6 +5,8 @@
 #include "MovieGraphCommon.h"
 #include "MovieGraphPin.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class UMovieGraphNode;
 class UMovieGraphEdge;
@@ -100,52 +102,52 @@ enum class EMovieGraphPinQueryRequirement : uint8
 };
 
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphPin : public UObject
+UCLASS(MinimalAPI)
+class UMovieGraphPin : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// UObject Interface
 #if WITH_EDITOR
-	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 #endif
 	// End UObject Interface
 	
-	bool AddEdgeTo(UMovieGraphPin* InOtherPin);
-	bool BreakEdgeTo(UMovieGraphPin* InOtherPin);
-	bool BreakAllEdges();
-	FPinConnectionResponse CanCreateConnection_PinConnectionResponse(const UMovieGraphPin* InOtherPin) const;
+	UE_API bool AddEdgeTo(UMovieGraphPin* InOtherPin);
+	UE_API bool BreakEdgeTo(UMovieGraphPin* InOtherPin);
+	UE_API bool BreakAllEdges();
+	UE_API FPinConnectionResponse CanCreateConnection_PinConnectionResponse(const UMovieGraphPin* InOtherPin) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool CanCreateConnection(const UMovieGraphPin* InOtherPin) const;
+	UE_API bool CanCreateConnection(const UMovieGraphPin* InOtherPin) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsInputPin() const;
+	UE_API bool IsInputPin() const;
 	
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsOutputPin() const;
+	UE_API bool IsOutputPin() const;
 
 	/** Gets the number of edges connected to this pin. May include invalid edges (which can happen if connected to an invalid node). */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	int32 EdgeCount() const;
+	UE_API int32 EdgeCount() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool AllowsMultipleConnections() const;
+	UE_API bool AllowsMultipleConnections() const;
 
 	/**
 	 * Gets the first pin connected to this pin. Returns nullptr if no valid connection exists. If bFollowRerouteConnections is true,
 	 * this method will continue traversing the graph past reroute nodes until a non-reroute pin is found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetFirstConnectedPin(const bool bFollowRerouteConnections = false) const;
+	UE_API UMovieGraphPin* GetFirstConnectedPin(const bool bFollowRerouteConnections = false) const;
 
 	/** Gets all connected pins. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	TArray<UMovieGraphPin*> GetAllConnectedPins() const;
+	UE_API TArray<UMovieGraphPin*> GetAllConnectedPins() const;
 
 	/**
 	* Utility function for scripting which gathers all of the nodes connected
@@ -153,25 +155,25 @@ public:
 	* getting the connected pin, and then getting the node associated with that pin.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	TArray<UMovieGraphNode*> GetConnectedNodes() const;
+	UE_API TArray<UMovieGraphNode*> GetConnectedNodes() const;
 
 	/**
 	 * Determines if the connection between this pin and OtherPin follows branch restriction rules. OutError is populated
 	 * with an error if the connection should be rejected and the function will return false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsConnectionToBranchAllowed(const UMovieGraphPin* OtherPin, FText& OutError) const;
+	UE_API bool IsConnectionToBranchAllowed(const UMovieGraphPin* OtherPin, FText& OutError) const;
 
 	/** Determines if this pin's direction is compatible with another pin's direction. One needs to be an input, and the other an output. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsPinDirectionCompatibleWith(const UMovieGraphPin* OtherPin) const;
+	UE_API bool IsPinDirectionCompatibleWith(const UMovieGraphPin* OtherPin) const;
 
 	/**
 	 * Determines if this pin's type is compatible with another pin's type. Generally the types have to match exactly in order to be compatible, but
 	 * there may be cases where different types can be used interchangeably.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsTypeCompatibleWith(const UMovieGraphPin* InOtherPin) const;
+	UE_API bool IsTypeCompatibleWith(const UMovieGraphPin* InOtherPin) const;
 
 public:
 	// The node that this pin belongs to.
@@ -193,18 +195,20 @@ private:
 	 * Given a pair of input and output pins which a connection was made between, propagate the type either upstream or downstream depending on
 	 * the nodes the connection was made between.
 	 */
-	void PropagatePinType(const UMovieGraphPin* InInputPin, const UMovieGraphPin* InOutputPin);
+	UE_API void PropagatePinType(const UMovieGraphPin* InInputPin, const UMovieGraphPin* InOutputPin);
 
 	/** Propagate the given properties either upstream or downstream from this pin. This pin is not changed. */
-	void PropagatePinProperties(const FMovieGraphPinProperties PinProperties, const bool bPropagateUpstream) const;
+	UE_API void PropagatePinProperties(const FMovieGraphPinProperties PinProperties, const bool bPropagateUpstream) const;
 
 	/**
 	 * Potentially reverts InPin (and the reroute nodes connected to/from it) to a wildcard if InPin no longer has any upstream or downstream
 	 * connections that provide a type. In other words, InPin is part of a reroute "island" where the reroute nodes are only connected to other
 	 * reroute nodes.
 	 */
-	void MaybeRevertToWildcard(const UMovieGraphPin* InPin);
+	UE_API void MaybeRevertToWildcard(const UMovieGraphPin* InPin);
 	
 	// Recursion guard boolean to prevent PropagatePinProperties from hanging if there is a cycle of reroute nodes.
 	mutable bool bPropagateTypeRecursionGuard = false;
 };
+
+#undef UE_API

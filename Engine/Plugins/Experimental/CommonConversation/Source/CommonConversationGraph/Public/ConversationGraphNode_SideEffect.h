@@ -5,12 +5,15 @@
 #include "ConversationGraphNode.h"
 #include "ConversationGraphNode_SideEffect.generated.h"
 
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraphNode_SideEffect : public UConversationGraphNode
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
+UCLASS(MinimalAPI)
+class UConversationGraphNode_SideEffect : public UConversationGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void AllocateDefaultPins() override;
-	virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 };
 
+#undef UE_API

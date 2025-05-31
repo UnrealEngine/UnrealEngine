@@ -5,14 +5,18 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
-class METAHUMANSEQUENCER_API FMetaHumanSequencerPlaybackContext
+#define UE_API METAHUMANSEQUENCER_API
+
+class FMetaHumanSequencerPlaybackContext
 	: public TSharedFromThis<FMetaHumanSequencerPlaybackContext>
 {
 public:
-	UObject* GetPlaybackContext() const;
+	UE_API UObject* GetPlaybackContext() const;
 
 private:
-	class UWorld* ComputePlaybackContext() const;
+	UE_API class UWorld* ComputePlaybackContext() const;
 
 	mutable TWeakObjectPtr<class UWorld> WeakCurrentContext;
 };
+
+#undef UE_API

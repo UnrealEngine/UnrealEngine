@@ -8,6 +8,8 @@
 
 #include "CustomizableObjectNodeComponentMesh.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UMaterialInterface;
 
 UENUM()
@@ -46,36 +48,36 @@ struct FLODReductionSettings
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
 {
 	GENERATED_BODY()
 
 public:
-	UCustomizableObjectNodeComponentMesh();
+	UE_API UCustomizableObjectNodeComponentMesh();
 	
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UEdGraphNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 	//UCustomizableObjectNode interface
-	bool IsSingleOutputNode() const;
+	UE_API bool IsSingleOutputNode() const;
 
 	// Own interface
-	TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
-	UEdGraphPin* GetOverlayMaterialAssetPin() const;
+	UE_API TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
+	UE_API UEdGraphPin* GetOverlayMaterialAssetPin() const;
 
 	// ComponentMesh Interface
-	virtual int32 GetNumLODs() override;
-	virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
-	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	virtual UEdGraphPin* GetOutputPin() const;
-	virtual void SetOutputPin(const UEdGraphPin* Pin);
-	virtual const UCustomizableObjectNode* GetOwningNode() const;
+	UE_API virtual int32 GetNumLODs() override;
+	UE_API virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
+	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
+	UE_API virtual UEdGraphPin* GetOutputPin() const;
+	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin);
+	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const;
 
 public:
 
@@ -114,3 +116,5 @@ public:
 	TArray<FEdGraphPinReference> LODPins;
 
 };
+
+#undef UE_API

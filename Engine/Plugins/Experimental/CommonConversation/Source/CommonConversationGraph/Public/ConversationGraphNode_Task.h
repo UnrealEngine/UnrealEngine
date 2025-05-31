@@ -5,6 +5,8 @@
 #include "ConversationGraphNode.h"
 #include "ConversationGraphNode_Task.generated.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 class UGraphNodeContextMenuContext;
 class UToolMenu;
 
@@ -13,18 +15,20 @@ class UEdGraphSchema;
 
 class FMenuBuilder;
 
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraphNode_Task : public UConversationGraphNode
+UCLASS(MinimalAPI)
+class UConversationGraphNode_Task : public UConversationGraphNode
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void AllocateDefaultPins() override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeBodyTintColor() const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 
 	/** Gets a list of actions that can be done to this particular node */
-	virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
-	virtual void ApplyAddRequirementMenu(FMenuBuilder& MenuBuilder, UEdGraph* Graph);
+	UE_API virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual void ApplyAddRequirementMenu(FMenuBuilder& MenuBuilder, UEdGraph* Graph);
 
 	virtual bool CanPlaceBreakpoints() const override { return true; }
 };
+
+#undef UE_API

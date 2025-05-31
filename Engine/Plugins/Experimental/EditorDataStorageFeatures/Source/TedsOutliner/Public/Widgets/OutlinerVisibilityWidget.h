@@ -12,6 +12,8 @@
 
 #include "OutlinerVisibilityWidget.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
@@ -76,7 +78,7 @@ public:
 };
 
 /** Widget responsible for managing the visibility for a single item */
-class TEDSOUTLINER_API STedsVisibilityWidget : public SImage
+class STedsVisibilityWidget : public SImage
 {
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
 
@@ -85,7 +87,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Construct this widget */
-	void Construct(const FArguments& InArgs, const RowHandle& InTargetRow, const RowHandle& InWidgetRow);
+	UE_API void Construct(const FArguments& InArgs, const RowHandle& InTargetRow, const RowHandle& InWidgetRow);
 
 protected:
 
@@ -93,40 +95,40 @@ protected:
 	virtual bool IsEnabled() const { return true; }
 
 	/** Get the brush for this widget */
-	virtual const FSlateBrush* GetBrush() const;
+	UE_API virtual const FSlateBrush* GetBrush() const;
 
 	/** Start a new drag/drop operation for this widget */
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** If a visibility drag drop operation has entered this widget, set its item to the new visibility state */
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
-	FReply HandleClick();
+	UE_API FReply HandleClick();
 
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	/** Called when the mouse button is pressed down on this widget */
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Process a mouse up message */
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/** Whether visibility change should propagate down to children. */
 	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return true; }
 
-	virtual FSlateColor GetForegroundColor() const;
+	UE_API virtual FSlateColor GetForegroundColor() const;
 
 	/** Check if the TargetRow Object is Visible */
-	bool IsVisible() const;
+	UE_API bool IsVisible() const;
 
 	/** Check if the TargetRow Object is Selected */
-	bool IsSelected() const;
+	UE_API bool IsSelected() const;
 
 	/** Set the item this widget is responsible for to be hidden or shown */
-	void SetIsVisible(RowHandle InRow, const bool bVisible);
+	UE_API void SetIsVisible(RowHandle InRow, const bool bVisible);
 
 	RowHandle TargetRow = UE::Editor::DataStorage::InvalidRowHandle;
 	RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
@@ -143,17 +145,19 @@ protected:
 private:
 
 	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
-	static void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
+	static UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
 
 	// Recursive internal method to set visibility on a TreeItem and all of it's children.
-	static void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
+	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
 
 	// Returns the tree item associated with this widget.
-	FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;
+	UE_API FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;
 
-	static UE::Editor::DataStorage::ICoreProvider* GetDataStorage();
-	static UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();
-	static UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility();
+	static UE_API UE::Editor::DataStorage::ICoreProvider* GetDataStorage();
+	static UE_API UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();
+	static UE_API UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility();
 
-	static void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
+	static UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
 };
+
+#undef UE_API

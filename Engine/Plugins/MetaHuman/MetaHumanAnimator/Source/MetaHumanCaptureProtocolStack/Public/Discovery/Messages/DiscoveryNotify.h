@@ -9,11 +9,13 @@
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 
-class METAHUMANCAPTUREPROTOCOLSTACK_API FDiscoveryNotify
+#define UE_API METAHUMANCAPTUREPROTOCOLSTACK_API
+
+class FDiscoveryNotify
 {
 public:
 
-	static const uint32 MinPayloadSize;
+	static UE_API const uint32 MinPayloadSize;
 
     using FServerId = TStaticArray<uint8, 16>;
 
@@ -25,23 +27,25 @@ public:
         Invalid
     };
 
-    FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, EConnectionState InConnectionState, TArray<uint16> InSupportedVersions);
+    UE_API FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, EConnectionState InConnectionState, TArray<uint16> InSupportedVersions);
 
-    static TProtocolResult<FDiscoveryNotify> Deserialize(const FDiscoveryPacket& InPacket);
-    static TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryNotify& InNotify);
+    static UE_API TProtocolResult<FDiscoveryNotify> Deserialize(const FDiscoveryPacket& InPacket);
+    static UE_API TProtocolResult<FDiscoveryPacket> Serialize(const FDiscoveryNotify& InNotify);
 
-    const FServerId& GetServerId() const;
-    uint16 GetControlPort() const;
-    EConnectionState GetConnectionState() const;
-	const TArray<uint16>& GetSupportedVersions() const;
+    UE_API const FServerId& GetServerId() const;
+    UE_API uint16 GetControlPort() const;
+    UE_API EConnectionState GetConnectionState() const;
+	UE_API const TArray<uint16>& GetSupportedVersions() const;
 
 private:
 
-    static EConnectionState ToConnectionState(uint8 InConnectionState);
-    static uint8 FromConnectionState(EConnectionState InConnectionState);
+    static UE_API EConnectionState ToConnectionState(uint8 InConnectionState);
+    static UE_API uint8 FromConnectionState(EConnectionState InConnectionState);
 
     FServerId ServerId;
     uint16 ControlPort;
     EConnectionState ConnectionState;
 	TArray<uint16> SupportedVersions;
 };
+
+#undef UE_API

@@ -7,8 +7,10 @@
 
 #include "AssetDefinition_LevelSequence.generated.h"
 
-UCLASS()
-class LEVELSEQUENCEEDITOR_API UAssetDefinition_LevelSequence : public UAssetDefinitionDefault
+#define UE_API LEVELSEQUENCEEDITOR_API
+
+UCLASS(MinimalAPI)
+class UAssetDefinition_LevelSequence : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
@@ -22,7 +24,9 @@ public:
 		static const auto Categories = { EAssetCategoryPaths::Basic, EAssetCategoryPaths::Cinematics };
 		return Categories;
 	}
-	virtual FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const override;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	UE_API virtual FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const override;
+	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	// UAssetDefinition End
 };
+
+#undef UE_API

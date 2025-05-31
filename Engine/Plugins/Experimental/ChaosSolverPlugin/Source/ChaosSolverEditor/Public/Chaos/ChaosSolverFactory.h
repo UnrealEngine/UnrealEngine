@@ -8,6 +8,8 @@
 
 #include "ChaosSolverFactory.generated.h"
 
+#define UE_API CHAOSSOLVEREDITOR_API
+
 class UChaosSolver;
 
 
@@ -15,12 +17,14 @@ class UChaosSolver;
 * Factory for Simple Cube
 */
 
-UCLASS()
-class CHAOSSOLVEREDITOR_API UChaosSolverFactory : public UFactory
+UCLASS(MinimalAPI)
+class UChaosSolverFactory : public UFactory
 {
     GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	static UChaosSolver* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	static UE_API UChaosSolver* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
 };
+
+#undef UE_API

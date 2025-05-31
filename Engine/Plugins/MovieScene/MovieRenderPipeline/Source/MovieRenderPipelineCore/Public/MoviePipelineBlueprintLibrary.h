@@ -7,14 +7,16 @@
 
 #include "MoviePipelineBlueprintLibrary.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declare
 class UCineCameraComponent;
 class UMoviePipeline;
 class UMovieSceneSequence;
 class UMoviePipelineSetting;
 
-UCLASS(meta = (ScriptName = "MoviePipelineLibrary"))
-class MOVIERENDERPIPELINECORE_API UMoviePipelineBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "MoviePipelineLibrary"))
+class UMoviePipelineBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -36,7 +38,7 @@ public:
 	* @return				- The duplicated sequence, or null if no sequence was provided to duplicate.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static UMovieSceneSequence* DuplicateSequence(UObject* Outer, UMovieSceneSequence* InSequence);
+	static UE_API UMovieSceneSequence* DuplicateSequence(UObject* Outer, UMovieSceneSequence* InSequence);
 
 	/**
 	* Resolves the provided InFormatString by converting {format_strings} into settings provided by the primary config.
@@ -48,7 +50,7 @@ public:
 	* @return	OutMergedFormatArgs	A merged set of Key/Value pairs for both Filename Arguments and Metadata that merges all the sources.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static void ResolveFilenameFormatArguments(const FString& InFormatString, const FMoviePipelineFilenameResolveParams& InParams, FString& OutFinalPath, FMoviePipelineFormatArgs& OutMergedFormatArgs);
+	static UE_API void ResolveFilenameFormatArguments(const FString& InFormatString, const FMoviePipelineFilenameResolveParams& InParams, FString& OutFinalPath, FMoviePipelineFormatArgs& OutMergedFormatArgs);
 
 
 	/**
@@ -61,10 +63,10 @@ public:
 	* @return				True if a valid estimate can be calculated, or false if it is not ready yet (ie: not enough samples rendered)
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static bool GetEstimatedTimeRemaining(const UMoviePipeline* InPipeline, FTimespan& OutEstimate);
+	static UE_API bool GetEstimatedTimeRemaining(const UMoviePipeline* InPipeline, FTimespan& OutEstimate);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FDateTime GetJobInitializationTime(const UMoviePipeline* InMoviePipeline);
+	static UE_API FDateTime GetJobInitializationTime(const UMoviePipeline* InMoviePipeline);
 
 	/**
 	* Get the current state of the specified Pipeline. See EMovieRenderPipelineState for more detail about each state.
@@ -73,70 +75,70 @@ public:
 	* @return				Current State.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static EMovieRenderPipelineState GetPipelineState(const UMoviePipeline* InPipeline);
+	static UE_API EMovieRenderPipelineState GetPipelineState(const UMoviePipeline* InPipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static EMovieRenderShotState GetCurrentSegmentState(UMoviePipeline* InMoviePipeline);
+	static UE_API EMovieRenderShotState GetCurrentSegmentState(UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FText GetJobName(UMoviePipeline* InMoviePipeline);
+	static UE_API FText GetJobName(UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FText GetJobAuthor(UMoviePipeline* InMoviePipeline);
+	static UE_API FText GetJobAuthor(UMoviePipeline* InMoviePipeline);
 
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static void GetOverallOutputFrames(const UMoviePipeline* InMoviePipeline, int32& OutCurrentIndex, int32& OutTotalCount);
+	static UE_API void GetOverallOutputFrames(const UMoviePipeline* InMoviePipeline, int32& OutCurrentIndex, int32& OutTotalCount);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static void GetCurrentSegmentName(UMoviePipeline* InMoviePipeline, FText& OutOuterName, FText& OutInnerName);
+	static UE_API void GetCurrentSegmentName(UMoviePipeline* InMoviePipeline, FText& OutOuterName, FText& OutInnerName);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static void GetOverallSegmentCounts(const UMoviePipeline* InMoviePipeline, int32& OutCurrentIndex, int32& OutTotalCount);
+	static UE_API void GetOverallSegmentCounts(const UMoviePipeline* InMoviePipeline, int32& OutCurrentIndex, int32& OutTotalCount);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FMoviePipelineSegmentWorkMetrics GetCurrentSegmentWorkMetrics(const UMoviePipeline* InMoviePipeline);
+	static UE_API FMoviePipelineSegmentWorkMetrics GetCurrentSegmentWorkMetrics(const UMoviePipeline* InMoviePipeline);
 
 	/** Gets the completion percent of the Pipeline in 0-1 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static float GetCompletionPercentage(const UMoviePipeline* InPipeline);
+	static UE_API float GetCompletionPercentage(const UMoviePipeline* InPipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FTimecode GetRootTimecode(const UMoviePipeline* InMoviePipeline);
+	static UE_API FTimecode GetRootTimecode(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FFrameNumber GetRootFrameNumber(const UMoviePipeline* InMoviePipeline);
+	static UE_API FFrameNumber GetRootFrameNumber(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FTimecode GetCurrentShotTimecode(const UMoviePipeline* InMoviePipeline);
+	static UE_API FTimecode GetCurrentShotTimecode(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FFrameNumber GetCurrentShotFrameNumber(const UMoviePipeline* InMoviePipeline);
+	static UE_API FFrameNumber GetCurrentShotFrameNumber(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static float GetCurrentFocusDistance(const UMoviePipeline* InMoviePipeline);
+	static UE_API float GetCurrentFocusDistance(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static float GetCurrentFocalLength(const UMoviePipeline* InMoviePipeline);
+	static UE_API float GetCurrentFocalLength(const UMoviePipeline* InMoviePipeline);
 	
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static float GetCurrentAperture(const UMoviePipeline* InMoviePipeline);
+	static UE_API float GetCurrentAperture(const UMoviePipeline* InMoviePipeline);
 
 	/** Get the package name for the map in this job. The level travel command requires the package path and not the asset path. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FString GetMapPackageName(UMoviePipelineExecutorJob* InJob);
+	static UE_API FString GetMapPackageName(UMoviePipelineExecutorJob* InJob);
 
 	/** Loads the specified manifest file and converts it into an UMoviePipelineQueue. Use in combination with SaveQueueToManifestFile. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static class UMoviePipelineQueue* LoadManifestFileFromString(const FString& InManifestFilePath);
+	static UE_API class UMoviePipelineQueue* LoadManifestFileFromString(const FString& InManifestFilePath);
 
 	/** Scan the provided sequence in the job to see which camera cut sections we would try to render and update the job's shotlist. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static void UpdateJobShotListFromSequence(ULevelSequence* InSequence, UMoviePipelineExecutorJob* InJob, bool& bShotsChanged);
+	static UE_API void UpdateJobShotListFromSequence(ULevelSequence* InSequence, UMoviePipelineExecutorJob* InJob, bool& bShotsChanged);
 	
 	/**  If version number is manually specified by the Job, returns that. Otherwise search the Output Directory for the highest version already existing (and increment it by one if bGetNextVersion is true). */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static int32 ResolveVersionNumber(FMoviePipelineFilenameResolveParams InParams, bool bGetNextVersion = true);
+	static UE_API int32 ResolveVersionNumber(FMoviePipelineFilenameResolveParams InParams, bool bGetNextVersion = true);
 
 	/**
 	* Retrieves the cached version number calculated for the current shot, which depends on where the version token was used in the File Name Output
@@ -145,12 +147,12 @@ public:
 	* filename writing step either way.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static int32 GetCurrentVersionNumber(const UMoviePipeline* InMoviePipeline);
+	static UE_API int32 GetCurrentVersionNumber(const UMoviePipeline* InMoviePipeline);
 	
 	/** In case of Overscan percentage being higher than 0 we render additional pixels. This function returns the resolution with overscan taken into account. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", meta=(DeprecatedFunction, DeprecationMessage = "Use GetOverscannedResolution instead"))
 	UE_DEPRECATED(5.6, "GetEffectiveOutputResolution is deprecated, use GetOverscannedResolution to get the overscanned resolution instead")
-	static FIntPoint GetEffectiveOutputResolution(UMoviePipelinePrimaryConfig* InPrimaryConfig, UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan = 0.0f);
+	static UE_API FIntPoint GetEffectiveOutputResolution(UMoviePipelinePrimaryConfig* InPrimaryConfig, UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan = 0.0f);
 
 	/** 
 	 * Gets the desired output resolution for the movie render queue as specified by the user. Does not include overscan, tiling, or aspect ratio constraints,
@@ -158,15 +160,15 @@ public:
 	 * GetBackbufferResolution to get resolutions that factor in overscan and tiling, respectively
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static FIntPoint GetDesiredOutputResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig);
+	static UE_API FIntPoint GetDesiredOutputResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig);
 
 	/** Gets the overscanned resolution, which is the target output resolution scaled by any configured overscan amount */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static FIntPoint GetOverscannedResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
+	static UE_API FIntPoint GetOverscannedResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
 	
 	/** Gets the resolution that will be used by the engine when rendering a frame. Includes overscan and tiling */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static FIntPoint GetBackbufferResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
+	static UE_API FIntPoint GetBackbufferResolution(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float InDefaultOverscan = 0.0f);
 	
 	/**
 	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
@@ -176,21 +178,21 @@ public:
 	 * @return							- The crop rectangle, which will have a resolution matching the requested output resolution
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static FIntRect GetOverscanCropRectangle(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan = 0.0f);
+	static UE_API FIntRect GetOverscanCropRectangle(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan = 0.0f);
 	
 	/** Allows access to a setting of provided type for specific shot. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", meta = (DeterminesOutputType = "InSettingType"))
-	static UMoviePipelineSetting* FindOrGetDefaultSettingForShot(TSubclassOf<UMoviePipelineSetting> InSettingType, const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InShot);
+	static UE_API UMoviePipelineSetting* FindOrGetDefaultSettingForShot(TSubclassOf<UMoviePipelineSetting> InSettingType, const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InShot);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static ULevelSequence* GetCurrentSequence(const UMoviePipeline* InMoviePipeline);
+	static UE_API ULevelSequence* GetCurrentSequence(const UMoviePipeline* InMoviePipeline);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static UMoviePipelineExecutorShot* GetCurrentExecutorShot(const UMoviePipeline* InMoviePipeline);
+	static UE_API UMoviePipelineExecutorShot* GetCurrentExecutorShot(const UMoviePipeline* InMoviePipeline);
 
 	/** Get a string to represent the Changelist Number for the burn in. This can be driven by a Modular Feature if you want to permanently replace it with different information. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	static FText GetMoviePipelineEngineChangelistLabel(const UMoviePipeline* InMoviePipeline);
+	static UE_API FText GetMoviePipelineEngineChangelistLabel(const UMoviePipeline* InMoviePipeline);
 
 private:
 	// Give the graph BP library access to shared utility methods
@@ -198,5 +200,7 @@ private:
 
 
 	/** Get the current cine camera in use, or nullptr if there is none. */
-	static UCineCameraComponent* Utility_GetCurrentCineCamera(const UWorld* InWorld);
+	static UE_API UCineCameraComponent* Utility_GetCurrentCineCamera(const UWorld* InWorld);
 };
+
+#undef UE_API

@@ -18,7 +18,7 @@ namespace GeometryFlow
 
 using namespace UE::Geometry;
 
-class GEOMETRYFLOWCORE_API FSourceNodeBase : public FNode
+class FSourceNodeBase : public FNode
 {
 	static constexpr int Version = 1;
 	GEOMETRYFLOW_NODE_INTERNAL(FSourceNodeBase, Version, FNode)

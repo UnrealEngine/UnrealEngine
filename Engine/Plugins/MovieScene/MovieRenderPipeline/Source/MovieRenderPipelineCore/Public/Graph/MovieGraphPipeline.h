@@ -9,6 +9,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieGraphPipeline.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
@@ -27,16 +29,16 @@ namespace UE::MovieGraph
 	}
 }
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphPipeline : public UMoviePipelineBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphPipeline : public UMoviePipelineBase
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphPipeline();
+	UE_API UMovieGraphPipeline();
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig);
+	UE_API void Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig);
 
 	/**
 	* Returns the internal job being used by the Movie Graph Pipeline, which is a duplicate of
@@ -74,10 +76,10 @@ public:
 	void SetInitializationTime(const FDateTime& InDateTime) { GraphInitializationTime = InDateTime; InitializationTimeOffset = FTimespan(); }
 
 	/** Gets the graph config for the shot if one was specified for the shot. Otherwise, gets the graph config for the associated primary job. */
-	UMovieGraphConfig* GetRootGraphForShot(UMoviePipelineExecutorShot* InShot) const;
+	UE_API UMovieGraphConfig* GetRootGraphForShot(UMoviePipelineExecutorShot* InShot) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	FMovieGraphTraversalContext GetCurrentTraversalContext(const bool bForShot = true) const;
+	UE_API FMovieGraphTraversalContext GetCurrentTraversalContext(const bool bForShot = true) const;
 
 	/** Get the Active Shot list, which is the full shot list generated from the external data source, with disabled shots removed. */
 	const TArray<TObjectPtr<UMoviePipelineExecutorShot>>& GetActiveShotList() const { return ActiveShotList; }
@@ -89,14 +91,14 @@ public:
 	TObjectPtr<UMovieGraphEngineTimeStep> GetCustomEngineTimeStep() const { return CustomEngineTimeStep; }
 	
 	/** Called by the TimeStepInstance when it's time to set up for another shot. Don't call this unless you know what you're doing. */
-	void SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+	UE_API void SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
 	/** Called by the TimeStepInstance when it's time to tear down the current shot. Don't call this unless you know what you're doing. */
-	void TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+	UE_API void TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
 	/** Used occasionally to cross-reference other components. Don't call this unless you know what you're doing. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphTimeStepBase* GetTimeStepInstance() const;
+	UE_API UMovieGraphTimeStepBase* GetTimeStepInstance() const;
 	
 	/** Used occasionally to cross-reference other components. Don't call this unless you know what you're doing. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -118,7 +120,7 @@ public:
 	TMap<TWeakObjectPtr<UObject>, TArray<MoviePipeline::FClothSimSettingsCache>>& GetClothSimCache() { return ClothSimCache; }
 
 	/** Writing images to disk is an async process. When you start writing, declare a future with the filename you will eventually write to, and complete the future once it is on disk. */
-	void AddOutputFuture(TFuture<bool>&& InOutputFuture, const UE::MovieGraph::FMovieGraphOutputFutureData& InData);
+	UE_API void AddOutputFuture(TFuture<bool>&& InOutputFuture, const UE::MovieGraph::FMovieGraphOutputFutureData& InData);
 	
 	/** Used by the Renderer Instance to disable the preview widget before rendering so it isn't baked into the UI Renderer. */
 	void SetPreviewWidgetVisible(bool bInIsVisible) { SetPreviewWidgetVisibleImpl(bInIsVisible); }
@@ -127,36 +129,36 @@ public:
 	 * Gets render data that was generated for each shot. This data is mutable, so processes that run after renders
 	 * complete can add their additional outputs to the generated data. Care should be taken when removing output data.
 	 */
-	TArray<FMovieGraphRenderOutputData>& GetGeneratedOutputData();
+	UE_API TArray<FMovieGraphRenderOutputData>& GetGeneratedOutputData();
 
 	/**
 	 * Resets the render layer subsystem and updates it to reflect the render layers that are present in the evaluated
 	 * graph. Does not update the contents of the layers, however. See UpdateLayerContentsInRenderLayerSubsystem().
 	 */
-	void CreateLayersInRenderLayerSubsystem(const UMovieGraphEvaluatedConfig* EvaluatedConfig) const;
+	UE_API void CreateLayersInRenderLayerSubsystem(const UMovieGraphEvaluatedConfig* EvaluatedConfig) const;
 
 	/**
 	 * Updates the contents of the layers that are currently present in the render layer subsystem by evaluating all
 	 * available collections and modifiers. To update the layers that are present in the subsystem, see
 	 * CreateLayersInRenderLayerSubsystem().
 	 */
-	void UpdateLayerContentsInRenderLayerSubsystem(const UMovieGraphEvaluatedConfig* EvaluatedConfig) const;
+	UE_API void UpdateLayerContentsInRenderLayerSubsystem(const UMovieGraphEvaluatedConfig* EvaluatedConfig) const;
 
 protected:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	virtual void OnMoviePipelineFinishedImpl();
+	UE_API virtual void OnMoviePipelineFinishedImpl();
 
-	virtual void OnEngineTickBeginFrame();
-	virtual void OnEngineTickEndFrame();
-	virtual void RenderFrame();
-	virtual void BuildShotListFromDataSource();
+	UE_API virtual void OnEngineTickBeginFrame();
+	UE_API virtual void OnEngineTickEndFrame();
+	UE_API virtual void RenderFrame();
+	UE_API virtual void BuildShotListFromDataSource();
 
 	/**
 	 * Sends the rendered pixel data to all file output nodes (they will use the "mask" provided to determine if they need to process the data).
 	 * OnReceiveImageData() will be called on each of these nodes, and in turn they will typically call AddOutputFuture() on the pipeline to
 	 * provide a future that communicates the status of their write task.
 	 */
-	virtual void ProcessOutstandingFinishedFrames();
+	UE_API virtual void ProcessOutstandingFinishedFrames();
 
 	/**
 	 * Processes any futures that have completed by updating GeneratedOutputData. Futures are processed sequentially in the order that they're
@@ -164,59 +166,59 @@ protected:
 	 * processing futures. Optionally, all futures can be processed by setting "bStallAndProcessAllFutures" to true; this will still process
 	 * all futures sequentially, but waits for the current one to finish before moving on to the next (and so on).
 	 */
-	virtual void ProcessOutstandingFutures(const bool bStallAndProcessAllFutures = false);
+	UE_API virtual void ProcessOutstandingFutures(const bool bStallAndProcessAllFutures = false);
 
-	virtual void TickProducingFrames();
-	virtual void TickPostFinalizeExport(const bool bInForceFinish);
-	virtual void TickFinalizeOutputContainers(const bool bInForceFinish);
-	virtual void TransitionToState(const EMovieRenderPipelineState InNewState);
-	virtual const TSet<TObjectPtr<UMovieGraphFileOutputNode>> GetOutputNodesUsed() const;
-	virtual void BeginFinalize();
+	UE_API virtual void TickProducingFrames();
+	UE_API virtual void TickPostFinalizeExport(const bool bInForceFinish);
+	UE_API virtual void TickFinalizeOutputContainers(const bool bInForceFinish);
+	UE_API virtual void TransitionToState(const EMovieRenderPipelineState InNewState);
+	UE_API virtual const TSet<TObjectPtr<UMovieGraphFileOutputNode>> GetOutputNodesUsed() const;
+	UE_API virtual void BeginFinalize();
 
 	/** Begins the export process for a primary job (not called for shot jobs). */
-	virtual void BeginExport();
+	UE_API virtual void BeginExport();
 	
 	/** Attempts to start an Unreal Insights capture to a file on disk adjacent to the movie output. */
-	void StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig* EvaluatedConfig);
+	UE_API void StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig* EvaluatedConfig);
 	/** Attempts to stop an already started Unreal Insights capture. */
-	void StopUnrealInsightsCapture();
+	UE_API void StopUnrealInsightsCapture();
 	
-	virtual void LoadPreviewWidget();
-	virtual void SetPreviewWidgetVisibleImpl(bool bInIsVisible);
+	UE_API virtual void LoadPreviewWidget();
+	UE_API virtual void SetPreviewWidgetVisibleImpl(bool bInIsVisible);
 
-	virtual void DuplicateJobAndConfiguration();
-	virtual void ExecutePreJobScripts();
-	virtual void ExecutePostJobScripts(const FMoviePipelineOutputData& InData);
-	virtual void ExecutePreShotScripts(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
-	virtual void ExecutePostShotScripts(const FMoviePipelineOutputData& InData);
+	UE_API virtual void DuplicateJobAndConfiguration();
+	UE_API virtual void ExecutePreJobScripts();
+	UE_API virtual void ExecutePostJobScripts(const FMoviePipelineOutputData& InData);
+	UE_API virtual void ExecutePreShotScripts(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+	UE_API virtual void ExecutePostShotScripts(const FMoviePipelineOutputData& InData);
 
 	/** Helps update variable assignments on the provided job to use duplicated graphs (reflected in the original-to-duplicate graph mapping). */
 	template<typename JobType>
 	void UpdateVariableAssignmentsHelper(JobType* InTargetJob, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& InOriginalToDuplicateGraphMap);
 
 	// Update our data source to isolate the shot we're currently working on, so that expanded shots don't interfere with each other.
-	virtual void SetSoloShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+	UE_API virtual void SetSoloShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
 	/*
 	* Expand our data source (for a specific shot) for various rendering features (such as handle frames). Gets called twice, once where it 
 	* expands the ranges, and again later to actually expand the tracks. This is required due to wanting "Handle Frames" to get counted in total frame counts.
 	*/
-	virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InNumHandleFrames, const bool bInHasMultipleTemporalSamples, const bool bIsPrePass,
+	UE_API virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InNumHandleFrames, const bool bInHasMultipleTemporalSamples, const bool bIsPrePass,
 		const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution, const int32 InWarmUpFrames);
 
 	/** Resolve the version number that should be used for the specified shot (in {version} tokens). */
-	int32 ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig);
+	UE_API int32 ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig);
 
 	// UMoviePipelineBase Interface
-	virtual void RequestShutdownImpl(bool bIsError) override;
-	virtual void ShutdownImpl(bool bIsError) override;
+	UE_API virtual void RequestShutdownImpl(bool bIsError) override;
+	UE_API virtual void ShutdownImpl(bool bIsError) override;
 	virtual bool IsShutdownRequestedImpl() const override { return bShutdownRequested; }
 	virtual EMovieRenderPipelineState GetPipelineStateImpl() const override { return PipelineState; }
-	virtual bool IsPostShotCallbackNeeded() const override;
+	UE_API virtual bool IsPostShotCallbackNeeded() const override;
 	// ~UMoviePipelineBase Interface
 	
 	// UObject Interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~UObject Interface
 
 protected:
@@ -360,5 +362,7 @@ protected:
 	bool bDidStartInsightsCapture;
 	
 public:
-	static FString DefaultPreviewWidgetAsset;
+	static UE_API FString DefaultPreviewWidgetAsset;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "ARTraceResult.h"
 #include "UObject/GCObject.h"
 
+#define UE_API REMOTESESSION_API
+
 class UARTextureCameraDepth;
 class UARTextureCameraImage;
 
@@ -109,13 +111,13 @@ private:
  * channel and the XR tracking at the same time, since they both hook GEngine->XRSystem and
  * you will get inconsistent results
  */
-class REMOTESESSION_API FRemoteSessionARSystemChannel :
+class FRemoteSessionARSystemChannel :
 	public FRemoteSessionXRTrackingChannel
 {
 public:
-	FRemoteSessionARSystemChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
+	UE_API FRemoteSessionARSystemChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
 
-	virtual ~FRemoteSessionARSystemChannel();
+	UE_API virtual ~FRemoteSessionARSystemChannel();
 
 	/* Begin IRemoteSessionChannel implementation */
 	static const TCHAR* StaticType() { return TEXT("FRemoteSessionARSystemChannel"); }
@@ -123,24 +125,24 @@ public:
 	/* End IRemoteSessionChannel implementation */
 
 	// Message handlers
-	void ReceiveARInit(IBackChannelPacket& Message);
-	void ReceiveAddTrackable(IBackChannelPacket& Message);
-	void ReceiveUpdateTrackable(IBackChannelPacket& Message);
-	void ReceiveRemoveTrackable(IBackChannelPacket& Message);
+	UE_API void ReceiveARInit(IBackChannelPacket& Message);
+	UE_API void ReceiveAddTrackable(IBackChannelPacket& Message);
+	UE_API void ReceiveUpdateTrackable(IBackChannelPacket& Message);
+	UE_API void ReceiveRemoveTrackable(IBackChannelPacket& Message);
 
 	// Game thead message handlers
-	void ReceiveARInit_GameThread(FString ConfigObjectPathName, TArray<FARVideoFormat> Formats);
-	void ReceiveAddTrackable_GameThread(FString ClassPathName, TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> DataCopy);
-	void ReceiveUpdateTrackable_GameThread(FGuid UniqueId, TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> DataCopy);
-	void ReceiveRemoveTrackable_GameThread(FGuid UniqueId);
+	UE_API void ReceiveARInit_GameThread(FString ConfigObjectPathName, TArray<FARVideoFormat> Formats);
+	UE_API void ReceiveAddTrackable_GameThread(FString ClassPathName, TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> DataCopy);
+	UE_API void ReceiveUpdateTrackable_GameThread(FGuid UniqueId, TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> DataCopy);
+	UE_API void ReceiveRemoveTrackable_GameThread(FGuid UniqueId);
 
 	// AR notification handlers that send the data to the listener
-	void SendAddedMessage(UARTrackedGeometry* Added);
-	void SendUpdatedMessage(UARTrackedGeometry* Updated);
-	void SendRemovedMessage(UARTrackedGeometry* Removed);
+	UE_API void SendAddedMessage(UARTrackedGeometry* Added);
+	UE_API void SendUpdatedMessage(UARTrackedGeometry* Updated);
+	UE_API void SendRemovedMessage(UARTrackedGeometry* Removed);
 
 	/** Sends the name of the config object we're using so it can be loaded on the remote. Also passes the video settings and supported session types */
-	void SendARInitMessage();
+	UE_API void SendARInitMessage();
 
 private:
 	/** The buffer that objects are serialized into. Cached to reduce malloc/free pressure */
@@ -158,8 +160,10 @@ private:
 	FDelegateHandle OnTrackableRemovedDelegateHandle;
 };
 
-class REMOTESESSION_API FRemoteSessionARSystemChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
+class FRemoteSessionARSystemChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
 {
 public:
-	virtual TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection) const override;
+	UE_API virtual TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection) const override;
 };
+
+#undef UE_API

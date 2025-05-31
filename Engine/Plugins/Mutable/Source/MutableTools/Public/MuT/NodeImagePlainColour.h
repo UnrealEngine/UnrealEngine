@@ -9,11 +9,13 @@
 #include "MuT/NodeColour.h"
 #include "MuR/Image.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that multiplies the colors of an image, channel by channel. */
-	class MUTABLETOOLS_API NodeImagePlainColour : public NodeImage
+	class NodeImagePlainColour : public NodeImage
 	{
 	public:
 
@@ -35,8 +37,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

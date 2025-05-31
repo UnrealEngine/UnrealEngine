@@ -4,10 +4,12 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 struct FGeometry;
 
 
-class CUSTOMIZABLEOBJECTEDITOR_API SCustomizableObjectSystemVersion : public SCompoundWidget
+class SCustomizableObjectSystemVersion : public SCompoundWidget
 {
 public:
 
@@ -16,15 +18,16 @@ public:
 	SLATE_END_ARGS()
 
 	/** */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 public:
 
 	// SWidget interface
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
 private:
 
 
 };
 
+#undef UE_API

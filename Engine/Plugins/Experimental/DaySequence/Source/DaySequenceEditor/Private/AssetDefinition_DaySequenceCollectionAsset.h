@@ -7,6 +7,8 @@
 
 #include "AssetDefinition_DaySequenceCollectionAsset.generated.h"
 
+#define UE_API DAYSEQUENCEEDITOR_API
+
 class UDaySequenceCollectionAsset;
 
 UCLASS()
@@ -20,13 +22,15 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 };
 
-UCLASS()
-class DAYSEQUENCEEDITOR_API UDaySequenceCollectionAssetFactory : public UFactory
+UCLASS(MinimalAPI)
+class UDaySequenceCollectionAssetFactory : public UFactory
 {
 	GENERATED_BODY()
 	
 public:
-	UDaySequenceCollectionAssetFactory(const class FObjectInitializer& Obj);
+	UE_API UDaySequenceCollectionAssetFactory(const class FObjectInitializer& Obj);
 	
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
+
+#undef UE_API

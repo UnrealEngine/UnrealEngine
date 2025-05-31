@@ -5,12 +5,16 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-class EDITORTELEMETRY_API FEditorTelemetryModule : public IModuleInterface
+#define UE_API EDITORTELEMETRY_API
+
+class FEditorTelemetryModule : public IModuleInterface
 {
 public:
 	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 private:
 };
+
+#undef UE_API

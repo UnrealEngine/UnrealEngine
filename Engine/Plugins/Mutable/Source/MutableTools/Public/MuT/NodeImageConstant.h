@@ -8,13 +8,15 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Node that outputs a constant image.
 	* This node also supports "image references".
 	*/
-	class MUTABLETOOLS_API NodeImageConstant : public NodeImage
+	class NodeImageConstant : public NodeImage
 	{
 	public:
 
@@ -33,10 +35,10 @@ namespace mu
 		// Own Interface
 
         //! Set the image to be output by this node
-        void SetValue(TSharedPtr<const FImage>);
+        UE_API void SetValue(TSharedPtr<const FImage>);
 
         //! Set the image proxy that will provide the image for this node when necessary
-        void SetValue( Ptr<TResourceProxy<FImage>> );
+        UE_API void SetValue( Ptr<TResourceProxy<FImage>> );
 
 	protected:
 
@@ -45,8 +47,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -15,7 +17,7 @@ namespace mu
 	* factor bigger than 1, or to decrease it or desaturate it completely with a factor smaller
 	* than 1 or 0.
 	*/
-	class MUTABLETOOLS_API NodeImageSaturate : public NodeImage
+	class NodeImageSaturate : public NodeImage
 	{
 	public:
 
@@ -36,8 +38,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

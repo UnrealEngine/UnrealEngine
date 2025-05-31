@@ -16,15 +16,17 @@
 
 #include <atomic>
 
+#define UE_API METAHUMANCAPTUREUTILS_API
+
 // Base class for all event sublasses
-class METAHUMANCAPTUREUTILS_API FCaptureEvent
+class FCaptureEvent
 {
 public:
-	const FString& GetName() const;
-	virtual ~FCaptureEvent();
+	UE_API const FString& GetName() const;
+	UE_API virtual ~FCaptureEvent();
 
 protected:
-	FCaptureEvent(FString InName);
+	UE_API FCaptureEvent(FString InName);
 
 
 private:
@@ -53,3 +55,5 @@ public:
 	virtual void SubscribeToEvent(const FString& InEventName, FCaptureEventHandler InHandler) = 0;
 	virtual void UnsubscribeAll() = 0;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API MEDIAIOCORE_API
+
 class IMediaAudioSample;
 class IMediaBinarySample;
 class IMediaOverlaySample;
@@ -32,10 +34,10 @@ ENUM_CLASS_FLAGS(EMediaIOSampleType)
  * General purpose media sample queue.
  */
 
-class MEDIAIOCORE_API FMediaIOCoreSamples : public IMediaSamples
+class FMediaIOCoreSamples : public IMediaSamples
 {
 public:
-	FMediaIOCoreSamples();
+	UE_API FMediaIOCoreSamples();
 	FMediaIOCoreSamples(const FMediaIOCoreSamples&) = delete;
 	FMediaIOCoreSamples& operator=(const FMediaIOCoreSamples&) = delete;
 
@@ -283,30 +285,30 @@ public:
 	/**
 	 * Caches the current sample container state for a given Player (evaluation) time
 	 */
-	void CacheSamplesState(FTimespan PlayerTime);
+	UE_API void CacheSamplesState(FTimespan PlayerTime);
 
 	/** Enable or disable channels based on bitfield flag */
-	void EnableTimedDataChannels(ITimedDataInput* Input, EMediaIOSampleType SampleTypes);
+	UE_API void EnableTimedDataChannels(ITimedDataInput* Input, EMediaIOSampleType SampleTypes);
 
 	/** Initialize our different buffers with player's settings and wheter or not it should be displayed / supported in Timing monitor */
-	void InitializeVideoBuffer(const FMediaIOSamplingSettings& InSettings);
-	void InitializeAudioBuffer(const FMediaIOSamplingSettings& InSettings);
-	void InitializeMetadataBuffer(const FMediaIOSamplingSettings& InSettings);
-	void InitializeSubtitlesBuffer(const FMediaIOSamplingSettings& InSettings);
-	void InitializeCaptionBuffer(const FMediaIOSamplingSettings& InSettings);
+	UE_API void InitializeVideoBuffer(const FMediaIOSamplingSettings& InSettings);
+	UE_API void InitializeAudioBuffer(const FMediaIOSamplingSettings& InSettings);
+	UE_API void InitializeMetadataBuffer(const FMediaIOSamplingSettings& InSettings);
+	UE_API void InitializeSubtitlesBuffer(const FMediaIOSamplingSettings& InSettings);
+	UE_API void InitializeCaptionBuffer(const FMediaIOSamplingSettings& InSettings);
 
 public:
 
 	//~ IMediaSamples interface
 
-	virtual bool FetchAudio(TRange<FTimespan> TimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample) override;
-	virtual bool FetchCaption(TRange<FTimespan> TimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
-	virtual bool FetchMetadata(TRange<FTimespan> TimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample) override;
-	virtual bool FetchSubtitle(TRange<FTimespan> TimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
-	virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample) override;
-	virtual void FlushSamples() override;
-	virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
-	virtual void SetSampleBufferSize(int32 BufferSize) override;
+	UE_API virtual bool FetchAudio(TRange<FTimespan> TimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample) override;
+	UE_API virtual bool FetchCaption(TRange<FTimespan> TimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
+	UE_API virtual bool FetchMetadata(TRange<FTimespan> TimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample) override;
+	UE_API virtual bool FetchSubtitle(TRange<FTimespan> TimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
+	UE_API virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample) override;
+	UE_API virtual void FlushSamples() override;
+	UE_API virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
+	UE_API virtual void SetSampleBufferSize(int32 BufferSize) override;
 
 protected:
 
@@ -316,3 +318,5 @@ protected:
 	FMediaIOCoreSampleContainer<IMediaOverlaySample> SubtitleSamples;
 	FMediaIOCoreSampleContainer<IMediaOverlaySample> CaptionSamples;
 };
+
+#undef UE_API

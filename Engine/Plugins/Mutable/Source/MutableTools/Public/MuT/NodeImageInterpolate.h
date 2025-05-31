@@ -8,6 +8,8 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -18,7 +20,7 @@ namespace mu
 	* regardless of the input slots used: If B and C are set, but not A, B will be at weight 0
 	* and C will be at weight 1
 	*/
-	class MUTABLETOOLS_API NodeImageInterpolate : public NodeImage
+	class NodeImageInterpolate : public NodeImage
 	{
 	public:
 
@@ -38,8 +40,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

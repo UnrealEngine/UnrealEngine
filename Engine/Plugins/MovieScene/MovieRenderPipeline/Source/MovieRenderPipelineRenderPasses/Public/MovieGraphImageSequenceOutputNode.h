@@ -11,6 +11,8 @@
 
 #include "MovieGraphImageSequenceOutputNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
 // Forward Declare
 class IImageWriteQueue;
 
@@ -19,17 +21,17 @@ class IImageWriteQueue;
 * a series of jpeg, png, bmp, or .exr images. Create an instance of the appropriate class (such as 
 * UMovieGraphImageSequenceOutputNode_JPG) instead of this abstract base class.
 */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode : public UMovieGraphFileOutputNode
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphImageSequenceOutputNode : public UMovieGraphFileOutputNode
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphImageSequenceOutputNode();
+	UE_API UMovieGraphImageSequenceOutputNode();
 	
 	// UMovieGraphFileOutputNode Interface
-	virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
-	virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
-	virtual bool IsFinishedWritingToDiskImpl() const override;
+	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+	UE_API virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
+	UE_API virtual bool IsFinishedWritingToDiskImpl() const override;
 	// ~UMovieGraphFileOutputNode Interface
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -60,7 +62,7 @@ public:
 
 protected:
 	/** Convenience function to create the output file name. */
-	FString CreateFileName(
+	UE_API FString CreateFileName(
 		UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 		const UMovieGraphImageSequenceOutputNode* InParentNode,
 		const UMovieGraphPipeline* InPipeline,
@@ -70,7 +72,7 @@ protected:
 		FString& OutFrameTemplatedFileName) const;
 
 	/** Gets a "frame-number templated" filename (eg, Seq.Shot.{frame_placeholder}.exr) where '{frame_placeholder}' is used in place of the frame number. */
-	FString GetFrameTemplatedFileName(
+	UE_API FString GetFrameTemplatedFileName(
 		const FMovieGraphFilenameResolveParams& InParams,
 		const FString& InFileNameFormatString,
 		FMovieGraphResolveArgs& OutMergedFormatArgs) const;
@@ -92,8 +94,8 @@ protected:
 /**
  * Image sequence output node that can write single-layer EXR files.
  */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI)
+class UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -105,7 +107,7 @@ public:
 		Compression = EEXRCompressionFormat::PIZ;
 	}
 
-	virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 	
 #if WITH_EDITOR
@@ -148,21 +150,21 @@ public:
 protected:
 
 	/** Convenience function to create a new EXR image write task, given a file name and compression format. */
-	TUniquePtr<FEXRImageWriteTask> CreateImageWriteTask(
+	UE_API TUniquePtr<FEXRImageWriteTask> CreateImageWriteTask(
 		FString InFileName,
 		EEXRCompressionFormat InCompression,
 		bool bMultiPart = false
 	) const;
 	
 	/** Convenience function to prepare the image write task's global file metadata. */
-	void PrepareTaskGlobalMetadata(
+	UE_API void PrepareTaskGlobalMetadata(
 		FEXRImageWriteTask& InOutImageTask,
 		UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 		TMap<FString, FString>& InMetadata
 	) const;
 
 	/** Convenience function to update the image write task for layer data. */
-	void UpdateTaskPerLayer(
+	UE_API void UpdateTaskPerLayer(
 		FEXRImageWriteTask& InOutImageTask,
 		const UMovieGraphImageSequenceOutputNode* InParentNode,
 		TUniquePtr<FImagePixelData> InImageData,
@@ -176,8 +178,8 @@ protected:
 /**
  * Image sequence output node that can write multi-layer EXR files.
  */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_MultiLayerEXR : public UMovieGraphImageSequenceOutputNode_EXR
+UCLASS(MinimalAPI)
+class UMovieGraphImageSequenceOutputNode_MultiLayerEXR : public UMovieGraphImageSequenceOutputNode_EXR
 {
 	GENERATED_BODY()
 
@@ -195,7 +197,7 @@ public:
 		return EMovieGraphBranchRestriction::Globals;
 	}
 
-	virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 	
 #if WITH_EDITOR
@@ -246,7 +248,7 @@ private:
 	 * and the maximum resolution of all the layers written to the file, which will be used to pad out lower resolution layers so that
 	 * they can all be in the same EXR file (when multi-part is not used).
 	 */
-	void GetFilenameToEXROutputConfigMappings(
+	UE_API void GetFilenameToEXROutputConfigMappings(
 		const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 		UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 		TMap<FString, FEXROutputConfigForFilename>& OutFilenameToOutputConfigs) const;
@@ -255,7 +257,7 @@ private:
 	 * Generates the filename that the EXR will be written to, as well as the resulting resolve args via OutResolveArgs.
 	 * Use GetFilenameToRenderIDMappings() to guarantee that the filename respects EXR limitations.
 	 */
-	FString ResolveOutputFilename(
+	UE_API FString ResolveOutputFilename(
 		const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 		const UMovieGraphPipeline* InPipeline, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 		const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier, FMovieGraphResolveArgs& OutResolveArgs,
@@ -279,8 +281,8 @@ public:
 * be useful in rare occasions (bmp files are uncompressed but larger). sRGB is applied.
 * No metadata is supported.
 */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI)
+class UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -328,8 +330,8 @@ public:
 * are lossy, but a good balance between compression speed and final filesize. sRGB is applied.
 * No metadata is supported.
 */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI)
+class UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -376,8 +378,8 @@ public:
 * are lossless but slow to compress and have a larger final filesize than JPEG. sRGB is applied.
 * No metadata is supported.
 */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode
+UCLASS(MinimalAPI)
+class UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -421,3 +423,4 @@ public:
 #endif
 };
 
+#undef UE_API

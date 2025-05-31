@@ -13,6 +13,8 @@
 
 #include "FractureEditorModeToolkit.generated.h"
 
+#define UE_API FRACTUREEDITOR_API
+
 class IDetailsView;
 class IPropertyHandle;
 class IStructureDetailsView;
@@ -100,83 +102,83 @@ enum class EOutlinerColumnMode : uint8
 	Geometry = 5			UMETA(DisplayName = "Geometry")
 };
 
-class FRACTUREEDITOR_API FFractureEditorModeToolkit : public FModeToolkit, public FGCObject
+class FFractureEditorModeToolkit : public FModeToolkit, public FGCObject
 {
 public:
 
 	using FGeometryCollectionPtr = TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe>;
 
-	FFractureEditorModeToolkit();
-	~FFractureEditorModeToolkit();
+	UE_API FFractureEditorModeToolkit();
+	UE_API ~FFractureEditorModeToolkit();
 	
 	/** FModeToolkit interface */
-	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
+	UE_API virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 	/** IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual class FEdMode* GetEditorMode() const override;
-	virtual TSharedPtr<class SWidget> GetInlineContent() const override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual class FEdMode* GetEditorMode() const override;
+	UE_API virtual TSharedPtr<class SWidget> GetInlineContent() const override;
 
 	/** FGCObject interface */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FFractureEditorModeToolkit");
 	}
 
-	void ExecuteAction(UFractureActionTool* InActionTool);
-	bool CanExecuteAction(UFractureActionTool* InActionTool) const;
+	UE_API void ExecuteAction(UFractureActionTool* InActionTool);
+	UE_API bool CanExecuteAction(UFractureActionTool* InActionTool) const;
 
-	bool CanSetModalTool(UFractureModalTool* InActiveTool) const;
-	void SetActiveTool(UFractureModalTool* InActiveTool);
-	UFractureModalTool* GetActiveTool() const;
-	bool IsActiveTool(UFractureModalTool* InActiveTool);
-	void ShutdownActiveTool();
+	UE_API bool CanSetModalTool(UFractureModalTool* InActiveTool) const;
+	UE_API void SetActiveTool(UFractureModalTool* InActiveTool);
+	UE_API UFractureModalTool* GetActiveTool() const;
+	UE_API bool IsActiveTool(UFractureModalTool* InActiveTool);
+	UE_API void ShutdownActiveTool();
 
-	void Shutdown();
+	UE_API void Shutdown();
 
-	void SetOutlinerComponents(const TArray<UGeometryCollectionComponent*>& InNewComponents);
-	void SetBoneSelection(UGeometryCollectionComponent* InRootComponent, const TArray<int32>& InSelectedBones, bool bClearCurrentSelection, int32 FocusBoneIdx = -1);
+	UE_API void SetOutlinerComponents(const TArray<UGeometryCollectionComponent*>& InNewComponents);
+	UE_API void SetBoneSelection(UGeometryCollectionComponent* InRootComponent, const TArray<int32>& InSelectedBones, bool bClearCurrentSelection, int32 FocusBoneIdx = -1);
 
 	// View Settings
-	float GetExplodedViewValue() const;
-	int32 GetLevelViewValue() const;
-	bool GetHideUnselectedValue() const;
-	void OnSetExplodedViewValue(float NewValue);
-	void OnSetLevelViewValue(int32 NewValue);
+	UE_API float GetExplodedViewValue() const;
+	UE_API int32 GetLevelViewValue() const;
+	UE_API bool GetHideUnselectedValue() const;
+	UE_API void OnSetExplodedViewValue(float NewValue);
+	UE_API void OnSetLevelViewValue(int32 NewValue);
 
-	void OnExplodedViewValueChanged();
-	void OnLevelViewValueChanged();
-	void OnHideUnselectedChanged();
-	void UpdateHideForComponent(UGeometryCollectionComponent* Component);
+	UE_API void OnExplodedViewValueChanged();
+	UE_API void OnLevelViewValueChanged();
+	UE_API void OnHideUnselectedChanged();
+	UE_API void UpdateHideForComponent(UGeometryCollectionComponent* Component);
 
 	// Update any View Property Changes 
-	void OnObjectPostEditChange( UObject* Object, FPropertyChangedEvent& PropertyChangedEvent );
+	UE_API void OnObjectPostEditChange( UObject* Object, FPropertyChangedEvent& PropertyChangedEvent );
 
-	TSharedRef<SWidget> GetLevelViewMenuContent(TSharedRef<IPropertyHandle> PropertyHandle);
-	TSharedRef<SWidget> GetViewMenuContent();
+	UE_API TSharedRef<SWidget> GetLevelViewMenuContent(TSharedRef<IPropertyHandle> PropertyHandle);
+	UE_API TSharedRef<SWidget> GetViewMenuContent();
 
-	void ToggleShowBoneColors();
+	UE_API void ToggleShowBoneColors();
 
-	void ViewUpOneLevel();
-	void ViewDownOneLevel();
+	UE_API void ViewUpOneLevel();
+	UE_API void ViewDownOneLevel();
 
 	// Modal Command Callback
-	FReply OnModalClicked();
-	bool CanExecuteModal() const;
+	UE_API FReply OnModalClicked();
+	UE_API bool CanExecuteModal() const;
 
-	static void GetSelectedGeometryCollectionComponents(TSet<UGeometryCollectionComponent*>& GeomCompSelection);
+	static UE_API void GetSelectedGeometryCollectionComponents(TSet<UGeometryCollectionComponent*>& GeomCompSelection);
 
-	static void AddAdditionalAttributesIfRequired(UGeometryCollection* GeometryCollectionObject);
-	int32 GetLevelCount();
+	static UE_API void AddAdditionalAttributesIfRequired(UGeometryCollection* GeometryCollectionObject);
+	UE_API int32 GetLevelCount();
 
-	void GetStatisticsSummary(FGeometryCollectionStatistics& Stats) const;
-	FText GetSelectionInfo() const;
+	UE_API void GetStatisticsSummary(FGeometryCollectionStatistics& Stats) const;
+	UE_API FText GetSelectionInfo() const;
 
 	/** Returns the number of Mode specific tabs in the mode toolbar **/ 
-	const static TArray<FName> PaletteNames;
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
-	virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
+	UE_API const static TArray<FName> PaletteNames;
+	UE_API virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
+	UE_API virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
 
 	/* Exclusive Tool Palettes only allow users to use tools from one palette at a time */
 	virtual bool HasExclusiveToolPalettes() const { return false; }
@@ -184,72 +186,72 @@ public:
 	/* Integrated Tool Palettes show up in the same panel as their details */
 	virtual bool HasIntegratedToolPalettes() const { return false; }
 
-	void SetInitialPalette();
-	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
-	virtual void OnToolPaletteChanged(FName PaletteName) override;
+	UE_API void SetInitialPalette();
+	UE_API virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
+	UE_API virtual void OnToolPaletteChanged(FName PaletteName) override;
 
 	/** Modes Panel Header Information **/
-	virtual FText GetActiveToolDisplayName() const;
-	virtual FText GetActiveToolMessage() const;
+	UE_API virtual FText GetActiveToolDisplayName() const;
+	UE_API virtual FText GetActiveToolMessage() const;
 
-	void UpdateExplodedVectors(UGeometryCollectionComponent* GeometryCollectionComponent) const;
+	UE_API void UpdateExplodedVectors(UGeometryCollectionComponent* GeometryCollectionComponent) const;
 
-	void RefreshOutliner();
+	UE_API void RefreshOutliner();
 	
-	void RegenerateOutliner();
-	void RegenerateHistogram();
+	UE_API void RegenerateOutliner();
+	UE_API void RegenerateHistogram();
 
 	TSharedPtr<SWidget> ExplodedViewWidget;
 	TSharedPtr<SWidget> LevelViewWidget;
 	TSharedPtr<SWidget> ShowBoneColorsWidget;
 
-	void SetOutlinerColumnMode(EOutlinerColumnMode ColumnMode);
+	UE_API void SetOutlinerColumnMode(EOutlinerColumnMode ColumnMode);
 
 	// function to poll whether the geometry collection data cached by the outliner is stale compared to the current geometry (using quick heuristics such as bone counts)
-	bool IsCachedOutlinerGeometryStale(const TArray<TWeakObjectPtr<UGeometryCollectionComponent>>& SelectedComponents) const;
+	UE_API bool IsCachedOutlinerGeometryStale(const TArray<TWeakObjectPtr<UGeometryCollectionComponent>>& SelectedComponents) const;
 
 protected:
 	/** FModeToolkit interface */
-	virtual void RequestModeUITabs() override;
-	virtual void InvokeUI() override;
+	UE_API virtual void RequestModeUITabs() override;
+	UE_API virtual void InvokeUI() override;
 
-	TSharedRef<SDockTab> CreateHierarchyTab(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> CreateStatisticsTab(const FSpawnTabArgs& Args);
-	static bool IsGeometryCollectionSelected();
-	static bool IsSelectedActorsInEditorWorld();	
+	UE_API TSharedRef<SDockTab> CreateHierarchyTab(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> CreateStatisticsTab(const FSpawnTabArgs& Args);
+	static UE_API bool IsGeometryCollectionSelected();
+	static UE_API bool IsSelectedActorsInEditorWorld();	
 
-	void InvalidateCachedDetailPanelState(UObject* ChangedObject);
+	UE_API void InvalidateCachedDetailPanelState(UObject* ChangedObject);
 
 	// Invalidate the hit proxies for all level viewports; we need to do this after updating geometry collection(s)
-	void InvalidateHitProxies();
+	UE_API void InvalidateHitProxies();
 
 private:
-	static void UpdateGeometryComponentAttributes(UGeometryCollectionComponent* Component);
+	static UE_API void UpdateGeometryComponentAttributes(UGeometryCollectionComponent* Component);
 
-	void OnOutlinerBoneSelectionChanged(UGeometryCollectionComponent* RootComponent, TArray<int32>& SelectedBones);
-	void OnHistogramBoneSelectionChanged(UGeometryCollectionComponent* RootComponent, TArray<int32>& SelectedBones);
-	void BindCommands();
+	UE_API void OnOutlinerBoneSelectionChanged(UGeometryCollectionComponent* RootComponent, TArray<int32>& SelectedBones);
+	UE_API void OnHistogramBoneSelectionChanged(UGeometryCollectionComponent* RootComponent, TArray<int32>& SelectedBones);
+	UE_API void BindCommands();
 
-	void SetHideForUnselected(UGeometryCollectionComponent* GCComp);
+	UE_API void SetHideForUnselected(UGeometryCollectionComponent* GCComp);
 
 	/** Callback for map changes. */
-	void HandleMapChanged(UWorld* NewWorld, EMapChangeType MapChangeType);
+	UE_API void HandleMapChanged(UWorld* NewWorld, EMapChangeType MapChangeType);
 
-	FReply OnRefreshOutlinerButtonClicked();
+	UE_API FReply OnRefreshOutlinerButtonClicked();
 
-	TSharedRef<SWidget> MakeMenu_FractureModeConfigSettings();
-	void UpdateAssetLocationMode(TSharedPtr<FString> NewString);
-	void UpdateAssetPanelFromSettings();
-	void OnProjectSettingsModified();
+	UE_API TSharedRef<SWidget> MakeMenu_FractureModeConfigSettings();
+	UE_API void UpdateAssetLocationMode(TSharedPtr<FString> NewString);
+	UE_API void UpdateAssetPanelFromSettings();
+	UE_API void OnProjectSettingsModified();
 
-	void UpdateOutlinerHeader();
+	UE_API void UpdateOutlinerHeader();
 
-	void CreateVariableOverrideDetailView();
-	void RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection);
+	UE_API void CreateVariableOverrideDetailView();
+	UE_API void RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection);
 
-	FReply OnDataflowOverridesUpdateAsset();
-	bool CanDataflowOverridesUpdateAsset() const;
-	bool GetDataflowOverridesUpdateAssetEnabled() const;
+	UE_API FReply OnDataflowOverridesUpdateAsset();
+	UE_API bool CanDataflowOverridesUpdateAsset() const;
+	UE_API bool GetDataflowOverridesUpdateAssetEnabled() const;
 private:
 	TObjectPtr<UFractureModalTool> ActiveTool;
 
@@ -277,3 +279,5 @@ private:
 	// Simple cached statistics to allow use to quickly/heuristically check for stale geometry collection data
 	int64 OutlinerCachedBoneCount = 0, OutlinerCachedVertexCount = 0, OutlinerCachedHullCount = 0;
 };
+
+#undef UE_API

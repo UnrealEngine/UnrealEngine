@@ -7,28 +7,30 @@
 #include "MoviePipelineColorSetting.h"
 #include "MoviePipelineOutputSetting.generated.h"
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineOutputSetting : public UMoviePipelineSetting
+#define UE_API MOVIERENDERPIPELINECORE_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineOutputSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
-	UMoviePipelineOutputSetting();
+	UE_API UMoviePipelineOutputSetting();
 
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "OutputSettingDisplayName", "Output"); }
-	virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
+	UE_API virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 	virtual bool CanBeDisabled() const override { return false; }
 #endif
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }
-	virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
-	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
+	UE_API virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
+	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
 
 	// UObject Interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~UObject Interface
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 	/** What directory should all of our output files be relative to. */
@@ -115,3 +117,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "File Output")
 	bool bFlushDiskWritesPerShot;
 };
+
+#undef UE_API

@@ -5,28 +5,32 @@
 #include "Factories/Factory.h"
 #include "MoviePipelineConfigFactory.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 // Forward Declare
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelinePrimaryConfigFactory : public UFactory
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelinePrimaryConfigFactory : public UFactory
 {
     GENERATED_BODY()
 public:
-	UMoviePipelinePrimaryConfigFactory();
+	UE_API UMoviePipelinePrimaryConfigFactory();
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual uint32 GetMenuCategories() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual uint32 GetMenuCategories() const override;
 	//~ End UFactory Interface
 };
 
 // Forward Declare
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEEDITOR_API UMoviePipelineShotConfigFactory : public UFactory
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineShotConfigFactory : public UFactory
 {
     GENERATED_BODY()
 public:
-	UMoviePipelineShotConfigFactory();
+	UE_API UMoviePipelineShotConfigFactory();
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	virtual uint32 GetMenuCategories() const override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual uint32 GetMenuCategories() const override;
 	//~ End UFactory Interface
 };
+
+#undef UE_API

@@ -10,25 +10,27 @@
 
 #include "CustomizableObjectThumbnailRenderer.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class FCanvas;
 class FRenderTarget;
 class UObject;
 
 
-UCLASS(config=Editor)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectThumbnailRenderer : public UDefaultSizedThumbnailRenderer
+UCLASS(MinimalAPI, config=Editor)
+class UCustomizableObjectThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectThumbnailRenderer();
+	UE_API UCustomizableObjectThumbnailRenderer();
 
 	// Begin UThumbnailRenderer Object
-	virtual void Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget*, FCanvas* Canvas, bool bAdditionalViewFamily) override;
+	UE_API virtual void Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget*, FCanvas* Canvas, bool bAdditionalViewFamily) override;
 	// End UThumbnailRenderer Object
 
 	// UObject implementation
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 private:
 	class FSkeletalMeshThumbnailScene* ThumbnailScene;
@@ -40,3 +42,4 @@ private:
 	TObjectPtr<class UTexture2D> NoImage;
 };
 
+#undef UE_API

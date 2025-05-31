@@ -18,16 +18,18 @@
 #include "MeshOpPreviewHelpers.h"
 #include "MeshToVolumeTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshToVolumeToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshToVolumeToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState & SceneState) const override;
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState & SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
 };
 
 
@@ -44,8 +46,8 @@ enum class EMeshToVolumeMode
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshToVolumeToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshToVolumeToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -91,26 +93,26 @@ using FDynamicMeshFaceArray = TArray<UE::Conversion::FDynamicMeshFace>;
  * Note: If ConversionUtils/DynamicMeshToVolume is rewritten to be safe for runtime, this
  * tool can be moved out of the editor-only section and put with VolumeToMeshTool.
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UMeshToVolumeTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<FDynamicMeshFaceArray>
+UCLASS(MinimalAPI)
+class UMeshToVolumeTool : public USingleSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<FDynamicMeshFaceArray>
 {
 	GENERATED_BODY()
 
 public:
-	UMeshToVolumeTool();
+	UE_API UMeshToVolumeTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// IGenericDataOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<FDynamicMeshFaceArray>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<FDynamicMeshFaceArray>> MakeNewOperator() override;
 
 protected:
 	UPROPERTY()
@@ -130,6 +132,8 @@ protected:
 	
 	TUniquePtr<TGenericDataBackgroundCompute<FDynamicMeshFaceArray>> Compute = nullptr;
 
-	void UpdateLineSet(FDynamicMeshFaceArray& Faces);
+	UE_API void UpdateLineSet(FDynamicMeshFaceArray& Faces);
 
 };
+
+#undef UE_API

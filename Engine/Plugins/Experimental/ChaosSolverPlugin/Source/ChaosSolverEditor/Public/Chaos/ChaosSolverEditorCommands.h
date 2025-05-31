@@ -9,6 +9,6 @@ class USkeletalMesh;
 /**
 * The public interface to this module
 */
-class CHAOSSOLVEREDITOR_API FChaosSolverCommands
+class FChaosSolverCommands
 {
 };

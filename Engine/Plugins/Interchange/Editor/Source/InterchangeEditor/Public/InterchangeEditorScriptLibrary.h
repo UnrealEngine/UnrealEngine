@@ -5,14 +5,16 @@
 
 #include "InterchangeEditorScriptLibrary.generated.h"
 
+#define UE_API INTERCHANGEEDITOR_API
+
 class AActor;
 class ALevelInstance;
 
 class UWorld;
 class UInterchangeSceneImportAsset;
 
-UCLASS()
-class INTERCHANGEEDITOR_API UInterchangeEditorScriptLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UInterchangeEditorScriptLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -21,7 +23,7 @@ public:
 	 * @param World is the level asset to reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Interchange Utilities | Reset")
-	static void ResetLevelAsset(UWorld* World);
+	static UE_API void ResetLevelAsset(UWorld* World);
 
 	/**
 	 * Performs Interchange Reset on an Interchange Scene Import Asset.
@@ -29,7 +31,7 @@ public:
 	 * @param SceneImportAsset to reset
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static void ResetSceneImportAsset(UInterchangeSceneImportAsset* SceneImportAsset);
+	static UE_API void ResetSceneImportAsset(UInterchangeSceneImportAsset* SceneImportAsset);
 
 	/**
 	 * Performs Interchange Reset on Actors.
@@ -37,7 +39,7 @@ public:
 	 * @param Actors array containing actors to reset
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static void ResetActors(TArray<AActor*> Actors);
+	static UE_API void ResetActors(TArray<AActor*> Actors);
 
 	/**
 	 * Checks if an actor can be reset.
@@ -45,7 +47,7 @@ public:
 	 * @return can actor be reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static bool CanResetActor(const AActor* Actor);
+	static UE_API bool CanResetActor(const AActor* Actor);
 
 	/**
 	 * Checks if an world can be reset.
@@ -53,7 +55,7 @@ public:
 	 * @return can world be reset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static bool CanResetWorld(const UWorld* World);
+	static UE_API bool CanResetWorld(const UWorld* World);
 
 	/**
 	 * Make Level Instance Actor editable.
@@ -61,7 +63,7 @@ public:
 	 * @return whether putting level instance in edit mode was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static bool LevelInstanceEnterEditMode(ALevelInstance* LevelInstance);
+	static UE_API bool LevelInstanceEnterEditMode(ALevelInstance* LevelInstance);
 
 	/**
 	 * Apply/Discard the changes to Level Instance Actor.
@@ -70,7 +72,7 @@ public:
 	 * @return whether committing level instance was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static bool LevelInstanceCommit(ALevelInstance* LevelInstance, bool bDiscardChanges);
+	static UE_API bool LevelInstanceCommit(ALevelInstance* LevelInstance, bool bDiscardChanges);
 
 	/**
 	 * Returns array of actors that are editable in the editor when the level instance is put in edit mode.
@@ -80,5 +82,7 @@ public:
 	 * @return Array of editable actors.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
-	static const TArray<AActor*> LevelInstanceGetEditableActors(ALevelInstance* LevelInstance);
+	static UE_API const TArray<AActor*> LevelInstanceGetEditableActors(ALevelInstance* LevelInstance);
 };
+
+#undef UE_API

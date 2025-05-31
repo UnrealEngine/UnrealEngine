@@ -571,7 +571,7 @@ public:
 	NIAGARAEDITOR_API virtual void OnRenamed(FText NewName);
 
 	/** Generally, all stack items with a valid stack key would support the note feature. We only allow them on specific types of of entries. */
-	NIAGARAEDITOR_API virtual bool SupportsStackNotes() const { return false; }
+	virtual bool SupportsStackNotes() const { return false; }
 	NIAGARAEDITOR_API bool HasStackNoteData() const;
 	NIAGARAEDITOR_API FNiagaraStackNoteData GetStackNoteData() const;
 	NIAGARAEDITOR_API void SetStackNoteData(FNiagaraStackNoteData InStackNoteData);

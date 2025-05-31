@@ -8,13 +8,15 @@
 #include "MuT/NodeColour.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** This node selects an output Colour from a set of input Colours based on a parameter. 
 	*/
-    class MUTABLETOOLS_API NodeColourSwitch : public NodeColour
+    class NodeColourSwitch : public NodeColour
 	{
 	public:
 
@@ -34,9 +36,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

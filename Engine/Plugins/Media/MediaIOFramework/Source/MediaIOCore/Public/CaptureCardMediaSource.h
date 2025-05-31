@@ -18,6 +18,8 @@
 
 #include "CaptureCardMediaSource.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 namespace UE::CaptureCardMediaSource
 {
 	static FName RenderJIT("RenderJIT");
@@ -48,14 +50,14 @@ enum class EMediaIOCoreSourceEncoding : uint8
 /**
  * Base class for media sources that are coming from a capture card.
  */
-UCLASS(Abstract)
-class MEDIAIOCORE_API UCaptureCardMediaSource : public UTimeSynchronizableMediaSource
+UCLASS(MinimalAPI, Abstract)
+class UCaptureCardMediaSource : public UTimeSynchronizableMediaSource
 {
 	GENERATED_BODY()
 	
 public:
 
-	UCaptureCardMediaSource();
+	UE_API UCaptureCardMediaSource();
 
 public:
 	/** Should use JITR technique? It enables late sample picking for render. */
@@ -113,15 +115,17 @@ public:
 public:
 	//~ IMediaOptions interface
 	using Super::GetMediaOption;
-	virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
-	virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
-	virtual bool GetMediaOption(const FName& Key, bool bDefaultValue) const override;
-	virtual TSharedPtr<FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
-	virtual bool HasMediaOption(const FName& Key) const override;
+	UE_API virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
+	UE_API virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
+	UE_API virtual bool GetMediaOption(const FName& Key, bool bDefaultValue) const override;
+	UE_API virtual TSharedPtr<FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
+	UE_API virtual bool HasMediaOption(const FName& Key) const override;
 
 public:
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 };
+
+#undef UE_API

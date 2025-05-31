@@ -109,18 +109,18 @@ public:
 		, const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate);
 
 	/** Event called when a provider has been added or removed from a tool instance. */
-	SEQUENCENAVIGATOR_API static FOnNavigationToolProvidersChanged& OnProvidersChanged()
+	static FOnNavigationToolProvidersChanged& OnProvidersChanged()
 	{
 		return Get().ProvidersChangedDelegate;
 	}
 
 	/** Event called when the FNavigationToolItemDragDropOp has been created and initialized in FNavigationToolItemDragDropOp::Init. */
-	SEQUENCENAVIGATOR_API static FOnItemDragDropOpInitialized& OnItemDragDropOpInitialized()
+	static FOnItemDragDropOpInitialized& OnItemDragDropOpInitialized()
 	{
 		return Get().ItemDragDropOpInitializedDelegate;
 	}
 
-	SEQUENCENAVIGATOR_API static FNavigationToolItemProxyRegistry& GetItemProxyRegistry()
+	static FNavigationToolItemProxyRegistry& GetItemProxyRegistry()
 	{
 		return Get().ItemProxyRegistry;
 	}

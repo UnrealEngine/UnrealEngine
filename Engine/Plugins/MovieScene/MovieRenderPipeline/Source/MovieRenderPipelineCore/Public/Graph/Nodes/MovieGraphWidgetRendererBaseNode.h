@@ -7,6 +7,8 @@
 #include "Styling/AppStyle.h"
 #include "MovieGraphWidgetRendererBaseNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 // Forward Declares
 class FWidgetRenderer;
 class SVirtualWindow;
@@ -17,8 +19,8 @@ struct FMovieGraphRenderPassLayerData;
 struct FMovieGraphRenderPassSetupData;
 
 /** Base node containing common logic for nodes that render widgets. */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphWidgetRendererBaseNode : public UMovieGraphRenderPassNode
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphWidgetRendererBaseNode : public UMovieGraphRenderPassNode
 {
 	GENERATED_BODY()
 
@@ -66,10 +68,10 @@ protected:
 	virtual TUniquePtr<FMovieGraphWidgetPass> GeneratePass() PURE_VIRTUAL(UMovieGraphWidgetRendererBaseNode::GeneratePass, return nullptr;);
 	
 	// UMovieGraphRenderPassNode Interface
-	virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
-	virtual void TeardownImpl() override;
-	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
-	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
+	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
+	UE_API virtual void TeardownImpl() override;
+	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
+	UE_API virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
 	// ~UMovieGraphRenderPassNode Interface
 
 private:
@@ -78,5 +80,7 @@ private:
 
 private:
 	/** Gets an existing virtual window with the specified resolution, or creates a new one if one does not exist yet. */
-	TSharedPtr<SVirtualWindow> GetOrCreateVirtualWindow(const FIntPoint& InResolution);
+	UE_API TSharedPtr<SVirtualWindow> GetOrCreateVirtualWindow(const FIntPoint& InResolution);
 };
+
+#undef UE_API

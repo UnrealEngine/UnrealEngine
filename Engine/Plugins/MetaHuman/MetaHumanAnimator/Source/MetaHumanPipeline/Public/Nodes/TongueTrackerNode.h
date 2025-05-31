@@ -11,19 +11,19 @@
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINE_API FTongueTrackerNode : public FSpeechToAnimNode
+class FTongueTrackerNode : public FSpeechToAnimNode
 {
 public:
 
-	FTongueTrackerNode(const FString& InName);
-	virtual ~FTongueTrackerNode() override;
+	METAHUMANPIPELINE_API FTongueTrackerNode(const FString& InName);
+	METAHUMANPIPELINE_API virtual ~FTongueTrackerNode() override;
 
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	METAHUMANPIPELINE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 private:
-	bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg) override;
+	METAHUMANPIPELINE_API bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg) override;
 
-	static const TArray<FString> AffectedRawTongueControls;
+	static METAHUMANPIPELINE_API const TArray<FString> AffectedRawTongueControls;
 };
 
 }

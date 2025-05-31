@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -33,7 +33,7 @@ public:
 	SEQUENCENAVIGATOR_API FNavigationToolFilter(INavigationToolFilterBar& InOutFilterInterface, TSharedPtr<FFilterCategory>&& InCategory = nullptr);
 
 	//~ Begin IFilter
-	SEQUENCENAVIGATOR_API virtual bool PassesFilter(const FNavigationToolItemPtr InItem) const override { return true; };
+	virtual bool PassesFilter(const FNavigationToolItemPtr InItem) const override { return true; };
 	//~ End IFilter
 
 	//~ Begin FSequencerFilterBase

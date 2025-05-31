@@ -4,8 +4,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "MoviePipelineCommandLineEncoderSettings.generated.h"
 
-UCLASS(BlueprintType, config = Engine, defaultconfig, meta=(DisplayName = "Movie Pipeline CLI Encoder") )
-class MOVIERENDERPIPELINECORE_API UMoviePipelineCommandLineEncoderSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, config = Engine, defaultconfig, meta=(DisplayName = "Movie Pipeline CLI Encoder") )
+class UMoviePipelineCommandLineEncoderSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

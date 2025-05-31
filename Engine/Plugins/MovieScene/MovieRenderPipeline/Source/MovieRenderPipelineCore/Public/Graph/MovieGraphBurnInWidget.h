@@ -6,11 +6,13 @@
 
 #include "MovieGraphBurnInWidget.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
  * Base class for graph-based level sequence burn-ins.
  */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphBurnInWidget : public UUserWidget
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMovieGraphBurnInWidget : public UUserWidget
 {
 public:
 	GENERATED_BODY()
@@ -21,5 +23,7 @@ public:
 	* @param	InEvaluatedConfig	The evaluated graph that was used to generate this output frame.
 	*/
 	UFUNCTION(BlueprintImplementableEvent)
-	void UpdateForGraph(UMovieGraphPipeline* InGraphPipeline, UMovieGraphEvaluatedConfig* InEvaluatedConfig, int32 InCameraIndex, const FString& CameraName);
+	UE_API void UpdateForGraph(UMovieGraphPipeline* InGraphPipeline, UMovieGraphEvaluatedConfig* InEvaluatedConfig, int32 InCameraIndex, const FString& CameraName);
 };
+
+#undef UE_API

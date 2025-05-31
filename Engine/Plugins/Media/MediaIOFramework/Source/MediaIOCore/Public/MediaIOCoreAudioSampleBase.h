@@ -5,17 +5,19 @@
 #include "IMediaAudioSample.h"
 #include "MediaObjectPool.h"
 
+#define UE_API MEDIAIOCORE_API
+
 /*
  * Implements a media audio sample.
  */
-class MEDIAIOCORE_API FMediaIOCoreAudioSampleBase
+class FMediaIOCoreAudioSampleBase
 	: public IMediaAudioSample
 	, public IMediaPoolable
 {
 public:
 
 	/** Default constructor. */
-	FMediaIOCoreAudioSampleBase();
+	UE_API FMediaIOCoreAudioSampleBase();
 
 	/**
 	 * Initialize the sample.
@@ -27,7 +29,7 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InTimecode The sample timecode if available.
 	 */
-	bool Initialize(const int32* InAudioBuffer, uint32 InBufferSize, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
+	UE_API bool Initialize(const int32* InAudioBuffer, uint32 InBufferSize, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
 
 	/**
 	 * Initialize the sample.
@@ -38,7 +40,7 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InTimecode The sample timecode if available.
 	 */
-	bool Initialize(TArray<int32> InAudioBuffer, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
+	UE_API bool Initialize(TArray<int32> InAudioBuffer, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
 
 
 	/**
@@ -47,14 +49,14 @@ public:
 	 * @param InAudioBuffer The audio frame data.
 	 * @param InBufferSize The size of the audio buffer.
 	 */
-	bool SetBuffer(const int32* InAudioBuffer, uint32 InBufferSize);
+	UE_API bool SetBuffer(const int32* InAudioBuffer, uint32 InBufferSize);
 
 	/**
 	 * Set the sample buffer.
 	 *
 	 * @param InAudioBuffer The audio frame data.
 	 */
-	bool SetBuffer(TArray<int32> InAudioBuffer);
+	UE_API bool SetBuffer(TArray<int32> InAudioBuffer);
 
 	/**
 	 * Set the sample properties.
@@ -65,7 +67,7 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InTimecode The sample timecode if available.
 	 */
-	bool SetProperties(uint32 InBufferSize, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
+	UE_API bool SetProperties(uint32 InBufferSize, uint32 InNumberOfChannels, uint32 InSampleRate, FTimespan InTime, const TOptional<FTimecode>& InTimecode);
 
 	/**
 	 * Request an uninitialized sample buffer.
@@ -74,7 +76,7 @@ public:
 	 *
 	 * @param InBufferSize The size of the audio buffer.
 	 */
-	virtual void* RequestBuffer(uint32 InBufferSize);
+	UE_API virtual void* RequestBuffer(uint32 InBufferSize);
 
 public:
 
@@ -154,3 +156,5 @@ protected:
 	/** Sample timecode. */
 	TOptional<FTimecode> Timecode;
 };
+
+#undef UE_API

@@ -10,14 +10,16 @@
 
 #include "MetaHumanFaceContourTrackerAsset.generated.h"
 
+#define UE_API METAHUMANFACECONTOURTRACKER_API
+
 /** Face Contour Tracker Asset
 * 
 *   Contains trackers for different facial features
 *   Used in MetaHuman Identity and Performance assets
 * 
 **/
-UCLASS(BlueprintType)
-class METAHUMANFACECONTOURTRACKER_API UMetaHumanFaceContourTrackerAsset : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanFaceContourTrackerAsset : public UObject
 {
 	GENERATED_BODY()
 
@@ -25,10 +27,10 @@ public:
 
 	//~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	TSharedPtr<UE::NNE::IModelInstanceGPU> FaceDetector;
@@ -76,15 +78,15 @@ public:
 
 public:
 
-	bool CanProcess() const;
+	UE_API bool CanProcess() const;
 
-	void LoadTrackers(bool bInShowProgressNotification, TFunction<void(bool)>&& Callback);
+	UE_API void LoadTrackers(bool bInShowProgressNotification, TFunction<void(bool)>&& Callback);
 
-	void CancelLoadTrackers();
+	UE_API void CancelLoadTrackers();
 
-	bool LoadTrackersSynchronous();
+	UE_API bool LoadTrackersSynchronous();
 
-	bool IsLoadingTrackers() const;
+	UE_API bool IsLoadingTrackers() const;
 
 private:
 	UPROPERTY(Transient)
@@ -95,12 +97,14 @@ private:
 	TWeakPtr<class SNotificationItem> LoadNotification;
 	TSharedPtr<struct FStreamableHandle> TrackersLoadHandle;
 
-	TArray<TSoftObjectPtr<UNNEModelData>> GetTrackerModelData() const;
-	TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> GetTrackerModels() const;
-	bool SetTrackerModels();
+	UE_API TArray<TSoftObjectPtr<UNNEModelData>> GetTrackerModelData() const;
+	UE_API TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> GetTrackerModels() const;
+	UE_API bool SetTrackerModels();
 
-	TArray<FSoftObjectPath> GetTrackerModelDataAsSoftObjectPaths() const;
-	bool AreTrackerModelsLoaded() const;
+	UE_API TArray<FSoftObjectPath> GetTrackerModelDataAsSoftObjectPaths() const;
+	UE_API bool AreTrackerModelsLoaded() const;
 
-	bool CreateTrackerModels();
+	UE_API bool CreateTrackerModels();
 };
+
+#undef UE_API

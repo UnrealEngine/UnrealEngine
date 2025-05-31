@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class MUTABLETOOLS_API FMutableToolsModule : public IModuleInterface
+class FMutableToolsModule : public IModuleInterface
 {
 public:
 

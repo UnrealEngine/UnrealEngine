@@ -8,6 +8,8 @@
 
 #include "MetaHumanIdentityViewportSettings.generated.h"
 
+#define UE_API METAHUMANIDENTITY_API
+
 enum class EIdentityPoseType : uint8;
 
 /////////////////////////////////////////////////////
@@ -56,39 +58,39 @@ enum class EIdentityTreeNodeIdentifier
 	FaceTeethPose
 };
 
-UCLASS()
-class METAHUMANIDENTITY_API UMetaHumanIdentityViewportSettings
+UCLASS(MinimalAPI)
+class UMetaHumanIdentityViewportSettings
 	: public UMetaHumanViewportSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	UMetaHumanIdentityViewportSettings();
+	UE_API UMetaHumanIdentityViewportSettings();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleCurrentPoseVisibility(EABImageViewMode InView);
+	UE_API void ToggleCurrentPoseVisibility(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsCurrentPoseVisible(EABImageViewMode InView) const;
+	UE_API bool IsCurrentPoseVisible(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void ToggleTemplateMeshVisibility(EABImageViewMode InView);
+	UE_API void ToggleTemplateMeshVisibility(EABImageViewMode InView);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	bool IsTemplateMeshVisible(EABImageViewMode InView) const;
+	UE_API bool IsTemplateMeshVisible(EABImageViewMode InView) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void SetSelectedPromotedFrame(EIdentityPoseType InPoseType, int32 InPromotedFrameIndex);
+	UE_API void SetSelectedPromotedFrame(EIdentityPoseType InPoseType, int32 InPromotedFrameIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	int32 GetSelectedPromotedFrame(EIdentityPoseType InPoseType) const;
+	UE_API int32 GetSelectedPromotedFrame(EIdentityPoseType InPoseType) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	void SetFrameTimeForPose(EIdentityPoseType InPoseType, const FFrameTime& InFrameTime);
+	UE_API void SetFrameTimeForPose(EIdentityPoseType InPoseType, const FFrameTime& InFrameTime);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Viewport Settings")
-	FFrameTime GetFrameTimeForPose(EIdentityPoseType InPoseType) const;
+	UE_API FFrameTime GetFrameTimeForPose(EIdentityPoseType InPoseType) const;
 
 public:
 
@@ -103,3 +105,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Viewport Settings")
 	TMap<EABImageViewMode, FMetaHumanIdentityABViewportState> IdentityViewportState;
 };
+
+#undef UE_API

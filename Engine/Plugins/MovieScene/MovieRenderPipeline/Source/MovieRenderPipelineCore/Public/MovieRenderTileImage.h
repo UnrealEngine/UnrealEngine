@@ -7,13 +7,15 @@
 #include "ImagePixelData.h"
 #include "MovieRenderPipelineDataTypes.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /* Types
  *****************************************************************************/
 
 /**
  * Structure for a single tile.
  */
-struct MOVIERENDERPIPELINECORE_API FImageTilePlane
+struct FImageTilePlane
 {
 public:
 	/**
@@ -32,17 +34,17 @@ public:
 	 * @param InSizeX - Horizontal size of the tile.
 	 * @param InSizeY - Vertical size of the tile.
 	 */
-	void Init(int32 InSizeX, int32 InSizeY);
+	UE_API void Init(int32 InSizeX, int32 InSizeY);
 
 	/**
 	 * Zeroes the accumulation. Assumes the data is already allocated.
 	 */
-	void ZeroPlane();
+	UE_API void ZeroPlane();
 
 	/**
 	 * Frees the memory and resets the sizes
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Accumulate a single tile to this plane. The raw data must be the exact size of the tile. In general, SampleOffsetX/SampleOffsetY will be 0 or 1.
@@ -55,7 +57,7 @@ public:
 	 * @param InSampleOffsetX - Pixel offset of the tile (in X)
 	 * @param InSampleOffsetY - Pixel offset of the tile (in Y)
 	 */
-	void AccumulateSinglePlane(const TArray64<float>& InRawData, int32 InSizeX, int32 InSizeY, float InSampleWeight, int InSampleOffsetX, int InSampleOffsetY);
+	UE_API void AccumulateSinglePlane(const TArray64<float>& InRawData, int32 InSizeX, int32 InSizeY, float InSampleWeight, int InSampleOffsetX, int InSampleOffsetY);
 
 	/** Actual channel data*/
 	TArray64<float> ChannelData;
@@ -73,7 +75,7 @@ public:
 /**
  * Contains all the image planes for the tiles.
  */
-struct MOVIERENDERPIPELINECORE_API FImageTileAccumulator : MoviePipeline::IMoviePipelineAccumulator
+struct FImageTileAccumulator : MoviePipeline::IMoviePipelineAccumulator
 {
 public:
 	/**
@@ -99,19 +101,19 @@ public:
 	 * @param InNumTilesY - Num vertical tiles.
 	 * @param InNumChannels - Num Channels.
 	 */
-	void InitMemory(int InTileSizeX, int InTileSizeY, int InNumTilesX, int InNumTilesY, int InNumChannels);
+	UE_API void InitMemory(int InTileSizeX, int InTileSizeY, int InNumTilesX, int InNumTilesY, int InNumChannels);
 
 	/**
 	 * Initializes memory.
 	 *
 	 * Resets the memory to 0s so that we can start a new frame.
 	 */
-	void ZeroPlanes();
+	UE_API void ZeroPlanes();
 
 	/**
 	 * Resets the memory.
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Get the tile index in the ImagePlanes list.
@@ -120,7 +122,7 @@ public:
 	 * @param InTileY - Vertical tile.
 	 * @param InChannel - Channel index.
 	 */
-	int32 GetPlaneIndex(int32 InTileX, int32 InTileY, int32 InChannel) const;
+	UE_API int32 GetPlaneIndex(int32 InTileX, int32 InTileY, int32 InChannel) const;
 
 	/**
 	 * Get the data for the appropriate tile.
@@ -129,7 +131,7 @@ public:
 	 * @param InTileY - Vertical tile.
 	 * @param InChannel - Channel index.
 	 */
-	FImageTilePlane& AtPlaneData(int32 InTileX, int32 InTileY, int32 InChannel);
+	UE_API FImageTilePlane& AtPlaneData(int32 InTileX, int32 InTileY, int32 InChannel);
 
 	/**
 	 * Get the data for the appropriate tile.
@@ -138,7 +140,7 @@ public:
 	 * @param InTileY - Vertical tile.
 	 * @param InChannel - Channel index.
 	 */
-	const FImageTilePlane& AtPlaneData(int32 InTileX, int32 InTileY, int32 InChannel) const;
+	UE_API const FImageTilePlane& AtPlaneData(int32 InTileX, int32 InTileY, int32 InChannel) const;
 
 	/**
 	 * Given a tile and its subpixel offset, accumulate this tile to all of the image planes.
@@ -152,14 +154,14 @@ public:
 	 * @param InRawChannel - Which channel to accumulate to.
 	 * @param InSubpixelOffset - The offset, which affects which tiles get accumulated to.
 	 */
-	void AccumulateTile(const TArray64<float>& InRawData, int32 InRawSizeX, int32 InRawSizeY, int InRawChannel, FVector2D InSubpixelOffset);
+	UE_API void AccumulateTile(const TArray64<float>& InRawData, int32 InRawSizeX, int32 InRawSizeY, int InRawChannel, FVector2D InSubpixelOffset);
 
 	/**
 	 * Given the dstance from a sample, calculate the weight.
 	 *
 	 * @param InDistance - The distance from the sample to the pixel center.
 	 */
-	float CalcSampleWeight(float InDistance) const;
+	UE_API float CalcSampleWeight(float InDistance) const;
 
 	/**
 	 * Given a rendered tile, accumulate the data to the full size image.
@@ -169,7 +171,7 @@ public:
 	 * @param InTileY - Tile index in Y.
 	 * @param InSubPixelOffset - SubPixel offset, should be in the range [0,1)
 	 */
-	void AccumulatePixelData(const FImagePixelData& InPixelData, int32 InTileX, int32 InTileY, FVector2D InSubpixelOffset);
+	UE_API void AccumulatePixelData(const FImagePixelData& InPixelData, int32 InTileX, int32 InTileY, FVector2D InSubpixelOffset);
 
 	/**
 	 * After accumulation is finished, fetch the final image as bytes. In theory we don't need this, because we could
@@ -179,21 +181,21 @@ public:
 	 * 
 	 * @param FImagePixelData - Finished pixel data.
 	 */
-	void FetchFinalPixelDataByte(TArray64<FColor>& OutPixelData) const;
+	UE_API void FetchFinalPixelDataByte(TArray64<FColor>& OutPixelData) const;
 
 	/**
 	 * After accumulation is finished, fetch the final image as linear colors
 	 * 
 	 * @param FImagePixelData - Finished pixel data.
 	 */
-	void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
+	UE_API void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
 
 	/**
 	 * After accumulation is finished, fetch the final scale of each plane.
 	 * 
 	 * @param PlaneScale - Final scale for each plane.
 	 */
-	void FetchFinalPlaneScale(TArray<float>& PlaneScale) const;
+	UE_API void FetchFinalPlaneScale(TArray<float>& PlaneScale) const;
 
 	/**
 	 * Grab a single pixel from the full res tile and scale it by the appropriate Scale value.
@@ -203,7 +205,7 @@ public:
 	 * @param FullX - X position of the full res image.
 	 * @param FullY - Y position of the full res image.
 	 */
-	void FetchFullImageValue(float Rgba[4], const TArray<float>& PlaneScale, int32 FullX, int32 FullY) const;
+	UE_API void FetchFullImageValue(float Rgba[4], const TArray<float>& PlaneScale, int32 FullX, int32 FullY) const;
 
 public:
 	/** Width of each tile in pixels */
@@ -251,3 +253,4 @@ public:
 };
 
 
+#undef UE_API

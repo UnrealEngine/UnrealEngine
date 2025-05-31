@@ -11,6 +11,8 @@
 #include "TransformTypes.h"
 #include "HarvestInstancesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEDITORONLYEXP_API
+
 class UStaticMesh;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
@@ -20,28 +22,28 @@ class UMaterialInterface;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UHarvestInstancesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UHarvestInstancesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
-	virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
 	
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 /**
  * Settings for the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UHarvestInstancesToolSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UHarvestInstancesToolSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -65,8 +67,8 @@ enum class EHarvestInstancesToolOutputType
 /**
  * Output Settings for the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UHarvestInstancesTool_OutputSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UHarvestInstancesTool_OutputSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -104,20 +106,20 @@ public:
 /**
  * UHarvestInstancesTool 
  */
-UCLASS()
-class MESHMODELINGTOOLSEDITORONLYEXP_API UHarvestInstancesTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UHarvestInstancesTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
-	UHarvestInstancesTool();
+	UE_API UHarvestInstancesTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -132,7 +134,7 @@ public:
 
 protected:
 
-	void OnParametersUpdated();
+	UE_API void OnParametersUpdated();
 
 
 	struct FSourceMesh
@@ -164,10 +166,12 @@ protected:
 
 protected:
 
-	void InitializeInstanceSets();
-	void UpdateInstanceSets();
+	UE_API void InitializeInstanceSets();
+	UE_API void UpdateInstanceSets();
 
-	void EmitResults();
+	UE_API void EmitResults();
 
-	void UpdateWarningMessages();
+	UE_API void UpdateWarningMessages();
 };
+
+#undef UE_API

@@ -13,19 +13,21 @@
 
 #include "SupressWarnings.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 class UNeuralNetwork;
 
 namespace UE::MetaHuman::Pipeline
 {
 #if WITH_DEV_AUTOMATION_TESTS
-	class METAHUMANPIPELINE_API FHyprsenseTestNode : public FNode
+	class FHyprsenseTestNode : public FNode
 	{
 	public:
 
-		FHyprsenseTestNode(const FString& InName);
-		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-		virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API FHyprsenseTestNode(const FString& InName);
+		UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 		FString InJsonFilePath;
 		FString OutJsonFilePath;
@@ -41,3 +43,5 @@ namespace UE::MetaHuman::Pipeline
 	};
 #endif
 }
+
+#undef UE_API

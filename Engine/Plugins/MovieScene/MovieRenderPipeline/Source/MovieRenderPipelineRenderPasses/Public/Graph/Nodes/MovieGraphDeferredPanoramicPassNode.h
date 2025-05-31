@@ -6,36 +6,38 @@
 #include "MoviePipelinePanoramicBlenderBase.h"
 #include "MovieGraphDeferredPanoramicPassNode.generated.h"
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphDeferredPanoramicNode final : public UMovieGraphImagePassBaseNode
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphDeferredPanoramicNode final : public UMovieGraphImagePassBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphDeferredPanoramicNode();
+	UE_API UMovieGraphDeferredPanoramicNode();
 
 	// UMovieGraphImagePassBaseNode Interface
-	virtual FEngineShowFlags GetShowFlags() const override;
-	virtual EViewModeIndex GetViewModeIndex() const override;
-	virtual FString GetRendererNameImpl() const override;
-	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
-	virtual bool GetWriteAllSamples() const override;
-	virtual int32 GetNumSpatialSamples() const override;
-	virtual bool GetDisableToneCurve() const override;
-	virtual bool GetAllowOCIO() const override;
+	UE_API virtual FEngineShowFlags GetShowFlags() const override;
+	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
+	UE_API virtual FString GetRendererNameImpl() const override;
+	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
+	UE_API virtual bool GetWriteAllSamples() const override;
+	UE_API virtual int32 GetNumSpatialSamples() const override;
+	UE_API virtual bool GetDisableToneCurve() const override;
+	UE_API virtual bool GetAllowOCIO() const override;
 	virtual bool GetOverrideAntiAliasing() const override { return bOverride_AntiAliasingMethod; }
-	virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
+	UE_API virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
 	virtual bool GetEnableHistoryPerTile() const { return bAllocateHistoryPerPane; }
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphNode Interface
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 	// ~UMovieGraphNode Interface
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -156,3 +158,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "View Mode", meta = (EditCondition = "bOverride_ViewModeIndex", InvalidEnumValues = "VMI_PathTracing,VMI_VisualizeBuffer,VMI_Unknown"))
 	TEnumAsByte<EViewModeIndex> ViewModeIndex;
 };
+
+#undef UE_API

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -45,9 +45,9 @@ public:
 
 	virtual TSharedPtr<ISequencer> GetSequencer() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual bool IsToolTabVisible() const = 0;
-	SEQUENCENAVIGATOR_API virtual void ShowHideToolTab(const bool bInVisible) = 0;
-	SEQUENCENAVIGATOR_API virtual void ToggleToolTabVisible() = 0;
+	virtual bool IsToolTabVisible() const = 0;
+	virtual void ShowHideToolTab(const bool bInVisible) = 0;
+	virtual void ToggleToolTabVisible() = 0;
 
 	virtual void ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate) const = 0;
 

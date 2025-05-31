@@ -6,6 +6,8 @@
 #include "CameraCalibration.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 
 namespace UE
 {
@@ -22,7 +24,7 @@ namespace UE::MetaHuman::Pipeline
 
 	class FUEImageDataType;
 
-	class METAHUMANPIPELINE_API FDepthMapDiagnosticsNode : public FNode
+	class FDepthMapDiagnosticsNode : public FNode
 	{
 	public:
 
@@ -35,11 +37,11 @@ namespace UE::MetaHuman::Pipeline
 			FailedToFindCalibration
 		};
 
-		FDepthMapDiagnosticsNode(const FString& InName);
+		UE_API FDepthMapDiagnosticsNode(const FString& InName);
 
-		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-		virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+		UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	private:
 
@@ -48,3 +50,5 @@ namespace UE::MetaHuman::Pipeline
 
 
 }
+
+#undef UE_API

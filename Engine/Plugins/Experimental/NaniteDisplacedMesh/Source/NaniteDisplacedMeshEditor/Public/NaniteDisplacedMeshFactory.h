@@ -5,23 +5,25 @@
 #include "Factories/Factory.h"
 #include "NaniteDisplacedMeshFactory.generated.h"
 
+#define UE_API NANITEDISPLACEDMESHEDITOR_API
+
 class UNaniteDisplacedMesh;
 struct FNaniteDisplacedMeshParams;
 struct FValidatedNaniteDisplacedMeshParams;
 
 #define NANITE_DISPLACED_MESH_ID_VERSION 3
 
-UCLASS(hidecategories = Object)
-class NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMeshFactory : public UFactory
+UCLASS(MinimalAPI, hidecategories = Object)
+class UNaniteDisplacedMeshFactory : public UFactory
 {
 	GENERATED_BODY()
 
 public:
-	UNaniteDisplacedMeshFactory();
+	UE_API UNaniteDisplacedMeshFactory();
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	static UNaniteDisplacedMesh* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	static UE_API UNaniteDisplacedMesh* StaticFactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
 
 	bool bCreateReadOnlyAsset = false;
 };
@@ -72,3 +74,5 @@ NANITEDISPLACEDMESHEDITOR_API FGuid GetAggregatedId(const UNaniteDisplacedMesh& 
 
 NANITEDISPLACEDMESHEDITOR_API FString GetAggregatedIdString(const FNaniteDisplacedMeshParams& DisplacedMeshParams);
 NANITEDISPLACEDMESHEDITOR_API FString GetAggregatedIdString(const UNaniteDisplacedMesh& DisplacedMesh);
+
+#undef UE_API

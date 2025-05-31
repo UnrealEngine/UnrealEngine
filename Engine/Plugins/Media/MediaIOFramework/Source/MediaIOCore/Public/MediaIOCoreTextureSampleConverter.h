@@ -4,6 +4,8 @@
 
 #include "IMediaTextureSampleConverter.h"
 
+#define UE_API MEDIAIOCORE_API
+
 class FMediaIOCoreTextureSampleBase;
 
 
@@ -16,7 +18,7 @@ class FMediaIOCoreTextureSampleBase;
  * @note: Don't forget to call FMediaIOTextureSampleConverter::Convert(...) from the child classes
  *        to trigger JITR pipeline. This is the place where late sample picking is actually happens.
  */
-class MEDIAIOCORE_API FMediaIOCoreTextureSampleConverter
+class FMediaIOCoreTextureSampleConverter
 	: public IMediaTextureSampleConverter
 {
 public:
@@ -25,12 +27,12 @@ public:
 
 public:
 	/** Configures settings to convert incoming sample */
-	virtual void Setup(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
+	UE_API virtual void Setup(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
 
 public:
 	//~ Begin IMediaTextureSampleConverter interface
-	virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
-	virtual uint32 GetConverterInfoFlags() const override;
+	UE_API virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
+	UE_API virtual uint32 GetConverterInfoFlags() const override;
 	//~ End IMediaTextureSampleConverter interface
 
 protected:
@@ -38,3 +40,5 @@ protected:
 	/** Proxy sample for JITR */
 	TWeakPtr<FMediaIOCoreTextureSampleBase> JITRProxySample;
 };
+
+#undef UE_API

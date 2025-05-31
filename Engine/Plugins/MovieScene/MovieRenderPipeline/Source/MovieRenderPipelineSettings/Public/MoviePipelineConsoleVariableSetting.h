@@ -14,8 +14,8 @@
 
 class IMovieSceneConsoleVariableTrackInterface;
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINESETTINGS_API UMoviePipelineConsoleVariableSetting : public UMoviePipelineSetting
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineConsoleVariableSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
@@ -23,33 +23,33 @@ public:
 public:
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "ConsoleVariableSettingDisplayName", "Console Variables"); }
-	virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
+	MOVIERENDERPIPELINESETTINGS_API virtual FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 
 	/**
 	 * Returns the value of the given console variable within the presets for this setting. If none of the presets contain
 	 * this cvar, an empty string is returned.
 	 */
-    FString ResolvePresetValue(const FString& InCVarName) const;
+    MOVIERENDERPIPELINESETTINGS_API FString ResolvePresetValue(const FString& InCVarName) const;
 
 	/**
 	 * Returns the value of the console variable if the given entry were to be disabled in this setting. Searches other
 	 * override cvars first, then presets, and lastly the startup value.
 	 */
-	FString ResolveDisabledValue(const FMoviePipelineConsoleVariableEntry& InEntry) const;
+	MOVIERENDERPIPELINESETTINGS_API FString ResolveDisabledValue(const FMoviePipelineConsoleVariableEntry& InEntry) const;
 
 	/* Returns the console variable entry at the specified index, else nullptr if the index is invalid. */
-	FMoviePipelineConsoleVariableEntry* GetCVarAtIndex(const int32 InIndex);
+	MOVIERENDERPIPELINESETTINGS_API FMoviePipelineConsoleVariableEntry* GetCVarAtIndex(const int32 InIndex);
 #endif
 	virtual bool IsValidOnShots() const override { return true; }
 	virtual bool IsValidOnPrimary() const override { return true; }
-	virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
-	virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
+	MOVIERENDERPIPELINESETTINGS_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
+	MOVIERENDERPIPELINESETTINGS_API virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
 
 	// This needs to be higher priority than the Game Override setting so that the values the user specifies for cvars here are the ones actually applied during renders
 	// otherwise the Scalability Settings of the Game Override setting can change values away from what the user expects.
 	virtual int32 GetPriority() const override { return 1; }
 protected:
-	void ApplyCVarSettings(const bool bOverrideValues);
+	MOVIERENDERPIPELINESETTINGS_API void ApplyCVarSettings(const bool bOverrideValues);
 
 public:
 	// Note that the interface is used here instead of directly using UConsoleVariablesAsset in order to not
@@ -82,7 +82,7 @@ public:
 	 * console variables need to be updated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	TArray<FMoviePipelineConsoleVariableEntry> GetConsoleVariables() const;
+	MOVIERENDERPIPELINESETTINGS_API TArray<FMoviePipelineConsoleVariableEntry> GetConsoleVariables() const;
 	
 	/**
 	 * Removes the console variable override with the specified name. If more than one with the same name exists, the
@@ -90,7 +90,7 @@ public:
 	 * @param bRemoveAllInstances Remove all console variables overrides with the given name (not just the last one)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool RemoveConsoleVariable(const FString& Name, const bool bRemoveAllInstances = false);
+	MOVIERENDERPIPELINESETTINGS_API bool RemoveConsoleVariable(const FString& Name, const bool bRemoveAllInstances = false);
 
 	/**
 	 * Adds a console variable override with the given name and value if one does not already exist. If the console
@@ -99,7 +99,7 @@ public:
 	 * @see AddConsoleVariable()
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool AddOrUpdateConsoleVariable(const FString& Name, const float Value);
+	MOVIERENDERPIPELINESETTINGS_API bool AddOrUpdateConsoleVariable(const FString& Name, const float Value);
 
 	/**
 	 * Adds a console variable override with the given name and value, and will add a duplicate if one with the provided
@@ -107,7 +107,7 @@ public:
 	 * @see AddOrUpdateConsoleVariable()
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool AddConsoleVariable(const FString& Name, const float Value);
+	MOVIERENDERPIPELINESETTINGS_API bool AddConsoleVariable(const FString& Name, const float Value);
 
 	/**
 	 * Updates the enable state of the console variable override with the provided name. If there are duplicate cvars
@@ -115,11 +115,11 @@ public:
 	 * successful, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
-	bool UpdateConsoleVariableEnableState(const FString& Name, const bool bIsEnabled);
+	MOVIERENDERPIPELINESETTINGS_API bool UpdateConsoleVariableEnableState(const FString& Name, const bool bIsEnabled);
 
 private:
 	/** Merge together preset and override cvars into MergedConsoleVariables. Discards result of a prior merge (if any). */
-	void MergeInPresetConsoleVariables();
+	MOVIERENDERPIPELINESETTINGS_API void MergeInPresetConsoleVariables();
 
 private:
 	/**

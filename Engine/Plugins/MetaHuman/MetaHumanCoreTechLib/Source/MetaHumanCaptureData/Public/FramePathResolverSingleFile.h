@@ -4,17 +4,19 @@
 
 #include "IFramePathResolver.h"
 
+#define UE_API METAHUMANCAPTUREDATA_API
+
 namespace UE::MetaHuman
 {
 
 /** Always resolves to the same file path */
-class METAHUMANCAPTUREDATA_API FFramePathResolverSingleFile : public IFramePathResolver
+class FFramePathResolverSingleFile : public IFramePathResolver
 {
 public:
-	explicit FFramePathResolverSingleFile(FString InFilePath);
-	virtual ~FFramePathResolverSingleFile() override;
+	UE_API explicit FFramePathResolverSingleFile(FString InFilePath);
+	UE_API virtual ~FFramePathResolverSingleFile() override;
 
-	virtual FString ResolvePath(int32 InFrameNumber) const override;
+	UE_API virtual FString ResolvePath(int32 InFrameNumber) const override;
 
 private:
 	FString FilePath;
@@ -22,3 +24,4 @@ private:
 
 }
 
+#undef UE_API

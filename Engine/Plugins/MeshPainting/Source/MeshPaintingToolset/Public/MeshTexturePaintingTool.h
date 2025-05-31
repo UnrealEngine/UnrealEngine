@@ -8,6 +8,8 @@
 #include "MeshPaintInteractions.h"
 #include "MeshTexturePaintingTool.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 enum class EMeshPaintModeAction : uint8;
 enum class EToolShutdownType : uint8;
 class FScopedTransaction;
@@ -23,14 +25,14 @@ struct FToolBuilderState;
 /**
  * Builder for the texture color mesh paint tool.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureColorPaintingToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UMeshTextureColorPaintingToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	TWeakObjectPtr<UMeshToolManager> SharedMeshToolData;
 };
@@ -38,14 +40,14 @@ public:
 /**
  * Builder for the texture asset mesh paint tool.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureAssetPaintingToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UMeshTextureAssetPaintingToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	TWeakObjectPtr<UMeshToolManager> SharedMeshToolData;
 };
@@ -54,8 +56,8 @@ public:
 /**
  * Base class for mesh texture paint properties.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTexturePaintingToolProperties : public UMeshPaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshTexturePaintingToolProperties : public UMeshPaintingToolProperties
 {
 	GENERATED_BODY()
 
@@ -96,8 +98,8 @@ public:
 /**
  * Class for texture color paint properties.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureColorPaintingToolProperties : public UMeshTexturePaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshTextureColorPaintingToolProperties : public UMeshTexturePaintingToolProperties
 {
 	GENERATED_BODY()
 
@@ -110,8 +112,8 @@ public:
 /**
  * Class for texture asset paint properties.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureAssetPaintingToolProperties : public UMeshTexturePaintingToolProperties
+UCLASS(MinimalAPI)
+class UMeshTextureAssetPaintingToolProperties : public UMeshTexturePaintingToolProperties
 {
 	GENERATED_BODY()
 
@@ -129,64 +131,64 @@ public:
 /**
  * Base class for mesh texture painting tool.
  */
-UCLASS(Abstract)
-class MESHPAINTINGTOOLSET_API UMeshTexturePaintingTool : public UBaseBrushTool, public IMeshPaintSelectionInterface
+UCLASS(MinimalAPI, Abstract)
+class UMeshTexturePaintingTool : public UBaseBrushTool, public IMeshPaintSelectionInterface
 {
 	GENERATED_BODY()
 
 public:
-	UMeshTexturePaintingTool();
+	UE_API UMeshTexturePaintingTool();
 
 	DECLARE_DELEGATE_OneParam(FOnPaintingFinishedDelegate, UMeshComponent*);
 	FOnPaintingFinishedDelegate& OnPaintingFinished() { return OnPaintingFinishedDelegate; }
 
-	void FloodCurrentPaintTexture();
+	UE_API void FloodCurrentPaintTexture();
 
 	virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const {}
 	virtual int32 GetSelectedUVChannel(UMeshComponent const* InMeshComponent) const { return 0; }
 
 protected:
 	// Begin UInteractiveTool Interface.
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual	bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-	virtual double EstimateMaximumTargetDimension() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual	bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual double EstimateMaximumTargetDimension() override;
 	// End UInteractiveTool Interface.
 
-	FPaintTexture2DData* GetPaintTargetData(const UTexture2D* InTexture);
-	FPaintTexture2DData* AddPaintTargetData(UTexture2D* InTexture);
+	UE_API FPaintTexture2DData* GetPaintTargetData(const UTexture2D* InTexture);
+	UE_API FPaintTexture2DData* AddPaintTargetData(UTexture2D* InTexture);
 	
-	void SetAllTextureOverrides();
-	void ClearAllTextureOverrides();
+	UE_API void SetAllTextureOverrides();
+	UE_API void ClearAllTextureOverrides();
 
 	virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const { return nullptr; }
 	virtual void CacheTexturePaintData() {}
 	virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const { return false; }
 
 private:
-	void CacheSelectionData();
-	void AddTextureOverrideToComponent(FPaintTexture2DData& TextureData, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter* MeshPaintAdapter = nullptr);
-	double CalculateTargetEdgeLength(int TargetTriCount);
-	void StartPaintingTexture(UMeshComponent* InMeshComponent, const IMeshPaintComponentAdapter& GeometryInfo);
-	void UpdateResult();
-	void GatherTextureTriangles(IMeshPaintComponentAdapter* Adapter, int32 TriangleIndex, const int32 VertexIndices[3], TArray<FTexturePaintTriangleInfo>* TriangleInfo, TArray<FTexturePaintMeshSectionInfo>* SectionInfos, int32 UVChannelIndex);
-	bool Paint(const FVector& InRayOrigin, const FVector& InRayDirection);
-	bool Paint(const TArrayView<TPair<FVector, FVector>>& Rays);
-	void PaintTexture(FMeshPaintParameters& InParams, int32 UVChannel, TArray<FTexturePaintTriangleInfo>& InInfluencedTriangles, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter& GeometryInfo, FMeshPaintParameters* LastParams = nullptr);
-	bool PaintInternal(const TArrayView<TPair<FVector, FVector>>& Rays, EMeshPaintModeAction PaintAction, float PaintStrength);
-	void FinishPaintingTexture();
-	void FinishPainting();
+	UE_API void CacheSelectionData();
+	UE_API void AddTextureOverrideToComponent(FPaintTexture2DData& TextureData, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter* MeshPaintAdapter = nullptr);
+	UE_API double CalculateTargetEdgeLength(int TargetTriCount);
+	UE_API void StartPaintingTexture(UMeshComponent* InMeshComponent, const IMeshPaintComponentAdapter& GeometryInfo);
+	UE_API void UpdateResult();
+	UE_API void GatherTextureTriangles(IMeshPaintComponentAdapter* Adapter, int32 TriangleIndex, const int32 VertexIndices[3], TArray<FTexturePaintTriangleInfo>* TriangleInfo, TArray<FTexturePaintMeshSectionInfo>* SectionInfos, int32 UVChannelIndex);
+	UE_API bool Paint(const FVector& InRayOrigin, const FVector& InRayDirection);
+	UE_API bool Paint(const TArrayView<TPair<FVector, FVector>>& Rays);
+	UE_API void PaintTexture(FMeshPaintParameters& InParams, int32 UVChannel, TArray<FTexturePaintTriangleInfo>& InInfluencedTriangles, UMeshComponent* MeshComponent, const IMeshPaintComponentAdapter& GeometryInfo, FMeshPaintParameters* LastParams = nullptr);
+	UE_API bool PaintInternal(const TArrayView<TPair<FVector, FVector>>& Rays, EMeshPaintModeAction PaintAction, float PaintStrength);
+	UE_API void FinishPaintingTexture();
+	UE_API void FinishPainting();
 
 protected:
 	/** Textures eligible for painting retrieved from the current selection */
@@ -234,27 +236,27 @@ private:
  * Behavior should be similar to vertex painting (per instance painting stored on components).
  * But painting texture colors instead of vertex colors is a better fit for very dense mesh types such as used by nanite.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureColorPaintingTool : public UMeshTexturePaintingTool
+UCLASS(MinimalAPI)
+class UMeshTextureColorPaintingTool : public UMeshTexturePaintingTool
 {
 	GENERATED_BODY()
 
 public:
-	UMeshTextureColorPaintingTool();
+	UE_API UMeshTextureColorPaintingTool();
 
 protected:
 	// Begin UInteractiveTool Interface.
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 	// End UInteractiveTool Interface.
 
 	// Begin UMeshTexturePaintingTool Interface.
 	virtual bool AllowsMultiselect() const override { return true; }
-	virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
-	virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const override;
-	virtual int32 GetSelectedUVChannel(UMeshComponent const* InMeshComponent) const override;
-	virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
-	virtual void CacheTexturePaintData() override;
-	virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
+	UE_API virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual int32 GetSelectedUVChannel(UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
+	UE_API virtual void CacheTexturePaintData() override;
+	UE_API virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const override;
 	// End UMeshTexturePaintingTool Interface.
 
 private:
@@ -270,41 +272,43 @@ private:
  * This paints to texture assets directly from the mesh.
  * The texture asset to paint is selected from the ones referenced in the mesh component's materials.
  */
-UCLASS()
-class MESHPAINTINGTOOLSET_API UMeshTextureAssetPaintingTool : public UMeshTexturePaintingTool
+UCLASS(MinimalAPI)
+class UMeshTextureAssetPaintingTool : public UMeshTexturePaintingTool
 {
 	GENERATED_BODY()
 
 public:
-	UMeshTextureAssetPaintingTool();
+	UE_API UMeshTextureAssetPaintingTool();
 	
 	/** Change selected texture to previous or next available. */
-	void CycleTextures(int32 Direction);
+	UE_API void CycleTextures(int32 Direction);
 
 	/** Get the selected paint texture, and return the modified overriden texture if currently painting. */
-	UTexture* GetSelectedPaintTextureWithOverride() const;
+	UE_API UTexture* GetSelectedPaintTextureWithOverride() const;
 
 	/** Returns true if asset shouldn't be shown in UI because it is not in our paintable texture array. */
-	bool ShouldFilterTextureAsset(const FAssetData& AssetData) const;
+	UE_API bool ShouldFilterTextureAsset(const FAssetData& AssetData) const;
 
-	virtual int32 GetSelectedUVChannel(UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual int32 GetSelectedUVChannel(UMeshComponent const* InMeshComponent) const override;
 
 protected:
 	// Begin UInteractiveTool Interface.
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 	// End UInteractiveTool Interface.
 
 	// Begin UMeshTexturePaintingTool Interface.
 	virtual bool AllowsMultiselect() const override { return true; }
-	virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-	virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const override;
-	virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
-	virtual void CacheTexturePaintData() override;
-	virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual UTexture2D* GetSelectedPaintTexture(UMeshComponent const* InMeshComponent) const override;
+	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
+	UE_API virtual void CacheTexturePaintData() override;
+	UE_API virtual bool CanPaintTextureToComponent(UTexture* InTexture, UMeshComponent const* InMeshComponent) const override;
 	// End UMeshTexturePaintingTool Interface.
 
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshTextureAssetPaintingToolProperties> AssetProperties;
 };
+
+#undef UE_API

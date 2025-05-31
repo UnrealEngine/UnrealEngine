@@ -8,11 +8,13 @@
 
 #include "DataflowSCommentNode.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 //
 // SDataflowEdNodeComment
 //
 
-class DATAFLOWEDITOR_API SDataflowEdNodeComment : public SGraphNodeComment
+class SDataflowEdNodeComment : public SGraphNodeComment
 {
 	typedef SGraphNodeComment Super;
 
@@ -27,7 +29,7 @@ public:
 // Action to add a node to the graph
 //
 USTRUCT()
-struct DATAFLOWEDITOR_API FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode : public FEdGraphSchemaAction
+struct FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode : public FEdGraphSchemaAction
 {
 	GENERATED_USTRUCT_BODY();
 
@@ -38,11 +40,13 @@ public:
 
 	FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode() {}
 
-	static TSharedPtr<FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode> CreateAction(UEdGraph* ParentGraph, const TSharedPtr<SGraphEditor>& GraphEditor);
+	static UE_API TSharedPtr<FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode> CreateAction(UEdGraph* ParentGraph, const TSharedPtr<SGraphEditor>& GraphEditor);
 
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	UE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	TSharedPtr<SGraphEditor> GraphEditor;
 };
+
+#undef UE_API

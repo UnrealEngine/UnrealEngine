@@ -11,10 +11,12 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API USDSTAGEEDITORVIEWMODELS_API
+
 using FUsdPrimViewModelRef = TSharedRef<class FUsdPrimViewModel>;
 using FUsdPrimViewModelPtr = TSharedPtr<class FUsdPrimViewModel>;
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdPrimModel : public TSharedFromThis<FUsdPrimModel>
+class FUsdPrimModel : public TSharedFromThis<FUsdPrimModel>
 {
 public:
 	FText GetName() const
@@ -50,34 +52,34 @@ public:
 	bool bIsVisible = true;
 };
 
-class USDSTAGEEDITORVIEWMODELS_API FUsdPrimViewModel : public IUsdTreeViewItem
+class FUsdPrimViewModel : public IUsdTreeViewItem
 {
 public:
-	FUsdPrimViewModel(FUsdPrimViewModel* InParentItem, const UE::FUsdStageWeak& InUsdStage, const UE::FUsdPrim& InPrim = {});
+	UE_API FUsdPrimViewModel(FUsdPrimViewModel* InParentItem, const UE::FUsdStageWeak& InUsdStage, const UE::FUsdPrim& InPrim = {});
 
-	TArray<FUsdPrimViewModelRef>& UpdateChildren();
+	UE_API TArray<FUsdPrimViewModelRef>& UpdateChildren();
 
-	void SetIsExpanded(bool bNewIsExpanded);
-	bool ShouldGenerateChildren() const;
-	void FillChildren();
+	UE_API void SetIsExpanded(bool bNewIsExpanded);
+	UE_API bool ShouldGenerateChildren() const;
+	UE_API void FillChildren();
 
-	void RefreshData(bool bRefreshChildren);
+	UE_API void RefreshData(bool bRefreshChildren);
 
-	bool HasVisibilityAttribute() const;
-	void ToggleVisibility();
-	void TogglePayload();
+	UE_API bool HasVisibilityAttribute() const;
+	UE_API void ToggleVisibility();
+	UE_API void TogglePayload();
 
-	void ApplySchema(FName SchemaName);
-	bool CanApplySchema(FName SchemaName) const;
-	void RemoveSchema(FName SchemaName);
-	bool CanRemoveSchema(FName SchemaName) const;
+	UE_API void ApplySchema(FName SchemaName);
+	UE_API bool CanApplySchema(FName SchemaName) const;
+	UE_API void RemoveSchema(FName SchemaName);
+	UE_API bool CanRemoveSchema(FName SchemaName) const;
 
 	// Returns true if this prim has at least one spec on the stage's local layer stack
-	bool HasSpecsOnLocalLayer() const;
-	bool HasReferencesOnLocalLayer() const;
-	bool HasPayloadsOnLocalLayer() const;
+	UE_API bool HasSpecsOnLocalLayer() const;
+	UE_API bool HasReferencesOnLocalLayer() const;
+	UE_API bool HasPayloadsOnLocalLayer() const;
 
-	void DefinePrim(const TCHAR* PrimName);
+	UE_API void DefinePrim(const TCHAR* PrimName);
 
 	/** Delegate for hooking up an inline editable text block to be notified that a rename is requested. */
 	DECLARE_DELEGATE(FOnRenameRequest);
@@ -86,8 +88,8 @@ public:
 	FOnRenameRequest RenameRequestEvent;
 
 public:
-	void ClearReferences();
-	void ClearPayloads();
+	UE_API void ClearReferences();
+	UE_API void ClearPayloads();
 
 public:
 	UE::FUsdStageWeak UsdStage;
@@ -103,3 +105,5 @@ public:
 private:
 	bool bIsExpanded = false;	 // Set by our parent tree, controls whether we generate grandchildren or not
 };
+
+#undef UE_API

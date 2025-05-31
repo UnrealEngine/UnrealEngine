@@ -5,6 +5,8 @@
 #include "HAL/Platform.h"
 #include "MuR/RefCounted.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 	// Forward declarations
@@ -19,7 +21,7 @@ namespace mu
 
 
     //! %Base class for all graphs used in the source data to define models and transforms.
-	class MUTABLETOOLS_API Node : public RefCounted
+	class Node : public RefCounted
 	{
 	public:
 
@@ -190,8 +192,8 @@ namespace mu
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 		/** Set the opaque context returned in messages in the compiler log. */
-		void SetMessageContext(const void* context);
-		const void* GetMessageContext() const;
+		UE_API void SetMessageContext(const void* context);
+		UE_API const void* GetMessageContext() const;
 
 		//-----------------------------------------------------------------------------------------
         // Interface pattern
@@ -207,10 +209,12 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	using FNodeType = Node::FNodeType;
 }
+
+#undef UE_API

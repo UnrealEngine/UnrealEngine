@@ -69,7 +69,7 @@ namespace GeometryFlow
 		}
 
 
-		GEOMETRYFLOWCORE_API bool CanMake(const FName NodeTypeName) const
+		bool CanMake(const FName NodeTypeName) const
 		{
 			return Factories.Contains(NodeTypeName);
 		}
@@ -86,7 +86,7 @@ namespace GeometryFlow
 			return Result;
 		}
 
-		GEOMETRYFLOWCORE_API const TMap<const FName, FNodeFactory::FNodeFactoryInfo>& GetFactories() const { return Factories;}
+		const TMap<const FName, FNodeFactory::FNodeFactoryInfo>& GetFactories() const { return Factories;}
 
 	protected:
 

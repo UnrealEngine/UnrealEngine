@@ -5,6 +5,8 @@
 #include "RemoteSessionChannel.h"
 #include "UObject/GCObject.h"
 
+#define UE_API REMOTESESSION_API
+
 enum class ERemoteSessionChannelMode : int32;
 
 class FBackChannelOSCMessage;
@@ -16,17 +18,17 @@ class UMaterialInstanceDynamic;
 class ISceneViewExtension;
 class IBackChannelPacket;
 
-class REMOTESESSION_API FRemoteSessionARCameraChannel :
+class FRemoteSessionARCameraChannel :
 	public IRemoteSessionChannel,
 	public FGCObject
 {
 public:
 
-	FRemoteSessionARCameraChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
+	UE_API FRemoteSessionARCameraChannel(ERemoteSessionChannelMode InRole, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection);
 
-	~FRemoteSessionARCameraChannel();
+	UE_API ~FRemoteSessionARCameraChannel();
 
-	virtual void Tick(const float InDeltaTime) override;
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	/* Begin IRemoteSessionChannel implementation */
 	static const TCHAR* StaticType() { return TEXT("FRemoteSessionARCameraChannel"); }
@@ -34,22 +36,22 @@ public:
 	/* End IRemoteSessionChannel implementation */
 
 	/** Returns the post process material to render with. The textures are set on the fly */
-	UMaterialInterface* GetPostProcessMaterial() const;
+	UE_API UMaterialInterface* GetPostProcessMaterial() const;
 
 protected:
 	/** Sends the most recent compressed AR camera image to the remote */
-	void SendARCameraImage();
+	UE_API void SendARCameraImage();
 	/** Compresses in the background and queues for sending */
-	void QueueARCameraImage();
+	UE_API void QueueARCameraImage();
 
 	/** Handles data coming from the client */
-	void ReceiveARCameraImage(IBackChannelPacket& Message);
+	UE_API void ReceiveARCameraImage(IBackChannelPacket& Message);
 
 	/** Updates the next texture to be rendered */
-	void UpdateRenderingTexture();
+	UE_API void UpdateRenderingTexture();
 
 	//~ FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FRemoteSessionARCameraChannel");
@@ -103,8 +105,10 @@ private:
 	FDelegateHandle MessageCallbackHandle;
 };
 
-class REMOTESESSION_API FRemoteSessionARCameraChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
+class FRemoteSessionARCameraChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
 {
 public:
-	virtual TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection) const override;
+	UE_API virtual TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection) const override;
 };
+
+#undef UE_API

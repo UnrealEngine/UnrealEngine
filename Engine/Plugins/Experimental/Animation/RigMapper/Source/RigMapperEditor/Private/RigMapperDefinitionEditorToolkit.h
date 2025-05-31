@@ -8,6 +8,8 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "EditorUndoClient.h"
 
+#define UE_API RIGMAPPEREDITOR_API
+
 enum class ERigMapperNodeType : uint8;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
@@ -15,19 +17,19 @@ class SRigMapperDefinitionGraphEditor;
 /**
  * The toolkit for the URigMapperDefinition asset editor
  */
-class RIGMAPPEREDITOR_API FRigMapperDefinitionEditorToolkit : public FAssetEditorToolkit, 
+class FRigMapperDefinitionEditorToolkit : public FAssetEditorToolkit, 
 	public FSelfRegisteringEditorUndoClient
 {
 public:
-	void Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost);
+	UE_API void Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost);
 
 	//~ FAssetEditorToolkit Interface
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	UE_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	UE_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	UE_API virtual FName GetToolkitFName() const override;
+	UE_API virtual FText GetBaseToolkitName() const override;
+	UE_API virtual FString GetWorldCentricTabPrefix() const override;
+	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	//~ IToolkit interface
 
 	class FDetailsViewCustomization : public IDetailCustomization
@@ -44,23 +46,23 @@ public:
 	};
 	
 private:
-	TSharedRef<SDockTab> SpawnGraphTab(const FSpawnTabArgs& SpawnTabArgs);
-	TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
-	TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnGraphTab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
 
-	bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
-	void HandleFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
-	void HandleRigMapperDefinitionLoaded();
-	void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
+	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
+	UE_API void HandleFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void HandleRigMapperDefinitionLoaded();
+	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
-	void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
+	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
 
 private:
-	static const FName DefinitionEditorGraphTabId;
-	static const FName DefinitionEditorStructureTabId;
-	static const FName DefinitionEditorDetailsTabId;
+	static UE_API const FName DefinitionEditorGraphTabId;
+	static UE_API const FName DefinitionEditorStructureTabId;
+	static UE_API const FName DefinitionEditorDetailsTabId;
 
-	static const TMap<FName, ERigMapperNodeType> PropertyNameToNodeTypeMapping;
+	static UE_API const TMap<FName, ERigMapperNodeType> PropertyNameToNodeTypeMapping;
 	
 	TObjectPtr<URigMapperDefinition> Definition;
 
@@ -68,3 +70,5 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
 };
+
+#undef UE_API

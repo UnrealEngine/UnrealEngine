@@ -6,6 +6,8 @@
 #include "Math/BoxSphereBounds.h"
 #include "MeshUVChannelInfo.h"
 
+#define UE_API ALEMBICLIBRARY_API
+
 enum class ESampleReadFlags : uint8;
 
 /** Structure for storing individual track samples */
@@ -72,30 +74,30 @@ struct FAbcMeshSample
 	float SampleTime;
 };
 
-class ALEMBICLIBRARY_API FAbcPolyMesh : public IAbcObject
+class FAbcPolyMesh : public IAbcObject
 {
 public:
-	FAbcPolyMesh(const Alembic::AbcGeom::IPolyMesh& InPolyMesh, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
+	UE_API FAbcPolyMesh(const Alembic::AbcGeom::IPolyMesh& InPolyMesh, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
 	virtual ~FAbcPolyMesh() {}
 
 	/** Begin IAbcObject overrides */
-	virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;
-	virtual void SetFrameAndTime(const float InTime, const int32 FrameIndex, const EFrameReadFlags InFlags, const int32 TargetIndex = INDEX_NONE) final;
-	virtual FMatrix GetMatrix(const int32 FrameIndex) const final;
-	virtual bool HasConstantTransform() const final;
-	virtual void PurgeFrameData(const int32 FrameIndex) final;
+	UE_API virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;
+	UE_API virtual void SetFrameAndTime(const float InTime, const int32 FrameIndex, const EFrameReadFlags InFlags, const int32 TargetIndex = INDEX_NONE) final;
+	UE_API virtual FMatrix GetMatrix(const int32 FrameIndex) const final;
+	UE_API virtual bool HasConstantTransform() const final;
+	UE_API virtual void PurgeFrameData(const int32 FrameIndex) final;
 	/** End IAbcObject overrides */
 	
 	/** Returns sample for the given frame index (if it is part of the resident samples) */
-	const FAbcMeshSample* GetSample(const int32 FrameIndex) const;
+	UE_API const FAbcMeshSample* GetSample(const int32 FrameIndex) const;
 	/** Returns the first sample available for this object */
-	const FAbcMeshSample* GetFirstSample() const;
+	UE_API const FAbcMeshSample* GetFirstSample() const;
 	/** Returns the first sample available for this object transformed by first available matrix */
-	const FAbcMeshSample* GetTransformedFirstSample() const;
+	UE_API const FAbcMeshSample* GetTransformedFirstSample() const;
 	/** Returns the value of the bitmask used for skipping constant vertex attributes while reading samples*/
-	ESampleReadFlags GetSampleReadFlags() const;
+	UE_API ESampleReadFlags GetSampleReadFlags() const;
 	/** Returns the visibility value (true = visible, false = hidden) for the given frame index  (if it is part of the resident samples)*/
-	const bool GetVisibility(const int32 FrameIndex) const;	
+	UE_API const bool GetVisibility(const int32 FrameIndex) const;	
 	
 	/** Flag whether or not this object has constant topology (used for eligibility for PCA compression) */
 	bool bConstantTopology;
@@ -115,7 +117,7 @@ public:
 	bool bShouldImport;
 protected:
 	/** Calculate normals for sample according to available data and user settings */
-	void CalculateNormalsForSample(FAbcMeshSample* Sample);
+	UE_API void CalculateNormalsForSample(FAbcMeshSample* Sample);
 
 	/** Alembic representation of this object */
 	const Alembic::AbcGeom::IPolyMesh PolyMesh;
@@ -139,3 +141,5 @@ protected:
 	/** Whether or not the mesh is visible in the first Frame */
 	bool bFirstFrameVisibility;
 };
+
+#undef UE_API

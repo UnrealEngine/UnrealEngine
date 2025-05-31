@@ -11,25 +11,27 @@
 #include "PropertyPath.h"
 #include "Widgets/SWidget.h"
 
+#define UE_API INSTANCEDATAOBJECTFIXUPTOOL_API
+
 class IDetailCategoryBuilder;
 class FInstanceDataObjectFixupPanel;
 
-class INSTANCEDATAOBJECTFIXUPTOOL_API FInstanceDataObjectNameWidgetOverride : public FDetailsNameWidgetOverrideCustomization
+class FInstanceDataObjectNameWidgetOverride : public FDetailsNameWidgetOverrideCustomization
 {
 public:
-	FInstanceDataObjectNameWidgetOverride(const TSharedRef<FInstanceDataObjectFixupPanel>& DiffPanel);
+	UE_API FInstanceDataObjectNameWidgetOverride(const TSharedRef<FInstanceDataObjectFixupPanel>& DiffPanel);
 	virtual ~FInstanceDataObjectNameWidgetOverride() override = default;
-	virtual TSharedRef<SWidget> CustomizeName(TSharedRef<SWidget> InnerNameContent, FPropertyPath& Path) override;
+	UE_API virtual TSharedRef<SWidget> CustomizeName(TSharedRef<SWidget> InnerNameContent, FPropertyPath& Path) override;
 private:
 	
-	int32 GetNameWidgetIndex(FPropertyPath Path) const;
-	TSharedRef<SWidget> GeneratePropertyRedirectMenu(FPropertyPath Path) const;
-	EVisibility DeletionSymbolVisibility(FPropertyPath Path) const;
-	EVisibility ValueContentVisibility(FPropertyPath Path) const;
+	UE_API int32 GetNameWidgetIndex(FPropertyPath Path) const;
+	UE_API TSharedRef<SWidget> GeneratePropertyRedirectMenu(FPropertyPath Path) const;
+	UE_API EVisibility DeletionSymbolVisibility(FPropertyPath Path) const;
+	UE_API EVisibility ValueContentVisibility(FPropertyPath Path) const;
 	
-	TSet<FPropertyPath> GetRedirectOptions(const UStruct* Struct, void* Value) const;
-	void GetRedirectOptions(const UStruct* Struct, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const;
-	void GetRedirectOptions(const FProperty* Property, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const;
+	UE_API TSet<FPropertyPath> GetRedirectOptions(const UStruct* Struct, void* Value) const;
+	UE_API void GetRedirectOptions(const UStruct* Struct, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const;
+	UE_API void GetRedirectOptions(const FProperty* Property, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const;
 	
 	TWeakPtr<FInstanceDataObjectFixupPanel> DiffPanel;
 
@@ -39,3 +41,5 @@ private:
 		DisplayRedirectMenu = 1
 	};
 };
+
+#undef UE_API

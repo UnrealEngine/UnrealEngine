@@ -8,13 +8,15 @@
 
 #include "MovieRenderPipelineDataTypes.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /* Types
  *****************************************************************************/
 
 /**
  * Structure for a single overlapped image.
  */
-struct MOVIERENDERPIPELINECORE_API FImageOverlappedPlane
+struct FImageOverlappedPlane
 {
 public:
 	/**
@@ -30,17 +32,17 @@ public:
 	 *
 	 * @param InSize - Size of the tile in pixels.
 	 */
-	void Init(FIntPoint InSize);
+	UE_API void Init(FIntPoint InSize);
 
 	/**
 	 * Zeroes the accumulation. Assumes the data is already allocated.
 	 */
-	void ZeroPlane();
+	UE_API void ZeroPlane();
 
 	/**
 	 * Frees the memory and resets the sizes
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Accumulate a single tile to this plane. The raw data will in general be smaller than the full plane.
@@ -56,7 +58,7 @@ public:
 	 * @param SubRectOffset - The offset of the SubRect inside the raw data (InRawData) that actually has a weight > 0.0.
 	 * @param SubRectSize - The size of the SubRect inside the raw data (InRawData) that actually has a weight > 0.0.
 	 */
-	void AccumulateSinglePlane(const TArray64<float>& InRawData, FIntPoint InSize, FIntPoint InOffset,
+	UE_API void AccumulateSinglePlane(const TArray64<float>& InRawData, FIntPoint InSize, FIntPoint InOffset,
 								float SubpixelOffsetX, float SubpixelOffsetY,
 								FIntPoint SubRectOffset,
 								FIntPoint SubRectSize,
@@ -73,7 +75,7 @@ public:
 /**
  * Contains all the image planes for the tiles.
  */
-struct MOVIERENDERPIPELINECORE_API FImageOverlappedAccumulator : MoviePipeline::IMoviePipelineOverlappedAccumulator
+struct FImageOverlappedAccumulator : MoviePipeline::IMoviePipelineOverlappedAccumulator
 {
 public:
 	/**
@@ -101,21 +103,21 @@ public:
 	 * @param InNumTilesY - Num vertical tiles.
 	 * @param InNumChannels - Num Channels.
 	 */
-	void InitMemory(FIntPoint InPlaneSize, int32 InNumChannels);
+	UE_API void InitMemory(FIntPoint InPlaneSize, int32 InNumChannels);
 
 	/**
 	 * Initializes memory.
 	 *
 	 * Resets the memory to 0s so that we can start a new frame.
 	 */
-	void ZeroPlanes();
+	UE_API void ZeroPlanes();
 
 	/**
 	 * Resets the PlaneSize and NumChannels but does NOT free the memory
 	 * because most of the time we're going to just need the same resolution
 	 * next frame anyways when InitMemory is called again.
 	 */
-	void Reset();
+	UE_API void Reset();
 
 #if 0
 	/**
@@ -124,7 +126,7 @@ public:
 	 * @param OutWeights - Raw pixel data.
 	 * @param Size - Size of the Tile.
 	 */
-	static void GenerateTileWeight(TArray64<float>& OutWeights, FIntPoint Size);
+	static UE_API void GenerateTileWeight(TArray64<float>& OutWeights, FIntPoint Size);
 
 	/**
 	 * Given a tile size and weights, calculate the SubRect that contains all nonzere weights.
@@ -134,7 +136,7 @@ public:
 	 * @param Weights - Input weights mask data.
 	 * @param Size - Input weights mask dimensions.
 	 */
-	static void GetTileSubRect(FIntPoint & OutSubRectOffset, FIntPoint & OutSubRectSize, const TArray64<float>& Weights, const FIntPoint Size);
+	static UE_API void GetTileSubRect(FIntPoint & OutSubRectOffset, FIntPoint & OutSubRectSize, const TArray64<float>& Weights, const FIntPoint Size);
 
 	/**
 	 * Given a tile size and weights, check() that every non-zero weight is in the subrect for debugging.
@@ -144,7 +146,7 @@ public:
 	 * @param SubRectOffset - Offset of the found subrect.
 	 * @param SubRectSize - Size of the found subrect.
 	 */
-	static void CheckTileSubRect(const TArray64<float>& Weights, const FIntPoint Size, FIntPoint SubRectOffset, FIntPoint SubRectSize);
+	static UE_API void CheckTileSubRect(const TArray64<float>& Weights, const FIntPoint Size, FIntPoint SubRectOffset, FIntPoint SubRectSize);
 #endif
 
 	/**
@@ -156,7 +158,7 @@ public:
 	 * @param WeightX - 1D Weights in X
 	 * @param WeightY - 1D Weights in Y
 	 */
-	void AccumulatePixelData(const FImagePixelData& InPixelData, FIntPoint InTileOffset, FVector2D InSubpixelOffset, const MoviePipeline::FTileWeight1D & WeightX, const MoviePipeline::FTileWeight1D & WeightY);
+	UE_API void AccumulatePixelData(const FImagePixelData& InPixelData, FIntPoint InTileOffset, FVector2D InSubpixelOffset, const MoviePipeline::FTileWeight1D & WeightX, const MoviePipeline::FTileWeight1D & WeightY);
 
 	/**
 	 * After accumulation is finished, fetch the final image as bytes. In theory we don't need this, because we could
@@ -166,21 +168,21 @@ public:
 	 * 
 	 * @param OutPixelData - Finished pixel data.
 	 */
-	void FetchFinalPixelDataByte(TArray64<FColor>& OutPixelData) const;
+	UE_API void FetchFinalPixelDataByte(TArray64<FColor>& OutPixelData) const;
 
 	/**
 	 * After accumulation is finished, fetch the final image as linear colors
 	 * 
 	 * @param OutPixelData - Finished pixel data.
 	 */
-	void FetchFinalPixelDataHalfFloat(TArray64<FFloat16Color>& OutPixelData) const;
+	UE_API void FetchFinalPixelDataHalfFloat(TArray64<FFloat16Color>& OutPixelData) const;
 
 	/**
 	 * After accumulation is finished, fetch the final image as linear colors
 	 * 
 	 * @param OutPixelData - Finished pixel data.
 	 */
-	void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
+	UE_API void FetchFinalPixelDataLinearColor(TArray64<FLinearColor>& OutPixelData) const;
 
 	/**
 	 * Grab a single pixel from the full res tile and scale it by the appropriate Scale value.
@@ -190,7 +192,7 @@ public:
 	 * @param FullX - X position of the full res image.
 	 * @param FullY - Y position of the full res image.
 	 */
-	void FetchFullImageValue(float Rgba[4], int32 FullX, int32 FullY) const;
+	UE_API void FetchFullImageValue(float Rgba[4], int32 FullX, int32 FullY) const;
 
 public:
 	/** Width and height of each tile in pixels */
@@ -221,3 +223,4 @@ public:
 };
 
 
+#undef UE_API

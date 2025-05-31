@@ -14,6 +14,8 @@
 
 #include "USDConversionBlueprintContext.generated.h"
 
+#define UE_API USDEXPORTER_API
+
 class AInstancedFoliageActor;
 class ALandscapeProxy;
 class UAudioComponent;
@@ -46,12 +48,12 @@ struct FUsdPrimMetadata;
  * C++ and e.g. Python are still referencing the same USD Stage in memory, so that we can e.g. use these functions to
  * convert data within stages created via Python.
  */
-UCLASS(meta = (ScriptName = "UsdConversionContext"))
-class USDEXPORTER_API UUsdConversionBlueprintContext : public UObject
+UCLASS(MinimalAPI, meta = (ScriptName = "UsdConversionContext"))
+class UUsdConversionBlueprintContext : public UObject
 {
 	GENERATED_BODY()
 
-	virtual ~UUsdConversionBlueprintContext();
+	UE_API virtual ~UUsdConversionBlueprintContext();
 
 private:
 	/** Stage to use when converting components */
@@ -70,33 +72,33 @@ public:
 	 * Note: You must remember to call Cleanup() when done, or else this object will permanently hold a reference to the opened stage!
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Export context")
-	void SetStageRootLayer(FFilePath StageRootLayerPath);
+	UE_API void SetStageRootLayer(FFilePath StageRootLayerPath);
 
 	/**
 	 * Gets the file path of the root layer of our current stage
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Export context")
-	FFilePath GetStageRootLayer();
+	UE_API FFilePath GetStageRootLayer();
 
 	/**
 	 * Sets the current edit target of our internal stage. When calling the conversion functions, prims and attributes
 	 * will be authored on this edit target only
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Export context")
-	void SetEditTarget(FFilePath EditTargetLayerPath);
+	UE_API void SetEditTarget(FFilePath EditTargetLayerPath);
 
 	/**
 	 * Gets the filepath of the current edit target layer of our internal stage
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Export context")
-	FFilePath GetEditTarget();
+	UE_API FFilePath GetEditTarget();
 
 	/**
 	 * Discards the currently opened stage. This is critical when using this class via scripting: The C++ destructor will
 	 * not be called when the python object runs out of scope, so we would otherwise keep a strong reference to the stage
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Export context")
-	void Cleanup();
+	UE_API void Cleanup();
 
 public:
 	// Note: We use FLT_MAX on these functions because Usd.TimeCode.Default().GetValue() is actually a nan, and nan arguments are automatically
@@ -105,46 +107,46 @@ public:
 	// are parsed before the preprocessor replaces the defines
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertLightComponent(const ULightComponentBase* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertLightComponent(const ULightComponentBase* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertDirectionalLightComponent(const UDirectionalLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertDirectionalLightComponent(const UDirectionalLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertRectLightComponent(const URectLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertRectLightComponent(const URectLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertPointLightComponent(const UPointLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertPointLightComponent(const UPointLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertSkyLightComponent(const USkyLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertSkyLightComponent(const USkyLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertSpotLightComponent(const USpotLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertSpotLightComponent(const USpotLightComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertDrawModeComponent(const UUsdDrawModeComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertDrawModeComponent(const UUsdDrawModeComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertAudioComponent(const UAudioComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F, bool bFilePathOnly = false);
+	UE_API bool ConvertAudioComponent(const UAudioComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F, bool bFilePathOnly = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertSceneComponent(const USceneComponent* Component, const FString& PrimPath);
+	UE_API bool ConvertSceneComponent(const USceneComponent* Component, const FString& PrimPath);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertIsmComponent(const UInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertIsmComponent(const UInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertHismComponent(const UHierarchicalInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertHismComponent(const UHierarchicalInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertMeshComponent(const UMeshComponent* Component, const FString& PrimPath);
+	UE_API bool ConvertMeshComponent(const UMeshComponent* Component, const FString& PrimPath);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertCineCameraComponent(const UCineCameraComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
+	UE_API bool ConvertCineCameraComponent(const UCineCameraComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertInstancedFoliageActor(
+	UE_API bool ConvertInstancedFoliageActor(
 		const AInstancedFoliageActor* Actor,
 		const FString& PrimPath,
 		ULevel* InstancesLevel = nullptr,
@@ -152,7 +154,7 @@ public:
 	);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertLandscapeProxyActorMesh(
+	UE_API bool ConvertLandscapeProxyActorMesh(
 		const ALandscapeProxy* Actor,
 		const FString& PrimPath,
 		int32 LowestLOD,
@@ -161,7 +163,7 @@ public:
 	);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
-	bool ConvertLandscapeProxyActorMaterial(
+	UE_API bool ConvertLandscapeProxyActorMaterial(
 		ALandscapeProxy* Actor,
 		const FString& PrimPath,
 		const TArray<FPropertyEntry>& PropertiesToBake,
@@ -172,7 +174,7 @@ public:
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
-	bool ConvertMaterialOverrides(
+	UE_API bool ConvertMaterialOverrides(
 		const UObject* MeshAsset,
 		const TArray<UMaterialInterface*> MaterialOverrides,
 		const FString& PrimPath,
@@ -192,7 +194,7 @@ public:
 	 * @param bRemoveUnrealMaterials - No longer used.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
-	void ReplaceUnrealMaterialsWithBaked(
+	UE_API void ReplaceUnrealMaterialsWithBaked(
 		const FFilePath& LayerToAuthorIn,
 		const TMap<FString, FString>& BakedMaterials,
 		bool bIsAssetLayer,
@@ -210,23 +212,23 @@ public:
 	 */
 	UE_DEPRECATED(5.2, "No longer used as UE material assignments are only visible in the 'unreal' render context anyway")
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
-	bool RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn);
+	UE_API bool RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn);
 
 	/** Returns how many frames of animation the stage would generate if imported */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
-	int32 GetUsdStageNumFrames();
+	UE_API int32 GetUsdStageNumFrames();
 
 	/** Adds to Prim the assetInfo metadata the values described in Info */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils|Metadata")
-	void SetPrimAssetInfo(const FString& PrimPath, const FUsdUnrealAssetInfo& Info);
+	UE_API void SetPrimAssetInfo(const FString& PrimPath, const FUsdUnrealAssetInfo& Info);
 
 	/** Retrieves from Prim the assetInfo metadata values that we use as export metadata, when exporting Unreal assets */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils|Metadata")
-	FUsdUnrealAssetInfo GetPrimAssetInfo(const FString& PrimPath);
+	UE_API FUsdUnrealAssetInfo GetPrimAssetInfo(const FString& PrimPath);
 
 	/** Applies Metadata to the prim specified at PrimPath, using the provided filters */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils|Metadata")
-	void SetPrimMetadata(
+	UE_API void SetPrimMetadata(
 		const FString& PrimPath,
 		const FUsdCombinedPrimMetadata& Metadata,
 		const TArray<FString>& BlockedPrefixFilter,
@@ -235,7 +237,7 @@ public:
 
 	/** Applies all the metadata contained in UserData to the prim specified at PrimPath, using the provided filters */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils|Metadata")
-	void SetPrimMetadataFromUserData(
+	UE_API void SetPrimMetadataFromUserData(
 		const FString& PrimPath,
 		const UUsdAssetUserData* UserData,
 		const TArray<FString>& BlockedPrefixFilter,
@@ -244,10 +246,12 @@ public:
 
 	/** Extracts metadata from the prim at PrimPath using the provided filters and returns it */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils|Metadata")
-	FUsdCombinedPrimMetadata GetPrimMetadata(
+	UE_API FUsdCombinedPrimMetadata GetPrimMetadata(
 		const FString& PrimPath,
 		const TArray<FString>& BlockedPrefixFilter,
 		bool bInvertFilter,
 		bool bCollectFromEntireSubtrees
 	);
 };
+
+#undef UE_API

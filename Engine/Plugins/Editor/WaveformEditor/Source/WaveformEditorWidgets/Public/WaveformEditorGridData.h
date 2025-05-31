@@ -8,20 +8,22 @@
 #include "Math/Range.h"
 #include "Misc/FrameRate.h"
 
+#define UE_API WAVEFORMEDITORWIDGETS_API
+
 DECLARE_MULTICAST_DELEGATE(FOnWaveformEditorGridUpdated)
 
 struct FSlateFontInfo;
 
-class WAVEFORMEDITORWIDGETS_API FWaveformEditorGridData : public IFixedSampledSequenceGridService
+class FWaveformEditorGridData : public IFixedSampledSequenceGridService
 {
 public: 
-	explicit FWaveformEditorGridData(const uint32 InTotalFrames, const uint32 InSampleRateHz, const float InGridSizePixels = 1.f, const FSlateFontInfo* InTicksTimeFont = nullptr);
+	UE_API explicit FWaveformEditorGridData(const uint32 InTotalFrames, const uint32 InSampleRateHz, const float InGridSizePixels = 1.f, const FSlateFontInfo* InTicksTimeFont = nullptr);
 
-	void UpdateDisplayRange(const TRange<uint32> InDisplayRange);
-	bool UpdateGridMetrics(const float InGridSizePixels);
-	virtual const FFixedSampledSequenceGridMetrics GetGridMetrics() const override;
-	void SetTicksTimeFont(const FSlateFontInfo* InNewFont);
-	const float SnapPositionToClosestFrame(const float InPixelPosition) const;
+	UE_API void UpdateDisplayRange(const TRange<uint32> InDisplayRange);
+	UE_API bool UpdateGridMetrics(const float InGridSizePixels);
+	UE_API virtual const FFixedSampledSequenceGridMetrics GetGridMetrics() const override;
+	UE_API void SetTicksTimeFont(const FSlateFontInfo* InNewFont);
+	UE_API const float SnapPositionToClosestFrame(const float InPixelPosition) const;
 
 	FOnWaveformEditorGridUpdated OnGridMetricsUpdated;
 
@@ -34,3 +36,5 @@ private:
 	const FSlateFontInfo* TicksTimeFont = nullptr;
 	FFrameRate GridFrameRate;
 };
+
+#undef UE_API

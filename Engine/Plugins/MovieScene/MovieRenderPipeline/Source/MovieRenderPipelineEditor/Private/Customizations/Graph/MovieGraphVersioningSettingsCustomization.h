@@ -13,7 +13,7 @@
 #define LOCTEXT_NAMESPACE "FMovieGraphVersioningSettingsCustomization"
 
 /* Customizes how Versioning Settings are displayed in the details pane. */
-class MOVIERENDERPIPELINEEDITOR_API FMovieGraphVersioningSettingsCustomization : public IPropertyTypeCustomization
+class FMovieGraphVersioningSettingsCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()

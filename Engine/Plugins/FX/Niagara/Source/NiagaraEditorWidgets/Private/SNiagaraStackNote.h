@@ -8,8 +8,10 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+#define UE_API NIAGARAEDITORWIDGETS_API
+
 /** A possibly interactable widget showing a note. On hover, summons the note as a tooltip. On clicked, toggles between inline & full display */
-class NIAGARAEDITORWIDGETS_API SNiagaraStackInlineNote : public SCompoundWidget
+class SNiagaraStackInlineNote : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SNiagaraStackInlineNote)
@@ -20,22 +22,22 @@ public:
 		SLATE_ARGUMENT(bool, bInteractable)	
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry);
+	UE_API void Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry);
 
-	void UpdateTooltip();
+	UE_API void UpdateTooltip();
 private:
-	FReply OnClicked() const;
+	UE_API FReply OnClicked() const;
 
-	FSlateColor GetStackNoteColor() const;
+	UE_API FSlateColor GetStackNoteColor() const;
 
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 private:
 	TWeakObjectPtr<UNiagaraStackEntry> StackEntry;
 	bool bInteractable = true;
 };
 
 /** The full stack note widget displayed in the stack. Features editable title, message & toggle inline display button. */
-class NIAGARAEDITORWIDGETS_API SNiagaraStackNote : public SCompoundWidget
+class SNiagaraStackNote : public SCompoundWidget
 {
 public:	
 	SLATE_BEGIN_ARGS(SNiagaraStackNote)
@@ -44,44 +46,44 @@ public:
 		SLATE_ATTRIBUTE(bool, bShowEditTextButtons)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, UNiagaraStackNote& StackNote);
-	virtual ~SNiagaraStackNote() override;
+	UE_API void Construct(const FArguments& InArgs, UNiagaraStackNote& StackNote);
+	UE_API virtual ~SNiagaraStackNote() override;
 
-	void Rebuild();
+	UE_API void Rebuild();
 
-	void FillRowContextMenu(FMenuBuilder& MenuBuilder);
+	UE_API void FillRowContextMenu(FMenuBuilder& MenuBuilder);
 private:
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
-	TOptional<FNiagaraStackNoteData> GetStackNoteData() const;
+	UE_API TOptional<FNiagaraStackNoteData> GetStackNoteData() const;
 	
-	void EditHeaderText() const;
-	void EditBodyText() const;
+	UE_API void EditHeaderText() const;
+	UE_API void EditBodyText() const;
 	
-	void CommitStackNoteHeaderUpdate(const FText& Text, ETextCommit::Type Arg);
-	void CommitStackNoteBodyUpdate(const FText& Text, ETextCommit::Type Arg);
+	UE_API void CommitStackNoteHeaderUpdate(const FText& Text, ETextCommit::Type Arg);
+	UE_API void CommitStackNoteBodyUpdate(const FText& Text, ETextCommit::Type Arg);
 	
-	void ToggleInlineDisplay() const;
-	void DeleteStackNote() const;
+	UE_API void ToggleInlineDisplay() const;
+	UE_API void DeleteStackNote() const;
 	
-	FText GetStackNoteHeader() const;
-	FText GetStackNoteBody() const;
-	FLinearColor GetStackNoteColor() const;
-	FSlateColor GetSlateStackNoteColor() const;
+	UE_API FText GetStackNoteHeader() const;
+	UE_API FText GetStackNoteBody() const;
+	UE_API FLinearColor GetStackNoteColor() const;
+	UE_API FSlateColor GetSlateStackNoteColor() const;
 
 private:
-	FReply OnToggleInlineDisplayClicked() const;
+	UE_API FReply OnToggleInlineDisplayClicked() const;
 
-	FReply OnEditHeaderButtonClicked();
-	FReply OnEditBodyButtonClicked();
+	UE_API FReply OnEditHeaderButtonClicked();
+	UE_API FReply OnEditBodyButtonClicked();
 	
-	FReply SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent) const;
-	void OnColorPickedCommitted(FLinearColor LinearColor) const;
-	void OnColorPickerCancelled(FLinearColor LinearColor) const;
-	void OnColorPickerClosed(const TSharedRef<SWindow>& Window) const;
+	UE_API FReply SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent) const;
+	UE_API void OnColorPickedCommitted(FLinearColor LinearColor) const;
+	UE_API void OnColorPickerCancelled(FLinearColor LinearColor) const;
+	UE_API void OnColorPickerClosed(const TSharedRef<SWindow>& Window) const;
 
-	EVisibility GetEditNoteHeaderButtonVisibility() const;
-	EVisibility GetEditNoteBodyButtonVisibility() const;
+	UE_API EVisibility GetEditNoteHeaderButtonVisibility() const;
+	UE_API EVisibility GetEditNoteBodyButtonVisibility() const;
 
 private:
 	TWeakObjectPtr<UNiagaraStackNote> StackNote;
@@ -92,3 +94,5 @@ private:
 
 	TAttribute<bool> ShowEditTextButtons;
 };
+
+#undef UE_API

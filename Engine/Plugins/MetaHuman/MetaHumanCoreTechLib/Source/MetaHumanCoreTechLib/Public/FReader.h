@@ -10,7 +10,7 @@ namespace dna
 {
 	// Wrapper stream reader for accessing asset DNA data via the BinaryStreamReader interface
 	// The code is similar to the FSkelMeshDNAReader but implements the dna::BinaryStreamReader interface instead of the IDNAReader one
-	class METAHUMANCORETECHLIB_API FReader : public BinaryStreamReader
+	class FReader : public BinaryStreamReader
 	{
 	public:
 

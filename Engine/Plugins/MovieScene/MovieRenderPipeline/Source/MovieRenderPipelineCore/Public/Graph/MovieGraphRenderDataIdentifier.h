@@ -94,7 +94,7 @@ public:
 
 /** A simple struct wrapper around a string array so it can be included in a TMap. */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphStringArray
+struct FMovieGraphStringArray
 {
 	GENERATED_BODY()
 
@@ -103,7 +103,7 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphStringArray
 };
 
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphRenderLayerOutputData
+struct FMovieGraphRenderLayerOutputData
 {
 	GENERATED_BODY()
 public:
@@ -129,7 +129,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphRenderOutputData
+struct FMovieGraphRenderOutputData
 {
 	GENERATED_BODY()
 public:

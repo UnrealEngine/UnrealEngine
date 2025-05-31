@@ -8,12 +8,14 @@
 #include "UObject/StrongObjectPtr.h"
 #include "WaveformTransformationEffectChain.generated.h"
 
-class WAVEFORMTRANSFORMATIONS_API FWaveTransformationEffectChain : public Audio::IWaveTransformation
+#define UE_API WAVEFORMTRANSFORMATIONS_API
+
+class FWaveTransformationEffectChain : public Audio::IWaveTransformation
 {
 public:
-	FWaveTransformationEffectChain(TArray<TObjectPtr<class USoundEffectSourcePreset>>& InEffectPresets);
+	UE_API FWaveTransformationEffectChain(TArray<TObjectPtr<class USoundEffectSourcePreset>>& InEffectPresets);
 
-	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
+	UE_API virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 	virtual bool SupportsRealtimePreview() const override { return true; }
 	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::High; }
@@ -22,8 +24,8 @@ private:
 	TArray<TStrongObjectPtr<class USoundEffectSourcePreset>> Presets;
 };
 
-UCLASS(hidden)
-class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationEffectChain : public UWaveformTransformationBase
+UCLASS(MinimalAPI, hidden)
+class UWaveformTransformationEffectChain : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 
@@ -35,5 +37,7 @@ class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationEffectChain : public UW
 	
 public:
 	
-	virtual Audio::FTransformationPtr CreateTransformation() const override;
+	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 };
+
+#undef UE_API

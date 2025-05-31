@@ -8,6 +8,8 @@
 #include "MuT/NodeMesh.h"
 #include "MuR/Mesh.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
@@ -15,7 +17,7 @@ namespace mu
 	class FMeshBufferSet;
 
 	/** This node can change the buffer formats of a mesh vertices, indices and faces. */
-	class MUTABLETOOLS_API NodeMeshFormat : public NodeMesh
+	class NodeMeshFormat : public NodeMesh
 	{
 	public:
 
@@ -42,9 +44,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

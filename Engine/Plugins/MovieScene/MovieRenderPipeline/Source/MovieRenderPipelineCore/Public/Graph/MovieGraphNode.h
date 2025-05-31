@@ -111,8 +111,8 @@ enum class EMovieGraphBranchRestriction : uint8
 * In the editor, each node in the network will have an editor-only representation too 
 * which contains data about it's visual position in the graph, comments, etc.
 */
-UCLASS(Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphNode : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMovieGraphNode : public UObject
 {
 	GENERATED_BODY()
 
@@ -121,10 +121,10 @@ class MOVIERENDERPIPELINECORE_API UMovieGraphNode : public UObject
 	friend class UMovieGraphEdge;
 	
 public:
-	static FName GlobalsPinName;
-	static FString GlobalsPinNameString;
+	static MOVIERENDERPIPELINECORE_API FName GlobalsPinName;
+	static MOVIERENDERPIPELINECORE_API FString GlobalsPinNameString;
 	
-	UMovieGraphNode();
+	MOVIERENDERPIPELINECORE_API UMovieGraphNode();
 
 	/** Gets all input pins on the node. Note that the returned array is const, so input pins cannot be added/removed from the node via this array. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -179,32 +179,32 @@ public:
 	 * Sets the value of the dynamic property with the specified name. Note that the provided value must be the serialized
 	 * representation of the value. Returns true upon success, else false.
 	 */
-	bool SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue);
+	MOVIERENDERPIPELINECORE_API bool SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue);
 
 	/**
 	 * Gets the value of the dynamic property with the specified name. Provides the serialized value of the property in
 	 * "OutValue". Returns true if "OutValue" was set and there were no errors, else returns false.
 	 */
-	virtual bool GetDynamicPropertyValue(const FName PropertyName, FString& OutValue);
+	MOVIERENDERPIPELINECORE_API virtual bool GetDynamicPropertyValue(const FName PropertyName, FString& OutValue);
 
 	/** Gets the override property for the specified dynamic property. If one does not exist, returns nullptr. */
-	const FBoolProperty* FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const;
+	MOVIERENDERPIPELINECORE_API const FBoolProperty* FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const;
 
 	/**
 	 * Returns true if the dynamic property with the provided name has been overridden, else false. Note that the name
 	 * provided should not be prefixed with "bOverride_".
 	 */
-	bool IsDynamicPropertyOverridden(const FName& InPropertyName) const;
+	MOVIERENDERPIPELINECORE_API bool IsDynamicPropertyOverridden(const FName& InPropertyName) const;
 
 	/**
 	 * Sets the dynamic property with the provided name to the specified override state. Note that the name provided
 	 * should not be prefixed with "bOverride_".
 	 */
-	void SetDynamicPropertyOverridden(const FName& InPropertyName, const bool bIsOverridden);
+	MOVIERENDERPIPELINECORE_API void SetDynamicPropertyOverridden(const FName& InPropertyName, const bool bIsOverridden);
 
 	/** Gets the information about properties which can be exposed as a pin on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const;
+	MOVIERENDERPIPELINECORE_API virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const;
 
 	/** Gets the information about properties which are currently exposed as pins on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -222,7 +222,7 @@ public:
 	* Note that if custom logic is provided, the case where the node is disabled should be handled
 	* as well.
 	*/
-	virtual TArray<UMovieGraphPin*> EvaluatePinsToFollow(FMovieGraphEvaluationContext& InContext) const;
+	MOVIERENDERPIPELINECORE_API virtual TArray<UMovieGraphPin*> EvaluatePinsToFollow(FMovieGraphEvaluationContext& InContext) const;
 
 	/**
 	* When a non-branch pin type is being evaluated on a node, the calling node will ask this node
@@ -237,15 +237,15 @@ public:
 
 	/** Toggles the promotion of the property with the given name to a pin on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual void TogglePromotePropertyToPin(const FName& PropertyName);
+	MOVIERENDERPIPELINECORE_API virtual void TogglePromotePropertyToPin(const FName& PropertyName);
 	
 	/** Promotes the given PropertyName to a pinned property, if it is found in GetOverrideablePropertyInfo(). Throws a kismet (scripting) exception if it isn't a overridable property. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual void PromotePropertyToPin(const FName& PropertyName);
+	MOVIERENDERPIPELINECORE_API virtual void PromotePropertyToPin(const FName& PropertyName);
 	
 	/** Unpromotes a given PropertyName from being pinned. Throws a kismet (scripting) exception if it's not already exposed. See GetExposedProperties() */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual void UnpromotePropertyFromPin(const FName& PropertyName);
+	MOVIERENDERPIPELINECORE_API virtual void UnpromotePropertyFromPin(const FName& PropertyName);
 	
 	/**
 	 * Determines if this node type can be added to the graph interactively by a user or via the API when constructing a graph.
@@ -259,11 +259,11 @@ public:
 	 * well as dynamic properties. "Overrideable" means that the property has a corresponding property prefixed with
 	 * "bOverride_".
 	 */
-	TArray<const FProperty*> GetAllOverrideableProperties() const;
+	MOVIERENDERPIPELINECORE_API TArray<const FProperty*> GetAllOverrideableProperties() const;
 
-	void UpdatePins();
-	void UpdateDynamicProperties();
-	class UMovieGraphConfig* GetGraph() const;
+	MOVIERENDERPIPELINECORE_API void UpdatePins();
+	MOVIERENDERPIPELINECORE_API void UpdateDynamicProperties();
+	MOVIERENDERPIPELINECORE_API class UMovieGraphConfig* GetGraph() const;
 
 	/**
 	 * Gets the input pin with the specified name, or nullptr if one could not be found. Most pins on a node are
@@ -271,19 +271,19 @@ public:
 	 * same name as a built-in (eg, the option pins on the Select node). To disambiguate between built-in and dynamic
 	 * pins, specify bIsBuiltInPin = false if trying to fetch a pin that is not built-in.  */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetInputPin(const FName& InPinLabel, const EMovieGraphPinQueryRequirement PinRequirement = EMovieGraphPinQueryRequirement::BuiltInOrDynamic) const;
+	MOVIERENDERPIPELINECORE_API UMovieGraphPin* GetInputPin(const FName& InPinLabel, const EMovieGraphPinQueryRequirement PinRequirement = EMovieGraphPinQueryRequirement::BuiltInOrDynamic) const;
 
 	/** Gets the output pin with the specified name, or nullptr if one could not be found. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetOutputPin(const FName& InPinLabel) const;
+	MOVIERENDERPIPELINECORE_API UMovieGraphPin* GetOutputPin(const FName& InPinLabel) const;
 
 	/** Gets the first input pin on the node which has a connection, or nullptr if no pins are connected. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetFirstConnectedInputPin() const;
+	MOVIERENDERPIPELINECORE_API UMovieGraphPin* GetFirstConnectedInputPin() const;
 	
 	/** Gets the first output pin on the node which has a connection, or nullptr if no pins are connected. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetFirstConnectedOutputPin() const;
+	MOVIERENDERPIPELINECORE_API UMovieGraphPin* GetFirstConnectedOutputPin() const;
 
 	/** Gets the GUID which uniquely identifies this node. */
 	const FGuid& GetGuid() const { return Guid; }
@@ -294,15 +294,15 @@ public:
 
 	/** Determines if this node can be disabled. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	virtual bool CanBeDisabled() const;
+	MOVIERENDERPIPELINECORE_API virtual bool CanBeDisabled() const;
 
 	/** Set whether this node is currently disabled. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetDisabled(const bool bNewDisableState);
+	MOVIERENDERPIPELINECORE_API void SetDisabled(const bool bNewDisableState);
 
 	/** Determines if this node is currently disabled. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	bool IsDisabled() const;
+	MOVIERENDERPIPELINECORE_API bool IsDisabled() const;
 
 #if WITH_EDITOR
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
@@ -316,10 +316,10 @@ public:
 	void SetNodePosY(const int32 InNodePosY) { NodePosY = InNodePosY; }
 
 	/** Gets the node's title color, as visible in the graph. */
-	virtual FLinearColor GetNodeTitleColor() const;
+	MOVIERENDERPIPELINECORE_API virtual FLinearColor GetNodeTitleColor() const;
 
 	/** Gets the node's icon and icon tint, as visible in the graph. */
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const;
+	MOVIERENDERPIPELINECORE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const;
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	FString GetNodeComment() const { return NodeComment; }
@@ -338,8 +338,8 @@ public:
 #endif
 
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
+	MOVIERENDERPIPELINECORE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	//~ End UObject Interface
 
 public:
@@ -357,7 +357,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<UEdGraphNode>	GraphNode;
 
-	class UEdGraphNode* GetGraphNode() const;
+	MOVIERENDERPIPELINECORE_API class UEdGraphNode* GetGraphNode() const;
 #endif
 
 #if WITH_EDITOR
@@ -379,7 +379,7 @@ public:
 
 protected:
 	/** Gets the pin properties for all properties which have been exposed on the node. */
-	virtual TArray<FMovieGraphPinProperties> GetExposedPinProperties() const;
+	MOVIERENDERPIPELINECORE_API virtual TArray<FMovieGraphPinProperties> GetExposedPinProperties() const;
 
 	/** Register any delegates that need to be set up on the node. Called in PostLoad(). */
 	virtual void RegisterDelegates() { }
@@ -428,15 +428,15 @@ protected:
 /**
 * Nodes representing user settings should derive from this. This is the only node type copied into flattened eval.
 */
-UCLASS(Abstract, BlueprintType)
-class MOVIERENDERPIPELINECORE_API UMovieGraphSettingNode : public UMovieGraphNode
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UMovieGraphSettingNode : public UMovieGraphNode
 {
 	GENERATED_BODY()
 	
 public:
 	// UMovieGraphNode Interface
-	virtual TArray<FMovieGraphPinProperties> GetInputPinProperties() const override;
-	virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<FMovieGraphPinProperties> GetInputPinProperties() const override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
 	// ~UMovieGraphNode Interface
 
 	/**
@@ -487,8 +487,8 @@ public:
 	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const { }
 };
 
-UINTERFACE()
-class MOVIERENDERPIPELINECORE_API UMovieGraphPostRenderNode : public UInterface
+UINTERFACE(MinimalAPI)
+class UMovieGraphPostRenderNode : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -496,7 +496,7 @@ class MOVIERENDERPIPELINECORE_API UMovieGraphPostRenderNode : public UInterface
 /**
  * A node which runs after renders have completed. Can run after a single shot renders and/or after a sequence renders all of its shots.
  */
-class MOVIERENDERPIPELINECORE_API IMovieGraphPostRenderNode
+class IMovieGraphPostRenderNode
 {
 	GENERATED_BODY()
 

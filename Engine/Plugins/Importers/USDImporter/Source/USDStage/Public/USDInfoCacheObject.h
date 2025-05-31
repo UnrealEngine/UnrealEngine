@@ -7,6 +7,8 @@
 
 #include "USDInfoCacheObject.generated.h"
 
+#define UE_API USDSTAGE_API
+
 class FUsdInfoCache;
 namespace UE
 {
@@ -18,21 +20,23 @@ namespace UE
  * owned by an independently serializable UObject, but the implementation must be in
  * an RTTI-enabled module
  */
-UCLASS()
-class USDSTAGE_API UUsdInfoCache : public UObject
+UCLASS(MinimalAPI)
+class UUsdInfoCache : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UUsdInfoCache();
+	UE_API UUsdInfoCache();
 
 	// Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject interface
 
-	FUsdInfoCache& GetInner();
-	const FUsdInfoCache& GetInner() const;
+	UE_API FUsdInfoCache& GetInner();
+	UE_API const FUsdInfoCache& GetInner() const;
 
 private:
 	TPimplPtr<FUsdInfoCache> Impl;
 };
+
+#undef UE_API

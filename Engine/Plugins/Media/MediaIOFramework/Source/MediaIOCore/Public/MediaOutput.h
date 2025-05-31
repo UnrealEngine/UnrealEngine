@@ -10,6 +10,8 @@
 
 #include "MediaOutput.generated.h"
 
+#define UE_API MEDIAIOCORE_API
+
 
 class UMediaCapture;
 
@@ -37,8 +39,8 @@ enum class EMediaCaptureSourceType : int8
  * Media output describe the location and/or settings of media objects that can
  * be used to output the content of Unreal Engine to a target device via a MediaCapture.
  */
-UCLASS(Abstract, editinlinenew, BlueprintType, hidecategories = (Object))
-class MEDIAIOCORE_API UMediaOutput : public UObject
+UCLASS(MinimalAPI, Abstract, editinlinenew, BlueprintType, hidecategories = (Object))
+class UMediaOutput : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -54,7 +56,7 @@ public:
 
 	/** Creates the specific implementation of the MediaCapture for the MediaOutput. */
 	UFUNCTION(BlueprintCallable, Category="Media|Output")
-	UMediaCapture* CreateMediaCapture();
+	UE_API UMediaCapture* CreateMediaCapture();
 
 	/**
 	 * Validate the media output settings (must be implemented in child classes).
@@ -62,11 +64,11 @@ public:
 	 * @return true if validation passed, false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|Output")
-	virtual bool Validate(FString& OutFailureReason) const;
+	UE_API virtual bool Validate(FString& OutFailureReason) const;
 
 public:
 
-	static const FIntPoint RequestCaptureSourceSize;
+	static UE_API const FIntPoint RequestCaptureSourceSize;
 
 	/**
 	 * The size of the buffer we wish to capture.
@@ -92,7 +94,7 @@ public:
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOutputModified, UMediaOutput*);
 	FOnOutputModified& OnOutputModified() { return OnOutputModifiedDelegate; }
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
@@ -104,3 +106,5 @@ private:
 #endif
 
 };
+
+#undef UE_API

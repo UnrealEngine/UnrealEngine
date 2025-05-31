@@ -8,6 +8,8 @@
 #include "STrackerImageViewer.h"
 #include "SMetaHumanOverlayWidget.h"
 
+#define UE_API METAHUMANTOOLKIT_API
+
 enum class EIdentityPoseType : uint8;
 enum class EABImageViewMode;
 
@@ -86,33 +88,33 @@ private:
  * There is also functionality to manipulate components with UE's standard transform gizmo and delegates called when the camera moves and stops.
  * The viewport client also controls the active navigation mode by means of locking and unlocking the navigation
  */
-class METAHUMANTOOLKIT_API FMetaHumanEditorViewportClient
+class FMetaHumanEditorViewportClient
 	: public FEditorViewportClient
 	, public TSharedFromThis<FMetaHumanEditorViewportClient>
 {
 public:
-	FMetaHumanEditorViewportClient(FPreviewScene* InPreviewScene, class UMetaHumanViewportSettings* InViewportSettings = nullptr);
-	virtual ~FMetaHumanEditorViewportClient();
+	UE_API FMetaHumanEditorViewportClient(FPreviewScene* InPreviewScene, class UMetaHumanViewportSettings* InViewportSettings = nullptr);
+	UE_API virtual ~FMetaHumanEditorViewportClient();
 
 	//~Begin FEditorViewportClient interface
-	virtual void Tick(float InDeltaSeconds) override;
-	virtual void ProcessClick(FSceneView& InView, HHitProxy* InHitProxy, FKey InKey, EInputEvent InEvent, uint32 InHitX, uint32 InHitY) override;
-	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
-	virtual void SetWidgetMode(UE::Widget::EWidgetMode InWidgetMode) override;
-	virtual FVector GetWidgetLocation() const override;
-	virtual void TrackingStarted(const struct FInputEventState& InInputState, bool bInIsDraggingWidget, bool bInNudge) override;
-	virtual void TrackingStopped() override;
-	virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type InCurrentAxis, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
-	virtual void PerspectiveCameraMoved() override;
-	virtual void EndCameraMovement() override;
-	virtual void UpdateMouseDelta() override;
-	virtual void SetCameraSpeedSetting(int32 InSpeedSetting) override;
-	virtual void SetCameraSpeedScalar(float InSpeedScalar) override;
+	UE_API virtual void Tick(float InDeltaSeconds) override;
+	UE_API virtual void ProcessClick(FSceneView& InView, HHitProxy* InHitProxy, FKey InKey, EInputEvent InEvent, uint32 InHitX, uint32 InHitY) override;
+	UE_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
+	UE_API virtual void SetWidgetMode(UE::Widget::EWidgetMode InWidgetMode) override;
+	UE_API virtual FVector GetWidgetLocation() const override;
+	UE_API virtual void TrackingStarted(const struct FInputEventState& InInputState, bool bInIsDraggingWidget, bool bInNudge) override;
+	UE_API virtual void TrackingStopped() override;
+	UE_API virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type InCurrentAxis, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
+	UE_API virtual void PerspectiveCameraMoved() override;
+	UE_API virtual void EndCameraMovement() override;
+	UE_API virtual void UpdateMouseDelta() override;
+	UE_API virtual void SetCameraSpeedSetting(int32 InSpeedSetting) override;
+	UE_API virtual void SetCameraSpeedScalar(float InSpeedScalar) override;
 	//~End FEditorViewportClient interface
 
 	//~Begin FGCObject interface */
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	//~End FGCObject interface */
 
 public:
@@ -169,140 +171,140 @@ public:
 	virtual TArray<class UPrimitiveComponent*> GetHiddenComponentsForView(EABImageViewMode InViewMode) const { return {}; }
 
 	/** Focus the viewport on the selected components. Uses OnGetSelectedPrimitivesComponentsDelegate to determine the bounding box to focus on */
-	virtual void FocusViewportOnSelection();
+	UE_API virtual void FocusViewportOnSelection();
 
 	/**
 	 * Function that should be called anytime the visibility state of a component in the viewport changes.
 	 * This function will hide components depending on the active view mode and will manage the scene capture
 	 * components responsible for capturing the views A and B while in AB Split or AB Wipe modes.
 	 */
-	virtual void UpdateABVisibility(bool bInSetViewpoint = true);
+	UE_API virtual void UpdateABVisibility(bool bInSetViewpoint = true);
 
 	/** Return true if the EV100 value can be changed */
-	virtual bool CanChangeEV100(EABImageViewMode InViewMode) const;
+	UE_API virtual bool CanChangeEV100(EABImageViewMode InViewMode) const;
 
 	/** Returns true if the view mode can be changed */
-	virtual bool CanChangeViewMode(EABImageViewMode InViewMode) const;
+	UE_API virtual bool CanChangeViewMode(EABImageViewMode InViewMode) const;
 
 	/** Returns which of InAllComponents is the active, but not necessarily visible, footage component */
-	virtual class UMetaHumanFootageComponent* GetActiveFootageComponent(const TArray<UPrimitiveComponent*>& InAllComponents) const;
+	UE_API virtual class UMetaHumanFootageComponent* GetActiveFootageComponent(const TArray<UPrimitiveComponent*>& InAllComponents) const;
 
 	/** Returns true if the view point is defined by the capture data (true for cases where you have footage, and thus a camera, but false for mesh capture data) */
-	virtual bool GetSetViewpoint() const;
+	UE_API virtual bool GetSetViewpoint() const;
 
 	/** Updates the scene capture components based on the active view mode with the option to clear the hidden components */
-	void UpdateSceneCaptureComponents(bool bInClearHiddenComponents = false);
+	UE_API void UpdateSceneCaptureComponents(bool bInClearHiddenComponents = false);
 
 	/** Sets the viewport widget we are going to control and creates the scene capture components to handle views A and B. */
-	void SetEditorViewportWidget(TSharedRef<class SMetaHumanEditorViewport> InEditorViewportWidget);
+	UE_API void SetEditorViewportWidget(TSharedRef<class SMetaHumanEditorViewport> InEditorViewportWidget);
 
 	/** Returns if the given EViewModeIndex is enable for a particular EABImageViewMode */
-	bool IsViewModeIndexEnabled(EABImageViewMode InViewMode, EViewModeIndex InViewModeIndex, bool) const;
+	UE_API bool IsViewModeIndexEnabled(EABImageViewMode InViewMode, EViewModeIndex InViewModeIndex, bool) const;
 
 	/** Sets the view mode index for view A or view B */
-	void SetViewModeIndex(EABImageViewMode InViewMode, EViewModeIndex InViewModeIndex, bool bInNotify);
+	UE_API void SetViewModeIndex(EABImageViewMode InViewMode, EViewModeIndex InViewModeIndex, bool bInNotify);
 
 	/** Returns the EV100 value for view A or view B */
-	float GetEV100(EABImageViewMode InViewMode) const;
+	UE_API float GetEV100(EABImageViewMode InViewMode) const;
 
 	/** Sets the exposure for view A or view B. The value comes first to allow binding directly to the spinbox Value function */
-	void SetEV100(float InValue, EABImageViewMode InViewMode, bool bInNotify);
+	UE_API void SetEV100(float InValue, EABImageViewMode InViewMode, bool bInNotify);
 
 	/** Returns the default post process settings to be used with this viewport */
-	static FPostProcessSettings GetDefaultPostProcessSettings();
+	static UE_API FPostProcessSettings GetDefaultPostProcessSettings();
 
 	/** Returns the post process settings for the current view if single of View A if wipe or dual */
-	const FPostProcessSettings& GetPostProcessSettingsForCurrentView() const;
+	UE_API const FPostProcessSettings& GetPostProcessSettingsForCurrentView() const;
 
 	/** Sets the depth mesh component used to display depth data as a 3D mesh */
-	void SetDepthMeshComponent(class UMetaHumanDepthMeshComponent* InDepthMeshComponent);
+	UE_API void SetDepthMeshComponent(class UMetaHumanDepthMeshComponent* InDepthMeshComponent);
 
 	/** Updates footage depth data. */
-	void SetFootageDepthData(const FMetaHumanViewportClientDepthData& InDepthData);
+	UE_API void SetFootageDepthData(const FMetaHumanViewportClientDepthData& InDepthData);
 
 	/** Returns footage depth data. */
-	FMetaHumanViewportClientDepthData GetFootageDepthData() const;
+	UE_API FMetaHumanViewportClientDepthData GetFootageDepthData() const;
 
 	/** Updates mesh depth data. */
-	void SetMeshDepthData(const FMetaHumanViewportClientDepthData& InDepthData);
+	UE_API void SetMeshDepthData(const FMetaHumanViewportClientDepthData& InDepthData);
 
 	/** Returns mesh depth data. */
-	FMetaHumanViewportClientDepthData GetMeshDepthData() const;
+	UE_API FMetaHumanViewportClientDepthData GetMeshDepthData() const;
 
 	/** Returns the view mode index for view A or view B */
-	EViewModeIndex GetViewModeIndexForABViewMode(EABImageViewMode InViewMode) const;
+	UE_API EViewModeIndex GetViewModeIndexForABViewMode(EABImageViewMode InViewMode) const;
 
 	/** Returns the current active AB view mode */
-	EABImageViewMode GetABViewMode() const;
+	UE_API EABImageViewMode GetABViewMode() const;
 
 	/** Lock the navigation by changing it to 2D navigation mode */
-	void SetNavigationLocked(bool bIsLocked);
+	UE_API void SetNavigationLocked(bool bIsLocked);
 
 	/** Returns whether or not the navigation is locked for the active AB view mode */
-	bool IsNavigationLocked() const;
+	UE_API bool IsNavigationLocked() const;
 
 	/** Returns whether or not the camera is moving */
-	bool IsCameraMoving() const;
+	UE_API bool IsCameraMoving() const;
 
 	/** Sets the shape annotation with tracking data to be drawn in the viewport as an overlay */
-	void SetCurveDataController(const TSharedPtr<class FMetaHumanCurveDataController> InCurveDataController);
+	UE_API void SetCurveDataController(const TSharedPtr<class FMetaHumanCurveDataController> InCurveDataController);
 
 	/** Sets the size of the tracker image. This is used to place the contour data on screen */
-	void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
+	UE_API void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
 
 	/** Sets whether or not points and curves can be edited by means of user interaction */
-	void SetEditCurvesAndPointsEnabled(bool bInCanEdit);
+	UE_API void SetEditCurvesAndPointsEnabled(bool bInCanEdit);
 
 	/** Updates the tracker image viewer by resetting its state */
-	void RefreshTrackerImageViewer();
+	UE_API void RefreshTrackerImageViewer();
 
 	/** Calls a AB wipe reset on SABImage */
-	void ResetABWipePostion();
+	UE_API void ResetABWipePostion();
 
 	/** Store the camera state in the viewport settings so it can be serialized and restored later */
-	void StoreCameraStateInViewportSettings();
+	UE_API void StoreCameraStateInViewportSettings();
 
 	/** Sets the new active AB view mode */
-	void SetABViewMode(EABImageViewMode InViewMode);
+	UE_API void SetABViewMode(EABImageViewMode InViewMode);
 
 	/** Trigger viewport settings changed delegate to broadcast */
-	void NotifyViewportSettingsChanged() const;
+	UE_API void NotifyViewportSettingsChanged() const;
 
-	bool IsShowingSingleView() const;
-	bool IsShowingDualView() const;
-	bool IsShowingWipeView() const;
+	UE_API bool IsShowingSingleView() const;
+	UE_API bool IsShowingDualView() const;
+	UE_API bool IsShowingWipeView() const;
 
-	bool IsShowingViewA() const;
-	bool IsShowingViewB() const;
+	UE_API bool IsShowingViewA() const;
+	UE_API bool IsShowingViewB() const;
 
-	void ToggleABViews();
-	void ToggleShowCurves(EABImageViewMode InViewMode);
-	void ToggleShowControlVertices(EABImageViewMode InViewMode);
+	UE_API void ToggleABViews();
+	UE_API void ToggleShowCurves(EABImageViewMode InViewMode);
+	UE_API void ToggleShowControlVertices(EABImageViewMode InViewMode);
 
-	virtual bool CanToggleShowCurves(EABImageViewMode InViewMode) const;
-	virtual bool CanToggleShowControlVertices(EABImageViewMode InViewMode) const;
+	UE_API virtual bool CanToggleShowCurves(EABImageViewMode InViewMode) const;
+	UE_API virtual bool CanToggleShowControlVertices(EABImageViewMode InViewMode) const;
 
 	/** Returns the state of the Curves toggle */
-	bool IsShowingCurves(EABImageViewMode InViewMode) const;
+	UE_API bool IsShowingCurves(EABImageViewMode InViewMode) const;
 
 	/** Returns the state of the Control Vertices toggle */
-	bool IsShowingControlVertices(EABImageViewMode InViewMode) const;
+	UE_API bool IsShowingControlVertices(EABImageViewMode InViewMode) const;
 
 	/** Returns whether the viewport allows the rendering of the curves */
-	virtual bool ShouldShowCurves(EABImageViewMode InViewMode) const;
+	UE_API virtual bool ShouldShowCurves(EABImageViewMode InViewMode) const;
 	/** Returns whether the viewport allows the rendering of the control points */
-	virtual bool ShouldShowControlVertices(EABImageViewMode InViewMode) const;
+	UE_API virtual bool ShouldShowControlVertices(EABImageViewMode InViewMode) const;
 
-	virtual bool IsFootageVisible(EABImageViewMode InViewMode) const;
+	UE_API virtual bool IsFootageVisible(EABImageViewMode InViewMode) const;
 
-	bool IsRigVisible(EABImageViewMode InViewMode) const;
-	bool IsDepthMeshVisible(EABImageViewMode InViewMode) const;
-	bool IsShowingUndistorted(EABImageViewMode InViewMode) const;
+	UE_API bool IsRigVisible(EABImageViewMode InViewMode) const;
+	UE_API bool IsDepthMeshVisible(EABImageViewMode InViewMode) const;
+	UE_API bool IsShowingUndistorted(EABImageViewMode InViewMode) const;
 
-	void ToggleRigVisibility(EABImageViewMode InViewMode);
-	void ToggleFootageVisibility(EABImageViewMode InViewMode);
-	void ToggleDepthMeshVisible(EABImageViewMode InViewMode);
-	void ToggleDistortion(EABImageViewMode InViewMode);
+	UE_API void ToggleRigVisibility(EABImageViewMode InViewMode);
+	UE_API void ToggleFootageVisibility(EABImageViewMode InViewMode);
+	UE_API void ToggleDepthMeshVisible(EABImageViewMode InViewMode);
+	UE_API void ToggleDistortion(EABImageViewMode InViewMode);
 
 	/** A default CanExecuteAction function used when mapping actions in with the FABCommandList  */
 	bool CanExecuteAction(EABImageViewMode InViewMode) const
@@ -311,13 +313,13 @@ public:
 	}
 
 	/** Returns the size of the STrackerImageViewer widget */
-	FVector2D GetWidgetSize() const;
+	UE_API FVector2D GetWidgetSize() const;
 
 	/** Returns image coordinates for specified screen position */
-	FVector2D GetPointPositionOnImage(const FVector2D& InScreenPosition) const;
+	UE_API FVector2D GetPointPositionOnImage(const FVector2D& InScreenPosition) const;
 
 	/** Set a text overlay in the STrackerImageViewer widget */
-	void SetOverlay(const FText& InOverlay) const;
+	UE_API void SetOverlay(const FText& InOverlay) const;
 
 protected:
 
@@ -342,25 +344,25 @@ protected:
 private:
 
 	/** Returns a reference to the SMetaHumanEditorViewport we are controlling */
-	TSharedRef<class SMetaHumanEditorViewport> GetMetaHumanEditorViewport() const;
+	UE_API TSharedRef<class SMetaHumanEditorViewport> GetMetaHumanEditorViewport() const;
 
 	/** Returns the STrackerImage widget we are controlling. The widget lives in SMetaHumanEditorViewport */
-	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
+	UE_API TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
 
 	/** Uses OnGetSelectedPrimitivesComponentsDelegate to determine which components are selected */
-	TArray<class UPrimitiveComponent*> GetSelectedPrimitiveComponents() const;
+	UE_API TArray<class UPrimitiveComponent*> GetSelectedPrimitiveComponents() const;
 
 	/** Calculates the bounding box of given list of primitive components  */
-	FBox GetComponentsBoundingBox(const TArray<class UPrimitiveComponent*>& InComponents) const;
+	UE_API FBox GetComponentsBoundingBox(const TArray<class UPrimitiveComponent*>& InComponents) const;
 
 	/** Returns the list of all primitive components in the viewport and a map of which components are marked as hidden for view A and B */
-	void GetAllComponentsAndComponentsHiddenForView(TArray<class UPrimitiveComponent*>& OutAllComponents, TMap<EABImageViewMode, TArray<class UPrimitiveComponent*>>& OutHiddenComponentsForView) const;
+	UE_API void GetAllComponentsAndComponentsHiddenForView(TArray<class UPrimitiveComponent*>& OutAllComponents, TMap<EABImageViewMode, TArray<class UPrimitiveComponent*>>& OutHiddenComponentsForView) const;
 
 	/** Determine if there is any footage components visible in the viewport */
-	bool IsAnyFootageComponentVisible(const TArray<class UPrimitiveComponent*>& InAllComponents, const TMap<EABImageViewMode, TArray<class UPrimitiveComponent*>>& InHiddenComponentsForView) const;
+	UE_API bool IsAnyFootageComponentVisible(const TArray<class UPrimitiveComponent*>& InAllComponents, const TMap<EABImageViewMode, TArray<class UPrimitiveComponent*>>& InHiddenComponentsForView) const;
 
 	/** Update the camera viewport size based on the available footage image size*/
-	void UpdateCameraViewportFromFootage(const TArray<UPrimitiveComponent*>& InAllComponents, bool bInIsAnyFootageComponentVisible, bool bInSetViewpoint);
+	UE_API void UpdateCameraViewportFromFootage(const TArray<UPrimitiveComponent*>& InAllComponents, bool bInIsAnyFootageComponentVisible, bool bInSetViewpoint);
 
 private:
 
@@ -376,3 +378,5 @@ private:
 	// The transaction used to record modifications done using the gizmos in the viewport
 	TUniquePtr<class FScopedTransaction> ScopedTransaction;
 };
+
+#undef UE_API

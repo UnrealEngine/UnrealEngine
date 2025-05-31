@@ -32,8 +32,8 @@ enum class EMeshPaintColorView : uint8
 /**
  * Implements the Mesh Editor's settings.
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class MESHPAINTEDITORMODE_API UMeshPaintModeSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UMeshPaintModeSettings
 	: public UObject
 {
 	GENERATED_BODY()

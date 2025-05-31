@@ -4,6 +4,8 @@
 
 #include "MuR/ExtensionData.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 struct FInstancedStruct;
 struct FMutableGraphGenerationContext;
 
@@ -11,10 +13,10 @@ struct FMutableGraphGenerationContext;
  * An object that gets passed around during Customizable Object compilation to help set up
  * Extension Data.
  */
-class CUSTOMIZABLEOBJECTEDITOR_API FExtensionDataCompilerInterface
+class FExtensionDataCompilerInterface
 {
 public:
-	FExtensionDataCompilerInterface(FMutableGraphGenerationContext& InGenerationContext);
+	UE_API FExtensionDataCompilerInterface(FMutableGraphGenerationContext& InGenerationContext);
 
 	/**
 	 * Register a new Extension Data compile-time constant that will be streamed in on demand.
@@ -29,7 +31,7 @@ public:
 	 * TSoftObjectPtr, because the container will be moved to a different package during cooking
 	 * and your paths won't be automatically updated.
 	 */
-	TSharedPtr<const mu::FExtensionData> MakeStreamedExtensionData(FInstancedStruct&& Data);
+	UE_API TSharedPtr<const mu::FExtensionData> MakeStreamedExtensionData(FInstancedStruct&& Data);
 
 	/**
 	 * Register a new Extension Data compile-time constant that will always be loaded.
@@ -45,20 +47,22 @@ public:
 	 * 
 	 * As with MakeStreamedExtensionData, the provided instanced struct will be visible to the GC.
 	 */
-	TSharedPtr<const mu::FExtensionData> MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data);
+	UE_API TSharedPtr<const mu::FExtensionData> MakeAlwaysLoadedExtensionData(FInstancedStruct&& Data);
 
 	/** The Outer to use for objects owned by always-loaded Extension Data constants. */
-	const UObject* GetOuterForAlwaysLoadedObjects();
+	UE_API const UObject* GetOuterForAlwaysLoadedObjects();
 
 	/**
 	* Adds a node to the Generation Context list of generated nodes. This function is meant to be called
 	* from classes that implement ICustomizableObjectExtensionNode::GenerateMutableNode for any generated nodes
 	* so they are registered against the Mutable compiler
 	*/
-	void AddGeneratedNode(const class UCustomizableObjectNode* InNode);
+	UE_API void AddGeneratedNode(const class UCustomizableObjectNode* InNode);
 
 	/** Adds a compiler log message to be displayed at the end of the compilation process */
-	void CompilerLog(const FText& InLogText, const class UCustomizableObjectNode* InNode);
+	UE_API void CompilerLog(const FText& InLogText, const class UCustomizableObjectNode* InNode);
 
 	FMutableGraphGenerationContext& GenerationContext;
 };
+
+#undef UE_API

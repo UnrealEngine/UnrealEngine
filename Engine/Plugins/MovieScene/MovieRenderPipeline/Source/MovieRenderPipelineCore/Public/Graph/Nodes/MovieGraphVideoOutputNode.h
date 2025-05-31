@@ -10,6 +10,8 @@
 
 #include "MovieGraphVideoOutputNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 namespace MovieRenderGraph
 {
 	struct IVideoCodecWriter
@@ -36,13 +38,13 @@ namespace MovieRenderGraph
 /**
  * A base node for nodes that generate video in the Movie Render Graph.
  */
-UCLASS(BlueprintType, Abstract)
-class MOVIERENDERPIPELINECORE_API UMovieGraphVideoOutputNode : public UMovieGraphFileOutputNode
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UMovieGraphVideoOutputNode : public UMovieGraphFileOutputNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphVideoOutputNode();
+	UE_API UMovieGraphVideoOutputNode();
 
 protected:
 	// The parameters to Initialize_GameThread() have changed a lot -- using a struct as a the only parameter will make future changes easier.
@@ -58,11 +60,11 @@ protected:
 	};
 	
 	// UMovieGraphFileOutputNode Interface
-	virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
-	virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
-	virtual void OnAllFramesFinalizedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
-	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk) override;
-	virtual bool IsFinishedWritingToDiskImpl() const override;
+	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+	UE_API virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
+	UE_API virtual void OnAllFramesFinalizedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) override;
+	UE_API virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk) override;
+	UE_API virtual bool IsFinishedWritingToDiskImpl() const override;
 	// ~UMovieGraphFileOutputNode Interface
 
 	virtual TUniquePtr<MovieRenderGraph::IVideoCodecWriter> Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext)  PURE_VIRTUAL(UMovieGraphVideoOutputNode::Initialize_GameThread, return nullptr; );
@@ -93,20 +95,22 @@ private:
 	 * might reference an existing file on disk). The final filename is what will be written to disk and will not reference an existing filename
 	 * on disk (unless the user has specified that overwriting existing files is ok).
 	 */
-	void GetOutputFilePaths(const UMovieGraphPipeline* InPipeline, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, FMovieGraphPassData& InRenderPassData, const TArray<FMovieGraphPassData>& InCompositedPasses, FString& OutFinalFilePath, FString& OutStableFilePath);
+	UE_API void GetOutputFilePaths(const UMovieGraphPipeline* InPipeline, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, FMovieGraphPassData& InRenderPassData, const TArray<FMovieGraphPassData>& InCompositedPasses, FString& OutFinalFilePath, FString& OutStableFilePath);
 
 	/**
 	 * Generates the writer that is responsible for doing the encoding work. The writer will be added to AllWriters. If there was a problem creating
 	 * the writer, nullptr will be returned and an error will be sent to the log.
 	 */
-	FMovieGraphCodecWriterWithPromise* GetOrCreateOutputWriter(UMovieGraphPipeline* InPipeline, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, FMovieGraphPassData& InRenderPassData, const TArray<FMovieGraphPassData>& InCompositedPasses);
+	UE_API FMovieGraphCodecWriterWithPromise* GetOrCreateOutputWriter(UMovieGraphPipeline* InPipeline, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, FMovieGraphPassData& InRenderPassData, const TArray<FMovieGraphPassData>& InCompositedPasses);
 
 private:
 	// The pipeline generates many instances of the same node throughout its execution; however, some nodes need to have persistent data throughout the
 	// pipeline's lifetime. This static data enables the node to have shared data across instances.
 	/** All writers that are currently being run. There is one writer per filename. There might be multiple writers due to multiple passes being written out. */
-	inline static TArray<FMovieGraphCodecWriterWithPromise> AllWriters;
+	UE_API inline static TArray<FMovieGraphCodecWriterWithPromise> AllWriters;
 
 	/** Whether the output encountered any error, like failing to initialize properly. */
 	bool bHasError;
 };
+
+#undef UE_API

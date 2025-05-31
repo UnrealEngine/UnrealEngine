@@ -7,11 +7,13 @@
 
 #include "USDTestsBlueprintLibrary.generated.h"
 
+#define UE_API USDTESTS_API
+
 /**
  * Library of functions that can be used via Python scripting to help testing the other USD functionality
  */
-UCLASS(meta = (ScriptName = "USDTestingLibrary"))
-class USDTESTS_API USDTestsBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "USDTestingLibrary"))
+class USDTestsBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Blueprint")
-	static bool RecompileBlueprintStageActor(AUsdStageActor* BlueprintDerivedStageActor);
+	static UE_API bool RecompileBlueprintStageActor(AUsdStageActor* BlueprintDerivedStageActor);
 
 	/**
 	 * Intentionally dirties the UBlueprint for the given stage actor's generated class.
@@ -32,7 +34,7 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Blueprint")
-	static void DirtyStageActorBlueprint(AUsdStageActor* BlueprintDerivedStageActor);
+	static UE_API void DirtyStageActorBlueprint(AUsdStageActor* BlueprintDerivedStageActor);
 
 	/**
 	 * Queries a subtree vertex count using the stage actor's info cache, which is not yet exposed to blueprint.
@@ -40,7 +42,7 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Counts")
-	static int64 GetSubtreeVertexCount(AUsdStageActor* StageActor, const FString& PrimPath);
+	static UE_API int64 GetSubtreeVertexCount(AUsdStageActor* StageActor, const FString& PrimPath);
 
 	/**
 	 * Queries a subtree material slot count using the stage actor's info cache, which is not yet exposed to blueprint.
@@ -48,19 +50,21 @@ public:
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Counts")
-	static int64 GetSubtreeMaterialSlotCount(AUsdStageActor* StageActor, const FString& PrimPath);
+	static UE_API int64 GetSubtreeMaterialSlotCount(AUsdStageActor* StageActor, const FString& PrimPath);
 
 	/**
 	 * Internally opens the provided stage and sets it on the stage actor via C++
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Counts")
-	static void SetUsdStageCpp(AUsdStageActor* StageActor, const FString& NewStageRootLayer);
+	static UE_API void SetUsdStageCpp(AUsdStageActor* StageActor, const FString& NewStageRootLayer);
 
 	/**
 	 * Clears the editor transaction history (useful to be run before GC, to check for otherwise unreferenced assets)
 	 */
 	UE_DEPRECATED(5.4, "These functions were meant for internal testing only and will be removed in a future release.")
 	UFUNCTION(BlueprintCallable, Category = "Transactions")
-	static void ClearTransactionHistory();
+	static UE_API void ClearTransactionHistory();
 };
+
+#undef UE_API

@@ -17,7 +17,7 @@ struct FLODReductionSettings;
 // UCustomizableObjectNodeMaterial
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeMaterialImage
+struct FCustomizableObjectNodeMaterialImage
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -39,7 +39,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeMaterialImage
 
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeMaterialVector
+struct FCustomizableObjectNodeMaterialVector
 {
 	GENERATED_USTRUCT_BODY()
 	
@@ -55,7 +55,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeMaterialVector
 
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeMaterialScalar
+struct FCustomizableObjectNodeMaterialScalar
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -75,7 +75,7 @@ constexpr int32 UV_LAYOUT_DEFAULT = -2;
 // UCustomizableObjectNodeModifierEditMeshSection
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeEditMaterialImage
+struct FCustomizableObjectNodeEditMaterialImage
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -86,7 +86,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeEditMaterialImage
 // UCustomizableObjectNodeModifierExtendMeshSection
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeExtendMaterialImage
+struct FCustomizableObjectNodeExtendMaterialImage
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -97,7 +97,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeExtendMaterialImage
 // UCustomizableObjectNodeSkeletalMesh
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeSkeletalMeshMaterial
+struct FCustomizableObjectNodeSkeletalMeshMaterial
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -125,7 +125,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeSkeletalMeshMaterial
 
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeSkeletalMeshLOD
+struct FCustomizableObjectNodeSkeletalMeshLOD
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -136,7 +136,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeSkeletalMeshLOD
 // UCustomizableObjectNodeColorVariation
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectColorVariation
+struct FCustomizableObjectColorVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -147,7 +147,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectColorVariation
 // UCustomizableObjectFloatVariation
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectFloatVariation
+struct FCustomizableObjectFloatVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -158,7 +158,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectFloatVariation
 // UCustomizableObjectMaterialVariation
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectMaterialVariation
+struct FCustomizableObjectMaterialVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -169,7 +169,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectMaterialVariation
 // UCustomizableObjectMeshVariation
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectMeshVariation
+struct FCustomizableObjectMeshVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -196,7 +196,7 @@ struct FComponentSettings
 // UCustomizableObjectNodeTextureVariation
 // Deprecated, do not use!
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectTextureVariation
+struct FCustomizableObjectTextureVariation
 {
 	GENERATED_USTRUCT_BODY()
 

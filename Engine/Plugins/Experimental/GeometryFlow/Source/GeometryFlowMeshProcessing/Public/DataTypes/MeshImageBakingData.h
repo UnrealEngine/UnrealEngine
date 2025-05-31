@@ -13,8 +13,10 @@
 
 #include "MeshImageBakingData.generated.h"
 
+#define UE_API GEOMETRYFLOWMESHPROCESSING_API
+
 USTRUCT()
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeBakingCacheSettings
+struct FMeshMakeBakingCacheSettings
 {
 
 	GENERATED_USTRUCT_BODY()
@@ -42,7 +44,7 @@ using namespace UE::Geometry;
 
 typedef FMeshMakeBakingCacheSettings FMeshMakeBakingCacheSettings;
 
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshBakingCache
+struct FMeshBakingCache
 {
 	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::BakingCache);
 
@@ -64,7 +66,7 @@ GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshMakeBakingCacheSettings, MeshMa
 
 
 
-class GEOMETRYFLOWMESHPROCESSING_API FMakeMeshBakingCacheNode : public FNode
+class FMakeMeshBakingCacheNode : public FNode
 {
 protected:
 	using SettingsDataType = TMovableData<FMeshMakeBakingCacheSettings, FMeshMakeBakingCacheSettings::DataTypeIdentifier>;
@@ -87,7 +89,7 @@ public:
 		AddOutput(OutParamCache(), MakeUnique<TImmutableNodeOutput<FMeshBakingCache, FMeshBakingCache::DataTypeIdentifier>>() );
 	}
 
-	virtual void Evaluate(
+	UE_API virtual void Evaluate(
 		const FNamedDataMap& DatasIn,
 		FNamedDataMap& DatasOut,
 		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override;
@@ -102,3 +104,5 @@ public:
 
 }	// end namespace GeometryFlow
 }	// end 
+
+#undef UE_API

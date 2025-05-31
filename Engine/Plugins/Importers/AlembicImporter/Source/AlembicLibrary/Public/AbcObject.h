@@ -22,14 +22,14 @@ enum class EFrameReadFlags : uint8;
 
 static const int32 MaxNumberOfResidentSamples = 8;
 
-class ALEMBICLIBRARY_API IAbcObject
+class IAbcObject
 {
 public:
-	IAbcObject(const Alembic::Abc::IObject& InObject, const FAbcFile* InFile, IAbcObject* InParent);
+	ALEMBICLIBRARY_API IAbcObject(const Alembic::Abc::IObject& InObject, const FAbcFile* InFile, IAbcObject* InParent);
 	virtual ~IAbcObject() {}
 
 	const FString& GetName() const { return Name; }
-	float GetTimeForFrameIndex(const int32 FrameIndex) const;
+	ALEMBICLIBRARY_API float GetTimeForFrameIndex(const int32 FrameIndex) const;
 	float GetTimeForFirstData() const { return MinTime; }
 	float GetTimeForLastData() const { return MaxTime; }
 	int32 GetFrameIndexForFirstData() const { return StartFrameIndex;  }

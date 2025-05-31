@@ -20,9 +20,9 @@ class ISequenceInactivableExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(ISequenceInactivableExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual EItemSequenceInactiveState GetInactiveState() const = 0;
+	virtual EItemSequenceInactiveState GetInactiveState() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual void SetIsInactive(const bool bInIsMuted) = 0;
+	virtual void SetIsInactive(const bool bInIsMuted) = 0;
 };
 
 } // namespace UE::SequenceNavigator

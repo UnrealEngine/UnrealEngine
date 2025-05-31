@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,9 +20,9 @@ class IMarkerVisibilityExtension : public INavigationToolItemTypeCastable
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IMarkerVisibilityExtension, INavigationToolItemTypeCastable)
 
-	SEQUENCENAVIGATOR_API virtual EItemMarkerVisibility GetMarkerVisibility() const = 0;
+	virtual EItemMarkerVisibility GetMarkerVisibility() const = 0;
 
-	SEQUENCENAVIGATOR_API virtual void SetMarkerVisibility(const bool bInVisible) = 0;
+	virtual void SetMarkerVisibility(const bool bInVisible) = 0;
 };
 
 } // namespace UE::SequenceNavigator

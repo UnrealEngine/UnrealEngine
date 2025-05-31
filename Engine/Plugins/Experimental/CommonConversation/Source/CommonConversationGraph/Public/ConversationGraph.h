@@ -5,15 +5,19 @@
 #include "AIGraph.h"
 #include "ConversationGraph.generated.h"
 
+#define UE_API COMMONCONVERSATIONGRAPH_API
+
 class UConversationDatabase;
 
-UCLASS()
-class COMMONCONVERSATIONGRAPH_API UConversationGraph : public UAIGraph
+UCLASS(MinimalAPI)
+class UConversationGraph : public UAIGraph
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// UAIGraph interface
-	virtual void UpdateAsset(int32 UpdateFlags) override;
+	UE_API virtual void UpdateAsset(int32 UpdateFlags) override;
 	// End of UAIGraph interface
 };
+
+#undef UE_API

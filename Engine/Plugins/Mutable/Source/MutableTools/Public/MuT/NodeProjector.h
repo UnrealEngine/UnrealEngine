@@ -9,12 +9,14 @@
 #include "MuT/Node.h"
 #include "MuT/NodeRange.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     //! Base class of any node that outputs a Projector.
-	class MUTABLETOOLS_API NodeProjector : public Node
+	class NodeProjector : public Node
 	{
 	public:
 
@@ -29,13 +31,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	//! This node outputs a predefined Projector value.
-	class MUTABLETOOLS_API NodeProjectorConstant : public NodeProjector
+	class NodeProjectorConstant : public NodeProjector
 	{
 	public:
 
@@ -55,7 +57,7 @@ namespace mu
 		// Own Interface
 
 		//! Get the value that this node returns
-        void GetValue( EProjectorType* OutType,
+        UE_API void GetValue( EProjectorType* OutType,
 			FVector3f* OutPos,
 			FVector3f* OutDir,
 			FVector3f* OutUp,
@@ -63,7 +65,7 @@ namespace mu
 			float* OutProjectionAngle ) const;
 
 		//! Set the value to be returned by this node
-        void SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle);
+        UE_API void SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle);
 
 	protected:
 
@@ -72,13 +74,13 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 	//! Node that defines a Projector model parameter.
-	class MUTABLETOOLS_API NodeProjectorParameter : public NodeProjector
+	class NodeProjectorParameter : public NodeProjector
 	{
 	public:
 
@@ -103,14 +105,14 @@ namespace mu
 		// Own Interface
 
 		//! Set the name of the parameter.
-		void SetName( const FString& );
+		UE_API void SetName( const FString& );
 
 		//! Get the uid of the parameter. It will be exposed in the final compiled data.
-		const FString& GetUid() const;
-		void SetUid( const FString& );
+		UE_API const FString& GetUid() const;
+		UE_API void SetUid( const FString& );
 
 		//! Set the default value of the parameter.
-        void SetDefaultValue( EProjectorType type,
+        UE_API void SetDefaultValue( EProjectorType type,
 			FVector3f pos,
 			FVector3f dir,
 			FVector3f up,
@@ -119,8 +121,8 @@ namespace mu
 
         //! Set the number of ranges (dimensions) for this parameter.
         //! By default a parameter has 0 ranges, meaning it only has one value.
-        void SetRangeCount( int32 i );
-        void SetRange( int32 i, Ptr<NodeRange> Range );
+        UE_API void SetRangeCount( int32 i );
+        UE_API void SetRange( int32 i, Ptr<NodeRange> Range );
 
 	protected:
 
@@ -129,9 +131,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

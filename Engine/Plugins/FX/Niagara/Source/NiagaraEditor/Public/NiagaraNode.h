@@ -64,9 +64,9 @@ public:
 	virtual TSharedRef<SWidget> CreateTitleRightWidget();
 	
 	/** If this does not return an empty title, compact mode will be activated putting the text into the center of the node. Should be short. */
-	NIAGARAEDITOR_API virtual FText GetCompactTitle() const { return FText::GetEmpty(); }
-	NIAGARAEDITOR_API virtual bool ShouldShowPinNamesInCompactMode() { return false; }
-	NIAGARAEDITOR_API virtual TOptional<float> GetCompactModeFontSizeOverride() const { return {}; }
+	virtual FText GetCompactTitle() const { return FText::GetEmpty(); }
+	virtual bool ShouldShowPinNamesInCompactMode() { return false; }
+	virtual TOptional<float> GetCompactModeFontSizeOverride() const { return {}; }
 
 	/** Virtual function to allow for custom widgets in the input or output box */
 	NIAGARAEDITOR_API virtual void AddWidgetsToInputBox(TSharedPtr<SVerticalBox> InputBox);

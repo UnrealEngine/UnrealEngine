@@ -6,6 +6,8 @@
 
 #include "AssetDefinition_DataflowAsset.generated.h"
 
+#define UE_API DATAFLOWEDITOR_API
+
 
 namespace UE::DataflowAssetDefinitionHelpers
 {
@@ -29,7 +31,7 @@ struct FDataflowOutput;
 // Copy/Paste structs
 //
 USTRUCT()
-struct DATAFLOWEDITOR_API FDataflowNodeData
+struct FDataflowNodeData
 {
 	GENERATED_BODY()
 
@@ -47,7 +49,7 @@ struct DATAFLOWEDITOR_API FDataflowNodeData
 };
 
 USTRUCT()
-struct DATAFLOWEDITOR_API FDataflowCommentNodeData
+struct FDataflowCommentNodeData
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct DATAFLOWEDITOR_API FDataflowCommentNodeData
 };
 
 USTRUCT()
-struct DATAFLOWEDITOR_API FDataflowConnectionData
+struct FDataflowConnectionData
 {
 	GENERATED_BODY()
 
@@ -78,15 +80,15 @@ struct DATAFLOWEDITOR_API FDataflowConnectionData
 	UPROPERTY()
 	FString In;
 
-	void Set(const FDataflowOutput& Output, const FDataflowInput& Input);
+	UE_API void Set(const FDataflowOutput& Output, const FDataflowInput& Input);
 
-	static FString GetNode(const FString InConnection);
-	static FString GetProperty(const FString InConnection);
-	static void GetNodePropertyAndType(const FString InConnection, FString& OutNode, FString& OutProperty, FString& OutType);
+	static UE_API FString GetNode(const FString InConnection);
+	static UE_API FString GetProperty(const FString InConnection);
+	static UE_API void GetNodePropertyAndType(const FString InConnection, FString& OutNode, FString& OutProperty, FString& OutType);
 };
 
 USTRUCT()
-struct DATAFLOWEDITOR_API FDataflowCopyPasteContent
+struct FDataflowCopyPasteContent
 {
 	GENERATED_BODY()
 
@@ -118,3 +120,4 @@ private:
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 };
 
+#undef UE_API

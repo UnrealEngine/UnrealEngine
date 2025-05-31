@@ -7,8 +7,8 @@
 
 class FSceneViewFamily;
 
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineViewFamilySetting : public UMoviePipelineSetting
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineViewFamilySetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:

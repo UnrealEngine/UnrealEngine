@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,11 +6,13 @@
 
 #include "MovieGraphDefaultAudioRenderer.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 /**
  * Provides default audio rendering for the pipeline.
  */
-UCLASS(BlueprintType, meta = (DisplayName = "Default Audio Renderer"))
-class MOVIERENDERPIPELINECORE_API UMovieGraphDefaultAudioRenderer : public UMovieGraphAudioRendererBase
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Default Audio Renderer"))
+class UMovieGraphDefaultAudioRenderer : public UMovieGraphAudioRendererBase
 {
 	GENERATED_BODY()
 
@@ -19,10 +21,12 @@ public:
 
 protected:
 	// UMovieGraphAudioOutputBase interface
-	virtual void StartAudioRecording() override;
-	virtual void StopAudioRecording() override;
-	virtual void ProcessAudioTick() override;
-	virtual void SetupAudioRendering() override;
-	virtual void TeardownAudioRendering() const override;
+	UE_API virtual void StartAudioRecording() override;
+	UE_API virtual void StopAudioRecording() override;
+	UE_API virtual void ProcessAudioTick() override;
+	UE_API virtual void SetupAudioRendering() override;
+	UE_API virtual void TeardownAudioRendering() const override;
 	// ~UMovieGraphAudioOutputBase
 };
+
+#undef UE_API

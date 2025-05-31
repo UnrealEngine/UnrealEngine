@@ -6,6 +6,8 @@
 
 #include "MetaHumanFaceAnimationSolver.generated.h"
 
+#define UE_API METAHUMANFACEANIMATIONSOLVER_API
+
 
 UENUM()
 enum class EDepthMapInfluenceValue : uint8
@@ -27,8 +29,8 @@ enum class ETeethMode : uint8
 *   Holds configuration info used by the solver.
 *
 */
-UCLASS()
-class METAHUMANFACEANIMATIONSOLVER_API UMetaHumanFaceAnimationSolver : public UObject
+UCLASS(MinimalAPI)
+class UMetaHumanFaceAnimationSolver : public UObject
 {
 	GENERATED_BODY()
 
@@ -40,8 +42,8 @@ public:
 #if WITH_EDITOR
 
 	//~Begin UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 	//~End UObject interface
 
 #endif
@@ -73,25 +75,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditCondition = "bOverrideTeethMode"))
 	ETeethMode TeethMode = ETeethMode::TrackingPoints;
 
-	bool CanProcess() const;
-	bool SettingsOverridden() const;
-	bool GetConfigDisplayName(class UCaptureData* InCaptureData, FString& OutName) const;
+	UE_API bool CanProcess() const;
+	UE_API bool SettingsOverridden() const;
+	UE_API bool GetConfigDisplayName(class UCaptureData* InCaptureData, FString& OutName) const;
 
-	FString GetSolverTemplateData(class UCaptureData* InCaptureData = nullptr) const;
-	FString GetSolverConfigData(class UCaptureData* InCaptureData = nullptr) const;
-	FString GetSolverDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
-	FString GetSolverHierarchicalDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
-	FString GetSolverPCAFromDNAData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverTemplateData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverConfigData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverHierarchicalDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverPCAFromDNAData(class UCaptureData* InCaptureData = nullptr) const;
 
-	FOnInternalsChanged& OnInternalsChanged();
+	UE_API FOnInternalsChanged& OnInternalsChanged();
 
 private:
 
-	class UMetaHumanConfig* GetEffectiveConfig(class UCaptureData* InCaptureData) const;
+	UE_API class UMetaHumanConfig* GetEffectiveConfig(class UCaptureData* InCaptureData) const;
 
-	FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject) const;
+	UE_API FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject) const;
 
 	FOnInternalsChanged OnInternalsChangedDelegate;
 
-	void NotifyInternalsChanged();
+	UE_API void NotifyInternalsChanged();
 };
+
+#undef UE_API

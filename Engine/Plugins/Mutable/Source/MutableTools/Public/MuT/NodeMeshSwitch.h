@@ -6,11 +6,13 @@
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node selects an output Mesh from a set of input Meshs based on a parameter. */
-	class MUTABLETOOLS_API NodeMeshSwitch : public NodeMesh
+	class NodeMeshSwitch : public NodeMesh
 	{
 	public:
 
@@ -31,8 +33,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

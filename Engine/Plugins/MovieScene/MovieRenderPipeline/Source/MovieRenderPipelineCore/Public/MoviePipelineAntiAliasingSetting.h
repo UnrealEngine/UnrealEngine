@@ -7,8 +7,10 @@
 #include "MoviePipelineUtils.h"
 #include "MoviePipelineAntiAliasingSetting.generated.h"
 
-UCLASS(Blueprintable)
-class MOVIERENDERPIPELINECORE_API UMoviePipelineAntiAliasingSetting : public UMoviePipelineSetting
+#define UE_API MOVIERENDERPIPELINECORE_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class UMoviePipelineAntiAliasingSetting : public UMoviePipelineSetting
 {
 	GENERATED_BODY()
 public:
@@ -32,9 +34,9 @@ public:
 protected:
 	virtual bool IsValidOnShots() const override { return true; }
 	virtual bool IsValidOnPrimary() const override { return true; }
-	virtual void ValidateStateImpl() override;
-	virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void ValidateStateImpl() override;
+	UE_API virtual void GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 public:
 
@@ -112,3 +114,5 @@ public:
 	*/
 	float AccumulationGamma;
 };
+
+#undef UE_API

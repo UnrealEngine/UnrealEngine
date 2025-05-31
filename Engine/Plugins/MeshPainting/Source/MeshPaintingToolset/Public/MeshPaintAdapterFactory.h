@@ -4,18 +4,22 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class UMeshComponent;
 class IMeshPaintComponentAdapterFactory;
 class FReferenceCollector;
 
-class MESHPAINTINGTOOLSET_API FMeshPaintComponentAdapterFactory
+class FMeshPaintComponentAdapterFactory
 {
 public:
-	static TArray<TSharedPtr<IMeshPaintComponentAdapterFactory>> FactoryList;
+	static UE_API TArray<TSharedPtr<IMeshPaintComponentAdapterFactory>> FactoryList;
 
 public:
-	static TSharedPtr<class IMeshPaintComponentAdapter> CreateAdapterForMesh(UMeshComponent* InComponent, int32 InPaintingMeshLODIndex);
-	static void InitializeAdapterGlobals();
-	static void AddReferencedObjectsGlobals(FReferenceCollector& Collector);
-	static void CleanupGlobals();
+	static UE_API TSharedPtr<class IMeshPaintComponentAdapter> CreateAdapterForMesh(UMeshComponent* InComponent, int32 InPaintingMeshLODIndex);
+	static UE_API void InitializeAdapterGlobals();
+	static UE_API void AddReferencedObjectsGlobals(FReferenceCollector& Collector);
+	static UE_API void CleanupGlobals();
 };
+
+#undef UE_API

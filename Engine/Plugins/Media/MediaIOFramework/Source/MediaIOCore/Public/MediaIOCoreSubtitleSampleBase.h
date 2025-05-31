@@ -9,7 +9,7 @@
 /**
  * Implements a media subtitle sample.
  */
-class MEDIAIOCORE_API FMediaIOCoreSubtitleSampleBase
+class FMediaIOCoreSubtitleSampleBase
 	: public IMediaOverlaySample
 	, public IMediaPoolable
 {

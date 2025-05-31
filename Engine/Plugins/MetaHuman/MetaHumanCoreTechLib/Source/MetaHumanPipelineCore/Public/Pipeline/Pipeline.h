@@ -6,6 +6,8 @@
 #include "Pipeline/DataTreeTypes.h"
 #include "HAL/IConsoleManager.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 class UMetaHumanPipelineProcess;
 
 namespace UE::MetaHuman::Pipeline
@@ -28,45 +30,45 @@ enum class EPipelineMode
 	Pull
 };
 
-class METAHUMANPIPELINECORE_API FPipelineRunParameters
+class FPipelineRunParameters
 {
 public:
 
 	FPipelineRunParameters() = default;
 
-	void SetMode(EPipelineMode InMode);
-	EPipelineMode GetMode() const;
+	UE_API void SetMode(EPipelineMode InMode);
+	UE_API EPipelineMode GetMode() const;
 
-	void SetOnFrameComplete(const FFrameComplete& InOnFrameComplete);
-	const FFrameComplete& GetOnFrameComplete() const;
+	UE_API void SetOnFrameComplete(const FFrameComplete& InOnFrameComplete);
+	UE_API const FFrameComplete& GetOnFrameComplete() const;
 
-	void SetOnProcessComplete(const FProcessComplete& InOnProcessComplete);
-	const FProcessComplete& GetOnProcessComplete() const;
+	UE_API void SetOnProcessComplete(const FProcessComplete& InOnProcessComplete);
+	UE_API const FProcessComplete& GetOnProcessComplete() const;
 
-	void SetStartFrame(int32 InStartFrame);
-	int32 GetStartFrame() const;
+	UE_API void SetStartFrame(int32 InStartFrame);
+	UE_API int32 GetStartFrame() const;
 
-	void SetEndFrame(int32 InEndFrame);
-	int32 GetEndFrame() const;
+	UE_API void SetEndFrame(int32 InEndFrame);
+	UE_API int32 GetEndFrame() const;
 
-	void SetRestrictStartingToGameThread(bool bInRestrictStartingToGameThread);
-	bool GetRestrictStartingToGameThread() const;
+	UE_API void SetRestrictStartingToGameThread(bool bInRestrictStartingToGameThread);
+	UE_API bool GetRestrictStartingToGameThread() const;
 
-	void SetProcessNodesInRandomOrder(bool bInProcessNodesInRandomOrder);
-	bool GetProcessNodesInRandomOrder() const;
+	UE_API void SetProcessNodesInRandomOrder(bool bInProcessNodesInRandomOrder);
+	UE_API bool GetProcessNodesInRandomOrder() const;
 
-	void SetCheckThreadLimit(bool bInCheckThreadLimit);
-	bool GetCheckThreadLimit() const;
+	UE_API void SetCheckThreadLimit(bool bInCheckThreadLimit);
+	UE_API bool GetCheckThreadLimit() const;
 
-	void SetCheckProcessingSpeed(bool bInCheckProcessingSpeed);
-	bool GetCheckProcessingSpeed() const;
+	UE_API void SetCheckProcessingSpeed(bool bInCheckProcessingSpeed);
+	UE_API bool GetCheckProcessingSpeed() const;
 
-	void SetVerbosity(ELogVerbosity::Type InVerbosity);
-	ELogVerbosity::Type GetVerbosity() const;
+	UE_API void SetVerbosity(ELogVerbosity::Type InVerbosity);
+	UE_API ELogVerbosity::Type GetVerbosity() const;
 
-	void SetGpuToUse(const FString& InUseGPU);
-	void UnsetGpuToUse();
-	TOptional<FString> GetGpuToUse() const;
+	UE_API void SetGpuToUse(const FString& InUseGPU);
+	UE_API void UnsetGpuToUse();
+	UE_API TOptional<FString> GetGpuToUse() const;
 
 private:
 
@@ -90,19 +92,19 @@ private:
 	// potentially other termination conditions here like timeouts
 };
 
-class METAHUMANPIPELINECORE_API FPipeline
+class FPipeline
 {
 public:
 
-	FPipeline();
-	~FPipeline();
+	UE_API FPipeline();
+	UE_API ~FPipeline();
 
 	// Make class non-copyable - copying is not supported due to how the Process member is protected from garbage collection
 	FPipeline(const FPipeline& InOther) = delete;
 	FPipeline(FPipeline&& InOther) = delete;
 	FPipeline& operator=(const FPipeline& InOther) = delete;
 
-	void Reset();
+	UE_API void Reset();
 
 	template<typename T, typename... InArgTypes>
 	TSharedPtr<T> MakeNode(InArgTypes&&... InArgs)
@@ -112,20 +114,20 @@ public:
 		return Node;
 	}
 
-	void AddNode(const TSharedPtr<FNode>& InNode);
+	UE_API void AddNode(const TSharedPtr<FNode>& InNode);
 
-	void MakeConnection(const TSharedPtr<FNode>& InFrom, const TSharedPtr<FNode>& InTo, int32 InFromGroup = 0, int32 InToGroup = 0);
+	UE_API void MakeConnection(const TSharedPtr<FNode>& InFrom, const TSharedPtr<FNode>& InTo, int32 InFromGroup = 0, int32 InToGroup = 0);
 
-	void Run(EPipelineMode InPipelineMode, const FFrameComplete& InOnFrameComplete, const FProcessComplete& InOnProcessComplete);
-	void Run(const FPipelineRunParameters& InPipelineRunParameters);
-	bool IsRunning() const;
-	void Cancel();
-	int32 GetNodeCount() const;
+	UE_API void Run(EPipelineMode InPipelineMode, const FFrameComplete& InOnFrameComplete, const FProcessComplete& InOnProcessComplete);
+	UE_API void Run(const FPipelineRunParameters& InPipelineRunParameters);
+	UE_API bool IsRunning() const;
+	UE_API void Cancel();
+	UE_API int32 GetNodeCount() const;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
-	static bool GetPhysicalDeviceLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
-	static FString PickPhysicalDevice();
+	static UE_API bool GetPhysicalDeviceLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
+	static UE_API FString PickPhysicalDevice();
 
 private:
 
@@ -134,7 +136,9 @@ private:
 
 	TWeakObjectPtr<UMetaHumanPipelineProcess> Process = nullptr;
 
-	void StopProcess(bool bInClearMessageQueue = false);
+	UE_API void StopProcess(bool bInClearMessageQueue = false);
 };
 
 }
+
+#undef UE_API

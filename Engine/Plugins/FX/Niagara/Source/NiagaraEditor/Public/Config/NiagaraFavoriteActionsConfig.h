@@ -6,6 +6,8 @@
 #include "EditorConfigBase.h"
 #include "NiagaraFavoriteActionsConfig.generated.h"
 
+#define UE_API NIAGARAEDITOR_API
+
 USTRUCT()
 struct FNiagaraActionIdentifier
 {
@@ -78,13 +80,13 @@ struct FNiagaraFavoritesActionData
 };
 
 USTRUCT()
-struct NIAGARAEDITOR_API FNiagaraFavoriteActionsProfile
+struct FNiagaraFavoriteActionsProfile
 {
 	GENERATED_BODY()
 public:
 	
-	bool IsFavorite(FNiagaraFavoritesActionData InAction);
-	void ToggleFavoriteAction(FNiagaraFavoritesActionData InAction);
+	UE_API bool IsFavorite(FNiagaraFavoritesActionData InAction);
+	UE_API void ToggleFavoriteAction(FNiagaraFavoritesActionData InAction);
 	
 private:
 	/** Explicitly favorited actions */
@@ -98,22 +100,24 @@ private:
 /**
  * 
  */
-UCLASS(EditorConfig="FavoriteNiagaraActions")
-class NIAGARAEDITOR_API UNiagaraFavoriteActionsConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="FavoriteNiagaraActions")
+class UNiagaraFavoriteActionsConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 
 public:
 	bool HasActionsProfile(FName ProfileName) const { return Profiles.Contains(ProfileName); }
-	FNiagaraFavoriteActionsProfile& GetActionsProfile(FName ProfileName);
+	UE_API FNiagaraFavoriteActionsProfile& GetActionsProfile(FName ProfileName);
 	
-	static UNiagaraFavoriteActionsConfig* Get();
-	static void Shutdown();
+	static UE_API UNiagaraFavoriteActionsConfig* Get();
+	static UE_API void Shutdown();
 	
 private:
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FName, FNiagaraFavoriteActionsProfile> Profiles;
 
 private:
-	static TStrongObjectPtr<UNiagaraFavoriteActionsConfig> Instance;
+	static UE_API TStrongObjectPtr<UNiagaraFavoriteActionsConfig> Instance;
 };
+
+#undef UE_API

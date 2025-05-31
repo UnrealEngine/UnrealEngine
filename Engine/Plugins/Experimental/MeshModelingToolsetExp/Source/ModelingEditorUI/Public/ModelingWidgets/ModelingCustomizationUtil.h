@@ -24,13 +24,13 @@ namespace ModelingUI
 struct ModelingUIConstants
 {
 	// top/bottom padding for detail row widgets, to be consistent w/ standard details panel
-	MODELINGEDITORUI_API static constexpr int DetailRowVertPadding = 4;
+	static constexpr int DetailRowVertPadding = 4;
 
 	// minimum padding between label and widget, for tight packing scenarios
-	MODELINGEDITORUI_API static constexpr int LabelWidgetMinPadding = 4;
+	static constexpr int LabelWidgetMinPadding = 4;
 
 	// padding between multiple widgets in a horizontal row (eg for two widgets, this is the padding between them) (("widget" here is often label+widget))
-	MODELINGEDITORUI_API static constexpr int MultiWidgetRowHorzPadding = 10;
+	static constexpr int MultiWidgetRowHorzPadding = 10;
 };
 
 

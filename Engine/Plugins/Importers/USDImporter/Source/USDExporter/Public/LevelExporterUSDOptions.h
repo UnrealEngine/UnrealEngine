@@ -11,10 +11,12 @@
 
 #include "LevelExporterUSDOptions.generated.h"
 
+#define UE_API USDEXPORTER_API
+
 struct FAnalyticsEventAttribute;
 
 USTRUCT(BlueprintType)
-struct USDEXPORTER_API FLevelExporterUSDOptionsInner
+struct FLevelExporterUSDOptionsInner
 {
 	GENERATED_BODY()
 
@@ -83,8 +85,8 @@ struct USDEXPORTER_API FLevelExporterUSDOptionsInner
 /**
  * Options for exporting levels to USD format.
  */
-UCLASS(Config = Editor, Blueprintable, HideCategories = Hidden)
-class USDEXPORTER_API ULevelExporterUSDOptions : public UObject
+UCLASS(MinimalAPI, Config = Editor, Blueprintable, HideCategories = Hidden)
+class ULevelExporterUSDOptions : public UObject
 {
 	GENERATED_BODY()
 
@@ -129,7 +131,7 @@ public:
 
 private:
 	UFUNCTION()
-	static TArray<FString> GetUsdExtensions();
+	static UE_API TArray<FString> GetUsdExtensions();
 };
 
 namespace UsdUtils
@@ -142,3 +144,5 @@ namespace UsdUtils
 
 	USDEXPORTER_API void HashForLevelExport(const ULevelExporterUSDOptions& Options, FSHA1& HashToUpdate);
 }
+
+#undef UE_API

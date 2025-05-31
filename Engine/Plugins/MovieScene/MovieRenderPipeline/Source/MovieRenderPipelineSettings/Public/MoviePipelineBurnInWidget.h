@@ -5,11 +5,13 @@
 #include "Blueprint/UserWidget.h"
 #include "MoviePipelineBurnInWidget.generated.h"
 
+#define UE_API MOVIERENDERPIPELINESETTINGS_API
+
 /**
  * Base class for level sequence burn ins
  */
-UCLASS(Blueprintable, Abstract)
-class MOVIERENDERPIPELINESETTINGS_API UMoviePipelineBurnInWidget : public UUserWidget
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UMoviePipelineBurnInWidget : public UUserWidget
 {
 public:
 	GENERATED_BODY()
@@ -19,5 +21,7 @@ public:
 	* @param	ForPipeline		The pipeline the burn in is for. This will be consistent throughout a burn in widget's life.
 	*/
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnOutputFrameStarted(UMoviePipeline* ForPipeline);
+	UE_API void OnOutputFrameStarted(UMoviePipeline* ForPipeline);
 };
+
+#undef UE_API

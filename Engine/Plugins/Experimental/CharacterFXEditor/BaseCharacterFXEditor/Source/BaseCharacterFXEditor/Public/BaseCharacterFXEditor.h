@@ -5,6 +5,8 @@
 #include "Tools/UAssetEditor.h"
 #include "BaseCharacterFXEditor.generated.h"
 
+#define UE_API BASECHARACTERFXEDITOR_API
+
 /**
  * Base UAssetEditor class for character simulation asset editors (e.g. cloth, hair, flesh).
  * 
@@ -19,24 +21,24 @@
  * 
  */
 
-UCLASS(Abstract)
-class BASECHARACTERFXEDITOR_API UBaseCharacterFXEditor : public UAssetEditor
+UCLASS(MinimalAPI, Abstract)
+class UBaseCharacterFXEditor : public UAssetEditor
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Retrieve stored objects to edit */
-	virtual void GetObjectsToEdit(TArray<UObject*>& OutObjects) override;
+	UE_API virtual void GetObjectsToEdit(TArray<UObject*>& OutObjects) override;
 	
 	// Inherited from UAssetEditor and called in UAssetEditor::Initialize. Override this to create a subclass of FBaseCharacterFXEditorToolkit
 	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() PURE_VIRTUAL(UBaseCharacterFXEditor::CreateToolkit, return TSharedPtr<FBaseAssetToolkit>(););
 
 	/** Store objects to edit and call UAssetEditor::Initialize */
-	virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr);
+	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr);
 
 	/** Returns the asset editor instance interface, so that its window can be focused, for example. */
-	virtual IAssetEditorInstance* GetInstanceInterface();
+	UE_API virtual IAssetEditorInstance* GetInstanceInterface();
 
 	// Note that things like CloseWindow, FocusWindow, and IsPrimaryEditor seem to be called
 	// on the toolkit, not the editor class, so they are overriden there.
@@ -46,3 +48,5 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> OriginalObjectsToEdit;
 };
+
+#undef UE_API

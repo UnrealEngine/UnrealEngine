@@ -7,6 +7,8 @@
 
 #include "CustomizableObjectNodeModifierExtendMeshSection.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -19,8 +21,8 @@ struct FCustomizableObjectNodeExtendMaterialImage;
 struct FEdGraphPinReference;
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierExtendMeshSection : public UCustomizableObjectNodeModifierWithMaterial
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierExtendMeshSection : public UCustomizableObjectNodeModifierWithMaterial
 {
 	GENERATED_BODY()
 
@@ -37,24 +39,24 @@ public:
 public:
 	
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual FString GetRefreshMessage() const override;
-	virtual bool IsSingleOutputNode() const override;
-	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
-	virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
-	virtual TArray<FString>* GetEnableTagsArray() override;
-	virtual FString GetInternalTagDisplayName() override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual FString GetRefreshMessage() const override;
+	UE_API virtual bool IsSingleOutputNode() const override;
+	UE_API virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	UE_API virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
+	UE_API virtual TArray<FString>* GetEnableTagsArray() override;
+	UE_API virtual FString GetInternalTagDisplayName() override;
 
 	// Own interface
-	UEdGraphPin* AddMeshPin() const;
-	UEdGraphPin* GetEnableTagsPin() const;
+	UE_API UEdGraphPin* AddMeshPin() const;
+	UE_API UEdGraphPin* GetEnableTagsPin() const;
 
-	TArray<UCustomizableObjectLayout*> GetLayouts() const;
+	UE_API TArray<UCustomizableObjectLayout*> GetLayouts() const;
 
 private:
 
@@ -80,3 +82,4 @@ private:
 	FEdGraphPinReference EnableTagsPinRef;
 };
 
+#undef UE_API

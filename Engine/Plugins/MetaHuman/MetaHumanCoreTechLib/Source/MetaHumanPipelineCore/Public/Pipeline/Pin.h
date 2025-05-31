@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANPIPELINECORE_API
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -37,11 +39,11 @@ enum class EPinType // Cant replace with std::type_info, due to RTTI
 	QualifiedFrameTime,
 };
 
-class METAHUMANPIPELINECORE_API FPin
+class FPin
 {
 public:
 
-	FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup = 0);
+	UE_API FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup = 0);
 
 	FString Name;
 	EPinDirection Direction;
@@ -50,7 +52,9 @@ public:
 
 	FString Address;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 }
+
+#undef UE_API

@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API MEDIAIOCORE_API
+
 
 class IMediaIOCoreDeviceProvider;
 
@@ -11,11 +13,11 @@ class IMediaIOCoreDeviceProvider;
 /**
  * Definition the MediaIOCore module.
  */
-class MEDIAIOCORE_API IMediaIOCoreModule : public IModuleInterface
+class IMediaIOCoreModule : public IModuleInterface
 {
 public:
-	static bool IsAvailable();
-	static IMediaIOCoreModule& Get();
+	static UE_API bool IsAvailable();
+	static UE_API IMediaIOCoreModule& Get();
 
 public:
 	virtual void RegisterDeviceProvider(IMediaIOCoreDeviceProvider* InProvider) = 0;
@@ -23,3 +25,5 @@ public:
 	virtual IMediaIOCoreDeviceProvider* GetDeviceProvider(FName InProviderName) = 0;
 	virtual TConstArrayView<IMediaIOCoreDeviceProvider*> GetDeviceProviders() const = 0;
 };
+
+#undef UE_API

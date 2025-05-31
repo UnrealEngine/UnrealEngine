@@ -5,17 +5,19 @@
 #include "Factories/Factory.h"
 #include "MovieGraphConfigFactory.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEEDITOR_API
+
 class UMovieGraphConfig;
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEEDITOR_API UMovieGraphConfigFactory : public UFactory
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConfigFactory : public UFactory
 {
     GENERATED_BODY()
 public:
-	UMovieGraphConfigFactory();
+	UE_API UMovieGraphConfigFactory();
 	
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	//~ End UFactory Interface
 
 private:
@@ -23,7 +25,7 @@ private:
 	 * If the factory was created with an InitialSubgraphAsset, adds a subgraph node pointing to InitialSubgraphAsset to the target graph, and
 	 * connects it up to the Inputs and Outputs nodes.
 	 */
-	void AddSubgraphNodeToGraph(UMovieGraphConfig* InTargetGraph) const;
+	UE_API void AddSubgraphNodeToGraph(UMovieGraphConfig* InTargetGraph) const;
 
 public:
 	/**
@@ -33,3 +35,5 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UMovieGraphConfig> InitialSubgraphAsset = nullptr;
 };
+
+#undef UE_API

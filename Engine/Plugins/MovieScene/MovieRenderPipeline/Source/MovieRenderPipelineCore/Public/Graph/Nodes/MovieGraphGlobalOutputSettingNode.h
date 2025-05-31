@@ -10,6 +10,8 @@
 
 #include "MovieGraphGlobalOutputSettingNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINECORE_API
+
 USTRUCT(BlueprintType)
 struct FMovieGraphVersioningSettings
 {
@@ -108,27 +110,27 @@ enum class EMovieGraphAspectRatioAdaptBehavior : uint8
 	ScaleToHeight
 };
 
-UCLASS()
-class MOVIERENDERPIPELINECORE_API UMovieGraphGlobalOutputSettingNode : public UMovieGraphSettingNode
+UCLASS(MinimalAPI)
+class UMovieGraphGlobalOutputSettingNode : public UMovieGraphSettingNode
 {
 	GENERATED_BODY()
 public:
-	UMovieGraphGlobalOutputSettingNode();
+	UE_API UMovieGraphGlobalOutputSettingNode();
 	
 	// UObject Interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~UObject Interface
 
 	// UMovieGraphSettingNode Interface
-	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
-	virtual void PostFlatten() override;
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void PostFlatten() override;
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
-	virtual FText GetMenuCategory() const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive) const override;
+	UE_API virtual FText GetMenuCategory() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 #endif
 	// ~UMovieGraphSettingNode Interface
 	
@@ -139,7 +141,7 @@ protected:
 	*
 	* @param bEmitWarning - If true, a warning will be printed that the conversion took place and the users need to update their scripts.
 	*/	
-	virtual void ApplyPostLoadPropertyConversions(bool bEmitWarning);
+	UE_API virtual void ApplyPostLoadPropertyConversions(bool bEmitWarning);
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -280,3 +282,5 @@ public:
 	int32 CustomPlaybackRangeEndFrame;
 
 };
+
+#undef UE_API

@@ -4,15 +4,19 @@
 
 #include "Containers/UnrealString.h"
 
-class METAHUMANCAPTURESOURCE_API FBaseCommandArgs
+#define UE_API METAHUMANCAPTURESOURCE_API
+
+class FBaseCommandArgs
 {
 public:
-	FBaseCommandArgs(const FString& InName);
+	UE_API FBaseCommandArgs(const FString& InName);
 	virtual ~FBaseCommandArgs() = default;
 
-	const FString& GetCommandName() const;
+	UE_API const FString& GetCommandName() const;
 
 private:
 
 	FString CommandName;
 };
+
+#undef UE_API

@@ -9,7 +9,7 @@
  * Holds information about a screen resolution to be used for rendering.
  */
 USTRUCT(BlueprintType)
-struct MOVIERENDERPIPELINECORE_API FMovieGraphNamedResolution
+struct FMovieGraphNamedResolution
 {
 	GENERATED_BODY()
 

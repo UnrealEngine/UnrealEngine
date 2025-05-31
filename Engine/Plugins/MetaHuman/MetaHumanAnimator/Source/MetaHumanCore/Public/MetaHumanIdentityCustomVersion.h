@@ -5,7 +5,9 @@
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
-struct METAHUMANCORE_API FMetaHumanIdentityCustomVersion
+#define UE_API METAHUMANCORE_API
+
+struct FMetaHumanIdentityCustomVersion
 {
 	enum Type : int32
 	{
@@ -16,9 +18,11 @@ struct METAHUMANCORE_API FMetaHumanIdentityCustomVersion
 		LatestVersion = VersionPlusOne - 1
 	};
 
-	static const FGuid GUID;
+	static UE_API const FGuid GUID;
 
 private:
 
 	FMetaHumanIdentityCustomVersion() = default;
 };
+
+#undef UE_API

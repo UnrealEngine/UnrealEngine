@@ -5,9 +5,11 @@
 #include "BackChannel/Types.h"
 #include "RemoteSessionTypes.h"
 
+#define UE_API REMOTESESSION_API
+
 class IBackChannelConnection;
 
-class REMOTESESSION_API IRemoteSessionChannel
+class IRemoteSessionChannel
 {
 public:
 
@@ -20,7 +22,7 @@ public:
 	virtual const TCHAR* GetType() const = 0;
 };
 
-class REMOTESESSION_API IRemoteSessionChannelFactoryWorker
+class IRemoteSessionChannelFactoryWorker
 {
 public:
 	virtual ~IRemoteSessionChannelFactoryWorker() {}
@@ -28,7 +30,7 @@ public:
 };
 
 
-class REMOTESESSION_API FRemoteSessionChannelRegistry
+class FRemoteSessionChannelRegistry
 {
 public:
 	static FRemoteSessionChannelRegistry& Get()
@@ -37,11 +39,11 @@ public:
 		return Instance;
 	}
 
-	void RegisterChannelFactory(const TCHAR* InChannelName, ERemoteSessionChannelMode InHostMode, TWeakPtr<IRemoteSessionChannelFactoryWorker> InFactory);
-	void RemoveChannelFactory(TWeakPtr<IRemoteSessionChannelFactoryWorker> InFactory);
+	UE_API void RegisterChannelFactory(const TCHAR* InChannelName, ERemoteSessionChannelMode InHostMode, TWeakPtr<IRemoteSessionChannelFactoryWorker> InFactory);
+	UE_API void RemoveChannelFactory(TWeakPtr<IRemoteSessionChannelFactoryWorker> InFactory);
 
-	TSharedPtr<IRemoteSessionChannel> CreateChannel(const FStringView InChannelName, ERemoteSessionChannelMode InMode, TBackChannelSharedPtr<IBackChannelConnection> InConnection);
-	const TArray<FRemoteSessionChannelInfo>& GetRegisteredFactories() const;
+	UE_API TSharedPtr<IRemoteSessionChannel> CreateChannel(const FStringView InChannelName, ERemoteSessionChannelMode InMode, TBackChannelSharedPtr<IBackChannelConnection> InConnection);
+	UE_API const TArray<FRemoteSessionChannelInfo>& GetRegisteredFactories() const;
 
 protected:
 
@@ -61,3 +63,5 @@ protected:
 		} \
 	}; \
 	AutoRegister_##ChannelName G##ChannelName
+
+#undef UE_API

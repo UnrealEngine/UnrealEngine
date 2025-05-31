@@ -10,8 +10,10 @@
 
 #include "MediaIOCoreSubsystem.generated.h"
 
-UCLASS()
-class MEDIAIOCORE_API UMediaIOCoreSubsystem : public UEngineSubsystem
+#define UE_API MEDIAIOCORE_API
+
+UCLASS(MinimalAPI)
+class UMediaIOCoreSubsystem : public UEngineSubsystem
 {
 public:
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnBufferReceived, Audio::FDeviceId /* DeviceId */, float* /* Data */, int32 /* NumSamples */)
@@ -29,19 +31,19 @@ public:
 	GENERATED_BODY()
 
 	//~ Begin UEngineSubsystem Interface
-	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End UEngineSubsystem Interface
 
 	/**
 	 * Create an audio output that allows getting audio that was accumulated during the last frame. 
 	 */
-	TSharedPtr<FMediaIOAudioOutput> CreateAudioOutput(const FCreateAudioOutputArgs& InArgs);
+	UE_API TSharedPtr<FMediaIOAudioOutput> CreateAudioOutput(const FCreateAudioOutputArgs& InArgs);
 
 	/**
 	 * Get the number of audio channels used by the main audio device.
 	 **/
-	int32 GetNumAudioInputChannels() const;
+	UE_API int32 GetNumAudioInputChannels() const;
 
 	/**
 	 * @Note: Called from the audio thread.
@@ -52,8 +54,8 @@ public:
 	}
 
 private:
-	void OnAudioDeviceDestroyed(Audio::FDeviceId InAudioDeviceId);
-	void OnBufferReceivedByCapture(float* Data, int32 NumSamples, Audio::FDeviceId AudioDeviceID) const;
+	UE_API void OnAudioDeviceDestroyed(Audio::FDeviceId InAudioDeviceId);
+	UE_API void OnBufferReceivedByCapture(float* Data, int32 NumSamples, Audio::FDeviceId AudioDeviceID) const;
 
 private:
 	TSharedPtr<FMainMediaIOAudioCapture> MainMediaIOAudioCapture;
@@ -65,3 +67,5 @@ private:
 	/** Delegate called from the audio thread when a buffer is received. Must be thread safe. */
 	FOnBufferReceived BufferReceivedDelegate;
 };
+
+#undef UE_API

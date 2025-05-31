@@ -5,11 +5,13 @@
 #include "MoviePipelineMP4Encoder.h"
 #include "MoviePipelineMP4EncoderOutput.generated.h"
 
+#define UE_API MOVIERENDERPIPELINEMP4ENCODER_API
+
 // Forward Declare
 class FMoviePipelineMP4Encoder;
 
-UCLASS(BlueprintType)
-class MOVIERENDERPIPELINEMP4ENCODER_API UMoviePipelineMP4EncoderOutput final : public UMoviePipelineVideoOutputBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMoviePipelineMP4EncoderOutput final : public UMoviePipelineVideoOutputBase
 {
 	GENERATED_BODY()
 
@@ -20,17 +22,17 @@ class MOVIERENDERPIPELINEMP4ENCODER_API UMoviePipelineMP4EncoderOutput final : p
 
 protected:
 	// UMoviePipelineVideoOutputBase Interface
-	virtual TUniquePtr<MovieRenderPipeline::IVideoCodecWriter> Initialize_GameThread(const FString& InFileName, FIntPoint InResolution, EImagePixelType InPixelType, ERGBFormat InPixelFormat, uint8 InBitDepth, uint8 InNumChannels) override;
-	virtual bool Initialize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter) override;
-	virtual void WriteFrame_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<MoviePipeline::FCompositePassInfo>&& InCompositePasses) override;
-	virtual void BeginFinalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
-	virtual void Finalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
+	UE_API virtual TUniquePtr<MovieRenderPipeline::IVideoCodecWriter> Initialize_GameThread(const FString& InFileName, FIntPoint InResolution, EImagePixelType InPixelType, ERGBFormat InPixelFormat, uint8 InBitDepth, uint8 InNumChannels) override;
+	UE_API virtual bool Initialize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter) override;
+	UE_API virtual void WriteFrame_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<MoviePipeline::FCompositePassInfo>&& InCompositePasses) override;
+	UE_API virtual void BeginFinalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
+	UE_API virtual void Finalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
 	virtual const TCHAR* GetFilenameExtension() const override { return TEXT("mp4"); }
 	virtual bool IsAudioSupported() const override { return true; }
 	// ~UMoviePipelineVideoOutputBase Interface
 	
 	// UMoviePipelineSetting Interface
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	// ~UMoviePipelineSetting Interface
 
 	// UMoviePipelineOutputBase Interface
@@ -103,3 +105,5 @@ protected:
 		TUniquePtr<FMoviePipelineMP4Encoder> Writer;
 	};
 };
+
+#undef UE_API

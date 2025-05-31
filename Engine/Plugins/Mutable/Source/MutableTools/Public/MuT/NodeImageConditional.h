@@ -8,11 +8,13 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeBool.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** This node selects an output image from a set of input images based on a parameter. */
-    class MUTABLETOOLS_API NodeImageConditional : public NodeImage
+    class NodeImageConditional : public NodeImage
 	{
 	public:
 
@@ -33,8 +35,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

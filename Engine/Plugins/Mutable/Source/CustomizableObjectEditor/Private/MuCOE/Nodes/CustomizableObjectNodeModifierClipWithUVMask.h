@@ -7,14 +7,16 @@
 
 #include "CustomizableObjectNodeModifierClipWithUVMask.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipWithUVMask : public UCustomizableObjectNodeModifierBase
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeModifierClipWithUVMask : public UCustomizableObjectNodeModifierBase
 {
 	GENERATED_BODY()
 
@@ -34,18 +36,19 @@ public:
 public:
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FText GetTooltipText() const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 
 	// Own interface
 
 	/** Access to input pins. */
-	UEdGraphPin* ClipMaskPin() const;
+	UE_API UEdGraphPin* ClipMaskPin() const;
 };
 
+#undef UE_API

@@ -4,9 +4,13 @@
 
 #include "CoreMinimal.h"
 
-class METAHUMANPLATFORM_API FMetaHumanPhysicalDeviceProvider
+#define UE_API METAHUMANPLATFORM_API
+
+class FMetaHumanPhysicalDeviceProvider
 {
 public:
-	static bool GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
-	static int32 GetVRAMInMB();
+	static UE_API bool GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
+	static UE_API int32 GetVRAMInMB();
 };
+
+#undef UE_API

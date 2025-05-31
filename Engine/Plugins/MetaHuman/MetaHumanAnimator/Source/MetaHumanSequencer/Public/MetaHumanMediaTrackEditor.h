@@ -4,12 +4,14 @@
 
 #include "Sequencer/MediaTrackEditor.h"
 
+#define UE_API METAHUMANSEQUENCER_API
+
 /**
  * MediaTrackEditor that can be added to MetaHumanSequences
  * This can be used to customize the behavior of the sequencer track editor
  * Right now this relies on the functionality available in FMediaTrackEditor
  */
-class METAHUMANSEQUENCER_API FMetaHumanMediaTrackEditor
+class FMetaHumanMediaTrackEditor
 	: public FMediaTrackEditor
 {
 public:
@@ -23,14 +25,16 @@ public:
 		return MakeShared<FMetaHumanMediaTrackEditor>(InOwningSequencer);
 	}
 
-	FMetaHumanMediaTrackEditor(TSharedRef<ISequencer> InSequencer);
+	UE_API FMetaHumanMediaTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	//~ FMovieSceneTrackEditor interface
-	virtual bool SupportsSequence(class UMovieSceneSequence* InSequence) const override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const override;
-	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
-	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
-	virtual bool IsResizable(UMovieSceneTrack* InTrack) const override;
-	virtual void Resize(float NewSize, UMovieSceneTrack* InTrack) override;
+	UE_API virtual bool SupportsSequence(class UMovieSceneSequence* InSequence) const override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const override;
+	UE_API virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
+	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	UE_API virtual bool IsResizable(UMovieSceneTrack* InTrack) const override;
+	UE_API virtual void Resize(float NewSize, UMovieSceneTrack* InTrack) override;
 };
+
+#undef UE_API

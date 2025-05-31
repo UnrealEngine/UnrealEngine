@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "IPersonaEditMode.h"
 
+#define UE_API PHYSICSCONTROLEDITOR_API
+
 class FPhysicsControlAssetEditor;
 class FPhysicsControlAssetEditorData;
 class FEditorViewportClient;
@@ -13,54 +15,54 @@ class UFont;
 /**
  * The Physics Control Asset Editor edit mode.
  */
-class PHYSICSCONTROLEDITOR_API FPhysicsControlAssetEditorEditMode : public IPersonaEditMode
+class FPhysicsControlAssetEditorEditMode : public IPersonaEditMode
 {
 public:
 	/** The name of the mode. */
-	static FName ModeName;
+	static UE_API FName ModeName;
 
-	FPhysicsControlAssetEditorEditMode();
+	UE_API FPhysicsControlAssetEditorEditMode();
 
-	void SetEditorData(
+	UE_API void SetEditorData(
 		const TSharedRef<FPhysicsControlAssetEditor> InPhysicsControlAssetEditor,
 		TSharedPtr<FPhysicsControlAssetEditorData>   InEditorData);
 
 	// IPersonaEditMode overrides.
-	virtual bool GetCameraTarget(FSphere& OutTarget) const override;
-	virtual class IPersonaPreviewScene& GetAnimPreviewScene() const override;
+	UE_API virtual bool GetCameraTarget(FSphere& OutTarget) const override;
+	UE_API virtual class IPersonaPreviewScene& GetAnimPreviewScene() const override;
 	virtual void GetOnScreenDebugInfo(TArray<FText>& OutDebugInfo) const override {}
-	virtual void Exit() override;
+	UE_API virtual void Exit() override;
 	// ~END IPersonaEditMode overrides.
 
 	// FEdMode overrides.
-	virtual bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
-	virtual bool InputAxis(FEditorViewportClient* InViewportClient, FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime) override;
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
+	UE_API virtual bool InputAxis(FEditorViewportClient* InViewportClient, FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime) override;
+	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
+	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
+	UE_API virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 	virtual bool AllowWidgetMove() override { return false; }
 	virtual bool ShouldDrawWidget() const override { return false; }
 	virtual bool UsesTransformWidget() const override { return false; }
 	virtual bool UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const override { return false; }
-	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
-	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
-	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	UE_API virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
+	UE_API virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	UE_API virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	// ~END FEdMode overrides.
 
 protected:
 	/** Simulation mouse forces */
-	bool SimMousePress(FEditorViewportClient* InViewportClient, FKey Key);
-	void SimMouseMove(FEditorViewportClient* InViewportClient, float DeltaX, float DeltaY);
-	bool SimMouseRelease();
-	bool SimMouseWheelUp(FEditorViewportClient* InViewportClient);
-	bool SimMouseWheelDown(FEditorViewportClient* InViewportClient);
+	UE_API bool SimMousePress(FEditorViewportClient* InViewportClient, FKey Key);
+	UE_API void SimMouseMove(FEditorViewportClient* InViewportClient, float DeltaX, float DeltaY);
+	UE_API bool SimMouseRelease();
+	UE_API bool SimMouseWheelUp(FEditorViewportClient* InViewportClient);
+	UE_API bool SimMouseWheelDown(FEditorViewportClient* InViewportClient);
 
-	void OpenBodyMenu(FEditorViewportClient* InViewportClient);
-	void OpenSelectionMenu(FEditorViewportClient* InViewportClient);
+	UE_API void OpenBodyMenu(FEditorViewportClient* InViewportClient);
+	UE_API void OpenSelectionMenu(FEditorViewportClient* InViewportClient);
 
 	/** Called when no scene proxy is hit, deselects everything */
-	void HitNothing(FEditorViewportClient* InViewportClient);
+	UE_API void HitNothing(FEditorViewportClient* InViewportClient);
 
 protected:
 	TWeakPtr<FPhysicsControlAssetEditor> PhysicsControlAssetEditor;
@@ -99,3 +101,5 @@ protected:
 	float DragY;
 
 };
+
+#undef UE_API

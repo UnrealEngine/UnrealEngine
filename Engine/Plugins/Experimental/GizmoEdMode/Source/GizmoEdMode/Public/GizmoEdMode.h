@@ -6,6 +6,8 @@
 
 #include "GizmoEdMode.generated.h"
 
+#define UE_API GIZMOEDMODE_API
+
 class IAssetEditorGizmoFactory;
 template <typename InterfaceType> class TScriptInterface;
 
@@ -13,35 +15,35 @@ class UCombinedTransformGizmo;
 class UInteractiveGizmo;
 class UInteractiveGizmoManager;
 
-UCLASS()
-class GIZMOEDMODE_API UGizmoEdModeSettings : public UObject
+UCLASS(MinimalAPI)
+class UGizmoEdModeSettings : public UObject
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class GIZMOEDMODE_API UGizmoEdMode : public UEdMode
+UCLASS(MinimalAPI)
+class UGizmoEdMode : public UEdMode
 {
 	GENERATED_BODY()
 public:
-	UGizmoEdMode();
+	UE_API UGizmoEdMode();
 
-	void AddFactory(TScriptInterface<IAssetEditorGizmoFactory> GizmoFactory);
+	UE_API void AddFactory(TScriptInterface<IAssetEditorGizmoFactory> GizmoFactory);
 	virtual bool UsesToolkits() const override
 	{
 		return false;
 	}
 
 private:
-	void ActorSelectionChangeNotify() override;
-	void Enter() override;
-	void Exit() override;
-	void ModeTick(float DeltaTime) override;
+	UE_API void ActorSelectionChangeNotify() override;
+	UE_API void Enter() override;
+	UE_API void Exit() override;
+	UE_API void ModeTick(float DeltaTime) override;
 
 	bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 
-	void RecreateGizmo();
-	void DestroyGizmo();
+	UE_API void RecreateGizmo();
+	UE_API void DestroyGizmo();
 
 	UPROPERTY()
 	TArray<TScriptInterface<IAssetEditorGizmoFactory>> GizmoFactories;
@@ -54,3 +56,5 @@ private:
 
 	bool bNeedInitialGizmos{false};
 };
+
+#undef UE_API

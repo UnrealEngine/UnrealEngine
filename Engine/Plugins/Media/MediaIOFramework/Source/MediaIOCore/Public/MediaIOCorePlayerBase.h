@@ -21,6 +21,8 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/FrameRate.h"
 
+#define UE_API MEDIAIOCORE_API
+
 class FMediaIOCoreAudioSampleBase;
 class FMediaIOCoreBinarySampleBase;
 class FMediaIOCoreCaptionSampleBase;
@@ -38,13 +40,13 @@ enum class EMediaIOCoreColorFormat : uint8
 	YUV10
 };
 
-struct MEDIAIOCORE_API FMediaIOCoreMediaOption
+struct FMediaIOCoreMediaOption
 {
-	static const FName FrameRateNumerator;
-	static const FName FrameRateDenominator;
-	static const FName ResolutionWidth;
-	static const FName ResolutionHeight;
-	static const FName VideoModeName;
+	static UE_API const FName FrameRateNumerator;
+	static UE_API const FName FrameRateDenominator;
+	static UE_API const FName ResolutionWidth;
+	static UE_API const FName ResolutionHeight;
+	static UE_API const FName VideoModeName;
 };
 
 namespace UE::GPUTextureTransfer
@@ -69,7 +71,7 @@ namespace UE::MediaIOCore
  * the player's current play time (CurrentTime) is derived either from the
  * time codes embedded in frames or from the Engine's global time code.
  */
-class MEDIAIOCORE_API FMediaIOCorePlayerBase
+class FMediaIOCorePlayerBase
 	: public IMediaPlayer
 	, protected IMediaCache
 	, protected IMediaControls
@@ -85,82 +87,82 @@ public:
 	 *
 	 * @param InEventSink The object that receives media events from this player.
 	 */
-	FMediaIOCorePlayerBase(IMediaEventSink& InEventSink);
+	UE_API FMediaIOCorePlayerBase(IMediaEventSink& InEventSink);
 
 	/** Virtual destructor. */
-	virtual ~FMediaIOCorePlayerBase();
+	UE_API virtual ~FMediaIOCorePlayerBase();
 
 public:
 
 	//~ IMediaPlayer interface
 
-	virtual void Close() override;
-	virtual bool Open(const FString& Url, const IMediaOptions* Options) override;
-	virtual bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
+	UE_API virtual void Close() override;
+	UE_API virtual bool Open(const FString& Url, const IMediaOptions* Options) override;
+	UE_API virtual bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
 
-	FString GetInfo() const;
-	virtual IMediaCache& GetCache() override;
-	virtual IMediaControls& GetControls() override;
-	virtual IMediaSamples& GetSamples() override;
-	const FMediaIOCoreSamples& GetSamples() const;
-	virtual FString GetStats() const override;
-	virtual IMediaTracks& GetTracks() override;
-	virtual FString GetUrl() const override;
-	virtual IMediaView& GetView() override;
-	virtual void TickTimeManagement();
-	virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
+	UE_API FString GetInfo() const;
+	UE_API virtual IMediaCache& GetCache() override;
+	UE_API virtual IMediaControls& GetControls() override;
+	UE_API virtual IMediaSamples& GetSamples() override;
+	UE_API const FMediaIOCoreSamples& GetSamples() const;
+	UE_API virtual FString GetStats() const override;
+	UE_API virtual IMediaTracks& GetTracks() override;
+	UE_API virtual FString GetUrl() const override;
+	UE_API virtual IMediaView& GetView() override;
+	UE_API virtual void TickTimeManagement();
+	UE_API virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 
 public:
 	//~ IMediaCache interface
 	
-	virtual bool QueryCacheState(EMediaCacheState State, TRangeSet<FTimespan>& OutTimeRanges) const override;
-	virtual int32 GetSampleCount(EMediaCacheState State) const override;
+	UE_API virtual bool QueryCacheState(EMediaCacheState State, TRangeSet<FTimespan>& OutTimeRanges) const override;
+	UE_API virtual int32 GetSampleCount(EMediaCacheState State) const override;
 
 protected:
 
 	//~ IMediaControls interface
 
-	virtual bool CanControl(EMediaControl Control) const override;
-	virtual FTimespan GetDuration() const override;
-	virtual float GetRate() const override;
-	virtual EMediaState GetState() const override;
-	virtual EMediaStatus GetStatus() const override;
-	virtual TRangeSet<float> GetSupportedRates(EMediaRateThinning Thinning) const override;
-	virtual FTimespan GetTime() const override;
-	virtual bool IsLooping() const override;
-	virtual bool Seek(const FTimespan& Time) override;
-	virtual bool SetLooping(bool Looping) override;
-	virtual bool SetRate(float Rate) override;
+	UE_API virtual bool CanControl(EMediaControl Control) const override;
+	UE_API virtual FTimespan GetDuration() const override;
+	UE_API virtual float GetRate() const override;
+	UE_API virtual EMediaState GetState() const override;
+	UE_API virtual EMediaStatus GetStatus() const override;
+	UE_API virtual TRangeSet<float> GetSupportedRates(EMediaRateThinning Thinning) const override;
+	UE_API virtual FTimespan GetTime() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool Seek(const FTimespan& Time) override;
+	UE_API virtual bool SetLooping(bool Looping) override;
+	UE_API virtual bool SetRate(float Rate) override;
 
 protected:
 
 	//~ IMediaTracks interface
 
-	virtual bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const override;
-	virtual int32 GetNumTracks(EMediaTrackType TrackType) const override;
-	virtual int32 GetNumTrackFormats(EMediaTrackType TrackType, int32 TrackIndex) const override;
-	virtual int32 GetSelectedTrack(EMediaTrackType TrackType) const override;
-	virtual FText GetTrackDisplayName(EMediaTrackType TrackType, int32 TrackIndex) const override;
-	virtual int32 GetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex) const override;
-	virtual FString GetTrackLanguage(EMediaTrackType TrackType, int32 TrackIndex) const override;
-	virtual FString GetTrackName(EMediaTrackType TrackType, int32 TrackIndex) const override;
-	virtual bool GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaVideoTrackFormat& OutFormat) const override;
-	virtual bool SelectTrack(EMediaTrackType TrackType, int32 TrackIndex) override;
-	virtual bool SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex) override;
+	UE_API virtual bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const override;
+	UE_API virtual int32 GetNumTracks(EMediaTrackType TrackType) const override;
+	UE_API virtual int32 GetNumTrackFormats(EMediaTrackType TrackType, int32 TrackIndex) const override;
+	UE_API virtual int32 GetSelectedTrack(EMediaTrackType TrackType) const override;
+	UE_API virtual FText GetTrackDisplayName(EMediaTrackType TrackType, int32 TrackIndex) const override;
+	UE_API virtual int32 GetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex) const override;
+	UE_API virtual FString GetTrackLanguage(EMediaTrackType TrackType, int32 TrackIndex) const override;
+	UE_API virtual FString GetTrackName(EMediaTrackType TrackType, int32 TrackIndex) const override;
+	UE_API virtual bool GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaVideoTrackFormat& OutFormat) const override;
+	UE_API virtual bool SelectTrack(EMediaTrackType TrackType, int32 TrackIndex) override;
+	UE_API virtual bool SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex) override;
 
 public:
 	//~ ITimedDataInput interface
-	virtual FText GetDisplayName() const override;
-	virtual TArray<ITimedDataInputChannel*> GetChannels() const override;
-	virtual ETimedDataInputEvaluationType GetEvaluationType() const override;
-	virtual void SetEvaluationType(ETimedDataInputEvaluationType Evaluation) override;
-	virtual double GetEvaluationOffsetInSeconds() const override;
-	virtual void SetEvaluationOffsetInSeconds(double Offset) override;
-	virtual FFrameRate GetFrameRate() const override;
-	virtual bool IsDataBufferSizeControlledByInput() const override;
-	virtual void AddChannel(ITimedDataInputChannel* Channel) override;
-	virtual void RemoveChannel(ITimedDataInputChannel * Channel) override;
-	virtual bool SupportsSubFrames() const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual TArray<ITimedDataInputChannel*> GetChannels() const override;
+	UE_API virtual ETimedDataInputEvaluationType GetEvaluationType() const override;
+	UE_API virtual void SetEvaluationType(ETimedDataInputEvaluationType Evaluation) override;
+	UE_API virtual double GetEvaluationOffsetInSeconds() const override;
+	UE_API virtual void SetEvaluationOffsetInSeconds(double Offset) override;
+	UE_API virtual FFrameRate GetFrameRate() const override;
+	UE_API virtual bool IsDataBufferSizeControlledByInput() const override;
+	UE_API virtual void AddChannel(ITimedDataInputChannel* Channel) override;
+	UE_API virtual void RemoveChannel(ITimedDataInputChannel * Channel) override;
+	UE_API virtual bool SupportsSubFrames() const override;
 
 public:
 	/** Class used to pass information about current frame for sample picking.*/
@@ -181,46 +183,46 @@ public:
 	 * Just in time sample rendering. This method is responsible for late sample picking,
 	 * then rendering it into the proxy sample provided.
 	 */
-	virtual bool JustInTimeSampleRender_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDestinationTexture, TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
+	UE_API virtual bool JustInTimeSampleRender_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDestinationTexture, TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
 
 protected:
 
 	/** Internal API to push an audio sample to the internal samples pool */
-	void AddAudioSample(const TSharedRef<FMediaIOCoreAudioSampleBase>& Sample);
+	UE_API void AddAudioSample(const TSharedRef<FMediaIOCoreAudioSampleBase>& Sample);
 
 	/** Internal API to push a caption sample to the internal samples pool */
-	void AddCaptionSample(const TSharedRef<FMediaIOCoreCaptionSampleBase>& Sample);
+	UE_API void AddCaptionSample(const TSharedRef<FMediaIOCoreCaptionSampleBase>& Sample);
 
 	/** Internal API to push a metadata sample to the internal samples pool */
-	void AddMetadataSample(const TSharedRef<FMediaIOCoreBinarySampleBase>& Sample);
+	UE_API void AddMetadataSample(const TSharedRef<FMediaIOCoreBinarySampleBase>& Sample);
 
 	/** Internal API to push a subtitle sample to the internal samples pool */
-	void AddSubtitleSample(const TSharedRef<FMediaIOCoreSubtitleSampleBase>& Sample);
+	UE_API void AddSubtitleSample(const TSharedRef<FMediaIOCoreSubtitleSampleBase>& Sample);
 
 	/** Internal API to push a video sample to the internal samples pool */
-	void AddVideoSample(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample);
+	UE_API void AddVideoSample(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample);
 
 protected:
 	/** Is the IO hardware/device ready to be used. */
 	virtual bool IsHardwareReady() const = 0;
 
 	/** Return true if the options combination are valid. */
-	virtual bool ReadMediaOptions(const IMediaOptions* Options);
+	UE_API virtual bool ReadMediaOptions(const IMediaOptions* Options);
 
 	/**
 	 * Allows children to notify when video format is known after auto-detection. The main purpose
 	 * is to start intialization of the DMA textures at the right moment.
 	 */
-	void NotifyVideoFormatDetected();
+	UE_API void NotifyVideoFormatDetected();
 
 	/** Get the application time with a delta to represent the actual system time. Use instead of FApp::GetCurrentTime. */
-	static double GetApplicationSeconds();
+	static UE_API double GetApplicationSeconds();
 
 	/** Get the platform time with a delta to represent the actual system time. Use instead of FApp::Seconds. */
-	static double GetPlatformSeconds();
+	static UE_API double GetPlatformSeconds();
 
 	/** Log the timecode when a frame is received. */
-	static bool IsTimecodeLogEnabled();
+	static UE_API bool IsTimecodeLogEnabled();
 	
 	/** 
 	 * Setup settings for the different kind of supported data channels. 
@@ -242,42 +244,42 @@ protected:
 	}
 
 	/** Called after fast GPUDirect texture transferring is finished */
-	virtual void AddVideoSampleAfterGPUTransfer_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample);
+	UE_API virtual void AddVideoSampleAfterGPUTransfer_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample);
 
 	/** Whether fast GPU transferring is available */
-	virtual bool CanUseGPUTextureTransfer() const;
+	UE_API virtual bool CanUseGPUTextureTransfer() const;
 
 	/** Whether a texture availabled for GPU transfer */
-	bool HasTextureAvailableForGPUTransfer() const;
+	UE_API bool HasTextureAvailableForGPUTransfer() const;
 
 	/** Whether JITR is available and active */
-	virtual bool IsJustInTimeRenderingEnabled() const;
+	UE_API virtual bool IsJustInTimeRenderingEnabled() const;
 
 	/** Factory method to generate texture samples. */
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const = 0;
 
 	/** Deinterlace a video frame. Only valid to call when the video stream is open. */
-	TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const UE::MediaIOCore::FVideoFrame& InVideoFrame) const;
+	UE_API TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const UE::MediaIOCore::FVideoFrame& InVideoFrame) const;
 
 protected:
 
 	/** Acquire a proxy sample for JITR. That sample must be initialized for JITR. */
-	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireJITRProxySampleInitialized();
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireJITRProxySampleInitialized();
 
 	/** Factory method to create sample converters. */
-	virtual TSharedPtr<FMediaIOCoreTextureSampleConverter> CreateTextureSampleConverter() const;
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleConverter> CreateTextureSampleConverter() const;
 
 	/** Pick a sample to render */
-	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRender_RenderThread(const FFrameInfo& InFrameInformation);
-	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderForLatest_RenderThread(const FFrameInfo& InFrameInformation);
-	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderForTimeSynchronized_RenderThread(const FFrameInfo& InFrameInformation);
-	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderFramelocked_RenderThread(const FFrameInfo& InFrameInformation);
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRender_RenderThread(const FFrameInfo& InFrameInformation);
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderForLatest_RenderThread(const FFrameInfo& InFrameInformation);
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderForTimeSynchronized_RenderThread(const FFrameInfo& InFrameInformation);
+	UE_API virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRenderFramelocked_RenderThread(const FFrameInfo& InFrameInformation);
 
 	/**
 	 * A wrapper method responsible for transferring of the sample textures into GPU memory based
 	 * on the current settings and hardware capabilities.
 	 */
-	void TransferTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const TSharedPtr<FMediaIOCoreTextureSampleBase>& Sample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
+	UE_API void TransferTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const TSharedPtr<FMediaIOCoreTextureSampleBase>& Sample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
 
 protected:
 	/** Url used to open the media player. */
@@ -350,17 +352,17 @@ protected:
 	ETextureColorSpace OverrideSourceColorSpace = ETextureColorSpace::TCS_None;
 
 private:
-	void OnSampleDestroyed(TRefCountPtr<FRHITexture> InTexture);
-	void RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
-	void UnregisterSampleBuffers();
-	void CreateAndRegisterTextures();
-	void UnregisterTextures();
-	void PreGPUTransfer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
-	void PreGPUTransferJITR(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& InJITRProxySample);
-	void ExecuteGPUTransfer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
+	UE_API void OnSampleDestroyed(TRefCountPtr<FRHITexture> InTexture);
+	UE_API void RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
+	UE_API void UnregisterSampleBuffers();
+	UE_API void CreateAndRegisterTextures();
+	UE_API void UnregisterTextures();
+	UE_API void PreGPUTransfer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
+	UE_API void PreGPUTransferJITR(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& InJITRProxySample);
+	UE_API void ExecuteGPUTransfer(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample);
 
 	/** Get the right samples buffer for pushing samples depending on if we're in JITR mode or not. */
-	FMediaIOCoreSamples& GetSamples_Internal();
+	UE_API FMediaIOCoreSamples& GetSamples_Internal();
 
 	/** GPU Texture transfer object */
 	UE::GPUTextureTransfer::TextureTransferPtr GPUTextureTransfer;
@@ -383,7 +385,7 @@ private:
 private:
 
 	/** Utility function to log various sample events (i.e. received/transferred/picked) */
-	void LogBookmark(const FString& Text, const TSharedRef<IMediaTextureSample>& Sample);
+	UE_API void LogBookmark(const FString& Text, const TSharedRef<IMediaTextureSample>& Sample);
 
 private:
 
@@ -413,3 +415,5 @@ private:
 	/** JITR samples proxy */
 	const TUniquePtr<FJITRMediaTextureSamples> JITRSamples;
 };
+
+#undef UE_API

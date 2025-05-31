@@ -4,7 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 
-class USDSTAGEIMPORTER_API IUsdTreeViewItem : public TSharedFromThis<IUsdTreeViewItem>
+class IUsdTreeViewItem : public TSharedFromThis<IUsdTreeViewItem>
 {
 public:
 	virtual ~IUsdTreeViewItem() = default;

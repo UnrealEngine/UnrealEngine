@@ -9,11 +9,13 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	/** Generate mimaps for an image. */
-    class MUTABLETOOLS_API NodeImageMipmap : public NodeImage
+    class NodeImageMipmap : public NodeImage
 	{
 	public:
 
@@ -35,8 +37,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

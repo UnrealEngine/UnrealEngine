@@ -6,19 +6,23 @@
 
 #include "CustomizableObjectNodePassThroughTextureVariation.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodePassThroughTextureVariation : public UCustomizableObjectNodeTextureVariation
+
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodePassThroughTextureVariation : public UCustomizableObjectNodeTextureVariation
 {
 public:
 	GENERATED_BODY()
 
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 	// UCustomizableObjectNode interface
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// UCustomizableObjectNodeVariation interface
-	virtual FName GetCategory() const override;
+	UE_API virtual FName GetCategory() const override;
 };
+
+#undef UE_API

@@ -3,11 +3,14 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METAHUMANCORETECHLIB_API
+
 
 /** Version for TitanLib  */
-struct METAHUMANCORETECHLIB_API FMetaHumanCoreTechLibVersion
+struct FMetaHumanCoreTechLibVersion
 {
 	/** Returns the Titan Lib version as a string */
-	static FString GetMetaHumanCoreTechLibVersionString();
+	static UE_API FString GetMetaHumanCoreTechLibVersionString();
 };
 
+#undef UE_API

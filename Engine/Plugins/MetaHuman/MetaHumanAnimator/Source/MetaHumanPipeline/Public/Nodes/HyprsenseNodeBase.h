@@ -11,11 +11,13 @@
 #include "NNEModelData.h"
 #include "NNERuntimeGPU.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 class UNeuralNetwork;
 
 namespace UE::MetaHuman::Pipeline
 {
-	class METAHUMANPIPELINE_API FHyprsenseNodeBase : public FNode, public FHyprsenseUtils
+	class FHyprsenseNodeBase : public FNode, public FHyprsenseUtils
 	{
 	public:
 		enum ErrorCode
@@ -57,13 +59,13 @@ namespace UE::MetaHuman::Pipeline
 			TArray<int32> Outputs{};
 		};
 
-		FHyprsenseNodeBase(const FString& InTypeName, const FString& InName);
+		UE_API FHyprsenseNodeBase(const FString& InTypeName, const FString& InName);
 
 		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) = 0;
 		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) = 0;
 
-		FString GetErrorMessage() const;
-		ErrorCode GetErrorCode() const;
+		UE_API FString GetErrorMessage() const;
+		UE_API ErrorCode GetErrorCode() const;
 
 	protected:
 
@@ -88,23 +90,23 @@ namespace UE::MetaHuman::Pipeline
 			TArray<float> Points;
 		};
 
-		Matrix23f GetTransformFromLandmarkPart(int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, const TArray<float>& InLandmarks, float InRotation, bool bFlip, PartType InPartType);
-		Matrix23f GetTransformFromLandmarkFacePart(int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, const TArray<float>& InLandmarks, FacePart InPartName, float InRotation, bool bFlip, bool isRealtime);
+		UE_API Matrix23f GetTransformFromLandmarkPart(int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, const TArray<float>& InLandmarks, float InRotation, bool bFlip, PartType InPartType);
+		UE_API Matrix23f GetTransformFromLandmarkFacePart(int32 InImageWidth, int32 InImageHeight, int32 InCropBoxSize, const TArray<float>& InLandmarks, FacePart InPartName, float InRotation, bool bFlip, bool isRealtime);
 
-		TArray<float> SelectLandmarksToCrop(const TArray<float>& InLandmarks, const TArray<int32>& InLandmarkIndices, const TArray<int32>& LandmarkRangeIdxNormal, const TArray<int32>& InLandmarkIdxRangeExtra, const TArray<int32>& InLandmarkIdxCenter, const TArray<int32>& InLandmarkIdxCenterExtra, const TArray<int32>& InLandmarkIdxExtra);
+		UE_API TArray<float> SelectLandmarksToCrop(const TArray<float>& InLandmarks, const TArray<int32>& InLandmarkIndices, const TArray<int32>& LandmarkRangeIdxNormal, const TArray<int32>& InLandmarkIdxRangeExtra, const TArray<int32>& InLandmarkIdxCenter, const TArray<int32>& InLandmarkIdxCenterExtra, const TArray<int32>& InLandmarkIdxExtra);
 
-		void AddContourToOutput(const TArray<float>& InPoints, const TArray<float>& InConfidences, const TMap<FString, Interval>& InCurveMap, const TMap<FString, int32>& InLandmarkMap, FFrameTrackingContourData& OutResult);
+		UE_API void AddContourToOutput(const TArray<float>& InPoints, const TArray<float>& InConfidences, const TMap<FString, Interval>& InCurveMap, const TMap<FString, int32>& InLandmarkMap, FFrameTrackingContourData& OutResult);
 
-		float GetRotationToUpright(const TArray<float>& InLandmarks);
+		UE_API float GetRotationToUpright(const TArray<float>& InLandmarks);
 
-		Bbox GetInversedBbox(Bbox& InBbox, const Matrix23f& InTransform);
-		TArray<float> GetInversedPoints(float* InLandmarks, int32 InNum, const Matrix23f& InTransform);
+		UE_API Bbox GetInversedBbox(Bbox& InBbox, const Matrix23f& InTransform);
+		UE_API TArray<float> GetInversedPoints(float* InLandmarks, int32 InNum, const Matrix23f& InTransform);
 
-		void InitTransformLandmark131to159();
-		TArray<float> GetLandmark131to159(const TArray<float>& InLandmarks131);
+		UE_API void InitTransformLandmark131to159();
+		UE_API TArray<float> GetLandmark131to159(const TArray<float>& InLandmarks131);
 		TArray<int32> Index131to159;
 
-		bool ProcessLandmarks(const FUEImageDataType& Input, bool isRealtime, TArray<PartPoints>& OutDenseTrackerPointsPerModelInversed, PartPoints& OutSparseTrackerPointsInversed, bool bInRunSparseTrackerOnly);
+		UE_API bool ProcessLandmarks(const FUEImageDataType& Input, bool isRealtime, TArray<PartPoints>& OutDenseTrackerPointsPerModelInversed, PartPoints& OutSparseTrackerPointsInversed, bool bInRunSparseTrackerOnly);
 
 		static inline TArray<float> EmptyConfidences(int32 Size)
 		{
@@ -113,7 +115,7 @@ namespace UE::MetaHuman::Pipeline
 			return Confidences;
 		}
 
-		bool CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceGPU>, ETrackerType>& TrackerTypeMap);
+		UE_API bool CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceGPU>, ETrackerType>& TrackerTypeMap);
 
 		int32 TrackerInputSizeX = 256;
 		int32 TrackerInputSizeY = 256;
@@ -265,3 +267,5 @@ namespace UE::MetaHuman::Pipeline
 	};
 
 }
+
+#undef UE_API

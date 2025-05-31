@@ -55,7 +55,7 @@ enum class ECustomizableObjectLayoutBlockReductionMethod : uint8
 };
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectLayoutBlock
+struct FCustomizableObjectLayoutBlock
 {
 	GENERATED_USTRUCT_BODY()
 

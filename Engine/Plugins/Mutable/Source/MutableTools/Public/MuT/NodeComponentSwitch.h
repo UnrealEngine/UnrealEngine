@@ -8,13 +8,15 @@
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeScalar.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
 
     /** This node selects an output component from a set of input components based on a parameter. 
 	*/
-    class MUTABLETOOLS_API NodeComponentSwitch : public NodeComponent
+    class NodeComponentSwitch : public NodeComponent
 	{
 	public:
 
@@ -37,9 +39,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

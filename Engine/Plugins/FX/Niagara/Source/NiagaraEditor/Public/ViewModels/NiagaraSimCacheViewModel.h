@@ -49,9 +49,9 @@ private:
 public:
 	NIAGARAEDITOR_API TConstArrayView<FComponentInfo> GetSelectedComponentInfos() const;
 
-	NIAGARAEDITOR_API int32 GetNumInstances() const { return NumInstances; }
+	int32 GetNumInstances() const { return NumInstances; }
 	NIAGARAEDITOR_API int32 GetNumFrames() const;
-	NIAGARAEDITOR_API int32 GetFrameIndex() const { return FrameIndex; }
+	int32 GetFrameIndex() const { return FrameIndex; }
 	NIAGARAEDITOR_API void SetFrameIndex(const int32 InFrameIndex);
 
 	NIAGARAEDITOR_API FOnViewDataChanged& OnViewDataChanged();

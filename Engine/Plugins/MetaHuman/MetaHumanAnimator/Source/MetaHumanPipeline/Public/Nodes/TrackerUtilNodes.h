@@ -5,20 +5,22 @@
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 
+#define UE_API METAHUMANPIPELINE_API
+
 class FJsonObject;
 
 namespace UE::MetaHuman::Pipeline
 {
 
-class METAHUMANPIPELINE_API FJsonTitanTrackerNode : public FNode
+class FJsonTitanTrackerNode : public FNode
 {
 public:
 
-	FJsonTitanTrackerNode(const FString& InName);
+	UE_API FJsonTitanTrackerNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FString JsonFile;
 
@@ -33,15 +35,15 @@ private:
 	TArray<FFrameTrackingContourData> Contours;
 };
 
-class METAHUMANPIPELINE_API FJsonTrackerNode : public FNode
+class FJsonTrackerNode : public FNode
 {
 public:
 
-	FJsonTrackerNode(const FString& InName);
+	UE_API FJsonTrackerNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FString JsonFile;
 
@@ -56,14 +58,14 @@ private:
 	TArray<FFrameTrackingContourData> Contours;
 };
 
-class METAHUMANPIPELINE_API FOffsetContoursNode : public FNode
+class FOffsetContoursNode : public FNode
 {
 public:
 
-	FOffsetContoursNode(const FString& InName);
+	UE_API FOffsetContoursNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	FVector2D ConstantOffset = FVector2D(0, 0);
 	FVector2D RandomOffset = FVector2D(0, 0);
@@ -76,14 +78,14 @@ private:
 	float RandomOffsetMaxY = -1.f;
 };
 
-class METAHUMANPIPELINE_API FSaveContoursToJsonNode : public FNode
+class FSaveContoursToJsonNode : public FNode
 {
 public:
-	FSaveContoursToJsonNode(const FString& InName);
+	UE_API FSaveContoursToJsonNode(const FString& InName);
 
-	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
-	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
+	UE_API virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
 	enum ErrorCode
 	{
@@ -96,3 +98,5 @@ public:
 };
 
 }
+
+#undef UE_API

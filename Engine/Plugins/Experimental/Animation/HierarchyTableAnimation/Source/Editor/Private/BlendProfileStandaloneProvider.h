@@ -10,18 +10,20 @@
 
 #include "BlendProfileStandaloneProvider.generated.h"
 
+#define UE_API HIERARCHYTABLEANIMATIONEDITOR_API
+
 /**
  * Class responsible for actually creating new blend profiles from custom data
  */
-UCLASS()
-class HIERARCHYTABLEANIMATIONEDITOR_API UBlendProfileStandaloneProvider : public UObject, public IBlendProfileProviderInterface
+UCLASS(MinimalAPI)
+class UBlendProfileStandaloneProvider : public UObject, public IBlendProfileProviderInterface
 {
 	GENERATED_BODY()
 
 public:
 	// IBlendProfileProviderInterface
-	void Initialize(TObjectPtr<UBlendProfileStandalone> InBlendProfile);
-	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const override;
+	UE_API void Initialize(TObjectPtr<UBlendProfileStandalone> InBlendProfile);
+	UE_API void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const override;
 
 	UPROPERTY()
 	TObjectPtr<UBlendProfileStandalone> BlendProfile;
@@ -56,3 +58,5 @@ private:
 		FAssetData SelectedAsset;
 	};
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "MovieGraphPathTracerPassNode.generated.h"
 
+#define UE_API MOVIERENDERPIPELINERENDERPASSES_API
+
 
 UENUM(BlueprintType)
 enum class EMovieGraphPathTracerDenoiserType : uint8
@@ -27,57 +29,57 @@ enum class EMovieGraphPathTracerDenoiserType : uint8
 
 
 /** A render node which uses the path tracer. */
-UCLASS()
-class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphPathTracerRenderPassNode : public UMovieGraphImagePassBaseNode
+UCLASS(MinimalAPI)
+class UMovieGraphPathTracerRenderPassNode : public UMovieGraphImagePassBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphPathTracerRenderPassNode();
+	UE_API UMovieGraphPathTracerRenderPassNode();
 
 #if WITH_EDITOR
-	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 #endif
 
 	// UMovieGraphRenderPassNode Interface
-	virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
-	virtual void TeardownImpl() override;
+	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
+	UE_API virtual void TeardownImpl() override;
 	// ~UMovieGraphRenderPassNode Interface
 
 	// UMovieGraphImagePassBaseNode Interface
-	virtual bool GetWriteAllSamples() const override;
-	virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
-	virtual int32 GetNumSpatialSamples() const override;
-	virtual int32 GetNumSpatialSamplesDuringWarmUp() const override;
-	virtual int32 GetSeedOffset() const override;
-	virtual bool GetDisableToneCurve() const override;
-	virtual bool GetAllowOCIO() const override;
-	virtual bool GetAllowDenoiser() const override;
-	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const;
-	virtual FEngineShowFlags GetShowFlags() const override;
-	virtual bool GetEnableHighResolutionTiling() const override;
-	virtual FIntPoint GetTileCount() const override;
-	virtual float GetTileOverlapPercentage() const override;
-	virtual bool GetEnablePageToSystemMemory() const override;
-	virtual bool GetEnableHistoryPerTile() const override;
+	UE_API virtual bool GetWriteAllSamples() const override;
+	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
+	UE_API virtual int32 GetNumSpatialSamples() const override;
+	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp() const override;
+	UE_API virtual int32 GetSeedOffset() const override;
+	UE_API virtual bool GetDisableToneCurve() const override;
+	UE_API virtual bool GetAllowOCIO() const override;
+	UE_API virtual bool GetAllowDenoiser() const override;
+	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const;
+	UE_API virtual FEngineShowFlags GetShowFlags() const override;
+	UE_API virtual bool GetEnableHighResolutionTiling() const override;
+	UE_API virtual FIntPoint GetTileCount() const override;
+	UE_API virtual float GetTileOverlapPercentage() const override;
+	UE_API virtual bool GetEnablePageToSystemMemory() const override;
+	UE_API virtual bool GetEnableHistoryPerTile() const override;
 
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphSettingNode Interface
-	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	// ~UMovieGraphSettingNode Interface
 
-	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 protected:
 	// UMovieGraphRenderPassNode Interface
-	virtual FString GetRendererNameImpl() const override;
-	virtual int32 GetCoolingDownFrameCount() const override;
+	UE_API virtual FString GetRendererNameImpl() const override;
+	UE_API virtual int32 GetCoolingDownFrameCount() const override;
 	// ~UMovieGraphRenderPassNode Interface
 
 	// UMovieGraphCoreRenderPassNode Interface
-	virtual EViewModeIndex GetViewModeIndex() const override;
+	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
 	// ~UMovieGraphCoreRenderPassNode Interface
 
 public:
@@ -321,3 +323,5 @@ private:
 	 */
 	int32 OriginalDenoiserType = 0;
 };
+
+#undef UE_API

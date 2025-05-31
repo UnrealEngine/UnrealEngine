@@ -11,12 +11,14 @@
 
 #include "SMetaHumanEditorViewportToolBar.generated.h"
 
+#define UE_API METAHUMANTOOLKIT_API
+
 /** A delegate that is executed when adding menu content. */
 DECLARE_DELEGATE_OneParam(FOnCamSpeedChanged, int32);
 DECLARE_DELEGATE_OneParam(FOnCamSpeedScalarChanged, float);
 DECLARE_DELEGATE_TwoParams(FOnGetABMenuContents, enum class EABImageViewMode InABViewMode, FMenuBuilder& InMenuBuilder)
 
-class METAHUMANTOOLKIT_API SMetaHumanEditorViewportToolBar
+class SMetaHumanEditorViewportToolBar
 	: public SViewportToolBar
 {
 public:
@@ -32,17 +34,17 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	EVisibility GetShowAVisibility() const;
-	EVisibility GetShowBVisibility() const;
+	UE_API EVisibility GetShowAVisibility() const;
+	UE_API EVisibility GetShowBVisibility() const;
 
 private:
-	TSharedRef<SWidget> CreateViewMenuWidget(enum class EABImageViewMode InViewMode);
-	TSharedRef<SWidget> CreateViewMixToggleWidget();
-	TSharedRef<SWidget> CreateABToggleWidget();
-	TSharedRef<SWidget> CreateCameraOptionsToolbarButtonWidget();
-	TSharedRef<SWidget> FillDisplayOptionsForViewMenu(enum class EABImageViewMode InViewMode);
+	UE_API TSharedRef<SWidget> CreateViewMenuWidget(enum class EABImageViewMode InViewMode);
+	UE_API TSharedRef<SWidget> CreateViewMixToggleWidget();
+	UE_API TSharedRef<SWidget> CreateABToggleWidget();
+	UE_API TSharedRef<SWidget> CreateCameraOptionsToolbarButtonWidget();
+	UE_API TSharedRef<SWidget> FillDisplayOptionsForViewMenu(enum class EABImageViewMode InViewMode);
 
 	/** View Mix */
 	void EnterSingleScreenView() {}
@@ -54,20 +56,20 @@ private:
 	bool SingleViewIsChecked() const { return false; }
 
 	/** Field of View options */
-	bool CanChangeFOV() const;
-	TOptional<float> GetFOVValue() const;
-	void HandleFOVValueChanged(float InNewValue);
+	UE_API bool CanChangeFOV() const;
+	UE_API TOptional<float> GetFOVValue() const;
+	UE_API void HandleFOVValueChanged(float InNewValue);
 
 	/** Depth data */
-	bool CanChangeFootageDepthData() const;
-	TOptional<float> GetFootageDepthDataNear() const;
-	void HandleFootageDepthDataNearChanged(float InNewValue);
-	TOptional<float> GetFootageDepthDataFar() const;
-	void HandleFootageDepthDataFarChanged(float InNewValue);
+	UE_API bool CanChangeFootageDepthData() const;
+	UE_API TOptional<float> GetFootageDepthDataNear() const;
+	UE_API void HandleFootageDepthDataNearChanged(float InNewValue);
+	UE_API TOptional<float> GetFootageDepthDataFar() const;
+	UE_API void HandleFootageDepthDataFarChanged(float InNewValue);
 
 private:
 
-	static const FMargin ToolbarSlotPadding;
+	static UE_API const FMargin ToolbarSlotPadding;
 
 	TSharedPtr<class SHorizontalBox> ToolbarMenuHorizontalBox;
 	TSharedPtr<class FUICommandList> ViewportCommandList;
@@ -77,33 +79,33 @@ private:
 	FOnGetABMenuContents OnGetABMenuContentsDelegate;
 
 	/** Camera speed Label callback */
-	FText GetCameraSpeedLabel() const;
+	UE_API FText GetCameraSpeedLabel() const;
 
 	/** Creates the widget to display the camera controls */
-	TSharedRef<SWidget> CreateCameraOptionsDropDownMenuWidget();
+	UE_API TSharedRef<SWidget> CreateCameraOptionsDropDownMenuWidget();
 
 	/** Returns the current camera speed setting */
-	float GetCamSpeedSliderPosition() const;
+	UE_API float GetCamSpeedSliderPosition() const;
 
 	/**
 	 * Sets new camera speed
 	 *
 	 * @Param	NewValue	Value to set camera speed too
 	 */
-	void OnSetCamSpeed(float NewValue);
+	UE_API void OnSetCamSpeed(float NewValue);
 
 	/** Returns the current camera speed scalar setting */
-	float GetCamSpeedScalarBoxValue() const;
+	UE_API float GetCamSpeedScalarBoxValue() const;
 
 	/**
 	* Sets new camera speed scalar
 	*
 	* @Param	NewValue	Value to set for the camera speed scalar
 	*/
-	void OnSetCamSpeedScalarBoxValue(float NewValue);
+	UE_API void OnSetCamSpeedScalarBoxValue(float NewValue);
 
 	/** Camera speed scalar Label callback */
-	FText GetCameraSpeedScalarLabel() const;
+	UE_API FText GetCameraSpeedScalarLabel() const;
 
 	/** Called when the camera speed is changed */
 	FOnCamSpeedChanged OnCamSpeedChanged;
@@ -115,9 +117,9 @@ private:
 	/** Reference to the camera spinbox used to display current camera speed scalar */
 	mutable TSharedPtr<SSpinBox<float>> CamSpeedScalarBox;
 
-	FText GetABToggleButtonATooltip() const;
-	FText GetABToggleButtonBTooltip() const;
-	FText GetABToggleButtonTooltip(FText InDefaultTooltipText) const;
+	UE_API FText GetABToggleButtonATooltip() const;
+	UE_API FText GetABToggleButtonBTooltip() const;
+	UE_API FText GetABToggleButtonTooltip(FText InDefaultTooltipText) const;
 };
 
 UCLASS()
@@ -130,3 +132,5 @@ public:
 
 	TWeakPtr<const class SMetaHumanViewportViewMenu> MetaHumanViewportViewMenu;
 };
+
+#undef UE_API

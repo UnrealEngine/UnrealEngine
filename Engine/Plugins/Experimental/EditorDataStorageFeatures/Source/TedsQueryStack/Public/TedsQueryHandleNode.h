@@ -12,7 +12,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FQueryHandleNode : public IQueryNode
 	{
 	public:
-		TEDSQUERYSTACK_API FQueryHandleNode() = default;
+		FQueryHandleNode() = default;
 		TEDSQUERYSTACK_API explicit FQueryHandleNode(QueryHandle Query);
 		virtual ~FQueryHandleNode() override = default;
 

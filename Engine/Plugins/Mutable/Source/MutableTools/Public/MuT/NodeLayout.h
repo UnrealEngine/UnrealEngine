@@ -9,6 +9,8 @@
 #include "MuR/RefCounted.h"
 #include "HAL/Platform.h"
 
+#define UE_API MUTABLETOOLS_API
+
 
 namespace mu
 {
@@ -35,7 +37,7 @@ namespace mu
 
 
 	/** This node is used to define the texture layout for a texture coordinates channel of a mesh. */
-	class MUTABLETOOLS_API NodeLayout : public Node
+	class NodeLayout : public Node
 	{
 	public:
 
@@ -73,8 +75,8 @@ namespace mu
 		/** Generate the blocks of a layout using the UV of the meshes. 
 		* A list of existing blocks may be provided to specify starting blocks that shouldn't be modified unless it is mandatory because they contain partial face islands. 
 		*/
-		void GenerateLayoutBlocks(const TSharedPtr<FMesh>&, int32 LayoutIndex );
-		void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex, bool bMergeChildBlocks);
+		UE_API void GenerateLayoutBlocks(const TSharedPtr<FMesh>&, int32 LayoutIndex );
+		UE_API void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex, bool bMergeChildBlocks);
 
 	protected:
 
@@ -83,9 +85,11 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 
 }
+
+#undef UE_API

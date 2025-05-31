@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeTextureProject.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
+
 class UTexture2D;
 namespace ENodeTitleType { enum Type : int; }
 
@@ -30,13 +32,13 @@ enum class ETextureProjectMinFilterMethod
 	TotalAreaHeuristic
 };
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureProject : public UCustomizableObjectNode
+UCLASS(MinimalAPI)
+class UCustomizableObjectNodeTextureProject : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeTextureProject();
+	UE_API UCustomizableObjectNodeTextureProject();
 
 	// Layout to use for the generated images.
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
@@ -77,17 +79,17 @@ public:
 	TObjectPtr<UTexture2D> ReferenceTexture = nullptr;
 
 	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	UE_API FLinearColor GetNodeTitleColor() const override;
+	UE_API FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	UEdGraphPin* MeshPin() const
 	{
@@ -114,13 +116,13 @@ public:
 		return FindPin(TEXT("Projector"));
 	}
 
-	UEdGraphPin* TexturePins(int32 Index) const;
+	UE_API UEdGraphPin* TexturePins(int32 Index) const;
 
-	UEdGraphPin* OutputPins(int32 Index) const;
+	UE_API UEdGraphPin* OutputPins(int32 Index) const;
 
-	int32 GetNumTextures() const;
+	UE_API int32 GetNumTextures() const;
 
-	int32 GetNumOutputs() const;
+	UE_API int32 GetNumOutputs() const;
 
 private:
 	UPROPERTY()
@@ -130,3 +132,4 @@ private:
 	TArray<FEdGraphPinReference> OutputPinsReferences;
 };
 
+#undef UE_API

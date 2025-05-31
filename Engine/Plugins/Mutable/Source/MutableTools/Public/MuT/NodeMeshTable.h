@@ -10,11 +10,13 @@
 #include "MuT/NodeImage.h"
 #include "MuT/Table.h"
 
+#define UE_API MUTABLETOOLS_API
+
 namespace mu
 {
 
 	//! This node provides the meshes stored in the column of a table.
-	class MUTABLETOOLS_API NodeMeshTable : public NodeMesh
+	class NodeMeshTable : public NodeMesh
 	{
 	public:
 
@@ -42,8 +44,10 @@ namespace mu
 
 	private:
 
-		static FNodeType StaticType;
+		static UE_API FNodeType StaticType;
 
 	};
 
 }
+
+#undef UE_API

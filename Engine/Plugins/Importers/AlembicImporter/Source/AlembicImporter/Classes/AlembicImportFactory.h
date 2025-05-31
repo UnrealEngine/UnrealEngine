@@ -6,6 +6,8 @@
 #include "EditorReimportHandler.h"
 #include "AlembicImportFactory.generated.h"
 
+#define UE_API ALEMBICIMPORTER_API
+
 class UAbcImportSettings;
 class FAbcImporter;
 class UGeometryCache;
@@ -17,8 +19,8 @@ class SAlembicTrackSelectionWindow;
 
 class FAbcImporter;
 
-UCLASS(hidecategories = Object)
-class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimportHandler
+UCLASS(MinimalAPI, hidecategories = Object)
+class UAlembicImportFactory : public UFactory, public FReimportHandler
 {
 	GENERATED_UCLASS_BODY()
 
@@ -30,25 +32,25 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	bool bShowOption;
 
 	//~ Begin UObject Interface
-	void PostInitProperties();
+	UE_API void PostInitProperties();
 	//~ End UObject Interface
 
 	//~ Begin UFactory Interface
-	virtual FText GetDisplayName() const override;
-	virtual bool DoesSupportClass(UClass * Class) override;
-	virtual UClass* ResolveSupportedClass() override;
-	virtual bool FactoryCanImport(const FString& Filename) override;
-	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual bool DoesSupportClass(UClass * Class) override;
+	UE_API virtual UClass* ResolveSupportedClass() override;
+	UE_API virtual bool FactoryCanImport(const FString& Filename) override;
+	UE_API virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	//~ End UFactory Interface
 
 	//~ Begin FReimportHandler Interface
-	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
-	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;
-	virtual EReimportResult::Type Reimport(UObject* Obj) override;
+	UE_API virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
+	UE_API virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;
+	UE_API virtual EReimportResult::Type Reimport(UObject* Obj) override;
 
-	void ShowImportOptionsWindow(TSharedPtr<SAlembicImportOptions>& Options, FString FilePath, const FAbcImporter& Importer);
+	UE_API void ShowImportOptionsWindow(TSharedPtr<SAlembicImportOptions>& Options, FString FilePath, const FAbcImporter& Importer);
 
-	virtual int32 GetPriority() const override;
+	UE_API virtual int32 GetPriority() const override;
 	//~ End FReimportHandler Interface
 		
 	/**
@@ -59,7 +61,7 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Flags - Creation Flags for the StaticMesh	
 	* @return UObject*
 	*/
-	TArray<UObject*> ImportStaticMesh(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
+	UE_API TArray<UObject*> ImportStaticMesh(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
 	
 	/**
 	* ImportGeometryCache
@@ -69,7 +71,7 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Flags - Creation Flags for the GeometryCache asset
 	* @return UObject*
 	*/
-	UObject* ImportGeometryCache(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
+	UE_API UObject* ImportGeometryCache(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
 
 	/**
 	* ImportGeometryCache
@@ -79,7 +81,7 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Flags - Creation Flags for the GeometryCache asset
 	* @return UObject*
 	*/
-	TArray<UObject*> ImportSkeletalMesh(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
+	UE_API TArray<UObject*> ImportSkeletalMesh(FAbcImporter& Importer, UObject* InParent, EObjectFlags Flags);
 
 	/**
 	* ReimportStaticMesh
@@ -87,7 +89,7 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Mesh - Static mesh instance to re import
 	* @return EReimportResult::Type
 	*/
-	EReimportResult::Type ReimportStaticMesh(UStaticMesh* Mesh);
+	UE_API EReimportResult::Type ReimportStaticMesh(UStaticMesh* Mesh);
 
 	/**
 	* ReimportGeometryCache
@@ -95,7 +97,7 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Cache - Geometry cache instance to re import
 	* @return EReimportResult::Type
 	*/
-	EReimportResult::Type ReimportGeometryCache(UGeometryCache* Cache);
+	UE_API EReimportResult::Type ReimportGeometryCache(UGeometryCache* Cache);
 
 	/**
 	* ReimportGeometryCache
@@ -103,7 +105,9 @@ class ALEMBICIMPORTER_API UAlembicImportFactory : public UFactory, public FReimp
 	* @param Cache - Geometry cache instance to re import
 	* @return EReimportResult::Type
 	*/
-	EReimportResult::Type ReimportSkeletalMesh(USkeletalMesh* SkeletalMesh);
+	UE_API EReimportResult::Type ReimportSkeletalMesh(USkeletalMesh* SkeletalMesh);
 
-	void PopulateOptionsWithImportData(UAbcAssetImportData* ImportData);
+	UE_API void PopulateOptionsWithImportData(UAbcAssetImportData* ImportData);
 };
+
+#undef UE_API

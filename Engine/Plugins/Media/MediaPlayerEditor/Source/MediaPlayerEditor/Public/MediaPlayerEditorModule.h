@@ -14,7 +14,7 @@ class UMediaPlayer;
 /**
  * Interface for MediaPlayer Playback Scrubber Widget
  */
-class MEDIAPLAYEREDITOR_API IMediaPlayerSlider : public SCompoundWidget
+class IMediaPlayerSlider : public SCompoundWidget
 {
 public:
 	/** Set the Scrubber Slider Handle Color */
@@ -30,7 +30,7 @@ public:
 /**
 * Interface for the MediaPlayerEditor module.
 */
-class MEDIAPLAYEREDITOR_API IMediaPlayerEditorModule
+class IMediaPlayerEditorModule
 	: public IModuleInterface
 {
 public:

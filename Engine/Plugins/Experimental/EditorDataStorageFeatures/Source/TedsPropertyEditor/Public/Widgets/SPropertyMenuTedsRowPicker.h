@@ -5,7 +5,9 @@
 #include "TedsRowPickingMode.h"
 #include "Widgets/SCompoundWidget.h"
 
-class TEDSPROPERTYEDITOR_API SPropertyMenuTedsRowPicker : public SCompoundWidget
+#define UE_API TEDSPROPERTYEDITOR_API
+
+class SPropertyMenuTedsRowPicker : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SPropertyMenuTedsRowPicker)
@@ -21,15 +23,15 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnClose)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
-	void OnClear();
+	UE_API void OnClear();
 
-	void OnElementSelected(UE::Editor::DataStorage::RowHandle RowHandle);
+	UE_API void OnElementSelected(UE::Editor::DataStorage::RowHandle RowHandle);
 
-	void SetValue(UE::Editor::DataStorage::RowHandle RowHandle);
+	UE_API void SetValue(UE::Editor::DataStorage::RowHandle RowHandle);
 
 private:
 	bool bAllowClear;
@@ -46,3 +48,5 @@ private:
 
 	FSimpleDelegate OnUseSelected;
 };
+
+#undef UE_API
