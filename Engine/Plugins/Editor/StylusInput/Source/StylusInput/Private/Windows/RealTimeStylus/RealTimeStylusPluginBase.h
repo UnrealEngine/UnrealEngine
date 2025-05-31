@@ -29,6 +29,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 	DECLARE_DELEGATE_RetVal(const FWindowContext&, FGetWindowContextCallback);
 	DECLARE_DELEGATE_OneParam(FUpdateTabletContextsCallback, const FTabletContextContainer&);
+	DECLARE_DELEGATE_OneParam(FUpdateStylusInfoCallback, STYLUS_ID);
 
 	class FRealTimeStylusPluginBase
 	{
@@ -41,7 +42,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 	protected:
 		FRealTimeStylusPluginBase(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContextCallback,
-		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback);
+		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback&& UpdateStylusInfoCallback);
 		~FRealTimeStylusPluginBase() = default;
 
 		virtual FString GetName() const = 0;
@@ -53,6 +54,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		HRESULT ProcessPackets(const StylusInfo* StylusInfo, uint32 PacketCount, uint32 PacketBufferLength, EPacketType Type, const int32* PacketBuffer);
 		HRESULT ProcessRealTimeStylusEnabled(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsCount, const TABLET_CONTEXT_ID* TabletContextIDs);
 		HRESULT ProcessRealTimeStylusDisabled(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsCount, const TABLET_CONTEXT_ID* TabletContextIDs);
+		HRESULT ProcessStylusInRange(IRealTimeStylus* RealTimeStylus, TABLET_CONTEXT_ID TabletContextID, STYLUS_ID StylusID);
 		HRESULT ProcessTabletAdded(IInkTablet* Tablet);
 		HRESULT ProcessTabletRemoved(LONG TabletIndex);
 
@@ -64,6 +66,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		FPacketStats PacketStats;
 		FGetWindowContextCallback GetWindowContextCallback;
 		FUpdateTabletContextsCallback UpdateTabletContextsCallback;
+		FUpdateStylusInfoCallback UpdateStylusInfoCallback;
 		FTabletContextContainer TabletContexts;
 		TArray<IStylusInputEventHandler*> EventHandlers;
 	};

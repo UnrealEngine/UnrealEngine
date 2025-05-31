@@ -522,11 +522,13 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	}
 
 	FRealTimeStylusPluginBase::FRealTimeStylusPluginBase(IStylusInputInstance* Instance,
-	                                                             FGetWindowContextCallback&& GetWindowContextCallback,
-	                                                             FUpdateTabletContextsCallback&& UpdateTabletContextsCallback)
+	                                                     FGetWindowContextCallback&& GetWindowContextCallback,
+	                                                     FUpdateTabletContextsCallback&& UpdateTabletContextsCallback,
+	                                                     FUpdateStylusInfoCallback&& UpdateStylusInfoCallback)
 		: Instance(Instance)
 		, GetWindowContextCallback(MoveTemp(GetWindowContextCallback))
-		, UpdateTabletContextsCallback(MoveTemp(UpdateTabletContextsCallback)) 
+		, UpdateTabletContextsCallback(MoveTemp(UpdateTabletContextsCallback))
+		, UpdateStylusInfoCallback(MoveTemp(UpdateStylusInfoCallback))
 	{
 		check(this->GetWindowContextCallback.IsBound())
 		check(this->UpdateTabletContextsCallback.IsBound())
@@ -556,10 +558,10 @@ namespace UE::StylusInput::Private::RealTimeStylus
 				RTSDI_Error |
 				RTSDI_RealTimeStylusEnabled | RTSDI_RealTimeStylusDisabled |
 				RTSDI_InAirPackets | RTSDI_Packets |
-				RTSDI_StylusDown | RTSDI_StylusUp);
+				RTSDI_StylusInRange | RTSDI_StylusDown | RTSDI_StylusUp);
 
-			DebugEvent("Requested data for Error, RealTimeStylusEnabled, RealTimeStylusDisabled, InAirPackets, Packets, StylusDown, StylusUp "
-				"from stylus input (DataInterest event).");
+			DebugEvent("Requested data for Error, RealTimeStylusEnabled, RealTimeStylusDisabled, InAirPackets, Packets, StylusInRange, StylusDown, "
+				"StylusUp from stylus input (DataInterest event).");
 		}
 
 		return S_OK;
@@ -682,6 +684,12 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		DebugEvent("Stylus input was disabled (RealTimeStylusDisabled event).");
 
 		return UpdateTabletContexts(RealTimeStylus, TabletContextIDsCount, TabletContextIDs);
+	}
+
+	HRESULT FRealTimeStylusPluginBase::ProcessStylusInRange(IRealTimeStylus* RealTimeStylus, TABLET_CONTEXT_ID TabletContextID, STYLUS_ID StylusID)
+	{
+		UpdateStylusInfoCallback.Execute(StylusID);
+		return S_OK;
 	}
 
 	HRESULT FRealTimeStylusPluginBase::ProcessTabletAdded(IInkTablet* Tablet)

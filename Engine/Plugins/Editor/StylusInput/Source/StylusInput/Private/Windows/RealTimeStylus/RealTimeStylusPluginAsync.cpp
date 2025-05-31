@@ -9,8 +9,9 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	FRealTimeStylusPluginAsync::FRealTimeStylusPluginAsync(IStylusInputInstance* Instance,
 	                                                       FGetWindowContextCallback&& GetWindowContext,
 	                                                       FUpdateTabletContextsCallback&& UpdateTabletContextsCallback,
+	                                                       FUpdateStylusInfoCallback UpdateStylusInfoCallback,
 	                                                       IStylusInputEventHandler* EventHandler)
-		: FRealTimeStylusPluginBase(Instance, MoveTemp(GetWindowContext), MoveTemp(UpdateTabletContextsCallback))
+		: FRealTimeStylusPluginBase(Instance, MoveTemp(GetWindowContext), MoveTemp(UpdateTabletContextsCallback), MoveTemp(UpdateStylusInfoCallback))
 	{
 		if (EventHandler)
 		{
@@ -71,7 +72,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 	HRESULT FRealTimeStylusPluginAsync::StylusInRange(IRealTimeStylus* RealTimeStylus, TABLET_CONTEXT_ID TabletContextID, STYLUS_ID StylusID)
 	{
-		return E_NOTIMPL;
+		return ProcessStylusInRange(RealTimeStylus, TabletContextID, StylusID);
 	}
 
 	HRESULT FRealTimeStylusPluginAsync::StylusOutOfRange(IRealTimeStylus* RealTimeStylus, TABLET_CONTEXT_ID TabletContextID, STYLUS_ID StylusID)

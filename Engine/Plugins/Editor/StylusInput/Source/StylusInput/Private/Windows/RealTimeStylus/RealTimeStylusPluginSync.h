@@ -14,7 +14,8 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	{
 	public:
 		FRealTimeStylusPluginSync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
-		                              FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, IStylusInputEventHandler* EventHandler);
+		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback UpdateStylusInfoCallback,
+		                          IStylusInputEventHandler* EventHandler);
 		~FRealTimeStylusPluginSync();
 
 		HRESULT CreateFreeThreadMarshaler();

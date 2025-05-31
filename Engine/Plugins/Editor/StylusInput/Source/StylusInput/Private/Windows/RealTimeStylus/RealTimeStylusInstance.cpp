@@ -132,102 +132,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 	const TSharedPtr<IStylusInputStylusInfo> FRealTimeStylusInstance::GetStylusInfo(uint32 StylusID)
 	{
-		TSharedPtr<FStylusInfo> StylusInfo = StylusInfos.Get(StylusID);
-		if (StylusInfo.IsValid())
-		{
-			return StylusInfo;
-		}
-
-		StylusInfo = StylusInfos.Add(StylusID);
-
-		IInkCursor* InkCursor = nullptr;
-		if (Succeeded(RealTimeStylus->GetStylusForId(StylusID, &InkCursor), LOG_PREAMBLE) && InkCursor != nullptr)
-		{
-			BSTR String = nullptr;
-			if (Succeeded(InkCursor->get_Name(&String), LOG_PREAMBLE))
-			{
-				StylusInfo->Name = String;
-				RealTimeStylusAPI.SysFreeString(String);
-			}
-			else
-			{
-				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not get name for stylus with ID {0}."), {StylusID}));
-			}
-
-			IInkCursorButtons* Buttons = nullptr;
-			long NumButtons = 0;
-			if (Succeeded(InkCursor->get_Buttons(&Buttons), LOG_PREAMBLE) &&
-				Buttons && 
-				Succeeded(Buttons->get_Count(&NumButtons), LOG_PREAMBLE))
-			{
-				if (NumButtons > 0)
-				{
-					TArray<FStylusButton> StylusInfoButtons;
-					StylusInfoButtons.Reserve(NumButtons);
-
-					for (long ButtonIndex = 0; ButtonIndex < NumButtons; ++ButtonIndex)
-					{
-						VARIANT ButtonIdentifier;
-						RealTimeStylusAPI.VariantInit(&ButtonIdentifier);
-
-						ButtonIdentifier.vt = VT_INT;
-						ButtonIdentifier.lVal = ButtonIndex;
-
-						IInkCursorButton* Button = nullptr;
-						if (Succeeded(Buttons->Item(ButtonIdentifier, &Button), LOG_PREAMBLE))
-						{
-							FStylusButton NewButton;
-
-							if (Succeeded(Button->get_Id(&String), LOG_PREAMBLE))
-							{
-								NewButton.ID = String;
-								RealTimeStylusAPI.SysFreeString(String);
-							}
-							else
-							{
-								LogError(LOG_PREAMBLE, FString::Format(
-											 TEXT("Could not get ID for button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), StylusID}));
-							}
-
-							if (Succeeded(Button->get_Name(&String), LOG_PREAMBLE))
-							{
-								NewButton.Name = String;
-								RealTimeStylusAPI.SysFreeString(String);
-							}
-							else
-							{
-								LogError(LOG_PREAMBLE, FString::Format(
-											 TEXT("Could not get name for button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), StylusID}));
-							}
-
-							if (!NewButton.ID.IsEmpty() && !NewButton.Name.IsEmpty())
-							{
-								StylusInfoButtons.Emplace(NewButton);
-							}
-						}
-						else
-						{
-							LogError(LOG_PREAMBLE, FString::Format(
-										 TEXT("Could not get button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), StylusID}));
-						}
-
-						RealTimeStylusAPI.VariantClear(&ButtonIdentifier);
-					}
-
-					StylusInfo->Buttons = MoveTemp(StylusInfoButtons);
-				}
-			}
-			else
-			{
-				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not get buttons for stylus with ID {0}."), {StylusID}));
-			}
-		}
-		else
-		{
-			LogWarning(LOG_PREAMBLE, FString::Format(TEXT("Could not get stylus info for ID {0}."), {StylusID}));
-		}
-
-		return StylusInfo;
+		return StylusInfos.Get(StylusID);
 	}
 
 	float FRealTimeStylusInstance::GetPacketsPerSecond(const EEventHandlerThread EventHandlerThread) const
@@ -329,6 +234,101 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		return WindowContext;
 	}
 
+	void FRealTimeStylusInstance::UpdateStylusInfo(STYLUS_ID StylusID)
+	{
+		LogWarning(LOG_PREAMBLE, "FRealTimeStylusInstance::UpdateStylusInfo()");
+
+		TSharedPtr<FStylusInfo> StylusInfo = MakeShared<FStylusInfo>(StylusID);
+
+		IInkCursor* InkCursor = nullptr;
+		if (Succeeded(RealTimeStylus->GetStylusForId(StylusID, &InkCursor), LOG_PREAMBLE) && InkCursor != nullptr)
+		{
+			BSTR String = nullptr;
+			if (Succeeded(InkCursor->get_Name(&String), LOG_PREAMBLE))
+			{
+				StylusInfo->Name = String;
+				RealTimeStylusAPI.SysFreeString(String);
+			}
+			else
+			{
+				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not get name for stylus with ID {0}."), {static_cast<uint32>(StylusID)}));
+			}
+
+			IInkCursorButtons* Buttons = nullptr;
+			long NumButtons = 0;
+			if (Succeeded(InkCursor->get_Buttons(&Buttons), LOG_PREAMBLE) &&
+				Buttons && Succeeded(Buttons->get_Count(&NumButtons), LOG_PREAMBLE))
+			{
+				if (NumButtons > 0)
+				{
+					TArray<FStylusButton> StylusInfoButtons;
+					StylusInfoButtons.Reserve(NumButtons);
+
+					for (long ButtonIndex = 0; ButtonIndex < NumButtons; ++ButtonIndex)
+					{
+						VARIANT ButtonIdentifier;
+						RealTimeStylusAPI.VariantInit(&ButtonIdentifier);
+
+						ButtonIdentifier.vt = VT_INT;
+						ButtonIdentifier.lVal = ButtonIndex;
+
+						IInkCursorButton* Button = nullptr;
+						if (Succeeded(Buttons->Item(ButtonIdentifier, &Button), LOG_PREAMBLE))
+						{
+							FStylusButton NewButton;
+
+							if (Succeeded(Button->get_Id(&String), LOG_PREAMBLE))
+							{
+								NewButton.ID = String;
+								RealTimeStylusAPI.SysFreeString(String);
+							}
+							else
+							{
+								LogError(LOG_PREAMBLE, FString::Format(
+											 TEXT("Could not get ID for button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), static_cast<uint32>(StylusID)}));
+							}
+
+							if (Succeeded(Button->get_Name(&String), LOG_PREAMBLE))
+							{
+								NewButton.Name = String;
+								RealTimeStylusAPI.SysFreeString(String);
+							}
+							else
+							{
+								LogError(LOG_PREAMBLE, FString::Format(
+											 TEXT("Could not get name for button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), static_cast<uint32>(StylusID)}));
+							}
+
+							if (!NewButton.ID.IsEmpty() && !NewButton.Name.IsEmpty())
+							{
+								StylusInfoButtons.Emplace(NewButton);
+							}
+						}
+						else
+						{
+							LogError(LOG_PREAMBLE, FString::Format(
+										 TEXT("Could not get button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), static_cast<uint32>(StylusID)}));
+						}
+
+						RealTimeStylusAPI.VariantClear(&ButtonIdentifier);
+					}
+
+					StylusInfo->Buttons = MoveTemp(StylusInfoButtons);
+				}
+			}
+			else
+			{
+				LogError(LOG_PREAMBLE, FString::Format(TEXT("Could not get buttons for stylus with ID {0}."), {static_cast<uint32>(StylusID)}));
+			}
+		}
+		else
+		{
+			LogWarning(LOG_PREAMBLE, FString::Format(TEXT("Could not get stylus info for ID {0}."), {static_cast<uint32>(StylusID)}));
+		}
+
+		StylusInfos.AddOrReplace(MoveTemp(StylusInfo));
+	}
+
 	void FRealTimeStylusInstance::UpdateTabletContexts(const FTabletContextContainer& InTabletContexts)
 	{
 		TabletContexts.Update(InTabletContexts);
@@ -382,6 +382,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 				this,
 				FGetWindowContextCallback::CreateRaw(this, &FRealTimeStylusInstance::GetWindowContext),
 				FUpdateTabletContextsCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateTabletContexts),
+				FUpdateStylusInfoCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateStylusInfo),
 				EventHandler
 			);
 
@@ -402,6 +403,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 				this,
 				FGetWindowContextCallback::CreateRaw(this, &FRealTimeStylusInstance::GetWindowContext),
 				FUpdateTabletContextsCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateTabletContexts),
+				FUpdateStylusInfoCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateStylusInfo),
 				EventHandler
 			);
 

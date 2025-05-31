@@ -53,6 +53,7 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		void SetupWindowContext(HWND HWindow);
 		const FWindowContext& GetWindowContext() const;
 
+		void UpdateStylusInfo(STYLUS_ID StylusID);
 		void UpdateTabletContexts(const FTabletContextContainer& InTabletContexts);
 
 		const uint32 ID;

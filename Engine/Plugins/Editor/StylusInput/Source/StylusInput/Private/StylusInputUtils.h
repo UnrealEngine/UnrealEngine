@@ -35,24 +35,45 @@ namespace UE::StylusInput::Private
 			return Data.Emplace_GetRef(MakeShared<DataType>(ID));
 		}
 
+		void AddOrReplace(TSharedPtr<DataType>&& Item)
+		{
+			if (Item.IsValid())
+			{
+				TSharedRef<DataType>* ExistingItem = Data.FindByPredicate([ID = Item->ID](const TSharedRef<DataType>& Context)
+				{
+					return Context->ID == ID;
+				});
+
+				WriteScopeLockType WriteLock(RWLock);
+				if (ExistingItem != nullptr)
+				{
+					*ExistingItem = MoveTemp(Item).ToSharedRef();
+				}
+				else
+				{
+					Data.Emplace(MoveTemp(Item).ToSharedRef());
+				}
+			}
+		}
+
 		bool Contains(uint32 ID) const
 		{
 			ReadScopeLockType ReadLock(RWLock);
-			const TSharedRef<DataType>* TabletContext = Data.FindByPredicate([ID](const TSharedRef<DataType>& Context)
+			const TSharedRef<DataType>* Item = Data.FindByPredicate([ID](const TSharedRef<DataType>& Context)
 			{
 				return Context->ID == ID;
 			});
-			return TabletContext != nullptr;
+			return Item != nullptr;
 		}
 
 		TSharedPtr<DataType> Get(uint32 ID) const
 		{
 			ReadScopeLockType ReadLock(RWLock);
-			const TSharedRef<DataType>* TabletContext = Data.FindByPredicate([ID](const TSharedRef<DataType>& Context)
+			const TSharedRef<DataType>* Item = Data.FindByPredicate([ID](const TSharedRef<DataType>& Context)
 			{
 				return Context->ID == ID;
 			});
-			return TabletContext ? TabletContext->ToSharedPtr() : TSharedPtr<DataType>{};
+			return Item ? Item->ToSharedPtr() : TSharedPtr<DataType>{};
 		}
 
 		bool Remove(uint32 ID)
@@ -77,13 +98,13 @@ namespace UE::StylusInput::Private
 			Data.Reset();
 		}
 
-		void Update(const TSharedRefDataContainer<DataType, false>& InTabletContexts)
+		void Update(const TSharedRefDataContainer<DataType, false>& InData)
 		{
 			WriteScopeLockType WriteLock(RWLock);
 			Data.Reset();
-			for (uint32 Index = 0, Num = InTabletContexts.Num(); Index < Num; ++Index)
+			for (uint32 Index = 0, Num = InData.Num(); Index < Num; ++Index)
 			{
-				Data.Emplace(InTabletContexts[Index]);
+				Data.Emplace(InData[Index]);
 			}
 		}
 

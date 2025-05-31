@@ -14,7 +14,8 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	{
 	public:
 		FRealTimeStylusPluginAsync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
-		                               FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, IStylusInputEventHandler* EventHandler);
+		                           FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, FUpdateStylusInfoCallback UpdateStylusInfoCallback,
+		                           IStylusInputEventHandler* EventHandler);
 		~FRealTimeStylusPluginAsync();
 
 		// IUnknown

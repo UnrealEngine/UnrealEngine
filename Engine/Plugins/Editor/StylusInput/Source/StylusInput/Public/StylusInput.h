@@ -87,7 +87,7 @@ namespace UE::StylusInput
 		/**
 		 * Provides the stylus a.k.a. cursor or pen information for a given stylus ID.
 		 * This function should only be called with stylus IDs that were recently provided by the stylus input instance,
-		* e.g. within a @see FStylusPacket as part of an event handler callback.
+		 * e.g. within a @see FStylusPacket as part of an event handler callback.
 		 *
 		 * Calls to this function are thread-safe, i.e. can be made from an event handler callback running on any thread.
 		 *
