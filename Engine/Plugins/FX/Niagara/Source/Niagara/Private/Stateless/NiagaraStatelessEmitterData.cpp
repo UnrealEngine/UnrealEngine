@@ -35,9 +35,8 @@ void FNiagaraStatelessEmitterData::InitRenderResources()
 
 TShaderRef<NiagaraStateless::FSimulationShader>	FNiagaraStatelessEmitterData::GetShader() const
 {
-	if (FApp::CanEverRender())
+	if (FApp::CanEverRender() && EmitterTemplate)
 	{
-		check(EmitterTemplate);
 		return EmitterTemplate->GetSimulationShader();
 	}
 	return TShaderRef<NiagaraStateless::FSimulationShader>();

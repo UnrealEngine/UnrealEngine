@@ -2,9 +2,12 @@
 
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
 #include "Stateless/NiagaraStatelessCommon.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterShaders.h"
+#include "Stateless/NiagaraStatelessShaderParametersBuilder.h"
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
+#include "NiagaraSystem.h"
 
 #include "Modules/ModuleManager.h"
 
@@ -35,6 +38,11 @@
 #include "Stateless/Modules/NiagaraStatelessModule_SubUVAnimation.h"
 #include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 
+#if WITH_EDITOR
+#include "UObject/UObjectIterator.h"
+#include "Engine/Engine.h"
+#endif
+
 namespace NiagaraStatelessEmitterTemplateImpl
 {
 	TArray<TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>> ObjectsToDeferredInit;
@@ -47,7 +55,7 @@ void UNiagaraStatelessEmitterTemplate::PostInitProperties()
 	Super::PostInitProperties();
 
 	// We can end up hitting PostInitProperties before the Niagara Module has initialized bindings this needs, mark this object for deferred init and early out.
-	if (GetClass()->HasAnyClassFlags(CLASS_Abstract) == false)
+	if (GetClass() != UNiagaraStatelessEmitterTemplate::StaticClass())
 	{
 		if (FModuleManager::Get().IsModuleLoaded("Niagara") == false)
 		{
@@ -61,6 +69,12 @@ void UNiagaraStatelessEmitterTemplate::PostInitProperties()
 	}
 }
 
+void UNiagaraStatelessEmitterTemplate::PostLoad()
+{
+	Super::PostLoad();
+	InitModulesAndAttributes();
+}
+
 void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 {
 	for (TWeakObjectPtr<UNiagaraStatelessEmitterTemplate>& WeakObject : NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit)
@@ -72,6 +86,77 @@ void UNiagaraStatelessEmitterTemplate::InitCDOPropertiesAfterModuleStartup()
 		}
 	}
 	NiagaraStatelessEmitterTemplateImpl::ObjectsToDeferredInit.Empty();
+}
+
+void UNiagaraStatelessEmitterTemplate::InitModulesAndAttributes()
+{
+	// Remove any invalid modules
+	Modules.RemoveAll([](UClass* ModuleClass) { return ModuleClass == nullptr || !ModuleClass->IsChildOf(UNiagaraStatelessModule::StaticClass()); });
+
+#if WITH_EDITORONLY_DATA
+	// Find All Output Components
+	OutputComponents.Empty();
+	for (UClass* ModuleClass : Modules)
+	{
+		UNiagaraStatelessModule* Module = CastChecked<UNiagaraStatelessModule>(ModuleClass->GetDefaultObject());
+		Module->GetOutputVariables(OutputComponents);
+	}
+#endif
+
+	// Build Shader Parameters
+	FShaderParametersMetadataBuilder ShaderMetadataBuilder;
+	FNiagaraStatelessShaderParametersBuilder ShaderParametersBuilder(&ShaderMetadataBuilder);
+
+	ShaderParametersBuilder.AddParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
+	for (UClass* ModuleClass : Modules)
+	{
+		UNiagaraStatelessModule* Module = CastChecked<UNiagaraStatelessModule>(ModuleClass->GetDefaultObject());
+		Module->BuildShaderParameters(ShaderParametersBuilder);
+	}
+	//-TODO: Reserve space for component outputs when compiling GPU ShaderParametersBuilder.AddParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
+
+	ShaderParametersMetadata = MakeShareable<FShaderParametersMetadata>(ShaderMetadataBuilder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("NiagaraStatelessEmitterTemplate")));
+}
+
+#if WITH_EDITOR
+void UNiagaraStatelessEmitterTemplate::ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate)
+{
+	// Modify for capturing in transaction
+	Modify();
+
+	// Gather all the systems to update
+	FNiagaraSystemUpdateContext UpdateContext;
+
+	TArray<UNiagaraStatelessEmitter*> EmittersToUpdate;
+	for (TObjectIterator<UNiagaraStatelessEmitter> It; It; ++It)
+	{
+		UNiagaraStatelessEmitter* Emitter = *It;
+		if (Emitter && Emitter->GetEmitterTemplate() == this)
+		{
+			EmittersToUpdate.Add(Emitter);
+
+			if (UNiagaraSystem* System = Emitter->GetTypedOuter<UNiagaraSystem>())
+			{
+				UpdateContext.Add(System, true);
+			}
+		}
+	}
+
+	// Copy and initialize the template
+	UEngine::CopyPropertiesForUnrelatedObjects(FromTemplate, this);
+	InitModulesAndAttributes();
+
+	for (UNiagaraStatelessEmitter* Emitter : EmittersToUpdate)
+	{
+		Emitter->PostTemplateChanged();
+		Emitter->CacheFromCompiledData();
+	}
+}
+#endif
+
+void UNiagaraStatelessEmitterTemplate::SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ComponentOffsets) const
+{
+	//-TODO: We don't store component offsets right now
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

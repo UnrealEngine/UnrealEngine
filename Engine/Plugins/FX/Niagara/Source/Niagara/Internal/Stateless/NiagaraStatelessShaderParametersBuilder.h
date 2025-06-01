@@ -3,11 +3,16 @@
 #pragma once
 
 #include "NiagaraStatelessCommon.h"
-#include "ShaderParameterStruct.h"
+#include "ShaderParameterMetadataBuilder.h"
 
 class FNiagaraStatelessShaderParametersBuilder
 {
 public:
+	explicit FNiagaraStatelessShaderParametersBuilder(FShaderParametersMetadataBuilder* OptionalMetadataBuilder = nullptr)
+		: MetadataBuilder(OptionalMetadataBuilder)
+	{
+	}
+
 	// Find the current size of the shader parameter structure
 	int32 GetParametersStructSize() const
 	{
@@ -18,10 +23,17 @@ public:
 	// i.e. if the structured contained "MyFloat" the shader variable would be "UniqueDataInterfaceName_MyFloat"
 	template<typename T> void AddParameterNestedStruct()
 	{
-		const int32 StructOffset = Align(ParameterOffset, TShaderParameterStructTypeInfo<T>::Alignment);
-		ParameterOffset = StructOffset + TShaderParameterStructTypeInfo<T>::GetStructMetadata()->GetSize();
+		using TParamTypeInfo = TShaderParameterStructTypeInfo<T>;
+
+		const int32 StructOffset = Align(ParameterOffset, TParamTypeInfo::Alignment);
+		if (MetadataBuilder)
+		{
+			MetadataBuilder->AddIncludedStruct(TParamTypeInfo::GetStructMetadata());
+		}
+		ParameterOffset = StructOffset + TParamTypeInfo::GetStructMetadata()->GetSize();
 	}
 
 private:
-	int32	ParameterOffset = 0;
+	FShaderParametersMetadataBuilder*	MetadataBuilder = nullptr;
+	int32								ParameterOffset = 0;
 };

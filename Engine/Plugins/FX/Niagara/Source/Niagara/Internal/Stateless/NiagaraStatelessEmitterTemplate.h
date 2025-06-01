@@ -10,7 +10,7 @@
 
 #include "NiagaraStatelessEmitterTemplate.generated.h"
 
-UCLASS(MinimalAPI, abstract)
+UCLASS(MinimalAPI)
 class UNiagaraStatelessEmitterTemplate : public UObject
 {
 	GENERATED_BODY()
@@ -18,31 +18,35 @@ class UNiagaraStatelessEmitterTemplate : public UObject
 public:
 	//~Begin: UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
+	NIAGARA_API virtual void PostLoad() override;
 	//~End: UObject Interface
 
 	static void InitCDOPropertiesAfterModuleStartup();
-	virtual void InitModulesAndAttributes() {}
+	virtual void InitModulesAndAttributes();
+#if WITH_EDITOR
+	NIAGARA_API void ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate);
+#endif
 
 	TConstArrayView<TObjectPtr<UClass>> GetModules() const { return Modules; }
 #if WITH_EDITORONLY_DATA
 	TConstArrayView<FNiagaraVariableBase> GetOututputComponents() const { return OutputComponents; }
 #endif
 
-	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const { checkNoEntry(); return nullptr; }
-	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const { checkNoEntry(); return TShaderRef<NiagaraStateless::FSimulationShader>(); }
-
-	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
-	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ComponentOffsets) const { checkNoEntry(); }
-	//-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables
+	virtual const FShaderParametersMetadata* GetShaderParametersMetadata() const { check(ShaderParametersMetadata.IsValid()); return ShaderParametersMetadata.Get(); }
+	virtual TShaderRef<NiagaraStateless::FSimulationShader> GetSimulationShader() const { return TShaderRef<NiagaraStateless::FSimulationShader>(); }
+	virtual void SetShaderParameters(uint8* ShaderParametersBase, TConstArrayView<int32> ComponentOffsets) const;
 
 protected:
-	TArray<TObjectPtr<UClass>>		Modules;
+	UPROPERTY(EditAnywhere, Category="Modules", meta = (DisallowCreateNew, AllowedClasses = "/Script/Niagara.NiagaraStatelessModule"))
+	TArray<TObjectPtr<UClass>> Modules;
+
 #if WITH_EDITORONLY_DATA
-	TArray<FNiagaraVariableBase>	OutputComponents;
+	TArray<FNiagaraVariableBase> OutputComponents;
 #endif
+	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
 };
 
-UCLASS(Category = "Statless", DisplayName = "Emitter Example 0")
+UCLASS(Category = "Statless", DisplayName = "Default Template")
 class UNiagaraStatelessEmitterDefault : public UNiagaraStatelessEmitterTemplate
 {
 	GENERATED_BODY()

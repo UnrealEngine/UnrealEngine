@@ -34,6 +34,8 @@ class UNiagaraStatelessEmitter : public UObject//, public INiagaraParameterDefin
 {
 	GENERATED_BODY()
 
+	friend class UNiagaraStatelessEmitterTemplate;
+
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnTemplateChanged);
 
@@ -109,7 +111,7 @@ public:
 	NIAGARA_API bool IsAllowedByScalability() const;
 
 #if WITH_EDITOR
-	NIAGARA_API void SetEmitterTemplateClass(UClass* TemplateClass);
+	NIAGARA_API void SetEmitterTemplate(UNiagaraStatelessEmitterTemplate* Template);
 
 	NIAGARA_API void AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	NIAGARA_API void RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
@@ -149,8 +151,13 @@ protected:
 	UPROPERTY()
 	FString UniqueEmitterName;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties", NoClear, meta = (DisplayName = "Template", DisallowCreateNew, AllowedClasses = "/Script/Niagara.NiagaraStatelessEmitterTemplate"))
-	TObjectPtr<UClass> EmitterTemplateClass;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UClass> EmitterTemplateClass_DEPRECATED;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
+	TObjectPtr<UNiagaraStatelessEmitterTemplate> EmitterTemplate;
 
 	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
 	uint32 bDeterministic : 1 = false;

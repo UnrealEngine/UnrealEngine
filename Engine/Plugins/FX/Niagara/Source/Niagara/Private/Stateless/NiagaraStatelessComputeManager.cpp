@@ -61,6 +61,7 @@ namespace NiagaraStatelessComputeManagerPrivate
 		}
 		if (bAllowGPUExec)
 		{
+			check(EmitterData->GetShader().IsValid());
 			return EComputeExecutionPath::GPU;
 		}
 		return EComputeExecutionPath::None;
@@ -232,11 +233,6 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 	}
 
 	const FNiagaraStatelessEmitterData* EmitterData = EmitterInstance->EmitterData.Get();
-	TShaderRef<NiagaraStateless::FSimulationShader> ComputeShader = EmitterData->GetShader();
-	if (!ComputeShader.IsValid() || !ComputeShader.GetComputeShader())
-	{
-		return nullptr;
-	}
 
 	uint32 ActiveParticles = 0;
 	{

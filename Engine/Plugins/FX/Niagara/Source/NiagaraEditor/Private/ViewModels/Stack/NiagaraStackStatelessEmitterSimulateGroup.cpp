@@ -198,7 +198,10 @@ void UNiagaraStackStatelessEmitterSimulateGroup::Paste(const UNiagaraClipboardCo
 
 void UNiagaraStackStatelessEmitterSimulateGroup::OnTemplateChanged()
 {
-	RefreshChildren();
+	if (IsFinalized() == false)
+	{
+		RefreshChildren();
+	}
 }
 
 void UNiagaraStackStatelessEmitterSimulateGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)

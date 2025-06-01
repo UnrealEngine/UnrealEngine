@@ -68,7 +68,7 @@ namespace NiagaraStatelessInternal
 
 		// Validate the shader is correct
 		const FShaderParametersMetadata* ShaderParametersMetadata = EmitterData.GetShaderParametersMetadata();
-		if (!EmitterData.GetShader().IsValid() || !ShaderParametersMetadata)
+		if (!ShaderParametersMetadata)
 		{
 			return false;
 		}
@@ -117,7 +117,7 @@ void UNiagaraStatelessEmitter::Serialize(FArchive& Ar)
 	// On cooked make sure any null modules are replaced with the CDO
 	if (Ar.IsLoading() && FPlatformProperties::RequiresCookedData())
 	{
-		if (const UNiagaraStatelessEmitterTemplate* EmitterTemplate = GetEmitterTemplate())
+		if (EmitterTemplate)
 		{
 			TConstArrayView<TObjectPtr<UClass>> ModuleClass = EmitterTemplate->GetModules();
 			for (int32 i = 0; i < Modules.Num(); ++i)
@@ -134,6 +134,13 @@ void UNiagaraStatelessEmitter::Serialize(FArchive& Ar)
 void UNiagaraStatelessEmitter::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	if (EmitterTemplateClass_DEPRECATED)
+	{
+		EmitterTemplate = Cast<UNiagaraStatelessEmitterTemplate>(EmitterTemplateClass_DEPRECATED->GetDefaultObject());
+	}
+#endif
 
 #if WITH_EDITOR
 	// Ensure our module list is up to date
@@ -194,10 +201,9 @@ void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		FNiagaraSystemUpdateContext UpdateContext(NiagaraSystem, true);
 
 		// Ensure our template is up to date, right not it's easy to remove things by accident and cause a crash
-		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, EmitterTemplateClass))
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, EmitterTemplate))
 		{
 			PostTemplateChanged();
-			OnTemplateChanged.Broadcast();
 		}
 		CacheParameterCollectionReferences();
 	}
@@ -206,10 +212,10 @@ void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& Pro
 void UNiagaraStatelessEmitter::PostTemplateChanged()
 {
 	// No template nothing to do
-	const UNiagaraStatelessEmitterTemplate* EmitterTemplate = GetEmitterTemplate();
 	if (EmitterTemplate == nullptr)
 	{
 		Modules.Empty();
+		OnTemplateChanged.Broadcast();
 		return;
 	}
 
@@ -239,6 +245,7 @@ void UNiagaraStatelessEmitter::PostTemplateChanged()
 		}
 	}
 	Modules = MoveTemp(NewModules);
+	OnTemplateChanged.Broadcast();
 }
 
 void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
@@ -291,7 +298,7 @@ bool UNiagaraStatelessEmitter::UsesCollection(const UNiagaraParameterCollection*
 
 const UNiagaraStatelessEmitterTemplate* UNiagaraStatelessEmitter::GetEmitterTemplate() const
 {
-	return EmitterTemplateClass ? EmitterTemplateClass->GetDefaultObject<UNiagaraStatelessEmitterTemplate>() : nullptr;
+	return EmitterTemplate;
 }
 
 void UNiagaraStatelessEmitter::CacheFromCompiledData()
@@ -317,6 +324,12 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		{
 			StatelessEmitterData->FeatureMask &= Module->GetFeatureMask();
 		}
+	}
+
+	if (!StatelessEmitterData->GetShader().IsValid())
+	{
+		// No GPU shader we can only execute on the CPU path
+		StatelessEmitterData->FeatureMask &= ~ENiagaraStatelessFeatureMask::ExecuteGPU;
 	}
 
 	if (StatelessEmitterData->FeatureMask == ENiagaraStatelessFeatureMask::None)
@@ -496,7 +509,7 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 	ParticleDataSetCompiledData.Empty();
 	ParticleDataSetCompiledData.SimTarget = ENiagaraSimTarget::GPUComputeSim;
 
-	if (const UNiagaraStatelessEmitterTemplate* EmitterTemplate = StatelessEmitterData->EmitterTemplate)
+	if (EmitterTemplate)
 	{
 		// Gather a list of all the output variables from the modules, this can change based on what is enabled / disabled
 		TArray<FNiagaraVariableBase> AvailableVariables;
@@ -698,14 +711,16 @@ bool UNiagaraStatelessEmitter::IsAllowedByScalability() const
 }
 
 #if WITH_EDITOR
-void UNiagaraStatelessEmitter::SetEmitterTemplateClass(UClass* TemplateClass)
+void UNiagaraStatelessEmitter::SetEmitterTemplate(UNiagaraStatelessEmitterTemplate* Template)
 {
-	if (TemplateClass && !TemplateClass->IsChildOf(UNiagaraStatelessEmitterTemplate::StaticClass()))
+	FNiagaraSystemUpdateContext UpdateContext;
+	UpdateContext.SetDestroyOnAdd(true);
+	if (UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>())
 	{
-		TemplateClass = nullptr;
+		UpdateContext.Add(Owner, true);
 	}
 
-	EmitterTemplateClass = TemplateClass;
+	EmitterTemplate = Template;
 	PostTemplateChanged();
 }
 
