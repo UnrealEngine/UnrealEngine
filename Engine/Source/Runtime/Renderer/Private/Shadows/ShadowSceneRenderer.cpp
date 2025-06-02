@@ -172,6 +172,9 @@ struct FHeapPair
 
 void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 {
+	// Wait for scene update task to finish
+	ShadowScene.SceneChangeUpdateTask.Wait();
+
 	// Clear the frame setups to indicate that nothing is allocated for this frame
 	CommonSetups.SetNumZeroed(ShadowScene.LightsCommonData.GetMaxIndex());
 
