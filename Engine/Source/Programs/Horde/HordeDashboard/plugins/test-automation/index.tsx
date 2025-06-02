@@ -2,7 +2,7 @@ import { registerHordePlugin, MountType } from "..";
 import { TestAutomationView } from "./testAutomationView";
 
 registerHordePlugin({
-   id: "test-automation",
+   id: "build",
    routes: [{ path: "test-automation", element: <TestAutomationView /> }],
    mount: {
       type: MountType.TopNav,
