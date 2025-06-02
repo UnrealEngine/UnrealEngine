@@ -2541,7 +2541,7 @@ FValueRef FEmitter::CastToBoolKind(FValueRef Value)
 
 FValueRef FEmitter::CastToIntKind(FValueRef Value)
 {
-	return CastToScalarKind(Value, ScalarKind_Bool);
+	return CastToScalarKind(Value, ScalarKind_Int);
 }
 
 FValueRef FEmitter::CastToFloatKind(FValueRef Value)
