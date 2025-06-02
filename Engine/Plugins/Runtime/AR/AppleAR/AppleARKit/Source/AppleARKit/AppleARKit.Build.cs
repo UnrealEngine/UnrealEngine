@@ -50,9 +50,12 @@ public class AppleARKit : ModuleRules
 				"ARKit",
 				"MetalPerformanceShaders",
 				"CoreLocation",
-				"MetalRHI",
 			});
 			
+			PrivateDependencyModuleNames.AddRange(new string[] {
+        	    "MetalRHI",
+        	});
+        	
 			PublicWeakFrameworks.Add("Metal");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
 		
@@ -64,8 +67,11 @@ public class AppleARKit : ModuleRules
 			PublicFrameworks.AddRange(new string[]
 			{
 				"MetalPerformanceShaders",
-				"MetalRHI",
 			});
+			
+			PrivateDependencyModuleNames.AddRange(new string[] {
+        	    "MetalRHI",
+        	});
 			
 			PublicWeakFrameworks.Add("Metal");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
