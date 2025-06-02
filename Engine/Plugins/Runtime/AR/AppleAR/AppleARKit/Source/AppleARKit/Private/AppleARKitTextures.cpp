@@ -499,61 +499,6 @@ void UAppleARKitEnvironmentCaptureProbeTexture::Init(float InTimestamp, id<MTLTe
 	}
 }
 
-/**
- * Passes a metaltexture through to the RHI to wrap in an RHI texture without traversing system memory.
- */
-class FAppleARKitMetalTextureResourceWrapper :
-	public FResourceBulkDataInterface
-{
-public:
-	FAppleARKitMetalTextureResourceWrapper(id<MTLTexture> InImageBuffer)
-		: ImageBuffer(InImageBuffer)
-	{
-		check(ImageBuffer);
-		CFRetain(ImageBuffer);
-	}
-	
-	virtual ~FAppleARKitMetalTextureResourceWrapper()
-	{
-		CFRelease(ImageBuffer);
-		ImageBuffer = nullptr;
-	}
-
-	/**
-	 * @return ptr to the resource memory which has been preallocated
-	 */
-	virtual const void* GetResourceBulkData() const override
-	{
-		return ImageBuffer;
-	}
-	
-	/**
-	 * @return size of resource memory
-	 */
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		return 0;
-	}
-	
-	/**
-	 * @return the type of bulk data for special handling
-	 */
-	virtual EBulkDataType GetResourceType() const override
-	{
-		return EBulkDataType::MediaTexture;
-	}
-	
-	/**
-	 * Free memory after it has been used to initialize RHI resource
-	 */
-	virtual void Discard() override
-	{
-		delete this;
-	}
-	
-	id<MTLTexture> ImageBuffer;
-};
-
 class FARMetalResource :
 	public FTextureResource
 {
@@ -787,63 +732,6 @@ FTextureResource* UAppleARKitOcclusionTexture::CreateResource()
 #endif // PLATFORM_APPLE
 
 
-#if SUPPORTS_ARKIT_1_0
-/**
-* Passes a CVMetalTextureRef through to the RHI to wrap in an RHI texture without traversing system memory.
-* @see FAvfTexture2DResourceWrapper & FMetalSurface::FMetalSurface
-*/
-class FAppleARKitCameraTextureResourceWrapper : public FResourceBulkDataInterface
-{
-public:
-	FAppleARKitCameraTextureResourceWrapper(CFTypeRef InImageBuffer)
-		: ImageBuffer(InImageBuffer)
-	{
-		check(ImageBuffer);
-		CFRetain(ImageBuffer);
-	}
-
-	/**
-	* @return ptr to the resource memory which has been preallocated
-	*/
-	virtual const void* GetResourceBulkData() const override
-	{
-		return ImageBuffer;
-	}
-
-	/**
-	* @return size of resource memory
-	*/
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		return 0;
-	}
-
-	/**
-	* @return the type of bulk data for special handling
-	*/
-	virtual EBulkDataType GetResourceType() const override
-	{
-		return EBulkDataType::MediaTexture;
-	}
-
-	/**
-	* Free memory after it has been used to initialize RHI resource
-	*/
-	virtual void Discard() override
-	{
-		delete this;
-	}
-
-	virtual ~FAppleARKitCameraTextureResourceWrapper()
-	{
-		CFRelease(ImageBuffer);
-		ImageBuffer = nullptr;
-	}
-
-	CFTypeRef ImageBuffer;
-};
-#endif
-
 class FComputeShaderYCbCrToRGB : public FGlobalShader
 {
 public:
@@ -949,20 +837,13 @@ public:
 		}
 		
 		{
-			// Update the RHI texture wrapper for the Y and CbCr images
-			const FRHITextureCreateDesc YDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureY"), CapturedYImageSize, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedYImage));
-
-			const FRHITextureCreateDesc cBcRDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureCbCr"), CapturedCbCrImageSize, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedCbCrImage));
-
-			// pull the Y and CbCr textures out of the captured image planes (format is fake here, it will get the format from the FAppleARKitCameraTextureResourceWrapper)
-			VideoTextureY = RHICmdList.CreateTexture(YDesc);
-			VideoTextureCbCr = RHICmdList.CreateTexture(cBcRDesc);
+			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+			
+			VideoTextureY = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedYTexture);
+			CFRelease(CapturedYTexture);
+	
+			VideoTextureCbCr = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedCbCrTexture);
+			CFRelease(CapturedCbCrTexture);
 
 			// todo: Add an update call to the registry instead of this unregister/re-register
 			FExternalTextureRegistry::Get().UnregisterExternalTexture(ARKitPassthroughCameraExternalTextureYGuid);
@@ -977,9 +858,7 @@ public:
 			//Make sure AR camera pass through materials are updated properly
 			FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 			
-			CFRelease(CapturedYImage);
 			CapturedYImage = nullptr;
-			CFRelease(CapturedCbCrImage);
 			CapturedCbCrImage = nullptr;
 		}
 		

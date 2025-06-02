@@ -22,6 +22,8 @@ THIRD_PARTY_INCLUDES_START
 #include "MetalInclude.h"
 THIRD_PARTY_INCLUDES_END
 
+#include "IMetalDynamicRHI.h"
+
 #if WITH_ENGINE
 extern void SafeReleaseMetalObject(NS::Object* Object);
 #endif
@@ -49,112 +51,6 @@ FElectraMediaTexConvApple::~FElectraMediaTexConvApple()
 }
 
 #if WITH_ENGINE
-namespace
-{
-
-/**
- * Passes a CV*TextureRef or CVPixelBufferRef through to the RHI to wrap in an RHI texture without traversing system memory.
- */
-class FTexConvTexResourceWrapper
-	: public FResourceBulkDataInterface
-{
-public:
-
-	FTexConvTexResourceWrapper(CFTypeRef InImageBuffer)
-		: ImageBuffer(InImageBuffer)
-	{
-		check(ImageBuffer);
-		CFRetain(ImageBuffer);
-	}
-
-	virtual ~FTexConvTexResourceWrapper()
-	{
-		CFRelease(ImageBuffer);
-		ImageBuffer = nullptr;
-	}
-
-public:
-
-	//~ FResourceBulkDataInterface interface
-
-	virtual void Discard() override
-	{
-		delete this;
-	}
-
-	virtual const void* GetResourceBulkData() const override
-	{
-		return ImageBuffer;
-	}
-
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		return ImageBuffer ? ~0u : 0;
-	}
-
-	virtual EBulkDataType GetResourceType() const override
-	{
-		return EBulkDataType::MediaTexture;
-	}
-
-	CFTypeRef ImageBuffer;
-};
-
-
-/**
- * Allows for direct GPU mem allocation for texture resource from a CVImageBufferRef's system memory backing store.
- */
-class FTexConvTexResourceMemory
-	: public FResourceBulkDataInterface
-{
-public:
-	FTexConvTexResourceMemory(CVImageBufferRef InImageBuffer)
-	: ImageBuffer(InImageBuffer)
-	{
-		check(ImageBuffer);
-		CFRetain(ImageBuffer);
-	}
-
-	/**
-	 * @return ptr to the resource memory which has been preallocated
-	 */
-	virtual const void* GetResourceBulkData() const override
-	{
-		CVPixelBufferLockBaseAddress(ImageBuffer, kCVPixelBufferLock_ReadOnly);
-		return CVPixelBufferGetBaseAddress(ImageBuffer);
-	}
-
-	/**
-	 * @return size of resource memory
-	 */
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		int32 Pitch = CVPixelBufferGetBytesPerRow(ImageBuffer);
-		int32 Height = CVPixelBufferGetHeight(ImageBuffer);
-		uint32 Size = (Pitch * Height);
-
-		return Size;
-	}
-
-	/**
-	 * Free memory after it has been used to initialize RHI resource
-	 */
-	virtual void Discard() override
-	{
-		CVPixelBufferUnlockBaseAddress(ImageBuffer, kCVPixelBufferLock_ReadOnly);
-		delete this;
-	}
-
-	virtual ~FTexConvTexResourceMemory()
-	{
-		CFRelease(ImageBuffer);
-		ImageBuffer = nullptr;
-	}
-
-	CVImageBufferRef ImageBuffer;
-};
-
-} // namespace anonymous
 
 
 void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CVImageBufferRef InImageBufferRef, bool bFullRange, EMediaTextureSampleFormat Format, const FMatrix44f& YUVMtx, const UE::Color::FColorSpace& SourceColorSpace, UE::Color::EEncoding EncodingType, float NormalizationFactor)
@@ -166,7 +62,6 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 	const int32 FrameStride = CVPixelBufferGetBytesPerRow(InImageBufferRef);
 
 	// We have to support Metal for this object now
-	check(COREVIDEO_SUPPORTS_METAL);
 	check(IsMetalPlatform(GMaxRHIShaderPlatform));
 	{
 		if (!MetalTextureCache)
@@ -204,22 +99,11 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 			check(Result == kCVReturnSuccess);
 			check(UVTextureRef);
 
-			// Metal can upload directly from an IOSurface to a 2D texture, so we can just wrap it.
-
-			const FRHITextureCreateDesc YDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("YTex"), YWidth, YHeight, bIs8Bit ? PF_G8 : PF_G16)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FTexConvTexResourceWrapper(YTextureRef))
-				.SetInitialState(ERHIAccess::SRVMask);
-
-			const FRHITextureCreateDesc UVDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("UVTex"), UVWidth, UVHeight, bIs8Bit ? PF_R8G8 : PF_G16R16)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FTexConvTexResourceWrapper(UVTextureRef))
-				.SetInitialState(ERHIAccess::SRVMask);
-
-			TRefCountPtr<FRHITexture> YTex = RHICreateTexture(YDesc);
-			TRefCountPtr<FRHITexture> UVTex = RHICreateTexture(UVDesc);
+			// Metal can upload directly from an IOSurface to a 2D texture
+			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+				
+			TRefCountPtr<FRHITexture> YTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(bIs8Bit ? PF_G8 : PF_G16, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, YTextureRef);
+			TRefCountPtr<FRHITexture> UVTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(bIs8Bit ? PF_R8G8 : PF_G16R16, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, UVTextureRef);
 
 			{
 				// configure media shaders
@@ -332,15 +216,10 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 				check(Result == kCVReturnSuccess);
 				check(TextureRef);
 
-				const FRHITextureCreateDesc Desc =
-					FRHITextureCreateDesc::Create2D(TEXT("DstTexture"), Width, Height, PF_R16G16B16A16_UNORM)
-					.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-					.SetInitActionBulkData(new FTexConvTexResourceWrapper(TextureRef));
-
-				InDstTexture = RHICreateTexture(Desc);
-
+				IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+							
+				InDstTexture = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_R16G16B16A16_UNORM, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
 				CFRelease(TextureRef);
-
 			}
 			else
 			{
@@ -360,13 +239,9 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 				check(Result == kCVReturnSuccess);
 				check(TextureRef);
 
-				const FRHITextureCreateDesc Desc =
-					FRHITextureCreateDesc::Create2D(TEXT("DstTexture"), Width, Height, PF_B8G8R8A8)
-					.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-					.SetInitActionBulkData(new FTexConvTexResourceWrapper(TextureRef));
+				IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
 
-				InDstTexture = RHICreateTexture(Desc);
-
+				InDstTexture = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
 				CFRelease(TextureRef);
 			}
 		}

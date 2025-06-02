@@ -12,6 +12,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Containers/ResourceArray.h"
 
+#include "IMetalDynamicRHI.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
 #define MOVIE_FILE_EXTENSION @"mp4"
@@ -70,54 +72,6 @@ static FString ConvertToNativePath(const FString& Filename, bool bForWrite)
 	
 	return Result;
 }
-
-//
-// Clone from FAvfMediaVideoSampler
-//
-class FAppleMovieStreamerTexture2DResourceWrapper
-	: public FResourceBulkDataInterface
-{
-public:
-
-	FAppleMovieStreamerTexture2DResourceWrapper(CFTypeRef InImageBuffer)
-		: ImageBuffer(InImageBuffer)
-	{
-		check(ImageBuffer);
-		CFRetain(ImageBuffer);
-	}
-
-	virtual ~FAppleMovieStreamerTexture2DResourceWrapper()
-	{
-		CFRelease(ImageBuffer);
-		ImageBuffer = nullptr;
-	}
-
-public:
-
-	//~ FResourceBulkDataInterface interface
-
-	virtual void Discard() override
-	{
-		delete this;
-	}
-
-	virtual const void* GetResourceBulkData() const override
-	{
-		return ImageBuffer;
-	}
-	
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		return ImageBuffer ? ~0u : 0;
-	}
-
-	virtual EBulkDataType GetResourceType() const override
-	{
-		return EBulkDataType::MediaTexture;
-	}
-	
-	CFTypeRef ImageBuffer;
-};
 
 //
 // Methods
@@ -593,13 +547,11 @@ bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy()
 		check(Result == kCVReturnSuccess);
 		check(TextureCacheRef);
 
-		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("FAVPlayerMovieStreamer"), Width, Height, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::NoTiling)
-			.SetInitActionBulkData(new FAppleMovieStreamerTexture2DResourceWrapper(TextureCacheRef));
-
-		FTextureRHIRef MediaWrappedTexture = RHICreateTexture(Desc);
-
+		IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+					
+		FTextureRHIRef MediaWrappedTexture = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureCacheRef);
+		CFRelease(TextureCacheRef);
+		
 		if(SlateTexture.IsValid())
 		{
 			if(SlateTexture->IsValid())
@@ -614,7 +566,6 @@ bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy()
 			MovieViewport->SetTexture(SlateTexture);
 		}
 
-		CFRelease(TextureCacheRef);
         CFRelease(LatestSamples);
         LatestSamples = NULL;
 

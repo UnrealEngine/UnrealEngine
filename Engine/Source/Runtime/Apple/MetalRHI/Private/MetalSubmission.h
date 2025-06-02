@@ -183,7 +183,7 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	std::atomic<bool> bSubmitted { false };
 
 	// Used by RHIRunOnQueue
-	TFunction<void(FMetalCommandQueue&)> PreExecuteCallback;
+	TFunction<void(MTL::CommandQueue*)> PreExecuteCallback;
 
 	// Execute
 	TArray<FMetalCommandBuffer*> CommandBuffersToExecute;

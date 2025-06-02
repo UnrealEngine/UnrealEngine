@@ -162,7 +162,6 @@ inline uint32 GetTypeHash(const MTLTexturePtr& TexturePtr)
 class METALRHI_API FMetalSurface : public FRHITexture, public FMetalViewableResource
 {
 public:
-
 	/** 
 	 * Constructor that will create Texture and Color/DepthBuffers as needed
 	 */
@@ -172,6 +171,21 @@ public:
 	 * Destructor
 	 */
 	virtual ~FMetalSurface();
+	
+protected:
+	/** 
+	 * Constructor for derived classes
+	 */
+	FMetalSurface(FMetalDevice& MetalDevice, MTLTexturePtr InTexture, FRHITextureCreateDesc const& CreateDesc)
+		: FRHITexture		(CreateDesc)
+		, Device			(MetalDevice)
+		, FormatKey			(0)
+		, Texture			(InTexture)
+		, Viewport          (nullptr)
+		, TotalTextureSize	(0)
+	{}
+	
+public:
 
 	void Initialize(FRHICommandListBase& RHICmdList);
 
@@ -223,32 +237,6 @@ public:
 
     MTLTexturePtr Reallocate(MTLTexturePtr Texture, MTL::TextureUsage UsageModifier);
 	void MakeAliasable(void);
-	
-	FMetalDevice& Device;
-	int16 volatile Written;
-	uint8 const FormatKey;
-
-	//texture used for store actions and binding to shader params
-    MTLTexturePtr Texture;
-	//if surface is MSAA, texture used to bind for RT
-    MTLTexturePtr MSAATexture;
-
-	//texture used for a resolve target.  Same as texture on iOS.  
-	//Dummy target on Mac where RHISupportsSeparateMSAAAndResolveTextures is true.	In this case we don't always want a resolve texture but we
-	//have to have one until renderpasses are implemented at a high level.
-	// Mac / RHISupportsSeparateMSAAAndResolveTextures == true
-	// iOS A9+ where depth resolve is available
-	// iOS < A9 where depth resolve is unavailable.
-    MTLTexturePtr MSAAResolveTexture;
-
-	// how much memory is allocated for this texture
-	uint64 TotalTextureSize;
-	
-	// Used for atomics
-	FMetalBufferPtr BackingBuffer;
-	
-	// For back-buffers, the owning viewport.
-	class FMetalViewport* Viewport;
 
 	virtual void* GetTextureBaseRHI() override final
 	{
@@ -270,19 +258,58 @@ public:
     }
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
+	FMetalDevice& Device;
+	int16 volatile Written;
+	uint8 FormatKey;
+
+	//texture used for store actions and binding to shader params
+	MTLTexturePtr Texture;
+	//if surface is MSAA, texture used to bind for RT
+	MTLTexturePtr MSAATexture;
+
+	//texture used for a resolve target.  Same as texture on iOS.  
+	//Dummy target on Mac where RHISupportsSeparateMSAAAndResolveTextures is true.	In this case we don't always want a resolve texture but we
+	//have to have one until renderpasses are implemented at a high level.
+	// Mac / RHISupportsSeparateMSAAAndResolveTextures == true
+	// iOS A9+ where depth resolve is available
+	// iOS < A9 where depth resolve is unavailable.
+	MTLTexturePtr MSAAResolveTexture;
+	
+	// Used for atomics
+	FMetalBufferPtr BackingBuffer;
+	
+	// For back-buffers, the owning viewport.
+	class FMetalViewport* Viewport;
+	
 private:
 	/** Safely releases the texture when not in use
 	 * @param MTLTexturePtr Texture from surface to be released
 	 */
 	void SafeRelease(MTLTexturePtr Texture);
 	
-	// The movie playback IOSurface/CVTexture wrapper to avoid page-off
-	CFTypeRef ImageSurfaceRef;
+	FCriticalSection DrawableMutex;
+	
+protected:
+	
+	// how much memory is allocated for this texture
+	uint64 TotalTextureSize;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FRHIDescriptorHandle 	BindlessHandle;
 #endif
-	FCriticalSection 		DrawableMutex;
+};
+
+/** 
+ * Derived class that can be used for creating surfaces with external textures 
+ */
+class METALRHI_API FMetalExternalSurface : public FMetalSurface
+{
+public:
+	FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTexturePtr InTexture, FRHITextureCreateDesc const& CreateDesc, TUniqueFunction<void()>&& InOnDeleteFunction);
+	~FMetalExternalSurface();
+
+private:	
+	TUniqueFunction<void()> OnDeleteFunction;
 };
 
 class FMetalBufferData

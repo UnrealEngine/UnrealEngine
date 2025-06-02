@@ -444,8 +444,6 @@ void FAvfMediaTracks::Initialize(AVPlayerItem* InPlayerItem, FString& OutInfo)
 		}
 		else if ([MediaType isEqualToString:AVMediaTypeVideo])
 		{
-			check(COREVIDEO_SUPPORTS_METAL);
-			
 			NSMutableDictionary* OutputSettings = [NSMutableDictionary dictionary];
 			CMFormatDescriptionRef DescRef = (CMFormatDescriptionRef)[AssetTrack.formatDescriptions objectAtIndex:0];
 			CMVideoCodecType CodecType = CMFormatDescriptionGetMediaSubType(DescRef);

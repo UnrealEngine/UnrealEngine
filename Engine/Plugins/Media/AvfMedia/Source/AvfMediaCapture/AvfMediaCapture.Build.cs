@@ -18,9 +18,12 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"MediaUtils",
 					"RenderCore",
-					"RHI"
+					"RHI",
+					"MetalRHI"
 				});
 
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
+			
 			PrivateIncludePathModuleNames.AddRange(
 				new string[] {
 					"Media",

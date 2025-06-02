@@ -15,10 +15,13 @@ namespace UnrealBuildTool.Rules
                     "RenderCore",
                     "RHI",
                     "Slate",
-					"ApplicationCore"
+					"ApplicationCore",
+					"MetalRHI"
 				}
 			);
 
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
+        
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"SlateCore",

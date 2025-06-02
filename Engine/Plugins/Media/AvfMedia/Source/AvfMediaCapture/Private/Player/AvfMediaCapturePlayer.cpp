@@ -4,6 +4,8 @@
 #include "MediaSamples.h"
 #include "Misc/MessageDialog.h"
 
+#include "IMetalDynamicRHI.h"
+
 inline FString FStringFromAppleFourCharWordCode(uint32 Word)
 {
 	char TypeCode[5];
@@ -737,21 +739,19 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 		check(Result == kCVReturnSuccess);
 		check(TextureRef);
 
-		FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("FAvfMediaCapturePlayer"), Width, Height, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-			.SetInitActionBulkData(new FAvfTexture2DResourceWrapper(TextureRef));
-
-		CFRelease(TextureRef);
-		
 		FIntPoint Dim(Width, Height);
-		
+
 		ENQUEUE_RENDER_COMMAND(FAvfMediaCapturePlayer_ProcessSampleBufferVideo_CreateTexture)(
-            [WeakPlayer = this->AsWeak(), InDesc = MoveTemp(Desc), Dim, SampleDuration](FRHICommandListImmediate& RHICmdList)
+            [WeakPlayer = this->AsWeak(), Dim, SampleDuration, TextureRef](FRHICommandListImmediate& RHICmdList)
             {
             	if (const TSharedPtr<FAvfMediaCapturePlayer> Player = WeakPlayer.Pin())
             	{
-            		TRefCountPtr<FRHITexture> ShaderResource = RHICreateTexture(InDesc);
+					IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+										
+					TRefCountPtr<FRHITexture> ShaderResource = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
+					CFRelease(TextureRef);
+					
+					
 					TSharedRef<FAvfMediaTextureSample, ESPMode::ThreadSafe> VideoSample = Player->VideoSamplePool.AcquireShared();
 					VideoSample->Initialize(ShaderResource, Dim, Dim, Player->CurrentTime, SampleDuration);
             

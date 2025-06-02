@@ -17,6 +17,7 @@
 #include "PipelineStateCache.h"
 #include "RHIStaticStates.h"
 #include "UObject/Class.h"
+#include "IMetalDynamicRHI.h"
 #endif
 
 #include "AvfMediaTextureSample.h"
@@ -188,7 +189,6 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 	TRefCountPtr<FRHITexture> ShaderResource;
 
 	// We have to support Metal for this object now
-	check(COREVIDEO_SUPPORTS_METAL);
 	check(IsMetalPlatform(GMaxRHIShaderPlatform));
 	{
 		if (!MetalTextureCache)
@@ -222,20 +222,11 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 			check(Result == kCVReturnSuccess);
 			check(UVTextureRef);
 			
-			// Metal can upload directly from an IOSurface to a 2D texture, so we can just wrap it.
-
-			const FRHITextureCreateDesc YDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("YTex"), YWidth, YHeight, PF_G8)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FAvfTexture2DResourceWrapper(YTextureRef));
-
-			const FRHITextureCreateDesc UVDesc =
-				FRHITextureCreateDesc::Create2D(TEXT("UVTex"), UVWidth, UVHeight, PF_R8G8)
-				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FAvfTexture2DResourceWrapper(UVTextureRef));
-			
-			TRefCountPtr<FRHITexture> YTex = RHICmdList.CreateTexture(YDesc);
-			TRefCountPtr<FRHITexture> UVTex = RHICmdList.CreateTexture(UVDesc);
+			// Metal can upload directly from an IOSurface to a 2D texture
+			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+						
+			TRefCountPtr<FRHITexture> YTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_G8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, YTextureRef);
+			TRefCountPtr<FRHITexture> UVTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_R8G8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, UVTextureRef);
 
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("Info"), YWidth, YHeight, PF_B8G8R8A8)
@@ -292,12 +283,9 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 			check(Result == kCVReturnSuccess);
 			check(TextureRef);
 
-			const FRHITextureCreateDesc Desc =
-				FRHITextureCreateDesc::Create2D(TEXT("FAvfMediaVideoSampler"), Width, Height, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetInitActionBulkData(new FAvfTexture2DResourceWrapper(TextureRef));
-
-			ShaderResource = RHICmdList.CreateTexture(Desc);
+			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
+						
+			ShaderResource = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
 			
 			CFRelease(TextureRef);
 		}

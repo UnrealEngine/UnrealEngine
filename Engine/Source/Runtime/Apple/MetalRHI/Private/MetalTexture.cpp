@@ -259,8 +259,6 @@ MTLTexturePtr FMetalSurface::Reallocate(MTLTexturePtr InTexture, MTL::TextureUsa
 
 void FMetalSurface::MakeAliasable(void)
 {
-	check(ImageSurfaceRef == nullptr);
-	
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	if (bSupportsHeaps && Texture->storageMode() == MTL::StorageModePrivate && Texture->heap())
 	{
@@ -542,9 +540,8 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	: FRHITexture       (CreateDesc)
 	, Device			(MetalDevice)
 	, FormatKey         (CreateDesc.FormatKey)
-	, TotalTextureSize  (0)
 	, Viewport          (nullptr)
-	, ImageSurfaceRef   (nullptr)
+	, TotalTextureSize  (0)
 {
 	FPlatformAtomics::InterlockedExchange(&Written, 0);
 	check(CreateDesc.Extent.X > 0 && CreateDesc.Extent.Y > 0 && CreateDesc.NumMips > 0);
@@ -556,54 +553,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	}
     
     bool bIsMSAARequired = CreateDesc.NumSamples > 1 && AllowMSAA();
-
-	FResourceBulkDataInterface* BulkData = CreateDesc.BulkData;
-
-	// The bulk data interface can be used to create external textures for VR and media player.
-	// Handle these first.
-	if (BulkData != nullptr)
-	{
-		switch (BulkData->GetResourceType())
-		{
-		case FResourceBulkDataInterface::EBulkDataType::MediaTexture:
-			{
-				checkf(CreateDesc.NumMips == 1 && CreateDesc.ArraySize == 1, TEXT("Only handling bulk data with 1 mip and 1 array length"));
-				ImageSurfaceRef = (CFTypeRef)BulkData->GetResourceBulkData();
-				CFRetain(ImageSurfaceRef);
-				
-#if !COREVIDEO_SUPPORTS_METAL
-                Texture = Device.GetDevice()->newTexture(CreateDesc.Desc, CVPixelBufferGetIOSurface((CVPixelBufferRef)ImageSurfaceRef));
-#else
-				Texture = NS::RetainPtr((__bridge MTL::Texture*)CVMetalTextureGetTexture((CVPixelBufferRef)ImageSurfaceRef));
-#endif
-				METAL_FATAL_ASSERT(Texture, TEXT("Failed to create texture, desc %s"), *NSStringToFString(CreateDesc.Desc->description()));
-
-				BulkData->Discard();
-				BulkData = nullptr;
-			}
-			break;
-
-#if PLATFORM_MAC
-		case FResourceBulkDataInterface::EBulkDataType::VREyeBuffer:
-			{
-				ImageSurfaceRef = (CFTypeRef)BulkData->GetResourceBulkData();
-				CFRetain(ImageSurfaceRef);
-
-				MTLTextureDescriptorPtr DescCopy = NS::TransferPtr(CreateDesc.Desc->copy());
-				DescCopy->setStorageMode(MTL::StorageModeManaged);
-				DescCopy->setResourceOptions((MTL::ResourceOptions)((DescCopy->resourceOptions() & ~(MTL::ResourceStorageModeMask)) | MTL::ResourceStorageModeManaged));
-
-				Texture = NS::TransferPtr(Device.GetDevice()->newTexture(DescCopy.get(), (IOSurfaceRef)ImageSurfaceRef, 0));
-
-				METAL_FATAL_ASSERT(Texture, TEXT("Failed to create texture, desc %s"), *NSStringToFString(DescCopy->description()));
-
-				BulkData->Discard();
-				BulkData = nullptr;
-			}
-			break;
-#endif
-		}
-	}
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
     NS::String* DebugName = FStringToNSString(CreateDesc.DebugName);
@@ -812,6 +761,60 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 #endif
 }
 
+FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTexturePtr InTexture, FRHITextureCreateDesc const& CreateDesc, TUniqueFunction<void()>&& InOnDeleteFunction)
+	: 	FMetalSurface	(MetalDevice, InTexture, CreateDesc),
+		OnDeleteFunction(MoveTemp(InOnDeleteFunction))
+{
+	check(CreateDesc.Extent.X > 0 && CreateDesc.Extent.Y > 0 && CreateDesc.NumMips > 0);
+	
+	FormatKey = GetMetalPixelFormatKey(Texture->pixelFormat());
+	
+	// calculate size of the texture
+	TotalTextureSize = GetMemorySize();
+	
+	const bool bOnlyStreamableTexturesInTexturePool = false;
+	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), TotalTextureSize, bOnlyStreamableTexturesInTexturePool, true);
+	
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if(IsMetalBindlessEnabled())
+	{
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
+		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+	}
+#endif
+}
+
+FMetalExternalSurface::~FMetalExternalSurface()
+{
+	FMetalDynamicRHI::Get().DeferredDelete([DeleteFunction=MoveTemp(OnDeleteFunction), InTexture=Texture]{
+		DeleteFunction();
+	});
+	
+	// Reset the texture so the parent doesn't free it as well
+	Texture.reset();
+}
+
+FTextureRHIRef FMetalDynamicRHI::RHICreateTexture2DFromCVMetalTexture(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, CVMetalTextureRef Resource)
+{
+	CFRetain(Resource);
+	
+	MTLTexturePtr MetalTexture = NS::RetainPtr((__bridge MTL::Texture*)CVMetalTextureGetTexture((CVPixelBufferRef)Resource));
+	
+	const FRHITextureCreateDesc Desc =
+		FRHITextureCreateDesc::Create2D(TEXT("MetalTexture2DFromResource"), MetalTexture->width(), MetalTexture->height(), Format)
+		.SetClearValue(ClearValueBinding)
+		.SetFlags(TexCreateFlags)
+		.SetNumMips(MetalTexture->mipmapLevelCount())
+		.SetNumSamples(MetalTexture->sampleCount())
+		.DetermineInititialState();
+
+	return new FMetalExternalSurface(*Device, MetalTexture, Desc, [Resource]() {
+		CFRelease(Resource);
+	});
+}
+
 void FMetalSurface::Initialize(FRHICommandListBase& RHICmdList)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -882,16 +885,6 @@ FMetalSurface::~FMetalSurface()
 	FMetalDynamicRHI::Get().DeferredDelete([DeferredStats]() {
         delete DeferredStats;
     });
-	
-	if(ImageSurfaceRef)
-	{
-		// CFArray can contain CFType objects and is toll-free bridged with NSArray
-		CFArrayRef Temp = CFArrayCreate(kCFAllocatorSystemDefault, &ImageSurfaceRef, 1, &kCFTypeArrayCallBacks);
-		FMetalDynamicRHI::Get().DeferredDelete((__bridge NS::Array*)Temp);
-		CFRelease(ImageSurfaceRef);
-	}
-	
-	ImageSurfaceRef = nullptr;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if(IsMetalBindlessEnabled())
@@ -1534,13 +1527,9 @@ FRHITextureInitializer FMetalDynamicRHI::RHICreateTextureInitializer(FRHICommand
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 
-	// If the FMetalSurface constructor handled the bulk data, just return the default initializer.
-	const bool bForceDefaultInitializer =
-		(CreateDesc.InitAction == ERHITextureInitAction::BulkData && CreateDesc.BulkData && CreateDesc.BulkData->GetResourceType() != FResourceBulkDataInterface::EBulkDataType::Default);
-
 	FMetalSurface* Texture = new FMetalSurface(*Device, FMetalTextureCreateDesc(*Device, CreateDesc));
 
-	if (CreateDesc.InitAction == ERHITextureInitAction::Default || bForceDefaultInitializer)
+	if (CreateDesc.InitAction == ERHITextureInitAction::Default)
 	{
 		return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
 			[Texture = TRefCountPtr<FMetalSurface>(Texture)](FRHICommandListBase& RHICmdList) mutable

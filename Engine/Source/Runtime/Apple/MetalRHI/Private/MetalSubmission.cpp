@@ -934,6 +934,6 @@ void FMetalPayload::PreExecute()
 {
 	if (PreExecuteCallback)
 	{
-		PreExecuteCallback(Queue);
+		PreExecuteCallback(Queue.GetQueue());
 	}
 }
