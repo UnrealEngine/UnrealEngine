@@ -140,7 +140,9 @@ class CEnumerator;
     v(Concurrent_RaceIterated, CExprRaceIterated)  /* race(Item:Container) {Item.Coro1(); Coro2(Item)} */ \
     v(Concurrent_Branch, CExprBranch)              /* branch {Coro1(); Coro2()} */ \
     v(Concurrent_Spawn, CExprSpawn)                /* spawn {Coro()} */ \
-    v(Concurrent_Await, CExprAwait)                /* await {X} */ \
+    v(Concurrent_Await, CExprAwait)                /* await {E} */ \
+    v(Concurrent_Upon, CExprUpon)                  /* upon(E1) {E2} */ \
+    v(Concurrent_When, CExprWhen)                  /* when(E1) {E2} */ \
     \
     /* Definitions */ \
     v(Definition_Module, CExprModuleDefinition) \
@@ -438,8 +440,8 @@ public:
     static bool IsSubExprEqual(const CExpressionBase& Lhs, const CExpressionBase& Rhs);
     static bool IsSubExprEqual(const TSPtr<CExpressionBase>& Lhs, const TSPtr<CExpressionBase>& Rhs);
     static bool IsSubExprEqual(const TSRef<CExpressionBase>& Lhs, const TSRef<CExpressionBase>& Rhs);
-    static bool AreSubExprsEqual(const TSPtrArray<CExpressionBase>& Lhs, const TSPtrArray<CExpressionBase>& Rhs);
-    static bool AreSubExprsEqual(const TArray<TSPtr<CExpressionBase>>& Lhs, const TArray<TSPtr<CExpressionBase>>& Rhs);
+    template <typename TRange1, typename TRange2>
+    static bool AreSubExprsEqual(const TRange1&, const TRange2&);
 
     const CTypeBase* IrGetResultType() const { return _Report ? _Report->ResultType : nullptr; }
     void IrSetResultType(const CTypeBase* TypeBase)
@@ -2578,7 +2580,10 @@ public:
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return nullptr; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("BlockExpr", _BlockExpr); }
-    virtual bool operator==(const CExpressionBase& Other) const override                      { return (Other.GetNodeType() == GetNodeType()) && IsSubExprEqual(_BlockExpr, static_cast<const CExprSubBlockBase&>(Other)._BlockExpr); }
+    virtual bool operator==(const CExpressionBase& Other) const override
+    {
+        return (Other.GetNodeType() == GetNodeType()) && IsSubExprEqual(_BlockExpr, static_cast<const CExprSubBlockBase&>(Other)._BlockExpr);
+    }
 };
 
 
@@ -2611,11 +2616,13 @@ public:
     virtual CUTF8String      GetErrorDesc() const override { return "spawn"; }
 };
 
-
 class CExprAwait : public CExprCompoundBase
 {
 public:
-    CExprAwait(int32_t ReserveSubExprNum) : CExprCompoundBase(ReserveSubExprNum) {}
+    explicit CExprAwait(int32_t ReserveSubExprNum)
+        : CExprCompoundBase(ReserveSubExprNum)
+    {
+    }
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_Await; }
 
@@ -2628,6 +2635,79 @@ public:
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
 };
 
+class CExprLive : public CExpressionBase
+{
+public:
+    CExprLive(TSRefArray<CExpressionBase> DomainExprs, TSRefArray<CExpressionBase> RangeExprs)
+        : _DomainExprs(Move(DomainExprs))
+        , _RangeExprs(Move(RangeExprs))
+    {
+    }
+
+    CExprLive(int32_t NumReservedDomainExprs, int32_t NumReservedRangeExprs)
+    {
+        _DomainExprs.Reserve(NumReservedDomainExprs);
+        _RangeExprs.Reserve(NumReservedRangeExprs);
+    }
+
+    virtual bool MayHaveAttributes() const override { return false; }
+
+    virtual bool CanFail(const CAstPackage* Package) const override { return false; }
+
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return nullptr; }
+
+    virtual bool operator==(const CExpressionBase& Other) const override
+    {
+        return
+            Other.GetNodeType() == GetNodeType() &&
+            AreSubExprsEqual(_DomainExprs, static_cast<const CExprLive&>(Other)._DomainExprs) &&
+            AreSubExprsEqual(_RangeExprs, static_cast<const CExprLive&>(Other)._RangeExprs);
+    }
+
+    const TSRefArray<CExpressionBase>& GetDomainExprs() const
+    {
+        return _DomainExprs;
+    }
+
+    const TSRefArray<CExpressionBase>& GetRangeExprs() const
+    {
+        return _RangeExprs;
+    }
+
+    void AppendDomainExpr(TSRef<CExpressionBase> Expr)
+    {
+        _DomainExprs.Add(Move(Expr));
+    }
+
+    void AppendRangeExpr(TSRef<CExpressionBase> Expr)
+    {
+        _RangeExprs.Add(Move(Expr));
+    }
+
+private:
+    TSRefArray<CExpressionBase> _DomainExprs;
+    TSRefArray<CExpressionBase> _RangeExprs;
+};
+
+class CExprUpon : public CExprLive
+{
+public:
+    using CExprLive::CExprLive;
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_Upon; }
+
+    virtual CUTF8String  GetErrorDesc() const override { return "upon"; }
+};
+
+class CExprWhen : public CExprLive
+{
+public:
+    using CExprLive::CExprLive;
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_When; }
+
+    virtual CUTF8String  GetErrorDesc() const override { return "when"; }
+};
 
 /**
  * Loop flow/concurrency primitive/macro - loop {Expr1; Expr2}
@@ -3510,26 +3590,8 @@ ULANG_FORCEINLINE bool CExpressionBase::IsSubExprEqual(const TSRef<CExpressionBa
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CExpressionBase::AreSubExprsEqual(const TSPtrArray<CExpressionBase>& Lhs, const TSPtrArray<CExpressionBase>& Rhs)
-{
-    if (Lhs.Num() != Rhs.Num())
-    {
-        return false;
-    }
-
-    for (int32_t i = 0; i < Lhs.Num(); ++i)
-    {
-        if (!IsSubExprEqual(Lhs[i], Rhs[i]))
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-//---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CExpressionBase::AreSubExprsEqual(const TArray<TSPtr<CExpressionBase>>& Lhs, const TArray<TSPtr<CExpressionBase>>& Rhs)
+template <typename TRange1, typename TRange2>
+ULANG_FORCEINLINE bool CExpressionBase::AreSubExprsEqual(const TRange1& Lhs, const TRange2& Rhs)
 {
     if (Lhs.Num() != Rhs.Num())
     {

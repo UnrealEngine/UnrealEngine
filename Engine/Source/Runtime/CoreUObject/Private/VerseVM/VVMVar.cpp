@@ -81,14 +81,7 @@ void VVar::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp&
 {
 	if (!AwaitTasks)
 	{
-		FTransaction* Transaction = Context.CurrentTransaction();
-		V_DIE_UNLESS(Transaction);
-		FTransaction* ParentTransaction = Transaction->Parent;
-		V_DIE_UNLESS(ParentTransaction);
-		AwaitTasks.SetTransactionally(
-			Context,
-			*ParentTransaction,
-			VVarAwaitTasks::New(Context));
+		AwaitTasks.Set(Context, VVarAwaitTasks::New(Context));
 	}
 	AwaitTasks->Add(Context, AwaitTask, AwaitPC);
 }

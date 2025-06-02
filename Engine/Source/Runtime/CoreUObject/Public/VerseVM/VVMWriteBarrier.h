@@ -126,13 +126,8 @@ struct TWriteBarrier
 
 	void SetTransactionally(FAllocationContext, TValue);
 
-	void SetTransactionally(FAllocationContext, FTransaction&, TValue);
-
 	template <typename TResult = void>
 	std::enable_if_t<!bIsVValue, TResult> SetTransactionally(FAllocationContext, T&);
-
-	template <typename TResult = void>
-	std::enable_if_t<!bIsVValue, TResult> SetTransactionally(FAllocationContext, FTransaction&, T&);
 
 	template <bool bTransactional, typename TContext, typename TArg>
 	void Set(TContext&& Context, TArg&& Arg)

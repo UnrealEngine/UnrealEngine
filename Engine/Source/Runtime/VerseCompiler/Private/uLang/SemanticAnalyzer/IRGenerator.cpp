@@ -437,6 +437,10 @@ private:
             return GenSpawn(static_cast<CExprSpawn&>(AstNode));
         case EAstNodeType::Concurrent_Await:         // CExprAwait        - await {X}
             return GenAwait(static_cast<CExprAwait&>(AstNode));
+        case EAstNodeType::Concurrent_Upon:         // CExprUpon          - upon(E1) {E2}
+            return GenLive(static_cast<CExprUpon&>(AstNode));
+        case EAstNodeType::Concurrent_When:         // CExprWhen          - when(E1) {E2}
+            return GenLive(static_cast<CExprWhen&>(AstNode));
 
         // Definitions
         case EAstNodeType::Definition_Module:      // CExprModuleDefinition
@@ -528,10 +532,11 @@ private:
         return AstNode ? GenNode(*AstNode) : TSPtr<CExpressionBase>();
     }
 
-    TArray<TSRef<CExpressionBase>> GenNodes(const TArray<TSRef<CExpressionBase>>& AstNodes)
+    template <typename TContainer>
+    TContainer GenNodes(const TContainer& AstNodes)
     {
-        TArray<TSRef<CExpressionBase>> IrNodes;
-        for (TSRef<CExpressionBase> AstNode : AstNodes)
+        TContainer IrNodes;
+        for (auto&& AstNode : AstNodes)
         {
             IrNodes.Add(GenNode(*AstNode));
         }
@@ -2272,6 +2277,14 @@ private:
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
         return IrNode;
+    }
+
+    template <typename T>
+    TSRef<T> GenLive(const T& AstNode)
+    {
+        return NewIrNode<T>(
+            GenNodes(AstNode.GetDomainExprs()),
+            GenNodes(AstNode.GetRangeExprs()));
     }
 
     TSRef<CExprModuleDefinition> GenModuleDefinition(CExprModuleDefinition& AstNode)

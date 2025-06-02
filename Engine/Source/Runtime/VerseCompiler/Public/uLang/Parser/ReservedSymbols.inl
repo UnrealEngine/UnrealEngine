@@ -133,6 +133,7 @@
     DECLARE_RESERVED_SYMBOL(Underscore, u8"_", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                   \
     DECLARE_RESERVED_SYMBOL(Union, u8"union", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Unknown, u8"unknown", EIsReservedSymbolResult::NotReserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)             \
+    DECLARE_RESERVED_SYMBOL(Upon, u8"upon", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 3700)                                                    \
     DECLARE_RESERVED_SYMBOL(Using, u8"using", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Varies, u8"varies", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Verify, u8"verify", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \

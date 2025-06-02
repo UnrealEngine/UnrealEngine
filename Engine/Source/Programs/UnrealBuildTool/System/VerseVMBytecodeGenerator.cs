@@ -848,8 +848,11 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use);
 
 			Inst("BeginAwait");
-			Inst("EndAwaitSuccess");
-			Inst("EndAwaitFailure");
+			Inst("AwaitSuccess");
+			Inst("EndAwait");
+
+			Inst("Yield")
+				.Jump("ResumeOffset");
 
 			Inst("NewSemaphore")
 				.Arg("Dest", Role.UnifyDef);

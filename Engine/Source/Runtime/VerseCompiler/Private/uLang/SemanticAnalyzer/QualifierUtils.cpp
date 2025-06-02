@@ -502,6 +502,8 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
     case EAstNodeType::Concurrent_Branch:
     case EAstNodeType::Concurrent_Spawn:
     case EAstNodeType::Concurrent_Await:
+    case EAstNodeType::Concurrent_Upon:
+    case EAstNodeType::Concurrent_When:
     case EAstNodeType::Definition_Module:
     case EAstNodeType::Definition_Enum:
     case EAstNodeType::Definition_Interface:

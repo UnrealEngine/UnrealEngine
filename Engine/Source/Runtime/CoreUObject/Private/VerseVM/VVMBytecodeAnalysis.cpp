@@ -62,6 +62,9 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 				// The yield PC is jumped to by something, even though we don't know what will jump there.
 				static_cast<FOpBeginTask&>(CurrentOp).ForEachJump(AddOffset);
 				break;
+			case EOpcode::Yield:
+				static_cast<FOpYield&>(CurrentOp).ForEachJump(AddOffset);
+				break;
 			default:
 				bHandled = false;
 				break;

@@ -3273,7 +3273,7 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
-				BEGIN_OP_CASE(EndAwaitSuccess)
+				BEGIN_OP_CASE(AwaitSuccess)
 				{
 					if (bAwaitInitializing)
 					{
@@ -3286,12 +3286,19 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
-				BEGIN_OP_CASE(EndAwaitFailure)
+				BEGIN_OP_CASE(EndAwait)
 				{
 					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
+					V_DIE_UNLESS(AwaitPC);
 					bAwaitInitializing = false;
-					NextPC = AwaitPC;
 					AwaitPC = nullptr;
+				}
+				END_OP_CASE()
+
+				BEGIN_OP_CASE(Yield)
+				{
+					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
+					NextPC = Op.ResumeOffset.GetLabeledPC();
 					YIELD();
 				}
 				END_OP_CASE()

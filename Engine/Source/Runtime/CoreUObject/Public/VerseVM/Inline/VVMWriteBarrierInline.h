@@ -22,16 +22,7 @@ inline void TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, TVa
 {
 	FTransaction* Transaction = Context.CurrentTransaction();
 	checkSlow(Transaction);
-	SetTransactionally(Context, *Transaction, NewValue);
-}
-
-template <typename T>
-inline void TWriteBarrier<T>::SetTransactionally(
-	FAllocationContext Context,
-	FTransaction& Transaction,
-	TValue NewValue)
-{
-	Transaction.LogBeforeWrite(Context, *this);
+	Transaction->LogBeforeWrite(Context, *this);
 	Set(Context, NewValue);
 }
 
@@ -40,16 +31,6 @@ template <typename TResult>
 auto TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, T& NewValue) -> std::enable_if_t<!bIsVValue, TResult>
 {
 	SetTransactionally(Context, &NewValue);
-}
-
-template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetTransactionally(
-	FAllocationContext Context,
-	FTransaction& Transaction,
-	T& NewValue) -> std::enable_if_t<!bIsVValue, TResult>
-{
-	SetTransactionally(Context, Transaction, &NewValue);
 }
 
 template <typename T>
