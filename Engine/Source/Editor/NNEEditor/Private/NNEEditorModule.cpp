@@ -38,7 +38,11 @@ public:
 	virtual void StartupModule() override
 	{
 #ifdef NNEEDITORONNXTOOLS_SUPPORTED
+#if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+		const FString ModuleDir = FPlatformProcess::GetModulesDirectory() / TEXT("arm64");
+#else
 		const FString ModuleDir = FPlatformProcess::GetModulesDirectory();
+#endif
 		const FString NNEEditorOnnxToolsSharedLibPath = FPaths::Combine(ModuleDir, TEXT(PREPROCESSOR_TO_STRING(NNEEDITORONNXTOOLS_SHAREDLIB_FILENAME)));
 		NNEEditorOnnxToolsSharedLibHandle = UE::NNEEditor::Private::OnnxHelper::GetSharedLibHandle(NNEEditorOnnxToolsSharedLibPath);
 		UE::NNEEditor::Private::OnnxModelInspectorHelper::SetupSharedLibFunctionPointer(NNEEditorOnnxToolsSharedLibHandle);

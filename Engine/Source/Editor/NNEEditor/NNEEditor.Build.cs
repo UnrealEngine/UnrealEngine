@@ -32,11 +32,12 @@ public class NNEEditor : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "arm64/" : "";
 			string SharedLibFileName = "NNEEditorOnnxTools.dll";
 
 			PublicDelayLoadDLLs.Add(SharedLibFileName);
 
-			RuntimeDependencies.Add("$(TargetOutputDir)/"+ SharedLibFileName, Path.Combine(SharedLibPath, SharedLibFileName));
+			RuntimeDependencies.Add("$(TargetOutputDir)/"+ ArchPath + SharedLibFileName, Path.Combine(SharedLibPath, ArchPath + SharedLibFileName));
 
 			PublicDefinitions.Add("NNEEDITORONNXTOOLS_SUPPORTED");
 			PublicDefinitions.Add("NNEEDITORONNXTOOLS_SHAREDLIB_FILENAME=" + SharedLibFileName);
