@@ -97,6 +97,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			ParentNode->Update();
 			if (ParentNode->GetRevision() != ParentRevision)
 			{
+				ParentRevision = ParentNode->GetRevision();
 				Revision++;
 				MergeChanges = false;
 			}
