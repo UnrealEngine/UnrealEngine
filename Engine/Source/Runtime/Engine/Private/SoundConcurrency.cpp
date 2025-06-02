@@ -90,6 +90,9 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 	}
 }
 
+void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
+{
+}
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
 	: Settings(InSettings)
