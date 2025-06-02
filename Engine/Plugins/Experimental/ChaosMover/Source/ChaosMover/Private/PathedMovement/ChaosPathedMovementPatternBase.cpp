@@ -56,27 +56,25 @@ FRotator ApplyAxisMask(const FRotator& Unmasked, EChaosPatternAxisMaskFlags Flag
 	return MaskedResult;
 }
 
-FTransform UChaosPathedMovementPatternBase::CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const
+float UChaosPathedMovementPatternBase::ConvertPathToPatternProgress(float OverallPathProgress) const
 {
-	//@todo DanH: When doing debug drawing, when a pattern is shorter and/or loops more, it loses resolution. Can't just always calculate as though OverallPathProgress == PatternProgress
-	//		though because we still depend on the calculated result. Maybe I shouldn't bother with that and just let the aggregate one calc on its own?
-	
-	if (NumLoopsPerPath <= 0 || StartAtPathProgress >= EndAtPathProgress || OverallPathProgress <= StartAtPathProgress)
+	// If you update this function, please also update ConvertPatternToPathProgress to support debug draws
+	if (NumLoopsPerPath <= 0 || StartAtPathProgress >= EndAtPathProgress || OverallPathProgress < StartAtPathProgress)
 	{
-		return FTransform();
+		return -1.0f;
 	}
-	
+
 	// How far into the current loop of this specific pattern are we?
 	const float PathProgressSinceStart = FMath::Min(EndAtPathProgress, OverallPathProgress) - StartAtPathProgress;
 	const float PathProgressPerPatternLoop = (EndAtPathProgress - StartAtPathProgress) / NumLoopsPerPath;
 	float CurLoopPathProgress = FMath::Fmod(PathProgressSinceStart, PathProgressPerPatternLoop);
 	if (CurLoopPathProgress == 0.f && PathProgressSinceStart > 0.f)
 	{
-		// Treat progress that matches the per-loop span exactly as 100%, not 0%
+		// Treat path progress that matches the per-loop span exactly as 100%, not 0%
 		CurLoopPathProgress = PathProgressPerPatternLoop;
 	}
 
-	// If each loop is there and back, the actual progress needs to flip after completing half the span
+	// If each loop is there and back, the actual path progress needs to flip after completing half the span
 	if (!IsOneWay)
 	{
 		// ThereAndBack means we actually progress twice as fast as a OneShot
@@ -89,8 +87,44 @@ FTransform UChaosPathedMovementPatternBase::CalcTargetRelativeTransform(float Ov
 		}
 	}
 
-	// Now convert from overall path progress to progress for this pattern
+	// Now convert from overall path progress to pattern progress
 	const float PatternProgress = CurLoopPathProgress / PathProgressPerPatternLoop;
+	const float OffsettedPatternProgress = FMath::Fmod(PatternProgress + LoopOffset, 1.0f);
+
+	return OffsettedPatternProgress;
+}
+
+float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float PatternProgress) const
+{
+	if (NumLoopsPerPath <= 0 || StartAtPathProgress >= EndAtPathProgress)
+	{
+		return -1.0f;
+	}
+
+	const float OffsettedPatternProgress = FMath::Fmod(FMath::Clamp(PatternProgress, 0.0f, 1.0f) - LoopOffset, 1.0f);
+	const float PathProgressPerPatternLoop = (EndAtPathProgress - StartAtPathProgress) / NumLoopsPerPath;
+	float CurLoopPathProgress = PatternProgress * PathProgressPerPatternLoop;
+	if (!IsOneWay)
+	{
+		CurLoopPathProgress /= 2.f;
+	}
+
+	return StartAtPathProgress + (EndAtPathProgress - StartAtPathProgress) * CurLoopPathProgress;
+}
+
+FTransform UChaosPathedMovementPatternBase::CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const
+{
+	float PatternProgress = ConvertPathToPatternProgress(OverallPathProgress);
+	return CalcMaskedTargetRelativeTransform(PatternProgress, CurTargetTransform);
+}
+
+FTransform UChaosPathedMovementPatternBase::CalcMaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
+{
+	if (PatternProgress < 0.0f)
+	{
+		return FTransform();
+	}
+
 	const FTransform UnmaskedTarget = CalcUnmaskedTargetRelativeTransform(PatternProgress, CurTargetTransform);
 
 	if (bOrientComponentToPath)

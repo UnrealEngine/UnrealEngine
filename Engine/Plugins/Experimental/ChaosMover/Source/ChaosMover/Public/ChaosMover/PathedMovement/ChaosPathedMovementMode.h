@@ -40,7 +40,7 @@ public:
 	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const override;
 
 	// IChaosProgressingPathedMovementModeInterface
-	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float ProgressAmt) const override;
+	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float OverallPathProgress) const override;
 
 
 #if WITH_EDITOR
@@ -123,6 +123,20 @@ private:
 	TObjectPtr<UCurveFloat> CustomEasingCurve = nullptr;
 
 	Chaos::FPBDJointSettings JointSettings;
+
+	/** True to draw debug lines for the aggregate path resulting from all the patterns in the path (i.e. the path that will actually be followed in game) */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement Mode|Debug")
+	bool bDebugDrawAggregatePath = true;
+
+	/** True to allow individual patterns to draw debug representations. Can be toggled individually on each pattern as well, this is a master switch for convenience. */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement Mode|Debug")
+	bool bAllowPatternDebugDrawing = true;
+
+	/** The color used when drawing the aggregate path */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement Mode|Debug", meta = (EditCondition = bDebugDrawAggregatePath))
+	FColor PathDebugDrawColor = FColor::Blue;
+	
+	friend class UChaosPathedMovementDebugDrawComponent;
 
 #if !UE_BUILD_SHIPPING
 	FChaosPathedMovementModeDebugData DebugData;

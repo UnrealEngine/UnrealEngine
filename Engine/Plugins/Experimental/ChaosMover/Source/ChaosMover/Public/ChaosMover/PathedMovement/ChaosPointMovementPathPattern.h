@@ -7,6 +7,8 @@
 
 #include "ChaosPointMovementPathPattern.generated.h"
 
+class UChaosPathedMovementDebugDrawComponent;
+
 UENUM()
 enum class EChaosPointMovementLocationBasis : uint8
 {
@@ -64,7 +66,7 @@ public:
 #endif
 	
 	virtual bool DebugDrawUsingStepSamples() const override { return false; }
-	//virtual void AppendDebugDrawElements(UChaosPathedPhysicsDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) override;
+	virtual void AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) override;
 
 protected:
 	virtual FTransform CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const override;

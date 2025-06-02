@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/PathedMovement/ChaosPathedMovementControllerComponent.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSettings.h"
 #include "PBDRigidsSolver.h"
@@ -13,7 +15,43 @@
 
 UChaosPathedMovementControllerComponent::UChaosPathedMovementControllerComponent()
 {
-	
+#if ENABLE_DRAW_DEBUG
+	DebugDrawComp = CreateDefaultSubobject<UChaosPathedMovementDebugDrawComponent>(TEXT("ChaosPathedMovementDebugDraw"));
+
+	// Since the debug draw comp relies on data in this component, and this component will often need to be re-registered following the construction script,
+	// we want registration of the debug draw comp to match (and follow) the registration state of this component
+	DebugDrawComp->bAutoRegister = false;
+#endif
+}
+
+void UChaosPathedMovementControllerComponent::OnRegister()
+{
+	Super::OnRegister();
+
+	AActor* Owner = GetOwner();
+	if (UMoverComponent* OwnerMoverComponent = Owner ? Owner->FindComponentByClass<UMoverComponent>() : nullptr)
+	{
+		for (TPair<FName, TObjectPtr<UBaseMovementMode>>& NameModePair : OwnerMoverComponent->MovementModes)
+		{
+			if (UChaosPathedMovementMode* PathedMovementMode = Cast<UChaosPathedMovementMode>(NameModePair.Value))
+			{
+				PathedMovementMode->InitializePath();
+			}
+		}	
+	}
+
+#if ENABLE_DRAW_DEBUG
+	DebugDrawComp->RegisterComponent();
+#endif
+}
+
+void UChaosPathedMovementControllerComponent::OnUnregister()
+{
+	Super::OnUnregister();
+
+#if ENABLE_DRAW_DEBUG
+	DebugDrawComp->UnregisterComponent();
+#endif
 }
 
 void UChaosPathedMovementControllerComponent::BeginPlay()
@@ -315,4 +353,19 @@ void UChaosPathedMovementControllerComponent::ExecuteOrScheduleChange(const FCha
 			LambdaChangeMutableProperties(NewProperties, Solver->GetCurrentFrame(), bIsStart);
 		}), MinDelaySeconds, false);
 	}
+}
+
+bool UChaosPathedMovementControllerComponent::ShouldDisplayProgressPreviewMesh_Implementation() const
+{
+	return bDisplayProgressPreviewMesh;
+}
+
+float UChaosPathedMovementControllerComponent::GetPreviewMeshOverallPathProgress_Implementation() const
+{
+	return PreviewMeshOverallPathProgress;
+}
+
+UMaterialInterface* UChaosPathedMovementControllerComponent::GetProgressPreviewMeshMaterial_Implementation() const
+{
+	return PreviewMeshMaterial;
 }

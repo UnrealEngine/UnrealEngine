@@ -6,6 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
 
 #include "ChaosPathedMovementControllerComponent.generated.h"
 
@@ -14,6 +15,7 @@ namespace Chaos
 class FPBDRigidsSolver;
 }
 class UMoverComponent;
+class UChaosPathedMovementDebugDrawComponent;
 
 // Fired on the game thread when it has received notification that the pathed movement has started
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FChaosMover_OnPathedMovementStarted);
@@ -53,6 +55,7 @@ enum class EChaosPathedMovementExecutionType : uint8
 UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class UChaosPathedMovementControllerComponent : public UActorComponent
 	, public IMoverInputProducerInterface
+	, public IChaosPathedMovementDebugDrawInterface
 {
 	GENERATED_BODY()
 
@@ -61,6 +64,8 @@ public:
 
 	// UActorComponent
 	virtual void BeginPlay() override;
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
 
 	// IMoverInputProducerInterface
 	virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult) override;
@@ -142,6 +147,27 @@ protected:
 
 	UFUNCTION()
 	virtual void OnPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+
+protected:
+	// IChaosPathedMovementDebugDrawInterface implementation
+	virtual bool ShouldDisplayProgressPreviewMesh_Implementation() const override;
+	virtual float GetPreviewMeshOverallPathProgress_Implementation() const override;
+	virtual UMaterialInterface* GetProgressPreviewMeshMaterial_Implementation() const override;
+
+	/** When true and the root component of the actor is a mesh, a duplicate mesh will be shown at PreviewMeshProgress along the starting/default path */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement|Debug")
+	bool bDisplayProgressPreviewMesh = true;
+
+	/** How far along the starting/default path to preview the controlled mesh */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement|Debug", meta = (EditCondition = bDisplayProgressPreviewMesh, EditConditionHides, UIMin = 0, ClampMin = 0, UIMax = 1, ClampMax = 1))
+	float PreviewMeshOverallPathProgress = 1.f;
+
+	/** The material to apply to the preview mesh displayed along the path at PreviewMeshProgress (leave empty for an exact duplicate) */
+	UPROPERTY(EditAnywhere, Category = "Pathed Movement|Debug", meta = (EditCondition = bDisplayProgressPreviewMesh, EditConditionHides))
+	TObjectPtr<UMaterialInterface> PreviewMeshMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UChaosPathedMovementDebugDrawComponent> DebugDrawComp;
 
 private:
 	// This returns the earliest future frame index at which a requested change can occur,

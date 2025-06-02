@@ -12,7 +12,7 @@ class UCurveFloat;
 enum class EAlphaBlendOption : uint8;
 class UChaosPathedMovementMode;
 class UChaosMoverSimulation;
-//class UChaosPathedPhysicsDebugDrawComponent;
+class UChaosPathedMovementDebugDrawComponent;
 
 //@todo DanH: What's the Flags specifier for? Does that do everything now or do I still need the Bitflags meta?
 UENUM(Flags, meta = (Bitflags))
@@ -47,7 +47,7 @@ public:
 	FTransform CalcTargetRelativeTransform(float OverallPathProgress, const FTransform& CurTargetTransform) const;
 
 	virtual bool DebugDrawUsingStepSamples() const { return bDebugDrawPattern; }
-	//virtual void AppendDebugDrawElements(UChaosPathedPhysicsDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) {}
+	virtual void AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder) {}
 
 #if WITH_EDITOR
 	//@todo DanH: Pipe this through (I wonder if there should be a UPackage::IsDataValid() override that auto-pipes it to all UObjects in the package?)
@@ -58,10 +58,26 @@ public:
 	
 protected:
 	/**
-	* Where patterns calculate their target transforms at the given progress, optionally relative to the current aggregate target.
+	* Where patterns calculate their target transforms at the given path progress, optionally relative to the current aggregate target.
 	* Axis masking is applied to this result before it's actually used.
 	*/
 	virtual FTransform CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const { return FTransform::Identity; }
+
+	/** Utility function that calls CalcUnmaskedTargetRelativeTransform and then applies masking. This is mostly for debug drawing, which wants to
+	*   deal with PatternProgress and not OverallPathProgress but also get the masked transform
+	*/
+	FTransform CalcMaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const;
+
+	/** Converts an overall path progress to a progress on the pattern
+	*   Returns -1 if it can't do it, say, e.g. if somehow StartAtPathProgress > EndAtPathProgress
+	*/
+	float ConvertPathToPatternProgress(float OverallPathProgress) const;
+
+	/** Converts a pattern progress to one overall path possible progress
+	*	If the pattern is looping, it will return the path progress corresponding to the first loop
+	*   Note that ConvertPathToPatternProgress is not invertible, it is a surjective mapping (i.e. many-to-one mapping)
+	*/
+	float ConvertPatternToPathProgress(float PatternProgress) const;
 
 	//
 	// NOTE: Making any of these properties mutable at game time will require either replicating them (easier, but not as good) or pushing them as inputs to the PT (harder, more correct)
@@ -86,24 +102,24 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Path Pattern")
 	bool bStartAfterPreviousPattern = false;
 
-	// /**
-	//  * The desired duration (in overall path progress) for this pattern once it begins.
-	//  * If this desired duration is longer than the progress remaining when the pattern starts, it will be clamped to fill what remains
-	//  */
-	// UPROPERTY(EditAnywhere, Category = "Path Pattern", meta = (EditCondition = "bStartAfterPreviousPattern", UIMin = 0.f, ClampMin = 0.f, UIMax = 1.f, ClampMax = 1.f))
-	// float DesiredPatternDuration = 1.f;
-
-	/** The overall path progress when this pattern should begin, where 0 is the start of the path and 1 is the end. Must be less than EndAtProgress. */
+	/** The overall path progress when this pattern should begin, where 0 is the start of the path and 1 is the end. Must be less than EndAtPathProgress. */
 	UPROPERTY(EditAnywhere, Category = "Path Pattern", meta = (EditCondition = "!bStartAfterPreviousPattern", UIMin = 0.f, ClampMin = 0.f, UIMax = 1.f, ClampMax = 1.f))
 	float StartAtPathProgress = 0.f;
 
-	/** The overall path progress when this pattern should complete, where 0 is the start of the path and 1 is the end. Must be greater than StartAtProgress. */
+	/** The overall path progress when this pattern should complete, where 0 is the start of the path and 1 is the end. Must be greater than StartAtPathProgress. */
 	UPROPERTY(EditAnywhere, Category = "Path Pattern", meta = (UIMin = 0.f, ClampMin = 0.f, UIMax = 1.f, ClampMax = 1.f))
 	float EndAtPathProgress = 1.f;
 
+	/** This is an offset within a loop of the pattern, allowing to offset the start of the loop within the path. For example if this is set to 0.2,
+	*   a loop will start at 20% of the path (instead of at the start), progress to the end, then wrap around to the start and continue progressing to 20%.
+	*   If the path itself is not a loop (if start and end are not the same), then the position will jump abruptly when it wraps around.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Path Pattern", meta = (UIMin = 0.f, ClampMin = 0.f, UIMax = 1.f, ClampMax = 1.f))
+	float LoopOffset = 0.f;
+
 	//@todo DanH: Maybe this should be a float and allow partial loops?
 	/**
-	 * The number of loops to complete within the active span of this pattern (i.e. between StartAtProgress and EndAtProgress)
+	 * The number of loops to complete within the active span of this pattern (i.e. between StartAtPathProgress and EndAtPathProgress)
 	 * on a single run along the full aggregate path. Setting to 0 effectively disables this pattern.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Path Pattern", meta = (UIMin = 0, ClampMin = 0))
@@ -139,5 +155,5 @@ protected:
 
 	UChaosMoverSimulation* Simulation = nullptr;
 
-	//friend class UChaosPathedPhysicsDebugDrawComponent;
+	friend class UChaosPathedMovementDebugDrawComponent;
 };

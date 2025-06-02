@@ -109,7 +109,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	bool bIsInReverseJustChanged = PreviousProperties.bWantsReversePlayback != CurrentProperties.bWantsReversePlayback;
 	if (!OutputPathedMovemenState.bHasFinished && bIsInReverseJustChanged)
 	{
-		OutputPathedMovemenState.bIsPathFractionIncreasing = !OutputPathedMovemenState.bIsPathFractionIncreasing;
+		OutputPathedMovemenState.bIsPathProgressionIncreasing = !OutputPathedMovemenState.bIsPathProgressionIncreasing;
 	}
 
 	// Reset bHasFinished if we are restarting
@@ -117,12 +117,12 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	{
 		OutputPathedMovemenState.bHasFinished = false;
 		// We initialize the direction of motion to respect reverse playback on start
-		OutputPathedMovemenState.bIsPathFractionIncreasing = !CurrentProperties.bWantsReversePlayback;
+		OutputPathedMovemenState.bIsPathProgressionIncreasing = !CurrentProperties.bWantsReversePlayback;
 		if (CurrentProperties.bWantsOneWayPlayback)
 		{
-			if (OutputPathedMovemenState.CurrentPathFraction == (OutputPathedMovemenState.bIsPathFractionIncreasing ? 1.0f : 0.0f))
+			if (OutputPathedMovemenState.CurrentPathProgress == (OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : 0.0f))
 			{
-				OutputPathedMovemenState.CurrentPathFraction = 1.0f - OutputPathedMovemenState.CurrentPathFraction;
+				OutputPathedMovemenState.CurrentPathProgress = 1.0f - OutputPathedMovemenState.CurrentPathProgress;
 			}
 		}
 	}
@@ -138,92 +138,92 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	{
 		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
 		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / OneWayPlaybackDuration) : 0.0f;
-		const float Direction = OutputPathedMovemenState.bIsPathFractionIncreasing ? 1.0f : -1.0f;
-		const float DeltaPathFraction = Direction * PlaybackSpeed * FrameDuration;
-		const float NewPathFraction = OutputPathedMovemenState.CurrentPathFraction + DeltaPathFraction;
+		const float Direction = OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : -1.0f;
+		const float DeltaPathProgress = Direction * PlaybackSpeed * FrameDuration;
+		const float NewPathProgress = OutputPathedMovemenState.CurrentPathProgress + DeltaPathProgress;
 
 		if (CurrentProperties.bWantsOneWayPlayback)
 		{
 			// One way forward playback
-			if (OutputPathedMovemenState.bIsPathFractionIncreasing)
+			if (OutputPathedMovemenState.bIsPathProgressionIncreasing)
 			{
-				if (NewPathFraction >= 1.0f)
+				if (NewPathProgress >= 1.0f)
 				{
 					if (CurrentProperties.bWantsLoopingPlayback)
 					{
-						OutputPathedMovemenState.CurrentPathFraction = FMath::Fmod(NewPathFraction, 1.0f);
+						OutputPathedMovemenState.CurrentPathProgress = FMath::Fmod(NewPathProgress, 1.0f);
 						bJustRestarted = true;
 					}
 					else
 					{
-						OutputPathedMovemenState.CurrentPathFraction = 1.0f;
+						OutputPathedMovemenState.CurrentPathProgress = 1.0f;
 						OutputPathedMovemenState.bHasFinished = true;
 						bHasJustFinished = true;
 					}
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+					OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 				}
 			}
 			else // One way reverse playback
 			{
-				if (NewPathFraction <= 0.0f)
+				if (NewPathProgress <= 0.0f)
 				{
 					if (CurrentProperties.bWantsLoopingPlayback)
 					{
-						OutputPathedMovemenState.CurrentPathFraction = 1.0f - FMath::Fmod(-NewPathFraction, 1.0f);
+						OutputPathedMovemenState.CurrentPathProgress = 1.0f - FMath::Fmod(-NewPathProgress, 1.0f);
 						bJustRestarted = true;
 					}
 					else
 					{
-						OutputPathedMovemenState.CurrentPathFraction = 0.0f;
+						OutputPathedMovemenState.CurrentPathProgress = 0.0f;
 						OutputPathedMovemenState.bHasFinished = true;
 						bHasJustFinished = true;
 					}
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+					OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 				}
 			}
 		}
 		else
 		{
 			// Round-trip playback
-			if (OutputPathedMovemenState.bIsPathFractionIncreasing && NewPathFraction >= 1.0f)
+			if (OutputPathedMovemenState.bIsPathProgressionIncreasing && NewPathProgress >= 1.0f)
 			{
 				if (!CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
 				{
-					OutputPathedMovemenState.bIsPathFractionIncreasing = false;
-					OutputPathedMovemenState.CurrentPathFraction = 1.0f - FMath::Fmod(NewPathFraction, 1.0f);
+					OutputPathedMovemenState.bIsPathProgressionIncreasing = false;
+					OutputPathedMovemenState.CurrentPathProgress = 1.0f - FMath::Fmod(NewPathProgress, 1.0f);
 					bHasJustBounced = true;
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathFraction = 1.0f;
+					OutputPathedMovemenState.CurrentPathProgress = 1.0f;
 					OutputPathedMovemenState.bHasFinished = true;
 					bHasJustFinished = true;
 				}
 			}
-			else if (!OutputPathedMovemenState.bIsPathFractionIncreasing && NewPathFraction <= 0.0f)
+			else if (!OutputPathedMovemenState.bIsPathProgressionIncreasing && NewPathProgress <= 0.0f)
 			{
 				if (CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
 				{
-					OutputPathedMovemenState.bIsPathFractionIncreasing = true;
-					OutputPathedMovemenState.CurrentPathFraction = FMath::Fmod(-NewPathFraction, 1.0f);
+					OutputPathedMovemenState.bIsPathProgressionIncreasing = true;
+					OutputPathedMovemenState.CurrentPathProgress = FMath::Fmod(-NewPathProgress, 1.0f);
 					bHasJustBounced = true;
 				}
 				else
 				{
-					OutputPathedMovemenState.CurrentPathFraction = 0.0f;
+					OutputPathedMovemenState.CurrentPathProgress = 0.0f;
 					OutputPathedMovemenState.bHasFinished = true;
 					bHasJustFinished = true;
 				}
 			}
 			else
 			{
-				OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+				OutputPathedMovemenState.CurrentPathProgress = NewPathProgress;
 			}
 		}
 	}
@@ -258,7 +258,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		OnPlaybackBounced(Params.TimeStep.BaseSimTimeMs);
 	}
 
-	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(OutputPathedMovemenState.CurrentPathFraction);
+	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(OutputPathedMovemenState.CurrentPathProgress);
 
 	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	
@@ -398,7 +398,7 @@ void UChaosPathedMovementMode::SetOneWayTripDuration_BeginPlayOnly(float NewDura
 	}
 }
 
-Chaos::FRigidTransform3 UChaosPathedMovementMode::CalcTargetRelativeTransform(float ProgressAmt) const
+Chaos::FRigidTransform3 UChaosPathedMovementMode::CalcTargetRelativeTransform(float OverallPathProgress) const
 {
 	FTransform TargetRelativeTransform = FTransform::Identity;
 	
@@ -406,7 +406,7 @@ Chaos::FRigidTransform3 UChaosPathedMovementMode::CalcTargetRelativeTransform(fl
 	{
 		if (PathPattern)
 		{
-			const FTransform PatternTransform = PathPattern->CalcTargetRelativeTransform(ProgressAmt, TargetRelativeTransform);
+			const FTransform PatternTransform = PathPattern->CalcTargetRelativeTransform(OverallPathProgress, TargetRelativeTransform);
         	TargetRelativeTransform.Accumulate(PatternTransform);
 		}
 	}

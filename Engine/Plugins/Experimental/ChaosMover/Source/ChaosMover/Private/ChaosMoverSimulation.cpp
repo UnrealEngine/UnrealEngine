@@ -104,13 +104,8 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 	CurrentSyncState = InitParams.InitialSyncState;
 
-	UE::ChaosMover::FMoverStateMachine::FInitParams StateMachineInitParams;
-	StateMachineInitParams.ImmediateMovementModeTransition = InitParams.ImmediateModeTransition;
-	StateMachineInitParams.NullMovementMode = InitParams.NullMovementMode;
-	StateMachineInitParams.Simulation = this;
-	StateMachine.Init(StateMachineInitParams);
-
 	// Set the pathed movement basis to the initial location of the controlled particle
+	// We set this up before state machine init so the pathed movement modes have a pathed movement basis to work with on registration
 	if (PhysicsObject)
 	{
 		if (Chaos::FGeometryParticle* Particle = FPhysicsObjectExternalInterface::LockRead(PhysicsObject)->GetRigidParticle(PhysicsObject))
@@ -121,6 +116,12 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 			SetPathedMovementBasis(NewPathBasis);
 		}
 	}
+
+	UE::ChaosMover::FMoverStateMachine::FInitParams StateMachineInitParams;
+	StateMachineInitParams.ImmediateMovementModeTransition = InitParams.ImmediateModeTransition;
+	StateMachineInitParams.NullMovementMode = InitParams.NullMovementMode;
+	StateMachineInitParams.Simulation = this;
+	StateMachine.Init(StateMachineInitParams);
 
 	for (const TPair<FName, TWeakObjectPtr<UBaseMovementMode>>& Element : InitParams.ModesToRegister)
 	{
@@ -709,15 +710,15 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 					ConstraintHandle->SetSettings(NextMovementActuationInterface->GetConstraintSettings());
 
 					// If the mode was also a pathed mode, let's teleport to the position on the path
-					// we're supposed to be at, using CurrentPathFraction
+					// we're supposed to be at, using CurrentPathProgress
 					Chaos::FRigidTransform3 TargetLastFrame = Chaos::FRigidTransform3::Identity;
 					IChaosPathedMovementModeInterface* NextPathedMovementMode = Cast<IChaosPathedMovementModeInterface>(NextMovementActuationInterface);
 					if (NextPathedMovementMode)
 					{	
-						float PathFraction = PresimPathedMovementState ? PresimPathedMovementState->CurrentPathFraction : 0.0f;
+						const float PathProgress = PresimPathedMovementState ? PresimPathedMovementState->CurrentPathProgress : 0.0f;
 						// We resume the path at the reset progress
-						// (if not 0, CurrentPathFraction was either not reset properly when the movement mode changed, or deliberately set to a different value)
-						TargetLastFrame = NextPathedMovementMode->CalcTargetRelativeTransform(PathFraction);
+						// (if not 0, CurrentPathProgress was either not reset properly when the movement mode changed, or deliberately set to a different value)
+						TargetLastFrame = NextPathedMovementMode->CalcTargetRelativeTransform(PathProgress);
 					}
 					Chaos::FRigidTransform3 WorldTransform = TargetLastFrame * PathBasis;
 					TeleportActuationTarget(WorldTransform);

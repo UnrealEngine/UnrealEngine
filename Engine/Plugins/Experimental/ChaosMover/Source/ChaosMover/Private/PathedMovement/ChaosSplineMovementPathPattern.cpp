@@ -13,7 +13,7 @@ void UChaosSplineMovementPathPattern::InitializePattern(UChaosMoverSimulation* I
 
 	Chaos::EnsureIsInGameThreadContext();
 
-	if (!SplineComp && InSimulation)
+	if (!SplineComp)
 	{
 		UChaosPathedMovementMode& MovementMode = GetMovementMode();
 		if (UMoverComponent* MoverComponent = MovementMode.GetMoverComponent())

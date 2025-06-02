@@ -6,7 +6,8 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "Framework/Threading.h"
-//#include "ChaosMover/PathedMovement/ChaosPathedPhysicsDebugDrawComponent.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
 
 void UChaosPointMovementPathPattern::InitializePattern(UChaosMoverSimulation* InSimulation)
 {
@@ -24,13 +25,11 @@ void UChaosPointMovementPathPattern::PostEditChangeProperty(struct FPropertyChan
 }
 #endif
 
-
-/*
-void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedPhysicsDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder)
+void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedMovementDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder)
 {
 	if (!PathPoints.IsEmpty())
 	{
-		const FTransform& PathOriginTransform = GetPathedMoverComp().GetPathOriginTransform();
+		const FTransform& PathOriginTransform = Simulation ? Simulation->GetPathedMovementBasis() : FTransform::Identity;
 		FVector PrevPointLocation = PathOriginTransform.GetLocation();
 		for (const FChaosPointMovementPathPoint& PathPoint : PathPoints)
 		{
@@ -55,7 +54,6 @@ void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedPhysics
 		DebugDrawComp.DebugSpheres.Emplace(4.f, PrevPointLocation, PatternDebugDrawColor);
 	}
 }
-*/
 
 FTransform UChaosPointMovementPathPattern::CalcUnmaskedTargetRelativeTransform(float PatternProgress, const FTransform& CurTargetTransform) const
 {
@@ -66,7 +64,6 @@ FTransform UChaosPointMovementPathPattern::CalcUnmaskedTargetRelativeTransform(f
 	if (PathPoints.IsValidIndex(DestPointIdx))
 	{
 		const FTransform& PathBasis = Simulation ? Simulation->GetPathedMovementBasis() : FTransform::Identity;
-		
 		const FChaosPointMovementPathPoint& NextPoint = PathPoints[DestPointIdx];
 		FChaosPointMovementPathPoint PrevPoint;
 		if (DestPointIdx > 0)

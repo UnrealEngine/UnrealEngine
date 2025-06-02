@@ -93,10 +93,11 @@ struct FChaosPathedMovementState : public FMoverDataStructBase
 	GENERATED_BODY()
 
 	/** This is a value between 0 and 1 that can be directly used along the path to calculate
-	  * the current position on it, 0.0 being a the start of the path, 1.0 being at the end.
+	  * the current position on it, 0.0 being a the start of the progression along the path, 1.0 being at the end of that progression.
+	  * Note that this is not necessarily the start and end of that path as the start could be offseted relative to the path primitive (say, a spline)
 	  */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
-	float CurrentPathFraction = 0.0f;
+	float CurrentPathProgress = 0.0f;
 
 	/** The frame at which we last started playing, or INDEX_NONE if we were never playing */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
@@ -104,7 +105,7 @@ struct FChaosPathedMovementState : public FMoverDataStructBase
 
 	/** Whether traveling from 0 to 1 (true) or 1 to 0 (false) */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
-	bool bIsPathFractionIncreasing = true;
+	bool bIsPathProgressionIncreasing = true;
 	
 	/** Whether the previous playback finished by reaching its end point.
 	*/
@@ -299,7 +300,7 @@ struct FPathedMovementOneWayChangedEventData : public FMoverSimulationEventData
 };
 
 // Interface for mover modes which can move the controlled component
-// with a general purpose joint constraint or kinematically
+// with a physical constraint or kinematically
 UINTERFACE(MinimalAPI)
 class UChaosMovementActuationInterface : public UInterface
 {
@@ -310,17 +311,17 @@ class IChaosMovementActuationInterface
 	GENERATED_BODY()
 public:
 
-	// Whether the simulation should use a constraint to move the actor along the path, or moving the actor kinematically
+	// Whether the simulation should use a constraint to move the controlled particle, or moving it kinematically
 	virtual bool ShouldUseConstraint() const = 0;
 
 	// Constraint settings of the joint constraint, only valid when ShouldUseConstraint() is true
 	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const = 0;
 };
 
-// Interface for mover modes moving on a path, with a constraint or kinematically
-// Paths are spatial trajectories with a beginning and an end. A unique position on the path
-// can be calculated by providing a path fraction in [0,1], 0 being at the beginning of the path
-// 1 being at the end.
+// Interface for mover modes which target transform is parameterized by an overall path progression, a value in [0, 1]
+// 0 being at the beginning of the progression, 1 being at the end of that progression. A given progression should
+// always result in the same resulting transform, but the spatial trajectory resulting from the progression
+// varying from 0 to 1 may loop or revisit the same curves multiple times
 UINTERFACE(MinimalAPI)
 class UChaosPathedMovementModeInterface : public UInterface
 {
@@ -331,6 +332,6 @@ class IChaosPathedMovementModeInterface
 	GENERATED_BODY()
 public:
 
-	// Returns the transform on the path at the path fraction
-	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float PathFraction) const = 0;
+	// Returns the transform on the path at Progression
+	virtual Chaos::FRigidTransform3 CalcTargetRelativeTransform(float Progression) const = 0;
 };

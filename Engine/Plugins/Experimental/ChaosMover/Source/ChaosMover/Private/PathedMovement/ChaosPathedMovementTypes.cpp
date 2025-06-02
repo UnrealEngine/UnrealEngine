@@ -78,12 +78,12 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 
 	static FChaosPathedMovementState Defaults;
 
-	bool HasCurrentPathFraction;
+	bool HasCurrentPathProgress;
 	bool HasLatestMovementStartFrame;
 
 	if (Ar.IsSaving())
 	{
-		HasCurrentPathFraction = CurrentPathFraction != Defaults.CurrentPathFraction;
+		HasCurrentPathProgress = CurrentPathProgress != Defaults.CurrentPathProgress;
 		HasLatestMovementStartFrame = LatestMovementStartFrame != Defaults.LatestMovementStartFrame;
 	}
 	else
@@ -92,15 +92,15 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 		*this = Defaults;
 	}
 
-	Ar.SerializeBits(&HasCurrentPathFraction, 1);
+	Ar.SerializeBits(&HasCurrentPathProgress, 1);
 	Ar.SerializeBits(&HasLatestMovementStartFrame, 1);
-	Ar.SerializeBits(&bIsPathFractionIncreasing, 1);
+	Ar.SerializeBits(&bIsPathProgressionIncreasing, 1);
 	Ar.SerializeBits(&bHasFinished, 1);
 	PropertiesInEffect.NetSerialize(Ar);
 
-	if (HasCurrentPathFraction)
+	if (HasCurrentPathProgress)
 	{
-		Ar << CurrentPathFraction;
+		Ar << CurrentPathProgress;
 	}
 	if (HasLatestMovementStartFrame)
 	{
@@ -114,9 +114,9 @@ void FChaosPathedMovementState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	FMoverDataStructBase::ToString(Out);
 
-	Out.Appendf("Current Path Fraction: %.2f | ", CurrentPathFraction);
+	Out.Appendf("Current Path Progress: %.2f | ", CurrentPathProgress);
 	Out.Appendf("Latest Movement Start Frame: %d | ", LatestMovementStartFrame);
-	Out.Appendf("Is Path Fraction Increasing: %s | ", bIsPathFractionIncreasing ? TEXT("True") : TEXT("False"));
+	Out.Appendf("Is Path Progress Increasing: %s | ", bIsPathProgressionIncreasing ? TEXT("True") : TEXT("False"));
 	Out.Appendf("Has Finished: %s | ", bHasFinished ? TEXT("True") : TEXT("False"));
 	PropertiesInEffect.ToString(Out);
 }
@@ -125,13 +125,13 @@ bool FChaosPathedMovementState::ShouldReconcile(const FMoverDataStructBase& Auth
 {
 	const FChaosPathedMovementState& TypedAuthority = static_cast<const FChaosPathedMovementState&>(AuthorityState);
 
-	static constexpr float PathFractionTolerance = 0.05f;
+	static constexpr float PathProgressTolerance = 0.05f;
 
 	if (PropertiesInEffect != TypedAuthority.PropertiesInEffect
 		|| LatestMovementStartFrame != TypedAuthority.LatestMovementStartFrame
-		|| bIsPathFractionIncreasing != TypedAuthority.bIsPathFractionIncreasing
+		|| bIsPathProgressionIncreasing != TypedAuthority.bIsPathProgressionIncreasing
 		|| bHasFinished != TypedAuthority.bHasFinished
-		|| !FMath::IsNearlyEqual(CurrentPathFraction, TypedAuthority.CurrentPathFraction, PathFractionTolerance))
+		|| !FMath::IsNearlyEqual(CurrentPathProgress, TypedAuthority.CurrentPathProgress, PathProgressTolerance))
 	{
 		return true;
 	}
@@ -146,8 +146,8 @@ void FChaosPathedMovementState::Interpolate(const FMoverDataStructBase& From, co
 
 	PropertiesInEffect = (Pct < .5f) ? TypedFrom.PropertiesInEffect : TypedTo.PropertiesInEffect;
 	LatestMovementStartFrame = (Pct < .5f) ? TypedFrom.LatestMovementStartFrame : TypedTo.LatestMovementStartFrame;
-	CurrentPathFraction = FMath::Lerp(TypedFrom.CurrentPathFraction, TypedTo.CurrentPathFraction, Pct);
-	bIsPathFractionIncreasing = (Pct < .5f) ? TypedFrom.bIsPathFractionIncreasing : TypedTo.bIsPathFractionIncreasing;
+	CurrentPathProgress = FMath::Lerp(TypedFrom.CurrentPathProgress, TypedTo.CurrentPathProgress, Pct);
+	bIsPathProgressionIncreasing = (Pct < .5f) ? TypedFrom.bIsPathProgressionIncreasing : TypedTo.bIsPathProgressionIncreasing;
 	bHasFinished = (Pct < .5f) ? TypedFrom.bHasFinished : TypedTo.bHasFinished;
 }
 
