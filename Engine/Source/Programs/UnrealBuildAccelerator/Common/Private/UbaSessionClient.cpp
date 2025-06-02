@@ -741,7 +741,7 @@ namespace uba
 				return false;
 		}
 		if (casKey == CasKeyZero)
-			return m_logger.Error(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), file.backedName.c_str(), file.mappingWritten, file.name.c_str());
+			return m_logger.Warning(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), file.backedName.c_str(), file.mappingWritten, file.name.c_str());
 	
 		CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
 		file.mappingHandle = {};
@@ -756,7 +756,7 @@ namespace uba
 			writer.WriteU32(file.attributes);
 			writer.WriteCasKey(casKey);
 			if (!msg.Send(reader, Stats().sendFileMsg))
-				return m_logger.Error(TC("Failed to send file %s to server"), file.backedName.c_str());
+				return m_logger.Warning(TC("Failed to send file %s to server"), file.backedName.c_str());
 		}
 
 		#if UBA_DEBUG_LOGGER
@@ -764,7 +764,7 @@ namespace uba
 		#endif
 
 		if (!reader.ReadBool())
-			return m_logger.Error(TC("Server failed to copy cas %s to %s (local source %s)"), CasKeyString(casKey).str, file.name.c_str(), file.backedName.c_str());
+			return m_logger.Warning(TC("Server failed to copy cas %s to %s (local source %s)"), CasKeyString(casKey).str, file.name.c_str(), file.backedName.c_str());
 		return true;
 	}
 
