@@ -1826,6 +1826,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	const uint32 ClosureCount = 1;
 
+	const bool bUseSpatialReconstruction = bDenoise && GLumenReflectionScreenSpaceReconstruction != 0;
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 
@@ -1850,7 +1851,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.DownsampledDepth = GraphBuilder.CreateTexture(DownsampledDepthDesc, TEXT("Lumen.RTTranslucency.DownsampledDepth"));
-
+	
 	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.RayTraceDistance = GraphBuilder.CreateTexture(RayTraceDistanceDesc, TEXT("Lumen.RTTranslucency.RayTraceDistance"));
 
@@ -1866,11 +1867,39 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	const FLumenReflectionTileParameters ReflectionTileParameters =
 		ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, FrontLayerReflectionGBuffer, ComputePassFlags);
 
+	FRDGTextureUAVRef RWDownsampledDepthUAV = GraphBuilder.CreateUAV(ReflectionTracingParameters.DownsampledDepth, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef RWDownsampledClosureIndexUAV = ReflectionTracingParameters.DownsampledClosureIndex ? GraphBuilder.CreateUAV(ReflectionTracingParameters.DownsampledClosureIndex, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+
+	// Clear tiles which won't be touched by FReflectionGenerateRaysCS if there will be a reflection resolve pass reading neighbors
+	if (bUseSpatialReconstruction || ReflectionTracingParameters.ReflectionDownsampleFactorXY.X != 1 || ReflectionTracingParameters.ReflectionDownsampleFactorXY.Y != 1)
+	{
+		FReflectionClearUnusedTraceTileDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionClearUnusedTraceTileDataCS::FParameters>();
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->RWDownsampledDepth = RWDownsampledDepthUAV;
+		PassParameters->RWDownsampledClosureIndex = RWDownsampledClosureIndexUAV;
+		PassParameters->ReflectionClearUnusedTracingTileIndirectArgs = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ReflectionTileParameters.ClearUnusedTracingTileIndirectArgs, PF_R32_UINT));
+		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
+		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
+
+		FReflectionClearUnusedTraceTileDataCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FReflectionClearUnusedTraceTileDataCS::FFrontLayerTranslucency>(/*bFrontLayer*/ true);
+		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearUnusedTraceTileDataCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ClearUnusedTraceTileData"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			ReflectionTileParameters.ClearUnusedTracingTileIndirectArgs,
+			0);
+	}
+
 	{
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();
 		PassParameters->RWRayBuffer = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayBuffer));
-		PassParameters->RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth));
-		PassParameters->RWDownsampledClosureIndex = ReflectionTracingParameters.DownsampledClosureIndex ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex)) : nullptr;
+		PassParameters->RWDownsampledDepth = RWDownsampledDepthUAV;
+		PassParameters->RWDownsampledClosureIndex = RWDownsampledClosureIndexUAV;
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
@@ -1939,7 +1968,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		TEXT("Lumen.RTTranslucency.ResolvedSpecularIndirectDepth"));
 
 	const int32 NumReconstructionSamples = FMath::Clamp(FMath::RoundToInt(View.FinalPostProcessSettings.LumenReflectionQuality * GLumenReflectionScreenSpaceReconstructionNumSamples), GLumenReflectionScreenSpaceReconstructionNumSamples, 64);
-	const bool bUseSpatialReconstruction = bDenoise && GLumenReflectionScreenSpaceReconstruction != 0;
 	const bool bUseBilaterialFilter = bDenoise && GLumenReflectionBilateralFilter != 0;
 
 	FRDGTextureRef SpecularAndSecondMoment = GraphBuilder.CreateTexture(
