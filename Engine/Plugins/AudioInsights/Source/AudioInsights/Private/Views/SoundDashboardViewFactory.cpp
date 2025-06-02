@@ -143,8 +143,6 @@ namespace UE::Audio::Insights
 					CacheInitExpandStateRecursive(CastEntry(*ChildEntry));
 				}
 			}
-
-			SoundEntry.bShouldForceExpandChildren = SoundEntry.bIsExpanded;
 		}
 		
 		bool EntryCanHaveChildren(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry)
@@ -415,8 +413,6 @@ namespace UE::Audio::Insights
 		{
 			// Only copy data that has possibly changed from the other entry
 			PinnedEntry.TimeoutTimestamp = OriginalEntry.TimeoutTimestamp;
-
-			PinnedEntry.bShouldForceExpandChildren = OriginalEntry.bShouldForceExpandChildren;
 			PinnedEntry.bIsVisible = OriginalEntry.bIsVisible;
 
 			// Just copy the last entry in the buffer rather than the whole buffer
@@ -647,6 +643,24 @@ namespace UE::Audio::Insights
 			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(ETreeViewingOptions::FlatList); }),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == ETreeViewingOptions::FlatList; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandCategoriesCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAutoExpandOptions::Categories); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAutoExpandOptions::Categories; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandEverythingCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAutoExpandOptions::Everything); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAutoExpandOptions::Everything; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandNothingCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAutoExpandOptions::Nothing); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAutoExpandOptions::Nothing; }));
 	}
 
 #if WITH_EDITOR
@@ -1235,6 +1249,48 @@ namespace UE::Audio::Insights
 		MenuBuilder.AddMenuEntry(Commands.GetViewFullTreeCommand());
 		MenuBuilder.AddMenuEntry(Commands.GetViewActiveSoundsCommand());
 		MenuBuilder.AddMenuEntry(Commands.GetViewFlatList());
+	}
+
+	void FSoundDashboardViewFactory::ChangeAutoExpandMode(const EAutoExpandOptions SelectedMode)
+	{
+		if (AutoExpandMode == SelectedMode)
+		{
+			return;
+		}
+
+		AutoExpandMode = SelectedMode;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			RefreshExpansionChecks(Entry);
+		}
+	}
+
+	void FSoundDashboardViewFactory::RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		SoundEntry.bHasSetInitExpansion = false;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+		{
+			RefreshExpansionChecks(Child);
+		}
+	}
+
+	void FSoundDashboardViewFactory::BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
+
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandCategoriesCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandEverythingCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandNothingCommand());
 	}
 
 	void FSoundDashboardViewFactory::FilterText()
@@ -1838,6 +1894,28 @@ namespace UE::Audio::Insights
 		return bDataReset;
 	}
 
+	bool FSoundDashboardViewFactory::ShouldAutoExpand(const TSharedPtr<IDashboardDataTreeViewEntry>& Item) const
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Item.IsValid())
+		{
+			return false;
+		}
+
+		switch (AutoExpandMode)
+		{
+			case EAutoExpandOptions::Everything:
+				return true;
+			case EAutoExpandOptions::Nothing:
+				return false;
+			case EAutoExpandOptions::Categories:
+			default:
+				FSoundDashboardEntry& Entry = CastEntry(*Item);
+				return Entry.bIsCategory;
+		}
+	}
+
 	void FSoundDashboardViewFactory::RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -1977,6 +2055,15 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundsDashboard_ViewOptions", "View"),
 				LOCTEXT("SoundsDashboard_ViewOptionsTooltip", "Choose how items in the Sounds Dashboard is displayed."),
 				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildViewOptionsMenuContent),
+				false
+			);
+
+			// Auto-Expand options
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("SoundsDashboard_AutoExpand", "Auto-Expand"),
+				LOCTEXT("SoundsDashboard_AutoExpandTooltip", "Choose whether new items in the Sounds Dashboard are automatically expanded or not."),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildAutoExpandMenuContent),
 				false
 			);
 		}
@@ -2516,7 +2603,6 @@ namespace UE::Audio::Insights
 					{
 						TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
 						NewPinnedCategoryEntry->Children.Reset();
-						NewPinnedCategoryEntry->bShouldForceExpandChildren = true;
 
 						TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
 						PinnedCategory->AddChildEntry(Entry);

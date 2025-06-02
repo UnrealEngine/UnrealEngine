@@ -179,8 +179,8 @@ namespace UE::Audio::Insights
 
 		virtual bool IsValid() const override { return PlayOrder != INDEX_NONE; }
 
-		virtual bool ShouldInitExpandChildren() const override { return bShouldForceExpandChildren; }
-		virtual void ResetShouldInitExpandChildren() override { bShouldForceExpandChildren = false; }
+		virtual bool HasSetInitExpansion() const override { return bHasSetInitExpansion; }
+		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
 
 		enum class EPinnedEntryType : uint8
 		{
@@ -197,7 +197,7 @@ namespace UE::Audio::Insights
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
 		bool bIsCategory = false;
-		bool bShouldForceExpandChildren = true;
+		bool bHasSetInitExpansion = false;
 		bool bIsVisible = false;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;

@@ -22,6 +22,9 @@ namespace UE::Audio::Insights
 		TSharedPtr<const FUICommandInfo> GetViewFullTreeCommand() const { return ViewFullTree; }
 		TSharedPtr<const FUICommandInfo> GetViewActiveSoundsCommand() const { return ViewActiveSounds; }
 		TSharedPtr<const FUICommandInfo> GetViewFlatList() const { return ViewFlatList; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandCategoriesCommand() const { return AutoExpandCategories; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandEverythingCommand() const { return AutoExpandEverything; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandNothingCommand() const { return AutoExpandNothing; }
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
@@ -31,5 +34,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandInfo> ViewFullTree;
 		TSharedPtr<FUICommandInfo> ViewActiveSounds;
 		TSharedPtr<FUICommandInfo> ViewFlatList;
+		TSharedPtr<FUICommandInfo> AutoExpandCategories;
+		TSharedPtr<FUICommandInfo> AutoExpandEverything;
+		TSharedPtr<FUICommandInfo> AutoExpandNothing;
 	};
 } // namespace UE::Audio::Insights

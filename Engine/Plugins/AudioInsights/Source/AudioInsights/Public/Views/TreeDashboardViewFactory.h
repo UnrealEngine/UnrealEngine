@@ -111,6 +111,8 @@ namespace UE::Audio::Insights
 
 		virtual int32 GetDisplayedTreeDepth() const { return 0; }
 
+		virtual bool ShouldAutoExpand(const TSharedPtr<IDashboardDataTreeViewEntry>& Item) const { return true; }
+
 		virtual bool ResetTreeData()
 		{
 			if (!DataViewEntries.IsEmpty())

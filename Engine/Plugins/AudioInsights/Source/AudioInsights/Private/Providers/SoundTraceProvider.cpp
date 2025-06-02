@@ -369,7 +369,6 @@ namespace UE::Audio::Insights
 			ActiveSoundEntryRef.SetName(*Msg.Name);
 			ActiveSoundEntryRef.EntryType = Msg.EntryType;
 			ActiveSoundEntryRef.CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
-			ActiveSoundEntryRef.bShouldForceExpandChildren = false;
 
 #if WITH_EDITOR
 			ActiveSoundEntryRef.OwnerActorName = FText::FromString(*Msg.OwnerActorName);
@@ -404,7 +403,6 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->EntryType = Msg.EntryType;
 			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
-			SoundWaveEntry->bShouldForceExpandChildren = false;
 
 #if WITH_EDITOR
 			SoundWaveEntry->OwnerActorName = FText::FromString(*Msg.OwnerActorName);

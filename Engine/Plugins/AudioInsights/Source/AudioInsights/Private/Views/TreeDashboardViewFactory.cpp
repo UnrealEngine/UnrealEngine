@@ -143,10 +143,10 @@ namespace UE::Audio::Insights
 						{
 							OutChildren = InParent->Children;
 
-							if (FilteredEntriesListView.IsValid() && InParent->ShouldInitExpandChildren())
+							if (FilteredEntriesListView.IsValid() && !InParent->HasSetInitExpansion())
 							{
-								FilteredEntriesListView->SetItemExpansion(InParent, true);
-								InParent->ResetShouldInitExpandChildren();
+								FilteredEntriesListView->SetItemExpansion(InParent, ShouldAutoExpand(InParent));
+								InParent->ResetHasSetInitExpansion();
 							}
 						}
 					})

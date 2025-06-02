@@ -130,6 +130,7 @@ namespace UE::Audio::Insights
 		UE_API virtual bool ResetTreeData() override;
 
 		virtual int32 GetDisplayedTreeDepth() const override { return static_cast<int32>(TreeViewingMode); }
+		UE_API virtual bool ShouldAutoExpand(const TSharedPtr<IDashboardDataTreeViewEntry>& Item) const override;
 
 		enum class ETreeViewingOptions : uint8
 		{
@@ -140,6 +141,17 @@ namespace UE::Audio::Insights
 
 		UE_API void ChangeTreeViewingMode(const ETreeViewingOptions SelectedMode);
 		UE_API void BuildViewOptionsMenuContent(FMenuBuilder& MenuBuilder);
+
+		enum class EAutoExpandOptions : uint8
+		{
+			Categories = 0,
+			Everything,
+			Nothing
+		};
+
+		UE_API void ChangeAutoExpandMode(const EAutoExpandOptions SelectedMode);
+		UE_API void RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		UE_API void BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder);
 
 		UE_API void FilterText();
 		UE_API void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
@@ -201,6 +213,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> SoundsFilterBarButton;
 
 		ETreeViewingOptions TreeViewingMode = ETreeViewingOptions::FullTree;
+		EAutoExpandOptions AutoExpandMode = EAutoExpandOptions::Categories;
 		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
 		bool bIsPinnedCategoryFilterEnabled = true;
 		bool bShowRecentlyStoppedSounds = false;
