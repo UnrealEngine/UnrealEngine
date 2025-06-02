@@ -17,7 +17,7 @@ namespace UE
 
 	EInternalObjectFlags GetAsyncLoadingInternalFlagsExclusion()
 	{
-		if (IsInAsyncLoadingThread())
+		if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
 		{
 			return GUseObjectVisibilityFilterForAsyncLoading ? FUObjectThreadContext::Get().AsyncVisibilityFilter : EInternalObjectFlags::None;
 		}
