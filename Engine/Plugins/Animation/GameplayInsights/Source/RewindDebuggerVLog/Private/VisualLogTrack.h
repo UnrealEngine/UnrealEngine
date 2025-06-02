@@ -3,31 +3,51 @@
 
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
-#include "Textures/SlateIcon.h"
 #include "SEventTimelineView.h"
-#include "IDetailsView.h"
-#include "VLogDetailsObject.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "Textures/SlateIcon.h"
+#include "Widgets/Views/SListView.h"
+
+struct FLogEntryItem;
 
 namespace RewindDebugger
 {
 
+/**
+ * Tracks representing all log lines of a given category 
+ */
 class FVisualLogCategoryTrack : public FRewindDebuggerTrack
 {
 public:
 	FVisualLogCategoryTrack(uint64 InObjectId, const FName& Category);
-	virtual ~FVisualLogCategoryTrack();
-	const FName GetCategory() const { return Category; }
+	FName GetCategory() const
+	{
+		return Category;
+	}
+
 private:
 	virtual bool UpdateInternal() override;
-	TSharedPtr<SWidget> GetDetailsViewInternal() override;
+	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
-	virtual FSlateIcon GetIconInternal() override { return Icon; }
-	virtual FText GetDisplayNameInternal() const override { return TrackName; }
-	virtual uint64 GetObjectIdInternal() const override { return ObjectId; }
-	virtual FName GetNameInternal() const override { return Category; }
 
-	UVLogDetailsObject* InitializeDetailsObject();
+	virtual FSlateIcon GetIconInternal() override
+	{
+		return Icon;
+	}
+
+	virtual FText GetDisplayNameInternal() const override
+	{
+		return TrackName;
+	}
+
+	virtual uint64 GetObjectIdInternal() const override
+	{
+		return ObjectId;
+	}
+
+	virtual FName GetNameInternal() const override
+	{
+		return Category;
+	}
 
 	TSharedPtr<SEventTimelineView::FTimelineEventData> GetEventData() const;
 	
@@ -38,8 +58,8 @@ private:
 	FName Category;
 	FSlateIcon Icon;
 	FText TrackName;
-	TSharedPtr<IDetailsView> DetailsView;
-	TWeakObjectPtr<UVLogDetailsObject> DetailsObjectWeakPtr;
+	TSharedPtr<SListView<TSharedPtr<FLogEntryItem>>> ListView;
+	TArray<TSharedPtr<FLogEntryItem>> LogEntries;
 
 	double PreviousScrubTime = 0.0f;
 	
@@ -51,13 +71,13 @@ private:
 	};
 };
 
-
-
-// Parent track 
+/**
+ * Parent track for category tracks
+ */
 class FVisualLogTrack : public FRewindDebuggerTrack
 {
 public:
-	FVisualLogTrack(uint64 InObjectId);
+	explicit FVisualLogTrack(uint64 InObjectId);
 
 private:
 	virtual bool UpdateInternal() override;
@@ -75,10 +95,11 @@ private:
 	TArray<TSharedPtr<FVisualLogCategoryTrack>> Children;
 };
 
-
+/**
+ * Track creator for VisualLogger recorded entries
+ */
 class FVisualLogTrackCreator : public IRewindDebuggerTrackCreator
 {
-private:
 	virtual FName GetTargetTypeNameInternal() const override;
 	virtual FName GetNameInternal() const override;
 	virtual void GetTrackTypesInternal(TArray<FRewindDebuggerTrackType>& Types) const override;

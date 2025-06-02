@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerLogsList.h"
+#include "SVisualLoggerTableRow.h"
 #include "Misc/OutputDeviceHelper.h"
 #include "Widgets/Text/STextBlock.h"
 #include "LogVisualizerSettings.h"
@@ -12,16 +13,6 @@
 
 #define LOCTEXT_NAMESPACE "SVisualLoggerLogsList"
 
-struct FLogEntryItem
-{
-	FString Category;
-	FLinearColor CategoryColor;
-	ELogVerbosity::Type Verbosity;
-	FString Line;
-	int64 UserData;
-	FName TagName;
-};
-
 namespace ELogsSortMode
 {
 	enum Type
@@ -31,70 +22,6 @@ namespace ELogsSortMode
 		ByEndTime,
 	};
 }
-
-//----------------------------------------------------------------------//
-// SVisualLoggerTableRow
-//----------------------------------------------------------------------//
-typedef TSharedPtr<FLogEntryItem, ESPMode::ThreadSafe> FLogEntryItemPtr;
-
-class SVisualLoggerTableRow : public SMultiColumnTableRow<FLogEntryItemPtr>
-{
-public:
-	SLATE_BEGIN_ARGS(SVisualLoggerTableRow) { }
-	SLATE_END_ARGS()
-
-	static const FName ColumnId_CategoryLabel;
-	static const FName ColumnId_VerbosityLabel;
-	static const FName ColumnId_LogLabel;
-
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const FLogEntryItemPtr InEntryItem)
-	{
-		Item = InEntryItem;
-		SMultiColumnTableRow<FLogEntryItemPtr>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
-	}
-
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
-	{
-		if (ColumnName == ColumnId_CategoryLabel)
-		{
-			return SNew(STextBlock)
-				.ColorAndOpacity(FSlateColor(Item->CategoryColor))
-				.Text(FText::FromString(Item->Category))
-				.HighlightText(this, &SVisualLoggerTableRow::GetFilterText);
-		}
-		else if (ColumnName == ColumnId_VerbosityLabel)
-		{
-			return SNew(STextBlock)
-				.ColorAndOpacity(FSlateColor(Item->Verbosity == ELogVerbosity::Error ? FLinearColor::Red : (Item->Verbosity == ELogVerbosity::Warning ? FLinearColor::Yellow : FLinearColor::Gray)))
-				.Text(FText::FromString(FString(TEXT("(")) + FString(::ToString(Item->Verbosity)) + FString(TEXT(")"))));
-		}
-		else if (ColumnName == ColumnId_LogLabel)
-		{
-			return SNew(STextBlock)
-				.AutoWrapText(true)
-				.ColorAndOpacity(FSlateColor(Item->Verbosity == ELogVerbosity::Error ? FLinearColor::Red : (Item->Verbosity == ELogVerbosity::Warning ? FLinearColor::Yellow : FLinearColor::Gray)))
-				.Text(FText::FromString(Item->Line))
-				.HighlightText(this, &SVisualLoggerTableRow::GetFilterText)
-				.TextStyle(FLogVisualizerStyle::Get(), TEXT("TextLogs.Text"));
-		}
-
-		return SNullWidget::NullWidget;
-	}
-
-	FText GetFilterText() const
-	{
-		static FText NoText;
-		const bool bSearchInsideLogs = GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs;
-		return bSearchInsideLogs ? FText::FromString(FVisualLoggerFilters::Get().GetSearchString()) : NoText;
-	}
-
-private:
-	FLogEntryItemPtr Item;
-};
-
-const FName SVisualLoggerTableRow::ColumnId_CategoryLabel = FName("Category");
-const FName SVisualLoggerTableRow::ColumnId_VerbosityLabel = FName("Verbosity");
-const FName SVisualLoggerTableRow::ColumnId_LogLabel = FName("Log");
 
 //----------------------------------------------------------------------//
 // SVisualLoggerLogsList
@@ -166,7 +93,11 @@ void SVisualLoggerLogsList::OnFiltersChanged()
 
 TSharedRef<ITableRow> SVisualLoggerLogsList::LogEntryLinesGenerateRow(TSharedPtr<FLogEntryItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SVisualLoggerTableRow, OwnerTable, Item);
+	return SNew(SVisualLoggerTableRow, OwnerTable, Item)
+		.FilterText_Lambda([]
+			{
+				return GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs ? FText::FromString(FVisualLoggerFilters::Get().GetSearchString()) : FText::GetEmpty();
+			});
 }
 
 void SVisualLoggerLogsList::OnFiltersSearchChanged(const FText& Filter)

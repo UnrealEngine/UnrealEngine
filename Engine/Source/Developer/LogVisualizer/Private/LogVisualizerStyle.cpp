@@ -6,6 +6,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 
 // This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
