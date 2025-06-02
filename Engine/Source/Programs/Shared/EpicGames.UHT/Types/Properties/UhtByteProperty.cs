@@ -110,8 +110,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(Enum, true);
 		}
 

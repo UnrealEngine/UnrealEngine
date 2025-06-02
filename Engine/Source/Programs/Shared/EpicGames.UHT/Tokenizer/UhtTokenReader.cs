@@ -269,6 +269,22 @@ namespace EpicGames.UHT.Tokenizer
 		public UhtTokenList? Next { get; set; }
 
 		/// <summary>
+		/// Return the last token list entry
+		/// </summary>
+		public UhtTokenList Last
+		{
+			get 
+			{
+				UhtTokenList last = this;
+				while (last.Next != null)
+				{
+					last = last.Next;
+				}
+				return last;
+			}
+		}
+
+		/// <summary>
 		/// Join the tokens in the list
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -300,6 +316,18 @@ namespace EpicGames.UHT.Tokenizer
 			StringBuilder builder = new();
 			Join(builder, separator);
 			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Remap the last identifier
+		/// </summary>
+		/// <param name="config">Configuration containing remapping information</param>
+		public void RedirectTypeIdentifier(IUhtConfig config)
+		{
+			UhtTokenList last = Last;
+			UhtToken scratch = last.Token;
+			config.RedirectTypeIdentifier(ref scratch);
+			last.Token = scratch;
 		}
 
 		/// <summary>

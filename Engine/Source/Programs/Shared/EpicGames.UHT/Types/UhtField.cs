@@ -121,13 +121,20 @@ namespace EpicGames.UHT.Types
 		public bool IsVerseField => VerseName != null;
 
 		/// <summary>
+		/// Namespace where the field was defined
+		/// </summary>
+		public UhtNamespace Namespace { get; init; }
+
+		/// <summary>
 		/// Construct a new field
 		/// </summary>
 		/// <param name="headerFile">Header file being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
 		/// <param name="outer">Outer object</param>
 		/// <param name="lineNumber">Line number of declaration</param>
-		protected UhtField(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
+		protected UhtField(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
 		{
+			Namespace = namespaceObj;
 		}
 
 		/// <summary>
@@ -278,6 +285,16 @@ namespace EpicGames.UHT.Types
 		{
 			builder.Append(VerseName);
 		}
+
+		/// <summary>
+		/// Append the field's forward declaration
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <returns>Builder</returns>
+		public virtual StringBuilder AppendForwardDeclaration(StringBuilder builder)
+		{
+			throw new NotImplementedException();
+		}
 	}
 
 	/// <summary>
@@ -329,6 +346,17 @@ namespace EpicGames.UHT.Types
 		{
 			fieldObj.AppendVerseScopeAndName(builder, mode);
 			return builder;
+		}
+
+		/// <summary>
+		/// Append the fields forward declaration
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="fieldObj">Field in question</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendForwardDeclaration(this StringBuilder builder, UhtField fieldObj)
+		{
+			return fieldObj.AppendForwardDeclaration(builder);
 		}
 	}
 }

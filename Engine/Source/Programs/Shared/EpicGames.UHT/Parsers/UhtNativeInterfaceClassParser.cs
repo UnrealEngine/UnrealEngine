@@ -15,7 +15,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	[UnrealHeaderTool]
 	public static class UhtNativeInterfaceClassParser
-	{ 
+	{
 
 		#region Keywords
 		[UhtKeyword(Extends = UhtTableNames.Global, Keyword = "class", DisableUsageError = true)]
@@ -26,7 +26,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				using UhtTokenSaveState saveState = new(topScope.TokenReader);
 				UhtToken sourceName = new();
-				UhtToken superName = new();
+				UhtToken[] superName = [];
 				if (TryParseIInterface(topScope, out sourceName, out superName))
 				{
 					saveState.AbandonState();
@@ -60,7 +60,7 @@ namespace EpicGames.UHT.Parsers
 		}
 		#endregion
 
-		private static bool TryParseIInterface(UhtParsingScope parentScope, out UhtToken sourceName, out UhtToken superName)
+		private static bool TryParseIInterface(UhtParsingScope parentScope, out UhtToken sourceName, out UhtToken[] superName)
 		{
 			IUhtTokenReader tokenReader = parentScope.TokenReader;
 
@@ -70,15 +70,15 @@ namespace EpicGames.UHT.Parsers
 			// Get the name of the interface
 			sourceName = tokenReader.GetIdentifier();
 
-			// Old UHT would still parse the inheritance 
-			superName = new UhtToken();
+			// Old UHT would still parse the inheritance
+			superName = [];
 			if (tokenReader.TryOptional(':'))
 			{
 				if (!tokenReader.TryOptional("public"))
 				{
 					return false;
 				}
-				superName = tokenReader.GetIdentifier();
+				superName = tokenReader.GetCppIdentifier(UhtCppIdentifierOptions.None).ToArray();
 			}
 
 			// Only process classes starting with 'I'
@@ -101,11 +101,11 @@ namespace EpicGames.UHT.Parsers
 			return true;
 		}
 
-		private static void ParseIInterface(UhtParsingScope parentScope, ref UhtToken token, UhtToken sourceName, UhtToken superName)
+		private static void ParseIInterface(UhtParsingScope parentScope, ref UhtToken token, UhtToken sourceName, UhtToken[] superName)
 		{
 			IUhtTokenReader tokenReader = parentScope.TokenReader;
 
-			UhtClass classObj = new(parentScope.HeaderFile, parentScope.ScopeType, token.InputLine);
+			UhtClass classObj = new(parentScope.HeaderFile, parentScope.HeaderParser.GetNamespace(), parentScope.ScopeType, token.InputLine);
 			classObj.ClassType = UhtClassType.NativeInterface;
 			classObj.SourceName = sourceName.Value.ToString();
 			classObj.ClassFlags |= EClassFlags.Native | EClassFlags.Interface;

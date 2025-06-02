@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
@@ -96,7 +97,7 @@ namespace EpicGames.UHT.Types
 		/// Super identifier
 		/// </summary>
 		[JsonIgnore]
-		public UhtToken SuperIdentifier { get; set; }
+		public UhtToken[] SuperIdentifier { get; set; } = [];
 
 		/// <summary>
 		/// Base identifiers
@@ -123,9 +124,10 @@ namespace EpicGames.UHT.Types
 		/// Construct a new instance
 		/// </summary>
 		/// <param name="headerFile">Header file being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
 		/// <param name="outer">Outer type</param>
 		/// <param name="lineNumber">Line number where definition begins</param>
-		protected UhtStruct(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
+		protected UhtStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 		}
 
@@ -225,14 +227,15 @@ namespace EpicGames.UHT.Types
 		/// <param name="superIdentifier">Token that represent the super</param>
 		/// <param name="findOptions">Find options to restrict types</param>
 		/// <exception cref="UhtException">Thrown if super can not be found</exception>
-		public void BindSuper(UhtToken superIdentifier, UhtFindOptions findOptions)
+		public void BindSuper(UhtToken[] superIdentifier, UhtFindOptions findOptions)
 		{
-			if (superIdentifier)
+			if (superIdentifier.Length > 0)
 			{
-				Super = (UhtStruct?)FindType(findOptions | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, ref superIdentifier);
+				Super = (UhtStruct?)FindType(findOptions | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, superIdentifier);
 				if (Super == null)
 				{
-					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText()} type for '{SourceName}' named '{superIdentifier.Value}'");
+					string fullIdentifier = String.Join("::", superIdentifier.Select(x => x.Value));
+					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText()} type for '{SourceName}' named '{fullIdentifier}'");
 				}
 				HeaderFile.AddReferencedHeader(Super);
 				MetaData.Parent = Super.MetaData;

@@ -223,36 +223,42 @@ namespace EpicGames.UHT.Utils
 			}
 
 			bool isNativeConstTemplateArg = false;
-			UhtToken identifier = new();
+			UhtTokenList? identifier = null;
 			TokenReader
 				.Require('<')
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Optional("class")
-				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
-				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Require('>');
+
+			if (identifier == null)
+			{
+				throw new UhtIceException("Expected an identifier list");
+			}
+			identifier.RedirectTypeIdentifier(Config);
 
 			if (isNativeConstTemplateArg)
 			{
 				PropertySettings.MetaData.Add(UhtNames.NativeConstTemplateArg, "");
 			}
 
-			Config.RedirectTypeIdentifier(ref identifier);
-
 			string scratchString;
 			if (mode == UhtTemplateObjectMode.NativeInterfaceProxy)
 			{
-				if (!identifier.Value.Span.StartsWith("I") || !identifier.Value.Span.EndsWith(UhtNames.VerseProxySuffix))
+				UhtTokenList last = identifier.Last;
+				UhtToken token = last.Token;
+				if (!token.Value.Span.StartsWith("I") || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix))
 				{
-					TokenReader.LogError(identifier.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
+					TokenReader.LogError(token.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
 					return null;
 				}
-				scratchString = $"U{identifier.Value.Span[1..(identifier.Value.Length - UhtNames.VerseProxySuffix.Length)]}";
-				identifier.Value = scratchString;
+				scratchString = $"U{token.Value.Span[1..(token.Value.Length - UhtNames.VerseProxySuffix.Length)]}";
+				token.Value = scratchString;
+				last.Token = token;
 			}
 
-			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, ref identifier, TokenReader) as UhtClass;
+			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
 			if (returnClass != null && returnClass.AlternateObject != null && mode == UhtTemplateObjectMode.Normal)
 			{
 				returnClass = returnClass.AlternateObject as UhtClass;
@@ -284,8 +290,6 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Referenced class</returns>
 		public readonly UhtClass? ParseTemplateClass()
 		{
-			UhtToken identifier = new();
-
 			if (TokenReader.TryOptional("const"))
 			{
 				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
@@ -296,15 +300,20 @@ namespace EpicGames.UHT.Utils
 				return null;
 			}
 
+			UhtTokenList? identifier = null;
 			TokenReader
 				.Require('<')
 				.Optional("class")
-				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
-				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
 				.Require('>');
 
-			Config.RedirectTypeIdentifier(ref identifier);
-			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, ref identifier, TokenReader) as UhtClass;
+			if (identifier == null)
+			{
+				throw new UhtIceException("Expected an identifier list");
+			}
+			identifier.RedirectTypeIdentifier(Config);
+
+			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
 			if (returnClass != null && returnClass.AlternateObject != null)
 			{
 				returnClass = returnClass.AlternateObject as UhtClass;
@@ -318,8 +327,6 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Referenced class</returns>
 		public readonly UhtScriptStruct? ParseTemplateScriptStruct()
 		{
-			UhtToken identifier = new();
-
 			if (TokenReader.TryOptional("const"))
 			{
 				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
@@ -330,15 +337,20 @@ namespace EpicGames.UHT.Utils
 				return null;
 			}
 
+			UhtTokenList? identifier = null;
 			TokenReader
 				.Require('<')
 				.Optional("struct")
-				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
-				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
 				.Require('>');
 
-			Config.RedirectTypeIdentifier(ref identifier);
-			return PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, ref identifier, TokenReader) as UhtScriptStruct;
+			if (identifier == null)
+			{
+				throw new UhtIceException("Expected an identifier list");
+			}
+			identifier.RedirectTypeIdentifier(Config);
+
+			return PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, identifier, TokenReader) as UhtScriptStruct;
 		}
 
 		/// <summary>

@@ -45,9 +45,13 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
-			return $"class F{FieldClassName};";
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
+			if (addForwardDeclarations)
+			{
+				collector.AddForwardDeclaration(null, $"class F{FieldClassName};");
+			}
 		}
 
 		/// <inheritdoc/>

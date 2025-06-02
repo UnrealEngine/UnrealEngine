@@ -33,15 +33,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
-			return MetaClass != null ? $"class {MetaClass.SourceName};" : null;
-		}
-
-		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
-		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(MetaClass, false);
+			if (addForwardDeclarations && MetaClass != null)
+			{
+				collector.AddForwardDeclaration(MetaClass);
+			}
 		}
 
 		/// <inheritdoc/>

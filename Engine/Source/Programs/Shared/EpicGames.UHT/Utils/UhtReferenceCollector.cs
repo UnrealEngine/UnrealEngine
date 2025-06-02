@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 
@@ -42,10 +43,18 @@ namespace EpicGames.UHT.Utils
 		void AddExportType(UhtField field);
 
 		/// <summary>
+		/// Add a forward declaration.  This is the preferred way of adding a forward declaration since the exporter will
+		/// handle all the formatting requirements.
+		/// </summary>
+		/// <param name="field"></param>
+		void AddForwardDeclaration(UhtField field);
+
+		/// <summary>
 		/// Add a forward declaration.  The string can contain multiple declarations but must only exist on one line.
 		/// </summary>
+		/// <param name="namespaceObj">The namespace to place the string</param>
 		/// <param name="declaration">The declarations to add</param>
-		void AddForwardDeclaration(string? declaration);
+		void AddForwardDeclaration(UhtNamespace? namespaceObj, string? declaration);
 	}
 
 	/// <summary>
@@ -163,38 +172,39 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of unique cross module references
 		/// </summary>
-		public UhtUniqueReferenceCollection CrossModule { get; set; } = new UhtUniqueReferenceCollection();
+		public UhtUniqueReferenceCollection CrossModule { get; set; } = new();
 
 		/// <summary>
 		/// Collection of unique declarations
 		/// </summary>
-		public UhtUniqueReferenceCollection Declaration { get; set; } = new UhtUniqueReferenceCollection();
+		public UhtUniqueReferenceCollection Declaration { get; set; } = new();
 
 		/// <summary>
 		/// Collection of singletons
 		/// </summary>
-		public List<UhtField> Singletons { get; } = new List<UhtField>();
+		public List<UhtField> Singletons { get; } = [];
 
 		/// <summary>
 		/// Collection of types to export
 		/// </summary>
-		public List<UhtField> ExportTypes { get; } = new List<UhtField>();
+		public List<UhtField> ExportTypes { get; } = [];
 
 		/// <summary>
-		/// Collection of forward declarations
+		/// Collection of fields needing forward declarations
 		/// </summary>
-		public HashSet<string> ForwardDeclarations { get; } = new HashSet<string>();
+		public HashSet<UhtField> ForwardDeclarations { get; } = [];
+
+		/// <summary>
+		/// Collection of forward declarations in text form
+		/// </summary>
+		public HashSet<string> ForwardDeclarationStrings { get; } = [];
 
 		/// <summary>
 		/// Collection of referenced headers
 		/// </summary>
-		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = new HashSet<UhtHeaderFile>();
+		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = [];
 
-		/// <summary>
-		/// Add a cross module reference
-		/// </summary>
-		/// <param name="obj">Object being referenced</param>
-		/// <param name="registered">True if the object being referenced must be registered</param>
+		/// <inheritdoc/>
 		public void AddCrossModuleReference(UhtObject? obj, bool registered)
 		{
 			CrossModule.Add(obj, registered);
@@ -204,43 +214,46 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		/// <summary>
-		/// Add a declaration
-		/// </summary>
-		/// <param name="obj">Object being declared</param>
-		/// <param name="registered">True if the object being declared must be registered</param>
+		/// <inheritdoc/>
 		public void AddDeclaration(UhtObject obj, bool registered)
 		{
 			Declaration.Add(obj, registered);
 		}
 
-		/// <summary>
-		/// Add a singleton.  These are added as forward declared functions in the package file.
-		/// </summary>
-		/// <param name="field">Field being added</param>
+		/// <inheritdoc/>
 		public void AddSingleton(UhtField field)
 		{
 			Singletons.Add(field);
 		}
 
-		/// <summary>
-		/// Add a type to be exported.
-		/// </summary>
-		/// <param name="field">Type to be exported</param>
+		/// <inheritdoc/>
 		public void AddExportType(UhtField field)
 		{
 			ExportTypes.Add(field);
 		}
 
-		/// <summary>
-		/// Add a symbol that must be forward declared
-		/// </summary>
-		/// <param name="declaration">Symbol to be forward declared.</param>
-		public void AddForwardDeclaration(string? declaration)
+		/// <inheritdoc/>
+		public void AddForwardDeclaration(UhtField field)
+		{
+			ForwardDeclarations.Add(field);
+		}
+
+		/// <inheritdoc/>
+		public void AddForwardDeclaration(UhtNamespace? namespaceObj, string? declaration)
 		{
 			if (!String.IsNullOrEmpty(declaration))
 			{
-				ForwardDeclarations.Add(declaration);
+				if (namespaceObj == null || namespaceObj.IsGlobal)
+				{
+					ForwardDeclarationStrings.Add(declaration);
+				}
+				else
+				{
+					// This is hardly used so just wrap the declaration in the namespace instead of 
+					// trying to group them all together in a multiple line namespace declaration.
+					StringBuilder builder = new();
+					namespaceObj.AppendSingleLine(builder, (builder) => builder.Append(declaration));
+				}
 			}
 		}
 	}

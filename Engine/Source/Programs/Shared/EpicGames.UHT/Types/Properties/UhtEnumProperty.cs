@@ -71,19 +71,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(Enum, true);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			if (Enum.CppForm != UhtEnumCppForm.EnumClass)
+			if (addForwardDeclarations && Enum.CppForm == UhtEnumCppForm.EnumClass)
 			{
-				return null;
+				collector.AddForwardDeclaration(Enum);
 			}
-			return System.String.Format("enum class {0} : {1};", Enum.SourceName, UnderlyingType.ToString().ToLower());
 		}
 
 		/// <inheritdoc/>

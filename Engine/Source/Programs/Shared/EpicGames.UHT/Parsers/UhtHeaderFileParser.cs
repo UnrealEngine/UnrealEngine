@@ -356,14 +356,19 @@ namespace EpicGames.UHT.Parsers
 		public string? RestrictedPreprocessorContext { get; set; } = null;
 
 		/// <summary>
+		/// Depth of the namespaces
+		/// </summary>
+		public int NamespaceDepth => _namespaces.Count;
+
+		/// <summary>
 		/// Stack of current #if states
 		/// </summary>
-		private readonly List<CompilerDirective> _compilerDirectives = new();
+		private readonly List<CompilerDirective> _compilerDirectives = [];
 
 		/// <summary>
 		/// Stack of current #if states saved as part of the preprocessor state
 		/// </summary>
-		private readonly List<CompilerDirective> _savedCompilerDirectives = new();
+		private readonly List<CompilerDirective> _savedCompilerDirectives = [];
 
 		/// <summary>
 		/// Current top of the parsing scopes.  Classes, structures and functions all allocate scopes.
@@ -371,13 +376,24 @@ namespace EpicGames.UHT.Parsers
 		private UhtParsingScope? _topScope = null;
 
 		/// <summary>
+		/// Current namespaces being parsed
+		/// </summary>
+		private readonly List<UhtNamespaceElement> _namespaces = [];
+
+		/// <summary>
+		/// Lookup cache for any namespaces defined in this header.
+		/// </summary>
+		private readonly Dictionary<string, UhtNamespace> _namespaceLookupCache = [];
+
+		/// <summary>
 		/// Parse the given header file
 		/// </summary>
 		/// <param name="headerFile">Header file to parse</param>
+		/// <param name="globalNamespace">Global namespace</param>
 		/// <returns>Parser</returns>
-		public static UhtHeaderFileParser Parse(UhtHeaderFile headerFile)
+		public static UhtHeaderFileParser Parse(UhtHeaderFile headerFile, UhtNamespace globalNamespace)
 		{
-			UhtHeaderFileParser headerParser = new(headerFile);
+			UhtHeaderFileParser headerParser = new(headerFile, globalNamespace);
 			using UhtParsingScope topScope = new(headerParser, headerFile.Session.GetKeywordTable(UhtTableNames.Global));
 			headerParser.ParseStatements();
 
@@ -427,11 +443,13 @@ namespace EpicGames.UHT.Parsers
 			return headerParser;
 		}
 
-		private UhtHeaderFileParser(UhtHeaderFile headerFile)
+		private UhtHeaderFileParser(UhtHeaderFile headerFile, UhtNamespace globalNamespace)
 		{
 			TokenReader = new UhtTokenBufferReader(headerFile, headerFile.Data.Memory);
 			HeaderFile = headerFile;
 			TokenReader.TokenPreprocessor = this;
+			_namespaces.Add(new("", globalNamespace));
+			_namespaceLookupCache.Add("", globalNamespace);
 		}
 
 		/// <summary>
@@ -460,6 +478,41 @@ namespace EpicGames.UHT.Parsers
 				throw new UhtIceException("Attempt to pop a scope that isn't the top scope");
 			}
 			_topScope = scope.ParentScope;
+		}
+
+		/// <summary>
+		/// Add a namespace to the token list
+		/// </summary>
+		/// <param name="token">Namespace being added</param>
+		public void PushNamespace(UhtToken token)
+		{
+			_namespaces.Add(new(token.Value, null));
+		}
+
+		/// <summary>
+		/// Remove the given number of namespaces
+		/// </summary>
+		/// <param name="count"></param>
+		public void PopNamespaces(int count)
+		{
+			if (count > _namespaces.Count)
+			{
+				throw new UhtException(TokenReader, "Mismatch when looking for closing brace");
+			}
+			_namespaces.RemoveRange(_namespaces.Count - count, count);
+		}
+
+		/// <summary>
+		/// Returns the currently active namespace
+		/// </summary>
+		/// <returns></returns>
+		public UhtNamespace GetNamespace()
+		{
+			if (_topScope == null)
+			{
+				throw new UhtIceException("Expected a top scope");
+			}
+			return _topScope.Session.GetNamespace(_namespaces, _namespaceLookupCache);
 		}
 
 		/// <summary>

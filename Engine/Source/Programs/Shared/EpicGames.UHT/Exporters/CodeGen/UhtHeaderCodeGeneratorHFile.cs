@@ -98,14 +98,44 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
+				StringComparerUE compareUE = StringComparerUE.OrdinalIgnoreCase;
 				if (HeaderFile.References.ForwardDeclarations.Count > 0)
 				{
-					string[] sorted = new string[HeaderFile.References.ForwardDeclarations.Count];
-					int index = 0;
-					foreach (string forwardDeclaration in HeaderFile.References.ForwardDeclarations)
+					UhtField[] sorted = [.. HeaderFile.References.ForwardDeclarations];
+					Array.Sort(sorted, (x, y) =>
 					{
-						sorted[index++] = forwardDeclaration;
+					
+						int compare;
+						compare = compareUE.Compare(x.Namespace.FullSourceName, y.Namespace.FullSourceName);
+						if (compare != 0)
+						{
+							return compare;
+						}
+
+						compare = compareUE.Compare(x.EngineClassName, y.EngineClassName);
+						if (compare != 0)
+						{
+							return compare;
+						}
+
+						return compareUE.Compare(x.SourceName, y.SourceName);
+					});
+
+					for (int index = 0; index < sorted.Length;)
+					{
+						UhtNamespace namespaceObj = sorted[index].Namespace;
+						namespaceObj.AppendMultipleLines(builder, (builder) =>
+						{
+							for (; index < sorted.Length && sorted[index].Namespace == namespaceObj; index++)
+							{
+								builder.AppendForwardDeclaration(sorted[index]).Append("\r\n");
+							}
+						});
 					}
+				}
+				if (HeaderFile.References.ForwardDeclarationStrings.Count > 0)
+				{
+					string[] sorted = [.. HeaderFile.References.ForwardDeclarationStrings];
 					Array.Sort(sorted, StringComparerUE.OrdinalIgnoreCase);
 					builder.Append("\r\n");
 					foreach (string forwardDeclaration in sorted)
@@ -448,6 +478,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendScriptStruct(StringBuilder builder, UhtScriptStruct scriptStruct)
 		{
+			builder.Append("struct Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics;\r\n");
+
 			AppendRigVmStructInfoDefine(builder, scriptStruct);
 			
 			if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
@@ -649,7 +681,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				// For back compat we still need to forward declare the struct here
-				builder.Append("struct ").Append(scriptStruct.SourceName).Append(";\r\n");
+				AppendForwardDeclarationWithNamespace(builder, scriptStruct);
 
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
@@ -828,7 +860,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendSerializer(builder, classObj, api, UhtSerializerArchiveType.StructuredArchiveRecord, "DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
 			}
 
-			// Declaration of globla function fetching UClass of type
+			// Declaration of global function fetching UClass of type
+			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
+			{
+				builder.Append("struct ").Append(ObjectInfos[classObj.ObjectTypeIndex].RegisteredSingletonName).Append("_Statics;\r\n");
+			}
 			builder.Append(classObj.Module.Api).Append("UClass* ").Append(ObjectInfos[classObj.ObjectTypeIndex].UnregisteredSingletonName).Append("();\r\n\r\n");
 
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
@@ -917,7 +953,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			// For back compat we still need to forward declare the class here
-			builder.Append("class ").Append(classObj.SourceName).Append(";\r\n");
+			AppendForwardDeclarationWithNamespace(builder, classObj);
 			
 			// Verse declarations
 			if (classObj.IsVerseField)
@@ -1552,7 +1588,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			
 			builder.Append('\t').Append("static UClass* GetPrivateStaticClass(); \\\r\n");
-			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ").Append(info.UnregisteredSingletonName).Append("(); \\\r\n");
+			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ::").Append(info.UnregisteredSingletonName).Append("(); \\\r\n");
 
 			builder.Append("public: \\\r\n");
 
@@ -1918,6 +1954,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
 			}
 			return builder;
+		}
+
+		private static StringBuilder AppendForwardDeclarationWithNamespace(StringBuilder builder, UhtField field)
+		{
+			return field.Namespace.AppendSingleLine(builder, (builder) => builder.AppendForwardDeclaration(field));
 		}
 
 		#region Enum helper methods

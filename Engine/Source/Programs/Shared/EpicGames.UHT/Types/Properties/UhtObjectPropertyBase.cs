@@ -487,16 +487,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(Class, false);
 			collector.AddCrossModuleReference(MetaClass, false);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			return $"class {Class.SourceName};";
+			if (addForwardDeclarations)
+			{
+				collector.AddForwardDeclaration(Class);
+			}
 		}
 
 		/// <inheritdoc/>
@@ -596,7 +595,7 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					builder.Append(Class.SourceName);
+					builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName);
 					if (!isIsWrappedType)
 					{
 						builder.Append('*');
@@ -605,19 +604,28 @@ namespace EpicGames.UHT.Types
 
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TObjectPtrClass:
-					builder.Append("TObjectPtr<").Append(Class.SourceName).Append('>');
+					builder.Append("TObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TSoftObjectPtr:
-					builder.Append("TSoftObjectPtr<").Append(Class.SourceName).Append('>');
+					builder.Append("TSoftObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TSoftClassPtr:
-					builder.Append("TSoftObjectPtr<").Append(Class.SourceName).Append('>');
+					builder.Append("TSoftObjectPtr<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TSubclassOf:
-					builder.Append("TSubclassOf<").Append(MetaClass != null ? MetaClass.SourceName : "UClass").Append('>');
+					builder.Append("TSubclassOf<");
+					if (MetaClass != null)
+					{
+						builder.Append(MetaClass.Namespace.FullSourceName).Append(MetaClass.SourceName);
+					}
+					else
+					{
+						builder.Append("UClass");
+					}
+					builder.Append('>');
 					break;
 
 				case UhtObjectCppForm.VerseType:
@@ -629,15 +637,15 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtObjectCppForm.VerseSubtype:
-					builder.Append("verse::subtype<").Append(Class.SourceName).Append('>');
+					builder.Append("verse::subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.VerseCastableSubtype:
-					builder.Append("verse::castable_subtype<").Append(Class.SourceName).Append('>');
+					builder.Append("verse::castable_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append("TInterfaceInstance<").AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
+					builder.Append("TInterfaceInstance<").Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
 					break;
 
 				default:

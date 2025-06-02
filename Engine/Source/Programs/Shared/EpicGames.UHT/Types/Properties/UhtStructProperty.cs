@@ -98,19 +98,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(ScriptStruct, true);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			if (ScriptStruct.IsCoreType)
+			if (addForwardDeclarations && !ScriptStruct.IsCoreType)
 			{
-				return null;
+				collector.AddForwardDeclaration(ScriptStruct);
 			}
-			return $"struct {ScriptStruct.SourceName};";
 		}
 
 		/// <inheritdoc/>
@@ -524,13 +519,17 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
-			if (TemplateArgumentStruct.IsCoreType)
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
+			if (addForwardDeclarations && !TemplateArgumentStruct.IsCoreType)
 			{
-				return null;
+				if (RootProperty.Outer is UhtField outerField)
+				{
+					collector.AddForwardDeclaration(TemplateArgumentStruct);
+					collector.AddForwardDeclaration(outerField.Namespace, $"template struct {TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>;");
+				}
 			}
-			return $"struct {TemplateArgumentStruct.SourceName};\r\ntemplate struct {TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>;";
 		}
 
 		/// <inheritdoc/>
@@ -628,18 +627,21 @@ namespace EpicGames.UHT.Types
 				tokenReader.Require('<');
 			}
 
-			UhtToken identifier = new();
+			UhtTokenList? identifier = null;
 			tokenReader
 				.Optional("struct")
 				.Optional("class")
-				.RequireIdentifier((ref UhtToken token) => { identifier = token; });
-
-			args.Config.RedirectTypeIdentifier(ref identifier);
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList token) => { identifier = token; });
+			if (identifier == null)
+			{
+				throw new UhtIceException("Expected an identifier list");
+			}
+			identifier.RedirectTypeIdentifier(args.Config);
 
 			UhtStructProperty instancedStructProperty = new UhtStructProperty(propertySettings, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
-			UhtType? foundType = propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.TypesMask, ref identifier);
+			UhtType? foundType = propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.TypesMask, identifier);
 			if (foundType is UhtStruct foundStruct)
 			{
 				if (foundStruct.IsChildOf(args.Session.UObject))
@@ -658,7 +660,7 @@ namespace EpicGames.UHT.Types
 			else
 			{
 				// It's a primitive or unknown type.
-				rootSettings.MetaData.Add(RefTypeName, identifier.ToString());
+				rootSettings.MetaData.Add(RefTypeName, identifier.Join("::"));
 			}
 
 			if (isRefToArray)

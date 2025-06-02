@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -515,9 +516,10 @@ namespace EpicGames.UHT.Types
 		/// Construct a new instance of the class
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
 		/// <param name="outer">The outer type</param>
 		/// <param name="lineNumber">Line number where class begins</param>
-		public UhtClass(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
+		public UhtClass(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 			ClassWithin = this;
 		}
@@ -584,7 +586,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
-		public List<UhtToken>? VerseInterfaceIdentifiers { get; set; } = null;
+		public List<UhtToken[]>? VerseInterfaceIdentifiers { get; set; } = null;
 
 		private static readonly List<UhtClass> s_emptyVerseInterfaces = new();
 		private List<UhtClass>? _verseInterfaces = null;
@@ -1349,6 +1351,12 @@ namespace EpicGames.UHT.Types
 					}
 				}
 			}
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendForwardDeclaration(StringBuilder builder)
+		{
+			return builder.Append($"class {SourceName};");
 		}
 
 		/// <summary>
@@ -2178,11 +2186,10 @@ namespace EpicGames.UHT.Types
 		{
 			if (VerseInterfaceIdentifiers != null)
 			{
-				foreach (UhtToken identifier in VerseInterfaceIdentifiers)
+				foreach (UhtToken[] identifier in VerseInterfaceIdentifiers)
 				{
 					// We really only case about interfaces, but we can also handle structs
-					UhtToken scratch = identifier;
-					UhtClass? verseInterface = (UhtClass?)FindType(UhtFindOptions.Class | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, ref scratch);
+					UhtClass? verseInterface = (UhtClass?)FindType(UhtFindOptions.Class | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, identifier);
 					if (verseInterface != null)
 					{
 						_verseInterfaces ??= new List<UhtClass>();
@@ -2190,7 +2197,8 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						this.LogError($"Verse interface {identifier.Value} not found");
+						string fullIdentifier = String.Join("::", identifier.Select(x => x.Value));
+						this.LogError($"Verse interface {fullIdentifier} not found");
 					}
 				}
 			}

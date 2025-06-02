@@ -731,6 +731,12 @@ namespace EpicGames.UHT.Types
 		[JsonIgnore]
 		public override string EngineNamePrefix => IsVerseField ? "" : (Session.Config!.IsStructWithTPrefix(EngineName) ? "T" : "F");
 
+		/// <summary>
+		/// In certain cases (usually with NoExportTypes), a locally generated version of the structures is created and we do code 
+		/// generation based on it.  In such cases, we can't use the namespace.
+		/// </summary>
+		public string NamespaceExportName => !ScriptStructFlags.HasAnyFlags(EStructFlags.Native) && !IsAlwaysAccessible ? "" : Namespace.FullSourceName;
+
 		///<inheritdoc/>
 		[JsonIgnore]
 		protected override UhtSpecifierValidatorTable? SpecifierValidatorTable => Session.GetSpecifierValidatorTable(UhtTableNames.ScriptStruct);
@@ -745,9 +751,10 @@ namespace EpicGames.UHT.Types
 		/// Construct a new script struct
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
 		/// <param name="outer">Outer type</param>
 		/// <param name="lineNumber">Line number of the definition</param>
-		public UhtScriptStruct(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
+		public UhtScriptStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 		}
 
@@ -974,6 +981,12 @@ namespace EpicGames.UHT.Types
 			{
 				builder.Append("(t)");
 			}
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendForwardDeclaration(StringBuilder builder)
+		{
+			return builder.Append($"struct {SourceName};");
 		}
 
 		/// <inheritdoc/>

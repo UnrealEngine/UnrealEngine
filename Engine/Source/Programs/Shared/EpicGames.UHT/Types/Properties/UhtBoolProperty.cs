@@ -185,7 +185,7 @@ namespace EpicGames.UHT.Types
 			{
 				builder.AppendTabs(tabs).Append("void ").AppendNameDef(context, name, nameSuffix).Append("_SetBit(void* Obj)\r\n");
 				builder.AppendTabs(tabs).Append("{\r\n");
-				builder.AppendTabs(tabs + 1).Append("((").Append(context.OuterStructSourceName).Append("*)Obj)->").Append(SourceName).Append(" = 1;\r\n");
+				builder.AppendTabs(tabs + 1).Append("((").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append("*)Obj)->").Append(SourceName).Append(" = 1;\r\n");
 				builder.AppendTabs(tabs).Append("}\r\n");
 			}
 
@@ -200,7 +200,7 @@ namespace EpicGames.UHT.Types
 			if (Outer == context.OuterStruct)
 			{
 				builder
-					.Append("sizeof(").Append(context.OuterStructSourceName).Append("), ")
+					.Append("sizeof(").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append("), ")
 					.Append('&').AppendNameDef(context, name, nameSuffix).Append("_SetBit, ");
 			}
 			else

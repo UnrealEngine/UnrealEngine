@@ -640,6 +640,11 @@ namespace EpicGames.UHT.Types
 		public UhtStruct OuterStruct { get; }
 
 		/// <summary>
+		/// The outer/owning structure namespace name.  In some cases, this can differ from the OuterStruct.Namespace.FullName
+		/// </summary>
+		public string OuterStructNamespaceName { get; }
+
+		/// <summary>
 		/// The outer/owning structure source name.  In some cases, this can differ from the OuterStruct.SourceName
 		/// </summary>
 		public string OuterStructSourceName { get; }
@@ -1420,7 +1425,7 @@ namespace EpicGames.UHT.Types
 				}
 				else
 				{
-					builder.Append("STRUCT_OFFSET(").Append(context.OuterStructSourceName).Append(", ").Append(SourceName).Append("), ");
+					builder.Append("STRUCT_OFFSET(").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append(", ").Append(SourceName).Append("), ");
 				}
 			}
 			return builder;
@@ -2122,11 +2127,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
-			CollectReferencesInternal(collector, false);
-			if (PropertyFlags.HasAnyFlags(EPropertyFlags.ParmFlags))
-			{
-				collector.AddForwardDeclaration(GetForwardDeclarations());
-			}
+			CollectReferencesInternal(collector, PropertyFlags.HasAnyFlags(EPropertyFlags.ParmFlags), false);
 		}
 
 		/// <summary>
@@ -2134,20 +2135,10 @@ namespace EpicGames.UHT.Types
 		/// collect the contained property's references.
 		/// </summary>
 		/// <param name="collector">Reference collector</param>
+		/// <param name="addForwardDeclarations">If true, forward declarations should be added</param>
 		/// <param name="isTemplateProperty">If true, this is a property in a container</param>
-		public virtual void CollectReferencesInternal(IUhtReferenceCollector collector, bool isTemplateProperty)
+		public virtual void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
-		}
-
-		/// <summary>
-		/// Return a string of all the forward declarations.
-		/// This method should be removed once C++ UHT is removed.
-		/// This information can be collected via CollectReferences.
-		/// </summary>
-		/// <returns></returns>
-		public virtual string? GetForwardDeclarations()
-		{
-			return null;
 		}
 
 		/// <summary>
@@ -2156,7 +2147,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Type enumerator</returns>
 		public virtual IEnumerable<UhtType> EnumerateReferencedTypes()
 		{
-			return Enumerable.Empty<UhtType>();
+			return [];
 		}
 		#endregion
 

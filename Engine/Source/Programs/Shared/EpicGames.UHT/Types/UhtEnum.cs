@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -219,12 +220,29 @@ namespace EpicGames.UHT.Types
 		/// Construct a new enumeration
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
 		/// <param name="outer">Outer type</param>
 		/// <param name="lineNumber">Line number of declaration</param>
-		public UhtEnum(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
+		public UhtEnum(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 			MetaData.KeyConversion = this;
 			EnumValues = new List<UhtEnumValue>();
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendForwardDeclaration(StringBuilder builder)
+		{
+			switch (CppForm)
+			{
+				case UhtEnumCppForm.EnumClass:
+					{
+						UhtEnumUnderlyingType underlyingType = UnderlyingType != UhtEnumUnderlyingType.Unspecified ? UnderlyingType : UhtEnumUnderlyingType.Int32;
+						builder.Append($"enum class {SourceName} : {underlyingType.ToString().ToLower()};");
+					}
+					break;
+				// no support for other types ATM
+			}
+			return builder;
 		}
 
 		/// <summary>

@@ -111,16 +111,10 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
-			ValueProperty.CollectReferencesInternal(collector, true);
-			KeyProperty.CollectReferencesInternal(collector, true);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			return $"{KeyProperty.GetForwardDeclarations()} {ValueProperty.GetForwardDeclarations()}";
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
+			KeyProperty.CollectReferencesInternal(collector, addForwardDeclarations, true);
 		}
 
 		/// <inheritdoc/>

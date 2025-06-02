@@ -247,6 +247,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// <returns>Token list</returns>
 		public static UhtTokenList GetCppIdentifier(this IUhtTokenReader tokenReader, UhtCppIdentifierOptions options = UhtCppIdentifierOptions.None)
 		{
+			tokenReader.Optional("::");
 			UhtToken token = tokenReader.GetIdentifier();
 			return tokenReader.GetCppIdentifier(ref token, options);
 		}

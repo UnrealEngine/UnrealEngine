@@ -273,6 +273,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							uint hash = ObjectInfos[scriptStruct.ObjectTypeIndex].Hash;
 							builder
 								.Append("\t\t{ ")
+								.Append(scriptStruct.Namespace.FullSourceName)
 								.Append(scriptStruct.SourceName)
 								.Append("::StaticStruct, Z_Construct_UScriptStruct_")
 								.Append(scriptStruct.SourceName)
@@ -281,6 +282,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("\"), &Z_Registration_Info_UScriptStruct_")
 								.Append(scriptStruct.SourceName)
 								.Append(", CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof(")
+								.Append(scriptStruct.NamespaceExportName)
 								.Append(scriptStruct.SourceName)
 								.Append($"), {hash}U) }},\r\n");
 							combinedHash = HashCombine(combinedHash, hash);
@@ -296,12 +298,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("\t\t{ Z_Construct_UClass_")
 								.Append(classObj.SourceName)
 								.Append(", ")
+								.Append(classObj.Namespace.FullSourceName)
 								.Append(classObj.SourceName)
 								.Append("::StaticClass, TEXT(\"")
 								.Append(classObj.IsVerseField ? classObj.EngineName : classObj.SourceName)
 								.Append("\"), &Z_Registration_Info_UClass_")
 								.Append(classObj.SourceName)
 								.Append(", CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof(")
+								.Append(classObj.Namespace.FullSourceName)
 								.Append(classObj.SourceName)
 								.Append($"), {hash}U) }},\r\n");
 							combinedHash = HashCombine(combinedHash, hash);
@@ -477,7 +481,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							keyName = value.Name.ToString();
 						}
-						builder.Append("\t\t{ ").AppendUTF8LiteralString(keyName).Append(", (int64)").Append(value.Name).Append(" },\r\n");
+						builder.Append("\t\t{ ").AppendUTF8LiteralString(keyName).Append(", (int64)").Append(enumObj.Namespace.FullSourceName).Append(value.Name).Append(" },\r\n");
 						++enumIndex;
 					}
 					builder.Append("\t};\r\n");
@@ -570,7 +574,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				// Outer singleton
 				builder.Append("static FStructRegistrationInfo ").Append(registrationName).Append(";\r\n");
-				builder.Append("class UScriptStruct* ").Append(scriptStruct.SourceName).Append("::StaticStruct()\r\n");
+				builder.Append("class UScriptStruct* ").Append(scriptStruct.Namespace.FullSourceName).Append(scriptStruct.SourceName).Append("::StaticStruct()\r\n");
 				builder.Append("{\r\n");
 				builder.Append("\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
 				builder.Append("\t{\r\n");
@@ -675,7 +679,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(CodeGenerator, scriptStruct, scriptStruct.SourceName, staticsName);
+			PropertyMemberContextImpl context = new(CodeGenerator, scriptStruct, staticsName);
 			UhtUsedDefineScopes<UhtProperty> properties = new(scriptStruct.Properties);
 
 			// Declare the statics structure
@@ -686,8 +690,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				foreach (UhtScriptStruct noExportStruct in noExportStructs)
 				{
 					AppendMirrorsForNoexportStruct(builder, noExportStruct, 1);
-					builder.Append("\tstatic_assert(sizeof(").Append(noExportStruct.SourceName).Append(") < MAX_uint16);\r\n");
-					builder.Append("\tstatic_assert(alignof(").Append(noExportStruct.SourceName).Append(") < MAX_uint8);\r\n");
+					builder.Append("\tstatic_assert(sizeof(").Append(noExportStruct.NamespaceExportName).Append(noExportStruct.SourceName).Append(") < MAX_uint16);\r\n");
+					builder.Append("\tstatic_assert(alignof(").Append(noExportStruct.NamespaceExportName).Append(noExportStruct.SourceName).Append(") < MAX_uint8);\r\n");
 				}
 
 				// Meta data
@@ -701,7 +705,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("\tstatic void* NewStructOps()\r\n");
 					builder.Append("\t{\r\n");
-					builder.Append("\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<").Append(scriptStruct.SourceName).Append(">();\r\n");
+					builder.Append("\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">();\r\n");
 					builder.Append("\t}\r\n");
 				}
 				builder.Append("\tstatic const UECodeGen_Private::").AppendStructParamsType(scriptStruct).Append(" StructParams;\r\n");
@@ -730,8 +734,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append('\t').AppendUTF8LiteralString(scriptStruct.EngineName).Append(",\r\n");
 				builder.AppendArrayPtrLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 1, ",\r\n");
 				builder.AppendArrayCountLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 1, ",\r\n");
-				builder.Append("\tsizeof(").Append(scriptStruct.SourceName).Append("),\r\n");
-				builder.Append("\talignof(").Append(scriptStruct.SourceName).Append("),\r\n");
+				builder.Append("\tsizeof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
+				builder.Append("\talignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
 				builder.Append("\tRF_Public|RF_Transient|RF_MarkAsNative,\r\n");
 				builder.Append($"\tEStructFlags(0x{(uint)(scriptStruct.ScriptStructFlags & ~EStructFlags.ComputedFlags):X8}),\r\n");
 				builder.Append('\t').AppendMetaDataParams(scriptStruct, staticsName, MetaDataParamsName).Append("\r\n");
@@ -813,6 +817,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder
 						.Append(methodInfo.ReturnType)
 						.Append(' ')
+						.Append(scriptStruct.Namespace.FullSourceName)
 						.Append(scriptStruct.SourceName)
 						.Append("::")
 						.Append(methodInfo.Name)
@@ -841,6 +846,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder
 						.Append(methodInfo.ReturnType)
 						.Append(' ')
+						.Append(scriptStruct.Namespace.FullSourceName)
 						.Append(scriptStruct.SourceName)
 						.Append("::")
 						.Append(methodInfo.Name)
@@ -926,7 +932,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(CodeGenerator, function, eventParameters, staticsName);
+			PropertyMemberContextImpl context = new(CodeGenerator, function, "", eventParameters, staticsName);
 			UhtUsedDefineScopes<UhtProperty> properties = new(function.Properties);
 
 			// Statics declaration
@@ -1174,7 +1180,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isRpc)
 				{
-					builder.Append("DEFINE_FUNCTION(").AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.UnMarshalAndCallName).Append(")\r\n");
+					builder.Append("DEFINE_FUNCTION(").Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.UnMarshalAndCallName).Append(")\r\n");
 					builder.Append("{\r\n");
 					AppendFunctionThunk(builder, function);
 					builder.Append("}\r\n");
@@ -1218,7 +1224,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(isSuspends ? "TVerseTask<void> " : "void ");
 			}
 
-			builder.AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
+			builder.Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
 			bool needsComma = false;
 			foreach (UhtType type in function.ParameterProperties.Span)
 			{
@@ -1800,11 +1806,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					switch (GetConstructorType(classObj))
 					{
 						case ConstructorType.ObjectInitializer:
-							builder.Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}\r\n");
+							builder.Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}\r\n");
 							break;
 
 						case ConstructorType.Default:
-							builder.Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("() {}\r\n");
+							builder.Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("() {}\r\n");
 							break;
 					}
 				}
@@ -1812,12 +1818,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasCustomVTableHelperConstructor))
 			{
-				builder.Append("DEFINE_VTABLE_PTR_HELPER_CTOR(").Append(classObj.SourceName).Append(");\r\n");
+				builder.Append($"DEFINE_VTABLE_PTR_HELPER_CTOR_NS({classObj.Namespace.FullSourceName}, {classObj.SourceName});\r\n");
 			}
 
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasDestructor) && !classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
-				builder.Append(classObj.SourceName).Append("::~").Append(classObj.SourceName).Append("() {}\r\n");
+				builder.Append($"{classObj.Namespace.FullSourceName}{classObj.SourceName}::~{classObj.SourceName}() {{}}\r\n");
 			}
 
 			AppendFieldNotify(builder, classObj);
@@ -1873,7 +1879,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 					{
 						string getterCallText = property.Getter ?? "Get" + property.SourceName;
-						builder.AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append(classObj.SourceName).Append("::").Append(getterCallText).Append("() const\r\n");
+						builder.AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(getterCallText).Append("() const\r\n");
 						builder.Append("{\r\n");
 						builder.Append("\treturn ").Append(property.SourceName).Append(";\r\n");
 						builder.Append("}\r\n");
@@ -1881,7 +1887,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
 					{
 						string setterCallText = property.Setter ?? "Set" + property.SourceName;
-						builder.Append("void ").Append(classObj.SourceName).Append("::").Append(setterCallText).Append('(').AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append(")\r\n");
+						builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(setterCallText).Append('(').AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append(")\r\n");
 						builder.Append("{\r\n");
 						// @todo: setter defn
 						builder.Append("}\r\n");
@@ -1897,7 +1903,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 					{
-						builder.Append("void ").Append(classObj.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue)\r\n");
+						builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue)\r\n");
 						builder.Append("{\r\n");
 						using (UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.Standard, property.DefineScope))
 						{
@@ -1961,7 +1967,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 					{
-						builder.Append("void ").Append(classObj.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue)\r\n");
+						builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue)\r\n");
 						builder.Append("{\r\n");
 						using (UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.Standard, property.DefineScope))
 						{
@@ -2042,7 +2048,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (!classObj.SerializerArchiveType.HasAnyFlags(serializerType))
 			{
 				builder.AppendScoped(UhtDefineScopeNames.Standard, classObj.SerializerDefineScope,
-					builder => builder.Append(macroText).Append('(').Append(classObj.SourceName).Append(")\r\n"));
+					builder => builder.Append(macroText).Append('(').Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append(")\r\n"));
 			}
 			return builder;
 		}
@@ -2055,19 +2061,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			string registrationName = $"Z_Registration_Info_UClass_{classObj.SourceName}";
 			string[]? sparseDataTypes = classObj.MetaData.GetStringArray(UhtNames.SparseClassDataTypes);
 
-			PropertyMemberContextImpl context = new(CodeGenerator, classObj, classObj.SourceName, staticsName);
+			PropertyMemberContextImpl context = new(CodeGenerator, classObj, staticsName);
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
 			// This block of code is the contents of IMPLEMENT_CLASS_NO_AUTO_REGISTRATION 
 			builder.Append("FClassRegistrationInfo ").Append(registrationName).Append(";\r\n");
-			builder.Append("UClass* ").Append(classObj.SourceName).Append("::GetPrivateStaticClass()\r\n");
+			builder.Append("UClass* ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::GetPrivateStaticClass()\r\n");
 			builder.Append("{\r\n");
-			builder.Append("\tusing TClass = ").Append(classObj.SourceName).Append(";\r\n");
+			builder.Append("\tusing TClass = ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append(";\r\n");
 			builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
 			builder.Append("\t{\r\n");
 			builder.Append("\t\t").Append(classObj.IsVerseField ? "Verse::CodeGen::Private::ConstructUVerseClassNoInit" : "GetPrivateStaticClassBody").Append("(\r\n");
-			builder.Append("\t\t\tStaticPackage(),\r\n");
+			builder.Append("\t\t\tTClass::StaticPackage(),\r\n");
 			builder.Append("\t\t\tTEXT(\"").Append(classObj.EngineName).Append("\"),\r\n");
 			builder.Append("\t\t\t").Append(registrationName).Append(".InnerSingleton,\r\n");
 			builder.Append("\t\t\tStaticRegisterNatives").Append(classObj.SourceName).Append(",\r\n");
@@ -2093,7 +2099,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("UClass* ").Append(GetSingletonName(classObj, false)).Append("()\r\n");
 				builder.Append("{\r\n");
-				builder.Append("\treturn ").Append(classObj.SourceName).Append("::GetPrivateStaticClass();\r\n");
+				builder.Append("\treturn ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::GetPrivateStaticClass();\r\n");
 				builder.Append("}\r\n");
 			}
 
@@ -2141,7 +2147,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append("\tstatic constexpr FCppClassTypeInfoStatic StaticCppClassTypeInfo = {\r\n");
-				builder.Append("\t\tTCppClassTypeTraits<").AppendClassSourceNameOrInterfaceName(classObj).Append(">::IsAbstract,\r\n");
+				builder.Append("\t\tTCppClassTypeTraits<").Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append(">::IsAbstract,\r\n");
 				builder.Append("\t};\r\n");
 
 				builder.Append("\tstatic const UECodeGen_Private::").AppendClassParamsType(classObj).Append(" ClassParams;\r\n");
@@ -2191,7 +2197,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("\t{\r\n");
 				}
-				builder.Append("\t&").Append(classObj.SourceName).Append("::StaticClass,\r\n");
+				builder.Append("\t&").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::StaticClass,\r\n");
 				if (classObj.Config.Length > 0)
 				{
 					builder.Append('\t').AppendUTF8LiteralString(classObj.Config).Append(",\r\n");
@@ -2346,7 +2352,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendNatives(StringBuilder builder, UhtClass classObj)
 		{
-			builder.Append("void ").Append(classObj.SourceName).Append("::StaticRegisterNatives").Append(classObj.SourceName).Append("()\r\n");
+			builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::StaticRegisterNatives").Append(classObj.SourceName).Append("()\r\n");
 			builder.Append("{\r\n");
 
 			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions.Where(
@@ -2579,18 +2585,30 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			private readonly UhtCodeGenerator _codeGenerator;
 			private readonly UhtStruct _outerStruct;
+			private readonly string _outerStructNamespaceName;
 			private readonly string _outerStructSourceName;
 			private readonly string _staticsName;
 
-			public PropertyMemberContextImpl(UhtCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructSourceName, string staticsName)
+			public PropertyMemberContextImpl(UhtCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructNamespaceName, string outerStructSourceName, string staticsName)
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
 				_staticsName = staticsName;
-				_outerStructSourceName = outerStructSourceName.Length == 0 ? outerStruct.SourceName : outerStructSourceName;
+				_outerStructNamespaceName = outerStructNamespaceName;
+				_outerStructSourceName = outerStructSourceName;
+			}
+
+			public PropertyMemberContextImpl(UhtCodeGenerator codeGenerator, UhtStruct outerStruct, string staticsName)
+			{
+				_codeGenerator = codeGenerator;
+				_outerStruct = outerStruct;
+				_staticsName = staticsName;
+				_outerStructNamespaceName = _outerStruct is UhtScriptStruct scriptStruct ? scriptStruct.NamespaceExportName : _outerStruct.Namespace.FullSourceName;
+				_outerStructSourceName = _outerStruct.SourceName;
 			}
 
 			public UhtStruct OuterStruct => _outerStruct;
+			public string OuterStructNamespaceName => _outerStructNamespaceName;
 			public string OuterStructSourceName => _outerStructSourceName;
 			public string StaticsName => _staticsName;
 			public string NamePrefix => "NewProp_";

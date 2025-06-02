@@ -76,20 +76,22 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
+		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
+			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			collector.AddCrossModuleReference(InterfaceClass, false);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			UhtClass? exportClass = InterfaceClass;
-			while (exportClass != null && !exportClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
+			if (addForwardDeclarations)
 			{
-				exportClass = exportClass.SuperClass;
+				UhtClass? exportClass = InterfaceClass;
+				while (exportClass != null && !exportClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
+				{
+					exportClass = exportClass.SuperClass;
+				}
+				if (exportClass != null)
+				{
+					collector.AddForwardDeclaration(exportClass);
+				}
 			}
-			return exportClass != null ? $"class {exportClass.SourceName};" : null;
 		}
 
 		/// <inheritdoc/>

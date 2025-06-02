@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Enumeration;
@@ -907,14 +908,14 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public UhtEnum? EVerseNativeCallResult { get; set; } = null;
 
-		private readonly List<UhtModule> _modules = new();
-		private readonly List<UhtHeaderFile> _headerFiles = new();
-		private readonly List<UhtHeaderFile> _sortedHeaderFiles = new();
+		private readonly List<UhtModule> _modules = [];
+		private readonly List<UhtHeaderFile> _headerFiles = [];
+		private readonly List<UhtHeaderFile> _sortedHeaderFiles = [];
 		private readonly Dictionary<string, UhtHeaderFile> _headerFileDictionary = new(StringComparer.OrdinalIgnoreCase);
 		private readonly Lazy<EngineVersion> _engineVersion;
 		private long _errorCount = 0;
 		private long _warningCount = 0;
-		private readonly List<UhtMessage> _messages = new();
+		private readonly List<UhtMessage> _messages = [];
 		private Task? _messageTask = null;
 		private UhtClass? _uobject = null;
 		private UhtClass? _uclass = null;
@@ -929,9 +930,10 @@ namespace EpicGames.UHT.Utils
 		private bool _symbolTablePopulated = false;
 		private Task? _referenceDeleteTask = null;
 		private readonly Dictionary<string, bool> _exporterStates = new(StringComparer.OrdinalIgnoreCase);
-		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = new();
-		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = new();
+		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
+		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
 		private JsonDocument? _projectJson = null;
+		private readonly ConcurrentDictionary<string, UhtNamespace> _namespaces = [];
 
 		/// <summary>
 		/// The number of errors
@@ -1451,25 +1453,21 @@ namespace EpicGames.UHT.Utils
 		{
 			ValidateFindOptions(options);
 
-			if (identifiers.Next != null && identifiers.Next.Next != null)
+			// UHT uses a grossly primitive method of resolving namespaces.  We just look at the last two tokens and assume the type will match
+			UhtTokenList lookupIdentifiers = identifiers;
+			while (lookupIdentifiers.Next != null && lookupIdentifiers.Next.Next != null)
 			{
-				if (messageSite != null)
-				{
-					//messageSite.LogError(lineNumber, "UnrealHeaderTool only supports C++ identifiers of two or less identifiers");
-					string fullIdentifier = identifiers.Join("::");
-					FindTypeError(messageSite, lineNumber, options, fullIdentifier);
-					return null;
-				}
+				lookupIdentifiers = lookupIdentifiers.Next;
 			}
 
 			UhtType? type;
-			if (identifiers.Next != null)
+			if (lookupIdentifiers.Next != null)
 			{
-				type = FindTypeTwoNamesInternal(startingType, options, identifiers.Token.Value.ToString(), identifiers.Next.Token.Value.ToString());
+				type = FindTypeTwoNamesInternal(startingType, options, lookupIdentifiers.Token.Value.ToString(), lookupIdentifiers.Next.Token.Value.ToString());
 			}
 			else
 			{
-				type = FindTypeInternal(startingType, options, identifiers.Token.Value.ToString());
+				type = FindTypeInternal(startingType, options, lookupIdentifiers.Token.Value.ToString());
 			}
 
 			if (type == null && messageSite != null)
@@ -1497,29 +1495,20 @@ namespace EpicGames.UHT.Utils
 			{
 				throw new UhtIceException("Empty identifier array");
 			}
-			if (identifiers.Length > 3 || (identifiers.Length > 1 && !identifiers[1].Value.Span.Equals("::", StringComparison.Ordinal)))
-			{
-				if (messageSite != null)
-				{
-					string fullIdentifier = String.Join(null, identifiers);
-					FindTypeError(messageSite, lineNumber, options, fullIdentifier);
-				}
-				return null;
-			}
 
 			UhtType? type;
-			if (identifiers.Length == 3)
+			if (identifiers.Length > 1)
 			{
-				type = FindTypeTwoNamesInternal(startingType, options, identifiers[0].Value.ToString(), identifiers[2].Value.ToString());
+				type = FindTypeTwoNamesInternal(startingType, options, identifiers[^2].Value.ToString(), identifiers[^1].Value.ToString());
 			}
 			else
 			{
-				type = FindTypeInternal(startingType, options, identifiers[0].Value.ToString());
+				type = FindTypeInternal(startingType, options, identifiers[^1].Value.ToString());
 			}
 
 			if (type == null && messageSite != null)
 			{
-				string fullIdentifier = String.Join("::", identifiers);
+				string fullIdentifier = String.Join("::", identifiers.Select(x => x.Value));
 				FindTypeError(messageSite, lineNumber, options, fullIdentifier);
 			}
 			return type;
@@ -1548,7 +1537,7 @@ namespace EpicGames.UHT.Utils
 					UhtType? type = FindTypeInternal(startingType, subOptions, firstName);
 					if (type == null)
 					{
-						return null;
+						return FindTypeInternal(startingType, options, secondName);
 					}
 					if (type is UhtEnum)
 					{
@@ -1567,8 +1556,8 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 
-				// We can't match anything at this point
-				return null;
+				// Just try to match the second name normally
+				return FindTypeInternal(startingType, options, secondName);
 			}
 
 			// Perform the lookup for just a single name
@@ -1690,6 +1679,62 @@ namespace EpicGames.UHT.Utils
 				return headerFile;
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// Get the given namespace
+		/// </summary>
+		/// <param name="namespaceElements">Elements of the namespace</param>
+		/// <param name="headerNamespaceLookupCache">Header file local version of the namespace cache (to avoid locking)</param>
+		/// <returns></returns>
+		/// <exception cref="UhtIceException"></exception>
+		public UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
+		{
+			if (namespaceElements.Count == 0)
+			{
+				throw new UhtIceException("Namespace stack must have at least one element");
+			}
+
+			int index = namespaceElements.Count - 1;
+			if (namespaceElements[index].Namespace != null)
+			{
+				return namespaceElements[index].Namespace!;
+			}
+
+			int firstUnresolved = namespaceElements.FindIndex(x => x.Namespace == null);
+			StringBuilder builder = new();
+			builder.Append(namespaceElements[firstUnresolved - 1].Namespace!.FullSourceName);
+			foreach (UhtNamespaceElement namespaceElement in namespaceElements[firstUnresolved..])
+			{
+				builder.Append(namespaceElement.Name);
+				builder.Append("::");
+			}
+
+			string fullName = builder.ToString();
+			if (headerNamespaceLookupCache.TryGetValue(fullName, out UhtNamespace? namespaceObj))
+			{
+				return namespaceObj;
+			}
+
+			return GetNamespace(namespaceElements, index, builder.ToString(), headerNamespaceLookupCache);
+		}
+
+		private UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, int index, string fullName, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
+		{
+			if (!_namespaces.TryGetValue(fullName, out UhtNamespace? namespaceObj))
+			{
+				if (namespaceElements[index - 1].Namespace == null)
+				{
+					GetNamespace(namespaceElements, index - 1, fullName.Substring(0, fullName.Length - 2 - namespaceElements[index].Name.Length), headerNamespaceLookupCache);
+				}
+				namespaceObj = _namespaces.GetOrAdd(fullName, (x) =>
+				{
+					return new(namespaceElements[index - 1].Namespace, namespaceElements[index].Name.ToString(), fullName, false);
+				});
+			}
+			headerNamespaceLookupCache.Add(fullName, namespaceObj);
+			namespaceElements[index] = new(namespaceElements[index].Name, namespaceObj);
+			return namespaceObj;
 		}
 
 		#region IUHTMessageSource implementation
@@ -2133,10 +2178,12 @@ namespace EpicGames.UHT.Utils
 			}
 
 			Log.Logger.LogTrace("Step - Parse Headers");
+			UhtNamespace globalNamespace = new UhtNamespace(null, "", "", true);
+			_namespaces.TryAdd("", globalNamespace);
 			ForEachHeader(headerFile =>
 			{
 				headerFile.Read();
-				UhtHeaderFileParser.Parse(headerFile);
+				UhtHeaderFileParser.Parse(headerFile, globalNamespace);
 			}, true);
 		}
 

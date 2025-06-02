@@ -87,18 +87,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool templateProperty)
-		{
-			ValueProperty.CollectReferencesInternal(collector, true);
-		}
-
-		/// <inheritdoc/>
-		public override string? GetForwardDeclarations()
-		{
-			return ValueProperty.GetForwardDeclarations();
-		}
-
-		/// <inheritdoc/>
 		public override IEnumerable<UhtType> EnumerateReferencedTypes()
 		{
 			foreach (UhtType type in ValueProperty.EnumerateReferencedTypes())

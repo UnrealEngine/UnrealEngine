@@ -84,7 +84,7 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						builder.Append(Class.SourceName).Append('*');
+						builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('*');
 					}
 					break;
 
@@ -114,11 +114,11 @@ namespace EpicGames.UHT.Types
 					}
 					else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 					{
-						builder.AppendClassSourceNameOrInterfaceProxyName(ReferencedClass);
+						builder.Append(Class.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass);
 					}
 					else
 					{
-						builder.Append(Class.SourceName);
+						builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName);
 					}
 					break;
 
@@ -194,7 +194,7 @@ namespace EpicGames.UHT.Types
 			base.ValidateMember(structObj, options);
 			if (Class.NativeInterface != null && (CppForm == UhtObjectCppForm.TObjectPtrObject || CppForm == UhtObjectCppForm.TObjectPtrClass))
 			{
-				this.LogError($"UPROPERTY pointers cannot be interfaces - did you mean TScriptInterface<{Class.SourceName}>?");
+				this.LogError($"UPROPERTY pointers cannot be interfaces - did you mean TScriptInterface<{Class.Namespace.FullSourceName}{Class.SourceName}>?");
 			}
 		}
 	}
