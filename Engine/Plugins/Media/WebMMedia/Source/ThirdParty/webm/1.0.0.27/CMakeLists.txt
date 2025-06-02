@@ -12,25 +12,31 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/build/msvc_runtime.cmake")
 set(LIBWEBM_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Libwebm section.
-add_library(webm STATIC
-            "${LIBWEBM_SRC_DIR}/mkvmuxer.cpp"
-            "${LIBWEBM_SRC_DIR}/mkvmuxer.hpp"
-            "${LIBWEBM_SRC_DIR}/mkvmuxertypes.hpp"
-            "${LIBWEBM_SRC_DIR}/mkvmuxerutil.cpp"
-            "${LIBWEBM_SRC_DIR}/mkvmuxerutil.hpp"
-            "${LIBWEBM_SRC_DIR}/mkvparser.cpp"
-            "${LIBWEBM_SRC_DIR}/mkvparser.hpp"
-            "${LIBWEBM_SRC_DIR}/mkvreader.cpp"
-            "${LIBWEBM_SRC_DIR}/mkvreader.hpp"
-            "${LIBWEBM_SRC_DIR}/mkvwriter.cpp"
-            "${LIBWEBM_SRC_DIR}/mkvwriter.hpp"
-            "${LIBWEBM_SRC_DIR}/webmids.hpp")
+set(LIBWEBM_SRC_FILES
+  "${LIBWEBM_SRC_DIR}/mkvmuxer.cpp"
+  "${LIBWEBM_SRC_DIR}/mkvmuxer.hpp"
+  "${LIBWEBM_SRC_DIR}/mkvmuxertypes.hpp"
+  "${LIBWEBM_SRC_DIR}/mkvmuxerutil.cpp"
+  "${LIBWEBM_SRC_DIR}/mkvmuxerutil.hpp"
+  "${LIBWEBM_SRC_DIR}/mkvparser.cpp"
+  "${LIBWEBM_SRC_DIR}/mkvparser.hpp"
+  "${LIBWEBM_SRC_DIR}/mkvreader.cpp"
+  "${LIBWEBM_SRC_DIR}/mkvreader.hpp"
+  "${LIBWEBM_SRC_DIR}/mkvwriter.cpp"
+  "${LIBWEBM_SRC_DIR}/mkvwriter.hpp"
+  "${LIBWEBM_SRC_DIR}/webmids.hpp"
+)
+add_library(webm STATIC ${LIBWEBM_SRC_FILES})
 if(WIN32)
   # Use libwebm and libwebm.lib for project and library name on Windows (instead
   # webm and webm.lib).
   set_target_properties(webm PROPERTIES PROJECT_LABEL libwebm)
   set_target_properties(webm PROPERTIES PREFIX lib)
 endif(WIN32)
+if(UNIX)
+  add_library(webm_fPIC STATIC ${LIBWEBM_SRC_FILES})
+  set_target_properties(webm_fPIC PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif(UNIX)
 
 include_directories("${LIBWEBM_SRC_DIR}")
 

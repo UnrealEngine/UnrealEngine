@@ -896,6 +896,19 @@ class XcodeTargetPlatform_Mac : BuildCMakeLib.XcodeTargetPlatform
 	public override string PlatformOrGroupName => nameof(UnrealTargetPlatform.Mac);
 	public override string StaticLibraryExtension => "a";
 	public override bool IsPlatformExtension => false;
+
+	private readonly string Architecture;
+
+	public XcodeTargetPlatform_Mac(string Architecture)
+	{
+		this.Architecture = Architecture;
+	}
+
+	public override string GetCMakeSetupArguments(BuildCMakeLib.TargetLib TargetLib, string TargetConfiguration)
+	{
+		return base.GetCMakeSetupArguments(TargetLib, TargetConfiguration)
+			+ string.Format(" -DCMAKE_OSX_ARCHITECTURES={0}", Architecture);
+	}
 }
 
 class MakefileTargetPlatform_Mac : BuildCMakeLib.MakefileTargetPlatform

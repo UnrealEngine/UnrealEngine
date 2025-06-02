@@ -6,6 +6,7 @@ using System.IO;
 public class LibWebM : ModuleRules
 {
     protected readonly string Version = "1.0.0.27";
+    protected readonly string BuildConfig = "Release";
     protected string VersionPath { get => Path.Combine(ModuleDirectory, Version); }
     protected string LibraryPath { get => Path.Combine(VersionPath, "lib"); }
     protected string LibraryName { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? "libwebm.lib" : (Target.LinkType == TargetLinkType.Monolithic ? "libwebm.a" : "libwebm_fPIC.a"); }
@@ -18,7 +19,7 @@ public class LibWebM : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
         {
-            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, "Release", LibraryName));
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, BuildConfig, LibraryName));
         }
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
         {
@@ -26,7 +27,7 @@ public class LibWebM : ModuleRules
         }
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
         {
-            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", LibraryName));
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", BuildConfig, LibraryName));
         }
 	}
 }
