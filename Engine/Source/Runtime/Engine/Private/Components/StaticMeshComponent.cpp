@@ -2057,7 +2057,7 @@ bool UStaticMeshComponent::SupportsDefaultCollision()
 
 bool UStaticMeshComponent::SupportsDitheredLODTransitions(ERHIFeatureLevel::Type FeatureLevel)
 {
-	if (!AllowDitheredLODTransition(FeatureLevel))
+	if (!AllowDitheredLODTransition(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		return false;
 	}

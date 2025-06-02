@@ -1974,8 +1974,8 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 
 		{
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowDitheredLODTransition"));
-			if (CVar && CVar->GetInt() != 0)
+			static FShaderPlatformCachedIniValue<int32> CVarAllowDitheredLODTransition(TEXT("r.Mobile.AllowDitheredLODTransition"));
+			if (CVarAllowDitheredLODTransition.Get(Platform) != 0)
 			{
 				KeyGen.AppendSeparator();
 				KeyGen.Append(TEXT("DLODT"));

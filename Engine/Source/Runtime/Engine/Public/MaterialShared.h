@@ -137,8 +137,11 @@ inline uint32 GetUseSubsurfaceProfileShadingModelMask()
 	return (1 << MSM_SubsurfaceProfile) | (1 << MSM_Eye);
 }
 
-/** Whether to allow dithered LOD transitions for a specific feature level. */
+UE_DEPRECATED(5.7, "Please use AllowDitheredLODTransition with a EShaderPlatform argument")
 ENGINE_API bool AllowDitheredLODTransition(ERHIFeatureLevel::Type FeatureLevel);
+
+/** Whether to allow dithered LOD transitions for a specific shader platform. */
+ENGINE_API bool AllowDitheredLODTransition(EShaderPlatform ShaderPlatform);
 
 /** Blend modes utility functions */
 ENGINE_API bool IsOpaqueBlendMode(EBlendMode BlendMode);

@@ -205,13 +205,20 @@ static FMaterialDumpDebugInfoExecHelper GMaterialDumpDebugInfoExecHelper;
 // defined in the same module (Material.cpp)
 bool PoolSpecialMaterialsCompileJobs();
 
+// UE_DEPRECATED(5.7, "Please use AllowDitheredLODTransition with a EShaderPlatform argument")
 bool AllowDitheredLODTransition(ERHIFeatureLevel::Type FeatureLevel)
 {
+	EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+	return AllowDitheredLODTransition(ShaderPlatform);
+}
+
+bool AllowDitheredLODTransition(EShaderPlatform ShaderPlatform)
+{
 	// On mobile support for 'Dithered LOD Transition' has to be explicitly enabled in projects settings
-	if (FeatureLevel <= ERHIFeatureLevel::ES3_1)
+	if (IsMobilePlatform(ShaderPlatform))
 	{
-		static TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AllowDitheredLODTransition"));
-		return (CVar && CVar->GetValueOnAnyThread() != 0) ? true : false;
+		static FShaderPlatformCachedIniValue<int32> CVarAllowDitheredLODTransition(TEXT("r.Mobile.AllowDitheredLODTransition"));
+		return (CVarAllowDitheredLODTransition.Get(ShaderPlatform) != 0) ? true : false;
 	}
 	return true;
 }
@@ -1933,7 +1940,7 @@ bool FMaterialResource::IsThinSurface() const
 
 bool FMaterialResource::IsDitheredLODTransition() const 
 {
-	if (!AllowDitheredLODTransition(GetFeatureLevel()))
+	if (!AllowDitheredLODTransition(GShaderPlatformForFeatureLevel[GetFeatureLevel()]))
 	{
 		return false;
 	}
