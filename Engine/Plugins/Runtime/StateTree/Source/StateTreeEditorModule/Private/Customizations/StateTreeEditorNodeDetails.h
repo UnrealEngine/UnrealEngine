@@ -115,8 +115,10 @@ private:
 	void OnBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
 	void FindOuterObjects();
 
+	FReply OnBrowseToSource() const;
 	FReply OnBrowseToNodeBlueprint() const;
 	FReply OnEditNodeBlueprint() const;
+	EVisibility IsBrowseToSourceVisible() const;
 	EVisibility IsBrowseToNodeBlueprintVisible() const;
 	EVisibility IsEditNodeBlueprintVisible() const;
 

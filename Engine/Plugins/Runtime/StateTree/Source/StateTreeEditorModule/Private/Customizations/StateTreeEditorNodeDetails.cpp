@@ -40,6 +40,7 @@
 #include "Styling/SlateTypes.h"
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
+#include "SourceCodeNavigation.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeScopedEditorDataFixer.h"
 
@@ -605,6 +606,28 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 					.VAlign(VAlign_Center)
 					[
 						UE::StateTreeEditor::DebuggerExtensions::CreateEditorNodeWidget(StructPropertyHandle, EditorData.Get())
+					]
+
+					// Browse To source Button
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBox)
+						.Visibility(this, &FStateTreeEditorNodeDetails::IsBrowseToSourceVisible)
+						.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.OnClicked(this, &FStateTreeEditorNodeDetails::OnBrowseToSource)
+							.ToolTipText(FText::Format(LOCTEXT("GoToCode_ToolTip", "Click to open the node source file in {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
+							.ContentPadding(0.0f)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::GetBrush("Icons.OpenSourceLocation"))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+						]
 					]
 
 					// Browse To BP Button
@@ -1754,18 +1777,50 @@ FText FStateTreeEditorNodeDetails::GetNodePickerTooltip() const
 	return TextBuilder.ToText();
 }
 
+namespace UE::StateTree::Editor::Private
+{
+	const UScriptStruct* GetNodeStruct(const TSharedPtr<IPropertyHandle>& NodeProperty)
+	{
+		void* Address = nullptr;
+		const FPropertyAccess::Result AccessResult = NodeProperty->GetValueData(Address);
+		if (AccessResult == FPropertyAccess::Success && Address)
+		{
+			FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(Address);
+			return InstancedStruct->GetScriptStruct();
+		}
+		return nullptr;
+	}
+
+	const UClass* GetInstanceObjectClass(const TSharedPtr<IPropertyHandle>& InstanceObjectProperty)
+	{
+		const UObject* InstanceObject = nullptr;
+		const FPropertyAccess::Result AccessResult = InstanceObjectProperty->GetValue(InstanceObject);
+		if (AccessResult == FPropertyAccess::Success && InstanceObject)
+		{
+			return InstanceObject->GetClass();
+		}
+		return nullptr;
+	}
+}
+
+FReply FStateTreeEditorNodeDetails::OnBrowseToSource() const
+{
+	using namespace UE::StateTree::Editor::Private;
+	if (const UScriptStruct* Node = GetNodeStruct(NodeProperty))
+	{
+		FSourceCodeNavigation::NavigateToStruct(Node);
+	}
+
+	return FReply::Handled();
+}
+
 FReply FStateTreeEditorNodeDetails::OnBrowseToNodeBlueprint() const
 {
-	const UObject* InstanceObject = nullptr;
-	const FPropertyAccess::Result AccessResult = InstanceObjectProperty->GetValue(InstanceObject);
-	if (AccessResult == FPropertyAccess::Success)
+	using namespace UE::StateTree::Editor::Private;
+	if (const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetInstanceObjectClass(InstanceObjectProperty)))
 	{
-		check(InstanceObject);
-		if (const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(InstanceObject->GetClass()))
-		{
-			//If the blueprint asset has been cooked, UBlueprint Object will be set to null and we need to browse to its BlueprintGeneratedClass
-			GEditor->SyncBrowserToObject(BlueprintGeneratedClass->ClassGeneratedBy ? BlueprintGeneratedClass->ClassGeneratedBy.Get() : BlueprintGeneratedClass);
-		}
+		//If the blueprint asset has been cooked, UBlueprint Object will be set to null and we need to browse to its BlueprintGeneratedClass
+		GEditor->SyncBrowserToObject(BlueprintGeneratedClass->ClassGeneratedBy ? BlueprintGeneratedClass->ClassGeneratedBy.Get() : BlueprintGeneratedClass);
 	}
 
 	return FReply::Handled();
@@ -1773,60 +1828,46 @@ FReply FStateTreeEditorNodeDetails::OnBrowseToNodeBlueprint() const
 
 FReply FStateTreeEditorNodeDetails::OnEditNodeBlueprint() const
 {
-	const UObject* InstanceObject = nullptr;
-	const FPropertyAccess::Result AccessResult = InstanceObjectProperty->GetValue(InstanceObject);
-	if (AccessResult == FPropertyAccess::Success)
+	//Cooked blueprint asset is not editable.
+	using namespace UE::StateTree::Editor::Private;
+	const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetInstanceObjectClass(InstanceObjectProperty));
+	if (BlueprintGeneratedClass && BlueprintGeneratedClass->ClassGeneratedBy)
 	{
-		check(InstanceObject);
-		const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(InstanceObject->GetClass());
-		if (BlueprintGeneratedClass && BlueprintGeneratedClass->ClassGeneratedBy)
-		{
-			//Cooked blueprint asset is not editable
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(BlueprintGeneratedClass->ClassGeneratedBy);
-		}
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(BlueprintGeneratedClass->ClassGeneratedBy);
 	}
 
 	return FReply::Handled();
 }
 
-EVisibility FStateTreeEditorNodeDetails::IsBrowseToNodeBlueprintVisible() const
+EVisibility FStateTreeEditorNodeDetails::IsBrowseToSourceVisible() const
 {
-	const UObject* InstanceObject = nullptr;
-	const FPropertyAccess::Result AccessResult = InstanceObjectProperty->GetValue(InstanceObject);
-	if (AccessResult == FPropertyAccess::Success)
+	using namespace UE::StateTree::Editor::Private;
+	if (!Cast<const UBlueprintGeneratedClass>(GetInstanceObjectClass(InstanceObjectProperty)))
 	{
-		//The read could be null with an Success AccessResult in updating visibility 
-		if (InstanceObject)
+		if (const UScriptStruct* Node = GetNodeStruct(NodeProperty))
 		{
-			if (const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(InstanceObject->GetClass()))
+			if (FSourceCodeNavigation::CanNavigateToStruct(Node))
 			{
 				return EVisibility::Visible;
 			}
 		}
 	}
-
 	return EVisibility::Collapsed;
+}
+
+EVisibility FStateTreeEditorNodeDetails::IsBrowseToNodeBlueprintVisible() const
+{
+	using namespace UE::StateTree::Editor::Private;
+	const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetInstanceObjectClass(InstanceObjectProperty));
+	return BlueprintGeneratedClass != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FStateTreeEditorNodeDetails::IsEditNodeBlueprintVisible() const
 {
-	const UObject* InstanceObject = nullptr;
-	const FPropertyAccess::Result AccessResult = InstanceObjectProperty->GetValue(InstanceObject);
-	if (AccessResult == FPropertyAccess::Success)
-	{
-		//The read could be null with an Success AccessResult in updating visibility 
-		if (InstanceObject)
-		{
-			const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(InstanceObject->GetClass());
-			if (BlueprintGeneratedClass && BlueprintGeneratedClass->ClassGeneratedBy)
-			{
-				//Cooked blueprint asset is not editable
-				return EVisibility::Visible;
-			}
-		}
-	}
-
-	return EVisibility::Collapsed;
+	//Cooked blueprint asset is not editable
+	using namespace UE::StateTree::Editor::Private;
+	const UBlueprintGeneratedClass* BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetInstanceObjectClass(InstanceObjectProperty));
+	return BlueprintGeneratedClass != nullptr && BlueprintGeneratedClass->ClassGeneratedBy ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void FStateTreeEditorNodeDetails::GeneratePickerMenu(class FMenuBuilder& InMenuBuilder)
