@@ -8,7 +8,7 @@
 namespace UE::ConcertSyncTests::Replication
 {
 	/** Tests that the rejection cases outlined in FConcertReplication_ChangeMuteState_Request work. */
-	BEGIN_DEFINE_SPEC(FMutingRejectionSpec, "Editor.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMutingRejectionSpec, "VirtualProduction.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TSharedPtr<FReplicationServer> Server;
 		FReplicationClient* Sender = nullptr;
 		FReplicationClient* Receiver = nullptr;
@@ -160,7 +160,7 @@ namespace UE::ConcertSyncTests::Replication
 	}
 	
 	/** This tests that muting requests are not served if EConcertSyncSessionFlags::ShouldAllowGlobalMuting is not set. */
-	BEGIN_DEFINE_SPEC(FMutingWithoutFlagSpec, "Editor.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMutingWithoutFlagSpec, "VirtualProduction.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TSharedPtr<FReplicationServer> Server;
 		FReplicationClient* Sender = nullptr;
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConcertSyncSessionDatabase.h"
 #include "Replication/Data/ConcertPropertySelection.h"
@@ -14,7 +14,7 @@
 
 namespace UE::ConcertSyncTests
 {
-	BEGIN_DEFINE_SPEC(FConcertDatabaseTest_ReplicationActivity, "Editor.Concert.Database.ReplicationActivity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FConcertDatabaseTest_ReplicationActivity, "VirtualProduction.Concert.Database.ReplicationActivity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FConcertSyncSessionDatabase> Database;
 	
 		static FString GetDatabasePath() { return FPaths::ProjectIntermediateDir() / TEXT("ConcertDatabaseTest_Server"); }

@@ -9,7 +9,7 @@
 namespace UE::ConcertSyncTests::Replication
 {
 	/** This tests that replication works correctly after muting & unmuting. */
-	BEGIN_DEFINE_SPEC(FMutingReplicationSpec, "Editor.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMutingReplicationSpec, "VirtualProduction.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TSharedPtr<FReplicationServer> Server;
 	FReplicationClient* Sender = nullptr;
 	FReplicationClient* Receiver = nullptr;

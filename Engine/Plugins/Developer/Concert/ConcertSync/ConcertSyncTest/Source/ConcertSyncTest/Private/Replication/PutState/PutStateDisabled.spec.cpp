@@ -9,7 +9,7 @@
 
 namespace UE::ConcertSyncTests::Replication::ChangeClients
 {
-	BEGIN_DEFINE_SPEC(FPutStateDisabledSpec, "Editor.Concert.Replication.PutState", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FPutStateDisabledSpec, "VirtualProduction.Concert.Replication.PutState", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		const FGuid ClientId { 0, 0, 0, 1 };
 	
 		void TestRequestHasErrorCode(EConcertReplicationPutStateResponseCode ExpectedErrorCode, EConcertSyncSessionFlags Flags, FConcertReplication_PutState_Request Request = {})

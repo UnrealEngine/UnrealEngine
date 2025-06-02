@@ -9,7 +9,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FReplicationStreamSpec, "Editor.Concert.Replication.UI", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FReplicationStreamSpec, "VirtualProduction.Concert.Replication.UI", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	FConcertObjectReplicationMap ReplicationMap;
 	TSharedPtr<ConcertSharedSlate::IEditableReplicationStreamModel> Model;
 	UTestReflectionObject* Object;

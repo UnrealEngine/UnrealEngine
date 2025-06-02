@@ -11,7 +11,7 @@
 
 namespace UE::ConcertSyncTests::Replication::ChangeClients
 {
-	BEGIN_DEFINE_SPEC(FPutStateMiscSpec, "Editor.Concert.Replication.PutState.Misc", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FPutStateMiscSpec, "VirtualProduction.Concert.Replication.PutState.Misc", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FObjectTestReplicator> ObjectReplicator;
 
 		TUniquePtr<FReplicationServer> Server;

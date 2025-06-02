@@ -13,7 +13,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FReplicationWorkspaceSpec, "Editor.Concert.Replication.ReplicationWorkspace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FReplicationWorkspaceSpec, "VirtualProduction.Concert.Replication.ReplicationWorkspace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FScopedSessionDatabase> SessionDatabase;
 		TSharedPtr<ConcertSyncServer::Replication::IReplicationWorkspace> ReplicationWorkspace;
 	

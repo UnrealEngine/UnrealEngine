@@ -19,7 +19,7 @@ namespace UE::ConcertSyncTests::Replication::RestoreContent
 	ENUM_CLASS_FLAGS(ERestoreTestFlags)
 
 	/** Test that restoring content works correctly when the restoring client has no streams nor authority pre-assigned. */
-	BEGIN_DEFINE_SPEC(FRestoreContentWithNoPreExistingSpec, "Editor.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRestoreContentWithNoPreExistingSpec, "VirtualProduction.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 		FConcertSyncReplicationPayload_LeaveReplication LeaveReplicationData;
@@ -392,7 +392,7 @@ namespace UE::ConcertSyncTests::Replication::RestoreContent
 		});
 	}
 	
-	BEGIN_DEFINE_SPEC(FRestoreContentPropertiesSpec, "Editor.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRestoreContentPropertiesSpec, "VirtualProduction.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 		FConcertSyncReplicationPayload_LeaveReplication LeaveReplicationData;

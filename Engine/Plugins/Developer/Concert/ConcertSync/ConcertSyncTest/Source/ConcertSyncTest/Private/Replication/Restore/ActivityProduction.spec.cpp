@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Replication/Util/Mocks/ReplicationWorkspaceCallInterceptorMock.h"
 #include "Replication/Util/Spec/ReplicationClient.h"
@@ -10,7 +10,7 @@
 
 namespace UE::ConcertSyncTests::Replication
 {
-	BEGIN_DEFINE_SPEC(FLeaveReplicationActivitySpec, "Editor.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FLeaveReplicationActivitySpec, "VirtualProduction.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 	
@@ -92,7 +92,7 @@ namespace UE::ConcertSyncTests::Replication
 	}
 
 
-	BEGIN_DEFINE_SPEC(FMuteReplicationActivitySpec, "Editor.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMuteReplicationActivitySpec, "VirtualProduction.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 	
@@ -149,7 +149,7 @@ namespace UE::ConcertSyncTests::Replication
 		});
 	}
 	
-	BEGIN_DEFINE_SPEC(FNoReplicationActivitiesSpec, "Editor.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FNoReplicationActivitiesSpec, "VirtualProduction.Concert.Replication.RestoreContent.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 		TUniquePtr<FObjectTestReplicator> ObjectReplicator;

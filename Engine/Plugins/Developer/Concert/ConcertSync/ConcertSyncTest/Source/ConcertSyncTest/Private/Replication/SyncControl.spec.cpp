@@ -10,7 +10,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FReplicationSyncControlSpec, "Editor.Concert.Replication.SyncControl", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FReplicationSyncControlSpec, "VirtualProduction.Concert.Replication.SyncControl", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	
 	TSharedPtr<FReplicationServer> Server;
 	FReplicationClient* Sender = nullptr;

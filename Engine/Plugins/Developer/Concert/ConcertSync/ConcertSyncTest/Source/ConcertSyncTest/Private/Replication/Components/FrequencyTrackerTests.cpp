@@ -15,7 +15,7 @@ namespace UE::ConcertSyncTests
 	 *	- Tracks objects correctly,
 	 *	- Does not leak objects when cleaning cache
 	 */
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFrequencyTrackerTest, "Editor.Concert.Replication.Components.FrequencyTracker", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFrequencyTrackerTest, "VirtualProduction.Concert.Replication.Components.FrequencyTracker", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FFrequencyTrackerTest::RunTest(const FString& Parameters)
 	{
 		using namespace ConcertSyncCore;

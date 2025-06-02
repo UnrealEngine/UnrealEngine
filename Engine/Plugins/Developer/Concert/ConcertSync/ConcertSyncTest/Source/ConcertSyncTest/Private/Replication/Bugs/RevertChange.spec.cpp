@@ -8,7 +8,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FRevertChange, "Editor.Concert.Replication.Bugs.RevertRequest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRevertChange, "VirtualProduction.Concert.Replication.Bugs.RevertRequest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FObjectTestReplicator> Replicator;
 		TUniquePtr<FReplicationServer> Server;
 		FReplicationClient* Client1;

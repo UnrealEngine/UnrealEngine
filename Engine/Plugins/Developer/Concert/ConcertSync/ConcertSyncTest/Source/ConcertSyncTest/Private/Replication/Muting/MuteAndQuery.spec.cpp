@@ -8,7 +8,7 @@
 namespace UE::ConcertSyncTests::Replication
 {
 	/** This tests that muting & unmuting retains a consistent check across various types of changes. */
-	BEGIN_DEFINE_SPEC(FMuteAndQuerySpec, "Editor.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMuteAndQuerySpec, "VirtualProduction.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TSharedPtr<FReplicationServer> Server;
 	FReplicationClient* Sender = nullptr;
 

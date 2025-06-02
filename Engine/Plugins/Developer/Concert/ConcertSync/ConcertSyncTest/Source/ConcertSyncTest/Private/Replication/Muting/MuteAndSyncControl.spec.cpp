@@ -8,7 +8,7 @@
 
 namespace UE::ConcertSyncTests::Replication
 {
-	BEGIN_DEFINE_SPEC(FMuteAndSyncControlSpec, "Editor.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FMuteAndSyncControlSpec, "VirtualProduction.Concert.Replication.Muting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TSharedPtr<FReplicationServer> Server;
 	FReplicationClient* Sender = nullptr;
 	FReplicationClient* Receiver = nullptr;

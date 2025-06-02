@@ -11,7 +11,7 @@
 
 namespace UE::ConcertSyncTests::Replication::RestoreContent
 {
-	BEGIN_DEFINE_SPEC(FRestoreContentPreexistingSpec, "Editor.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRestoreContentPreexistingSpec, "VirtualProduction.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 		FConcertSyncReplicationPayload_LeaveReplication LeaveReplicationData;

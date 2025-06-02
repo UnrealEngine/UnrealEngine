@@ -12,7 +12,7 @@
 
 namespace UE::ConcertSyncTests::Replication::ChangeClients
 {
-	BEGIN_DEFINE_SPEC(FPutStateActivitiesSpec, "Editor.Concert.Replication.PutState.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FPutStateActivitiesSpec, "VirtualProduction.Concert.Replication.PutState.Activity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FScopedSessionDatabase> SessionDatabase;
 		TSharedPtr<ConcertSyncServer::Replication::IReplicationWorkspace> ReplicationWorkspace;
 		TUniquePtr<FObjectTestReplicator> ObjectReplicator;

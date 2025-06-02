@@ -9,7 +9,7 @@
 
 namespace UE::ConcertSyncTests::Replication::RestoreContent
 {
-	BEGIN_DEFINE_SPEC(FRestoreContentDisabledSpec, "Editor.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRestoreContentDisabledSpec, "VirtualProduction.Concert.Replication.RestoreContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		/** Detects calls into the workspace */
 		TSharedPtr<FReplicationWorkspaceCallInterceptorMock> WorkspaceMock;
 	

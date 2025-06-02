@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
 
@@ -12,7 +12,7 @@
 namespace UE::ConcertSyncTests
 {
 	/** Tests functions in ObjectPathUtils.h */
-	BEGIN_DEFINE_SPEC(FObjectPathUtilsSpec, "Editor.Concert.Components.ObjectPathUtils", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FObjectPathUtilsSpec, "VirtualProduction.Concert.Components.ObjectPathUtils", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	END_DEFINE_SPEC(FObjectPathUtilsSpec);
 
 	void FObjectPathUtilsSpec::Define()

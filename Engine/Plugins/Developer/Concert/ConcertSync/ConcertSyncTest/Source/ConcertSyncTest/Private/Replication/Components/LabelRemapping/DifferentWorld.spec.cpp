@@ -11,7 +11,7 @@
 namespace UE::ConcertSyncTests::Replication::ActorLabelRemapping
 {
 	/** This test that remapping works when the target world is different from the origin world. */
-	BEGIN_DEFINE_SPEC(FActorLabelRemappingDifferentWorldsSpec, "Editor.Concert.Replication.Components.ActorLabelRemapping.DifferentWorlds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FActorLabelRemappingDifferentWorldsSpec, "VirtualProduction.Concert.Replication.Components.ActorLabelRemapping.DifferentWorlds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FReplicatedTestWorld> OriginWorld;
 		TUniquePtr<FReplicatedTestWorld> TargetWorld;
 

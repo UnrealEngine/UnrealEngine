@@ -22,7 +22,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - frequency can only be overriden if object is in object replication map
 	 * - frequency override is removed if object is removed from object replication map
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FChangeFrequency, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.ChangeFrequency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FChangeFrequency, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.ChangeFrequency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FChangeFrequency::RunTest(const FString& Parameters)
 	{
 		// 1. Start up client with float property stream
@@ -123,7 +123,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - Cannot change frequency for unknown stream
 	 * - Cannot change frequency for object not registerd to stream
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPutAddAndRemoveFrequencyFlow, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.PutAddAndRemoveFrequencyFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPutAddAndRemoveFrequencyFlow, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.PutAddAndRemoveFrequencyFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FPutAddAndRemoveFrequencyFlow::RunTest(const FString& Parameters)
 	{
 		UTestReflectionObject* MainTestObject = NewObject<UTestReflectionObject>(GetTransientPackage());
@@ -172,7 +172,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - Cannot change frequency for unknown stream
 	 * - Cannot change frequency for object not registerd to stream
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRemovingObjectRemovesFrequencyEntry, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.RemovingObjectRemovesFrequencyEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRemovingObjectRemovesFrequencyEntry, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.RemovingObjectRemovesFrequencyEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FRemovingObjectRemovesFrequencyEntry::RunTest(const FString& Parameters)
 	{
 		// 1. Start up client with float property stream
@@ -226,7 +226,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - Cannot change frequency for unknown stream
 	 * - Cannot change frequency for object not registerd to stream
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPutReplacesAll, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.PutReplacesAll", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPutReplacesAll, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.PutReplacesAll", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FPutReplacesAll::RunTest(const FString& Parameters)
 	{
 		// 1. Start up client with float property stream
@@ -284,7 +284,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - Cannot change frequency for unknown stream
 	 * - Cannot change frequency for object not registerd to stream
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FAddAfterPut, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.AddAfterPut", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FAddAfterPut, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.AddAfterPut", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FAddAfterPut::RunTest(const FString& Parameters)
 	{
 		// 1. Start up client with float property stream
@@ -314,7 +314,7 @@ namespace UE::ConcertSyncTests::Replication::Stream
 	 * - Cannot change frequency for unknown stream
 	 * - Cannot change frequency for object not registerd to stream
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCannotChangeFrequencyOfUnregistered, FChangeStreamsTestBase, "Editor.Concert.Replication.Stream.Frequency.FailWithUnregisteredStreamOrObject", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCannotChangeFrequencyOfUnregistered, FChangeStreamsTestBase, "VirtualProduction.Concert.Replication.Stream.Frequency.FailWithUnregisteredStreamOrObject", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FCannotChangeFrequencyOfUnregistered::RunTest(const FString& Parameters)
 	{
 		// 1. Start up client with float property stream

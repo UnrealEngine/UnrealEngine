@@ -10,7 +10,7 @@
 namespace UE::ConcertSyncTests
 {
 	/** Tests that FConcertObjectReplicationSettings's < and <= work as expected. */
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFrequencySettingsLessEqual, "Editor.Concert.Replication.Components.FrequencySettingsLessEqual", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFrequencySettingsLessEqual, "VirtualProduction.Concert.Replication.Components.FrequencySettingsLessEqual", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FFrequencySettingsLessEqual::RunTest(const FString& Parameters)
 	{
 		constexpr FConcertObjectReplicationSettings FPS_30 { EConcertObjectReplicationMode::SpecifiedRate, 30 }; 
@@ -38,7 +38,7 @@ namespace UE::ConcertSyncTests
 	}
 
 	/** Tests that RelativeLocation and RelativeRotation properties are discovered automatically by FConcertStreamObjectAutoBindingRules. */
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoBindingPropertySettingsTest, "Editor.Concert.Replication.Components.AutoBindingPropertySettingsTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoBindingPropertySettingsTest, "VirtualProduction.Concert.Replication.Components.AutoBindingPropertySettingsTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FAutoBindingPropertySettingsTest::RunTest(const FString& Parameters)
 	{
 		// 1. Set up: rules

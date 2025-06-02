@@ -13,7 +13,7 @@
 namespace UE::ConcertSyncTests::Replication::ActorLabelRemapping
 {
 	/** This test that remapping works after changes have been made to the world. */
-	BEGIN_DEFINE_SPEC(FActorLabelRemappingSameWorldSpec, "Editor.Concert.Replication.Components.ActorLabelRemapping.SameWorld", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FActorLabelRemappingSameWorldSpec, "VirtualProduction.Concert.Replication.Components.ActorLabelRemapping.SameWorld", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FReplicatedTestWorld> ReplicatedWorld;
 
 		UWorld& GetWorld() const { return *ReplicatedWorld->PreviewScene.GetWorld(); }

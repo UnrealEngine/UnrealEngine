@@ -9,7 +9,7 @@
 namespace UE::ConcertSyncTests::Replication
 {
 	/** Tests that EConcertReplicationMuteRequestFlags::ResetMuteState works as intended in conjunction with FConcertReplication_ChangeMuteState_Request. */
-	BEGIN_DEFINE_SPEC(FResetMuteStateSpec, "Editor.Concert.Replication.Muting.Reset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FResetMuteStateSpec, "VirtualProduction.Concert.Replication.Muting.Reset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FObjectTestReplicator> ObjectReplicator;
 		TUniquePtr<FObjectTestReplicator> SecondObjectReplicator;
 

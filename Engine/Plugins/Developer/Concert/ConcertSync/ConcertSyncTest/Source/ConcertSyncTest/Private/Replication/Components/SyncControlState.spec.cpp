@@ -8,7 +8,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FSyncControlStateSpec, "Editor.Concert.Replication.Components", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FSyncControlStateSpec, "VirtualProduction.Concert.Replication.Components", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	FGuid SenderStreamId = FGuid::NewGuid();
 	/** Leverage to create a real FSoftObjectPath. */
 	TSharedPtr<FObjectTestReplicator> ObjectReplicator;

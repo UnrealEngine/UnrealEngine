@@ -12,7 +12,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FConcertSessionDatabaseTest, "Editor.Concert.Database.SessionDatabase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FConcertSessionDatabaseTest, "VirtualProduction.Concert.Database.SessionDatabase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FConcertSessionDatabaseTest::RunTest(const FString& Parameters)
 {

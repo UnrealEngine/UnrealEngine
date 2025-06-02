@@ -128,7 +128,7 @@ namespace UE::ConcertSyncTests
 		}
 	};
 	
-	BEGIN_DEFINE_SPEC(FReplicationCacheSpec, "Editor.Concert.Replication.Components.ReplicationCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FReplicationCacheSpec, "VirtualProduction.Concert.Replication.Components.ReplicationCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		// Set up data
 		const FGuid StreamId = FGuid::NewGuid();
 		const FSoftObjectPath ObjectPath { TEXT("/Game/World.World:PersistentLevel.StaticMeshActor0") };

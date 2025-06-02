@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConcertSyncSessionTypes.h"
 #include "Replication/Messages/ReplicationActivity.h"
@@ -117,7 +117,7 @@ namespace UE::ConcertSyncTests::Replication::BacktrackActivityHistory
 		//~ End IConcertClientWorkspace Interface
 	};
 	
-	BEGIN_DEFINE_SPEC(FBacktrackActivityHistory, "Editor.Concert.Replication.Components.BacktrackActivityHistory", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FBacktrackActivityHistory, "VirtualProduction.Concert.Replication.Components.BacktrackActivityHistory", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FTestCase> TestData;
 	END_DEFINE_SPEC(FBacktrackActivityHistory);
 

@@ -12,7 +12,7 @@
 namespace UE::ConcertSyncTests::Replication
 {
 	/** Tests functions in ObjectPathUtils.h */
-	BEGIN_DEFINE_SPEC(FReplicatedObjectHierarchyCacheSpec, "Editor.Concert.Replication.Components.ReplicatedObjectHierarchyCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FReplicatedObjectHierarchyCacheSpec, "VirtualProduction.Concert.Replication.Components.ReplicatedObjectHierarchyCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		FGuid ClientId_One = FGuid::NewGuid(); 
 		FGuid ClientId_Two = FGuid::NewGuid(); 
 		FGuid ClientId_Three = FGuid::NewGuid(); 

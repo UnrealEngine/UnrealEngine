@@ -54,7 +54,7 @@ namespace UE::ConcertSyncTests::Replication::Frequency
 	}
 	
 	/** Tests that something is sent after the replication interval has expired. */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FReceiveAfterSpecifiedFrequencyInterval, FSendReceiveObjectWithFrequencyTest, "Editor.Concert.Replication.Frequency.SendingClientRespectsFrequency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FReceiveAfterSpecifiedFrequencyInterval, FSendReceiveObjectWithFrequencyTest, "VirtualProduction.Concert.Replication.Frequency.SendingClientRespectsFrequency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FReceiveAfterSpecifiedFrequencyInterval::RunTest(const FString& Parameters)
 	{
 		SetUpClientAndServer();
@@ -76,7 +76,7 @@ namespace UE::ConcertSyncTests::Replication::Frequency
 
 	// TODO UE-203616: This test sometimes fails. Find out why.
 	/** Tests that after about 1 second, the expected number of events was received. */
-	/*IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FSimulateAt30FPS, FSendReceiveObjectWithFrequencyTest, "Editor.Concert.Replication.Frequency.SimulateAt30FPS", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	/*IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FSimulateAt30FPS, FSendReceiveObjectWithFrequencyTest, "VirtualProduction.Concert.Replication.Frequency.SimulateAt30FPS", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FSimulateAt30FPS::RunTest(const FString& Parameters)
 	{
 		// 1. Set up server

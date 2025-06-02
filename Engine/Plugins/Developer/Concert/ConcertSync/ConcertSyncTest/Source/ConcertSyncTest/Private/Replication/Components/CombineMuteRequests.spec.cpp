@@ -62,7 +62,7 @@ namespace UE::ConcertSyncTests::Replication
 	};
 	
 	/** This tests that muting & unmuting retains a consistent check across various types of changes. */
-	BEGIN_DEFINE_SPEC(FCombineMuteRequestsSpec, "Editor.Concert.Replication.Components.CombineMuteRequests", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FCombineMuteRequestsSpec, "VirtualProduction.Concert.Replication.Components.CombineMuteRequests", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		FGuid StreamId					= FGuid::NewGuid();
 		// Leverage FObjectTestReplicator to create more UObjects
 		TSharedPtr<FObjectTestReplicator> Replicator_Foo;			

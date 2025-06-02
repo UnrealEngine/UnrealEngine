@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
 #include "Util/ConcertClientReplicationBridgeMock.h"
@@ -8,7 +8,7 @@
 
 namespace UE::ConcertSyncTests::Replication::UI
 {
-	BEGIN_DEFINE_SPEC(FDirtyPackageOnReplication, "Editor.Concert.Replication.DirtyPackageOnReplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FDirtyPackageOnReplication, "VirtualProduction.Concert.Replication.DirtyPackageOnReplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		UPackage* Package;
 		TUniquePtr<FObjectTestReplicator> Replicator;
 		TUniquePtr<FReplicationServer> Server;

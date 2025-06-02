@@ -27,7 +27,7 @@ namespace UE::ConcertSyncTests::Replication::UI
 		return Result;
 	}
 	
-	BEGIN_DEFINE_SPEC(FRestoreContentEvents, "Editor.Concert.Replication.ClientManager.RestoreContentEvents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	BEGIN_DEFINE_SPEC(FRestoreContentEvents, "VirtualProduction.Concert.Replication.ClientManager.RestoreContentEvents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FObjectTestReplicator> Replicator;
 		TUniquePtr<FReplicationServer> Server;
 		FReplicationClient* Sender;

@@ -17,7 +17,7 @@ namespace UE::ConcertSyncTests::Replication::Bugs
 	 * This happens for example when replicating a construction script created component on a Blueprint actor and the actor runs a construction script,
 	 * which reinstances the components.
 	 */
-	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FChangeObjectNameDuringReplication, FSendReceiveWorldTestBase, "Editor.Concert.Replication.Bugs.ChangeObjectNameDuringReplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FChangeObjectNameDuringReplication, FSendReceiveWorldTestBase, "VirtualProduction.Concert.Replication.Bugs.ChangeObjectNameDuringReplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 	bool FChangeObjectNameDuringReplication::RunTest(const FString& Parameters)
 	{
 		// The real replication bridge must be used because we're testing that the real bridge detects renaming
