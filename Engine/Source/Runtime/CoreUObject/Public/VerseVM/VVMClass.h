@@ -6,7 +6,6 @@
 #include "Containers/StringFwd.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/Class.h" // For UScriptStruct::ICppStructOps which can not be fwd-declared
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNamedType.h"
@@ -261,7 +260,6 @@ private:
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
-	COREUOBJECT_API void ValidateImportAs(FAllocationContext Context);
 	COREUOBJECT_API void CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 

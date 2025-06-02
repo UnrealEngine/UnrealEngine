@@ -44,7 +44,6 @@ namespace Verse
 
 namespace Private
 {
-
 // Wrapper class to implement the logging for the FInitOrValidate types
 template <typename UEType>
 struct FVerseVMInitOrValidate : FInitOrValidatorSelector<UEType>::Validator
@@ -509,15 +508,14 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 		return *ExistingEmergentType->Get();
 	}
 
-	VShape* Shape = nullptr;
 	UScriptStruct* Struct = GetOrCreateUEType<UScriptStruct>(Context);
+	V_DIE_UNLESS(Struct->GetMinAlignment() <= VObject::DataAlignment);
+
+	VShape* Shape = nullptr;
 	if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
 	{
 		Shape = VerseStruct->Shape.Get();
 	}
-
-	UScriptStruct::ICppStructOps* CppStructOps = Struct->GetCppStructOps();
-	V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
 
@@ -693,37 +691,6 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 	CalleeFunction->InitializeDerivedMembers();
 	CalleeFunction->Callee.Set(Context, Callee);
 	return CalleeFunction;
-}
-
-void VClass::ValidateImportAs(FAllocationContext Context)
-{
-	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
-
-	// Loop over entries and validate they match our imports properties
-	// TODO: Log validation errors and throw a runtime_error after we've reported them all
-	for (uint32 Index = 0; Index < Archetype->NumEntries; ++Index)
-	{
-		VArchetype::VEntry& Entry = Archetype->Entries[Index];
-		if (!Entry.IsMethod()) // only validate data members
-		{
-			FString Name = Entry.Name.Get()->AsString();
-			FStringView PropName = Verse::Names::RemoveQualifier(Name);
-			FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
-			FName UEVerseName = Verse::Names::VersePropToUEFName(PropName, CrcPropName);
-			if (FProperty* ExistingProperty = UeClassOrStruct->FindPropertyByName(UEVerseName))
-			{
-				VType* PropertyType = Entry.Type.Get().Follow().DynamicCast<VType>();
-				if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(PropName.GetData()), PropertyType, ExistingProperty, Entry.IsInstanced()))
-				{
-					V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), PropName.GetData());
-				}
-			}
-			else
-			{
-				V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), PropName.GetData());
-			}
-		}
-	}
 }
 
 void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type)

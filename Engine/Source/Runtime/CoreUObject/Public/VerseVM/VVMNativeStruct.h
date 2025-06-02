@@ -30,7 +30,7 @@ struct VNativeStruct : VObject
 	static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
 
 	/// Allocate a new blank VNativeStruct
-	static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType, bool bRunCppConstructor = true);
+	static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
 protected:
 	friend class FInterpreter;
@@ -39,7 +39,8 @@ protected:
 
 	template <class CppStructType>
 	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
-	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, bool bRunCppConstructor);
+	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
+	VNativeStruct(FAllocationContext Context);
 	~VNativeStruct();
 
 	VNativeStruct& Duplicate(FAllocationContext Context);

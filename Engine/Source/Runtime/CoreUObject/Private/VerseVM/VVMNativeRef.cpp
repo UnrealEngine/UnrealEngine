@@ -211,7 +211,7 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 
 	if (Class)
 	{
-		if (Class->IsNativeStruct())
+		if (Class->IsNativeRepresentation())
 		{
 			VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
 			VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);

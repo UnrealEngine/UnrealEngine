@@ -32,14 +32,16 @@ inline UScriptStruct* VNativeStruct::GetUScriptStruct(VEmergentType& EmergentTyp
 template <class CppStructType>
 inline VNativeStruct& VNativeStruct::New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct)
 {
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
-	return *new (AllocateCell(Context, CppStructOps->GetSize(), CppStructOps->HasDestructor())) VNativeStruct(Context, InEmergentType, Forward<CppStructType>(InStruct));
+	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
+	bool bHasDestructor = (ScriptStruct->StructFlags & STRUCT_NoDestructor) == 0;
+	return *new (AllocateCell(Context, ScriptStruct->GetStructureSize(), bHasDestructor)) VNativeStruct(Context, InEmergentType, Forward<CppStructType>(InStruct));
 }
 
-inline VNativeStruct& VNativeStruct::NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType, bool bRunCppConstructor)
+inline VNativeStruct& VNativeStruct::NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType)
 {
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
-	return *new (AllocateCell(Context, CppStructOps->GetSize(), CppStructOps->HasDestructor())) VNativeStruct(Context, InEmergentType, bRunCppConstructor);
+	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
+	bool bHasDestructor = (ScriptStruct->StructFlags & STRUCT_NoDestructor) == 0;
+	return *new (AllocateCell(Context, ScriptStruct->GetStructureSize(), bHasDestructor)) VNativeStruct(Context, InEmergentType);
 }
 
 inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor)
@@ -53,7 +55,7 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	: VObject(Context, InEmergentType)
 {
 	using StructType = typename TDecay<CppStructType>::Type;
-	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetCppStructOps()->GetSize());
+	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetStructureSize());
 
 	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
@@ -62,35 +64,30 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	new (Data) StructType(Forward<CppStructType>(InStruct));
 }
 
-inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, bool bRunCppConstructor)
+inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType)
 	: VObject(Context, InEmergentType)
 {
 	SetIsStruct();
-	if (bRunCppConstructor)
-	{
-		UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
-		void* Data = GetData(*InEmergentType.CppClassInfo);
-		if (CppStructOps->HasZeroConstructor())
-		{
-			memset(Data, 0, CppStructOps->GetSize());
-		}
-		else
-		{
-			// TODO: AutoRTFM::Close and propagate any errors.
-			CppStructOps->Construct(Data);
-		}
-	}
+
+	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
+
+	// TODO: AutoRTFM::Close and propagate any errors.
+	ScriptStruct->InitializeStruct(GetData(*InEmergentType.CppClassInfo));
+}
+
+inline VNativeStruct::VNativeStruct(FAllocationContext Context)
+	: VObject(Context, GlobalTrivialEmergentType.Get(Context))
+{
+	SetIsStruct();
 }
 
 inline VNativeStruct::~VNativeStruct()
 {
 	VEmergentType* EmergentType = GetEmergentType();
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
-	if (CppStructOps->HasDestructor())
-	{
-		// TODO: AutoRTFM::Close and propagate any errors.
-		CppStructOps->Destruct(VObject::GetData(*EmergentType->CppClassInfo));
-	}
+	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
+
+	// TODO: AutoRTFM::Close and propagate any errors.
+	ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
 }
 
 } // namespace Verse

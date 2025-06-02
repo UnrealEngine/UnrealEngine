@@ -2083,25 +2083,28 @@ class FInterpreter
 
 		// UObject/VNativeStruct or VObject?
 		bool bNativeRepresentation = ObjectClass.IsNativeRepresentation();
-		if (!ObjectClass.IsStruct() && EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
+		if (!ObjectClass.IsStruct())
 		{
-			// CDO subobjects use traditional UE object construction, which requires they be UObjects.
-			bNativeRepresentation = true;
-		}
-		if (!bNativeRepresentation && !ObjectClass.IsStruct())
-		{
+			// CDO subobjects use traditional UE object construction, which also requires they be UObjects.
+			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject);
+
 			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
 			// subset of code that uses native Verse interop.
-			const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
-			bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
+			if (!bNativeRepresentation)
+			{
+				const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
+				bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
+			}
 		}
 
-		// In the non-native case, the `VObject` isn't actually wrapped, but the bytecode assumes it is and
-		// `UnwrapNativeConstructorWrapper` internally just no-ops in that case.
 		VValue NewObject;
 		if (bNativeRepresentation)
 		{
-			if (!ObjectClass.IsStruct())
+			if (ObjectClass.IsStruct())
+			{
+				NewObject = ObjectClass.NewNativeStruct(Context);
+			}
+			else
 			{
 				if (!verse::CanAllocateUObjects())
 				{
@@ -2110,10 +2113,6 @@ class FInterpreter
 				}
 
 				NewObject = ObjectClass.NewUObject(Context, Archetype);
-			}
-			else
-			{
-				NewObject = ObjectClass.NewNativeStruct(Context);
 			}
 		}
 		else

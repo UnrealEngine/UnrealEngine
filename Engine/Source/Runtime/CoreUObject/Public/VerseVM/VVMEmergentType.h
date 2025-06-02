@@ -3,7 +3,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "UObject/Class.h" // For UScriptStruct::ICppStructOps which can not be fwd-declared
 #include "VVMCell.h"
 #include "VVMEmergentTypeCreator.h"
 #include "VVMGlobalHeapPtr.h"

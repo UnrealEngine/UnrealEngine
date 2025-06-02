@@ -60,21 +60,13 @@ void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 {
 	VEmergentType* EmergentType = GetEmergentType();
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
-	const bool bPlainOldData = CppStructOps->IsPlainOldData();
-	VNativeStruct& NewObject = VNativeStruct::NewUninitialized(Context, *EmergentType, !bPlainOldData);
+	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
+	VNativeStruct& NewObject = VNativeStruct::NewUninitialized(Context, *EmergentType);
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 
-	if (bPlainOldData)
-	{
-		memcpy(NewData, Data, CppStructOps->GetSize());
-	}
-	else
-	{
-		// TODO: AutoRTFM::Close and propagate any errors.
-		CppStructOps->Copy(NewData, Data, 1);
-	}
+	// TODO: AutoRTFM::Close and propagate any errors.
+	ScriptStruct->CopyScriptStruct(NewData, Data);
 
 	return NewObject;
 }
@@ -89,13 +81,12 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 	}
 
 	// Trust the C++ equality operator to do the right thing
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
-	V_DIE_UNLESS(CppStructOps->HasIdentical());
+	// TODO: This is wrong for non-native fields.
+	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 	VNativeStruct& OtherStruct = Other->StaticCast<VNativeStruct>();
 
 	// TODO: AutoRTFM::Close and propagate any errors.
-	bool bResult = false;
-	CppStructOps->Identical(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None, bResult);
+	bool bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
 	return bResult ? ECompares::Eq : ECompares::Neq;
 }
 
@@ -103,11 +94,34 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 uint32 VNativeStruct::GetTypeHashImpl()
 {
 	VEmergentType* EmergentType = GetEmergentType();
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
-	V_DIE_UNLESS(CppStructOps->HasGetTypeHash());
+	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
 	// TODO: AutoRTFM::Close and propagate any errors.
-	return CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+	if (UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps())
+	{
+		return CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+	}
+	else
+	{
+		void* Data = GetData(*EmergentType->CppClassInfo);
+		uint32 Result = 0;
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			switch (It->Value.Type)
+			{
+				case EFieldType::FProperty:
+				case EFieldType::FVerseProperty:
+					Result = ::HashCombineFast(It->Value.UProperty->GetValueTypeHash(It->Value.UProperty->ContainerPtrToValuePtr<void>(Data)));
+					break;
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					VERSE_UNREACHABLE();
+					break;
+			}
+		}
+		return Result;
+	}
 }
 
 VValue VNativeStruct::MeltImpl(FAllocationContext Context)
@@ -195,18 +209,16 @@ void VNativeStruct::SerializeLayout(FAllocationContext Context, VNativeStruct*& 
 	if (!Visitor.IsLoading())
 	{
 		VEmergentType* EmergentType = This->GetEmergentType();
-		UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
-		V_DIE_UNLESS(CppStructOps);
-		Size = CppStructOps->GetSize();
-		bHasDestructor = CppStructOps->HasDestructor();
+		UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
+		Size = ScriptStruct->GetStructureSize();
+		bHasDestructor = (ScriptStruct->StructFlags & STRUCT_NoDestructor) == 0;
 	}
 
 	Visitor.Visit(Size, TEXT("Size"));
 	Visitor.Visit(bHasDestructor, TEXT("HasDestructor"));
 	if (Visitor.IsLoading())
 	{
-		VEmergentType& TrivialEmergentType = GlobalTrivialEmergentType.Get(Context);
-		This = new (AllocateCell(Context, Size, bHasDestructor)) VNativeStruct(Context, TrivialEmergentType, false);
+		This = new (AllocateCell(Context, Size, bHasDestructor)) VNativeStruct(Context);
 	}
 }
 
