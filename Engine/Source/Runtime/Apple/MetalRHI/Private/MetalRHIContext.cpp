@@ -464,6 +464,7 @@ void FMetalRHICommandContext::RHINextSubpass()
 #endif
 }
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 void FMetalRHICommandContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
 {
     MTL::Device* MTLDevice = Device.GetDevice();
@@ -474,6 +475,7 @@ void FMetalRHICommandContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* 
     CalibrationQuery->CPUMicroseconds[0] = uint64(CPUTimeStamp / 1000.0);
     CalibrationQuery->GPUMicroseconds[0] = uint64(GPUTimestamp / 1000.0);
 }
+#endif
 
 void FMetalRHICommandContext::FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value)
 {

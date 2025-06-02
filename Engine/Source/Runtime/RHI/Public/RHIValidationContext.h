@@ -745,10 +745,12 @@ public:
 		RHIContext->RHIEndRenderQuery(RenderQuery);
 	}
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) override final
 	{
 		RHIContext->RHICalibrateTimers(CalibrationQuery);
 	}
+#endif
 
 	// Not all RHIs need this (Mobile specific)
 	virtual void RHIDiscardRenderTargets(bool bDepth, bool bStencil, uint32 ColorBitMask) override final

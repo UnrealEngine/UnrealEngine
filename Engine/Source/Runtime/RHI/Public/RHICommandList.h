@@ -2488,6 +2488,7 @@ FRHICOMMAND_MACRO(FRHICommandEndRenderQuery)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 FRHICOMMAND_MACRO(FRHICommandCalibrateTimers)
 {
 	FRHITimestampCalibrationQuery* CalibrationQuery;
@@ -2498,6 +2499,7 @@ FRHICOMMAND_MACRO(FRHICommandCalibrateTimers)
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
+#endif
 
 FRHICOMMAND_MACRO(FRHICommandPostExternalCommandsReset)
 {
@@ -4229,6 +4231,7 @@ public:
 		GDynamicRHI->RHIEndRenderQuery_TopOfPipe(*this, RenderQuery);
 	}
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	FORCEINLINE_DEBUGGABLE void CalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
 	{
 		if (Bypass())
@@ -4238,6 +4241,7 @@ public:
 		}
 		ALLOC_COMMAND(FRHICommandCalibrateTimers)(CalibrationQuery);
 	}
+#endif
 
 	FORCEINLINE_DEBUGGABLE void BeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* Name)
 	{

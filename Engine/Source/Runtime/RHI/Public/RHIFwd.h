@@ -82,7 +82,9 @@ class FRHIShaderBundle;
 class FRHIStagingBuffer;
 class FRHITexture;
 class FRHITextureReference;
+#if (RHI_NEW_GPU_PROFILER == 0)
 class FRHITimestampCalibrationQuery;
+#endif
 class FRHIUniformBuffer;
 class FRHIUnorderedAccessView;
 class FRHIVertexDeclaration;
@@ -127,7 +129,9 @@ using FShaderBundleRHIRef              = TRefCountPtr<FRHIShaderBundle>;
 using FStagingBufferRHIRef             = TRefCountPtr<FRHIStagingBuffer>;
 using FTextureReferenceRHIRef          = TRefCountPtr<FRHITextureReference>;
 using FTextureRHIRef                   = TRefCountPtr<FRHITexture>;
+#if (RHI_NEW_GPU_PROFILER == 0)
 using FTimestampCalibrationQueryRHIRef = TRefCountPtr<FRHITimestampCalibrationQuery>;
+#endif
 using FUniformBufferLayoutRHIRef       = TRefCountPtr<const FRHIUniformBufferLayout>;
 using FUniformBufferRHIRef             = TRefCountPtr<FRHIUniformBuffer>;
 using FUnorderedAccessViewRHIRef       = TRefCountPtr<FRHIUnorderedAccessView>;
