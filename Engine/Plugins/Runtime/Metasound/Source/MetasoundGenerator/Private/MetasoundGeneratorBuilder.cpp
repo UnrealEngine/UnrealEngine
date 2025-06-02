@@ -284,7 +284,7 @@ namespace Metasound
 			);
 			
 			OpAndInputs.Operator = Builder.BuildGraphOperator(BuildParams, OutBuildResults);
-
+			OpAndInputs.RenderCost = InInitParams.GraphRenderCost;
 			return OpAndInputs;
 		}
 

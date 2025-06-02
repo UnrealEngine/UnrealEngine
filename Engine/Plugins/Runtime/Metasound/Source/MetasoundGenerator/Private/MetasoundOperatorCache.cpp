@@ -518,6 +518,10 @@ namespace Metasound
 				}
 
 				FBuildResults BuildResults;
+				if (!PreCacheData->InitParams.GraphRenderCost)
+				{
+					PreCacheData->InitParams.GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
+				}
 				FOperatorAndInputs OperatorAndInputs = GeneratorBuilder::BuildGraphOperator(PreCacheData->InitParams.OperatorSettings, PreCacheData->InitParams, BuildResults);
 				GeneratorBuilder::LogBuildErrors(PreCacheData->InitParams.MetaSoundName, BuildResults);
 
