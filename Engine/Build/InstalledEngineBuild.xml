@@ -772,9 +772,6 @@
 			<ForEach Name="TemplateName" Values="$(ProjectsToFeaturePack)">
 				<PakFile Output="FeaturePacks/$(TemplateName).upack" Files="" ResponseFile="Templates/$(TemplateName)/contents.txt"/>
 			</ForEach>
-			<ForEach Name="SampleName" Values="StarterContent">
-				<PakFile Output="FeaturePacks/$(SampleName).upack" Files="" ResponseFile="Samples/$(SampleName)/contents.txt"/>
-			</ForEach>
 		</Node>
 	</Agent>
 
@@ -785,9 +782,6 @@
 			<ForEach Name="TemplateName" Values="$(ProjectsToFeaturePack)">
 				<PakFile Output="FeaturePacks/$(TemplateName).upack" Files="" ResponseFile="Templates/$(TemplateName)/contents.txt"/>
 			</ForEach>
-			<ForEach Name="SampleName" Values="StarterContent">
-				<PakFile Output="FeaturePacks/$(SampleName).upack" Files="" ResponseFile="Samples/$(SampleName)/contents.txt"/>
-			</ForEach>
 		</Node>
 	</Agent>
 
@@ -797,9 +791,6 @@
 			<Delete Files="FeaturePacks/..."/>
 			<ForEach Name="TemplateName" Values="$(ProjectsToFeaturePack)">
 				<PakFile Output="FeaturePacks/$(TemplateName).upack" Files="" ResponseFile="Templates/$(TemplateName)/contents.txt"/>
-			</ForEach>
-			<ForEach Name="SampleName" Values="StarterContent">
-				<PakFile Output="FeaturePacks/$(SampleName).upack" Files="" ResponseFile="Samples/$(SampleName)/contents.txt"/>
 			</ForEach>
 		</Node>
 	</Agent>

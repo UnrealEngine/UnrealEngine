@@ -66,7 +66,6 @@
 		Templates/TP_SIM_BlankBP/TP_SIM_BlankBP.uproject
 		Templates/TP_DMXBP/TP_DMXBP.uproject
 		Templates/TP_MotionDesignBP/TP_MotionDesignBP.uproject
-		Samples/StarterContent/StarterContent.uproject
 		Engine/Source/Programs/LiveLinkHub/LiveLinkHub.uproject
 	</Property>
 	<!-- Win64 specific DDC -->
@@ -95,9 +94,6 @@
 		<!-- Source code -->
 		Engine/Source/UnrealGame.Target.cs
 		Engine/Source/UnrealEditor.Target.cs
-
-		<!-- Starter content -->
-		Samples/StarterContent/Content/...
 
 		<!-- Templates -->
 
