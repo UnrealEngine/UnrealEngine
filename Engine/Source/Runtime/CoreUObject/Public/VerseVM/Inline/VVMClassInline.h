@@ -36,16 +36,18 @@ inline uint32 FEmergentTypesCacheKeyFuncs::GetKeyHash(const VUniqueStringSet& Ke
 	return GetTypeHash(Key);
 }
 
-inline VArchetype& VArchetype::New(FAllocationContext Context, const TArray<VEntry>& InEntries)
+inline VArchetype& VArchetype::New(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries)
 {
 	size_t NumBytes = offsetof(VArchetype, Entries) + InEntries.Num() * sizeof(Entries[0]);
-	return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InEntries);
+	return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InClass, InNextArchetype, InEntries);
 }
 
-inline VArchetype::VArchetype(FAllocationContext Context, const TArray<VEntry>& InEntries)
+inline VArchetype::VArchetype(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	, NumEntries(InEntries.Num())
 {
+	Class.Set(Context, InClass);
+	NextArchetype.Set(Context, InNextArchetype);
 	for (uint32 Index = 0; Index < NumEntries; ++Index)
 	{
 		new (&Entries[Index]) VEntry(InEntries[Index]);

@@ -226,9 +226,7 @@ TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* 
 		{
 			ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
 		}
-		VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
-		Archetype.Class.Set(Context, *Class);
-		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+		VArchetype& Archetype = VArchetype::New(Context, *Class, Class->GetArchetype(), ArchetypeEntries);
 		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
 		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
 		{

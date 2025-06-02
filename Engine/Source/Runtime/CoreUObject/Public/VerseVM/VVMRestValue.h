@@ -91,8 +91,6 @@ private:
 	friend struct VObject;
 	friend struct VValue;
 	friend struct VValueObject;
-	friend struct VArchetype;
-	friend struct VNativeConstructorWrapper;
 	friend struct FStructuredArchiveVisitor;
 };
 } // namespace Verse

@@ -100,18 +100,18 @@ struct VArchetype : VCell
 	/// The class that this archetype initializes.
 	/// If `this == Class->Archetype`, then this archetype describes the class body itself.
 	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
-	VRestValue Class;
+	VRestValue Class{0};
 
 	/// The remaining chain of archetypes that this archetype overrides.
 	/// If this archetype describes a class body, then this is the archetype of the superclass.
 	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
-	VRestValue NextArchetype;
+	VRestValue NextArchetype{0};
 
 	/// The number of entries in this constructor object.
 	uint32 NumEntries;
 	VEntry Entries[];
 
-	static VArchetype& New(FAllocationContext Context, const TArray<VEntry>& InEntries);
+	static VArchetype& New(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 
 	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
@@ -128,7 +128,7 @@ private:
 		return *new (Context.AllocateFastCell(NumBytes)) VArchetype(Context, InNumEntries);
 	}
 
-	VArchetype(FAllocationContext Context, const TArray<VEntry>& InEntries);
+	VArchetype(FAllocationContext Context, VValue InClass, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 	VArchetype(FAllocationContext Context, const uint32 InNumEntries);
 
 	friend struct VClass;

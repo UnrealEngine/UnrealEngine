@@ -2074,8 +2074,9 @@ class FInterpreter
 		VArchetype& Archetype = ArchetypeOperand.StaticCast<VArchetype>();
 
 		// This should have been set previously when the `VClass` constructor was run.
-		REQUIRE_CONCRETE(Archetype.Class.Get(Context));
-		VClass& ObjectClass = Archetype.Class.Get(Context).StaticCast<VClass>();
+		VValue ClassValue = Archetype.Class.Get(Context);
+		REQUIRE_CONCRETE(ClassValue);
+		VClass& ObjectClass = ClassValue.StaticCast<VClass>();
 
 		// TODO: (yiliang.siew) We also need the delegating archetype to be concrete here, but we'll get
 		// into a suspension loop if we do so because the class isn't yet concrete.

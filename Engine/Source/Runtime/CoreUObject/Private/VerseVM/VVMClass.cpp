@@ -264,11 +264,14 @@ VClass::VClass(
 	Archetype->Class.Set(Context, *this);
 
 	VClass* SuperClass = nullptr;
+	VValue NextArchetype = VValue();
 	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 	{
 		SuperClass = Inherited[0].Get();
-		Archetype->NextArchetype.Set(Context, *SuperClass->Archetype.Get());
+		NextArchetype = *SuperClass->Archetype;
 	}
+
+	Archetype->NextArchetype.Set(Context, NextArchetype);
 
 	// The class body, and methods defined within it, are bare `VProcedure`s with no `VScope` yet.
 	// Give them access to the lexical scope of the class definition (currently just `(super:)`).

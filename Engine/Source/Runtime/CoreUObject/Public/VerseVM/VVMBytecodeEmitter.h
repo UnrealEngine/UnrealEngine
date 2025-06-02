@@ -50,6 +50,11 @@ struct FOpEmitter
 		return FConstantIndex{ConstantIndex};
 	}
 
+	void BindConstant(FConstantIndex Constant, VValue Value)
+	{
+		Constants[Constant.Index] = Value;
+	}
+
 	FRegisterIndex NoRegister()
 	{
 		return FRegisterIndex{FRegisterIndex::UNINITIALIZED};

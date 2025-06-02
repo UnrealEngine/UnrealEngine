@@ -230,9 +230,7 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		{
 			Entries.Add(VArchetype::VEntry::Field(Context, *Field.Key, false, false, false, VValue()));
 		}
-		VArchetype& Archetype = VArchetype::New(Context, Entries);
-		Archetype.Class.Set(Context, *Class);
-		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+		VArchetype& Archetype = VArchetype::New(Context, *Class, Class->GetArchetype(), Entries);
 
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForVObject(Context, &StaticCppClassInfo, Archetype);
 		SetEmergentType(Context, &EmergentType);
