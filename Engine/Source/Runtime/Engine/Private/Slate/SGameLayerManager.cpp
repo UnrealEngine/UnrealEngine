@@ -361,6 +361,16 @@ void SGameLayerManager::ClearWidgets()
 {
 	PlayerCanvas->ClearChildren();
 
+	for (const TWeakPtr<SWidget>& GameLayerWeak : GameLayers)
+	{
+		if (const TSharedPtr<SWidget>& GameLayer = GameLayerWeak.Pin())
+		{
+			WindowOverlay->RemoveSlot(GameLayer.ToSharedRef());
+		}
+	}
+
+	GameLayers.Empty();
+
 	// Potential for removed layers to impact the map, so need to
 	// remove & delete as separate steps
 	while (PlayerLayers.Num())
@@ -381,6 +391,8 @@ void SGameLayerManager::ClearWidgets()
 
 void SGameLayerManager::AddGameLayer(TSharedRef<SWidget> ViewportContent, int32 ZOrder)
 {
+	GameLayers.Add(ViewportContent);
+
 	ensure(!WindowOverlay->HasSlotWithZOrder(ZOrder));
 
 	WindowOverlay->AddSlot(ZOrder)

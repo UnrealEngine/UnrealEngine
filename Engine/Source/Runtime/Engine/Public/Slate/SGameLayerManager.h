@@ -208,6 +208,7 @@ private:
 	FGeometry CachedGeometry;
 
 	TMap<FObjectKey, TSharedPtr<FPlayerLayer>> PlayerLayers;
+	TArray<TWeakPtr<SWidget>> GameLayers;
 
 	TAttribute<FSceneViewport*> SceneViewport;
 	TSharedPtr<SVerticalBox> WidgetHost;
