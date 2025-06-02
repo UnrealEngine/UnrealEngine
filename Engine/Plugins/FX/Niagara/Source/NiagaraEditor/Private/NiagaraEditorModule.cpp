@@ -233,13 +233,6 @@ static FAutoConsoleVariableRef CVarEnableCustomInlineDynamicInputFormats(
 	TEXT("If > 0 and experimental inline editors for dynamic input trees are enabled, custom formats which are defined on scripts will be applied.\n"),
 	ECVF_Default);
 
-int32 GbEnableTraversalCache = 0;
-static FAutoConsoleVariableRef CVarEnableTraversalCache(
-	TEXT("fx.Niagara.EnableTraversalCache"),
-	GbEnableTraversalCache,
-	TEXT("If > 0 the new traversal cache will be used to speed up utilities like GetStackFunctionInputs.\n"),
-	ECVF_Default);
-
 // this is required for gpu script compilation ticks
 static FNiagaraShaderQueueTickable NiagaraShaderQueueProcessor;
 

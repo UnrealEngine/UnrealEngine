@@ -132,6 +132,13 @@ void FStaticContextBuilder::GatherContextFromScriptObject(FStaticContext& Static
 	AddEnumValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_SCRIPT_CONTEXT,
 		NAME_None, (int32)FNiagaraUtilities::ConvertScriptUsageToStaticSwitchContext(Script.Usage));
 
+	// This is a special case to handle emitter local space being read in system scripts which really shouldn't be supported since it's not
+	// defined there, but there is already content that uses this and we need to results to be consistent.
+	if (Script.GetUsage() == ENiagaraScriptUsage::SystemSpawnScript || Script.GetUsage() == ENiagaraScriptUsage::SystemUpdateScript)
+	{
+		AddBoolValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_EMITTER_LOCALSPACE, NAME_None, false);
+	}
+
 	FTraversalCache::GetTopLevelScriptFunctionInputContexts(Script, FunctionInputContexts, TraversalDebugData);
 }
 

@@ -231,8 +231,13 @@ private:
 	TSharedPtr<FTraversalBuilder> TraversalBuilder;
 
 	mutable TMap<FScriptTraversalCacheKey, FScriptTraversalCacheValue> CachedTraversals;
+	mutable UE::FMutex CachedTraversalsGuard;
+
 	mutable TMap<FScriptTraversalCacheKey, FParsedRapidIterationParameterData> CachedParsedRapidIterationParameterData;
+	mutable UE::FMutex CachedParsedRapidIterationParameterDataGuard;
+
 	mutable TMap<FSoftObjectPath, TWeakObjectPtr<const UNiagaraScript>> SoftObjectPathToScriptCache;
+	mutable UE::FMutex SoftObjectPathToScriptCacheGuard;
 };
 
 EStackFunctionReadFilterFlags operator|(

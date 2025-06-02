@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/RecursiveMutex.h"
 #include "Delegates/DelegateCombinations.h"
 #include "TraversalCache/TraversalShared.h"
 
@@ -173,8 +174,13 @@ private:
 	};
 
 	mutable TMap<FTraversalCallingContext::FContextHash, FCachedTraversalData> HashToTraversalDataCache;
+	mutable UE::FRecursiveMutex HashToTraversalDataCacheGuard;
+
 	mutable TOptional<bool> bCanWriteStaticsCache;
+	mutable UE::FMutex CanWriteStaticsCacheGuard;
+
 	mutable TOptional<bool> bCanWriteStaticAttributesCache;
+	mutable UE::FMutex CanWriteStaticAttributesCacheGuard;	
 };
 
 } // UE::Niagara::TraversalCache

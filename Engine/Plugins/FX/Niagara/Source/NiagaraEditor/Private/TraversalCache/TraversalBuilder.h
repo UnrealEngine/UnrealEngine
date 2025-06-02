@@ -210,14 +210,15 @@ private:
 	bool bInitialized = false;
 
 	TMap<TSubclassOf<UEdGraphNode>, TSharedRef<IGraphNodeHandler>> GraphNodeHandlers;
-	
-	static FCriticalSection IsValidSelectValueTypeCacheCS;
-	static FCriticalSection SelectValueCacheCS;
-	static FCriticalSection ExtractedParameterFlagCacheCS;
 
 	mutable TMap<FNiagaraTypeDefinition, bool> IsValidSelectValueTypeCache;
+	mutable UE::FMutex IsValidSelectValueTypeCacheGuard;
+
 	mutable TMap<FSelectValueCacheKey, FSelectValue> SelectValueCache;
+	mutable UE::FMutex SelectValueCacheGuard;
+
 	mutable TMap<FName, EParameterFlags> ExtractedParameterFlagCache;
+	mutable UE::FMutex ExtractedParameterFlagCacheGuard;
 };
 
 } // UE::Niagara::TraversalCache

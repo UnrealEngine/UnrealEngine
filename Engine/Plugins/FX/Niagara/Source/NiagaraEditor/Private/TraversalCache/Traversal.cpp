@@ -25,6 +25,8 @@ TSharedRef<const FTraversalData> FTraversal::TraverseWithVisitor(const FTraversa
 
 bool FTraversal::CanWriteStatics(FTraversalDebugData* InOutDebugData) const
 {
+	UE::TScopeLock ScopeLock(CanWriteStaticsCacheGuard);
+
 	if (bCanWriteStaticsCache.IsSet() == false)
 	{
 		TSet<const FTraversal*> CheckedTraversals;
@@ -35,6 +37,8 @@ bool FTraversal::CanWriteStatics(FTraversalDebugData* InOutDebugData) const
 
 bool FTraversal::CanWriteStaticAttributes(FTraversalDebugData* InOutDebugData) const
 {
+	UE::TScopeLock ScopeLock(CanWriteStaticAttributesCacheGuard);
+
 	if (bCanWriteStaticAttributesCache.IsSet() == false)
 	{
 		TSet<const FTraversal*> CheckedTraversals;
@@ -45,13 +49,24 @@ bool FTraversal::CanWriteStaticAttributes(FTraversalDebugData* InOutDebugData) c
 
 void FTraversal::ResetCachedData() const
 {
-	HashToTraversalDataCache.Empty();
-	bCanWriteStaticsCache.Reset();
-	bCanWriteStaticAttributesCache.Reset();
+	{
+		UE::TScopeLock ScopeLock(HashToTraversalDataCacheGuard);
+		HashToTraversalDataCache.Empty();
+	}
+	{ 
+		UE::TScopeLock ScopeLock(CanWriteStaticsCacheGuard);
+		bCanWriteStaticsCache.Reset();
+	}
+	{
+		UE::TScopeLock ScopeLock(CanWriteStaticAttributesCacheGuard);
+		bCanWriteStaticAttributesCache.Reset();
+	}
 }
 
 void FTraversal::TraverseInternal(const FTraversalCallingContext& CallingContext, FStaticContext& OutLocalStaticContext, FTraversalDebugData* InOutDebugData) const
 {
+	UE::TScopeLock ScopeLock(HashToTraversalDataCacheGuard);
+
 	FTraversalCallingContext::FContextHash CallingContextHash = CallingContext.GenerateHash();
 	FCachedTraversalData* CachedTraversalData = HashToTraversalDataCache.Find(CallingContextHash);
 	if (CachedTraversalData != nullptr)
@@ -72,6 +87,8 @@ void FTraversal::TraverseInternal(const FTraversalCallingContext& CallingContext
 TSharedRef<const FTraversalData> FTraversal::TraverseWithVisitorInternal(const FTraversalCallingContext& CallingContext, const ITraversalVisitor& Visitor,
 	FStaticContext& OutLocalStaticContext, FTraversalDebugData* InOutDebugData) const
 {
+	UE::TScopeLock ScopeLock(HashToTraversalDataCacheGuard);
+
 	FTraversalCallingContext::FContextHash CallingContextHash = CallingContext.GenerateHash();
 	FCachedTraversalData* CachedTraversalData = HashToTraversalDataCache.Find(CallingContextHash);
 	FGuid VisitorId = Visitor.GetVisitorId();

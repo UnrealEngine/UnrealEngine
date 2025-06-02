@@ -77,7 +77,6 @@ extern NIAGARAEDITOR_API int32 GbShowNiagaraDeveloperWindows;
 extern NIAGARAEDITOR_API int32 GbPreloadSelectablePluginAssetsOnDemand;
 extern NIAGARAEDITOR_API int32 GbEnableExperimentalInlineDynamicInputs;
 extern NIAGARAEDITOR_API int32 GbEnableCustomInlineDynamicInputFormats;
-extern NIAGARAEDITOR_API int32 GbEnableTraversalCache;
 
 /* Defines methods for allowing external modules to supply widgets to the core editor module. */
 class INiagaraEditorWidgetProvider

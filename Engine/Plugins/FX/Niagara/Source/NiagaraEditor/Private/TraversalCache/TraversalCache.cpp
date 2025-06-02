@@ -156,17 +156,21 @@ FTraversalCache& FTraversalCache::GetInstance()
 
 const UNiagaraScript* FTraversalCache::GetScriptFromPath(const FSoftObjectPath& Path) const
 {
+	UE::TScopeLock ScopeLock(SoftObjectPathToScriptCacheGuard);
+
 	const UNiagaraScript* Script = nullptr;
 	TWeakObjectPtr<const UNiagaraScript>* CachedScriptPtr = SoftObjectPathToScriptCache.Find(Path);
-	if (CachedScriptPtr == nullptr)
+	if (CachedScriptPtr != nullptr)
+	{
+		Script = CachedScriptPtr->Get();
+	}
+
+	if (Script == nullptr)
 	{
 		Script = Cast<UNiagaraScript>(Path.ResolveObject());
 		SoftObjectPathToScriptCache.Add(Path, TWeakObjectPtr(Script));
 	}
-	else
-	{
-		Script = CachedScriptPtr->Get();
-	}
+
 	return Script;
 }
 
@@ -181,6 +185,8 @@ void FTraversalCache::OnScriptApplied(UNiagaraScript* InScript, FGuid InVersionG
 
 TSharedPtr<const FTraversal> FTraversalCache::GetScriptAssetTraversalInternal(const FSoftObjectPath& ScriptSoftObjectPath, const FGuid& ScriptVersion, FTraversalBuilderDebugData* BuilderDebugData) const
 {
+	UE::TScopeLock ScopeLock(CachedTraversalsGuard);
+
 	const UNiagaraScript* Script = GetScriptFromPath(ScriptSoftObjectPath);
 	if (Script == nullptr)
 	{
@@ -227,6 +233,8 @@ TSharedPtr<const FTraversal> FTraversalCache::GetScriptAssetTraversalInternal(co
 
 TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal(const UNiagaraScript& Script, FTraversalBuilderDebugData* BuilderDebugData) const
 {
+	UE::TScopeLock ScopeLock(CachedTraversalsGuard);
+
 	const UNiagaraScriptSource* ScriptSource = CastChecked<UNiagaraScriptSource>(Script.GetSource(FGuid()));
 
 	FScriptTraversalCacheKey CacheKey = FScriptTraversalCacheKey::FromTopLevelScript(FObjectKey(ScriptSource->NodeGraph), Script.GetUsage(), Script.GetUsageId());
@@ -264,6 +272,8 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 
 TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal(const UNiagaraNode& StackNode, FTraversalBuilderDebugData* BuilderDebugData) const
 {
+	UE::TScopeLock ScopeLock(CachedTraversalsGuard);
+
 	const UNiagaraGraph* OwningGraph = StackNode.GetNiagaraGraph();
 	if (OwningGraph == nullptr)
 	{
@@ -304,6 +314,8 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 
 void FTraversalCache::GetTopLevelScriptFunctionInputContextsInternal(const UNiagaraScript& Script, TMap<FGuid, FStaticContext>& OutFunctionInputContexts, FTraversalDebugData* TraversalDebugData) const
 {
+	UE::TScopeLock ScopeLock(CachedParsedRapidIterationParameterDataGuard);
+
 	// Static inputs are stored as rapid iteration parameters, and their names are mangled to keep them unique. Modules
 	// will be expecting these to be in the format Module.[InputName] so the names must be unmangled, and disambiguated by
 	// module node guid so that they can be gathered when creating function contexts.  Emitter rapid iteration parameters
@@ -708,9 +720,18 @@ void FTraversalCache::GetStackFunctionStaticInputPinsInternal(
 
 void FTraversalCache::InvalidateCacheInternal() const
 {
-	CachedTraversals.Empty();
-	CachedParsedRapidIterationParameterData.Empty();
-	SoftObjectPathToScriptCache.Empty();
+	{
+		UE::TScopeLock ScopeLock(CachedTraversalsGuard);
+		CachedTraversals.Empty();
+	}
+	{
+		UE::TScopeLock ScopeLock(CachedParsedRapidIterationParameterDataGuard);
+		CachedParsedRapidIterationParameterData.Empty();
+	}
+	{
+		UE::TScopeLock ScopeLock(SoftObjectPathToScriptCacheGuard);
+		SoftObjectPathToScriptCache.Empty();
+	}
 }
 
 EStackFunctionReadFilterFlags operator|(

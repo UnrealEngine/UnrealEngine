@@ -43,6 +43,13 @@ static FAutoConsoleVariableRef CVarNiagaraTranslatorSilenceFailIfNotSet(
 	ECVF_Default
 );
 
+int32 GbNiagaraEnableTraversalCache = 1;
+static FAutoConsoleVariableRef CVarEnableTraversalCache(
+	TEXT("fx.Niagara.EnableTraversalCache"),
+	GbNiagaraEnableTraversalCache,
+	TEXT("If > 0 the new traversal cache will be used to speed up utilities like GetStackFunctionInputs.\n"),
+	ECVF_Default);
+
 #if WITH_EDITOR
 	FNiagaraCompilationQueue* FNiagaraCompilationQueue::Singleton = nullptr;
 #endif

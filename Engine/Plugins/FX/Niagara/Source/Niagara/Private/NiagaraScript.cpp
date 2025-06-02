@@ -1451,6 +1451,8 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 	// Append the state of the "Fail If Not Set severity" cvar, as it may affect the LastCompileEvents which is a member of the script's VMExecutableData.
 	Id.AdditionalDefines.Add(FString::Printf(TEXT("FailIfNotSetMessageSeverity: %d"), GNiagaraTranslatorFailIfNotSetSeverity));
+
+	Id.AdditionalDefines.Add(FString::Printf(TEXT("EnableTraversalCache: %d"), GbNiagaraEnableTraversalCache));
 	Id.ReferencedCompileHashes = MoveTemp(HashCollector.ReferencedHashes);
 
 	FNiagaraVMExecutableDataId& LastGeneratedVMId = GetLastGeneratedVMId(VersionGuid);
@@ -4282,6 +4284,7 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 
 	// settings/configurations
 	Context.Update(&GNiagaraTranslatorFailIfNotSetSeverity, sizeof(GNiagaraTranslatorFailIfNotSetSeverity));
+	Context.Update(&GbNiagaraEnableTraversalCache, sizeof(GbNiagaraEnableTraversalCache));
 
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	checkf(NiagaraSettings, TEXT("Failed to acquire default UNiagaraSettings during AppendToClassSchema"));

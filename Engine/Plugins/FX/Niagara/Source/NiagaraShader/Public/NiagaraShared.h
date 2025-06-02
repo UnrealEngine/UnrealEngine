@@ -1009,6 +1009,7 @@ private:
 
 /** CVars */
 extern NIAGARASHADER_API int32 GNiagaraTranslatorFailIfNotSetSeverity;
+extern NIAGARASHADER_API int32 GbNiagaraEnableTraversalCache;
 
 namespace FNiagaraCVarUtilities
 {

@@ -583,10 +583,6 @@ namespace BuilderHelpers
 
 FTraversalBuilder* FTraversalBuilder::Instance = nullptr;
 
-FCriticalSection FTraversalBuilder::IsValidSelectValueTypeCacheCS;
-FCriticalSection FTraversalBuilder::SelectValueCacheCS;
-FCriticalSection FTraversalBuilder::ExtractedParameterFlagCacheCS;
-
 void FTraversalBuilder::Initialize()
 {
 	if (bInitialized == false)
@@ -1093,7 +1089,7 @@ void FTraversalBuilder::CollectAdditionalTraversalData(FTraversal& Traversal)
 
 bool FTraversalBuilder::IsValidSelectValueTypeInternal(const FNiagaraTypeDefinition& InValueType) const
 {
-	FScopeLock ScopeLock(&IsValidSelectValueTypeCacheCS);
+	UE::TScopeLock ScopeLock(IsValidSelectValueTypeCacheGuard);
 
 	bool* bIsValidType = IsValidSelectValueTypeCache.Find(InValueType);
 	if (bIsValidType == nullptr)
@@ -1106,7 +1102,7 @@ bool FTraversalBuilder::IsValidSelectValueTypeInternal(const FNiagaraTypeDefinit
 
 FSelectValue FTraversalBuilder::CreateSelectValueInternal(const FNiagaraVariable& InVariableValue) const
 {
-	FScopeLock ScopeLock(&SelectValueCacheCS);
+	UE::TScopeLock ScopeLock(SelectValueCacheGuard);
 
 	const FNiagaraTypeDefinition& VariableType = InVariableValue.GetType();
 	UObject* TypeObject = VariableType.IsEnum() ? (UObject*)VariableType.GetEnum() : (UObject*)VariableType.GetStruct();
@@ -1133,7 +1129,7 @@ FSelectValue FTraversalBuilder::CreateSelectValueInternal(const FNiagaraVariable
 
 FSelectValue FTraversalBuilder::CreateSelectValueInternal(const FNiagaraTypeDefinition& ValueType, int32 SelectNumericValue) const
 {
-	FScopeLock ScopeLock(&SelectValueCacheCS);
+	UE::TScopeLock ScopeLock(SelectValueCacheGuard);
 
 	UObject* TypeObject = ValueType.IsEnum() ? (UObject*)ValueType.GetEnum() : (UObject*)ValueType.GetStruct();
 	if (TypeObject == nullptr)
@@ -1158,7 +1154,7 @@ FSelectValue FTraversalBuilder::CreateSelectValueInternal(const FNiagaraTypeDefi
 
 EParameterFlags FTraversalBuilder::ExtractFlagsFromParameterNameInternal(FName ParameterName) const
 {
-	FScopeLock ScopeLock(&ExtractedParameterFlagCacheCS);
+	UE::TScopeLock ScopeLock(ExtractedParameterFlagCacheGuard);
 
 	EParameterFlags* CachedFlags = ExtractedParameterFlagCache.Find(ParameterName);
 	if (CachedFlags != nullptr)

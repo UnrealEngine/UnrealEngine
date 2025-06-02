@@ -1135,7 +1135,7 @@ namespace UE::Niagara::TraversalCache::StackGraphUtilities
 void FNiagaraStackGraphUtilities::GetStackFunctionInputs(const UNiagaraNodeFunctionCall& FunctionCallNode, TArray<FNiagaraVariable>& OutInputVariables, TSet<FNiagaraVariable>& OutHiddenVariables, FCompileConstantResolver ConstantResolver, ENiagaraGetStackFunctionInputPinsOptions Options, bool bIgnoreDisabled)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_StackGraphUtilities_GetStackFunctionInputs);
-	if (GbEnableTraversalCache == 0)
+	if (GbNiagaraEnableTraversalCache == 0)
 	{
 		GetStackFunctionInputsLegacy(FunctionCallNode, OutInputVariables, OutHiddenVariables, ConstantResolver, Options, bIgnoreDisabled);
 	}
@@ -1152,7 +1152,7 @@ void FNiagaraStackGraphUtilities::GetStackFunctionInputs(const UNiagaraNodeFunct
 void FNiagaraStackGraphUtilities::GetStackFunctionInputs(const UNiagaraNodeFunctionCall& FunctionCallNode, TArray<FNiagaraVariable>& OutInputVariables, FCompileConstantResolver ConstantResolver, ENiagaraGetStackFunctionInputPinsOptions Options, bool bIgnoreDisabled)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_StackGraphUtilities_GetStackFunctionInputs);
-	if (GbEnableTraversalCache == 0)
+	if (GbNiagaraEnableTraversalCache == 0)
 	{
 		GetStackFunctionInputsLegacy(FunctionCallNode, OutInputVariables, ConstantResolver, Options, bIgnoreDisabled);
 	}
@@ -1173,7 +1173,7 @@ void FNiagaraStackGraphUtilities::GetStackFunctionInputs(
 	ENiagaraGetStackFunctionInputPinsOptions Options, bool bIgnoreDisabled)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_StackGraphUtilities_GetStackFunctionInputs);
-	if (GbEnableTraversalCache == 0)
+	if (GbNiagaraEnableTraversalCache == 0)
 	{
 		GetStackFunctionInputsLegacy(FunctionCallNode, OutInputVariables, Options, bIgnoreDisabled);
 	}
@@ -1729,7 +1729,7 @@ void FNiagaraStackGraphUtilities::GetStackFunctionStaticSwitchPinsLegacy(const U
 void FNiagaraStackGraphUtilities::GetStackFunctionStaticSwitchPins(const UNiagaraNodeFunctionCall& FunctionCallNode, TArray<UEdGraphPin*>& OutInputPins, TSet<UEdGraphPin*>& OutHiddenPins, FCompileConstantResolver& ConstantResolver)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_StackGraphUtilities_GetStackFunctionStaticSwitchPins);
-	if (GbEnableTraversalCache == 0)
+	if (GbNiagaraEnableTraversalCache == 0)
 	{
 		GetStackFunctionStaticSwitchPinsLegacy(FunctionCallNode, OutInputPins, OutHiddenPins, ConstantResolver);
 	}
