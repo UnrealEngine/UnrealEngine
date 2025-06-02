@@ -7,6 +7,7 @@
 #include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/Fork.h"
 #include "VerseVM/VVMLog.h"
 
 #include "Trace/Trace.inl"
@@ -42,6 +43,11 @@ FSamplingProfiler* GetSamplingProfiler()
 	return GSamplingProfiler;
 }
 
+FSamplingProfiler* GetRunningSamplingProfiler()
+{
+	return GSamplingProfiler && GSamplingProfiler->bIsRunning ? GSamplingProfiler : nullptr;
+}
+
 void SetSamplingProfiler(FSamplingProfiler* SamplingProfiler)
 {
 	V_DIE_IF(GSamplingProfiler);
@@ -54,23 +60,26 @@ void FSamplingProfiler::Start()
 {
 	if (!Thread)
 	{
-		Thread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("Verse VM Sampling Profiler")));
+		// Make forkable as otherwise we don't actually run on UEFN's single-threaded servers
+		Thread = TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(this, TEXT("Verse VM Sampling Profiler")));
 	}
 
 	bPauseRequested.store(false, std::memory_order_seq_cst);
 	bStopRequested.store(false, std::memory_order_seq_cst);
-	WaitCondition.NotifyAll();
+	WaitEvent.Notify();
 }
 
 uint32 FSamplingProfiler::Run()
 {
 	FIOContextScope ContextScope;
+	bIsRunning = true;
 	while (true)
 	{
 		// TODO: Make the VerseVM request a pause upon all of its mutator threads exiting / start again when a new one is created
+		UE::FEventCountToken Token = WaitEvent.PrepareWait();
 		if (bPauseRequested)
 		{
-			WaitCondition.Wait(WaitMutex);
+			WaitEvent.Wait(Token);
 			continue;
 		}
 
@@ -90,6 +99,7 @@ uint32 FSamplingProfiler::Run()
 			ContextScope.Context.PairHandshake(*MutatorContext, [](FHandshakeContext HandshakeContext) {});
 		}
 	}
+	bIsRunning = false;
 
 	return 0;
 }

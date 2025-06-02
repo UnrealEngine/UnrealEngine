@@ -28,7 +28,7 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->StartComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 		{
 			Sampler->SetMutatorContext(this);
 			Sampler->Start();
@@ -81,9 +81,10 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->PauseComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 		{
 			Sampler->Pause();
+			Sampler->SetMutatorContext(nullptr);
 		}
 	}
 

@@ -1728,7 +1728,7 @@ class FInterpreter
 				AwaitPC,
 				[&] {
 					Context.CheckForHandshake([&] {
-						if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+						if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 						{
 							// We have sample here to know when we are in a native func
 							Sampler->Sample(Context, State.PC, State.Frame, Task);
@@ -2745,7 +2745,7 @@ class FInterpreter
 			Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
 		}
 
-		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 		{
 			Sampler->Sample(Context, State.PC, State.Frame, Task);
 		}

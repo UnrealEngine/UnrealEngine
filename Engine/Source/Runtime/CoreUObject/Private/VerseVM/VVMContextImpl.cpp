@@ -826,9 +826,10 @@ void FContextImpl::StartComputationWatchdog()
 		auto WatchdogLambda = [this] {
 			while (true)
 			{
+				UE::FEventCountToken Token = WaitForVerseEvent.PrepareWait();
 				if (!bVerseIsRunning)
 				{
-					WaitForVerseCondition.Wait(WaitMutex);
+					WaitForVerseEvent.Wait(Token);
 					continue;
 				}
 
@@ -848,21 +849,19 @@ void FContextImpl::StartComputationWatchdog()
 			}
 		};
 
-		// FThread does not spawn a real OS thread when UE is set to single thread mode (ie: `-nothreading`)
-		// and thus the watchdog does not work. We use std::thread when this is the case.
-		if (FPlatformProcess::SupportsMultithreading())
-		{
-			ComputationWatchdog = FThread(TEXT("VVMComputationWatchdog"), WatchdogLambda);
-		}
-		else
-		{
-			StdComputationWatchdog = std::thread(WatchdogLambda);
-		}
+		// Set to forkable as otherwise we don't actually run on UEFN's single-threaded servers
+		ComputationWatchdog = FThread(
+			TEXT("VVMComputationWatchdog"),
+			WatchdogLambda,
+			0,
+			EThreadPriority::TPri_Normal,
+			FThreadAffinity(),
+			FThread::Forkable);
 	}
 
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
-	WaitForVerseCondition.NotifyAll();
+	WaitForVerseEvent.Notify();
 }
 
 void FContextImpl::StopComputationWatchdog()
@@ -870,10 +869,10 @@ void FContextImpl::StopComputationWatchdog()
 	StartTime.store(0.0, std::memory_order_seq_cst);
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
-	WaitForVerseCondition.NotifyAll();
-	if (StdComputationWatchdog.joinable())
+	WaitForVerseEvent.Notify();
+	if (ComputationWatchdog.IsJoinable())
 	{
-		StdComputationWatchdog.join();
+		ComputationWatchdog.Join();
 	}
 }
 

@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Async/EventCount.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
@@ -657,12 +658,10 @@ private:
 
 	// A thread which is kicked off to check the computation time limit of executing Verse (mutator threads only)
 	FThread ComputationWatchdog;
-	std::thread StdComputationWatchdog;
 	std::atomic<double> StartTime = 0.0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;
-	FCriticalSection WaitMutex;
-	UE::FConditionVariable WaitForVerseCondition;
+	UE::FEventCount WaitForVerseEvent;
 
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;

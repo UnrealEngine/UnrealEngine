@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Async/EventCount.h"
 #include "Containers/Set.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -88,7 +89,6 @@ struct FSamplingProfiler : FRunnable
 	// This only work in debug builds atm... reason why is not clear.
 	void Dump(uint32 MaxFuncPrints = 10, uint32 MaxCallstackPrints = 3, uint32 MaxBytecodePrints = 5);
 
-	UE::FMutex MutatorMutex;
 	FRunningContext* MutatorContext{nullptr}; // We need this to PairHandshake
 
 	UE::FMutex GCMutex;
@@ -102,10 +102,10 @@ struct FSamplingProfiler : FRunnable
 
 	TUniquePtr<FRunnableThread> Thread;
 
+	bool bIsRunning = false;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
-	FCriticalSection WaitMutex;
-	UE::FConditionVariable WaitCondition;
+	UE::FEventCount WaitEvent;
 
 	// Used to trace the strings already emitted to insights this session
 	// TODO: Reset these upon a new insights connection
@@ -117,6 +117,7 @@ struct FSamplingProfiler : FRunnable
 };
 
 COREUOBJECT_API FSamplingProfiler* GetSamplingProfiler();
+COREUOBJECT_API FSamplingProfiler* GetRunningSamplingProfiler();
 COREUOBJECT_API void SetSamplingProfiler(FSamplingProfiler*);
 
 } // namespace Verse
