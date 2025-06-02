@@ -18,11 +18,12 @@ public:
 	typedef TArray<FDependsNode*> FDependsNodeList;
 	static constexpr uint32 PackageFlagWidth = 3;
 	static constexpr uint32 SearchableNameFlagWidth = 0;
-	static constexpr uint32 ManageFlagWidth = 1;
+	static constexpr uint32 ManageFlagWidth = 2;
 	typedef TPropertyCombinationSet<PackageFlagWidth> FPackageFlagSet;
 	static constexpr uint32 PackageFlagSetWidth = FPackageFlagSet::StorageBitCount;
 	static constexpr uint32 SearchableNameFlagSetWidth = 0;
-	static constexpr uint32 ManageFlagSetWidth = TPropertyCombinationSet<ManageFlagWidth>::StorageBitCount;
+	typedef TPropertyCombinationSet<ManageFlagWidth> FManageFlagSet;
+	static constexpr uint32 ManageFlagSetWidth = FManageFlagSet::StorageBitCount;
 
 public:
 	FDependsNode();
@@ -353,13 +354,15 @@ inline UE::AssetRegistry::EDependencyProperty FDependsNode::ByteToPackagePropert
 }
 inline uint8 FDependsNode::ManagePropertiesToByte(UE::AssetRegistry::EDependencyProperty Properties)
 {
-	return (0x01 * (static_cast<uint8>(Properties & UE::AssetRegistry::EDependencyProperty::Direct) != 0));
+	return (0x01 * (static_cast<uint8>(Properties & UE::AssetRegistry::EDependencyProperty::Direct) != 0))
+		| (0x02 * (static_cast<uint8>(Properties & UE::AssetRegistry::EDependencyProperty::CookRule) != 0));
 }
 
 inline UE::AssetRegistry::EDependencyProperty FDependsNode::ByteToManageProperties(uint8 Bits)
 {
 	return static_cast<UE::AssetRegistry::EDependencyProperty>(
 		(static_cast<uint32>(UE::AssetRegistry::EDependencyProperty::Direct) * ((Bits & 0x01) != 0))
+		| (static_cast<uint32>(UE::AssetRegistry::EDependencyProperty::CookRule) * ((Bits & 0x02) != 0))
 		);
 }
 

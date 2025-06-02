@@ -91,17 +91,43 @@ namespace UE::AssetRegistry
 		// If any values change or are removed, bump FAssetRegistryVersion and add backwards compatibility in FAssetRegistryState::Serialize.
 
 		// Package Dependencies
-		PackageMask = 0x7,
-		Hard = 0x1,			// The target asset must be loaded before the source asset can finish loading. The lack of this property is known as a Soft dependency, and indicates only that the source asset expects the target asset to be loadable on demand. 
-		Game = 0x2,			// The target asset is needed in the game as well as the editor. The lack of this property is known as an EditorOnly dependency.
-		Build = 0x4,		// Fields on the target asset are used in the transformation of the source asset during cooking in addition to being required in the game or editor. The lack of this property indicates that the target asset is required in game or editor, but is not required during cooking.
+		/**
+		 * The target asset must be loaded before the source asset can finish loading.The lack of this property is
+		 * known as a Soft dependency, and indicates only that the source asset expects the target asset to be
+		 * loadable on demand.
+		 */
+		Hard = 1 << 0,
+		/**
+		 * The target asset is needed in the game as well as the editor. The lack of this property is known as an
+		 * EditorOnly dependency.
+		 */
+		Game = 1 << 1,
+		/**
+		 * Fields on the target asset are used in the transformation of the source asset during cooking in addition
+		 * to being required in the game or editor. The lack of this property indicates that the target asset is
+		 * required in game or editor, but is not required during cooking.
+		 */
+		Build = 1 << 2,
+		PackageMask = Hard | Game | Build,
 
-		// SearchableName Dependencies
-		SearchableNameMask = 0x0, // None yet
+		// SearchableName Dependencies (None Yet)
+		SearchableNameMask = None,
 
 		// ManageDependencies
-		ManageMask = 0x8,
-		Direct = 0x8,		// The target asset was specified explicitly as a managee by the source asset. Lack of this property is known as an indirect dependency; the target asset is reachable by following the transitive closure of Direct Manage Dependencies and Package dependencies from the source asset.
+		/**
+		 * The target asset was specified explicitly as a managee by the source asset. Lack of this property is known 
+		 * as an indirect dependency; the target asset is reachable by following the transitive closure of Direct
+		 * Manage Dependencies and Package dependencies from the source asset.
+		 */
+		Direct = 1 << 3,
+		/**
+		 * The manager manages the target for the purposes of deciding its CookRule in addition to deciding its Chunk
+		 * assignment. Lack of this property is known as a ChunkOnly dependency. Every manage dependency used for
+		 * deciding the CookRule also decides the Chunk; Chunk assignment is a superset of CookRule assignment.
+		 */
+		CookRule = 1 << 4,
+		ManageMask = Direct | CookRule,
+
 
 		AllMask = PackageMask | SearchableNameMask | ManageMask,
 	};
@@ -118,32 +144,49 @@ namespace UE::AssetRegistry
 		NoRequirements = 0,
 
 		// Package Dependencies Only
-		Hard = 0x0001,			// Return only dependencies with EDependencyProperty::Hard
-		NotHard = 0x002,		// Return only dependencies without EDependencyProperty::Hard
+		/** Return only dependencies with EDependencyProperty::Hard. */
+		Hard = 1 << 0,
+		/** Return only dependencies without EDependencyProperty::Hard. */
+		NotHard = 1 << 1,
 		Soft = NotHard,
 
-		Game = 0x004,			// Return only dependencies with EDependencyProperty::Game
-		NotGame = 0x008,		// Return only dependencies without EDependencyProperty::Game
+		/** Return only dependencies with EDependencyProperty::Game. */
+		Game = 1 << 2,
+		/** Return only dependencies without EDependencyProperty::Game. */
+		NotGame = 1 << 3,
 		EditorOnly = NotGame,
 
-		Build = 0x010,			// Return only dependencies with EDependencyProperty::Build
-		NotBuild = 0x020,		// Return only dependencies without EDependencyProperty::Build
+		/** Return only dependencies with EDependencyProperty::Build. */
+		Build = 1 << 4,
+		/** Return only dependencies without EDependencyProperty::Build. */
+		NotBuild = 1 << 5,
 
-		Propagation = 0x040,    // Return only dependencies that cause propagation of manage dependencies, which means
-		// either Game or Build. Presence of the Propagation flag in a query causes the Game, NotGame, EditorOnly,
-		// Build, and NotBuild flags to be ignored in the query if present. Either Game or Build is sufficient to pass
-		// the query no matter which of those other flags are present. Hard vs Soft is still respected, and Soft Build
-		// or Soft Game dependencies will be skipped query if Hard is required.
+		/**
+		 * Return only dependencies that cause propagation of manage dependencies, which means
+		 * either Game or Build. Presence of the Propagation flag in a query causes the Game, NotGame, EditorOnly,
+		 * Build, and NotBuild flags to be ignored in the query if present. Either Game or Build is sufficient to pass
+		 * the query no matter which of those other flags are present. Hard vs Soft is still respected, and Soft Build
+		 * or Soft Game dependencies will be skipped query if Hard is required.
+		 */
+		Propagation = 1 << 6,
 
 		// Manage Dependencies Only
-		Direct = 0x0400,		// Return only dependencies with EDependencyProperty::Direct
-		NotDirect = 0x0800,		// Return only dependencies without EDependencyProperty::Direct
+		/** Return only dependencies with EDependencyProperty::Direct. */
+		Direct = 1 << 8,
+		/** Return only dependencies without EDependencyProperty::Direct. */
+		NotDirect = 1 << 9,
 		Indirect = NotDirect,
 
+		/** Return only dependencies with EDependencyProperty::CookRule. */
+		CookRule = 1 << 10,
+		/** Return only dependencies without EDependencyProperty::CookRule. */
+		NotCookRule = 1 << 11,
+		ChunkOnly = NotCookRule,
+
 		// Masks used for manipulating EDependencyQuerys
-		PackageMask = 0x00ff,
+		PackageMask = Hard | NotHard | Game | NotGame | Build | NotBuild,
 		SearchableNameMask = 0x0000, // None yet
-		ManageMask = 0x0f00,
+		ManageMask = Direct | NotDirect | CookRule | NotCookRule,
 	};
 	ENUM_CLASS_FLAGS(EDependencyQuery);
 
@@ -225,11 +268,14 @@ namespace UE::AssetRegistry
 				RequiredUnions.Add(UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build);
 			}
 			Required |= (!!(QueryFlags & EDependencyQuery::Hard) ? UE::AssetRegistry::EDependencyProperty::Hard : UE::AssetRegistry::EDependencyProperty::None)
-				| (!!(QueryFlags & EDependencyQuery::Direct) ? UE::AssetRegistry::EDependencyProperty::Direct : UE::AssetRegistry::EDependencyProperty::None);
+				| (!!(QueryFlags & EDependencyQuery::Direct) ? UE::AssetRegistry::EDependencyProperty::Direct : UE::AssetRegistry::EDependencyProperty::None)
+				| (!!(QueryFlags & EDependencyQuery::CookRule) ? UE::AssetRegistry::EDependencyProperty::CookRule : UE::AssetRegistry::EDependencyProperty::None);
+
 			Excluded = (!!(QueryFlags & EDependencyQuery::NotHard) ? UE::AssetRegistry::EDependencyProperty::Hard : UE::AssetRegistry::EDependencyProperty::None)
 				| (!!(QueryFlags & EDependencyQuery::NotGame) ? UE::AssetRegistry::EDependencyProperty::Game : UE::AssetRegistry::EDependencyProperty::None)
 				| (!!(QueryFlags & EDependencyQuery::NotBuild) ? UE::AssetRegistry::EDependencyProperty::Build : UE::AssetRegistry::EDependencyProperty::None)
-				| (!!(QueryFlags & EDependencyQuery::NotDirect) ? UE::AssetRegistry::EDependencyProperty::Direct : UE::AssetRegistry::EDependencyProperty::None);
+				| (!!(QueryFlags & EDependencyQuery::NotDirect) ? UE::AssetRegistry::EDependencyProperty::Direct : UE::AssetRegistry::EDependencyProperty::None)
+				| (!!(QueryFlags & EDependencyQuery::NotCookRule) ? UE::AssetRegistry::EDependencyProperty::CookRule : UE::AssetRegistry::EDependencyProperty::None);
 		}
 	};
 

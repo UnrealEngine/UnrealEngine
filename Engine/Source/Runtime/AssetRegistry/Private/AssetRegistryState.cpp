@@ -3716,6 +3716,7 @@ void PropertiesToString(EDependencyProperty Properties, FStringBuilderBase& Buil
 	if (!!(CategoryFilter & EDependencyCategory::Manage))
 	{
 		AppendPropertyName(EDependencyProperty::Direct, TEXT("Direct"), TEXT("Indirect"));
+		AppendPropertyName(EDependencyProperty::CookRule, TEXT("CookRule"), TEXT("ChunkOnly"));
 	}
 	static_assert((EDependencyProperty::PackageMask
 		| EDependencyProperty::SearchableNameMask

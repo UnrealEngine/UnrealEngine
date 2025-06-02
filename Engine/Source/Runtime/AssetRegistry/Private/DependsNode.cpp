@@ -995,7 +995,16 @@ void FDependsNode::SerializeLoad_ManageDependencies(FArchive& Ar,
 	TArray<FDependsNode*>& OutDependencies = this->ManageDependencies;
 	TBitArray<>& OutFlagBits = this->ManageFlags;
 	int OutFlagSetWidth = ManageFlagSetWidth;
-	int InFlagSetWidth = OutFlagSetWidth;
+	int InFlagSetWidth;
+	if (bLatestVersion || Version >= FAssetRegistryVersion::ManageDependenciesCookRule)
+	{
+		InFlagSetWidth = OutFlagSetWidth;
+	}
+	else
+	{
+		// Dependencies before ManageDependenciesCookRule were a single bit.
+		InFlagSetWidth = 1;
+	}
 
 	TArray<int32>& InDependencies = Scratch.InDependencies;
 	TArray<uint32>& InFlagBits = Scratch.InFlagBits;
@@ -1043,13 +1052,44 @@ void FDependsNode::SerializeLoad_ManageDependencies(FArchive& Ar,
 		OutDependencies.Add(PointerDependencies[SortIndex]);
 	}
 
-	OutFlagBits.SetNumUninitialized(InNumFlagBits);
-	uint32* InFlagBitsData = InFlagBits.GetData();
-	for (int32 WriteIndex = 0; WriteIndex < NumDependencies; ++WriteIndex)
+	if (bLatestVersion || Version >= FAssetRegistryVersion::ManageDependenciesCookRule)
 	{
-		int32 ReadIndex = SortIndexes[WriteIndex];
-		OutFlagBits.SetRangeFromRange(WriteIndex * OutFlagSetWidth, OutFlagSetWidth,
-			InFlagBitsData, ReadIndex * OutFlagSetWidth);
+		OutFlagBits.SetNumUninitialized(InNumFlagBits);
+		uint32* InFlagBitsData = InFlagBits.GetData();
+		for (int32 WriteIndex = 0; WriteIndex < NumDependencies; ++WriteIndex)
+		{
+			int32 ReadIndex = SortIndexes[WriteIndex];
+			OutFlagBits.SetRangeFromRange(WriteIndex * OutFlagSetWidth, OutFlagSetWidth,
+				InFlagBitsData, ReadIndex * OutFlagSetWidth);
+		}
+	}
+	else
+	{
+		// Manage dependency sets before ManageDependenciesCookRule were lists of exactly 1 property value, with a
+		// bit specifying EDependencyProperty::Direct or EDependencyProperty::None. They were all implicitly
+		// EDependencyProperty::CookRule. We stored each as a single bit rather than storing them as a
+		// TPropertyCombinationSet.
+		// So to store the upgraded version as a TPropertyCombinationSet, upgrade the original bit into a single
+		// EDependencyProperty, and add that single property value to the output TPropertyCombinationSet.
+		TBitArray<> InFlagBitsAsBitArray;
+		InFlagBitsAsBitArray.SetNumUninitialized(InNumFlagBits);
+		InFlagBitsAsBitArray.SetRangeFromRange(0, InNumFlagBits, InFlagBits.GetData(), 0);
+
+		int32 OutNumFlagBits = OutFlagSetWidth * NumDependencies;
+		OutFlagBits.SetNumUninitialized(OutNumFlagBits);
+		for (int32 WriteIndex = 0; WriteIndex < NumDependencies; ++WriteIndex)
+		{
+			int32 ReadIndex = SortIndexes[WriteIndex];
+			bool bInputIsDirect = InFlagBitsAsBitArray[ReadIndex*InFlagSetWidth];
+			EDependencyProperty UpgradedInputProperty =
+				(bInputIsDirect ? EDependencyProperty::Direct : EDependencyProperty::None)
+				| EDependencyProperty::CookRule;
+			FManageFlagSet UpgradedInputFlagSet;
+			UpgradedInputFlagSet.Add(ManagePropertiesToByte(UpgradedInputProperty));
+			
+			// Write the bits of the upgraded TPropertyCombinationSet into the properly sorted location in OutFlagBits.
+			UpgradedInputFlagSet.Save(OutFlagBits, WriteIndex * OutFlagSetWidth);
+		}
 	}
 }
 
@@ -1209,15 +1249,24 @@ void FDependsNode::LegacySerializeLoad_BeforeFlags(FArchive& Ar,
 	}
 	if (NumSoftManage > 0)
 	{
-		// In legacy ManageDependencies, Soft meant Indirect, which we currently record as 0x0.
-		uint32 SoftManageBits = 0x0;
+		// All legacy ManageDependencies were CookRule. Soft meant Indirect.
+		uint32 SoftManageBits = 0;
+		FDependsNode::FManageFlagSet FlagSet;
+		FlagSet.Add(ManagePropertiesToByte(
+			UE::AssetRegistry::EDependencyProperty::CookRule));
+		FlagSet.Save(&SoftManageBits);
 		SerializeNodeArray(NumSoftManage, ManageDependencies, &ManageFlags, ManageFlagSetWidth, SoftManageBits,
 			true, bSerializeDependencies);
 	}
 	if (NumHardManage > 0)
 	{
-		// In legacy ManageDependencies, Hard meant Direct, which we currently record as 0x1.
-		uint32 HardManageBits = 0x1;
+		// All legacy ManageDependencies were CookRule. Hard meant Direct.
+		uint32 HardManageBits = 0;
+		FDependsNode::FManageFlagSet FlagSet;
+		FlagSet.Add(ManagePropertiesToByte(
+			UE::AssetRegistry::EDependencyProperty::Direct
+			| UE::AssetRegistry::EDependencyProperty::CookRule));
+		FlagSet.Save(&HardManageBits);
 		SerializeNodeArray(NumHardManage, ManageDependencies, &ManageFlags, ManageFlagSetWidth, HardManageBits,
 			true, bSerializeDependencies);
 	}

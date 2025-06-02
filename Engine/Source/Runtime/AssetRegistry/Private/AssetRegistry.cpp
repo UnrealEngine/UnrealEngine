@@ -9506,9 +9506,10 @@ void FAssetRegistryImpl::SetManageReferences(FSetManageReferencesContext& Contex
 				TargetNodeData.bModifiedByCurrentManager = true;
 				CurrentManagerModifiedNodes.Add(TargetNode);
 
-				EDependencyProperty ManageProperties = 
-				TargetNodeData.CurrentManagerProperties = (EdgeFlags & EAssetSetManagerFlags::IsDirectSet)
-					? EDependencyProperty::Direct : EDependencyProperty::None;
+				TargetNodeData.CurrentManagerProperties =
+					((EdgeFlags & EAssetSetManagerFlags::IsDirectSet)
+						? EDependencyProperty::Direct : EDependencyProperty::None)
+					| EDependencyProperty::CookRule;
 				TargetNodeData.DebugInstigator = SourceNode;
 
 				if (Result == EAssetSetManagerResult::SetAndRecurse)
@@ -9518,7 +9519,8 @@ void FAssetRegistryImpl::SetManageReferences(FSetManageReferencesContext& Contex
 			};
 
 			// Check initial node
-			IterateFunction(ManagerNode, BaseManagedNode, EDependencyCategory::Manage, EDependencyProperty::Direct);
+			IterateFunction(ManagerNode, BaseManagedNode, EDependencyCategory::Manage,
+				EDependencyProperty::Game | EDependencyProperty::Build);
 
 			// Do all recursion first, but only if we have a recurse type
 			if (Context.RecurseType != EDependencyCategory::None)
@@ -9670,7 +9672,7 @@ bool FAssetRegistryDependencyOptions::GetManageQuery(UE::AssetRegistry::FDepende
 	if (bIncludeSoftManagementReferences || bIncludeHardManagementReferences)
 	{
 		if (!bIncludeSoftManagementReferences) Flags.Required |= UE::AssetRegistry::EDependencyProperty::Direct;
-		if (!bIncludeHardPackageReferences) Flags.Excluded|= UE::AssetRegistry::EDependencyProperty::Direct;
+		if (!bIncludeHardManagementReferences) Flags.Excluded |= UE::AssetRegistry::EDependencyProperty::Direct;
 		return true;
 	}
 	return false;

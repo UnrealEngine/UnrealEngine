@@ -153,20 +153,6 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 		FName IdentifierA(TEXT("IdentifierA"));
 		A.SetIdentifier(IdentifierA);
 		FDependsNode* PointerA = &A;
-		int NumScratch = 6;
-		if (SortTestType == ESortTestType::AlwaysUnsorted || SortTestType == ESortTestType::UnsortedThenSorted)
-		{
-			A.SetIsDependencyListSorted(EDependencyCategory::All, false);
-			for (int n = 0; n < NumScratch; ++n)
-			{
-				ScratchNodes[n].SetIsReferencersSorted(false);
-			}
-		}
-		for (EDependencyCategory Category : { EDependencyCategory::Package, EDependencyCategory::SearchableName, EDependencyCategory::Manage})
-		{
-			TestEqual(TEXT("IsDependencyListSorted"), A.IsDependencyListSorted(Category), SortTestType == ESortTestType::AlwaysSorted);
-		}
-		TestEqual(TEXT("IsReferencersSorted"), ScratchNodes[0].IsReferencersSorted(), SortTestType == ESortTestType::AlwaysSorted);
 
 		struct FTestDependency
 		{
@@ -194,15 +180,33 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 			{&ScratchNodes[1], EDependencyCategory::Package, EDependencyProperty::Hard},
 			{&ScratchNodes[2], EDependencyCategory::Package, EDependencyProperty::None},
 			{&ScratchNodes[3], EDependencyCategory::SearchableName, EDependencyProperty::None},
-			{&ScratchNodes[4], EDependencyCategory::Manage, EDependencyProperty::Direct},
-			{&ScratchNodes[5], EDependencyCategory::Manage, EDependencyProperty::None }
+			{&ScratchNodes[4], EDependencyCategory::Manage, EDependencyProperty::Direct | EDependencyProperty::CookRule},
+			{&ScratchNodes[5], EDependencyCategory::Manage, EDependencyProperty::Direct},
+			{&ScratchNodes[6], EDependencyCategory::Manage, EDependencyProperty::None }
 		};
+
+		constexpr int NumUsedScratchNodes = UE_ARRAY_COUNT(TestDependencies);
+		static_assert(NumUsedScratchNodes <= UE_ARRAY_COUNT(ScratchNodes));
+		if (SortTestType == ESortTestType::AlwaysUnsorted || SortTestType == ESortTestType::UnsortedThenSorted)
+		{
+			A.SetIsDependencyListSorted(EDependencyCategory::All, false);
+			for (int n = 0; n < NumUsedScratchNodes; ++n)
+			{
+				ScratchNodes[n].SetIsReferencersSorted(false);
+			}
+		}
+		for (EDependencyCategory Category : { EDependencyCategory::Package, EDependencyCategory::SearchableName, EDependencyCategory::Manage})
+		{
+			TestEqual(TEXT("IsDependencyListSorted"), A.IsDependencyListSorted(Category), SortTestType == ESortTestType::AlwaysSorted);
+		}
+		TestEqual(TEXT("IsReferencersSorted"), ScratchNodes[0].IsReferencersSorted(), SortTestType == ESortTestType::AlwaysSorted);
+
 
 		for (FTestDependency& TestDependency : TestDependencies)
 		{
 			A.AddDependency(TestDependency.Node, TestDependency.Category, TestDependency.Properties);
 		}
-		for (int n = 0; n < NumScratch; ++n)
+		for (int n = 0; n < NumUsedScratchNodes; ++n)
 		{
 			ScratchNodes[n].AddReferencer(&A);
 		}
@@ -210,7 +214,7 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 		if (SortTestType == ESortTestType::UnsortedThenSorted)
 		{
 			A.SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory::All, true);
-			for (int n = 0; n < NumScratch; ++n)
+			for (int n = 0; n < NumUsedScratchNodes; ++n)
 			{
 				ScratchNodes[n].SetIsReferencersSorted(true);
 			}
@@ -446,8 +450,8 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 		}
 		// Manage All
 		{
-			FTestDependency MatchingDeps[] = { TestDependencies[4], TestDependencies[5] };
-			FDependsNode* Matching[] = { &ScratchNodes[4], &ScratchNodes[5] };
+			FTestDependency MatchingDeps[] = { TestDependencies[4], TestDependencies[5], TestDependencies[6] };
+			FDependsNode* Matching[] = { &ScratchNodes[4], &ScratchNodes[5], &ScratchNodes[6] };
 			Dependencies.Reset();
 			A.GetDependencies(Dependencies, EDependencyCategory::Manage);
 			TestTrue(TEXT("Manage dependency with no flags"), CombinationEquals<FDependsNode*>(Dependencies, Matching));
@@ -479,9 +483,13 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 					++IterateCount;
 					if (Dependency == &ScratchNodes[4])
 					{
-						TestTrue(TEXT("IterateDependencies Manage, no flags"), Properties == EDependencyProperty::Direct && !bDuplicate);
+						TestTrue(TEXT("IterateDependencies Manage, no flags"), Properties == (EDependencyProperty::Direct | EDependencyProperty::CookRule) && !bDuplicate);
 					}
 					else if (Dependency == &ScratchNodes[5])
+					{
+						TestTrue(TEXT("IterateDependencies Manage, no flags"), Properties == EDependencyProperty::Direct && !bDuplicate);
+					}
+					else if (Dependency == &ScratchNodes[6])
 					{
 						TestTrue(TEXT("IterateDependencies Manage, no flags"), Properties == EDependencyProperty::None && !bDuplicate);
 					}
@@ -490,13 +498,13 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 						AddError(TEXT("IterateDependencies Manage, no flags"));
 					}
 				}, EDependencyCategory::Manage);
-			TestEqual(TEXT("IterateDependencies Manage, no flags, Count"), IterateCount, 2);
+			TestEqual(TEXT("IterateDependencies Manage, no flags, Count"), IterateCount, 3);
 		}
 		// Manage Direct
 		{
-			FTestDependency MatchingDeps[] = { TestDependencies[4] };
-			FDependsNode* Matching[] = { &ScratchNodes[4] };
-			FDependsNode* NonMatching[] = { &ScratchNodes[5] };
+			FTestDependency MatchingDeps[] = { TestDependencies[4], TestDependencies[5] };
+			FDependsNode* Matching[] = { &ScratchNodes[4], &ScratchNodes[5] };
+			FDependsNode* NonMatching[] = { &ScratchNodes[6] };
 			Dependencies.Reset();
 			A.GetDependencies(Dependencies, EDependencyCategory::Manage, EDependencyQuery::Direct);
 			TestTrue(TEXT("Manage dependency with flags, Direct"), CombinationEquals<FDependsNode*>(Dependencies, Matching));
@@ -544,6 +552,10 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 					++IterateCount;
 					if (Dependency == &ScratchNodes[4])
 					{
+						TestTrue(TEXT("IterateDependencies Manage, Direct"), Properties == (EDependencyProperty::Direct | EDependencyProperty::CookRule) && !bDuplicate);
+					}
+					else if (Dependency == &ScratchNodes[5])
+					{
 						TestTrue(TEXT("IterateDependencies Manage, Direct"), Properties == EDependencyProperty::Direct && !bDuplicate);
 					}
 					else
@@ -551,13 +563,13 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 						AddError(TEXT("IterateDependencies Manage, Direct"));
 					}
 				}, EDependencyCategory::Manage, EDependencyQuery::Direct);
-			TestEqual(TEXT("IterateDependencies Manage, Direct, Count"), IterateCount, 1);
+			TestEqual(TEXT("IterateDependencies Manage, Direct, Count"), IterateCount, 2);
 		}
 		// Manage Indirect
 		{
-			FTestDependency MatchingDeps[] = { TestDependencies[5] };
-			FDependsNode* Matching[] = { &ScratchNodes[5] };
-			FDependsNode* NonMatching[] = { &ScratchNodes[4] };
+			FTestDependency MatchingDeps[] = { TestDependencies[6] };
+			FDependsNode* Matching[] = { &ScratchNodes[6] };
+			FDependsNode* NonMatching[] = { &ScratchNodes[4], &ScratchNodes[5] };
 			Dependencies.Reset();
 			A.GetDependencies(Dependencies, EDependencyCategory::Manage, EDependencyQuery::Indirect);
 			TestTrue(TEXT("Manage dependency with flags, Indirect"), CombinationEquals<FDependsNode*>(Dependencies, Matching));
@@ -603,7 +615,7 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 				{
 					TestTrue(TEXT("IterateDependencies Manage, Indirect, Category"), Category == EDependencyCategory::Manage);
 					++IterateCount;
-					if (Dependency == &ScratchNodes[5])
+					if (Dependency == &ScratchNodes[6])
 					{
 						TestTrue(TEXT("IterateDependencies Manage, Indirect"), Properties == EDependencyProperty::None && !bDuplicate);
 					}
@@ -615,13 +627,13 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("IterateDependencies Manage, Indirect, Count"), IterateCount, 1);
 		}
 
-		TestEqual(TEXT("RemoveDependency in dependency and referencer filtering loop"), A.GetConnectionCount(), NumScratch);
-		for (int n = 0; n < NumScratch; ++n)
+		TestEqual(TEXT("RemoveDependency in dependency and referencer filtering loop"), A.GetConnectionCount(), NumUsedScratchNodes);
+		for (int n = 0; n < NumUsedScratchNodes; ++n)
 		{
 			ScratchNodes[n].RemoveReferencer(&A);
 			ScratchNodes[n].SetIsReferencersSorted(true);
 			A.RemoveDependency(&ScratchNodes[n]);
-			TestEqual(TEXT("RemoveDependency in dependency and referencer filtering loop"), A.GetConnectionCount(), NumScratch - 1 - n);
+			TestEqual(TEXT("RemoveDependency in dependency and referencer filtering loop"), A.GetConnectionCount(), NumUsedScratchNodes - 1 - n);
 		}
 	}
 
@@ -939,6 +951,7 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 			PackageProperties[n] = (n & 0x2) ? EDependencyProperty::Game : EDependencyProperty::None;
 			PackageProperties[n] = (n & 0x4) ? EDependencyProperty::Build : EDependencyProperty::None;
 			ManageProperties[n] = (n & 0x1) ? EDependencyProperty::Direct : EDependencyProperty::None;
+			ManageProperties[n] = (n & 0x2) ? EDependencyProperty::CookRule : EDependencyProperty::None;
 		}
 
 		for (ESortTestType SortTestType : { ESortTestType::AlwaysSorted, ESortTestType::UnsortedThenSorted, ESortTestType::AlwaysUnsorted})
