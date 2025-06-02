@@ -33,7 +33,7 @@ namespace UE::Audio::Insights
 		{
 			static FNumberFormattingOptions FloatFormat;
 			FloatFormat.MinimumIntegralDigits = 1;
-			FloatFormat.MaximumIntegralDigits = 1;
+			FloatFormat.MaximumIntegralDigits = 3;
 			FloatFormat.MinimumFractionalDigits = 3;
 			FloatFormat.MaximumFractionalDigits = 3;
 			return &FloatFormat;
