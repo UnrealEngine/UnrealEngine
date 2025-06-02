@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 
 #include "HAL/CriticalSection.h"
 #include "Math/Color.h"
@@ -12,14 +13,13 @@
 #include "Misc/Timespan.h"
 
 class UTexture;
+class UTextureRenderTarget2D;
 enum EPixelFormat : uint8;
 
 namespace UE::MediaViewer::Private
 {
 
-class FTextureMipCache;
-
-class FTextureSampleCache : public TSharedFromThis<FTextureSampleCache>
+class FTextureSampleCache : public TSharedFromThis<FTextureSampleCache>, public FGCObject
 {
 public:
 	FTextureSampleCache();
@@ -35,6 +35,11 @@ public:
 
 	FTextureSampleCache& operator=(const FTextureSampleCache& InOther);
 
+	//~ Begin FGCObject
+	virtual FString GetReferencerName() const override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	//~ End FGCObject
+
 protected:
 	struct FPixelColorSample
 	{
@@ -44,17 +49,16 @@ protected:
 	};
 
 	UTexture* Texture = nullptr;
-	EPixelFormat PixelFormat;
 	bool bDirty = true;
 	TOptional<FPixelColorSample> PixelColorSample;
-	TSharedPtr<FTextureMipCache> MipCache;
 	mutable FCriticalSection SampleCS;
-
-	void SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
-
-	void SetPixelColor_Mip(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
+	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
 
 	bool NeedsUpdate(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime) const;
+
+	void SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime, UTexture* InTexture);
+
+	void SetPixelColor_RenderTarget(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
 };
 
 } // UE::MediaViewer::Private

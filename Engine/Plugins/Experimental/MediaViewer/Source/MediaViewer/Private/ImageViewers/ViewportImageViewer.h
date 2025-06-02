@@ -8,6 +8,7 @@
 
 #include "Delegates/IDelegateInstance.h"
 #include "ImageViewers/TextureSampleCache.h"
+#include "MediaViewerUtils.h"
 #include "Templates/SharedPointer.h"
 
 #include "ViewportImageViewer.generated.h"
@@ -58,7 +59,6 @@ protected:
 		Invalidated
 	};
 
-	DECLARE_DELEGATE_OneParam(FRenderComplete, bool /* Was succsesfully rendered */)
 	static void RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, 
 		FRenderComplete InRenderComplete, bool bResizeTargetToViewport = true);
 

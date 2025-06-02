@@ -37,6 +37,8 @@ class UMediaViewerUserData : public UAssetUserData
 namespace UE::MediaViewer::Private
 {
 
+DECLARE_DELEGATE_OneParam(FRenderComplete, bool /* Was succsesfully rendered */)
+
 class FMediaViewerUtils
 {
 public:
