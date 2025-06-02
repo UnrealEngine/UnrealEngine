@@ -18,6 +18,7 @@ public class AppleARKit : ModuleRules
 			"Engine",
 			"MRMesh",
 			"EyeTracker",
+			"MetalRHI",
 		});
 			
 		
@@ -36,8 +37,10 @@ public class AppleARKit : ModuleRules
 			"Projects",
 			"ARUtilities",
 		});
-		
-		
+
+		PublicWeakFrameworks.Add("Metal");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
+            
 		DynamicallyLoadedModuleNames.AddRange(new string[]
 		{
 		});

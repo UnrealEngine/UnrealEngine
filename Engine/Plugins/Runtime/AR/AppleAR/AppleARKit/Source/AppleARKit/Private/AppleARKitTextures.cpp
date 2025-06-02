@@ -15,6 +15,12 @@
 #include "TextureResource.h"
 #include "Materials/MaterialRenderProxy.h"
 
+THIRD_PARTY_INCLUDES_START
+#include "MetalInclude.h"
+THIRD_PARTY_INCLUDES_END
+
+#include "IMetalDynamicRHI.h"
+
 #if PLATFORM_APPLE
 	#import <Metal/Metal.h>
 	#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
@@ -839,11 +845,11 @@ public:
 		{
 			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
 			
-			VideoTextureY = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedYTexture);
-			CFRelease(CapturedYTexture);
+			VideoTextureY = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedYImage);
+			CFRelease(CapturedYImage);
 	
-			VideoTextureCbCr = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedCbCrTexture);
-			CFRelease(CapturedCbCrTexture);
+			VideoTextureCbCr = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, CapturedCbCrImage);
+			CFRelease(CapturedCbCrImage);
 
 			// todo: Add an update call to the registry instead of this unregister/re-register
 			FExternalTextureRegistry::Get().UnregisterExternalTexture(ARKitPassthroughCameraExternalTextureYGuid);
