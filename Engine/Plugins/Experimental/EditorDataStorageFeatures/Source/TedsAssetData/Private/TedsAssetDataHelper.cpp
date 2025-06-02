@@ -11,12 +11,14 @@ namespace TedsAssetDataHelper
 		static const FLazyName ThumbnailHintText("bAllowHintText");
 		static const FLazyName ThumbnailRealTimeOnHovered("bAllowRealTimeOnHovered");
 		static const FLazyName ThumbnailSizeOffset("ThumbnailSizeOffset");
+		static const FLazyName ThumbnailCanDisplayEditModePrimitiveTools("CanDisplayEditModePrimitiveTools");
 
 		FName GetThumbnailStatusMetaDataName() { return ThumbnailStatus; }
 		FName GetThumbnailFadeInMetaDataName() { return ThumbnailFadeIn; }
 		FName GetThumbnailHintTextMetaDataName() { return ThumbnailHintText; }
 		FName GetThumbnailRealTimeOnHoveredMetaDataName() { return ThumbnailRealTimeOnHovered; }
 		FName GetThumbnailSizeOffsetMetaDataName() { return ThumbnailSizeOffset; }
+		FName GetThumbnailCanDisplayEditModePrimitiveTools() { return ThumbnailCanDisplayEditModePrimitiveTools; }
 	}
 
 	namespace TableView

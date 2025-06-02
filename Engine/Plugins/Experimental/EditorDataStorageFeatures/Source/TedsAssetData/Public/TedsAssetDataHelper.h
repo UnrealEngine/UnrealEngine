@@ -14,6 +14,7 @@ namespace TedsAssetDataHelper
 		TEDSASSETDATA_API FName GetThumbnailHintTextMetaDataName();
 		TEDSASSETDATA_API FName GetThumbnailRealTimeOnHoveredMetaDataName();
 		TEDSASSETDATA_API FName GetThumbnailSizeOffsetMetaDataName();
+		TEDSASSETDATA_API FName GetThumbnailCanDisplayEditModePrimitiveTools();
 	}
 
 	namespace TableView

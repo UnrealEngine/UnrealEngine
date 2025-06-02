@@ -41,7 +41,4 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-
-protected:
-	virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 };

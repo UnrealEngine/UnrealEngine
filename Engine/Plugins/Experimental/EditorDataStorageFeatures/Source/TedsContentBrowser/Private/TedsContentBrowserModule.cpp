@@ -23,6 +23,7 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Widgets/STedsTableViewer.h"
+#include "Widgets/AssetPreview/STedsAssetPreviewWidget.h"
 #include "Widgets/STedsTileViewer.h"
 #include "Widgets/Views/SListView.h"
 
@@ -238,6 +239,8 @@ namespace UE::Editor::ContentBrowser
 					.ListSelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{
+						UpdateAssetPreviewTargetRow();
+
 						if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 						{
 							// CB 2.0 TODO: Does the CB use ESelectInfo and we need to propagate it from the table viewer?
@@ -266,7 +269,9 @@ namespace UE::Editor::ContentBrowser
 					.ItemHeight_Lambda([this] () { return GetTileViewItemHeight(); })
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{
-						if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
+						UpdateAssetPreviewTargetRow();
+
+						if (TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 						{
 							// CB 2.0 TODO: Does the CB use ESelectInfo and we need to propagate it from the table viewer?
 							OnSelectionChangedDelegate.Execute(AssetViewItem, ESelectInfo::Direct);
@@ -318,6 +323,57 @@ namespace UE::Editor::ContentBrowser
 					return OnItemDoubleClickedDelegate.Execute(AssetViewItem);
 				}
 			});
+		}
+	}
+
+	void FTedsContentBrowserViewExtender::CreateAssetPreview()
+	{
+		AssetPreviewWidget = SNew(STedsAssetPreviewWidget);
+
+		BindAssetPreviewColumns();
+
+		UpdateAssetPreviewTargetRow();
+	}
+
+	void FTedsContentBrowserViewExtender::BindAssetPreviewColumns()
+	{
+		if (!AssetPreviewWidget.IsValid())
+		{
+			return;
+		}
+
+		UE::Editor::DataStorage::RowHandle AssetPreviewRowHandle = AssetPreviewWidget->GetWidgetRowHandle();
+		if (FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(AssetPreviewRowHandle))
+		{
+			ContextMenuColumn->OnContextMenuOpening.BindLambda([this]()
+			{
+				return OnContextMenuOpenedDelegate.Execute();
+			});
+		}
+	}
+
+	void FTedsContentBrowserViewExtender::UpdateAssetPreviewTargetRow() const
+	{
+		if (AssetPreviewWidget.IsValid())
+		{
+			TArray<FTedsRowHandle> SelectedItems;
+			TableViewer->ForEachSelectedRow([this, &SelectedItems](RowHandle InRow)
+			{
+				SelectedItems.Add(FTedsRowHandle(InRow));
+			});
+
+			if (SelectedItems.Num())
+			{
+				AssetPreviewWidget->SetTargetRow(SelectedItems.Last());
+			}
+			else
+			{
+				// Nothing is selected so don't show anything
+				AssetPreviewWidget->SetTargetRow(InvalidRowHandle);
+			}
+
+			// Reconstruct Teds Widgets for the AssetPreview since Purpose and TargetRow may change
+			AssetPreviewWidget->ReconstructTedsWidget();
 		}
 	}
 
@@ -452,10 +508,25 @@ namespace UE::Editor::ContentBrowser
 		default:
 			CreateListView();
 		}
-		
+
+		CreateAssetPreview();
+
 		RefreshRows(InItemsSource);
-		
-		return TableViewer->AsWidget();
+
+		return SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+
+			+ SSplitter::Slot()
+			.Resizable(true)
+			[
+				TableViewer->AsWidget()
+			]
+
+			+ SSplitter::Slot()
+			.Resizable(true)
+			[
+				AssetPreviewWidget.ToSharedRef()
+			];
 	}
 	
 	void FTedsContentBrowserViewExtender::OnItemListChanged(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource)

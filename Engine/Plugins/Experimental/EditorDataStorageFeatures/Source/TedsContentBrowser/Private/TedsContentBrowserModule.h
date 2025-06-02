@@ -22,6 +22,7 @@ namespace UE::Editor::DataStorage
 }
 
 class FAssetViewItem;
+class STedsAssetPreviewWidget;
 
 namespace UE::Editor::ContentBrowser
 {
@@ -83,6 +84,15 @@ namespace UE::Editor::ContentBrowser
 		// Bind the table viewer's columns to CB delegates
 		void BindViewColumns();
 
+		// Create the asset preview widget
+		void CreateAssetPreview();
+
+		// Bind the AssetPreview columns to CB delegates
+		void BindAssetPreviewColumns();
+
+		// Update the AssetPreview Target Row
+		void UpdateAssetPreviewTargetRow() const;
+
 	private:
 		/** Get the name area total height */
 		float GetTileViewTypeNameHeight() const;
@@ -115,6 +125,9 @@ namespace UE::Editor::ContentBrowser
 		void UpdateEditMode() const;
 
 	private:
+		/** AssetPreview widget */
+		TSharedPtr<STedsAssetPreviewWidget> AssetPreviewWidget;
+
 		/** Custom view type */
 		ETableViewMode::Type CustomViewType = ETableViewMode::List;
 

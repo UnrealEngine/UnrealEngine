@@ -26,6 +26,20 @@
 
 #define LOCTEXT_NAMESPACE "FAssetThumbnailWidgetConstructor"
 
+namespace ThumbnailHelper
+{
+	template <typename InColumnType>
+	UE::Editor::DataStorage::FAttributeBinder GetBinderForColumn(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		UE::Editor::DataStorage::RowHandle ParentWidgetRow)
+	{
+		
+		return DataStorage->IsRowAvailable(ParentWidgetRow) && !DataStorage->GetColumn<InColumnType>(WidgetRow) ?
+			UE::Editor::DataStorage::FAttributeBinder(ParentWidgetRow, DataStorage) :
+			UE::Editor::DataStorage::FAttributeBinder(WidgetRow, DataStorage);
+	}
+}
+
 namespace Private
 {
 	bool IsTopLevelFolder(const FStringView InFolderPath)
@@ -284,7 +298,6 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 	{
 		ParentWidgetRowHandle = ParentWidgetRow->Parent;
 	}
-	UE::Editor::DataStorage::FAttributeBinder ParentWidgetBinder(ParentWidgetRowHandle, DataStorage);
 
 	float ThumbnailSizeOffset = 0.f;
 	UE::Editor::DataStorage::FMetaDataEntryView ThumbnailSizeOffsetMetaData = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailSizeOffsetMetaDataName());
@@ -294,15 +307,19 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 	}
 	constexpr int32 DefaultThumbnailSize = 64;
 
+
+	UE::Editor::DataStorage::FAttributeBinder PaddingBinder = ThumbnailHelper::GetBinderForColumn<FWidgetPaddingColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
+	UE::Editor::DataStorage::FAttributeBinder SizeBinder = ThumbnailHelper::GetBinderForColumn<FSizeValueColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
+
 	// Thumbnail Box container
 	const TSharedRef<SBox> ThumbnailBox = SNew(SBox)
-		.Padding(WidgetRowBinder.BindData(&FWidgetPaddingColumn_Experimental::Padding, FMargin(0.f)))
-		.WidthOverride(ParentWidgetBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
+		.Padding(PaddingBinder.BindData(&FWidgetPaddingColumn_Experimental::Padding, FMargin(0.f)))
+		.WidthOverride(SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
 		{
 			const float Size = FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue;
 			return FOptionalSize(Size + ThumbnailSizeOffset);
 		}))
-		.HeightOverride(ParentWidgetBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
+		.HeightOverride(SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
 		{
 			const float Size = FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue;
 			return FOptionalSize(Size + ThumbnailSizeOffset);
@@ -346,19 +363,17 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 				return ReturnBrush;
 			});
 		}
+
 		// TODO: AssetItem->GetItem().GetItemTemporaryReason() == EContentBrowserItemFlags::Temporary_Creation;
 		// This was the previous check to assign bForceGenericThumbnail, for now it will use the Generic if the AssetData is not valid
 		ThumbnailConfig.bForceGenericThumbnail = !AssetDataToUse.IsValid();
 		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
 
-		if (DataStorage->HasColumns<FSizeValueColumn_Experimental>(WidgetRow))
+		ThumbnailConfig.GenericThumbnailSize = SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize] (float InThumbnailSize)
 		{
-			ThumbnailConfig.GenericThumbnailSize = ParentWidgetBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize] (float InThumbnailSize)
-			{
-				return FMath::IsNearlyZero(InThumbnailSize) ? DefaultThumbnailSize : static_cast<int32>(InThumbnailSize);
-			});
-		}
+			return FMath::IsNearlyZero(InThumbnailSize) ? DefaultThumbnailSize : static_cast<int32>(InThumbnailSize);
+		});
 
 		// TODO: This data will need to be integrated in TEDS and later on remove this/update it to use TEDS instead to retrieve the data needed
 		// ThumbnailConfig.AssetSystemInfoProvider = nullptr;
@@ -369,8 +384,15 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		}
 		ThumbnailConfig.ShowAssetColor = true;
 		// TODO: If we are able to change the thumbnail in Teds view we would need to bind this to make it work
-		// ThumbnailConfig.bCanDisplayEditModePrimitiveTools = false;
-		ThumbnailConfig.IsEditModeVisible = ParentWidgetBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)
+
+		UE::Editor::DataStorage::FMetaDataEntryView bCanDisplayEditModePrimitiveTools = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailCanDisplayEditModePrimitiveTools());
+		if (bCanDisplayEditModePrimitiveTools.IsSet() && bCanDisplayEditModePrimitiveTools.IsType<bool>())
+		{
+			ThumbnailConfig.bCanDisplayEditModePrimitiveTools = *bCanDisplayEditModePrimitiveTools.TryGetExact<bool>();
+		}
+
+		UE::Editor::DataStorage::FAttributeBinder ThumbnailEditModeBinder = ThumbnailHelper::GetBinderForColumn<FThumbnailEditModeColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
+		ThumbnailConfig.IsEditModeVisible = ThumbnailEditModeBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)
 		{
 			return IsEditModeToggled ? EVisibility::Visible : EVisibility::Collapsed;
 		});
@@ -455,17 +477,6 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 	}
 
 	return ThumbnailBox;
-}
-
-TConstArrayView<const UScriptStruct*> FAssetThumbnailWidgetConstructor::GetAdditionalColumnsList() const
-{
-	using namespace UE::Editor::DataStorage;
-
-	static const TTypedElementColumnTypeList<
-		FSizeValueColumn_Experimental,
-		FThumbnailEditModeColumn_Experimental> Columns;
-
-	return Columns;
 }
 
 #undef LOCTEXT_NAMESPACE

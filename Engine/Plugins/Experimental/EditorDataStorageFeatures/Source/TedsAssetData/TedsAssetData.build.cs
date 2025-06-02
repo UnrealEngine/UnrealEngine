@@ -32,11 +32,10 @@ public class TedsAssetData : ModuleRules
 					"Slate",
 					"SlateCore",
 					"TedsAlerts",
+					"TedsTableViewer",
 					"ToolWidgets",
 					"TypedElementFramework",
 					"UnrealEd",
-					"UnrealEd",
-					"AssetDefinition",
 				});
 
 			PublicDependencyModuleNames.AddRange(
