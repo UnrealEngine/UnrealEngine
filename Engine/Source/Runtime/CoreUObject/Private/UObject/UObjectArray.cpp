@@ -302,7 +302,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	ObjectItem->ClusterRootIndex = 0;
 
 	// AutoRTFM doesn't like atomics even when relaxed, so we need to differentiate the code here
-#if WITH_INSTRUMENTATION || USING_THREAD_SANITISER
+#if USING_INSTRUMENTATION || USING_THREAD_SANITISER
 	// This can race with weakptr trying to resolve an old object in this slot.
 	// Avoid TSAN warning here since this is safe, the ObjectItem can't possibly match as its been
 	// cleaned up during GC.
