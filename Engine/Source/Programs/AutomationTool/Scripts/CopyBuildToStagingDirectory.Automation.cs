@@ -2158,7 +2158,8 @@ namespace AutomationScripts
 		static void StageConfigFiles(DeploymentContext SC, DirectoryReference ConfigDir, string PlatformExtensionName)
 		{
 			List<FileReference> ConfigFiles = SC.FindFilesToStage(ConfigDir, "*.ini", StageFilesSearch.AllDirectories);
-			foreach (FileReference ConfigFile in ConfigFiles)
+			ConcurrentBag<FileReference> ConfigsToStage = new ConcurrentBag<FileReference>();
+			ConfigFiles.AsParallel().ForAll(ConfigFile =>
 			{
 				Nullable<bool> ShouldStage = ShouldStageConfigFile(SC, ConfigDir, ConfigFile, PlatformExtensionName);
 				if (ShouldStage == null)
@@ -2170,13 +2171,17 @@ namespace AutomationScripts
 
 				if (ShouldStage ?? true)
 				{
-					SC.StageFile(StagedFileType.UFS, ConfigFile);
-					Logger.LogInformation("Including config file {ConfigFile}", ConfigFile);
+					ConfigsToStage.Add(ConfigFile);
 				}
 				else
 				{
 					Logger.LogInformation("Excluding config file {ConfigFile}", ConfigFile);
 				}
+			});
+			foreach (FileReference ConfigFile in ConfigsToStage)
+			{
+				SC.StageFile(StagedFileType.UFS, ConfigFile);
+				Logger.LogInformation("Including config file {ConfigFile}", ConfigFile);
 			}
 		}
 
