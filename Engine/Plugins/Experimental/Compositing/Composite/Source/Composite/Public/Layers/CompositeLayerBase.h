@@ -1,0 +1,83 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Containers/ContainersFwd.h"
+#include "UObject/Object.h"
+
+#include "Passes/CompositePassBase.h"
+#include "Passes/CompositeCorePassMergeProxy.h"
+
+#include "CompositeLayerBase.generated.h"
+
+#define UE_API COMPOSITE_API
+
+class ACompositeActor;
+
+/** Base class for defining a pass object, and its associated render proxy. */
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UCompositeLayerBase : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Context used during layer to proxy assembly. */
+	struct FTraversalContext
+	{
+		/** Flag to indicate solo pass */
+		bool bIsSolo = false;
+		
+		/** Flag to indicate first pass */
+		bool bIsFirstPass = false;
+		
+		/** List of external textures */
+		TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
+		
+		/** Array of passes applied at the start of rendering. */
+		TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+	};
+
+	/** Constructor. */
+	UE_API UCompositeLayerBase(const FObjectInitializer& ObjectInitializer);
+	
+	/** Destructor. */
+	UE_API virtual ~UCompositeLayerBase();
+
+#if WITH_EDITOR
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
+	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+
+public:
+	/** Whether or not the pass is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
+	bool bIsEnabled = true;
+
+	/** Whether or not the pass is solo. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "2"))
+	bool bIsSolo = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Pass layer name. */
+	UPROPERTY()
+	FString Name;
+#endif
+
+	/** Merge operation applied on Input0 with Input1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "4"))
+	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
+
+protected:
+	/** Convenience function that returns the merge operation depending on the traversal context. */
+	ECompositeCoreMergeOp GetOperation(const FTraversalContext& InContext) const;
+
+	/** Convenience function that returns the default secondary input depending on the traversal context. */
+	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FTraversalContext& InContext) const;
+};
+
+#undef UE_API
+

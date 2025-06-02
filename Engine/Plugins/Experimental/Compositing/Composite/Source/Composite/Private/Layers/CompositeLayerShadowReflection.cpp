@@ -1,0 +1,98 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Layers/CompositeLayerShadowReflection.h"
+
+#include "CompositeActor.h"
+#include "Components/CompositeShadowReflectionCatcherComponent.h"
+
+UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	Operation = ECompositeCoreMergeOp::Multiply;
+}
+
+UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
+
+#if WITH_EDITOR
+void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	{
+		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+		if (IsValid(CompositeActor))
+		{
+			CompositeActor->SetReflectionShadowCatcherCaptureEveryFrame(this, bIsEnabled);
+		}
+	}
+}
+#endif
+
+bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+{
+	using namespace UE::CompositeCore;
+	constexpr int32 NumInputs = 2;
+
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor))
+	{
+		return false;
+	}
+
+	const TShadowReflectionCatcherPair ShadowReflectionPair = CompositeActor->FindOrCreateReflectionShadowCatcherPair(this, Actors);
+	FMergePassProxy* Proxy = nullptr;
+	FMergePassProxy* DivisionProxy = nullptr;
+
+	bool bValidComponents = true;
+
+	for (const TObjectPtr<UCompositeShadowReflectionCatcherComponent>& Component : ShadowReflectionPair)
+	{
+		bValidComponents &= IsValid(Component);
+	}
+
+	if(bValidComponents)
+	{
+		FPassInputDeclArray Inputs;
+		Inputs.SetNum(NumInputs);
+
+		for (int32 Index = 0; Index < NumInputs; ++Index)
+		{
+			const TObjectPtr<UCompositeShadowReflectionCatcherComponent>& Component = ShadowReflectionPair[Index];
+			const FIntPoint& RenderResolution = CompositeActor->RenderResolution;
+
+			FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
+			ExternalTexture.Texture = Component->FindOrCreateRenderTarget(RenderResolution.X, RenderResolution.Y);
+			ExternalTexture.Metadata.bInvertedAlpha = true;
+			ExternalTexture.Metadata.bDistorted = false;
+			ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
+
+			int32 TexIndex = InContext.ExternalTextures.Num() - 1;
+			Inputs[Index].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
+		}
+
+		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
+		DivisionProxy->MergeOp = ECompositeCoreMergeOp::Divide;
+		DivisionProxy->bUseLensDistortion = false;
+	}
+	else
+	{
+		return false;
+	}
+
+	FPassInputDeclArray Inputs;
+	Inputs.SetNum(NumInputs);
+	// Input 0 to be replaced with shadow reflection
+	Inputs[1] = GetDefaultSecondInput(InContext);
+
+	Proxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
+	Proxy->MergeOp = GetOperation(InContext);
+	if (DivisionProxy)
+	{
+		Proxy->AddSubPasses(0, { DivisionProxy });
+	}
+
+	OutProxy = Proxy;
+	return true;
+}
+

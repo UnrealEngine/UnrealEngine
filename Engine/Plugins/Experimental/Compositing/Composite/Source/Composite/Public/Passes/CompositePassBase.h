@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Containers/ContainersFwd.h"
+#include "UObject/Object.h"
+
+#include "Passes/CompositeCorePassProxy.h"
+
+#include "CompositePassBase.generated.h"
+
+#define UE_API COMPOSITE_API
+
+/** Base class for defining a pass object, and its associated render proxy. */
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UCompositePassBase : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Constructor. */
+	UE_API UCompositePassBase(const FObjectInitializer& ObjectInitializer);
+	
+	/** Destructor. */
+	UE_API virtual ~UCompositePassBase();
+
+#if WITH_EDITOR
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+#endif
+
+	/** Getter function to override, returning pass proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+
+	/** Returns true if the pass is returns a valid proxy. */
+	UE_API virtual bool IsActive() const { return bIsEnabled; }
+
+	/** Whether or not the pass is active. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))
+	bool bIsEnabled = true;
+};
+
+#undef UE_API
+

@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Passes/CompositePassMaterial.h"
+
+#include "Materials/MaterialInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
+
+class FCompositePassMaterialProxy : public FCompositeCorePassProxy
+{
+public:
+	using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+	/* Post-process material weak pointer. */
+	TWeakObjectPtr<UMaterialInterface> Material;
+
+	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	{
+		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
+		FPostProcessMaterialInputs PostInputs = Inputs.ToPostProcessInputs(GraphBuilder, PassContext.SceneTextures);
+		// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
+		PostInputs.OutputFormat = FSceneTexturesConfig::Get().ColorFormat;
+
+		constexpr bool bEvenIfPendingKill = false;
+		constexpr bool bThreadsafeTest = true;
+		if (Material.IsValid(bEvenIfPendingKill, bThreadsafeTest))
+		{
+			FScreenPassTexture Output = AddPostProcessMaterialPass(GraphBuilder, InView, PostInputs, Material.GetEvenIfUnreachable());
+
+			return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+		}
+
+		return UE::CompositeCore::FPassOutput{ PostInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder), Metadata, PassOutputOverride };
+	}
+};
+
+
+UCompositePassMaterial::UCompositePassMaterial(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+
+}
+
+UCompositePassMaterial::~UCompositePassMaterial() = default;
+
+bool UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+{
+	if (IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial())
+	{
+		FCompositePassMaterialProxy* Proxy = InFrameAllocator.Create<FCompositePassMaterialProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+		Proxy->Material = PostProcessMaterial;
+		
+		OutProxy = Proxy;
+		return true;
+	}
+
+	return false;
+}
+
