@@ -888,10 +888,14 @@ namespace uba
 				}
 
 				// ExternalLinkage || DLLImportLinkage || DLLExportLinkage || LinkOnceODRAutoHideLinkage || WeakODRLinkage
-				isExported = linkage == 0 || linkage == 5 || linkage == 6 || linkage == 15 || linkage == 17;
-
-				if (dllStorage == DllStorage_Import)
-					isExported = false;
+				if (parseMode == ObjectFileParseMode_All)
+				{
+					isExported = linkage == 0 || linkage == 5 || linkage == 6 || linkage == 15 || linkage == 17;
+					if (dllStorage == DllStorage_Import)
+						isExported = false;
+				}
+				else
+					isExported = dllStorage == DllStorage_Export;
 			}
 
 			if (record.code == MODULE_CODE_GLOBALVAR)

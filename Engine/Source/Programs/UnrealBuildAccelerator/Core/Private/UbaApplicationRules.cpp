@@ -684,6 +684,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_MsvcLinker;
+		}
 	};
 
 	class ApplicationRulesUbaTestApp : public ApplicationRules
