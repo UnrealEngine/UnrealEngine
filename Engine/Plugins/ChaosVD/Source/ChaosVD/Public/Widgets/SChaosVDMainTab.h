@@ -98,8 +98,8 @@ public:
 	};
 	// END ITOOLKITHOST Interface
 
-	TSharedPtr<FComponentVisualizer> FindComponentVisualizer(UClass* ClassPtr);
-	TSharedPtr<FComponentVisualizer> FindComponentVisualizer(FName ClassName);
+	CHAOSVD_API TSharedPtr<FComponentVisualizer> FindComponentVisualizer(UClass* ClassPtr);
+	CHAOSVD_API TSharedPtr<FComponentVisualizer> FindComponentVisualizer(FName ClassName);
 
 	TConstArrayView<TSharedPtr<FComponentVisualizer>> GetAllComponentVisualizers()
 	{
