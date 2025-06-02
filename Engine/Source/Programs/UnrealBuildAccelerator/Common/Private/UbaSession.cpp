@@ -844,8 +844,6 @@ namespace uba
 
 		if (entry.handled)
 		{
-			entryLock.Leave();
-
 			if (!entry.success)
 				return false;
 			out.size = entry.contentSize;
