@@ -15,7 +15,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
 
-#define LOCTEXT_NAMESPACE "AssetTypeActions"
+#define LOCTEXT_NAMESPACE "AudioEditor"
 
 namespace UE::AudioEditor
 {
@@ -699,4 +699,4 @@ namespace MenuExtension_SoundBase
 	});
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE // AudioEditor
