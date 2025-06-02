@@ -11,10 +11,13 @@ int32 SimDelay = 0;
 FAutoConsoleVariableRef CVarSimDelay(TEXT("p.simDelay"),SimDelay,TEXT(""));
 
 bool bCachePushDataDirtyProxies = true;
-FAutoConsoleVariableRef CVarCachePushDataDirtyProxies(TEXT("p.Resim.CachePushDataDirtyProxies"), bCachePushDataDirtyProxies, TEXT("Default = false. Set true to enable resim caching dirty proxies in the push data from game thread to physics thread. This will make physics proxy changes from GT play out during a resimulation."));
+FAutoConsoleVariableRef CVarCachePushDataDirtyProxies(TEXT("p.Resim.CachePushDataDirtyProxies"), bCachePushDataDirtyProxies, TEXT("Default = false. Set true to enable resim caching dirty proxies in the push data from game thread to physics thread. This will make physics proxy changes from GT play out during resimulation."));
 
 bool bCachePushDataAsyncInputs = true;
-FAutoConsoleVariableRef CVarCachePushDataAsyncInputs(TEXT("p.Resim.CachePushDataAsyncInputs"), bCachePushDataAsyncInputs, TEXT("Default = false. Set true to enable resim caching of async inputs in the push data from game thread to physics thread. This will make async inputs available again during a resimulation."));
+FAutoConsoleVariableRef CVarCachePushDataAsyncInputs(TEXT("p.Resim.CachePushDataAsyncInputs"), bCachePushDataAsyncInputs, TEXT("Default = false. Set true to enable resim caching of async inputs in the push data from game thread to physics thread. This will make async inputs available again during resimulation."));
+
+bool bCachePushDataSimCommands = true;
+FAutoConsoleVariableRef CVarCachePushDataSimCommands(TEXT("p.Resim.CachePushDataSimCommands"), bCachePushDataSimCommands, TEXT("Default = false. Set true to enable resim caching of sim commands in the push data from game thread to physics thread. This will make sim commands available again during resimulation."));
 
 FChaosMarshallingManager::FChaosMarshallingManager()
 : ExternalTime_External(0)
@@ -160,7 +163,7 @@ void FPushPhysicsData::Reset()
 		delete CallbackToRemove;
 	}
 
-	SimCommands.Reset();
+	ClearSimCommands();
 	DirtyProxiesDataBuffer.Reset();
 	SimCallbackObjectsToAdd.Reset();
 	SimCallbackObjectsToRemove.Reset();
@@ -168,20 +171,25 @@ void FPushPhysicsData::Reset()
 
 void FPushPhysicsData::ResetForHistory()
 {
-	// Clear dirty proxies data if we should not them cache in history
+	// Clear dirty proxies data if we should not cache them in history
 	if (bCachePushDataDirtyProxies == false)
 	{
 		ResetDirtyProxiesBuffer();
 		DirtyProxiesDataBuffer.Reset();
 	}
 
-	// Clear async inputs if we should not them cache in history
+	// Clear async inputs if we should not cache them in history
 	if (bCachePushDataAsyncInputs == false)
 	{
 		ClearAsyncInputs();
 	}
 
-	SimCommands.Reset();
+	// Clear simcommands if we should not cache them in history
+	if (bCachePushDataSimCommands == false)
+	{
+		ClearSimCommands();
+	}
+
 	SimCallbackObjectsToAdd.Reset();
 }
 
@@ -208,6 +216,18 @@ void FPushPhysicsData::ClearAsyncInputs()
 		}
 	}
 	SimCallbackInputs.Reset();
+}
+
+void FPushPhysicsData::ClearSimCommands()
+{
+	for (FSimCallbackCommandObject* SimCallbackObject : SimCommands)
+	{
+		if (SimCallbackObject)
+		{
+			delete SimCallbackObject;
+		}
+	}
+	SimCommands.Reset();
 }
 
 void FPushPhysicsData::ClearAsyncInputForCallback(ISimCallbackObject* Callback)

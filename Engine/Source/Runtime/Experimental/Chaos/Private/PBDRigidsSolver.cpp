@@ -1972,13 +1972,43 @@ namespace Chaos
 		//so for example if the user deletes a floor surface, we want all sub-steps to see that in the same way
 		//also note, the commands run after data is marshalled over. This is important because data marshalling ensures any GT property changes are seen by command
 		//for example a particle may not be created until marshalling occurs, and then a command could explicitly modify something like a collision setting
-		for (FSimCallbackCommandObject* SimCallbackObject : PushData.SimCommands)
+
+		// If we are not resimulating, insert scheduled commands for this step into the current PushData to be executed
+		if (!IsResimming())
 		{
-			SimCallbackObject->SetSimAndDeltaTime_Internal(GetSolverTime(), MLastDt);
-			SimCallbackObject->PreSimulate_Internal();
-			delete SimCallbackObject;
+			TArray<FSimCallbackCommandObject*>& ScheduledSimCommands = MarshallingManager.GetSimCommandsScheduled_Internal();
+			for (int32 Idx = ScheduledSimCommands.Num() - 1; Idx >= 0; Idx--)
+			{
+				FSimCallbackCommandObject* SimCallbackObject = ScheduledSimCommands[Idx];
+				if (SimCallbackObject->ShouldExecute(CurrentFrame, /*bIsResim*/false))
+				{
+					// If this scheduled command should get processed this step, inject it into the start of PushData:SimCommands to preserve call order and to cache the SimCommand in rewind history via PushData
+					PushData.SimCommands.Insert(SimCallbackObject, 0);
+					ScheduledSimCommands.RemoveAt(Idx, EAllowShrinking::No);
+				}
+			}
 		}
-		PushData.SimCommands.Reset();
+
+		for (FSimCallbackCommandObject*& SimCallbackObject : PushData.SimCommands)
+		{
+			if (!SimCallbackObject)
+			{
+				// A scheduled command delayed for a later frame will leave a nullptr in the array
+				continue;
+			}
+
+			if (SimCallbackObject->ShouldExecute(CurrentFrame, IsResimming()))
+			{
+				SimCallbackObject->SetSimAndDeltaTime_Internal(GetSolverTime(), MLastDt);
+				SimCallbackObject->PreSimulate_Internal();
+			}
+			else if (SimCallbackObject->ShouldDelay(CurrentFrame, IsResimming()))
+			{
+				// Cache command to run on a future frame and null the pointer in this PushData
+				MarshallingManager.EnqueueCommandScheduled_Internal(SimCallbackObject);
+				SimCallbackObject = nullptr; // Stop tracking the command in this PushData
+			}
+		}
 		
 		for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 		{

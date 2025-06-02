@@ -426,18 +426,20 @@ private:
 class FSimCallbackCommandObject : public ISimCallbackObject
 {
 public:
-	FSimCallbackCommandObject(TUniqueFunction<void()>&& InFunc)
+	FSimCallbackCommandObject(TUniqueFunction<void()>&& InFunc, int32 Step = INDEX_NONE)
 		: Func(MoveTemp(InFunc))
 		, Func2(nullptr)
 		, bFuncHasTimeParameters(false)
+		, ExecuteOnStep(Step)
 	{
 		ensureMsgf(Func, TEXT("Created a sim callback object with an unbound function. This command will not be executed."));
 	}
 
-	FSimCallbackCommandObject(TUniqueFunction<void(FReal DeltaTime, FReal SimTime)>&& InFunc)
+	FSimCallbackCommandObject(TUniqueFunction<void(FReal DeltaTime, FReal SimTime)>&& InFunc, int32 Step = INDEX_NONE)
 		: Func(nullptr)
 		, Func2(MoveTemp(InFunc))
 		, bFuncHasTimeParameters(true)
+		, ExecuteOnStep(Step)
 	{
 		ensureMsgf(Func2, TEXT("Created a sim callback object with an unbound function. This command will not be executed."));
 	}
@@ -452,6 +454,21 @@ public:
 	{
 		const static FLazyName StaticName("FSimCallbackCommandObject");
 		return StaticName;
+	}
+
+	const bool ShouldExecute(const int32 Step, const bool bIsResim) const
+	{
+		return bIsResim ? ExecuteOnStep == Step : ExecuteOnStep <= Step;
+	}
+
+	const bool ShouldDelay(const int32 Step, const bool bIsResim) const
+	{
+		return !bIsResim && ExecuteOnStep > Step;
+	}
+
+	const int32 GetExecuteOnStep() const
+	{
+		return ExecuteOnStep;
 	}
 
 private:
@@ -493,6 +510,7 @@ private:
 	TUniqueFunction<void(FReal deltaTime, FReal SimTime)> Func2;
 
 	bool bFuncHasTimeParameters;
+	int32 ExecuteOnStep;
 
 	friend struct FSimCallbackInput;
 };

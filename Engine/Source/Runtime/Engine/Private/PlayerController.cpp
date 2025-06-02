@@ -6489,32 +6489,20 @@ void APlayerController::ExecuteAsyncPhysicsCommand(const FAsyncPhysicsTimestamp&
 	}
 }
 
-FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp(float DeltaSeconds)
+FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp()
 {
 	using namespace Chaos;
 
 	FAsyncPhysicsTimestamp Timestamp;
 
-	if(UWorld* World = GetWorld())
+	if (UWorld* World = GetWorld())
 	{
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
-			if (FPBDRigidsSolver* Solver = static_cast<FPBDRigidsSolver*>(PhysScene->GetSolver()))
+			if (FPhysicsSolverBase* Solver = static_cast<FPhysicsSolverBase*>(PhysScene->GetSolver()))
 			{
-				const FReal DeltaTime = Solver->GetAsyncDeltaTime();
-				const int32 PendingSteps = (DeltaTime > 0.0) ? DeltaSeconds / DeltaTime : 0;
-
-				int32 LocalPhysicsStep = Solver->GetCurrentFrame();
-				
-				LocalPhysicsStep += PendingSteps;	//Add any pending steps user wants to wait on
-				Timestamp.ServerFrame = LocalPhysicsStep;
-				Timestamp.LocalFrame = LocalPhysicsStep;
-
-				if (IsLocalController())
-				{
-					//If local controller we update server frame based on our estimate
-					Timestamp.ServerFrame = LocalPhysicsStep + NetworkPhysicsTickOffset;
-				}
+				Timestamp.LocalFrame = Solver->GetMarshallingManager().GetInternalStep_External();
+				Timestamp.ServerFrame = Timestamp.LocalFrame + NetworkPhysicsTickOffset; // On the server NetworkPhysicsTickOffset is always 0 so it's safe to always add on both client and server to convert LocalFrame to ServerFrame
 			}
 		}
 	}

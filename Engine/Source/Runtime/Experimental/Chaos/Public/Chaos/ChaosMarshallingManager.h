@@ -303,6 +303,7 @@ struct FPushPhysicsData
 	void ResetForHistory();
 	void ResetDirtyProxiesBuffer();
 	void ClearAsyncInputs();
+	void ClearSimCommands();
 	void ClearAsyncInputForCallback(ISimCallbackObject* Callback);
 	void CopySubstepData(const FPushPhysicsData& FirstStepData);
 };
@@ -414,6 +415,16 @@ public:
 		ProducerData->SimCommands.Add(SimCommand);
 	}
 
+	void EnqueueCommandScheduled_Internal(FSimCallbackCommandObject* SimCommand)
+	{
+		SimCommandsScheduled_Internal.Add(SimCommand);
+	}
+
+	TArray<FSimCallbackCommandObject*>& GetSimCommandsScheduled_Internal()
+	{
+		return SimCommandsScheduled_Internal;
+	}
+
 	void UnregisterSimCallbackObject_External(ISimCallbackObject* SimCallbackObject)
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
@@ -490,6 +501,7 @@ private:
 	TSpscQueue<FPushPhysicsData*> PushDataPool;	//pool to grab more push data from to avoid expensive reallocs
 	TArray<TUniquePtr<FPushPhysicsData>> BackingBuffer;	//all push data is cleaned up by this
 	TArray<FPushPhysicsData*> HistoryQueue_Internal;	//all push data still needed for potential rewinds. Latest data comes first
+	TArray<FSimCallbackCommandObject*> SimCommandsScheduled_Internal; // SimCommands scheduled for a future frame, will be inserted into PushData on the correct frame
 
 	//pull
 	FPullPhysicsData* CurPullData;	//the current pull data sim is writing to
