@@ -262,13 +262,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					constPrefix = "const ";
 				}
 
-				builder.Append('\t');
-				if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) && 
-				    (Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
-				{
-					builder.Append(Module.Api);
-				}
-				builder.Append("virtual const UScriptStruct* GetExecuteContextStruct() const override { return ");
+				builder.Append("\tvirtual const UScriptStruct* GetExecuteContextStruct() const override { return ");
 				builder.Append(scriptStruct.RigVMStructInfo.ExecuteContextType);
 				builder.Append("::StaticStruct(); } \\\r\n");
 				

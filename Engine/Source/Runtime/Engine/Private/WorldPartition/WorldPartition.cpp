@@ -2156,6 +2156,8 @@ void UWorldPartition::DumpActorDescs(const FString& Path)
 	}
 }
 
+TOptional<UWorldPartition::FStreamingGenerationErrorHandlerOverride> UWorldPartition::StreamingGenerationErrorHandlerOverride;
+
 void UWorldPartition::AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 {
 	FAssetRegistryTagsContextData Context(this, EAssetRegistryTagsCaller::Uncategorized);

@@ -50,7 +50,7 @@ namespace FBuiltinEditorModes
 };
 
 /** Material proxy wrapper that can be created on the game thread and passed on to the render thread. */
-class UNREALED_API FDynamicColoredMaterialRenderProxy : public FDynamicPrimitiveResource, public FColoredMaterialRenderProxy
+class FDynamicColoredMaterialRenderProxy : public FDynamicPrimitiveResource, public FColoredMaterialRenderProxy
 {
 public:
 	/** Initialization constructor. */

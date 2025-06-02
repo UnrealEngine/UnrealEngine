@@ -438,7 +438,7 @@ struct FDerivedDataUsageStats
 /** any expression inside this block will be compiled out if ENABLE_COOK_STATS is not true. Shorthand for the multi-line #if ENABLE_COOK_STATS guard. */
 #define COOK_STAT(...) __VA_ARGS__
 
-CORE_API UE_TRACE_CHANNEL_EXTERN(CookChannel);
+UE_TRACE_CHANNEL_EXTERN(CookChannel, CORE_API);
 
 #define UE_INSIGHTS_COOK_PROFILER_VERSION 2
 
