@@ -125,13 +125,13 @@ struct FMultiServerProxyInternalConnectionRoute
 	UPROPERTY()
 	TObjectPtr<class ULocalPlayer> Player;
 
-	/** 
-	 * The functions below are marked as mutable to allow the rest of the structure to remain const
-	 * after the initial connection has been finalized, avoiding mistakenly changing route state 
-	 * when migrating player controllers between game servers and changing primary game server.
+	/**
+	 * The player controller.
+	 * 
+	 * The pointer to APlayerController is const in order to make sure changes to the pointer are
+	 * explicit using const_cast. This is important because accidental changes to the controller, 
+	 * especially when being reassigned, can lead to difficult to find routing bugs.
 	 */
-
-	/** The player controller. */
 	UPROPERTY()
 	mutable TObjectPtr<const class APlayerController> PlayerController;
 
@@ -372,28 +372,35 @@ private:
 	/** Prepare state on the proxy to be used for relevancy when replicating to proxy connections. */
 	void PrepareStateForRelevancy();
 
-	/** Set the view target of a player controller. */
-	APawn* SetViewTargetUsingPrimaryPlayerController(APlayerController* PlayerController);
+	/** Update the view target on player controllers used by proxy client connections. */
+	void UpdateLocalViewTarget(const APlayerController* PrimaryPlayerController);
 
-	/** Update the view target position of a ANoPawnPlayerController on the game server. */
-	void UpdateNoPawnPlayerControllerViewTarget(class ANoPawnPlayerController* PlayerController, FVector ViewTargetPos);
+	/** Set the view target on no pawn connections to the game server. */
+	void SetRemoteViewTarget(const class ANoPawnPlayerController* PlayerController, FVector ViewTargetPos);
 
 	/** Return a proxy connection from a primary player (a player on a primary game server). */
 	UNetConnection* GetProxyConnectionFromPrimaryPlayer(ULocalPlayer* Player);
 	
 	/** Returns the internal route that uses a player controller. */
-	FMultiServerProxyInternalConnectionRoute* GetRouteWithPlayerController(const APlayerController* PlayerController);
+	const FMultiServerProxyInternalConnectionRoute* GetRouteWithPlayerController(const APlayerController* PlayerController);
 
-	/** Returns the internal route that uses a client handshake id. */
-	FMultiServerProxyInternalConnectionRoute* GetRouteWithClientHandshakeId(uint32 ClientHandshakeId);
-
-	/** All of the routes for connections to game servers. */
+	/**
+	 * Map client handshake ids to a route data structure.
+	 * 	
+	 * The size of this map is (m*n), where m is the number of proxy connections and n is the number of 
+	 * game servers. For this reason enumerating of this map should be avoided and rather use the functions
+	 * GetRouteWithPlayerController(), GetRouteWithClientHandshakeId(), and other internal map data structures.
+	 */
 	UPROPERTY()
-	TArray<FMultiServerProxyInternalConnectionRoute> InternalRoutes;
+	TMap<uint32, FMultiServerProxyInternalConnectionRoute> InternalRoutes;
 
 	/** Map a player to it's primary game server player controller. */
 	UPROPERTY()
 	TMap<TObjectPtr<class ULocalPlayer>, TObjectPtr<const APlayerController>> PlayerToPrimaryGameServerPlayerController;
+
+	/** Map a proxy connection to the primary game server player controller. */
+	UPROPERTY()
+	TMap<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>> ProxyConnectionToPrimaryGameServerPlayerController;
 
 	/** Net drivers and associated state used to connect to backend game servers. */
 	UPROPERTY()
