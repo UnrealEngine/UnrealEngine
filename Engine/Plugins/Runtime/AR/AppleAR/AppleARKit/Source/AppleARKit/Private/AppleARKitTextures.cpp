@@ -15,13 +15,12 @@
 #include "TextureResource.h"
 #include "Materials/MaterialRenderProxy.h"
 
-THIRD_PARTY_INCLUDES_START
-#include "MetalInclude.h"
-THIRD_PARTY_INCLUDES_END
-
-#include "IMetalDynamicRHI.h"
-
 #if PLATFORM_APPLE
+	THIRD_PARTY_INCLUDES_START
+	#include "MetalInclude.h"
+	THIRD_PARTY_INCLUDES_END
+
+	#include "IMetalDynamicRHI.h"
 	#import <Metal/Metal.h>
 	#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #endif
