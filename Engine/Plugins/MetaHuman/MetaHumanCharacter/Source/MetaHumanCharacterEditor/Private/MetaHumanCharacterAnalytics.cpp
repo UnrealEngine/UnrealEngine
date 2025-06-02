@@ -10,6 +10,7 @@
 #include "EngineAnalytics.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
+#include "GeneralProjectSettings.h"
 
 namespace UE::MetaHuman::Analytics
 {
@@ -32,9 +33,10 @@ namespace UE::MetaHuman::Analytics
 
 		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
 		{
-			FPrimaryAssetId PrimaryAssetId(InMetaHumanCharacter->GetClass()->GetFName(), InMetaHumanCharacter->GetFName());
+			FPrimaryAssetId PrimaryAssetId(*InMetaHumanCharacter->GetPathName(), InMetaHumanCharacter->GetFName());
 			const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString())));
+			const FString ProjectInfoStr = GetDefault<UGeneralProjectSettings>()->ProjectVersion / FApp::GetProjectName();
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr)));
 		}
 
 		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
@@ -123,6 +125,7 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	DEFINE_RECORD_EVENT(ImportFaceDNA, ImportFaceDNA);
 	DEFINE_RECORD_EVENT(ImportBodyDNA, ImportBodyDNA);
 	DEFINE_RECORD_EVENT(CreateMeshFromDNA, CreateMeshFromDNA);
+	DEFINE_RECORD_EVENT(RemoveFaceRig, RemoveFaceRig);
 	
 	
 	void RecordWardrobeItemEventImpl(TArray<FAnalyticsEventAttribute>& EventAttributes, const FName& SlotName, const FName& AssetName)

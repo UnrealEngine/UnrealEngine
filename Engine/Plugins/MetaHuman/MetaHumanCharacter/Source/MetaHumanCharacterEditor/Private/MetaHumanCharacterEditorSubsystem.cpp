@@ -1933,6 +1933,8 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	
 	// set LOD to LOD0
 	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
+
+	UE::MetaHuman::Analytics::RecordRemoveFaceRigEvent(InCharacter);
 }
 
 

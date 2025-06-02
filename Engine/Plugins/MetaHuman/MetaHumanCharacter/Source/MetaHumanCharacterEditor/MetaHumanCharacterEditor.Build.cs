@@ -24,6 +24,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"ApplicationCore",
 			"UnrealEd",
 			"Engine",
+			"EngineSettings",
 			"SlateCore",
 			"Slate",
 			"InputCore",
