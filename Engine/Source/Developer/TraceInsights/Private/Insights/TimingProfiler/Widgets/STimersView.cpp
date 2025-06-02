@@ -1448,9 +1448,7 @@ void STimersView::ApplyFiltering()
 		GroupPtr->ResetAggregatedStats();
 
 		constexpr double NanTimeValue = std::numeric_limits<double>::quiet_NaN();
-		AggregatedStats.AverageInclusiveTime = NanTimeValue;
 		AggregatedStats.MedianInclusiveTime = NanTimeValue;
-		AggregatedStats.AverageExclusiveTime = NanTimeValue;
 		AggregatedStats.MedianExclusiveTime = NanTimeValue;
 
 		const TArray<FBaseTreeNodePtr>& GroupChildren = GroupPtr->GetFilteredChildren();
@@ -1463,6 +1461,9 @@ void STimersView::ApplyFiltering()
 			if (NodeAggregatedStats.InstanceCount > 0)
 			{
 				AggregatedStats.InstanceCount += NodeAggregatedStats.InstanceCount;
+				AggregatedStats.AverageInstanceCount += NodeAggregatedStats.AverageInstanceCount;
+				AggregatedStats.AverageInclusiveTime += NodeAggregatedStats.AverageInclusiveTime;
+				AggregatedStats.AverageExclusiveTime += NodeAggregatedStats.AverageExclusiveTime;
 				AggregatedStats.TotalInclusiveTime += NodeAggregatedStats.TotalInclusiveTime;
 				AggregatedStats.MinInclusiveTime = FMath::Min(AggregatedStats.MinInclusiveTime, NodeAggregatedStats.MinInclusiveTime);
 				AggregatedStats.MaxInclusiveTime = FMath::Max(AggregatedStats.MaxInclusiveTime, NodeAggregatedStats.MaxInclusiveTime);

@@ -200,6 +200,26 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+class FDoubleValueFormatterAsCustomNumber : public FTableCellValueFormatter
+{
+public:
+	FDoubleValueFormatterAsCustomNumber()
+	{
+		FormattingOptions.MaximumFractionalDigits = 2;
+	}
+	virtual ~FDoubleValueFormatterAsCustomNumber() {}
+
+	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
+	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
+
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+
+private:
+	FNumberFormattingOptions FormattingOptions;
+};
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter
 {

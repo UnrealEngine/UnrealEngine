@@ -64,6 +64,7 @@ struct FTimingProfilerAggregatedStats
 {
 	const FTimingProfilerTimer* Timer = nullptr;
 	uint64 InstanceCount = 0;
+	double AverageInstanceCount = 0.0;
 	double TotalInclusiveTime = 0.0;
 	double MinInclusiveTime = DBL_MAX;
 	double MaxInclusiveTime = -DBL_MAX;

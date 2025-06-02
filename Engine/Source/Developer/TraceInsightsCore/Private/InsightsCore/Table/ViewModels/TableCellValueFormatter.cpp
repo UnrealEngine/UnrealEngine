@@ -312,6 +312,29 @@ FText FDoubleValueFormatterAsNumber::FormatValue(const TOptional<FTableCellValue
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FText FDoubleValueFormatterAsCustomNumber::FormatValue(const TOptional<FTableCellValue>& InValue) const
+{
+	if (InValue.IsSet())
+	{
+		const double Value = InValue.GetValue().Double;
+		if (std::isnan(Value))
+		{
+			return FText::FromString(TEXT("NaN"));
+		}
+		else if (Value == 0.0)
+		{
+			return FText::FromString(TEXT("0"));
+		}
+		else
+		{
+			return FText::AsNumber(Value, &FormattingOptions);
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FText FDoubleValueFormatterAsTimeAuto::FormatValue(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())

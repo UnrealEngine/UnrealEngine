@@ -29,6 +29,7 @@ FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 			},
 			TEXT("Name")).
 		AddColumn(&FTimingProfilerAggregatedStats::InstanceCount, TEXT("Count")).
+		AddColumn(&FTimingProfilerAggregatedStats::AverageInstanceCount, TEXT("C.Avg")).
 		AddColumn(&FTimingProfilerAggregatedStats::TotalInclusiveTime, TEXT("Incl")).
 		AddColumn(&FTimingProfilerAggregatedStats::MinInclusiveTime, TEXT("I.Min")).
 		AddColumn(&FTimingProfilerAggregatedStats::MaxInclusiveTime, TEXT("I.Max")).
@@ -806,6 +807,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		Row.Timer = KV.Key;
 		const FAggregatedTimingStats& Stats = KV.Value;
 		Row.InstanceCount = Stats.InstanceCount;
+		Row.AverageInstanceCount = Stats.AverageInstanceCount;
 		Row.TotalInclusiveTime = Stats.TotalInclusiveTime;
 		Row.MinInclusiveTime = Stats.MinInclusiveTime;
 		Row.MaxInclusiveTime = Stats.MaxInclusiveTime;

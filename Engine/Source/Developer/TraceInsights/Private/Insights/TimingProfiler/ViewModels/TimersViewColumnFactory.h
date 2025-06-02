@@ -25,6 +25,7 @@ struct FTimersViewColumns
 	static const FName TypeColumnID;
 	static const FName InstanceCountColumnID;
 	static const FName ChildInstanceCountColumnID;
+	static const FName AverageInstanceCountColumnID;
 
 	// Inclusive Time columns
 	static const FName TotalInclusiveTimeColumnID;
@@ -106,6 +107,7 @@ public:
 	static TSharedRef<FTableColumn> CreateTypeColumn();
 	static TSharedRef<FTableColumn> CreateInstanceCountColumn();
 	static TSharedRef<FTableColumn> CreateChildInstanceCountColumn();
+	static TSharedRef<FTableColumn> CreateAverageInstanceCountColumn();
 
 	static TSharedRef<FTableColumn> CreateTotalInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMaxInclusiveTimeColumn();
