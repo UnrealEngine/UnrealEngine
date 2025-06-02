@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 		private const string XML_HEADER = "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
 
 		// filename of current BundleTool
-		private const string BUNDLETOOL_JAR = "bundletool-all-0.13.0.jar";
+		private const string BUNDLETOOL_JAR = "bundletool-all-1.18.1.jar";
 
 		// classpath of default android build tools gradle plugin
 		private const string ANDROID_TOOLS_BUILD_GRADLE_VERSION = "com.android.tools.build:gradle:8.5.2";
