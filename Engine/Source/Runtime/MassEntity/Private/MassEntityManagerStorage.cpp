@@ -112,7 +112,7 @@ namespace UE::Mass
 	FMassEntityHandle FSingleThreadedEntityStorage::AcquireOne()
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
-		const int32 SerialNumber = SerialNumberGenerator.fetch_add(1);
+		const int32 SerialNumber = GenerateSerialNumber();
 		const int32 Index = (EntityFreeIndexList.Num() > 0) ? EntityFreeIndexList.Pop(EAllowShrinking::No) : Entities.Add();
 		Entities[Index].SerialNumber = SerialNumber;
 
@@ -127,7 +127,7 @@ namespace UE::Mass
 		LLM_SCOPE_BYNAME(TEXT("Mass/SingleThreadedStorage"));
 		const int32 NumToAdd = OutEntityHandles.Num();
 
-		const int32 SerialNumber = SerialNumberGenerator.fetch_add(1);
+		const int32 SerialNumber = GenerateSerialNumber();
 
 		int32 NumAdded = 0;
 		int32 CurrentEntityHandleIndex = 0;

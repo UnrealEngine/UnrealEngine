@@ -157,8 +157,8 @@ namespace UE::Mass
 		virtual int32 ForceReleaseOne(FMassEntityHandle Handle) override;
 		virtual int32 Num() const override;
 		virtual int32 ComputeFreeSize() const override;
-	private:
 
+	private:
 		struct FEntityData
 		{
 			TSharedPtr<FMassArchetypeData> CurrentArchetype;
@@ -169,7 +169,15 @@ namespace UE::Mass
 			bool IsValid() const;
 		};
 
-		std::atomic<int32> SerialNumberGenerator = 0;
+		std::atomic<int32> NextSerialNumber = 0;
+
+		UE_AUTORTFM_ALWAYS_OPEN
+		int32 GenerateSerialNumber()
+		{
+			// The serial number only needs to be unique; it doesn't need to be rolled back if an AutoRTFM transaction fails.
+			return NextSerialNumber.fetch_add(1);
+		}
+
 		TChunkedArray<FEntityData> Entities;
 		TArray<int32> EntityFreeIndexList;
 	};
