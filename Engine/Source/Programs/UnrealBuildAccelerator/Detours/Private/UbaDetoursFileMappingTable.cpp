@@ -201,7 +201,8 @@ namespace uba
 
 			if (auto mf = info.memoryFile) // Memory file is now wrong.. we need to delete it (or should we create a new one with the new mapping?)
 			{
-				UBA_ASSERTF(!info.refCount, TC("File has memory file and refcount. This is not supported. %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
+				if (info.refCount)
+					DEBUG_LOG(TC("File has memory file and refcount %u. Will drop memory file and use received file. %s (BackedFile: %s Size: %llu)"), info.refCount, info.originalName, info.name, info.size);
 				#if PLATFORM_WINDOWS
 				if (!mf->isLocalOnly)
 				{
