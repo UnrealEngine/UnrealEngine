@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraOverviewGraph.h"
-#include "ClassViewerModule.h"
-#include "ClassViewerFilter.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_Niagara.h"
@@ -295,14 +293,7 @@ void SNiagaraOverviewGraph::OnCreateEmptyEmitter()
 
 bool SNiagaraOverviewGraph::CanCreateStatelessEmitter() const
 {
-	FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
-	const TSharedPtr<IClassViewerFilter> GlobalClassFilter = ClassViewerModule ? ClassViewerModule->GetGlobalClassViewerFilter() : TSharedPtr<IClassViewerFilter>();
-	if (GlobalClassFilter.IsValid())
-	{
-		return GlobalClassFilter->IsClassAllowed(FClassViewerInitializationOptions(), UNiagaraStatelessEmitter::StaticClass(), ClassViewerModule->CreateFilterFuncs());
-	}
-
-	return true;
+	return FNiagaraEditorUtilities::IsClassVisibileInGlobalFilter(UNiagaraStatelessEmitter::StaticClass());
 }
 
 FText SNiagaraOverviewGraph::GetCreateStatelessEmitterTooltip() const

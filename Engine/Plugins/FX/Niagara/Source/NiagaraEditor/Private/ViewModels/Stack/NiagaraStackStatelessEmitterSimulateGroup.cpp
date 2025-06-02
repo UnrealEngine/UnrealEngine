@@ -5,6 +5,7 @@
 #include "IDetailTreeNode.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraEditorStyle.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraStackEditorData.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
@@ -129,7 +130,10 @@ public:
 				if (StatelessModule->IsModuleEnabled() == false && 
 					StackEditorData->GetStatelessModuleShowWhenDisabled(UNiagaraStackStatelessModuleItem::GenerateStackEditorDataKey(StatelessModule)) == false)
 				{
-					OutAddActions.Add(MakeShared<FNiagaraStatelessEmitterAddModuleAction>(StatelessModule));
+					if (FNiagaraEditorUtilities::IsClassVisibileInGlobalFilter(StatelessModule->GetClass()))
+					{
+						OutAddActions.Add(MakeShared<FNiagaraStatelessEmitterAddModuleAction>(StatelessModule));
+					}
 				}
 			}
 		}

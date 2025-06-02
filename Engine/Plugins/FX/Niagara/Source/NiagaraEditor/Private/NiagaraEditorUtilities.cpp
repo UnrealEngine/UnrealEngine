@@ -4,6 +4,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "ClassViewerModule.h"
+#include "ClassViewerFilter.h"
 #include "ContentBrowserModule.h"
 #include "EdGraphSchema_Niagara.h"
 #include "GeneralProjectSettings.h"
@@ -4584,6 +4586,17 @@ void FNiagaraEditorUtilities::GetAllowedPayloadTypes(TArray<FNiagaraTypeDefiniti
 bool FNiagaraEditorUtilities::IsEnumIndexVisible(const UEnum* Enum, int32 Index)
 {
 	return FNiagaraEnumIndexVisibilityCache::GetVisibility(Enum, Index);
+}
+
+bool FNiagaraEditorUtilities::IsClassVisibileInGlobalFilter(UClass* Class)
+{
+	FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter> GlobalClassFilter = ClassViewerModule ? ClassViewerModule->GetGlobalClassViewerFilter() : TSharedPtr<IClassViewerFilter>();
+	if (GlobalClassFilter.IsValid())
+	{
+		return GlobalClassFilter->IsClassAllowed(FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
+	}
+	return true;
 }
 
 void FNiagaraEditorUtilities::GetScriptMessageStores(UNiagaraScript* InScript, TArray<FNiagaraMessageSourceAndStore>& OutNiagaraMessageStores)

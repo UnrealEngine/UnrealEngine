@@ -420,6 +420,9 @@ namespace FNiagaraEditorUtilities
 
 	bool IsEnumIndexVisible(const UEnum* Enum, int32 Index);
 
+	/** Test to see id the global filter allows this class or not.   Classes that are not allowed can fail validation. */
+	NIAGARAEDITOR_API bool IsClassVisibileInGlobalFilter(UClass* Class);
+
 	void GetScriptMessageStores(UNiagaraScript* InScript, TArray<FNiagaraMessageSourceAndStore>& OutNiagaraMessageStores);
 
 	NIAGARAEDITOR_API bool IsEditorDataInterfaceInstance(const UNiagaraDataInterface* DataInterface);
