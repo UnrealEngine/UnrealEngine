@@ -9,9 +9,10 @@ public class LibTiff : ModuleRules
 		Type = ModuleType.External;
 
 		bool bWithLibTiff = false;
-		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
+		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			string LibPath = Path.Combine(ModuleDirectory, "Lib", Target.Platform.ToString());
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
+			string LibPath = Path.Combine(ModuleDirectory, "Lib", Target.Platform.ToString(), ArchPath);
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, "tiff.lib"));
 			PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Source", Target.Platform.ToString()));
 			bWithLibTiff = true;
