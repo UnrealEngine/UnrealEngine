@@ -284,7 +284,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments CalibNamedArgs;
 				{
 					// Calibration tokens
-					CalibNamedArgs.Add(Settings->GetCalibrationNamingTokens()->GetToken(FString(CalibTokens::NameKey)).Name, CalibrationData.Name);
+					CalibNamedArgs.Add(Settings->GetCalibrationNamingTokens()->GetToken(FString(CalibTokens::NameKey)).Name, Calibration.Name);
 				}
 
 				// Evaluate Calibration Settings
