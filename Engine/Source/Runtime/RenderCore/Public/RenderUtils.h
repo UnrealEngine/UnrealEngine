@@ -364,6 +364,9 @@ RENDERCORE_API bool IsWaterSeparateMainDirLightEnabled(const FStaticShaderPlatfo
 /** Returns if Mobile Distance Field AO Enabled. */
 RENDERCORE_API bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform);
 
+/** Returns shading path node material override. Returns -1 if no override. */
+RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
+
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
 
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform);

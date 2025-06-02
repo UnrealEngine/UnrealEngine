@@ -2574,6 +2574,26 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		int32 MaterialShadingPathOverride = GetMaterialShadingPathNodeOverride(Platform);
+		if (MaterialShadingPathOverride != -1)
+		{
+			KeyGen.AppendSeparator();
+			switch (ERHIShadingPath::Type(MaterialShadingPathOverride))
+			{
+				case ERHIShadingPath::Deferred:
+					KeyGen.Append(TEXT("MATSPD"));
+					break;
+				case ERHIShadingPath::Forward:
+					KeyGen.Append(TEXT("MATSPF"));
+					break;
+				case ERHIShadingPath::Mobile:
+					KeyGen.Append(TEXT("MATSPM"));
+					break;
+			}
+		}
+	}
+
+	{
 		if (MaskedInEarlyPass(Platform))
 		{
 			KeyGen.AppendSeparator();

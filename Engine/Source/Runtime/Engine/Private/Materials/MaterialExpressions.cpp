@@ -9855,13 +9855,23 @@ FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInput(class 
 	const EShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
 	ERHIShadingPath::Type ShadingPathToCompile = ERHIShadingPath::Deferred;
 
-	if (IsForwardShadingEnabled(ShaderPlatform))
+	static_assert(int(ERHIShadingPath::Deferred) == 0);
+
+	int32 ShadingPathNodeOverride = GetMaterialShadingPathNodeOverride(ShaderPlatform);
+	if (ShadingPathNodeOverride != -1)
 	{
-		ShadingPathToCompile = ERHIShadingPath::Forward;
+		ShadingPathToCompile = ERHIShadingPath::Type(ShadingPathNodeOverride);
 	}
-	else if (Compiler->GetFeatureLevel() < ERHIFeatureLevel::SM5)
+	else
 	{
-		ShadingPathToCompile = ERHIShadingPath::Mobile;
+		if (IsForwardShadingEnabled(ShaderPlatform))
+		{
+			ShadingPathToCompile = ERHIShadingPath::Forward;
+		}
+		else if (Compiler->GetFeatureLevel() < ERHIFeatureLevel::SM5)
+		{
+			ShadingPathToCompile = ERHIShadingPath::Mobile;
+		}
 	}
 
 	check(ShadingPathToCompile < UE_ARRAY_COUNT(Inputs));

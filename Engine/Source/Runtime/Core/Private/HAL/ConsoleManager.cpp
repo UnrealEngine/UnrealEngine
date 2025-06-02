@@ -3938,6 +3938,13 @@ static TAutoConsoleVariable<int32> CVarMaterialQualityLevel(
 	TEXT("0 corresponds to low quality materials, as defined by quality switches in materials, 1 corresponds to high, 2 for medium, and 3 for Epic."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMaterialShadingPathNodeOverride(
+	TEXT("r.Material.ShadingPathNodeOverride"),
+	-1,
+	TEXT("Material Shading Path Node Override. -1 = no override (default value), 0 = deferred rendering, 1 = forward, 2 = mobile)"),
+	ECVF_ReadOnly | ECVF_Preview | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarUseDXT5NormalMaps(
 	TEXT("Compat.UseDXT5NormalMaps"),
 	0,

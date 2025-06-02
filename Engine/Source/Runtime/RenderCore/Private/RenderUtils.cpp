@@ -1571,6 +1571,12 @@ bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform)
 	return MobileDistanceFieldAO.Get(Platform) > 0;
 }
 
+int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> MaterialShadingPathNodeOverride(TEXT("r.Material.ShadingPathNodeOverride"));
+	return MaterialShadingPathNodeOverride.Get(Platform);
+}
+
 bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
