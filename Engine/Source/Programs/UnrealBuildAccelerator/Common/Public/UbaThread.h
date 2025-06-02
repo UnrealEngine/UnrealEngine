@@ -23,6 +23,7 @@ namespace uba
 		void Start(Function<u32()>&& func, const tchar* description = nullptr);
 		bool Wait(u32 milliseconds = ~0u, Event* wakeupEvent = nullptr);
 		bool GetGroupAffinity(GroupAffinity& out);
+		bool IsInside() const;
 
 	private:
 		Function<u32()>	m_func;

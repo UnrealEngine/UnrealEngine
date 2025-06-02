@@ -170,6 +170,8 @@ namespace uba
 		}
 		else
 		{
+			UBA_ASSERTF(GetCurrentThreadId() != GetThreadId(m_handle), TC("Thread is trying to wait on itself. This will end up in infinite hang"));
+
 			if (WaitForSingleObject(m_handle, milliseconds) == WAIT_TIMEOUT)
 				return false;
 		}
@@ -211,6 +213,15 @@ namespace uba
 		return true;
 #else
 		return false;
+#endif
+	}
+
+	bool Thread::IsInside() const
+	{
+#if PLATFORM_WINDOWS
+		return GetCurrentThreadId() == GetThreadId(m_handle);
+#else
+		return pthread_self() == *(pthread_t*)&m_handle;
 #endif
 	}
 

@@ -1795,16 +1795,17 @@ namespace uba
 			Vector<ProcessHandle> processes;
 			{
 				SCOPED_FUTEX(m_processesLock, lock);
-				isEmpty = m_processes.empty();
 				processes.reserve(m_processes.size());
 				for (auto& pair : m_processes)
-					processes.push_back(pair.second);
+					if (pair.second.m_process && !pair.second.m_process->IsCalledFromThis())
+						processes.push_back(pair.second);
+				isEmpty = processes.empty();
 			}
 
 			if (isFirst)
 			{
 				isFirst = false;
-				if (!processes.empty())
+				if (!isEmpty)
 					m_logger.Info(TC("Cancelling %llu processes and wait for them to exit"), processes.size());
 				++m_logger.isMuted;
 			}

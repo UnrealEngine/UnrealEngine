@@ -1812,7 +1812,7 @@ namespace uba
 		}
 
 		bool affinitySet = false;
-		if (!m_messageThread.Wait(0))
+		if (m_messageThread.IsInside())
 		{
 			GroupAffinity aff;
 			if (m_messageThread.GetGroupAffinity(aff))
@@ -2312,4 +2312,8 @@ namespace uba
 		return false;
 	}
 
+	bool ProcessImpl::IsCalledFromThis() const
+	{
+		return m_messageThread.IsInside();
+	}
 }
