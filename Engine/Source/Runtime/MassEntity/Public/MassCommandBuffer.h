@@ -6,7 +6,8 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Misc/MTAccessDetector.h"
+#include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "MassEntityUtils.h"
 #include "MassCommands.h"
 
@@ -217,9 +218,9 @@ private:
 	bool Flush(FMassEntityManager& EntityManager);
 	MASSENTITY_API void CleanUp();
 
-	FCriticalSection AppendingCommandsCS;
+	FTransactionallySafeCriticalSection AppendingCommandsCS;
 
-	UE_MT_DECLARE_RW_ACCESS_DETECTOR(PendingBatchCommandsDetector);
+	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PendingBatchCommandsDetector);
 	/** 
 	 * Commands created for this specific command buffer. All commands in the array are unique (by type) and reusable 
 	 * with subsequent PushCommand calls

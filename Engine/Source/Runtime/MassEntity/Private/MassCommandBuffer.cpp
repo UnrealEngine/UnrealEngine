@@ -234,7 +234,7 @@ void FMassCommandBuffer::MoveAppend(FMassCommandBuffer& Other)
 	UE_MT_SCOPED_READ_ACCESS(Other.PendingBatchCommandsDetector);
 	if (Other.HasPendingCommands())
 	{
-		FScopeLock Lock(&AppendingCommandsCS);
+		UE::TScopeLock Lock(AppendingCommandsCS);
 		UE_MT_SCOPED_WRITE_ACCESS(PendingBatchCommandsDetector);
 		AppendedCommandInstances.Append(MoveTemp(Other.CommandInstances));
 		AppendedCommandInstances.Append(MoveTemp(Other.AppendedCommandInstances));
