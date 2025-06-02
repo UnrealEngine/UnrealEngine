@@ -195,6 +195,13 @@ namespace HordeServer.Tests.Issues
 			_perforce.AddChange(_mainStreamId, 130, anne, "Description", new string[] { "a/g.cpp" });
 			_perforce.AddChange(_mainStreamId, 135, jerry, "Description", new string[] { "a/g.cpp" });
 
+			_perforce.AddChange(_mainStreamId, 300, bill, "Description", new string[] { "a/b.uasset" });
+			_perforce.AddChange(_mainStreamId, 305, chris, "Description", new string[] { "a/c.cpp" });
+			_perforce.AddChange(_mainStreamId, 310, anne, "Description", new string[] { "a/c.uasset" });
+			_perforce.AddChange(_mainStreamId, 315, jerry, "Description", new string[] { "a/d.cpp" });
+			_perforce.AddChange(_mainStreamId, 320, bill, "Description", new string[] { "a/d.uasset" });
+			_perforce.AddChange(_mainStreamId, 325, bob, "Description", new string[] { "a/e.cpp" });
+
 			List<INode> nodes = new List<INode>();
 
 			NodeAnnotations workflowAnnotations = new NodeAnnotations();
@@ -960,6 +967,65 @@ namespace HordeServer.Tests.Issues
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				Assert.AreEqual(1, issues.Count);
+			}
+		}
+
+		[TestMethod]
+		public async Task GetTagSuspectsTestAsync()
+		{
+			// Scenario: Job step fails at CL 325
+			// Expected: Creates issue, blames submitters at CL 305, 315, 325 based on matching code tag. CL 310 and 320 are ignored.
+			{
+				// Successful jobs from mix of code and content CLs
+				IJob job1 = CreateJob(_mainStreamId, 300, "Test Build", _graph);
+				await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Success);
+				IJob job2 = CreateJob(_mainStreamId, 305, "Test Build", _graph);
+				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+				IJob job3 = CreateJob(_mainStreamId, 310, "Test Build", _graph);
+				await UpdateCompleteStepAsync(job3, 0, 0, JobStepOutcome.Failure);
+				IJob job4 = CreateJob(_mainStreamId, 315, "Test Build", _graph);
+				await UpdateCompleteStepAsync(job4, 0, 0, JobStepOutcome.Failure);
+				IJob job5 = CreateJob(_mainStreamId, 320, "Test Build", _graph);
+				await UpdateCompleteStepAsync(job5, 0, 0, JobStepOutcome.Failure);
+
+				// Failed job from code tagged CL
+				string[] lines =
+				{
+					FileReference.Combine(_workspaceDir, "fog.cpp").FullName + @"(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
+				};
+				IJob job6 = CreateJob(_mainStreamId, 325, "Test Build", _graph);
+				await ParseEventsAsync(job6, 0, 0, lines);
+				await UpdateCompleteStepAsync(job6, 0, 0, JobStepOutcome.Failure);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(1, issues.Count);
+
+				IIssue issue = issues[0];
+				IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issue.Id);
+				Assert.AreEqual(1, spans.Count);
+				Assert.AreEqual(1, issue.Fingerprints.Count);
+				Assert.AreEqual("Compile", issue.Fingerprints[0].Type);
+				Assert.AreEqual("Compile errors in fog.cpp", issue.Summary);
+
+				IIssueSpan stream = spans[0];
+				Assert.AreEqual(300, stream.LastSuccess?.CommitId.GetPerforceChange());
+				Assert.AreEqual(null, stream.NextSuccess?.CommitId);
+
+				IReadOnlyList<IIssueSuspect> suspects = await IssueCollection.FindSuspectsAsync(issue);
+				suspects = suspects.OrderBy(x => x.Id).ToList();
+				Assert.AreEqual(3, suspects.Count);
+
+				Assert.AreEqual(325, suspects[0].CommitId.GetPerforceChange());
+				Assert.AreEqual(_bobId, suspects[0].AuthorId);
+
+				Assert.AreEqual(315, suspects[1].CommitId.GetPerforceChange());
+				Assert.AreEqual(_jerryId, suspects[1].AuthorId);
+
+				Assert.AreEqual(305, suspects[2].CommitId.GetPerforceChange());
+				Assert.AreEqual(_chrisId, suspects[2].AuthorId);
+
+				IReadOnlyList<IIssue> openIssues = await IssueCollection.FindIssuesAsync(resolved: false);
+				Assert.AreEqual(1, openIssues.Count);
 			}
 		}
 

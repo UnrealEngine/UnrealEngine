@@ -1287,8 +1287,15 @@ namespace HordeServer.Issues
 			{
 				_logger.LogDebug("Querying for changes in {StreamName} between {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
 
+				// Use fingerprint type to get commit tags and narrow search window
+				List<CommitTag>? tags = null;
+				if (fingerprint.Type.StartsWith("Compile", StringComparison.OrdinalIgnoreCase))
+				{
+					tags = [CommitTag.Code];
+				}
+
 				// Get the submitted changes before this job
-				List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
+				List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, tags, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
 				_logger.LogDebug("Found {NumResults} changes", changes.Count);
 
 				// Get all the parameters used to rank suspects

@@ -706,6 +706,10 @@ namespace HordeServer.Perforce
 							{
 								maxUnfilteredResults = maxResults;
 							}
+							else if (maxResults != null)
+							{
+								maxUnfilteredResults = 2 * maxResults.Value;
+							}
 
 							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, cancellationToken))
 							{
