@@ -20,4 +20,4 @@ target_include_directories(GPUCounters PRIVATE
 set_property(TARGET GPUCounters PROPERTY CXX_STANDARD 20)
 
 set_target_properties(GPUCounters PROPERTIES COMPILE_FLAGS "-fno-exceptions -fno-rtti -fno-unwind-tables -g -O3")
-set_target_properties(GPUCounters PROPERTIES LINK_FLAGS "-z max-page-size=16384")
+set_target_properties(GPUCounters PROPERTIES LINK_FLAGS "-z max-page-size=16384 -Wl,--version-script=${CMAKE_SOURCE_DIR}\\LinkerVersionScript.ld")
