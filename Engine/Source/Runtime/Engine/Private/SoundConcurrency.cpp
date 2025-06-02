@@ -58,6 +58,7 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 
 FSoundConcurrencySettings::FSoundConcurrencySettings()
 {
+	PlatformMaxCount = FPerPlatformInt(16);
 }
 
 float FSoundConcurrencySettings::GetVolumeScale() const

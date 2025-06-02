@@ -80,6 +80,9 @@ struct FSoundConcurrencySettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency, meta = (UIMin = "1", ClampMin = "1"))
 	int32 MaxCount = 16;
 
+	UPROPERTY()
+	FPerPlatformInt PlatformMaxCount;
+
 	/* Whether or not to limit the concurrency to per sound owner (i.e. the actor that plays the sound). If the sound doesn't have an owner, it falls back to global concurrency. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency)
 	uint8 bLimitToOwner : 1 = 0;
