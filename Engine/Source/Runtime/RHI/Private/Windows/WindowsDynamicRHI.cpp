@@ -174,6 +174,44 @@ static FString GetRHINameFromWindowsRHI(EWindowsRHI InWindowsRHI, ERHIFeatureLev
 	}
 }
 
+static const TCHAR* GetES31ModuleName(ERHIInterfaceType InterfaceType)
+{
+	switch (InterfaceType)
+	{
+	default: check(false);
+	case ERHIInterfaceType::D3D11:  return TEXT("ES31_D3D11RHI");
+	case ERHIInterfaceType::D3D12:  return TEXT("ES31_D3D12RHI");
+	case ERHIInterfaceType::Vulkan: return TEXT("ES31_VulkanRHI");
+	case ERHIInterfaceType::OpenGL: return TEXT("ES31_OpenGLDrv");
+	}
+}
+
+static const TCHAR* GetES31ModuleNameByString(const TCHAR* RHIModuleName)
+{
+	if (FCString::Strcmp(RHIModuleName, ModuleNameFromWindowsRHI(EWindowsRHI::D3D11)) == 0)
+	{
+		return GetES31ModuleName(ERHIInterfaceType::D3D11);
+	}
+
+	if (FCString::Strcmp(RHIModuleName, ModuleNameFromWindowsRHI(EWindowsRHI::D3D12)) == 0)
+	{
+		return GetES31ModuleName(ERHIInterfaceType::D3D12);
+	}
+
+	if (FCString::Strcmp(RHIModuleName, ModuleNameFromWindowsRHI(EWindowsRHI::Vulkan)) == 0)
+	{
+		return GetES31ModuleName(ERHIInterfaceType::Vulkan);
+	}
+
+	if (FCString::Strcmp(RHIModuleName, ModuleNameFromWindowsRHI(EWindowsRHI::OpenGL)) == 0)
+	{
+		return GetES31ModuleName(ERHIInterfaceType::OpenGL);
+	}
+
+	check(false);
+	return RHIModuleName;
+}
+
 static ERHIFeatureLevel::Type GetDefaultFeatureLevelForRHI(EWindowsRHI InWindowsRHI)
 {
 	switch (InWindowsRHI)
@@ -1108,7 +1146,7 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 	if (GDynamicRHI)
 	{
 		check(!!GLoadedRHIModuleName);
-		return GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? TEXT("ES31") : GLoadedRHIModuleName;
+		return GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleName(GDynamicRHI->GetInterfaceType()) : GLoadedRHIModuleName;
 	}
 	else
 	{
@@ -1122,7 +1160,7 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 			FModuleManager::Get().UnloadModule(RHIModuleName);
 		}
 
-		return DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 ? TEXT("ES31") : RHIModuleName;
+		return DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleNameByString(RHIModuleName) : RHIModuleName;
 	}
 }
 

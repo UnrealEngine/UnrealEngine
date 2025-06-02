@@ -44,6 +44,15 @@ const FString FWindowsDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 			// Use RHI specific device profile if exist
 			ProfileName = MoveTemp(TmpProfileName);
 		}
+		else if (TmpProfileName.Contains(TEXT("_ES31")))
+		{
+			TmpProfileName = ProfileName + TEXT("_ES31");
+			if (AvailableProfiles.Contains(FString::Printf(TEXT("%s DeviceProfile"), *TmpProfileName)))
+			{
+				// General ES31 device profile
+				ProfileName = MoveTemp(TmpProfileName);
+			}
+		}
 	}
 
 	return ProfileName;
