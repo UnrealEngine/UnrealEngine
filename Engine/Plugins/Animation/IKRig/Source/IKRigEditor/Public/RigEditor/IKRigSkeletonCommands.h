@@ -52,6 +52,9 @@ public:
 
 	/** rename selected goal */
 	TSharedPtr< FUICommandInfo > RenameGoal;
+
+	/** reload the hierarchy */
+	TSharedPtr< FUICommandInfo > RefreshHierarchy;
 	
 	/** initialize commands */
 	virtual void RegisterCommands() override;

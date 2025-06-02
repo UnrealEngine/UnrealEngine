@@ -20,6 +20,7 @@ void FIKRigSkeletonCommands::RegisterCommands()
 	UI_COMMAND(SetPelvis, "Set Pelvis", "Set the Pelvis bone used for retargeting.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ClearPelvis, "Clear Pelvis", "Clear the Pelvis bone used for retargeting.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RenameGoal, "Rename Goal", "Rename the selected goal.", EUserInterfaceActionType::Button, FInputChord(EKeys::F2));
+	UI_COMMAND(RefreshHierarchy, "Refresh Hierarchy", "Reload bones from current skeletal mesh.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

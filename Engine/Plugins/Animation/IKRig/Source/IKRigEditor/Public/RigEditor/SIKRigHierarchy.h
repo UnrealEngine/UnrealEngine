@@ -282,6 +282,10 @@ private:
 	bool CanClearPelvis();
 	/** END retarget chains */
 
+	/** refresh the bone hierarchy */
+	bool CanRefreshHierarchy();
+	void HandleRefreshHierarchy();
+
 	/** centralized editor controls (facilitate cross-communication between multiple UI elements)*/
 	TWeakPtr<FIKRigEditorController> EditorController;
 	

@@ -821,6 +821,12 @@ void SIKRigHierarchy::BindCommands()
 	CommandList->MapAction(Commands.RenameGoal,
 	FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleRenameGoal),
 		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanRenameGoal));
+
+	CommandList->MapAction(Commands.RefreshHierarchy,
+	FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleRefreshHierarchy),
+		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanRefreshHierarchy));
+
+	
 }
 
 void SIKRigHierarchy::FillContextMenu(FMenuBuilder& MenuBuilder)
@@ -863,6 +869,10 @@ void SIKRigHierarchy::FillContextMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.AddMenuEntry(Actions.SetPelvis);
 	MenuBuilder.AddMenuEntry(Actions.ClearPelvis);
 	MenuBuilder.AddMenuEntry(Actions.NewRetargetChain);
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("Hierarchy", LOCTEXT("HierarchyOperations", "Hierarchy"));
+	MenuBuilder.AddMenuEntry(Actions.RefreshHierarchy);
 	MenuBuilder.EndSection();
 }
 
@@ -1453,6 +1463,31 @@ bool SIKRigHierarchy::CanClearPelvis()
 	}
 
 	return Controller->AssetController->GetRetargetRoot() != NAME_None;
+}
+
+bool SIKRigHierarchy::CanRefreshHierarchy()
+{
+	FIKRigEditorController* Controller = EditorController.Pin().Get();
+	if (!Controller)
+	{
+		return false;
+	}
+
+	return Controller->AssetController->GetSkeletalMesh() != nullptr;
+}
+
+void SIKRigHierarchy::HandleRefreshHierarchy()
+{
+	FIKRigEditorController* Controller = EditorController.Pin().Get();
+	if (!Controller)
+	{
+		return;
+	}
+
+	if (USkeletalMesh* SkeletalMesh = Controller->AssetController->GetSkeletalMesh())
+	{
+		Controller->AssetController->SetSkeletalMesh(SkeletalMesh);
+	}
 }
 
 bool SIKRigHierarchy::IsBoneInSelection(TArray<TSharedPtr<FIKRigTreeElement>>& SelectedBoneItems, const FName& BoneName)
