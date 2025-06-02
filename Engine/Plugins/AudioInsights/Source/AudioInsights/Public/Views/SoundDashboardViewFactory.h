@@ -22,8 +22,6 @@ namespace UE::Audio::Insights
 		SoundWave = 1 << 3,
 		SoundCueTemplate = 1 << 4,
 		Pinned = 1 << 5
-		// @TODO UE-250399: Hide category pending to implement
-		//, Hidden = 1 << 6
 	};
 
 	ENUM_CLASS_FLAGS(ESoundDashboardFilterFlags);
@@ -185,9 +183,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		UE_API void BrowseSoundAsset() const;
 		UE_API void OpenSoundAsset() const;
-#endif
-		// @TODO UE-250399: Hide category pending to implement
-		//void HideSound();
+#endif // !WITH_EDITOR
 
 		static constexpr ESoundDashboardFilterFlags AllFilterFlags = 
 			ESoundDashboardFilterFlags::MetaSound        |
@@ -196,8 +192,6 @@ namespace UE::Audio::Insights
 			ESoundDashboardFilterFlags::SoundWave        |
 			ESoundDashboardFilterFlags::SoundCueTemplate |
 			ESoundDashboardFilterFlags::Pinned;
-			// @TODO UE-250399: Hide category pending to implement
-			//| ESoundDashboardFilterFlags::Hidden;
 
 		TSharedPtr<FPinnedSoundEntryWrapper> PinnedItemEntries;
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> FullTree;

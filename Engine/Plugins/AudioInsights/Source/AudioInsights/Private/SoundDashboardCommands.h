@@ -22,8 +22,6 @@ namespace UE::Audio::Insights
 		TSharedPtr<const FUICommandInfo> GetViewFullTreeCommand() const { return ViewFullTree; }
 		TSharedPtr<const FUICommandInfo> GetViewActiveSoundsCommand() const { return ViewActiveSounds; }
 		TSharedPtr<const FUICommandInfo> GetViewFlatList() const { return ViewFlatList; }
-		// @TODO UE-250399: Hide category pending to implement
-		//TSharedPtr<const FUICommandInfo> GetHideCommand() const   { return Hide; }
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
@@ -33,7 +31,5 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandInfo> ViewFullTree;
 		TSharedPtr<FUICommandInfo> ViewActiveSounds;
 		TSharedPtr<FUICommandInfo> ViewFlatList;
-		// @TODO UE-250399: Hide category pending to implement
-		//TSharedPtr<FUICommandInfo> Hide;
 	};
 } // namespace UE::Audio::Insights
