@@ -527,6 +527,11 @@ void UScriptableToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, U
 
 void UScriptableToolsEditorMode::BindCommands()
 {
+	if (!Toolkit.IsValid())
+	{
+		return;
+	}
+	
 	const FScriptableToolsEditorModeManagerCommands& ToolManagerCommands = FScriptableToolsEditorModeManagerCommands::Get();
 	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
 
