@@ -69,8 +69,8 @@ public:
 	// Bind a native structure
 	virtual void TryBindVniType(VPackage* Scope, UStruct* Struct) = 0;
 
-	// Bind a native module, class, or struct.
-	virtual void TryBindVniAsset(FAllocationContext Context, VPackage* Scope, const FTopLevelAssetPath& Path) = 0;
+	// Bind a native module
+	virtual void TryBindVniModule(VPackage* Scope, const FTopLevelAssetPath& Path) = 0;
 
 	// Create a new UPackage with the given package name
 	virtual UPackage* CreateUPackage(FAllocationContext Context, const TCHAR* PackageName) = 0;
