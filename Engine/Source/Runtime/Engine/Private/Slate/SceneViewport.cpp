@@ -1741,12 +1741,6 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 	{
 		check(IsInGameThread());
 
-		// Update the viewport attributes.
-		// This is done AFTER the command flush done by UpdateViewportRHI, to avoid disrupting rendering thread accesses to the old viewport size.
-		SizeX = NewSizeX;
-		SizeY = NewSizeY;
-		WindowMode = NewWindowMode;
-
 		// Release the viewport's resources.
 		if (DebugCanvasDrawer)
 		{
@@ -1754,6 +1748,12 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 		}
 		BeginReleaseResource(this);
 		FlushRenderingCommands();
+
+		// Update the viewport attributes.
+		// This is done AFTER the command flush done by UpdateViewportRHI, to avoid disrupting rendering thread accesses to the old viewport size.
+		SizeX = NewSizeX;
+		SizeY = NewSizeY;
+		WindowMode = NewWindowMode;
 
 		if( !bDestroyed )
 		{
