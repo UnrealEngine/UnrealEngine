@@ -190,6 +190,7 @@ public:
     {
         TSPtr<CSourcePackage>   _Package;
         bool                    _bReadonly = false;
+        bool                    _bValkyrieSource = false;
     };
 
     /// The packages contained in this project

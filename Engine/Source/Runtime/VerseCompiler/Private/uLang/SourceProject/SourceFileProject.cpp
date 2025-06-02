@@ -635,7 +635,8 @@ CSourceFileProject::CSourceFileProject(
     const CUTF8String& Name,
     const TSRef<IFileSystem>& FileSystem,
     const TArray<SPackageDesc>& Packages,
-    const TSRef<CDiagnostics>& Diagnostics)
+    const TSRef<CDiagnostics>& Diagnostics,
+    const bool bValkyrieSource)
     : CSourceProject(Name)
     , _FileSystem(FileSystem)
 {
@@ -650,7 +651,10 @@ CSourceFileProject::CSourceFileProject(
         {
             TSRef<CSourceFilePackage> NewPackage = TSRef<CSourceFilePackage>::New(Package, _FileSystem, Diagnostics);
             const bool bIsReadOnly = false;
-            _Packages.Add({ NewPackage, bIsReadOnly });
+            _Packages.Add({ 
+                ._Package=NewPackage, 
+                ._bReadonly=bIsReadOnly, 
+                ._bValkyrieSource=bValkyrieSource });
         }
     }
 }

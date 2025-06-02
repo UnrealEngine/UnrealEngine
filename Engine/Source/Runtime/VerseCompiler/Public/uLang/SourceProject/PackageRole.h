@@ -10,6 +10,7 @@ namespace uLang
 {
 
 // Describes the role a package plays in a Verse project
+// Note: EPackageRole must mirror EVersePackageRole
 enum class EPackageRole : uint8_t
 {
     Source,

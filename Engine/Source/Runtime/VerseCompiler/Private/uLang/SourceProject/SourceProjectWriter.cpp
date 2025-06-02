@@ -272,10 +272,10 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
         OutPackageDesc->_DirPath = NewPackageDir;
         OutPackageDesc->_Name = Package.GetName();
         OutPackageDesc->_Settings = Package.GetSettings();
-        if (bIsDigestPackage && OutPackageDesc->_Settings._Role == EPackageRole::Source)
+
+        if (OutPackageDesc->_Settings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
         {
-            // Make sure this reflects what was written out
-            OutPackageDesc->_Settings._Role = EPackageRole::External;
+            OutPackageDesc->_Settings._Role = EPackageRole::Source;
         }
     }
 
@@ -322,7 +322,11 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
         }
 
         // Keep track in project descriptor
-        ProjectDesc._Packages.Add({ EResult::Unspecified, PackageDesc, Package._bReadonly, true });
+        ProjectDesc._Packages.Add({ 
+            ._FilePath=EResult::Unspecified,
+            ._Desc=PackageDesc,
+            ._ReadOnly=Package._bReadonly,
+            ._Build=true });
     }
 
     if (ResultProjectFilePath)
@@ -359,6 +363,14 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
         else
         {
             PackageRef._Desc = SPackageDesc{ Package._Package->GetName(), Package._Package->GetDirPath(), {}, Package._Package->GetSettings() };
+
+            // If we've run with the -ValkyrieSource command line switch then we always use Role=Source
+            // Otherwise, all PublicUser and InternalUser code is always Role=Source
+            if (Package._bValkyrieSource ||
+				Package._Package->GetSettings()._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
+            {
+                PackageRef._Desc->_Settings._Role = uLang::EPackageRole::Source;
+            }
         }
         PackageRef._ReadOnly = Package._bReadonly;
         ProjectDesc._Packages.Add(PackageRef);
@@ -383,7 +395,9 @@ SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Proj
 
     if (ProjectFilePath.IsFilled())
     {
-        WorkspaceDesc._Folders.Add({"vproject - DO NOT MODIFY", FilePathUtils::GetDirectory(ProjectFilePath)});
+        WorkspaceDesc._Folders.Add({
+            ._Name="vproject - DO NOT MODIFY", 
+            ._DirPath=FilePathUtils::GetDirectory(ProjectFilePath)});
     }
 
     return WorkspaceDesc;

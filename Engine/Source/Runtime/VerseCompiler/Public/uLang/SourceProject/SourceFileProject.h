@@ -128,7 +128,7 @@ public:
     /**
      * This ctor will create vproject given the path and packages
      */
-    VERSECOMPILER_API CSourceFileProject(const CUTF8String& Name, const TSRef<IFileSystem>& FileSystem, const TArray<SPackageDesc>& Packages, const TSRef<CDiagnostics>& Diagnostics);
+    VERSECOMPILER_API CSourceFileProject(const CUTF8String& Name, const TSRef<IFileSystem>& FileSystem, const TArray<SPackageDesc>& Packages, const TSRef<CDiagnostics>& Diagnostics, const bool bValkyrieSource);
 
     virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
 
