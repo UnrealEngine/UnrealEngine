@@ -12,10 +12,12 @@
 
 class FUICommandInfo;
 
+UE_DECLARE_TCOMMANDS(class FCurveEditorCommands, CURVEEDITOR_API)
+
 /**
  * Defines commands for SCurveEditorPanel (and UnrealEd::SCurveEditor)
  */
-class CURVEEDITOR_API FCurveEditorCommands : public TCommands<FCurveEditorCommands>
+class FCurveEditorCommands : public TCommands<FCurveEditorCommands>
 {
 public:
 	FCurveEditorCommands()
@@ -135,5 +137,5 @@ public:
 	TSharedPtr< FUICommandInfo > ClearSelectionRange;
 
 public:
-	virtual void RegisterCommands() override;
+	CURVEEDITOR_API virtual void RegisterCommands() override;
 };

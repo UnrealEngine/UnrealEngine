@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "StandardToolModeCommands"
 
-UE_DEFINE_COMMANDS_TLS(FStandardToolModeCommands)
+UE_DEFINE_TCOMMANDS(FStandardToolModeCommands)
 
 FStandardToolModeCommands::FStandardToolModeCommands() :
 	TCommands<FStandardToolModeCommands>(

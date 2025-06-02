@@ -8,6 +8,7 @@
 #define LOCTEXT_NAMESPACE "ModelingToolsManagerCommands"
 
 
+UE_DEFINE_TCOMMANDS(FModelingToolsManagerCommands)
 
 FModelingToolsManagerCommands::FModelingToolsManagerCommands() :
 	TCommands<FModelingToolsManagerCommands>(

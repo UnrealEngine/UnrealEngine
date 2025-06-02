@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "CurveEditorCommands"
 
+UE_DEFINE_TCOMMANDS(FCurveEditorCommands)
+
 void FCurveEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(ZoomToFitHorizontal, "Fit Horizontal", "Zoom to Fit - Horizontal", EUserInterfaceActionType::Button, FInputChord());

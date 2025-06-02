@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "GraphEditorCommands"
 
-UE_DEFINE_COMMANDS_TLS(FGraphEditorCommandsImpl)
+UE_DEFINE_TCOMMANDS(FGraphEditorCommandsImpl)
 
 void FGraphEditorCommandsImpl::RegisterCommands()
 {

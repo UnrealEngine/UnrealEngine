@@ -6,7 +6,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Commands/Commands.h"
 
-UE_DECLARE_COMMANDS_TLS(class FGenericCommands, SLATE_API)
+UE_DECLARE_TCOMMANDS(class FGenericCommands, SLATE_API)
 
 class FGenericCommands : public TCommands<FGenericCommands>
 {

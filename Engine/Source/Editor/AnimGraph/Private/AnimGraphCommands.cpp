@@ -7,6 +7,8 @@
 
 #define LOCTEXT_NAMESPACE "AnimGraphCommands"
 
+UE_DEFINE_TCOMMANDS(FAnimGraphCommands)
+
 void FAnimGraphCommands::RegisterCommands()
 {
 	UI_COMMAND(TogglePoseWatch, "Toggle Pose Watch", "Toggle pose watching on this node", EUserInterfaceActionType::Button, FInputChord());

@@ -12,6 +12,8 @@
 
 #define LOCTEXT_NAMESPACE "VirtualTextureVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FVirtualTextureVisualizationMenuCommands)
+
 FVirtualTextureVisualizationMenuCommands::FVirtualTextureVisualizationMenuCommands()
 	: TCommands<FVirtualTextureVisualizationMenuCommands>
 	(

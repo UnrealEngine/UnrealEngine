@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "SequencerCommands"
 
+UE_DEFINE_TCOMMANDS(FSequencerCommands)
+
 void FSequencerCommands::RegisterCommands()
 {
 	UI_COMMAND( TogglePlay, "Toggle Play", "Toggle the timeline playing", EUserInterfaceActionType::Button, FInputChord(EKeys::SpaceBar) );

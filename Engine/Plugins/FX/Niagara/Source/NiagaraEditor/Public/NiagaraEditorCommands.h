@@ -4,10 +4,12 @@
 #include "Framework/Commands/Commands.h"
 #include "Styling/AppStyle.h"
 
+UE_DECLARE_TCOMMANDS(class FNiagaraEditorCommands, NIAGARAEDITOR_API)
+
 /**
 * Defines commands for the niagara editor.
 */
-class NIAGARAEDITOR_API FNiagaraEditorCommands : public TCommands<FNiagaraEditorCommands>
+class FNiagaraEditorCommands : public TCommands<FNiagaraEditorCommands>
 {
 public:
 	FNiagaraEditorCommands()
@@ -20,7 +22,7 @@ public:
 		)
 	{ }
 
-	virtual void RegisterCommands() override;
+	NIAGARAEDITOR_API virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> Apply;
 	TSharedPtr<FUICommandInfo> ApplyScratchPadChanges;

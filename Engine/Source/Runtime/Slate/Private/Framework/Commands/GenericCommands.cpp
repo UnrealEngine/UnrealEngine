@@ -4,7 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "GenericCommands"
 
-UE_DEFINE_COMMANDS_TLS(FGenericCommands)
+UE_DEFINE_TCOMMANDS(FGenericCommands)
 
 void FGenericCommands::RegisterCommands()
 {

@@ -281,6 +281,8 @@ static void LeaveDebuggingMode()
 //////////////////////////////////////////////////////////////////////////
 // FPlayWorldCommands
 
+UE_DEFINE_TCOMMANDS(FPlayWorldCommands)
+
 TSharedPtr<FUICommandList> FPlayWorldCommands::GlobalPlayWorldActions(new FUICommandList());
 
 TWeakPtr<SGlobalPlayWorldActions> FPlayWorldCommands::ActiveGlobalPlayWorldActionsWidget;

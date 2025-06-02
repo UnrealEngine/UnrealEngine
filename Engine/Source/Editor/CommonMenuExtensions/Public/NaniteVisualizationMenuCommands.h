@@ -10,12 +10,16 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FEditorViewportClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
 
-class COMMONMENUEXTENSIONS_API FNaniteVisualizationMenuCommands : public TCommands<FNaniteVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FNaniteVisualizationMenuCommands, UE_API)
+
+class FNaniteVisualizationMenuCommands : public TCommands<FNaniteVisualizationMenuCommands>
 {
 public:
 	enum class FNaniteVisualizationType : uint8
@@ -42,15 +46,15 @@ public:
 	typedef TMultiMap<FName, FNaniteVisualizationRecord> TNaniteVisualizationModeCommandMap;
 	typedef TNaniteVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FNaniteVisualizationMenuCommands();
+	UE_API FNaniteVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 	
 	inline bool IsPopulated() const
 	{
@@ -67,3 +71,5 @@ private:
 private:
 	TNaniteVisualizationModeCommandMap CommandMap;
 };
+
+#undef UE_API

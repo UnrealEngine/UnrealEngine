@@ -24,7 +24,7 @@ class FUICommandList;
 class UToolMenu;
 struct FToolMenuSection;
 
-UE_DECLARE_COMMANDS_TLS(class FShowFlagMenuCommands, UE_API)
+UE_DECLARE_TCOMMANDS(class FShowFlagMenuCommands, UE_API)
 
 class FShowFlagMenuCommands : public TCommands<FShowFlagMenuCommands>
 {

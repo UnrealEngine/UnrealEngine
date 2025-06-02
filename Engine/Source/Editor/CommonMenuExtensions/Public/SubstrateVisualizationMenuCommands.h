@@ -11,12 +11,16 @@
 #include "UObject/NameTypes.h"
 #include "SubstrateVisualizationData.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FEditorViewportClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
 
-class COMMONMENUEXTENSIONS_API FSubstrateVisualizationMenuCommands : public TCommands<FSubstrateVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FSubstrateVisualizationMenuCommands, UE_API)
+
+class FSubstrateVisualizationMenuCommands : public TCommands<FSubstrateVisualizationMenuCommands>
 {
 public:
 	struct FSubstrateVisualizationRecord
@@ -29,15 +33,15 @@ public:
 	typedef TMultiMap<FName, FSubstrateVisualizationRecord> TSubstrateVisualizationModeCommandMap;
 	typedef TSubstrateVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FSubstrateVisualizationMenuCommands();
+	UE_API FSubstrateVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 	
 	inline bool IsPopulated() const
 	{
@@ -54,3 +58,5 @@ private:
 private:
 	TSubstrateVisualizationModeCommandMap CommandMap;
 };
+
+#undef UE_API

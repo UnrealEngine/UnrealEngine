@@ -6,6 +6,8 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraEditorCommands"
 
+UE_DEFINE_TCOMMANDS(FNiagaraEditorCommands)
+
 void FNiagaraEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(Apply, "Apply", "Apply unsaved changes to the current object.", EUserInterfaceActionType::Button, FInputChord());

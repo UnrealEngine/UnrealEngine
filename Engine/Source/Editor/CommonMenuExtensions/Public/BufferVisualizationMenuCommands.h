@@ -9,12 +9,16 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FEditorViewportClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
 
-class COMMONMENUEXTENSIONS_API FBufferVisualizationMenuCommands : public TCommands<FBufferVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FBufferVisualizationMenuCommands, UE_API)
+
+class FBufferVisualizationMenuCommands : public TCommands<FBufferVisualizationMenuCommands>
 {
 public:
 	struct FBufferVisualizationRecord
@@ -32,16 +36,16 @@ public:
 	typedef TMultiMap<FName, FBufferVisualizationRecord> TBufferVisualizationModeCommandMap;
 	typedef TBufferVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FBufferVisualizationMenuCommands();
+	UE_API FBufferVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
-	const FBufferVisualizationRecord& OverviewCommand() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API const FBufferVisualizationRecord& OverviewCommand() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 
 private:
 	void BuildCommandMap();
@@ -57,3 +61,5 @@ private:
 
 	TBufferVisualizationModeCommandMap CommandMap;
 };
+
+#undef UE_API

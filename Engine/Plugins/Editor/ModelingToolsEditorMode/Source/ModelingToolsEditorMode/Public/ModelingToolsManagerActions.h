@@ -4,14 +4,15 @@
 
 #include "Framework/Commands/Commands.h"
 
+UE_DECLARE_TCOMMANDS(class FModelingToolsManagerCommands, MODELINGTOOLSEDITORMODE_API)
 
 /**
  * TInteractiveToolCommands implementation for Modeling Mode Tools
  */
-class MODELINGTOOLSEDITORMODE_API FModelingToolsManagerCommands : public TCommands<FModelingToolsManagerCommands>
+class FModelingToolsManagerCommands : public TCommands<FModelingToolsManagerCommands>
 {
 public:
-	FModelingToolsManagerCommands();
+	MODELINGTOOLSEDITORMODE_API FModelingToolsManagerCommands();
 
 protected:
 	struct FStartToolCommand
@@ -35,13 +36,13 @@ public:
 	/**
 	 * Find Tool start-command below by registered name (tool icon name in Mode palette)
 	 */
-	TSharedPtr<FUICommandInfo> FindToolByName(FString Name, bool& bFound) const;
+	MODELINGTOOLSEDITORMODE_API TSharedPtr<FUICommandInfo> FindToolByName(FString Name, bool& bFound) const;
 	
 	/**
 	 * Helper that gets the regular command label (result of GetLabel) or a shortened version
 	 *  if one was registered and bShortName is true.
 	 */
-	FText GetCommandLabel(TSharedPtr<const FUICommandInfo> Command, bool bShortName) const;
+	MODELINGTOOLSEDITORMODE_API FText GetCommandLabel(TSharedPtr<const FUICommandInfo> Command, bool bShortName) const;
 
 	//
 	// These commands are set up to launch registered Tools via the ToolManager in ModelingToolsEditorMode.cpp
@@ -240,7 +241,7 @@ public:
 	/**
 	 * Initialize above commands
 	 */
-	virtual void RegisterCommands() override;
+	MODELINGTOOLSEDITORMODE_API virtual void RegisterCommands() override;
 
 
 	/**
@@ -248,7 +249,7 @@ public:
 	 * This is intended to be used outside of RegisterCommands(), eg by Modeling Mode extensions
 	 * loaded when the Toolkit is created.
 	 */
-	static TSharedPtr<FUICommandInfo> RegisterExtensionPaletteCommand(
+	static MODELINGTOOLSEDITORMODE_API TSharedPtr<FUICommandInfo> RegisterExtensionPaletteCommand(
 		FName Name,
 		const FText& Label,
 		const FText& Tooltip,

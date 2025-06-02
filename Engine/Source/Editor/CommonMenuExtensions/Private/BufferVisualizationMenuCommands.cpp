@@ -64,6 +64,8 @@ FBufferVisualizationMenuCommands::FBufferVisualizationMenuCommands()
 {
 }
 
+UE_DEFINE_TCOMMANDS(class FBufferVisualizationMenuCommands)
+
 void FBufferVisualizationMenuCommands::BuildCommandMap()
 {
 	CommandMap.Empty();

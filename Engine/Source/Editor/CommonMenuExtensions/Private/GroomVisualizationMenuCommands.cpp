@@ -21,6 +21,8 @@
 
 #define LOCTEXT_NAMESPACE "GroomVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FGroomVisualizationMenuCommands)
+
 FGroomVisualizationMenuCommands::FGroomVisualizationMenuCommands()
 	: TCommands<FGroomVisualizationMenuCommands>
 	(

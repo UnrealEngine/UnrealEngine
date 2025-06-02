@@ -24,6 +24,8 @@
 //////////////////////////////////////////////////////////////////////////
 // FGlobalEditorCommonCommands
 
+UE_DEFINE_TCOMMANDS(FGlobalEditorCommonCommands)
+
 FGlobalEditorCommonCommands::FGlobalEditorCommonCommands()
 	: TCommands<FGlobalEditorCommonCommands>(TEXT("SystemWideCommands"), NSLOCTEXT("Contexts", "SystemWideCommands", "System-wide"), NAME_None, FAppStyle::GetAppStyleSetName())
 {

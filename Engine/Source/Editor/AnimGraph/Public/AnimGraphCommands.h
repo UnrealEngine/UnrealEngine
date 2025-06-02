@@ -13,8 +13,10 @@
 
 class FUICommandInfo;
 
+UE_DECLARE_TCOMMANDS(class FAnimGraphCommands, ANIMGRAPH_API)
+
 /** Anim Graph Commands */
-class ANIMGRAPH_API FAnimGraphCommands : public TCommands<FAnimGraphCommands>
+class FAnimGraphCommands : public TCommands<FAnimGraphCommands>
 {
 public:
 	FAnimGraphCommands()
@@ -22,7 +24,7 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;
+	ANIMGRAPH_API virtual void RegisterCommands() override;
 
 public:
 

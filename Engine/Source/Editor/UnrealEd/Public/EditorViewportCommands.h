@@ -12,7 +12,7 @@
 
 class FUICommandList;
 
-UE_DECLARE_COMMANDS_TLS(class FEditorViewportCommands, UNREALED_API)
+UE_DECLARE_TCOMMANDS(class FEditorViewportCommands, UNREALED_API)
 
 /**
  * Class containing commands for editor viewport actions common to all viewports

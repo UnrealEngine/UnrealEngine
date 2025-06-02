@@ -24,6 +24,8 @@ struct FEdGraphSchemaAction;
 
 #define LOCTEXT_NAMESPACE "MaterialEditorCommands"
 
+UE_DEFINE_TCOMMANDS(FMaterialEditorCommands)
+
 void FMaterialEditorCommands::RegisterCommands()
 {
 	UI_COMMAND( Apply, "Apply", "Apply changes to original material and its use in the world.", EUserInterfaceActionType::Button, FInputChord());

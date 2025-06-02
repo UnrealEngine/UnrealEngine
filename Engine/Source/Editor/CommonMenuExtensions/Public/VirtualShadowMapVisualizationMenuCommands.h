@@ -10,12 +10,16 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class FEditorViewportClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
 
-class COMMONMENUEXTENSIONS_API FVirtualShadowMapVisualizationMenuCommands : public TCommands<FVirtualShadowMapVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FVirtualShadowMapVisualizationMenuCommands, UE_API)
+
+class FVirtualShadowMapVisualizationMenuCommands : public TCommands<FVirtualShadowMapVisualizationMenuCommands>
 {
 public:
 	// Re-sort into categories for the menu
@@ -42,15 +46,15 @@ public:
 	typedef TMultiMap<FName, FVirtualShadowMapVisualizationRecord> TVirtualShadowMapVisualizationModeCommandMap;
 	typedef TVirtualShadowMapVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FVirtualShadowMapVisualizationMenuCommands();
+	UE_API FVirtualShadowMapVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 	
 	inline bool IsPopulated() const
 	{
@@ -70,3 +74,5 @@ private:
 	TSharedPtr<FUICommandInfo> VisualizeNextLightCommand;
 	TSharedPtr<FUICommandInfo> VisualizePrevLightCommand;
 };
+
+#undef UE_API

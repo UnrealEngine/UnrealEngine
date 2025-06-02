@@ -26,6 +26,8 @@ static FAutoConsoleVariableRef CVarVirtualShadowMapVisualizeAdvanced(
 
 #define LOCTEXT_NAMESPACE "VirtualShadowMapVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FVirtualShadowMapVisualizationMenuCommands)
+
 FVirtualShadowMapVisualizationMenuCommands::FVirtualShadowMapVisualizationMenuCommands()
 	: TCommands<FVirtualShadowMapVisualizationMenuCommands>
 	(

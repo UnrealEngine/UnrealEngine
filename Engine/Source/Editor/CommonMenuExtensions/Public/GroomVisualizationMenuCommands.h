@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class SEditorViewport;
 class FEditorViewportClient;
 class FMenuBuilder;
@@ -18,7 +20,9 @@ class FUICommandList;
 struct FToolMenuEntry;
 enum class EGroomViewMode : uint8;
 
-class COMMONMENUEXTENSIONS_API FGroomVisualizationMenuCommands : public TCommands<FGroomVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FGroomVisualizationMenuCommands, UE_API)
+
+class FGroomVisualizationMenuCommands : public TCommands<FGroomVisualizationMenuCommands>
 {
 public:
 	struct FGroomVisualizationRecord
@@ -31,18 +35,18 @@ public:
 	typedef TMultiMap<FName, FGroomVisualizationRecord> TGroomVisualizationModeCommandMap;
 	typedef TGroomVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FGroomVisualizationMenuCommands();
+	UE_API FGroomVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
-	static void BuildVisualisationSubMenuForGroomEditor(FMenuBuilder& Menu);
-	static FToolMenuEntry BuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport);
-	static FToolMenuEntry BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<SEditorViewport>& Viewport);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenuForGroomEditor(FMenuBuilder& Menu);
+	static UE_API FToolMenuEntry BuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport);
+	static UE_API FToolMenuEntry BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<SEditorViewport>& Viewport);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{
@@ -62,3 +66,5 @@ private:
 private:
 	TGroomVisualizationModeCommandMap CommandMap;
 };
+
+#undef UE_API

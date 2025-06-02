@@ -17,7 +17,7 @@
 
 class FUICommandInfo;
 
-UE_DECLARE_COMMANDS_TLS(class FGraphEditorCommandsImpl, GRAPHEDITOR_API)
+UE_DECLARE_TCOMMANDS(class FGraphEditorCommandsImpl, GRAPHEDITOR_API)
 
 class FGraphEditorCommandsImpl : public TCommands<FGraphEditorCommandsImpl>
 {

@@ -8,32 +8,36 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/Docking/TabManager.h"
 
+#define UE_API UNREALED_API
+
 class IMenu;
 class SWindow;
 
+UE_DECLARE_TCOMMANDS(class FGlobalEditorCommonCommands, UE_API)
+
 // Global editor common commands
 // Note: There is no real global command concept, so these must still be registered in each editor
-class UNREALED_API FGlobalEditorCommonCommands : public TCommands< FGlobalEditorCommonCommands >
+class FGlobalEditorCommonCommands : public TCommands< FGlobalEditorCommonCommands >
 {
 public:
-	FGlobalEditorCommonCommands();
-	~FGlobalEditorCommonCommands();
+	UE_API FGlobalEditorCommonCommands();
+	UE_API ~FGlobalEditorCommonCommands();
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	static void MapActions(TSharedRef<FUICommandList>& ToolkitCommands);
+	UE_API static void MapActions(TSharedRef<FUICommandList>& ToolkitCommands);
 
 protected:
-	static void OnPressedCtrlTab(TSharedPtr<FUICommandInfo> TriggeringCommand);
-	static void OnSummonedAssetPicker();
-	static void OnSummonedConsoleCommandBox();
-	static void OnOpenContentBrowserDrawer();
-	static void OnOpenOutputLogDrawer();
-	static void OnOpenFindInAllBlueprints();
+	static UE_API void OnPressedCtrlTab(TSharedPtr<FUICommandInfo> TriggeringCommand);
+	static UE_API void OnSummonedAssetPicker();
+	static UE_API void OnSummonedConsoleCommandBox();
+	static UE_API void OnOpenContentBrowserDrawer();
+	static UE_API void OnOpenOutputLogDrawer();
+	static UE_API void OnOpenFindInAllBlueprints();
 	
-	static TSharedRef<SDockTab> SpawnAssetPicker(const FSpawnTabArgs& InArgs);
+	static UE_API TSharedRef<SDockTab> SpawnAssetPicker(const FSpawnTabArgs& InArgs);
 
-	static TSharedPtr<IMenu> OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize);
+	static UE_API TSharedPtr<IMenu> OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize);
 public:
 	TSharedPtr<FUICommandInfo> FindInContentBrowser;
 	TSharedPtr<FUICommandInfo> SummonControlTabNavigation;
@@ -53,3 +57,4 @@ public:
 	TSharedPtr<FUICommandInfo> OpenLevel;
 };
 
+#undef UE_API

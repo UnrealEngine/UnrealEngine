@@ -18,6 +18,8 @@
 
 #define LOCTEXT_NAMESPACE "LumenVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FLumenVisualizationMenuCommands)
+
 FLumenVisualizationMenuCommands::FLumenVisualizationMenuCommands()
 	: TCommands<FLumenVisualizationMenuCommands>
 	(

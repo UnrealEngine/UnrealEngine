@@ -5,6 +5,8 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanToolkitCommands"
 
+UE_DEFINE_TCOMMANDS(FMetaHumanToolkitCommands)
+
 FMetaHumanToolkitCommands::FMetaHumanToolkitCommands()
 	: TCommands<FMetaHumanToolkitCommands>(TEXT("MetaHuman Toolkit"),
 										   LOCTEXT("MetaHumanToolkitCommandsContext", "MetaHuman Toolkit Context"),

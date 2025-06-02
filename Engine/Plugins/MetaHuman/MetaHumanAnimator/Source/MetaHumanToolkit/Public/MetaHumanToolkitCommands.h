@@ -4,15 +4,17 @@
 
 #include "Framework/Commands/Commands.h"
 
+UE_DECLARE_TCOMMANDS(class FMetaHumanToolkitCommands, METAHUMANTOOLKIT_API)
+
 /** Commands used by the base MetaHuman tookit */
-class METAHUMANTOOLKIT_API FMetaHumanToolkitCommands
+class FMetaHumanToolkitCommands
 	: public TCommands<FMetaHumanToolkitCommands>
 {
 public:
-	FMetaHumanToolkitCommands();
+	 METAHUMANTOOLKIT_API FMetaHumanToolkitCommands();
 
 	//~Begin TCommands<> interface
-	virtual void RegisterCommands() override;
+	METAHUMANTOOLKIT_API virtual void RegisterCommands() override;
 	//~End TCommands<> interface
 
 public:

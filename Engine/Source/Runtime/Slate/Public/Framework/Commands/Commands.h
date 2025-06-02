@@ -24,8 +24,8 @@ SLATE_API void MakeUICommand_InternalUseOnly(FBindingContext* This, TSharedPtr< 
 
 #undef LOC_DEFINE_REGION
 
-#define UE_DECLARE_COMMANDS_TLS(Type, Api) template<> Api TWeakPtr<Type>& TCommands<Type>::GetInstance();
-#define UE_DEFINE_COMMANDS_TLS(Type) template<> TWeakPtr<Type>& TCommands<Type>::GetInstance() { static TWeakPtr<Type> Inst; return Inst; }
+#define UE_DECLARE_TCOMMANDS(Type, Api) template<> Api TWeakPtr<Type>& TCommands<Type>::GetInstance();
+#define UE_DEFINE_TCOMMANDS(Type) template<> TWeakPtr<Type>& TCommands<Type>::GetInstance() { static TWeakPtr<Type> Inst; return Inst; }
 
 /** A base class for a set of commands. Inherit from it to make a set of commands. See MainFrameActions for an example. */
 template<typename CommandContextType>

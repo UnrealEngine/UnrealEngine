@@ -6,6 +6,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COMMONMENUEXTENSIONS_API
+
 class SEditorViewport;
 class FEditorViewportClient;
 class FMenuBuilder;
@@ -14,7 +16,9 @@ class FUICommandList;
 struct FToolMenuEntry;
 enum class EVirtualTextureVisualizationMode : uint8;
 
-class COMMONMENUEXTENSIONS_API FVirtualTextureVisualizationMenuCommands : public TCommands<FVirtualTextureVisualizationMenuCommands>
+UE_DECLARE_TCOMMANDS(class FVirtualTextureVisualizationMenuCommands, UE_API)
+
+class FVirtualTextureVisualizationMenuCommands : public TCommands<FVirtualTextureVisualizationMenuCommands>
 {
 public:
 	struct FVisualizationRecord
@@ -27,15 +31,15 @@ public:
 	typedef TMultiMap<FName, FVisualizationRecord> TVisualizationModeCommandMap;
 	typedef TVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FVirtualTextureVisualizationMenuCommands();
+	UE_API FVirtualTextureVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{
@@ -52,3 +56,5 @@ private:
 private:
 	TVisualizationModeCommandMap CommandMap;
 };
+
+#undef UE_API

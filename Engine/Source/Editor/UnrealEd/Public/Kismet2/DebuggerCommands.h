@@ -34,46 +34,48 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // FPlayWorldCommands
 
-class UNREALED_API FPlayWorldCommands : public TCommands<FPlayWorldCommands>
+UE_DECLARE_TCOMMANDS(class FPlayWorldCommands, UNREALED_API)
+
+class FPlayWorldCommands : public TCommands<FPlayWorldCommands>
 {
 private:
 
 	friend class TCommands<FPlayWorldCommands>;
 
-	FPlayWorldCommands();
+	UNREALED_API FPlayWorldCommands();
 
 public:
 
 	// TCommands interface
-	virtual void RegisterCommands() override;
+	UNREALED_API virtual void RegisterCommands() override;
 	// End of TCommands interface
 
 	/**
 	 * Binds all global kismet commands to delegates
 	 */
-	static void BindGlobalPlayWorldCommands();
+	static UNREALED_API void BindGlobalPlayWorldCommands();
 
 	/** Populates a toolbar with the menu commands for play-world control (pause/resume/stop/possess/eject/step/show current loc) */
-	static void BuildToolbar( FToolMenuSection& InSection, bool bIncludeLaunchButtonAndOptions = false );
+	static UNREALED_API void BuildToolbar( FToolMenuSection& InSection, bool bIncludeLaunchButtonAndOptions = false );
 
 	/**
 	* Return the active widget that processes play world actions for PIE
 	*
 	*/
-	static TWeakPtr<SGlobalPlayWorldActions> GetActiveGlobalPlayWorldActionsWidget();
+	static UNREALED_API TWeakPtr<SGlobalPlayWorldActions> GetActiveGlobalPlayWorldActionsWidget();
 
 	/**
 	* Set the active widget that processes play world actions for PIE
 	*
 	*/
-	static void SetActiveGlobalPlayWorldActionsWidget(TWeakPtr<SGlobalPlayWorldActions> ActiveWidget);
+	static UNREALED_API void SetActiveGlobalPlayWorldActionsWidget(TWeakPtr<SGlobalPlayWorldActions> ActiveWidget);
 
 public:
 
 	/** 
 	 * A command list that can be passed around and isn't bound to an instance of any tool or editor. 
 	 */
-	static TSharedPtr<FUICommandList> GlobalPlayWorldActions;
+	static UNREALED_API TSharedPtr<FUICommandList> GlobalPlayWorldActions;
 
 public:
 
@@ -117,20 +119,20 @@ public:
 protected:
 
 	/** A weak pointer to the current active widget that processes PIE actions */
-	static TWeakPtr<SGlobalPlayWorldActions> ActiveGlobalPlayWorldActionsWidget;
+	static UNREALED_API TWeakPtr<SGlobalPlayWorldActions> ActiveGlobalPlayWorldActionsWidget;
 
 	/**
 	 * Generates menu content for the PIE combo button drop down menu
 	 *
 	 * @return	Menu content widget
 	 */
-	static TSharedRef< SWidget > GeneratePlayMenuContent( TSharedRef<FUICommandList> InCommandList );
+	static UNREALED_API TSharedRef< SWidget > GeneratePlayMenuContent( TSharedRef<FUICommandList> InCommandList );
 
 	// Add mobile PIE preview device commands
-	void AddPIEPreviewDeviceCommands();
+	UNREALED_API void AddPIEPreviewDeviceCommands();
 
 	// Add mobile PIE preview device actions
-	static void AddPIEPreviewDeviceActions(const FPlayWorldCommands &Commands, FUICommandList &ActionList);
+	static UNREALED_API void AddPIEPreviewDeviceActions(const FPlayWorldCommands &Commands, FUICommandList &ActionList);
 };
 
 

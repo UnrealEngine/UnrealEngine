@@ -12,7 +12,9 @@
 
 class FUICommandInfo;
 
-class SEQUENCER_API FSequencerCommands : public TCommands<FSequencerCommands>
+UE_DECLARE_TCOMMANDS(class FSequencerCommands, SEQUENCER_API)
+
+class FSequencerCommands : public TCommands<FSequencerCommands>
 {
 
 public:
@@ -502,5 +504,5 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	virtual void RegisterCommands() override;
+	SEQUENCER_API virtual void RegisterCommands() override;
 };

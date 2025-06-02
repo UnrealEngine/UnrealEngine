@@ -22,7 +22,7 @@ enum class EStandardToolModeCommands
 	ToggleWireframe = 102
 };
 
-UE_DECLARE_COMMANDS_TLS(class FStandardToolModeCommands, UNREALED_API)
+UE_DECLARE_TCOMMANDS(class FStandardToolModeCommands, UNREALED_API)
 
 /**
  * FStandardToolModeCommands provides standard commands for Tools. This allows

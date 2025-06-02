@@ -26,6 +26,8 @@ static FAutoConsoleVariableRef CVarNaniteVisualizeAdvanced(
 
 #define LOCTEXT_NAMESPACE "NaniteVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FNaniteVisualizationMenuCommands)
+
 FNaniteVisualizationMenuCommands::FNaniteVisualizationMenuCommands()
 	: TCommands<FNaniteVisualizationMenuCommands>
 	(

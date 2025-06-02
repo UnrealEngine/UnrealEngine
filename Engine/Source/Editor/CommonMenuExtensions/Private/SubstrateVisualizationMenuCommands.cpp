@@ -18,6 +18,8 @@
 
 #define LOCTEXT_NAMESPACE "SubstrateVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FSubstrateVisualizationMenuCommands)
+
 FSubstrateVisualizationMenuCommands::FSubstrateVisualizationMenuCommands()
 	: TCommands<FSubstrateVisualizationMenuCommands>
 	(
