@@ -89,12 +89,15 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::Se
 	if (!bReadOnly)
 	{
 		Property->ClearPropertyFlags(EPropertyFlags::CPF_EditConst);
-		Property->SetPropertyFlags(EPropertyFlags::CPF_Edit);
 	}
 	else
 	{
-		Property->ClearPropertyFlags(EPropertyFlags::CPF_Edit);
 		Property->SetPropertyFlags(EPropertyFlags::CPF_EditConst);
+	}
+
+	if (UScriptableInteractiveTool* OwningTool = ParentTool.Get())
+	{
+		OwningTool->OnPropertyModifiedDirectlyByTool.Broadcast(this);
 	}
 
 	return this;
@@ -110,12 +113,16 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::Se
 	}
 	if (bHidden)
 	{
-		Property->ClearPropertyFlags(EPropertyFlags::CPF_EditConst);
 		Property->ClearPropertyFlags(EPropertyFlags::CPF_Edit);
 	}
 	else
 	{
 		Property->SetPropertyFlags(EPropertyFlags::CPF_Edit);
+	}
+
+	if (UScriptableInteractiveTool* OwningTool = ParentTool.Get())
+	{
+		OwningTool->OnPropertyModifiedDirectlyByTool.Broadcast(this);
 	}
 
 	return this;
