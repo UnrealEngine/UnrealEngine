@@ -9,6 +9,7 @@
 #include "Delegates/Delegate.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/PackagePath.h"
 #include "Misc/SecureHash.h"
 #include "IO/PackageId.h"
 #include "Templates/SharedPointer.h"
@@ -18,6 +19,17 @@ class FArchive;
 class FCbObjectView;
 class FCbWriter;
 class FStructuredArchiveSlot;
+
+/**
+ * The type of loader that a package store entry needs to load with
+ */
+enum class EPackageLoader : uint8
+{
+	Unknown		= 0x0, // Indicates the package was loaded from somewhere outside of the loader
+	LinkerLoad	= 0x1,
+	Zen			= 0x2,
+};
+ENUM_CLASS_FLAGS(EPackageLoader);
 
 /**
  * Package store entry status.
@@ -36,6 +48,18 @@ enum class EPackageStoreEntryStatus
  */ 
 struct FPackageStoreEntry
 {
+#if WITH_EDITORONLY_DATA
+	// the corrected package name, which may be a different case than PackageName that's passed in to GetPackageStoreEntry
+	// only applies to LinkerLoad (loose on the local filesystem) zen packages are never submitted to source control
+	FName LinkerLoadCaseCorrectedPackageName;
+#endif
+
+	// for LinkerLoad entries, this will contain the extension of the package. for Zen entries, this will stay Unspecified
+	EPackageExtension PackageExtension = EPackageExtension::Unspecified;
+
+	// default to IoDispatcher, since almost all package store entries will use it
+	EPackageLoader LoaderType = EPackageLoader::Zen;
+
 	TArrayView<const FPackageId> ImportedPackageIds;
 	TArrayView<const FSHAHash> ShaderMapHashes;
 #if WITH_EDITOR
@@ -167,6 +191,12 @@ public:
 	/* Destructor. */
 	virtual ~IPackageStoreBackend() { }
 
+	/** Returns what possible loader types are supported by this PackageStore backend */
+	virtual EPackageLoader GetSupportedLoaders()
+	{
+		return EPackageLoader::Zen;
+	}
+
 	/** Called when the backend is mounted */
 	virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) = 0;
 
@@ -225,6 +255,11 @@ private:
 	using FBackendAndPriority = TTuple<int32, TSharedRef<IPackageStoreBackend>>;
 	TArray<FBackendAndPriority> Backends;
 
+	TSharedPtr<IPackageStoreBackend> LinkerLoadBackend;
+#if WITH_EDITOR
+	TSharedPtr<IPackageStoreBackend> HybridBackend;
+#endif
+
 	static thread_local int32 ThreadReadCount;
 };
 
@@ -236,4 +271,28 @@ public:
 
 private:
 	FPackageStore& PackageStore;
+};
+
+
+class FHybridPackageStoreBackend final : public IPackageStoreBackend
+{
+public:
+	FHybridPackageStoreBackend(TSharedPtr<IPackageStoreBackend> InLoosePackageStore, TSharedPtr<IPackageStoreBackend> InCookedPackageStore);
+
+	virtual EPackageLoader GetSupportedLoaders() override;
+	virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext>) override;
+	virtual void BeginRead() override;
+	virtual void EndRead() override;
+	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override;
+		virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override;
+
+	/**
+	 * Used by the editor to tell a package to stop loading the cooked version.
+	 * This can be used to "uncook" an asset to allow for editing 
+	 */
+	COREUOBJECT_API static void ForceLoadPackageAsLoose(FPackageId PackageId);
+
+private:
+	TSharedPtr<IPackageStoreBackend> LoosePackageStore;
+	TSharedPtr<IPackageStoreBackend> CookedPackageStore;
 };

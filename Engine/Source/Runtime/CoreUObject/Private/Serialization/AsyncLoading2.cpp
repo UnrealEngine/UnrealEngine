@@ -489,15 +489,6 @@ static FAutoConsoleVariableRef CVarGOnlyProcessRequiredPackagesWhenSyncLoading(
 	ECVF_Default
 );
 
-// In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages
-static bool GPreferCookedPackagesInEditor = false;
-static FAutoConsoleVariableRef CVarPreferCookedPackagesInEditor(
-	TEXT("s.PreferCookedPackagesInEditor"),
-	GPreferCookedPackagesInEditor,
-	TEXT("In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages"),
-	ECVF_Default
-);
-
 static bool GFailLoadOnNotInstalledImport = true;
 static FAutoConsoleVariableRef CVarGFailLoadOnNotInstalledImport(
 	TEXT("s.FailLoadOnNotInstalledImport"),
@@ -566,6 +557,10 @@ TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingLoadingPackages, TEXT("AsyncLoading
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingPackagesWithRemainingWork, TEXT("AsyncLoading/PackagesWithRemainingWork"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingPendingIoRequests, TEXT("AsyncLoading/PendingIoRequests"));
 TRACE_DECLARE_ATOMIC_MEMORY_COUNTER(AsyncLoadingTotalLoaded, TEXT("AsyncLoading/TotalLoaded"));
+#if ALT2_ENABLE_LINKERLOAD_SUPPORT
+TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingFileSystemLoads, TEXT("AsyncLoadingThread/FileSystemLoads"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingIoStoreLoads, TEXT("AsyncLoadingThread/IoStoreLoads"));
+#endif
 
 FString FormatPackageId(FPackageId PackageId)
 {
@@ -722,18 +717,12 @@ struct FPackageRequest
 	}
 };
 
-enum class EPackageLoader : uint8
-{
-	Unknown = 0, // Indicates the package was loaded from somewhere outside of the loader
-	LinkerLoad,
-	IoDispatcher
-};
 const TCHAR* LexToString(EPackageLoader PackageLoader)
 {
 	switch (PackageLoader)
 	{
 	case EPackageLoader::LinkerLoad: return TEXT("LinkerLoad");
-	case EPackageLoader::IoDispatcher: return TEXT("IoDispatcher");
+	case EPackageLoader::Zen: return TEXT("Zen");
 	case EPackageLoader::Unknown: return TEXT("Unknown");
 	default:
 		checkNoEntry();
@@ -4540,62 +4529,62 @@ public:
 	}
 
 private:
-	bool TryGetExistingLoadedPackagePath(FPackageId InPackageIdToLoad, FPackagePath& OutPackagePath, EPackageLoader& OutPackageLoader)
+	bool TryGetExistingLoadedPackagePath(FPackageId InPackageIdToLoad, FName InPackageNameToLoad, EPackageExtension& OutPackageExtension, EPackageLoader& OutPackageLoader, FPackageStoreEntry& OutZenStoreEntry)
 	{
 		// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
 		if (FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(InPackageIdToLoad))
 		{
 			// If a package has failed or wasn't loaded from the loader, fail the lookup: we cannot trust these references
-			// and it's possible their actual state is now different than what was cached in the GlobalImportStore
-			if (!PackageRef->HasErrors() && PackageRef->GetPackageLoader() != EPackageLoader::Unknown)
+			// and it's possible their actual state is now different than what was cached in the GlobalImportStore.
+			// Also, if a newer version of the package exists, we don't want to look up in this cache, as we may be going
+			// between loaders (cooked -> uncooked)
+			if (!PackageRef->HasErrors() && PackageRef->GetPackageLoader() != EPackageLoader::Unknown &&
+				(PackageRef->GetPackage() == nullptr || !PackageRef->GetPackage()->HasAnyFlags(RF_NewerVersionExists)))
 			{
 				OutPackageLoader = PackageRef->GetPackageLoader();
-				OutPackagePath.SetHeaderExtension(PackageRef->GetPackageHeaderExtension());
+				OutPackageExtension = PackageRef->GetPackageHeaderExtension();
+
+				if (OutPackageLoader == EPackageLoader::Zen)
+				{
+					// @todo: get the name? it's not used really 
+					PackageStore.GetPackageStoreEntry(InPackageIdToLoad, InPackageNameToLoad, OutZenStoreEntry);
+				}
 				return true;
 			}
 		}
 		return false;
 	}
 
-	bool TryGetPackagePathFromFileSystem(FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackagePath& InOutPackagePath)
+	EPackageStoreEntryStatus TryGetPackageInfoFromPackageStore(FPackageId& InOutPackageIdToLoad, FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackageStoreEntry& OutPackageStoreEntry)
 	{
-		// if we prefer cooked packages in the editor, then we don't want to use the linkerload version
-		// NOTE that we won't have fixed up the FNames, but if we aren't using linkerloads, it shouldn't matter
-		if (GPreferCookedPackagesInEditor)
-		{
-			bool bExistsInIoStore = FIoDispatcher::Get().DoesChunkExist(CreatePackageDataChunkId(FPackageId::FromName(InOutPackagePath.GetPackageFName())));
-			if (bExistsInIoStore)
-			{
-				return false;
-			}
-		}
+		EPackageStoreEntryStatus PackageStatus = PackageStore.GetPackageStoreEntry(InOutPackageIdToLoad, InOutPackageNameToLoad, OutPackageStoreEntry);
 
+		if (PackageStatus != EPackageStoreEntryStatus::Missing)
+		{
 #if WITH_EDITORONLY_DATA
-		// In editor, set MatchCaseOnDisk=true so that we set the capitalization of the Package's FName to match the
-		// capitalization on disk. Different capitalizations can arise from imports of the package that were somehow
-		// constructed with a different captialization (most often because the disk captialization changed).
-		// We need the captialization to match so that source control operations in case-significant source control
-		// depots succeed, and to avoid indetermism in the cook.
-		constexpr bool bMatchCaseOnDisk = true;
-#else
-		constexpr bool bMatchCaseOnDisk = false;
-#endif
-
-		// now, check to see if the package exists in the local file system, and if it does, correct the case as needed
-		if (FPackageName::DoesPackageExistEx(InOutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
-				bMatchCaseOnDisk, &InOutPackagePath) != FPackageName::EPackageLocationFilter::None)
-		{
-			FName CaseCorrectedPackageName = InOutPackagePath.GetPackageFName();
-			if (InOutPackageNameToLoad == InOutUPackageName)
+			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
 			{
-				InOutUPackageName = CaseCorrectedPackageName;
+				// in case we are loading loose, update the casing to match the name on disk
+				if (InOutUPackageName == InOutPackageNameToLoad)
+				{
+					InOutUPackageName = OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName;
+				}
+				InOutPackageNameToLoad = OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName;
 			}
-			InOutPackageNameToLoad = CaseCorrectedPackageName;
-
-			return true;
+#endif
+			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
+			{
+				TRACE_COUNTER_INCREMENT(AsyncLoadingFileSystemLoads);
+			}
+			else
+			{
+				TRACE_COUNTER_INCREMENT(AsyncLoadingIoStoreLoads);
+			}
 		}
-		return false;
-	}
+
+		return PackageStatus;
+
+	};
 
 #if WITH_EDITOR
 	void ConditionalProcessEditorCallbacks();
@@ -5094,12 +5083,6 @@ void FAsyncLoadingThread2::InitializeLoading()
 		ParsePackageNames(VerbosePackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		ParsePackageNames(DebugPackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
-
-		// force allowing cooked packages in hybrid cooked editor mode
-		if (IsRunningHybridCookedEditor())
-		{
-			GPreferCookedPackagesInEditor = true;
-		}
 	}
 
 	FileOpenLogWrapper = (FPlatformFileOpenLog*)(FPlatformFileManager::Get().FindPlatformFile(FPlatformFileOpenLog::GetTypeName()));
@@ -5510,7 +5493,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 		
 			FPackageRequest& Request = OptionalRequest.GetValue();
 			EPackageStoreEntryStatus PackageStatus = EPackageStoreEntryStatus::Missing;
-			EPackageLoader PackageLoader = EPackageLoader::IoDispatcher;
+			EPackageLoader PackageLoader = EPackageLoader::Zen;
 			FPackageStoreEntry PackageEntry;
 			FName PackageNameToLoad = Request.PackagePath.GetPackageFName();
 			TCHAR NameBuffer[FName::StringBufferSize];
@@ -5548,37 +5531,37 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 				}
 			}
 
-			PackageStatus = PackageStore.GetPackageStoreEntry(PackageIdToLoad, UPackageName, PackageEntry);
-			if (PackageStatus == EPackageStoreEntryStatus::Missing)
-			{
-				PackageLoader = EPackageLoader::Unknown;
-				// While there is an active load request for (InName=/Temp/PackageABC_abc, InPackageToLoadFrom=/Game/PackageABC), then allow these requests too:
-				// (InName=/Temp/PackageA_abc, InPackageToLoadFrom=/Temp/PackageABC_abc) and (InName=/Temp/PackageABC_xyz, InPackageToLoadFrom=/Temp/PackageABC_abc)
-				FAsyncPackage2* Package = GetAsyncPackage(PackageIdToLoad);
-				if (Package)
+			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
+			EPackageExtension Extension;
+		    if (!PackageNameToLoad.IsNone() && TryGetExistingLoadedPackagePath(PackageIdToLoad, PackageNameToLoad, Extension, PackageLoader, PackageEntry))
+		    {
+				Request.PackagePath.SetHeaderExtension(Extension);
+			    PackageStatus = EPackageStoreEntryStatus::Ok;
+		    }
+		    else
+		    {
+			    PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
+
+				// try again after looking for an matching active load request
+				if (PackageStatus == EPackageStoreEntryStatus::Missing)
 				{
-					PackageIdToLoad = Package->Desc.PackageIdToLoad;
-					Request.PackagePath = Package->Desc.PackagePathToLoad;
-					PackageNameToLoad = Request.PackagePath.GetPackageFName();
-					PackageStatus = PackageStore.GetPackageStoreEntry(PackageIdToLoad, UPackageName, PackageEntry);
+					// While there is an active load request for (InName=/Temp/PackageABC_abc, InPackageToLoadFrom=/Game/PackageABC), then allow these requests too:
+					// (InName=/Temp/PackageA_abc, InPackageToLoadFrom=/Temp/PackageABC_abc) and (InName=/Temp/PackageABC_xyz, InPackageToLoadFrom=/Temp/PackageABC_abc)
+					FAsyncPackage2* Package = GetAsyncPackage(PackageIdToLoad);
+					if (Package)
+					{
+						PackageIdToLoad = Package->Desc.PackageIdToLoad;
+						PackageNameToLoad = Request.PackagePath.GetPackageFName();
+						PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
+					}
+				}
+
+				if (PackageStatus != EPackageStoreEntryStatus::Missing)
+				{
+					Request.PackagePath.SetHeaderExtension(PackageEntry.PackageExtension);
+					PackageLoader = PackageEntry.LoaderType;
 				}
 			}
-
-			if (!PackageNameToLoad.IsNone() && FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled)
-			{
-				FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
-
-				if (TryGetExistingLoadedPackagePath(PackageIdToLoad, Request.PackagePath, PackageLoader))
-				{
-					PackageStatus = EPackageStoreEntryStatus::Ok;
-				}
-				else if (TryGetPackagePathFromFileSystem(PackageNameToLoad, UPackageName, Request.PackagePath))
-				{
-					PackageLoader = EPackageLoader::LinkerLoad;
-					PackageStatus = EPackageStoreEntryStatus::Ok;
-				}
-			}
-
 			// Fixup CustomName to handle any input string that can be converted to a long package name.
 			if (!Request.CustomName.IsNone())
 			{
@@ -5636,7 +5619,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 						else
 #endif
 						{
-							check(PackageLoader == EPackageLoader::IoDispatcher);
+							check(PackageLoader == EPackageLoader::Zen);
 							InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, Package, PackageEntry);
 						}
 						Package->StartLoading(ThreadState, IoBatch);
@@ -6305,6 +6288,9 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 	{
 		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(ImportPackagesRecursiveInner);
+
 	TArray<FName>& ImportedPackageNames = Header.ImportedPackageNames;
 	bool bHasImportedPackageNames = !ImportedPackageNames.IsEmpty();
 	check(ImportedPackageNames.Num() == 0 || ImportedPackageNames.Num() == ImportedPackageCount);
@@ -6312,7 +6298,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 	{
 		FPackageId ImportedPackageId = ImportedPackageIds[LocalImportedPackageIndex];
 		EPackageStoreEntryStatus ImportedPackageStatus = EPackageStoreEntryStatus::Missing;
-		EPackageLoader ImportedPackageLoader = EPackageLoader::IoDispatcher;
+		EPackageLoader ImportedPackageLoader = EPackageLoader::Unknown;
 		FPackageStoreEntry ImportedPackageEntry;
 		FName ImportedPackageUPackageName = bHasImportedPackageNames ? ImportedPackageNames[LocalImportedPackageIndex] : NAME_None;
 		FName ImportedPackageNameToLoad = ImportedPackageUPackageName;
@@ -6385,31 +6371,34 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageNameToLoad = NAME_None;
 			}
 		}
-		ImportedPackageStatus = PackageStore.GetPackageStoreEntry(ImportedPackageIdToLoad, ImportedPackageUPackageName, ImportedPackageEntry);
-		if (ImportedPackageStatus == EPackageStoreEntryStatus::Missing)
-		{
-			ImportedPackageLoader = EPackageLoader::Unknown;
-		}
 
 		FPackagePath ImportedPackagePath;
-		EPackageLoader PackageLoader = EPackageLoader::IoDispatcher;
-		if (!ImportedPackageNameToLoad.IsNone() && FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled)
-		{
-			FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
+		EPackageLoader PackageLoader = EPackageLoader::Zen;
+		EPackageExtension ImportedPackageExtension = EPackageExtension::Unspecified;
+
+		FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT
-			PackageLoader = LinkerLoadState.IsSet() ? EPackageLoader::LinkerLoad : PackageLoader;
+		PackageLoader = LinkerLoadState.IsSet() ? EPackageLoader::LinkerLoad : PackageLoader;
 #endif
 
-			if (AsyncLoadingThread.TryGetExistingLoadedPackagePath(ImportedPackageId, ImportedPackagePath, ImportedPackageLoader))
+		if (!ImportedPackageNameToLoad.IsNone() && AsyncLoadingThread.TryGetExistingLoadedPackagePath(ImportedPackageId, ImportedPackageNameToLoad, ImportedPackageExtension, ImportedPackageLoader, ImportedPackageEntry))
+		{
+			ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
+		}
+		else
+		{
+			ImportedPackageStatus = AsyncLoadingThread.TryGetPackageInfoFromPackageStore(ImportedPackageIdToLoad, ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackageEntry);
+			if (ImportedPackageStatus != EPackageStoreEntryStatus::Missing)
 			{
-				ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
+				ImportedPackageExtension = ImportedPackageEntry.PackageExtension;
+				ImportedPackageLoader = ImportedPackageEntry.LoaderType;
 			}
-			else if (AsyncLoadingThread.TryGetPackagePathFromFileSystem(ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath))
+			else
 			{
-				ImportedPackageLoader = EPackageLoader::LinkerLoad;
-				ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
+				ImportedPackageLoader = EPackageLoader::Unknown;
 			}
 		}
+		ImportedPackagePath.SetHeaderExtension(ImportedPackageExtension);
 
 		FLoadedPackageRef& ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, ImportedPackageLoader, ImportedPackagePath.GetHeaderExtension());
 		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageLoader() == ImportedPackageLoader, TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageLoader()(%s) != ImportedPackageLoader(%s)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, LexToString(ImportedPackageRef.GetPackageLoader()), LexToString(ImportedPackageLoader));
@@ -6600,7 +6589,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		if (PackageLoader != ImportedPackageLoader)
 		{
 			UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, TEXT("ImportPackages: AddDependency"),
-				TEXT("Adding package dependency to %s import '%s'."), ImportedPackageLoader == EPackageLoader::IoDispatcher ? TEXT("cooked") : TEXT("non-cooked"), * ImportedPackage->Desc.UPackageName.ToString());
+				TEXT("Adding package dependency to %s import '%s'."), LexToString(ImportedPackageLoader), *ImportedPackage->Desc.UPackageName.ToString());
 
 			// When importing a linker load package from a zen package or vice versa we need to wait for all the exports in the imported package to be created
 			// and serialized before we can start processing our own exports
@@ -6620,7 +6609,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				if (ImportedPackageLoader == EPackageLoader::LinkerLoad)
 				{
 					// Only propagate the instancing context if the imported package is also instanced and it isn't a zen package
-					ImportedPackage->InitializeLinkerLoadState(PackageLoader == EPackageLoader::IoDispatcher || !bIsInstanced ? nullptr : &LinkerLoadState->Linker->GetInstancingContext());
+					ImportedPackage->InitializeLinkerLoadState(PackageLoader == EPackageLoader::Zen || !bIsInstanced ? nullptr : &LinkerLoadState->Linker->GetInstancingContext());
 				}
 				else
 #endif

@@ -105,13 +105,18 @@ uint32 FStorageServerPackageStoreBackend::FAsyncInitRunnable::Run()
 	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerPackageStoreRequest);
 	Connection.PackageStoreRequest([this](FPackageStoreEntryResource&& PackageStoreEntryResource)
 		{
-			FStoreEntry& LocalEntry = Owner.StoreEntriesMap.FindOrAdd(PackageStoreEntryResource.GetPackageId());
-			LocalEntry.ImportedPackages = MoveTemp(PackageStoreEntryResource.ImportedPackageIds);
+			// if there's no package data, we do not want to report that this package is in the PackageStore - these entries
+			// can exist in the ZenStore for incremental cooking purposes, but are not real usable packages in the store
+			if (!!(PackageStoreEntryResource.Flags & EPackageStoreEntryFlags::HasPackageData))
+			{
+				FStoreEntry& LocalEntry = Owner.StoreEntriesMap.FindOrAdd(PackageStoreEntryResource.GetPackageId());
+				LocalEntry.ImportedPackages = MoveTemp(PackageStoreEntryResource.ImportedPackageIds);
 #if WITH_EDITOR
-			LocalEntry.OptionalSegmentImportedPackageIds = MoveTemp(PackageStoreEntryResource.OptionalSegmentImportedPackageIds);
-			LocalEntry.Flags = PackageStoreEntryResource.Flags;
+				LocalEntry.OptionalSegmentImportedPackageIds = MoveTemp(PackageStoreEntryResource.OptionalSegmentImportedPackageIds);
+				LocalEntry.Flags = PackageStoreEntryResource.Flags;
 #endif
-			LocalEntry.ShaderMapHashes = MoveTemp(PackageStoreEntryResource.ShaderMapHashes);
+				LocalEntry.ShaderMapHashes = MoveTemp(PackageStoreEntryResource.ShaderMapHashes);
+			}
 		});
 
 	IsCompleted->Trigger();
