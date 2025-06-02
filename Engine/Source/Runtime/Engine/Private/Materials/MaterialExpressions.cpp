@@ -16163,7 +16163,7 @@ namespace MLFT {
 		LogMessage.ParseIntoArray(Lines, TEXT("\n"));
 		for (const FString& Line : Lines)
 		{
-			UE_LOG(LogMaterial, Log, TEXT("%s"), *Line);
+			UE_LOG(LogMaterial, VeryVerbose, TEXT("%s"), *Line);
 		}
 	}
 
