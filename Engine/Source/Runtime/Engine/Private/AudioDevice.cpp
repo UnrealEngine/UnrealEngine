@@ -5248,18 +5248,48 @@ void FAudioDevice::AddNewActiveSound(const FActiveSound& ActiveSound, const TArr
 	{
 		Params.Append(*InDefaultParams);
 	}
+	//Previously the copy was done in AddNewActiveSoundInternal when creating the Lamba function. 
+	TSharedRef<FActiveSound> NewUniqueActiveSound = MakeShared<FActiveSound>(ActiveSound);
 
-	AddNewActiveSound(ActiveSound, MoveTemp(Params));
+	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(Params));
+}
+
+void FAudioDevice::AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams)
+{
+	if (USoundBase* Sound = ActiveSound.Get().GetSound())
+	{
+		Sound->InitResources();
+	}
+	AddNewActiveSoundInternal(ActiveSound, MoveTemp(InDefaultParams));
+
 }
 
 void FAudioDevice::AddNewActiveSound(const FActiveSound& NewActiveSound, TArray<FAudioParameter>&& InDefaultParams)
 {
-	if (USoundBase* Sound = NewActiveSound.GetSound())
+	//Previously the copy was done in AddNewActiveSoundInternal when creating the Lamba function. 
+	TSharedRef<FActiveSound> NewUniqueActiveSound = MakeShared<FActiveSound>(NewActiveSound);
+
+	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(InDefaultParams));
+}
+
+void FAudioDevice::AddNewActiveSoundInternal(TSharedRef<FActiveSound> NewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger)
+{
+	if (!IsInAudioThread())
 	{
-		Sound->InitResources();
+		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.AddNewActiveSound"), STAT_AudioAddNewActiveSound, STATGROUP_AudioThreadCommands);
+
+		checkf(nullptr == InVirtualLoopToRetrigger, TEXT("Virtual loops can only be retrigger from the audio thread"));
+
+		FAudioThread::RunCommandOnAudioThread([AudioDevice = this, NewActiveSound = MoveTemp(NewActiveSound), DefaultParams = MoveTemp(InDefaultParams)]() mutable
+			{
+				AudioDevice->AddNewActiveSoundInternal(NewActiveSound, MoveTemp(DefaultParams));
+			}, GET_STATID(STAT_AudioAddNewActiveSound));
+
+		return;
 	}
 
-	AddNewActiveSoundInternal(NewActiveSound, MoveTemp(InDefaultParams));
+	AddNewActiveSoundInternal(NewActiveSound.Get(), MoveTemp(InDefaultParams), InVirtualLoopToRetrigger);
+
 }
 
 void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger)
@@ -6613,7 +6643,7 @@ UAudioComponent* FAudioDevice::CreateComponent(USoundBase* Sound, const FCreateC
 	return AudioComponent;
 }
 
-void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, USoundAttenuation* AttenuationSettings, USoundConcurrency* Concurrency, const TArray<FAudioParameter>* Params, const AActor* OwningActor)
+void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, USoundAttenuation* AttenuationSettings, USoundConcurrency* Concurrency, TArray<FAudioParameter>&& Params, const AActor* OwningActor)
 {
 	check(IsInGameThread());
 
@@ -6637,8 +6667,8 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 	if (Sound->IsLooping() || Sound->IsPlayWhenSilent() || SoundIsAudible(Sound, World, Location, AttenuationSettingsToApply, MaxDistance, FocusFactor))
 	{
 		const bool bIsInGameWorld = World->IsGameWorld();
-
-		FActiveSound NewActiveSound;
+		TSharedRef<FActiveSound> NewSharedActiveSound = MakeShared<FActiveSound>();
+		FActiveSound& NewActiveSound = NewSharedActiveSound.Get();
 		NewActiveSound.SetWorld(World);
 		NewActiveSound.SetSound(Sound);
 		NewActiveSound.SetVolume(VolumeMultiplier);
@@ -6674,14 +6704,27 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 		{
 			NotifySubsystemsSetOwner(NewActiveSound, OwningActor);
 		}
-
-		AddNewActiveSound(NewActiveSound, Params);
+		AddNewActiveSound(MoveTemp(NewSharedActiveSound), MoveTemp(Params));
 	}
 	else
 	{
 		// Don't play a sound for short sounds that start out of range of any listener
 		UE_LOG(LogAudio, Log, TEXT("Sound not played for out of range Sound %s"), *Sound->GetName());
 	}
+}
+
+
+void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, USoundAttenuation* AttenuationSettings, USoundConcurrency* Concurrency, const TArray<FAudioParameter>* Params, const AActor* OwningActor)
+{
+	check(IsInGameThread());
+
+	TArray<FAudioParameter> ParamsCopy;
+	if (Params)
+	{
+		ParamsCopy.Append(*Params);
+	}
+
+	PlaySoundAtLocation(Sound, World, VolumeMultiplier, PitchMultiplier, StartTime, Location, Rotation, AttenuationSettings, Concurrency, MoveTemp(ParamsCopy), OwningActor);
 }
 
 void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)

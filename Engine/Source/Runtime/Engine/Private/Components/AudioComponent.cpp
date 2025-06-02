@@ -717,7 +717,8 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 
 	AudioDevice->GetMaxDistanceAndFocusFactor(SoundToPlay, World, Location, AttenuationSettingsToApply, MaxDistance, FocusFactor);
 
-	FActiveSound NewActiveSound;
+	TSharedRef<FActiveSound> NewSharedActiveSound = MakeShared<FActiveSound>();
+	FActiveSound& NewActiveSound = NewSharedActiveSound.Get();
 	NewActiveSound.SetAudioComponent(*this);
 	NewActiveSound.SetWorld(World);
 	NewActiveSound.SetSound(SoundToPlay);
@@ -867,7 +868,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	TArray<FAudioParameter> InstanceParamsCopy = InstanceParameters;
 	FAudioParameter::Merge(MoveTemp(InstanceParamsCopy), SoundParams);
 
-	AudioDevice->AddNewActiveSound(NewActiveSound, MoveTemp(SoundParams));
+	AudioDevice->AddNewActiveSound(NewSharedActiveSound, MoveTemp(SoundParams));
 
 	LastSoundPlayOrder = NewActiveSound.GetPlayOrder();
 

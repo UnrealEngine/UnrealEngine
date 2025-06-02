@@ -23,36 +23,32 @@ void UActorSoundParameterInterface::Fill(const AActor* OwningActor, TArray<FAudi
 {
 	QUICK_SCOPE_CYCLE_COUNTER(UActorSoundParameterInterface_Fill);
 
-	TArray<const AActor*> Actors;
-	TArray<const UActorComponent*> Components;
-
-	if (ActorSoundParameterInterfaceConsoleVariables::bGatherImplementers)
-	{
-		// This is prohibitively expensive, as it goes through our owning actor and all attached actors, looking for 
-		// components that implement the IActorSoundParameterInterface
-		GetImplementers(OwningActor, Actors, Components);
-	}
-	else
+	if (!ActorSoundParameterInterfaceConsoleVariables::bGatherImplementers)
 	{
 		// Prior to the GetImplementers change, we only considered the owning actor, and no attached actors or components.
 		if (OwningActor && OwningActor->Implements<UActorSoundParameterInterface>())
 		{
-			Actors.Add(OwningActor);
+			IActorSoundParameterInterface::Execute_GetActorSoundParams(OwningActor, OutParams);
 		}
+		return;
 	}
-
-	TArray<FAudioParameter> TempParams;
-
-	for (const AActor* Actor : Actors)
+	else
 	{
-		IActorSoundParameterInterface::Execute_GetActorSoundParams(Actor, TempParams);
-		OutParams.Append(MoveTemp(TempParams));
-	}
+		TArray<const AActor*> Actors;
+		TArray<const UActorComponent*> Components;
+		// This is prohibitively expensive, as it goes through our owning actor and all attached actors, looking for 
+		// components that implement the IActorSoundParameterInterface
+		GetImplementers(OwningActor, Actors, Components);
 
-	for (const UActorComponent* Component : Components)
-	{
-		IActorSoundParameterInterface::Execute_GetActorSoundParams(Component, TempParams);
-		OutParams.Append(MoveTemp(TempParams));
+		for (const AActor* Actor : Actors)
+		{
+			IActorSoundParameterInterface::Execute_GetActorSoundParams(Actor, OutParams);
+		}
+
+		for (const UActorComponent* Component : Components)
+		{
+			IActorSoundParameterInterface::Execute_GetActorSoundParams(Component, OutParams);
+		}
 	}
 }
 

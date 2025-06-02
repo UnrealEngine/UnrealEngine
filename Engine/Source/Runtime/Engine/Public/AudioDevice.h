@@ -769,6 +769,9 @@ public:
 	 * @param	Params				An optional list of audio component params to immediately apply to a sound.
 	 */
 	ENGINE_API void PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, USoundAttenuation* AttenuationSettings = nullptr, USoundConcurrency* ConcurrencySettings = nullptr, const TArray<FAudioParameter>* Params = nullptr, const AActor* OwningActor = nullptr);
+	/** As above, but supporting move semantics to reduce copying of Params */
+	ENGINE_API void PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, USoundAttenuation* AttenuationSettings, USoundConcurrency* Concurrency, TArray<FAudioParameter>&& Params, const AActor* OwningActor = nullptr);
+
 
 	/**
 	 * Adds an active sound to the audio device
@@ -777,7 +780,13 @@ public:
 
 	/**
 	 * Adds an active sound to the audio device
+	*/
+	ENGINE_API void AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams);
+
+	/**
+	 * Adds an active sound to the audio device
 	 */
+	UE_DEPRECATED(5.7, "Use AddNewActiveSound which accepts a TSharedRef<>")
 	ENGINE_API void AddNewActiveSound(const FActiveSound& ActiveSound, TArray<FAudioParameter>&& InDefaultParams);
 
 	/**
@@ -1542,6 +1551,13 @@ private:
 	 * Adds an active sound to the audio device. Can be a new active sound or one provided by the re-triggering
 	 * loop system.
 	 */
+	void AddNewActiveSoundInternal(TSharedRef<FActiveSound> InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr);
+
+
+	/**
+	 * Adds an active sound to the audio device. Can be a new active sound or one provided by the re-triggering
+	 * loop system.
+	*/
 	void AddNewActiveSoundInternal(const FActiveSound& InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr);
 
 	/**
