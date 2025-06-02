@@ -531,7 +531,9 @@ public:
 	FValueRef Logarithm(FValueRef A) { return Operator(UO_Logarithm, A); }
 	FValueRef Logarithm2(FValueRef A) { return Operator(UO_Logarithm2, A); }
 	FValueRef Logarithm10(FValueRef A) { return Operator(UO_Logarithm10, A); }
+	FValueRef Reciprocal(FValueRef A) { return Operator(UO_Reciprocal, A); }
 	FValueRef Round(FValueRef A) { return Operator(UO_Round, A); }
+	FValueRef Rsqrt(FValueRef A) { return Operator(UO_Rsqrt, A); }
 	FValueRef Saturate(FValueRef A) { return Operator(UO_Saturate, A); }
 	FValueRef Sin(FValueRef A) { return Operator(UO_Sin, A); }
 	FValueRef Sinh(FValueRef A) { return Operator(UO_Sinh, A); }

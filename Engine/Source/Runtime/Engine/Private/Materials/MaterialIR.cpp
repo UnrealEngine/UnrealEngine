@@ -723,7 +723,9 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_Negate: return TEXT("Negate");
 		case UO_Not: return TEXT("Not");
+		case UO_Reciprocal: return TEXT("Reciprocal");
 		case UO_Round: return TEXT("Round");
+		case UO_Rsqrt: return TEXT("Rsqrt");
 		case UO_Saturate: return TEXT("Saturate");
 		case UO_Sign: return TEXT("Sign");
 		case UO_Sin: return TEXT("Sin");

@@ -1064,7 +1064,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 					case MIR::UO_Logarithm: OpString = TEXT("log"); break;
 					case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
 					case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
+					case MIR::UO_Reciprocal: OpString = TEXT("rcp"); break;
 					case MIR::UO_Round: OpString = TEXT("round"); break;
+					case MIR::UO_Rsqrt: OpString = TEXT("rsqrt"); break;
 					case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
 					case MIR::UO_Sign: OpString = TEXT("sign"); break;
 					case MIR::UO_Sin: OpString = TEXT("sin"); break;

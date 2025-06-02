@@ -1179,6 +1179,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 					: T(10);
 				return FGenericPlatformMath::LogX(Base, A);
 			}
+			case UO_Reciprocal: return 1 / A;
 			case UO_Round:
 				if constexpr (std::is_same<T, float>::value)
 				{
@@ -1188,6 +1189,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 				{
 					return FGenericPlatformMath::RoundToDouble(A);
 				}
+			case UO_Rsqrt: return FGenericPlatformMath::InvSqrt(A);
 			case UO_Sin: return FGenericPlatformMath::Sin(A);
 			case UO_Sinh: return FGenericPlatformMath::Sinh(A);
 			case UO_Sqrt: return FGenericPlatformMath::Sqrt(A);
@@ -1582,7 +1584,9 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Logarithm] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm10]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Logarithm2] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_Reciprocal]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Round] 					= UnaryFloatLWC;
+		S[UO_Rsqrt]						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		S[UO_Saturate]					= UnaryFloatLWCDemote;
 		S[UO_Sign]						= UnaryFloatLWCDemote;
 		S[UO_Sin] 						= UnaryFloatLWCDemote;
@@ -2920,6 +2924,17 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// d/dx sqrt(f(x)) = 1 / (2 * sqrt(f(x))) * f'(x)
 		case UO_Sqrt:
 			return E.Divide(dF, E.Multiply(Constant(2), E.Sqrt(F)));
+
+		// d/dx rcp(f(x)) = -1 / (f(x)^2) * f'(x) 
+		case UO_Reciprocal:
+		{
+			FValueRef rcp = E.Reciprocal(F);
+			return E.Multiply(E.Multiply(E.Negate(rcp), rcp), dF);
+		}
+
+		// d/dx rsqrt(f(x)) = -1 / (2 * sqrt(f(x)) * f(x)) * f'(x)
+		case UO_Rsqrt:
+			return E.Multiply(E.Multiply(E.ConstantFloat(-0.5f), E.Multiply(E.Rsqrt(F), E.Reciprocal(F))), dF);
 
 		// d/dx tan(f(x)) = 1 / cos^2(f(x)) * f'(x)
 		case UO_Tan:
