@@ -648,7 +648,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		{
 			FCoreDelegates::EOnScreenMessageSeverity Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Info;
 			TStringBuilder<256> Text;
-			Text << TEXT("IAS HostGroup [") << HostGroup.GetName() << TEXT("] ");
+			Text << TEXT("HostGroup [") << HostGroup.GetName() << TEXT("] ");
 
 			if (HostGroup.IsConnected())
 			{
