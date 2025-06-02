@@ -5,7 +5,6 @@
 #include "Components/SynthComponent.h"
 
 #include "Containers/Array.h"
-#include "HAL/CriticalSection.h"
 #include "MediaSampleQueue.h"
 #include "Misc/Timespan.h"
 #include "Templates/Atomic.h"
@@ -18,6 +17,7 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundGenerator.h"
 #include "MediaAudioResampler.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #include "MediaSoundComponent.generated.h"
 
@@ -364,7 +364,7 @@ private:
 	FTimespan CachedTime;
 
 	/** Critical section for synchronizing access to PlayerFacadePtr. */
-	FCriticalSection CriticalSection;
+	FTransactionallySafeCriticalSection CriticalSection;
 
 	/** The player that is currently associated with this component. */
 	TWeakObjectPtr<UMediaPlayer> CurrentPlayer;

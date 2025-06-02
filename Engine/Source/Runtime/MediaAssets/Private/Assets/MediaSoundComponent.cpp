@@ -267,7 +267,7 @@ void UMediaSoundComponent::UpdatePlayer()
 		CachedRate = 0.0f;
 		CachedTime = FTimespan::Zero();
 
-		FScopeLock Lock(&CriticalSection);
+		UE::TScopeLock Lock(CriticalSection);
 		SampleQueue.Reset();
 		MediaSoundGenerator.Reset();
 		return;
@@ -289,7 +289,7 @@ void UMediaSoundComponent::UpdatePlayer()
 			const auto NewSampleQueue = MakeShared<FMediaAudioSampleQueue, ESPMode::ThreadSafe>(MaxAudioInputSamples);
 			PlayerFacade->AddAudioSampleSink(NewSampleQueue);
 			{
-				FScopeLock Lock(&CriticalSection);
+				UE::TScopeLock Lock(CriticalSection);
 				SampleQueue = NewSampleQueue;
 				if (MediaSoundGenerator.IsValid())
 				{
@@ -305,7 +305,7 @@ void UMediaSoundComponent::UpdatePlayer()
 		// We need to check for deactivation as it seems there is not callback scheduled when USynthComponent::Stop() is called.
 		if(!IsActive())
 		{
-			FScopeLock Lock(&CriticalSection);
+			UE::TScopeLock Lock(CriticalSection);
 			SampleQueue.Reset();
 			CurrentPlayerFacade.Reset();
 		}
@@ -374,7 +374,7 @@ void UMediaSoundComponent::OnRegister()
 void UMediaSoundComponent::OnUnregister()
 {
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TScopeLock Lock(CriticalSection);
 		SampleQueue.Reset();
 	}
 	CurrentPlayerFacade.Reset();
@@ -411,7 +411,7 @@ void UMediaSoundComponent::Deactivate()
 	{
 		SetComponentTickEnabled(false);
 		{
-			FScopeLock Lock(&CriticalSection);
+			UE::TScopeLock Lock(CriticalSection);
 			SampleQueue.Reset();
 		}
 		CurrentPlayerFacade.Reset();
@@ -497,7 +497,7 @@ ISoundGeneratorPtr UMediaSoundComponent::CreateSoundGenerator(const FSoundGenera
 	Params.CachedTime = CachedTime;
 	Params.LastPlaySampleTime = LastPlaySampleTime;
 
-	FScopeLock Lock(&CriticalSection);
+	UE::TScopeLock Lock(CriticalSection);
 	Params.SampleQueue = SampleQueue;
 	Params.PreviousSampleQueueFlushCount = Params.SampleQueue.IsValid() ? Params.SampleQueue->GetFlushCount() : 0;
 	return MediaSoundGenerator = ISoundGeneratorPtr(new FMediaSoundGenerator(Params));
