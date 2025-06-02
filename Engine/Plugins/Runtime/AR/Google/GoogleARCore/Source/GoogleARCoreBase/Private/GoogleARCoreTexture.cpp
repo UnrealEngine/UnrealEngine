@@ -26,14 +26,15 @@ public:
 			FRHITextureCreateDesc::Create2D(TEXT("FARCoreCameraTextureResource"), 1, 1, PF_R8G8B8A8)
 			.SetFlags(ETextureCreateFlags::External | ETextureCreateFlags::SRGB);
 
-		TextureRHI = RHICreateTexture(Desc);
+		TextureRHI = RHICmdList.CreateTexture(Desc);
 
-		ExecuteOnRHIThread([this]()
+		RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 		{
 			void* NativeResource = TextureRHI->GetNativeResource();
 			check(NativeResource);
 			TextureId = *reinterpret_cast<uint32*>(NativeResource);
 		});
+		RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		
 		FExternalTextureRegistry::Get().RegisterExternalTexture(ExternalTextureGuid, TextureRHI, SamplerStateRHI);
 	}

@@ -2721,9 +2721,12 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 		// Image will be acquired by the viewport if supported, if not we acquire it ahead of time here
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
-			ExecuteOnRHIThread([Swapchain]() {
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			RHICmdList.EnqueueLambda([Swapchain](FRHICommandListImmediate&)
+			{
 				Swapchain->IncrementSwapChainIndex_RHIThread();
 			});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		}
 		if (FBFoveationImageGenerator && FBFoveationImageGenerator->IsFoveationExtensionEnabled())
 		{
@@ -2753,9 +2756,12 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 			// Image will be acquired by SetupFrameLayers_RenderThread if supported, if not we acquire it ahead of time here
 			if (!bIsAcquireOnAnyThreadSupported)
 			{
-				ExecuteOnRHIThread([EmulationSwapchain]() {
+				FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+				RHICmdList.EnqueueLambda([EmulationSwapchain](FRHICommandListImmediate&)
+				{
 					EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
 				});
+				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 			}
 		}
 	}
@@ -2806,9 +2812,12 @@ void FOpenXRHMD::AllocateDepthTextureInternal(uint32 SizeX, uint32 SizeY, uint32
 		// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
-			ExecuteOnRHIThread([DepthSwapchain]() {
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			RHICmdList.EnqueueLambda([DepthSwapchain](FRHICommandListImmediate&)
+			{
 				DepthSwapchain->IncrementSwapChainIndex_RHIThread();
 			});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		}
 	}
 }
