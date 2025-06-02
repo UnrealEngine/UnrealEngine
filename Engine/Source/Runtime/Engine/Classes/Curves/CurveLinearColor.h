@@ -9,8 +9,6 @@
 #include "CurveLinearColor.generated.h"
 
 class UCurveLinearColor;
-// Delegate called right before rendering each slot. This allows the gradient to be modified dynamically per slot.
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateGradient, UCurveLinearColor* /*GradientAtlas*/);
 
 USTRUCT(BlueprintType)
 struct FRuntimeCurveLinearColor
@@ -101,11 +99,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Color", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AdjustMaxAlpha;
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(4.26, "OnUpdateGradient is deprecated. Please use UCurveBase::OnUpdateCurve instead")
-	FOnUpdateGradient OnUpdateGradient;
-#endif
 
 private:
 

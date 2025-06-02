@@ -36,6 +36,9 @@ public:
 	/** Called when any of the curves have been changed */
 	virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) = 0;
 
+	/** Tell the curve owner that calls to OnCurveChanged are from an interactive drag **/
+	virtual void SetOnCurveChangedIsInteractive(bool bInteractive) { };
+
 	/** Whether the curve represents a linear color */
 	virtual bool IsLinearColorCurve() const
 	{

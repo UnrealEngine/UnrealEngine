@@ -592,6 +592,9 @@ FReply SColorGradientEditor::OnMouseButtonUp( const FGeometry& MyGeometry, const
 			}
 			DistanceDragged = 0;
 			bDraggingStop = false;
+			// during interactive drag we called OnCurveChanged with EPropertyChangeType::Interactive
+			//	now the drag is over, do OnCurveChanged with EPropertyChangeType::ValueSet
+			CurveOwner->OnCurveChanged(CurveOwner->GetCurves());
 			return FReply::Handled().ReleaseMouseCapture();
 		}
 		else if( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && !bDraggingStop)
@@ -1114,7 +1117,13 @@ void SColorGradientEditor::MoveStop( FGradientStopMark& Mark, float NewTime )
 {
 	CurveOwner->ModifyOwner();
 	Mark.SetTime( NewTime, *CurveOwner );
+	EPropertyChangeType::Type ChangeType = bDraggingStop ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet;
+	// we want to be able to pass ChangeType as an arg to OnCurveChanged for interactive drags, but OnCurveChanged doesn't take that
+	// there are lots of implementations of OnCurveChanged so changing the function now is not great
+	//	instead set a bool on the curve to indicate the next OnCurveChanged type
+	CurveOwner->SetOnCurveChangedIsInteractive(bDraggingStop);
 	CurveOwner->OnCurveChanged(CurveOwner->GetCurves());
+	CurveOwner->SetOnCurveChangedIsInteractive(false);
 }
 
 

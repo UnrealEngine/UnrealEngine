@@ -278,12 +278,12 @@ void UCurveLinearColorAtlas::OnCurveUpdated(UCurveBase* Curve, EPropertyChangeTy
 					);	
 	*/
 
-		UCurveLinearColor* Gradient = CastChecked<UCurveLinearColor>(Curve);
+	UCurveLinearColor* Gradient = CastChecked<UCurveLinearColor>(Curve);
 
-		int32 SlotIndex = GradientCurves.Find(Gradient);
+	int32 SlotIndex = GradientCurves.Find(Gradient);
 
 	if ( SlotIndex == INDEX_NONE )
-		{
+	{
 		// this Curve is no longer in my list
 		//	eg. it was removed from my array
 		//	do not notify me any more:
@@ -293,8 +293,8 @@ void UCurveLinearColorAtlas::OnCurveUpdated(UCurveBase* Curve, EPropertyChangeTy
 
 	// @todo : for efficiency, could update just the one gradient instead of all?
 
-			UpdateTextures();
-		}
+	UpdateTextures();
+}
 
 // Render any textures
 void UCurveLinearColorAtlas::UpdateTextures()

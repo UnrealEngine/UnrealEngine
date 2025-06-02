@@ -219,12 +219,6 @@ bool UCurveLinearColor::IsValidCurve( FRichCurveEditInfo CurveInfo )
 
 void UCurveLinearColor::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnUpdateGradient.Broadcast(this);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
@@ -270,12 +264,8 @@ void UCurveLinearColor::PushUnadjustedToSourceData(TArrayView<FFloat16Color>& Sr
 
 void UCurveLinearColor::OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos)
 {
+	// this triggers OnUpdateCurve delegate, which goes to UCurveLinearColorAtlas::OnCurveUpdated to redraw the atlas texture 
 	Super::OnCurveChanged(ChangedCurveEditInfos);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// this redraws any UCurveLinearColorAtlas that holds me
-	OnUpdateGradient.Broadcast(this);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
 

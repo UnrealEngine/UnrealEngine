@@ -75,7 +75,8 @@ public:
 	ENGINE_API virtual TArray<const UObject*> GetOwners() const override;
 	ENGINE_API virtual void MakeTransactional() override;
 	ENGINE_API virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
-	
+	ENGINE_API virtual void SetOnCurveChangedIsInteractive(bool bInteractive) override;
+
 	virtual bool RepointCurveOwner(const FPackageReloadedEvent& InPackageReloadedEvent, FCurveOwnerInterface*& OutNewCurveOwner) const override
 	{
 		return RepointCurveOwnerAsset(InPackageReloadedEvent, this, OutNewCurveOwner);
@@ -115,5 +116,7 @@ public:
 	// Delegate called whenever the curve data is updated
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUpdateCurve, UCurveBase* /*Curve*/, EPropertyChangeType::Type /*ChangeType*/);
 	FOnUpdateCurve OnUpdateCurve;
+
+	bool bOnCurveUpdateInteractive = false;
 #endif
 };
