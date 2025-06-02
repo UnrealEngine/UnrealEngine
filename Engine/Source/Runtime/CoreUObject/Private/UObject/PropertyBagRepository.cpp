@@ -167,6 +167,13 @@ void FPropertyBagRepository::FPropertyBagAssociationData::Destroy()
 	}
 }
 
+FPropertyBagRepository::FPropertyBagRepository()
+{
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnPostObjectPropertyChanged.AddRaw(this, &FPropertyBagRepository::PostEditChangeChainProperty);
+#endif // WITH_EDITOR
+}
+
 FPropertyBagRepository& FPropertyBagRepository::Get()
 {
 	static FPropertyBagRepository Repo;
@@ -320,7 +327,7 @@ static void CopyProperty(const FProperty* SourceProperty, const void* SourceValu
 struct FRemappedChainEvent : public FPropertyChangedChainEvent
 {
 public:
-	FRemappedChainEvent(FPropertyChangedChainEvent& InEvent, const UObject* InSourceObject, const UObject* InObjectToResolve)
+	FRemappedChainEvent(const FPropertyChangedChainEvent& InEvent, const UObject* InSourceObject, const UObject* InObjectToResolve)
 		: FPropertyChangedChainEvent(this->FRemappedChainEvent::PropertyChain, InEvent)
 		, SourceEvent(InEvent)
 		, SourceChainNode(nullptr)
@@ -593,7 +600,7 @@ public:
 	const UObject* ObjectToResolve;
 };
 
-void FPropertyBagRepository::PostEditChangeChainProperty(const UObject* Object, FPropertyChangedChainEvent& PropertyChangedEvent)
+void FPropertyBagRepository::PostEditChangeChainProperty(UObject* Object, const FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 #if WITH_EDITOR
 	static TSet<TSoftObjectPtr<UObject>> ChangeCallbacksToSkip;

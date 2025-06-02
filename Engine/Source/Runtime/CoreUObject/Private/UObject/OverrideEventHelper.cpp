@@ -7,40 +7,40 @@
 namespace UE
 {
 	// helper class that constructs a change event using FPropertyVisitorPaths
-	class ProxyChangeEvent : public FEditPropertyChain, public FPropertyChangedChainEvent
+	class ProxyChangeEvent : public FPropertyChangedChainEvent
 	{
 	public:
 		ProxyChangeEvent(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, EPropertyChangeType::Type ChangeType)
-			: FPropertyChangedChainEvent(*this, CreateChangeEvent(Object, PropertyPath, ChangeType))
+			: FPropertyChangedChainEvent(PropertyChain, CreateChangeEvent(Object, PropertyPath, ChangeType))
 		{
 			ArrayIndicesPerObject.AddDefaulted(ObjectIteratorIndex + 1);
 			for (const FPropertyVisitorInfo& Info : PropertyPath.GetPath())
 			{
-				FEditPropertyChain::AddTail(const_cast<FProperty*>(Info.Property));
+				PropertyChain.AddTail(const_cast<FProperty*>(Info.Property));
 				ArrayIndicesPerObject[ObjectIteratorIndex].Add(Info.Property->GetName(), Info.Index);
 			}
-			FPropertyChangedChainEvent::SetArrayIndexPerObject(ProxyChangeEvent::ArrayIndicesPerObject);
+			SetArrayIndexPerObject(ArrayIndicesPerObject);
 		}
 
 		ProxyChangeEvent(TNotNull<UObject*> Object, EPropertyChangeType::Type ChangeType)
-			: FPropertyChangedChainEvent(*this, CreateChangeEvent(Object, {}, ChangeType))
+			: FPropertyChangedChainEvent(PropertyChain, CreateChangeEvent(Object, {}, ChangeType))
 		{}
 
-		ProxyChangeEvent(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain, EPropertyChangeType::Type ChangeType)
-			: FPropertyChangedChainEvent(*this, const_cast<FPropertyChangedEvent&>(PropertyEvent))
+		ProxyChangeEvent(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& InPropertyChain, EPropertyChangeType::Type ChangeType)
+			: FPropertyChangedChainEvent(PropertyChain, const_cast<FPropertyChangedEvent&>(PropertyEvent))
 		{
 			FPropertyChangedChainEvent::ChangeType = ChangeType;
 			// The copy constructor of PropertyChain was deleted so copy it manually here.
-			for (FEditPropertyChain::TDoubleLinkedListNode* Itr = PropertyChain.GetHead(); Itr && Itr->GetValue(); Itr = Itr->GetNextNode())
+			for (FEditPropertyChain::TDoubleLinkedListNode* Itr = InPropertyChain.GetHead(); Itr && Itr->GetValue(); Itr = Itr->GetNextNode())
 			{
-				FEditPropertyChain::AddTail(Itr->GetValue());
-				if (PropertyChain.GetActiveMemberNode() == Itr)
+				PropertyChain.AddTail(Itr->GetValue());
+				if (InPropertyChain.GetActiveMemberNode() == Itr)
 				{
-					FEditPropertyChain::ActiveMemberPropertyNode = FEditPropertyChain::GetTail();
+					PropertyChain.SetActiveMemberPropertyNode(PropertyChain.GetTail()->GetValue());
 				}
-				if (PropertyChain.GetActiveNode() == Itr)
+				if (InPropertyChain.GetActiveNode() == Itr)
 				{
-					FEditPropertyChain::ActivePropertyNode = FEditPropertyChain::GetTail();
+					PropertyChain.SetActivePropertyNode(PropertyChain.GetTail()->GetValue());
 				}
 			}
 		}
@@ -55,6 +55,9 @@ namespace UE
 		}
 
 		TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+
+	public:
+		FEditPropertyChain PropertyChain;
 	};
 
 	void SendOverrideObjectEvent(TNotNull<UObject*> Object)
@@ -62,21 +65,20 @@ namespace UE
 #if UE_EDITOR
 		// an event with no provided property path will override the entire object
 		ProxyChangeEvent ChangeEvent(Object, EPropertyChangeType::Unspecified);
-		Object->PreEditChange(ChangeEvent);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
 	void SendClearOverridesEvent(TNotNull<UObject*> Object)
 	{
 #if UE_EDITOR
-		if (FOverridableManager::Get().IsEnabled(Object))
-		{
-			// a ResetToDefault event with no provided property path will clear all of the object's overrides
-			ProxyChangeEvent ChangeEvent(Object, EPropertyChangeType::ResetToDefault);
-			Object->PreEditChange(ChangeEvent);
-			Object->PostEditChangeChainProperty(ChangeEvent);
-		}
+		// a ResetToDefault event with no provided property path will clear all of the object's overrides
+		ProxyChangeEvent ChangeEvent(Object, EPropertyChangeType::ResetToDefault);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -84,8 +86,9 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, ChangeType);
-		Object->PreEditChange(ChangeEvent);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -93,8 +96,9 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, PropertyEvent.ChangeType);
-		Object->PreEditChange(ChangeEvent);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -102,8 +106,9 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, EPropertyChangeType::ResetToDefault);
-		Object->PreEditChange(ChangeEvent);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -111,8 +116,9 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, EPropertyChangeType::ResetToDefault);
-		Object->PreEditChange(ChangeEvent);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -120,14 +126,14 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, EPropertyChangeType::Unspecified);
-		Object->PreEditChange(ChangeEvent);
+		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent.PropertyChain);
 #endif
 	}
 
 	void SendPreOverridePropertyEvent(TNotNull<UObject*> Object, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
-		Object->PreEditChange(const_cast<FEditPropertyChain&>(PropertyChain));
+		FOverridableManager::Get().PreOverrideProperty(Object, PropertyChain);
 #endif
 	}
 
@@ -135,7 +141,8 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, ChangeType);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 
@@ -143,7 +150,8 @@ namespace UE
 	{
 #if UE_EDITOR
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, PropertyEvent.ChangeType);
-		Object->PostEditChangeChainProperty(ChangeEvent);
+		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
+		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
 #endif
 	}
 }

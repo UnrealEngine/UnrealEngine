@@ -3242,6 +3242,10 @@ struct FCoreUObjectDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreObjectPropertyChanged, UObject*, const class FEditPropertyChain&);
 	static COREUOBJECT_API FOnPreObjectPropertyChanged OnPreObjectPropertyChanged;
 
+	/** Callback for object property modifications, called by UObject::PostEditChangeChainProperty with a full property changed chain event */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostObjectPropertyChanged, UObject*, const struct FPropertyChangedChainEvent&);
+	static COREUOBJECT_API FOnPostObjectPropertyChanged OnPostObjectPropertyChanged;
+
 	/** Called when an object is registered for change with UObject::Modify. This gets called in both the editor and standalone game editor builds, for every object modified */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectModified, UObject*);
 	static COREUOBJECT_API FOnObjectModified OnObjectModified;

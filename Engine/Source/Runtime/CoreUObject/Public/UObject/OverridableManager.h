@@ -243,9 +243,9 @@ public:
 	 * @param Object owning the property
 	 * @param PropertyEvent information about the type of change including any container item index
 	 * @param PropertyChain leading to the property that is about to be overridden */
-	void OverrideProperty(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain)
+	void OverrideProperty(TNotNull<UObject*> Object, const FPropertyChangedChainEvent& PropertyEvent)
 	{
-		OverrideProperty(Object, FPropertyVisitorPath(PropertyEvent, PropertyChain));
+		OverrideProperty(Object, FPropertyVisitorPath(PropertyEvent, PropertyEvent.PropertyChain));
 	}
 
 	/**
@@ -264,7 +264,7 @@ public:
 	 * Note: Supports object that does not have overridable serialization enabled
 	 * @param Object owning the property
 	 * @param PropertyChain leading to the property about to be overridden */
-	void PreOverrideProperty(TNotNull<UObject*> Object, const FEditPropertyChain& PropertyChain)
+	void PreOverrideProperty(UObject* Object, const FEditPropertyChain& PropertyChain)
 	{
 		PreOverrideProperty(Object, FPropertyVisitorPath(FPropertyChangedEvent(nullptr), PropertyChain));
 	}
@@ -273,11 +273,10 @@ public:
 	 * To be called after the property was overridden of the specified object
 	 * Note: Supports object that does not have overridable serialization enabled
 	 * @param Object owning the property
-	 * @param PropertyEvent information about the type of change including any container item index
-	 * @param PropertyChain leading to the property that was overridden */
-	void PostOverrideProperty(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain)
+	 * @param PropertyChainEvent information about the type of change including any container item index */
+	void PostOverrideProperty(UObject* Object, const FPropertyChangedChainEvent& PropertyChainEvent)
 	{
-		PostOverrideProperty(Object, FPropertyVisitorPath(PropertyEvent, PropertyChain), PropertyEvent.ChangeType);
+		PostOverrideProperty(Object, FPropertyVisitorPath(PropertyChainEvent, PropertyChainEvent.PropertyChain), PropertyChainEvent.ChangeType);
 	}
 
 	/**

@@ -55,7 +55,7 @@ private:
 	
 	TMap<const UObject*, const UObject*> InstanceDataObjectToOwner;
 
-	FPropertyBagRepository() = default;
+	FPropertyBagRepository();
 
 public:
 	FPropertyBagRepository(const FPropertyBagRepository &) = delete;
@@ -97,7 +97,7 @@ public:
 	 */
 	COREUOBJECT_API void ReassociateObjects(const TMap<UObject*, UObject*>& ReplacedObjects);
 
-	static void PostEditChangeChainProperty(const UObject* Object, FPropertyChangedChainEvent& PropertyChangedEvent);
+	void PostEditChangeChainProperty(UObject* Object, const FPropertyChangedChainEvent& PropertyChangedEvent);
 
 	/**
 	 * RequiresFixup - test if InstanceDataObject properties perfectly match object instance properties. This is necessary for the object to be published in UEFN.    

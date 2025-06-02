@@ -534,8 +534,6 @@ void UObject::PreEditChange( FEditPropertyChain& PropertyAboutToChange )
 		GetArchetypeInstances(Objects);
 		PropagatePreEditChange(Objects, PropertyAboutToChange);
 	}
-
-	FOverridableManager::Get().PreOverrideProperty(this, PropertyAboutToChange);
 }
 
 
@@ -609,8 +607,7 @@ void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCh
 
 	PostEditChangeProperty(PropertyEvent);
 
-	FOverridableManager::Get().PostOverrideProperty(this, PropertyChangedEvent, PropertyChangedEvent.PropertyChain);
-	UE::FPropertyBagRepository::PostEditChangeChainProperty(this, PropertyChangedEvent);
+	FCoreUObjectDelegates::OnPostObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
 }
 
 bool UObject::CanEditChange( const FProperty* InProperty ) const

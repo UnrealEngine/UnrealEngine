@@ -566,7 +566,6 @@ void ProcessTransactionEvent(const FConcertTransactionEventBase& InEvent, const 
 				FEditPropertyChain PropertyChain;
 				PropertyChain.AddHead(TransactionProp);
 				FCoreUObjectDelegates::OnPreObjectPropertyChanged.Broadcast(TransactionObject, PropertyChain);
-				FOverridableManager::Get().PreOverrideProperty(TransactionObject, PropertyChain);
 			}
 		}
 	}
@@ -657,11 +656,11 @@ void ProcessTransactionEvent(const FConcertTransactionEventBase& InEvent, const 
 					TransactionObject->PostEditChange();
 				}
 
-				FPropertyChangedEvent PropertyChangedEvent(TransactionProp, bIsSnapshot ? EPropertyChangeType::Interactive : EPropertyChangeType::Unspecified);
-				FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(TransactionObject, PropertyChangedEvent);
 				FEditPropertyChain PropertyChain;
 				PropertyChain.AddHead(TransactionProp);
-				FOverridableManager::Get().PostOverrideProperty(TransactionObject, PropertyChangedEvent, PropertyChain);
+				FPropertyChangedEvent PropertyChangedEvent(TransactionProp, bIsSnapshot ? EPropertyChangeType::Interactive : EPropertyChangeType::Unspecified);
+				FPropertyChangedChainEvent PropertyChangedChainEvent (PropertyChain, PropertyChangedEvent);
+				FCoreUObjectDelegates::OnPostObjectPropertyChanged.Broadcast(TransactionObject, PropertyChangedChainEvent);
 			}
 		}
 
