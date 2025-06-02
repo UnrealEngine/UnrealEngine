@@ -13,7 +13,6 @@ class FCompositeCoreSceneViewExtension;
 struct FCompositeCoreSettings;
 class SNotificationItem;
 class UPrimitiveComponent;
-class URendererSettings;
 
 namespace UE::CompositeCore
 {
@@ -80,7 +79,7 @@ private:
 
 #if WITH_EDITOR
 	/* Toast notification to ask users to enable the missing project settings. */
-	UE_API void PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings);
+	UE_API void PrimitiveHoldoutSettingsNotification();
 
 	/* Toast notification item. */
 	TWeakPtr<SNotificationItem> HoldoutNotificationItem;

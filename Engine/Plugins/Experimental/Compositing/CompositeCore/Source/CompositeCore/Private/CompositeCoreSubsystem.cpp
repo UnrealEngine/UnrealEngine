@@ -155,11 +155,8 @@ bool UCompositeCoreSubsystem::ValidateProjectSettings()
 	if (!bValidSettings )
 	{
 #if WITH_EDITOR
-		URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
-		check(RendererSettings);
-
 		// We inform the user and offer them the option to activate project settings.
-		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(RendererSettings); });
+		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(); });
 #else
 		UE_CALL_ONCE([&]{ UE_LOG(LogCompositeCore, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite.")); });
 #endif
@@ -169,10 +166,19 @@ bool UCompositeCoreSubsystem::ValidateProjectSettings()
 }
 
 #if WITH_EDITOR
-void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings)
+void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification()
 {
+	URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
+	check(RendererSettings);
+
 	const bool bAlphaOutputMissing = !RendererSettings->bEnableAlphaChannelInPostProcessing;
 	const bool bPrimitiveHoldoutMissing = !RendererSettings->bDeferredSupportPrimitiveAlphaHoldout;
+
+	if (!bAlphaOutputMissing && !bPrimitiveHoldoutMissing)
+	{
+		UE_LOG(LogCompositeCore, Warning, TEXT("\"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings are valid, but one or more console variables have been disabled."));
+		return;
+	}
 
 	const FText AlphaOutputSettingOption = LOCTEXT("HoldoutSetting_AlphaOutput", "\n- Alpha Output");
 	const FText PrimitiveHoldoutSettingOption = LOCTEXT("HoldoutSetting_PrimitiveHoldout", "\n- Support Primitive Alpha Holdout");
