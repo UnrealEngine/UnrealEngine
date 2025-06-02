@@ -25,9 +25,10 @@ public interface IBuildStore
 
 public class BuildMetadata
 {
-	public BuildMetadata(CbObjectId buildId, CbObject metadata, bool isFinalized, uint? ttl)
+	public BuildMetadata(CbObjectId buildId, BucketId bucket, CbObject metadata, bool isFinalized, uint? ttl)
 	{
 		BuildId = buildId;
+		Bucket = bucket;
 		Metadata = metadata;
 		IsFinalized = isFinalized;
 		Ttl = ttl;
@@ -37,6 +38,7 @@ public class BuildMetadata
 	public CbObject Metadata { get; set; } = null!;
 	public bool IsFinalized { get; set; }
 	public uint? Ttl { get; set; } = null;
+	public BucketId Bucket { get; set; }
 }
 
 public class BuildRecord

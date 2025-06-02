@@ -215,7 +215,7 @@ public class ScyllaBuildEntry
 	{
 		try
 		{
-			return new BuildMetadata(new CbObjectId(BuildId), new CbObject(BuildObject), IsFinalized, null);
+			return new BuildMetadata(new CbObjectId(BuildId), new BucketId(BucketId), new CbObject(BuildObject), IsFinalized, null);
 		}
 		catch (IndexOutOfRangeException)
 		{

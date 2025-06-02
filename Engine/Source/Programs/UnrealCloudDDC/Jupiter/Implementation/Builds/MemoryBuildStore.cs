@@ -69,7 +69,7 @@ public class MemoryBuildStore : IBuildStore
 				continue;
 			}
 
-			yield return new BuildMetadata(build.BuildId, build.BuildObject, build.IsFinalized, includeTTL ? (uint)(build.ExpireTime - DateTime.Now).TotalSeconds : null);
+			yield return new BuildMetadata(build.BuildId, build.Bucket, build.BuildObject, build.IsFinalized, includeTTL ? (uint)(build.ExpireTime - DateTime.Now).TotalSeconds : null);
 		}
 	}
 

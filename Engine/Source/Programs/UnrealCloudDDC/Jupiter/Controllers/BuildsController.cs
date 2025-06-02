@@ -33,6 +33,7 @@ using System.Diagnostics.Metrics;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.Builds;
@@ -347,6 +348,9 @@ namespace Jupiter.Controllers
 			bool includeTTL = searchRequest.Options.IncludeTTL;
 			bool partialResult = false;
 			TimeSpan timeSpent = TimeSpan.Zero;
+
+			LogAuditEntry(HttpMethod.Post, nameof(SearchBuildAsync), ns, bucket, null, null);
+
 			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket, includeTTL))
 			{
 				if (!build.IsFinalized)
@@ -402,11 +406,152 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("countOfMatches", foundResults.Count);
 			_diagnosticContext.Set("MatchCount", foundResults.Count);
 
-			LogAuditEntry(HttpMethod.Post, nameof(SearchBuildAsync), ns, bucket, null, null);
-
 			return Ok(new SearchResult(foundResults, partialResult));
 		}
 
+		
+		[HttpPost("{ns}/search")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> SearchBucketsAsync(NamespaceId ns, [FromBody] SearchBucketsRequest searchBucketRequest)
+		{
+			List<BucketId> bucketsToSearch = new List<BucketId>();
+
+			Regex regex;
+			try
+			{
+#pragma warning disable CA3012 // regex is escaped and have a timeout so is okay to read from the body
+				regex = new Regex(Regex.Escape(searchBucketRequest.BucketRegex), RegexOptions.None, TimeSpan.FromSeconds(5));
+#pragma warning restore CA3012
+			}
+			catch (RegexParseException e)
+			{
+				return BadRequest($"Invalid regular expression for bucket filtering: {searchBucketRequest.BucketRegex}. Parse error was: {e.Error}");
+			}
+
+			bool lackedAccessToAtLeastOneBucket = false;
+			foreach (BucketId bucket in await _refService.GetBucketsAsync(ns, HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted))
+			{
+				if (!regex.IsMatch(bucket.ToString()))
+				{
+					// does not match the filter
+					continue;
+				}
+				// verify we have access to the bucket
+				ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.EnumerateBucket });
+				if (accessResult == null)
+				{
+					bucketsToSearch.Add(bucket);
+				}
+				else
+				{
+					lackedAccessToAtLeastOneBucket = true;
+				}
+			}
+
+			// if we found no matching buckets that we had access to we raise a 403
+			if (bucketsToSearch.Count == 0 && lackedAccessToAtLeastOneBucket)
+			{
+				return new ForbidResult();
+			}
+
+			// no buckets matched
+			if (bucketsToSearch.Count == 0)
+			{
+				// it's not an error to search were nothing matches, but it could be useful to know that it was due to the regular expression
+				return Ok(new SearchMultipleBucketsResult());
+			}
+
+			SearchRequest searchRequest = searchBucketRequest;
+			List<ISearchOp> searchOps = searchRequest.ToSearchOps();
+
+			int countConsidered = 0;
+			bool checkForMaxTime = searchRequest.Options.MaxTimeMs != 0u;
+			DateTime startTime = DateTime.Now;
+			TimeSpan maxTimeToSpend = TimeSpan.FromMilliseconds(searchRequest.Options.MaxTimeMs);
+			bool includeTTL = searchRequest.Options.IncludeTTL;
+			bool partialResult = false;
+			TimeSpan timeSpent = TimeSpan.Zero;
+			bool timedOut = false;
+
+			SortedList<CbObjectId, BuildMetadata> foundResults = new (new CbObjectIdReverseComparer());
+
+			using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+			await Parallel.ForEachAsync(bucketsToSearch, cancellationTokenSource.Token, async (bucket, token) =>
+			{
+				LogAuditEntry(HttpMethod.Post, nameof(SearchBuildAsync), ns, bucket, null, null);
+				
+				await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket, includeTTL).WithCancellation(token))
+				{
+					if (!build.IsFinalized)
+					{
+						// we ignore non-finalized builds
+						continue;
+					}
+
+					if (token.IsCancellationRequested)
+					{
+						partialResult = true;
+						break;
+					}
+					int count = Interlocked.Increment(ref countConsidered);
+
+					if (count >= searchRequest.Options.Max)
+					{
+						// we have considered all the builds we are allowed to consider
+						partialResult = true;
+						await cancellationTokenSource.CancelAsync();
+						break;
+					}
+
+					timeSpent = DateTime.Now - startTime;
+					if (checkForMaxTime && timeSpent > maxTimeToSpend)
+					{
+						// spent all the time we were given for this query
+						timedOut = true;
+						partialResult = true;
+						await cancellationTokenSource.CancelAsync();
+						break;
+					}
+
+					bool match = true;
+					foreach (ISearchOp op in searchOps)
+					{
+						CbObject o = build.Metadata;
+						if (!op.Matches(o, _logger))
+						{
+							match = false;
+							break;
+						}
+					}
+
+					if (match)
+					{
+						lock (foundResults)
+						{
+							foundResults.Add(build.BuildId, build);
+						}
+					}
+				}
+			});
+			// Collect the results that was newest that match our limits and search
+			List<BuildMetadata> foundResultsInBuckets = foundResults.Values.Skip(searchRequest.Options.Skip).Take(searchRequest.Options.Limit).ToList();
+
+			int countOfMatches = foundResultsInBuckets.Count;
+			Tracer.CurrentSpan.SetAttribute("countOfMatches", countOfMatches);
+			_diagnosticContext.Set("MatchCount", countOfMatches);
+
+			if (timedOut)
+			{
+				OkObjectResult result = Ok(new SearchMultipleBucketsResult(foundResultsInBuckets, true));
+				result.StatusCode = (int)HttpStatusCode.RequestTimeout;
+				return result;
+			}
+
+			_logger.LogDebug("Search completed in {Namespace} for Buckets {@Buckets} request: {@SearchRequest} Results: {CountOfResults} Considered: {CountOfBuildsConsidered} took {Duration}", ns, bucketsToSearch, searchRequest, countOfMatches, countConsidered, timeSpent);
+
+			return Ok(new SearchMultipleBucketsResult(foundResultsInBuckets, partialResult));
+		}
 		
 		[HttpPost("{ns}/{bucket}/{buildId}/copyBuild")]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
@@ -1812,7 +1957,6 @@ namespace Jupiter.Controllers
 				foreach (JsonProperty prop in jsonElement.EnumerateObject())
 				{
 					ops.AddRange(SearchOpHelpers.Parse(prop));
-
 				}
 			}
 
@@ -1825,6 +1969,50 @@ namespace Jupiter.Controllers
 			}
 
 			return ops;
+		}
+	}
+	public class SearchBucketsRequest : SearchRequest
+	{
+		[CbField("bucketRegex")]
+		public string BucketRegex { get; set; } = null!;
+	}
+
+	public class BuildSearchResultBucket
+	{
+		[CbField("buildId")]
+		public CbObjectId BuildId { get; set; }
+
+		[CbField("bucketId")]
+		public BucketId BucketId { get; set; }
+
+		[CbField("ttl")]
+		public uint? TTL { get; set; }
+
+		[CbField("metadata")]
+		public CbObject Metadata { get; set; } = null!;
+	}
+
+	public class SearchMultipleBucketsResult
+	{
+#pragma warning disable CA2227
+		[CbField("results")]
+		[CbConverter(typeof(CbUniformObjectListConverter<BuildSearchResultBucket>))]
+		public List<BuildSearchResultBucket> Results { get; set; }
+#pragma warning restore CA2227
+
+		[CbField("partialResult")]
+		public bool PartialResult { get; set; }
+
+		public SearchMultipleBucketsResult()
+		{
+			Results = new List<BuildSearchResultBucket>();
+			PartialResult = false;
+		}
+
+		public SearchMultipleBucketsResult(List<BuildMetadata> foundResults, bool partialResult)
+		{
+			PartialResult = partialResult;
+			Results = foundResults.Select(b => new BuildSearchResultBucket {BuildId = b.BuildId, BucketId = b.Bucket, Metadata = b.Metadata, TTL = b.Ttl}).ToList();
 		}
 	}
 }

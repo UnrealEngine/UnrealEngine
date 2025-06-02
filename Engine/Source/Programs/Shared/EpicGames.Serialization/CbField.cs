@@ -2805,7 +2805,9 @@ namespace EpicGames.Serialization
 	/// <param name="c">run component</param>
 	[JsonConverter(typeof(CbObjectIdJsonConverter))]
 	[TypeConverter(typeof(CbObjectIdTypeConverter))]
-	public readonly struct CbObjectId(uint a, uint b, uint c) : IEquatable<CbObjectId>
+#pragma warning disable CA1036 // we do not need the compare operators
+	public readonly struct CbObjectId(uint a, uint b, uint c) : IEquatable<CbObjectId>, IComparer<CbObjectId>, IComparable<CbObjectId>
+#pragma warning restore CA1036
 	{
 		readonly uint _a = a;
 		readonly uint _b = b;
@@ -2937,6 +2939,48 @@ namespace EpicGames.Serialization
 		/// Test two object ids for equality
 		/// </summary>
 		public static bool operator !=(CbObjectId a, CbObjectId b) => !(a == b);
+
+		/// <summary>
+		/// Compare two object ids by comparing their components
+		/// </summary>
+		public int Compare(CbObjectId x, CbObjectId y)
+		{
+			int aComparison = x._a.CompareTo(y._a);
+			if (aComparison != 0)
+			{
+				return aComparison;
+			}
+
+			int bComparison = x._b.CompareTo(y._b);
+			if (bComparison != 0)
+			{
+				return bComparison;
+			}
+
+			return x._c.CompareTo(y._c);
+		}
+
+		/// <summary>
+		///  Compare two object ids by comparing their components
+		/// </summary>
+		public int CompareTo(CbObjectId other)
+		{
+			return Compare(this, other);
+		}
+	}
+
+	/// <summary>
+	/// A comparer for inverse comparisons of a cb object (newest first)
+	/// </summary>
+	public sealed class CbObjectIdReverseComparer : IComparer<CbObjectId>
+	{
+		/// <summary>
+		/// Compare two cb objects returning the newst first
+		/// </summary>
+		public int Compare(CbObjectId x, CbObjectId y)
+		{
+			return y.CompareTo(x);
+		}
 	}
 
 	/// <summary>
