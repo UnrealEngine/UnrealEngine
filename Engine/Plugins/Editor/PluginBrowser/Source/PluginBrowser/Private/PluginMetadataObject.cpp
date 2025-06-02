@@ -19,6 +19,7 @@ void FPluginReferenceMetadata::PopulateFromDescriptor(const FPluginReferenceDesc
 	Name = InDescriptor.Name;
 	bEnabled = InDescriptor.bEnabled;
 	bOptional = InDescriptor.bOptional;
+	bActivate = InDescriptor.bActivate;
 }
 
 void FPluginReferenceMetadata::CopyIntoDescriptor(FPluginReferenceDescriptor& OutDescriptor) const
@@ -26,6 +27,7 @@ void FPluginReferenceMetadata::CopyIntoDescriptor(FPluginReferenceDescriptor& Ou
 	OutDescriptor.Name = Name;
 	OutDescriptor.bEnabled = bEnabled;
 	OutDescriptor.bOptional = bOptional;
+	OutDescriptor.bActivate = bActivate;
 }
 
 void FPluginDisallowedMetadata::PopulateFromDescriptor(const FPluginDisallowedDescriptor& InDescriptor)

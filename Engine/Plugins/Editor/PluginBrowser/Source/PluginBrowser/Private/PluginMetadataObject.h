@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Plugin Reference")
 	bool bEnabled = true;
 
+	/** Whether the dependency plugin should be activated when this plugin is activated. This only works if the dependency is a GameFeaturePlugin */
+	UPROPERTY(EditAnywhere, Category = "Plugin Reference")
+	bool bActivate = false;
+
 	/**
 	 * Populate the fields of this object from an existing descriptor.
 	 */
