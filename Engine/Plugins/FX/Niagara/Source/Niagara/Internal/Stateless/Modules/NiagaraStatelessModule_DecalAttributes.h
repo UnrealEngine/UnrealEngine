@@ -7,7 +7,7 @@
 
 #include "NiagaraStatelessModule_DecalAttributes.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, Experimental, meta = (DisplayName = "Decal Attributes"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Decal Attributes"))
 class UNiagaraStatelessModule_DecalAttributes : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()
