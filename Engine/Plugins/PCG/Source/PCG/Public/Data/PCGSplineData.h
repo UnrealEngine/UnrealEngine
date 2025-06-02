@@ -69,6 +69,10 @@ public:
 	UE_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
 	// ~End UPCGData interface
 
+	// ~UPCGSpatialData interface
+	UE_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
+	// ~End UPCGSpatialData interface
+	
 	//~Begin UPCGPolyLineData interface
 	UE_API virtual FTransform GetTransform() const override;
 	UE_API virtual int GetNumSegments() const override;
@@ -82,7 +86,7 @@ public:
 	UE_API virtual FVector GetLocationAtAlpha(float Alpha) const override;
 	UE_API virtual FTransform GetTransformAtAlpha(float Alpha) const override;
 	virtual bool IsClosed() const override { return SplineStruct.bClosedLoop; }
-	UE_API virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const;
+	UE_API virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const override { return SplineStruct.GetConstControlPointsEntryKeys(); }
 	//~End UPCGPolyLineData interface
 	

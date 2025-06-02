@@ -135,6 +135,24 @@ bool UPCGSplineData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainI
 	}
 }
 
+void UPCGSplineData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(MetadataToInitialize);
+
+	Super::InitializeTargetMetadata(InParams, MetadataToInitialize);
+
+	FPCGMetadataDomain* MetadataDomain = MetadataToInitialize->GetMetadataDomain(PCGMetadataDomainID::Elements);
+	if (!MetadataDomain)
+	{
+		return;
+	}
+
+	for (const FName& ChannelName : SplineStruct.GetAttributeChannelNames())
+	{
+		MetadataDomain->FindOrCreateAttribute<float>(ChannelName, /*DefaultValue=*/0.f);
+	}
+}
+
 FTransform UPCGSplineData::GetTransform() const
 {
 	return SplineStruct.GetTransform();
@@ -274,6 +292,20 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 			Coefficients[0] = {EntryKeys[PreviousIndex], 1.0f - Alpha};
 			Coefficients[1] = {EntryKeys[NextIndex], Alpha};
 			OutMetadataDomain->ComputeWeightedAttribute(OutPoint.MetadataEntry, Coefficients, MetadataDomain);
+		}
+	}
+
+	if (const TArray<FName>& ChannelNames = SplineStruct.GetAttributeChannelNames(); ChannelNames.Num() > 0)
+	{
+		OutMetadataDomain->InitializeOnSet(OutPoint.MetadataEntry);
+
+		// Sample attribute channels,
+		for (const FName& ChannelName : ChannelNames)
+		{
+			if (FPCGMetadataAttribute<float>* UserAttribute = OutMetadataDomain->FindOrCreateAttribute<float>(ChannelName, /*DefaultValue=*/0.f))
+			{
+				UserAttribute->SetValue(OutPoint.MetadataEntry, SplineStruct.GetAttributeValue(InputKey, ChannelName));
+			}
 		}
 	}
 }

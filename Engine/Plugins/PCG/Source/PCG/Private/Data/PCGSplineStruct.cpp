@@ -198,6 +198,52 @@ void FPCGSplineStruct::ApplyTo(USplineComponent* InSplineComponent) const
 	InSplineComponent->UpdateBounds();
 }
 
+FPCGSplineStruct::FPCGSplineStruct(const FPCGSplineStruct& Other)
+{
+	*this = Other;
+}
+
+FPCGSplineStruct::FPCGSplineStruct(FPCGSplineStruct&& Other)
+{
+	*this = MoveTemp(Other);
+}
+
+FPCGSplineStruct& FPCGSplineStruct::operator=(const FPCGSplineStruct& Other)
+{
+	WarninglessSplineCurves() = Other.WarninglessSplineCurves();
+	Spline = Other.Spline;
+	
+	Transform = Other.Transform;
+	DefaultUpVector = Other.DefaultUpVector;
+	ReparamStepsPerSegment = Other.ReparamStepsPerSegment;
+	bClosedLoop = Other.bClosedLoop;
+
+	Bounds = Other.Bounds;
+	LocalBounds = Other.LocalBounds;
+
+	ControlPointsEntryKeys = Other.ControlPointsEntryKeys;
+	
+	return *this;
+}
+
+FPCGSplineStruct& FPCGSplineStruct::operator=(FPCGSplineStruct&& Other)
+{
+	WarninglessSplineCurves() = MoveTemp(Other.WarninglessSplineCurves());
+	Spline = MoveTemp(Other.Spline);
+	
+	Transform = MoveTemp(Other.Transform);
+	DefaultUpVector = MoveTemp(Other.DefaultUpVector);
+	ReparamStepsPerSegment = MoveTemp(Other.ReparamStepsPerSegment);
+	bClosedLoop = MoveTemp(Other.bClosedLoop);
+
+	Bounds = MoveTemp(Other.Bounds);
+	LocalBounds = MoveTemp(Other.LocalBounds);
+
+	ControlPointsEntryKeys = MoveTemp(Other.ControlPointsEntryKeys);
+	
+	return *this;
+}
+
 void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline)
 {
 	const TArray<FInterpCurvePoint<FVector>>& SourcePoints = ShouldUseSplineCurves()
@@ -337,6 +383,36 @@ EInterpCurveMode FPCGSplineStruct::GetSplinePointType(int32 Index) const
 	return ShouldUseSplineCurves()
 		? WarninglessSplineCurves().Position.Points[Index].InterpMode.GetValue()
 		: Spline.GetSplinePointType(Index);
+}
+
+const TArray<FName>& FPCGSplineStruct::GetAttributeChannelNames() const
+{
+	if (ShouldUseSplineCurves())
+	{
+		if (!CachedSortedAttributeChannelNames.IsEmpty())
+		{
+			CachedSortedAttributeChannelNames.Empty();
+		}
+	}
+	else if (TArray<FName> Channels = Spline.GetFloatPropertyChannels(); Channels.Num() != CachedSortedAttributeChannelNames.Num())
+	{
+		Channels.Sort([](const FName& A, const FName& B)
+			{ return A.ToString() < B.ToString(); });
+		
+		if (UE::TScopeLock Lock(SpinLock); Channels.Num() != CachedSortedAttributeChannelNames.Num())
+		{
+			CachedSortedAttributeChannelNames = MoveTemp(Channels);
+		}
+	}
+
+	return CachedSortedAttributeChannelNames;
+}
+
+float FPCGSplineStruct::GetAttributeValue(float InputKey, FName ChannelName) const
+{
+	return ShouldUseSplineCurves()
+		? 0.f
+		: Spline.EvaluateAttribute<float>(InputKey, ChannelName);
 }
 
 void FPCGSplineStruct::UpdateSpline()

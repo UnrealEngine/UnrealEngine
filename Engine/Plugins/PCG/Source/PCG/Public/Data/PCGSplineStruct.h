@@ -5,6 +5,7 @@
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "CoreMinimal.h"
+#include "Misc/SpinLock.h"
 #include "Components/SplineComponent.h"
 
 #include "PCGSplineStruct.generated.h"
@@ -55,6 +56,12 @@ struct FPCGSplineStruct
 	UE_API void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys = {});
 	UE_API void ApplyTo(USplineComponent* InSplineComponent) const;
 
+	FPCGSplineStruct() = default;
+	UE_API FPCGSplineStruct(const FPCGSplineStruct& Other);
+	UE_API FPCGSplineStruct(FPCGSplineStruct&& Other);
+	UE_API FPCGSplineStruct& operator=(const FPCGSplineStruct& Other);
+	UE_API FPCGSplineStruct& operator=(FPCGSplineStruct&& Other);
+	
 	FTransform GetTransform() const { return Transform; }
 
 	// Spline-related methods
@@ -78,6 +85,12 @@ struct FPCGSplineStruct
 	
 	UE_API void SetSplinePointType(int32 Index, EInterpCurveMode Type);
 	UE_API EInterpCurveMode GetSplinePointType(int32 Index) const;
+	
+	// Gets a lexicographically sorted list of channel names.
+	UE_API const TArray<FName>& GetAttributeChannelNames() const;
+
+	// Evaluate the specified attribute channel at the specified spline input key.
+	UE_API float GetAttributeValue(float InputKey, FName ChannelName) const;
 	
 	UE_API void UpdateSpline();
 
@@ -156,6 +169,9 @@ protected:
 private:
 	UPROPERTY()
 	FSpline Spline;
+
+	mutable UE::FSpinLock SpinLock;
+	mutable TArray<FName> CachedSortedAttributeChannelNames;
 
 	UE_API bool ShouldUseSplineCurves() const;
 	
