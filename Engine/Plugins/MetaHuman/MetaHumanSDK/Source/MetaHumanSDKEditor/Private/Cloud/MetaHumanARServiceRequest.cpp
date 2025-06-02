@@ -9,12 +9,9 @@
 #include "DNACommon.h"
 #include "DNAReader.h"
 
-// enable this in order to save out a copy of the protobuf payload for requests
-#define DEBUG_SAVE_PROTOBUF_PAYLOAD 0
-#if DEBUG_SAVE_PROTOBUF_PAYLOAD
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#endif // #ifdef DEBUG_SAVE_PROTOBUF_PAYLOAD
 
 THIRD_PARTY_INCLUDES_START
 #pragma warning(disable:4068)
@@ -26,6 +23,13 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutorigServiceRequest, Log, All)
+
+static TAutoConsoleVariable<bool> CVarSaveAutorigProtobuffers(
+	TEXT("MetaHuman.Cloud.Autorig.SaveProtobuffers"),
+	false,
+	TEXT("Enable or disable saving protobuffer contents in project directory"),
+	ECVF_Default
+);
 
 namespace UE::MetaHuman
 {
@@ -169,9 +173,17 @@ metahuman_service_api::Type * Name = new metahuman_service_api::Type
 		FSHA1 Sha1;
 		Sha1.Update(RequestContext->ProtobufPayload.GetData(), RequestContext->ProtobufPayload.NumBytes());
 		const FSHAHash HashedPayload = Sha1.Finalize();
+		const FString HashedPayloadStr = HashedPayload.ToString();
+
+		if( CVarSaveAutorigProtobuffers.GetValueOnAnyThread() )
+		{
+			// save out as <HASH>.pb.bin
+			const FString PayloadSaveName = FPaths::ProjectDir() / (HashedPayloadStr + TEXT(".pb.bin"));
+			FFileHelper::SaveArrayToFile(RequestContext->ProtobufPayload, *PayloadSaveName);
+		}
 
 #define AUTORIGSERVICE_DERIVEDDATA_VER TEXT("UEMHCAR_d9a8188cb4bc41508982c198aabee47d_")
-		FString CacheKey = AUTORIGSERVICE_DERIVEDDATA_VER + HashedPayload.ToString();
+		FString CacheKey = AUTORIGSERVICE_DERIVEDDATA_VER + HashedPayloadStr;
 		FSharedBuffer DNABuffer = TryCacheFetch(CacheKey);
 		if (!DNABuffer.IsNull())
 		{
