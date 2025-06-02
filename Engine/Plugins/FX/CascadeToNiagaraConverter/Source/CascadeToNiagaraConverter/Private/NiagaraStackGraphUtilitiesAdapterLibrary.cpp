@@ -1828,9 +1828,10 @@ void UNiagaraSystemConversionContext::Finalize()
 	System->RequestCompile(false);
 }
 
-UNiagaraEmitterConversionContext* const* UNiagaraSystemConversionContext::FindEmitterConversionContextByName(const FName& EmitterName)
+UNiagaraEmitterConversionContext* UNiagaraSystemConversionContext::FindEmitterConversionContextByName(const FName& EmitterName)
 {
-	return EmitterNameToConversionContextMap.Find(EmitterName);
+	TObjectPtr<UNiagaraEmitterConversionContext>* FoundContext = EmitterNameToConversionContextMap.Find(EmitterName);
+	return FoundContext ? FoundContext->Get() : nullptr;
 }
 
 void UNiagaraEmitterConversionContext::Cleanup()
@@ -1929,17 +1930,13 @@ void UNiagaraEmitterConversionContext::AddRenderer(FString RendererNameString, U
 
 UNiagaraRendererProperties* UNiagaraEmitterConversionContext::FindRenderer(FString RendererNameString)
 {
-	UNiagaraRendererProperties** PropsPtr = RendererNameToStagedRendererPropertiesMap.Find(RendererNameString);
-	if (PropsPtr == nullptr)
-	{
-		return nullptr;
-	}
-	return *PropsPtr;
+	TObjectPtr<UNiagaraRendererProperties>* PropsPtr = RendererNameToStagedRendererPropertiesMap.Find(RendererNameString);
+	return PropsPtr ? PropsPtr->Get() : nullptr;
 }
 
 TArray<UNiagaraRendererProperties*> UNiagaraEmitterConversionContext::GetAllRenderers()
 {
-	TArray<UNiagaraRendererProperties*> OutRendererProperties;
+	TArray<TObjectPtr<UNiagaraRendererProperties>> OutRendererProperties;
 	RendererNameToStagedRendererPropertiesMap.GenerateValueArray(OutRendererProperties);
 	return OutRendererProperties;
 }
@@ -1968,11 +1965,8 @@ void UNiagaraEmitterConversionContext::InternalFinalizeEvents(UNiagaraSystemConv
 		if (EventHandlerAddAction.Mode == ENiagaraEventHandlerAddMode::AddEventAndEventGenerator && bFinalizingFromSystemConversionContext)
 		{
 			const FName& SourceEmitterName = EventHandlerAddAction.AddEventGeneratorOptions.SourceEmitterName;
-			UNiagaraEmitterConversionContext* const* SourceEmitterConversionContextPtr = OwningSystemConversionContext->FindEmitterConversionContextByName(SourceEmitterName);
-			if (SourceEmitterConversionContextPtr != nullptr)
+			if (UNiagaraEmitterConversionContext* SourceEmitterConversionContext = OwningSystemConversionContext->FindEmitterConversionContextByName(SourceEmitterName))
 			{
-				UNiagaraEmitterConversionContext* SourceEmitterConversionContext = *SourceEmitterConversionContextPtr;
-
 				// Enable persistent IDs for the event generator emitter as this is a requisite for events.
 				SourceEmitterConversionContext->Emitter.GetEmitterData()->bRequiresPersistentIDs = true;
 
