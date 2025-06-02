@@ -449,12 +449,9 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 			break;
 
 		case EMediaImageViewerActivePosition::Both:
-			if (!FMath::IsNearlyZero(ABSplitterLocation))
-			{
-				UVRange.SetLowerBound(0.f);
-				UVRange.SetUpperBound(1.f);
-				GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
-			}
+			UVRange.SetLowerBound(0.f);
+			UVRange.SetUpperBound(1.f);
+			GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
 
 			if (!FMath::IsNearlyZero(ABSplitterLocation - 1.f))
 			{
