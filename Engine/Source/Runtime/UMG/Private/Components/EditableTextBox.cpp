@@ -374,6 +374,20 @@ void UEditableTextBox::SetTextOverflowPolicy(ETextOverflowPolicy InOverflowPolic
 	}
 }
 
+void UEditableTextBox::SetWidgetStyle(const FEditableTextBoxStyle& InStyle)
+{
+	WidgetStyle = InStyle;
+	if (MyEditableTextBlock.IsValid())
+	{
+		MyEditableTextBlock->SetStyle(&InStyle);
+	}
+}
+
+const FEditableTextBoxStyle& UEditableTextBox::GetWidgetStyle() const
+{
+	return WidgetStyle;
+}
+
 void UEditableTextBox::HandleOnTextChanged(const FText& InText)
 {
 	if (SetTextInternal(InText))

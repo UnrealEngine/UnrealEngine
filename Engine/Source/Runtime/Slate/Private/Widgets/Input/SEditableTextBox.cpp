@@ -131,6 +131,7 @@ void SEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 	BorderImageReadOnly = &Style->BackgroundImageReadOnly;
 
 	SetTextBlockStyle(&Style->TextStyle);
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 void SEditableTextBox::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)

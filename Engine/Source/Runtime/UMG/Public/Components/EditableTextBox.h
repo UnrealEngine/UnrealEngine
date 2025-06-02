@@ -45,7 +45,7 @@ public:
 public:
 
 	/** The style */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance, meta=(DisplayName="Style", ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category=Appearance, meta=(DisplayName="Style", ShowOnlyInnerProperties))
 	FEditableTextBoxStyle WidgetStyle;
 
 	UE_DEPRECATED(5.1, "Direct access to Hint Text is deprecated. Please use the getter or setter.")
@@ -248,6 +248,10 @@ public:
 	 */
 	UFUNCTION(BlueprintSetter)
 	UMG_API void SetTextOverflowPolicy(ETextOverflowPolicy InOverflowPolicy);
+
+	UMG_API void SetWidgetStyle(const FEditableTextBoxStyle& InStyle);
+
+	UMG_API const FEditableTextBoxStyle& GetWidgetStyle() const;
 
 	UFUNCTION(BlueprintCallable, Category="Widget", meta=(DisplayName="SetForegroundColor (Text Box)"))
 	UMG_API void SetForegroundColor(FLinearColor color);

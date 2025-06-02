@@ -44,6 +44,15 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
+	UE_API void SetTextSize(float TextSize);
+
+	UFUNCTION(BlueprintCallable, Category = "UI Framework")
+	float GetTextSize() const
+	{
+		return TextSize;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
 	UE_API void SetJustification(ETextJustify::Type Justification);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
@@ -71,6 +80,9 @@ private:
 	UE_API void OnRep_TextColor();
 
 	UFUNCTION()
+	UE_API void OnRep_TextSize();
+
+	UFUNCTION()
 	UE_API void OnRep_Justification();
 
 	UFUNCTION()
@@ -83,6 +95,9 @@ protected:
 	{
 	}
 	virtual void SetTextColorToWidget(FLinearColor)
+	{
+	}
+	virtual void SetTextSizeToWidget(float)
 	{
 	}
 	virtual void SetJustificationToWidget(ETextJustify::Type)
@@ -101,6 +116,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_TextColor)
 	FLinearColor TextColor = FLinearColor::Black;
+
+	UPROPERTY(ReplicatedUsing = OnRep_TextSize)
+	float TextSize = 24.0;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Justification)
 	TEnumAsByte<ETextJustify::Type> Justification;
@@ -151,6 +169,7 @@ protected:
 	UE_API virtual void SetJustificationToWidget(ETextJustify::Type) override;
 	UE_API virtual void SetOverflowPolicyToWidget(ETextOverflowPolicy) override;
 	UE_API virtual void SetTextColorToWidget(FLinearColor) override;
+	UE_API virtual void SetTextSizeToWidget(float) override;
 	UE_API virtual void SetShadowOffsetToWidget(FVector2f);
 	UE_API virtual void SetShadowColorToWidget(FLinearColor);
 

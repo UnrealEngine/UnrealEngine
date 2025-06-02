@@ -64,6 +64,16 @@ void UUIFrameworkTextBase::SetTextColor(FLinearColor InTextColor)
 	}
 }
 
+void UUIFrameworkTextBase::SetTextSize(float InTextSize)
+{
+	if (TextSize != InTextSize)
+	{
+		TextSize = InTextSize;
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, TextSize, this);
+		ForceNetUpdate();
+	}
+}
+
 void UUIFrameworkTextBase::SetJustification(ETextJustify::Type InJustification)
 {
 	if (Justification != InJustification)
@@ -89,6 +99,7 @@ void UUIFrameworkTextBase::LocalOnUMGWidgetCreated()
 	SetText(Message);
 	SetTextToWidget(Text);
 	SetTextColorToWidget(TextColor);
+	SetTextSizeToWidget(TextSize);
 	SetJustificationToWidget(Justification);
 	SetOverflowPolicyToWidget(OverflowPolicy);
 }
@@ -108,6 +119,14 @@ void UUIFrameworkTextBase::OnRep_TextColor()
 	if (LocalGetUMGWidget())
 	{
 		SetTextColorToWidget(TextColor);
+	}
+}
+
+void UUIFrameworkTextBase::OnRep_TextSize()
+{
+	if (LocalGetUMGWidget())
+	{
+		SetTextSizeToWidget(TextSize);
 	}
 }
 
@@ -191,6 +210,14 @@ void UUIFrameworkTextBlock::OnRep_ShadowColor()
 void UUIFrameworkTextBlock::SetTextToWidget(const FText& InValue)
 {
 	CastChecked<UTextBlock>(LocalGetUMGWidget())->SetText(InValue);
+}
+
+void UUIFrameworkTextBlock::SetTextSizeToWidget(float InValue)
+{
+	UTextBlock* TextBlock = CastChecked<UTextBlock>(LocalGetUMGWidget());
+	FSlateFontInfo CurrentFontInfo = TextBlock->GetFont();
+	CurrentFontInfo.Size = InValue;
+	TextBlock->SetFont(CurrentFontInfo);
 }
 
 void UUIFrameworkTextBlock::SetTextColorToWidget(FLinearColor InValue)
