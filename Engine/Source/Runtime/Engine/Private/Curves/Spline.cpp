@@ -20,9 +20,9 @@ namespace UE::Spline
 
 int32 GImplementation = 0;
 #if WITH_EDITOR
-static FSimpleMulticastDelegate& GetOnSplineImplementationChanged()
+static FTSSimpleMulticastDelegate& GetOnSplineImplementationChanged()
 {
-	static FSimpleMulticastDelegate OnSplineImplementationChanged;
+	static FTSSimpleMulticastDelegate OnSplineImplementationChanged;
 	return OnSplineImplementationChanged;
 };
 static void SplineImplementationSink(IConsoleVariable*)
