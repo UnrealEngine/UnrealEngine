@@ -80,6 +80,7 @@ namespace uba
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleSpecialApplication();
 		bool HandleGetWrittenFiles(bool isInit, BinaryWriter& writer);
+		void CallSession(MessageType type, bool success);
 
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES
@@ -148,8 +149,8 @@ namespace uba
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_hasExited;
+		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
-		bool m_messageSuccess = true;
 		bool m_echoOn = true;
 		bool m_gotExitMessage = false;
 		bool m_parentReportedExit = false;

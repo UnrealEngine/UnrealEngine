@@ -42,7 +42,7 @@ namespace uba
 
 	enum MessageType : u8
 	{
-		Unused = 0,
+		MessageType_None = 0,
 		#define UBA_PROCESS_MESSAGE(type) MessageType_##type,
 		UBA_PROCESS_MESSAGES
 		#undef UBA_PROCESS_MESSAGE

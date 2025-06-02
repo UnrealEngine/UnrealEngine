@@ -17,6 +17,18 @@
 
 namespace uba
 {
+	const tchar* ToString(MessageType type)
+	{
+		switch (type)
+		{
+			#define UBA_PROCESS_MESSAGE(x) case MessageType_##x: return TC(#x);
+			UBA_PROCESS_MESSAGES
+			#undef UBA_PROCESS_MESSAGE
+		default:
+			return TC("UnknownProcessMessage"); // Should never happen
+		}
+	}
+
 	void SessionClientCreateInfo::Apply(const Config& config)
 	{
 		SessionCreateInfo::Apply(config);
@@ -2074,7 +2086,7 @@ namespace uba
 							if (process.HasFailedMessage()) // If there are failure caused by failed messages we send back for retry
 							{
 								if (session.m_loop)
-									session.SendReturnProcess(rec->handle.GetId(), TC("Failed message"));
+									session.SendReturnProcess(rec->handle.GetId(), StringBuffer<128>().Appendf(TC("Failed message (%s)"), ToString(process.m_firstMessageError)).data);
 								return;
 							}
 						}
