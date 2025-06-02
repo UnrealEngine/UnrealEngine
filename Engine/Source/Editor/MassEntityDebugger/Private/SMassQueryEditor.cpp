@@ -294,7 +294,7 @@ namespace UE::MassDebugger
 						{
 							return InEntry->StructType->GetDisplayNameText();
 						}
-						return LOCTEXT("None", "<None>");
+						return LOCTEXT("NoneFragment", "<None>");
 					})
 				]
 
