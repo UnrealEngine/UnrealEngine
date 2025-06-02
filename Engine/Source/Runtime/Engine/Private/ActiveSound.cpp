@@ -5,6 +5,7 @@
 #include "Misc/App.h"
 #include "AudioDevice.h"
 #include "AudioLinkSettingsAbstract.h"
+#include "Sound/SoundConcurrency.h"
 #include "Sound/SoundCue.h"
 #include "Engine/Engine.h"
 #include "Engine/HitResult.h"

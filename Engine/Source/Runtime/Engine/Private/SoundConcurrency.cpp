@@ -56,6 +56,10 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 {
 }
 
+FSoundConcurrencySettings::FSoundConcurrencySettings()
+{
+}
+
 float FSoundConcurrencySettings::GetVolumeScale() const
 {
 	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);;
@@ -176,6 +180,41 @@ FConcurrencyGroupID FConcurrencyGroup::GenerateNewID()
 {
 	static FConcurrencyGroupID ConcurrencyGroupIDs = 0;
 	return ++ConcurrencyGroupIDs;
+}
+
+const TArray<FActiveSound*>& FConcurrencyGroup::GetActiveSounds() const
+{
+	return ActiveSounds;
+}
+
+FConcurrencyGroupID FConcurrencyGroup::GetGroupID() const
+{
+	return GroupID;
+}
+
+const int32 FConcurrencyGroup::GetNextGeneration() const
+{
+	return ActiveSounds.Num();
+}
+
+const FSoundConcurrencySettings& FConcurrencyGroup::GetSettings() const
+{
+	return Settings;
+}
+
+FConcurrencyObjectID FConcurrencyGroup::GetObjectID() const
+{
+	return ObjectID;
+}
+
+bool FConcurrencyGroup::IsEmpty() const
+{
+	return ActiveSounds.IsEmpty();
+}
+
+bool FConcurrencyGroup::IsFull() const
+{
+	return Settings.MaxCount <= ActiveSounds.Num();
 }
 
 void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)

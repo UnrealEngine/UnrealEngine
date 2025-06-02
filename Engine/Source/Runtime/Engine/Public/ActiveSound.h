@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "WorldCollision.h"
 #include "Sound/SoundAttenuation.h"
 #include "HAL/ThreadSafeBool.h"
@@ -13,7 +12,6 @@
 #include "DSP/VolumeFader.h"
 #include "IAudioExtensionPlugin.h"
 #include "Sound/AudioVolume.h"
-#include "Sound/SoundConcurrency.h"
 #include "Sound/SoundSourceBus.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 
@@ -25,6 +23,7 @@ struct FSoundSubmixSendInfo;
 struct FSoundSourceBusSendInfo;
 struct FWaveInstance;
 class USoundWave;
+class USoundConcurrency;
 struct FListener;
 struct FAttenuationListenerData;
 
