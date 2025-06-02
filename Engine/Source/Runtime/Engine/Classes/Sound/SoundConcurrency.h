@@ -149,20 +149,7 @@ public:
 	  * prior to being removed from a concurrency group.
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
-
-	ENGINE_API void PostSerialize(const FArchive& Ar);
 };
-
-template<>
-struct TStructOpsTypeTraits<FSoundConcurrencySettings>
-	: public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
-{
-	enum
-	{
-		WithPostSerialize = true
-	};
-};
-
 
 UCLASS(BlueprintType, hidecategories=Object, editinlinenew, MinimalAPI)
 class USoundConcurrency : public UObject
