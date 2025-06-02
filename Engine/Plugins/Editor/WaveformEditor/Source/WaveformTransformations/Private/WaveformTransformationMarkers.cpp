@@ -130,7 +130,7 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 
 				if (CuePoint.FrameLength < Markers->MinLoopSize)
 				{
-					CuePoint.FrameLength = FMath::Max(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
+					CuePoint.FrameLength = FMath::Min(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
 				}
 			}
 		}
