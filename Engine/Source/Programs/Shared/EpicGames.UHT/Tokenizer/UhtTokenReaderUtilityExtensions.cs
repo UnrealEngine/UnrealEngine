@@ -13,23 +13,27 @@ namespace EpicGames.UHT.Tokenizer
 	/// </summary>
 	public static class UhtTokenReaderUtilityExtensions
 	{
-		private static readonly HashSet<StringView> s_skipDeclarationWarningStrings = new()
-		{
+		private static readonly HashSet<StringView> s_skipDeclarationWarningStrings =
+		[
 			"GENERATED_BODY",
 			"GENERATED_IINTERFACE_BODY",
 			"GENERATED_UCLASS_BODY",
 			"GENERATED_UINTERFACE_BODY",
 			"GENERATED_USTRUCT_BODY",
-			// Leaving these disabled ATM since they can exist in the code without causing compile issues
-			//"RIGVM_METHOD",
-			//"UCLASS",
-			//"UDELEGATE",
-			//"UENUM",
-			//"UFUNCTION",
-			//"UINTERFACE",
-			//"UPROPERTY",
-			//"USTRUCT",
-		};
+		];
+
+		private static readonly HashSet<StringView> s_skipTypeWarningStrings =
+		[
+			"RIGVM_METHOD",
+			"UCLASS",
+			"UDELEGATE",
+			"UENUM",
+			"UFUNCTION",
+			"UINTERFACE",
+			"UMETA",
+			"UPROPERTY",
+			"USTRUCT",
+		];
 
 		/// <summary>
 		/// Try to parse an optional _API macro
@@ -67,6 +71,14 @@ namespace EpicGames.UHT.Tokenizer
 					if (generateError)
 					{
 						messageSite.LogWarning($"The identifier \'{token.Value}\' was detected in a block being skipped. Was this intentional?");
+					}
+					return true;
+				}
+				if (s_skipTypeWarningStrings.Contains(token.Value))
+				{
+					if (generateError)
+					{
+						messageSite.LogDeprecation($"The identifier \'{token.Value}\' was detected in a block being skipped and is now being flagged. This will be a warning in a future version of Unreal.");
 					}
 					return true;
 				}
