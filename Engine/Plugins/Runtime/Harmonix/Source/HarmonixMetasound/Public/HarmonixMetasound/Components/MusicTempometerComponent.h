@@ -92,7 +92,7 @@ public:
 	FName TempoParameterName_DEPRECATED = "MusicTempo";
 
 	/**
-	 * Deprecated, has moved into structure within MPCParameters
+	 * Parameter names to use for the values in the material parameter collection.
 	 */
 	UPROPERTY(EditAnywhere, Category = "MusicClock")
 	FMusicTempometerMPCParameters MPCParameters;
@@ -105,6 +105,16 @@ public:
 	{
 		UpdateCachedSongPosIfNeeded();
 		return SongPos;
+	}
+
+	/**
+	 * The FSongPos for which the game thread previously issued graphics rendering commands.
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	const FMidiSongPos& GetPreviousFrameSongPos() const
+	{
+		UpdateCachedSongPosIfNeeded();
+		return PreviousFrameSongPos;
 	}
 
 	/**
@@ -300,6 +310,9 @@ private:
 
 	UPROPERTY(BlueprintGetter = GetSongPos, Transient, Category = "MusicClock")
 	mutable FMidiSongPos SongPos;
+
+	UPROPERTY(BlueprintGetter = GetPreviousFrameSongPos, Transient, Category = "MusicClock")
+	mutable FMidiSongPos PreviousFrameSongPos;
 
 	mutable FCriticalSection SongPosUpdateMutex;
 	mutable uint64 LastFrameCounter;

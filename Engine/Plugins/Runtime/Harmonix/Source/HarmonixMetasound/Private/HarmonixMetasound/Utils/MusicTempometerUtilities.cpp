@@ -13,45 +13,70 @@ void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(const 
 	if (InClockComponent)
 	{
 		const FMidiSongPos MidiSongPos = InClockComponent->GetCurrentVideoRenderSongPos();
-		UpdateMaterialParameterCollectionFromSongPos(InWorldContextObject, InOutMaterialParameterCollectionInstance, InMaterialParameterCollection, InMCPParameters, MidiSongPos);
+		UpdateMaterialParameterCollectionFromSongPos(InWorldContextObject, MidiSongPos, MidiSongPos, InMaterialParameterCollection, InMCPParameters, InOutMaterialParameterCollectionInstance);
 	}
 }
-
+	
 void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance, const TObjectPtr<UMaterialParameterCollection>& InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMCPParameters, const FMidiSongPos& InMidiSongPos)
 {
-	// Find a MaterialParameterCollectionInstance to update
-	if (!InOutMaterialParameterCollectionInstance.IsValid())
+	UpdateMaterialParameterCollectionFromSongPos(InWorldContextObject, InMidiSongPos, InMidiSongPos, InMaterialParameterCollection, InMCPParameters, InOutMaterialParameterCollectionInstance);
+}
+
+FMidiSongPos MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(const UMusicClockComponent* InClockComponent, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
+{
+	FMidiSongPos MidiSongPos;
+	if (InClockComponent)
 	{
-		if (InMCPParameters.IsValid())
+		MidiSongPos = InClockComponent->GetCurrentVideoRenderSongPos();
+		UpdateMaterialParameterCollectionFromSongPos(InClockComponent, MidiSongPos, InPreviousFrameMidiSongPos, InMaterialParameterCollection, InMPCParameters, InOutMaterialParameterCollectionInstance);
+	}
+	return MidiSongPos;
+}
+
+void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, const FMidiSongPos& InCurrentFrameMidiSongPos, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
+{
+	// Find a MaterialParameterCollectionInstance to update.
+	UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = InOutMaterialParameterCollectionInstance.Get();
+	if (!MaterialParameterCollectionInstance)
+	{
+		if (InMPCParameters.IsValid() && InWorldContextObject)
 		{
-			if (InWorldContextObject)
+			if (UWorld* World = InWorldContextObject->GetWorld())
 			{
-				if (UWorld* World = InWorldContextObject->GetWorld())
-				{
-					InOutMaterialParameterCollectionInstance = World->GetParameterCollectionInstance(InMaterialParameterCollection);
-				}
+				MaterialParameterCollectionInstance = World->GetParameterCollectionInstance(InMaterialParameterCollection);
+				InOutMaterialParameterCollectionInstance = MaterialParameterCollectionInstance;
 			}
 		}
 
-		if (!InOutMaterialParameterCollectionInstance.IsValid())
+		if (!MaterialParameterCollectionInstance)
 		{
 			return;
 		}
 	}
 
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.SecondsIncludingCountInParameterName, InMidiSongPos.SecondsIncludingCountIn);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.BarsIncludingCountInParameterName, InMidiSongPos.BarsIncludingCountIn);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.BeatsIncludingCountInParameterName, InMidiSongPos.BeatsIncludingCountIn);
+	// Update the parameters for each frame.
+	TTuple<const FMidiSongPos*, const FMusicTempometerMPCParameterNames*> Frames[] = {
+		{ &InCurrentFrameMidiSongPos, &InMPCParameters.CurrentFrameParameterNames },
+		{ &InPreviousFrameMidiSongPos, &InMPCParameters.PreviousFrameParameterNames } };
+	for (auto& Frame : Frames)
+	{
+		const FMidiSongPos& MidiSongPos = *get<0>(Frame);
+		const FMusicTempometerMPCParameterNames& MPCParameterNames = *get<1>(Frame);
 
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.SecondsFromBarOneParameterName, InMidiSongPos.SecondsFromBarOne);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimestampBarParameterName, static_cast<float>(InMidiSongPos.Timestamp.Bar));
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimestampBeatInBarParameterName, InMidiSongPos.Timestamp.Beat);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.SecondsIncludingCountInParameterName, MidiSongPos.SecondsIncludingCountIn);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.BarsIncludingCountInParameterName, MidiSongPos.BarsIncludingCountIn);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.BeatsIncludingCountInParameterName, MidiSongPos.BeatsIncludingCountIn);
 
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.BarProgressParameterName, FMath::Fractional(InMidiSongPos.BarsIncludingCountIn));
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.BeatProgressParameterName, FMath::Fractional(InMidiSongPos.BeatsIncludingCountIn));
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.SecondsFromBarOneParameterName, MidiSongPos.SecondsFromBarOne);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimestampBarParameterName, float(MidiSongPos.Timestamp.Bar));
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimestampBeatInBarParameterName, MidiSongPos.Timestamp.Beat);
 
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimeSignatureNumeratorParameterName, InMidiSongPos.TimeSigNumerator);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimeSignatureDenominatorParameterName, InMidiSongPos.TimeSigDenominator);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TempoParameterName, InMidiSongPos.Tempo);
-	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimestampValidParameterName, InMidiSongPos.IsValid() ? 1.0f : 0.0f);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.BarProgressParameterName, FMath::Fractional(MidiSongPos.BarsIncludingCountIn));
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.BeatProgressParameterName, FMath::Fractional(MidiSongPos.BeatsIncludingCountIn));
+
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimeSignatureNumeratorParameterName, MidiSongPos.TimeSigNumerator);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimeSignatureDenominatorParameterName, MidiSongPos.TimeSigDenominator);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TempoParameterName, MidiSongPos.Tempo);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimestampValidParameterName, MidiSongPos.IsValid() ? 1.0f : 0.0f);
+	}
 }

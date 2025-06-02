@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HarmonixMetasound/Components/MusicTempometerComponent.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Engine/World.h"
 
@@ -20,7 +21,9 @@ void UMusicTempometerComponent::PostLoad()
 	Super::PostLoad();
 
 	// Fix up deprecated properties
-	const FName DeprecatedErroneousName = GetFName();
+	FString DeprecatedErroneousNameString = GetName();
+	DeprecatedErroneousNameString.RemoveFromEnd(TEXT("_GEN_VARIABLE"));
+	FName DeprecatedErroneousName = *DeprecatedErroneousNameString;
 
 	if (UMusicTempometerComponent* DefaultTempometer = GetClass()->GetDefaultObject<UMusicTempometerComponent>())
 	{
@@ -129,17 +132,9 @@ void UMusicTempometerComponent::UpdateCachedSongPos() const
 {
 	LastFrameCounter = GFrameCounter;
 
-	// Cache or clear various FSongPos
-	if (UMusicClockComponent* Clock = GetMutableClockNoMutex())
-	{
-		SongPos = Clock->GetCurrentVideoRenderSongPos();
-	}
-	else
-	{
-		SongPos.Reset();
-	}
+	PreviousFrameSongPos = SongPos;
 
-	MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(GetOwner(), MaterialParameterCollectionInstance, MaterialParameterCollection, MPCParameters, SongPos);
+	SongPos = MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(GetMutableClockNoMutex(), PreviousFrameSongPos, MaterialParameterCollection, MPCParameters, MaterialParameterCollectionInstance);
 }
 
 void UMusicTempometerComponent::UpdateCachedSongPosIfNeeded() const
