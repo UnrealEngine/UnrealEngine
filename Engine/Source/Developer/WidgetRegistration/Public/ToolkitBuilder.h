@@ -23,6 +23,8 @@ struct FToolkitSections
 	TSharedPtr<STextBlock> ToolWarningArea = nullptr;
 	TSharedPtr<SWidget> ToolPresetArea = nullptr;
 	TSharedPtr<IDetailsView> DetailsView = nullptr;
+	TSharedPtr<SWidget> ToolHeader = nullptr;
+	TSharedPtr<SWidget> Header = nullptr;
 	TSharedPtr<SWidget> Footer = nullptr;
 };
 

@@ -490,6 +490,17 @@ void FToolkitBuilder::UpdateContentForCategory( FName InActiveCategoryName, FTex
 			ToolkitSections->ModeWarningArea->AsShared()
 		];
 	}
+
+	if (ToolkitSections->Header)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		[
+			ToolkitSections->Header->AsShared()
+		];
+	}
 	
 	MainContentVerticalBox->AddSlot()
 	.AutoHeight()
@@ -554,6 +565,17 @@ void FToolkitBuilder::UpdateContentForCategory( FName InActiveCategoryName, FTex
 		.Padding(5)
 		[
 			ToolkitSections->ToolWarningArea->AsShared()
+		];
+	}
+
+	if (ToolkitSections->ToolHeader)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		[
+			ToolkitSections->ToolHeader->AsShared()
 		];
 	}
 
