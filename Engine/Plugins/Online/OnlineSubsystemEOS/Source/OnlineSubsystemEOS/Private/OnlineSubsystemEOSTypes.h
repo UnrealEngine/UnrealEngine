@@ -24,7 +24,6 @@
 
 class FOnlineSubsystemEOS;
 
-#define EOSPLUS_ID_SEPARATOR TEXT("_+_")
 #define EOS_ID_SEPARATOR TEXT("|")
 #define ID_HALF_BYTE_SIZE 16
 #define EOS_ID_BYTE_SIZE (ID_HALF_BYTE_SIZE * 2)

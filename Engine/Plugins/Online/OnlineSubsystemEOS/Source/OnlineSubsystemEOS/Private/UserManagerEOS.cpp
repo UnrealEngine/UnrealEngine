@@ -2607,17 +2607,12 @@ void FUserManagerEOS::RemoveLocalUser(int32 LocalUserNum)
 
 FUniqueNetIdPtr FUserManagerEOS::CreateUniquePlayerId(uint8* Bytes, int32 Size)
 {
-	// If we're passed an EOSPlus id, the first EOS_ID_BYTE_SIZE bytes are the EAS|EOS part we care about.
-	Size = FMath::Min(Size, EOS_ID_BYTE_SIZE);
 	return FUniqueNetIdEOSRegistry::FindOrAdd(Bytes, Size);
 }
 
 FUniqueNetIdPtr FUserManagerEOS::CreateUniquePlayerId(const FString& InStr)
 {
-	FString NetIdStr = InStr;
-	// If we're passed an EOSPlus id, remove the platform id and separator.
-	NetIdStr.Split(EOSPLUS_ID_SEPARATOR, nullptr, &NetIdStr);
-	return FUniqueNetIdEOSRegistry::FindOrAdd(NetIdStr);
+	return FUniqueNetIdEOSRegistry::FindOrAdd(InStr);
 }
 
 ELoginStatus::Type FUserManagerEOS::GetLoginStatus(int32 LocalUserNum) const
@@ -3610,7 +3605,7 @@ bool FUserManagerEOS::HandleFriendsExec(UWorld* InWorld, const TCHAR* Cmd, FOutp
 #if !UE_BUILD_SHIPPING
 
 	bool bWasHandled = true;
-	if (FParse::Command(&Cmd, TEXT("ReadFriendsList"))) /* ONLINE (EOS if using EOSPlus) FRIENDS ReadFriendsList 0 default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
+	if (FParse::Command(&Cmd, TEXT("ReadFriendsList"))) /* ONLINE FRIENDS ReadFriendsList 0 default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
 	{
 		int LocalUserNum = FCString::Atoi(*FParse::Token(Cmd, false));
 
@@ -3618,7 +3613,7 @@ bool FUserManagerEOS::HandleFriendsExec(UWorld* InWorld, const TCHAR* Cmd, FOutp
 
 		ReadFriendsList(LocalUserNum, FriendsList, FOnReadFriendsListComplete());
 	}
-	else if (FParse::Command(&Cmd, TEXT("GetFriendsList"))) /* ONLINE (EOS if using EOSPlus) FRIENDS GetFriendsList 0 default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
+	else if (FParse::Command(&Cmd, TEXT("GetFriendsList"))) /* ONLINE FRIENDS GetFriendsList 0 default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
 	{
 		int LocalUserNum = FCString::Atoi(*FParse::Token(Cmd, false));
 
@@ -3647,7 +3642,7 @@ bool FUserManagerEOS::HandleFriendsExec(UWorld* InWorld, const TCHAR* Cmd, FOutp
 			}
 		}
 	}
-	else if (FParse::Command(&Cmd, TEXT("GetFriend"))) /* ONLINE (EOS if using EOSPlus) FRIENDS GetFriend 0 "FriendUserId|FullStr" default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
+	else if (FParse::Command(&Cmd, TEXT("GetFriend"))) /* ONLINE FRIENDS GetFriend 0 "FriendUserId|FullStr" default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
 	{
 		int LocalUserNum = FCString::Atoi(*FParse::Token(Cmd, false));
 
@@ -3671,7 +3666,7 @@ bool FUserManagerEOS::HandleFriendsExec(UWorld* InWorld, const TCHAR* Cmd, FOutp
 			UE_LOG_ONLINE_FRIEND(Log, TEXT("\t\t bHasVoiceSupport (%s)"), Presence.bHasVoiceSupport ? TEXT("true") : TEXT("false"));
 		}
 	}
-	else if (FParse::Command(&Cmd, TEXT("IsFriend"))) /* ONLINE (EOS if using EOSPlus) FRIENDS IsFriend 0 "FriendUserId|FullStr" default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
+	else if (FParse::Command(&Cmd, TEXT("IsFriend"))) /* ONLINE FRIENDS IsFriend 0 "FriendUserId|FullStr" default/onlinePlayers/inGamePlayers/inGameAndSessionPlayers */
 	{
 		int LocalUserNum = FCString::Atoi(*FParse::Token(Cmd, false));
 

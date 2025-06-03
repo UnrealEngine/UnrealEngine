@@ -384,7 +384,7 @@ bool FOnlineLeaderboardsEOS::HandleLeaderboardsExec(UWorld* InWorld, const TCHAR
 #if !UE_BUILD_SHIPPING
 	bool bWasHandled = true;
 
-	if (FParse::Command(&Cmd, TEXT("ReadLeaderboards"))) /* ONLINE (EOS if using EOSPlus) LEADERBOARDS ReadLeaderboards LocalUserNum=0 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
+	if (FParse::Command(&Cmd, TEXT("ReadLeaderboards"))) /* ONLINE LEADERBOARDS ReadLeaderboards LocalUserNum=0 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
 	{
 		int LocalUserNum;
 		FParse::Value(Cmd, TEXT("LocalUserNum="), LocalUserNum);
@@ -411,7 +411,7 @@ bool FOnlineLeaderboardsEOS::HandleLeaderboardsExec(UWorld* InWorld, const TCHAR
 
 		ReadLeaderboards({ NetIdPtr.ToSharedRef() }, ReadRef);
 	}
-	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsForFriends"))) /* ONLINE (EOS if using EOSPlus) LEADERBOARDS ReadLeaderboardsForFriends LocalUserNum=0 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
+	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsForFriends"))) /* ONLINE LEADERBOARDS ReadLeaderboardsForFriends LocalUserNum=0 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
 	{
 		int LocalUserNum;
 		FParse::Value(Cmd, TEXT("LocalUserNum="), LocalUserNum);
@@ -437,7 +437,7 @@ bool FOnlineLeaderboardsEOS::HandleLeaderboardsExec(UWorld* InWorld, const TCHAR
 
 		ReadLeaderboardsForFriends(LocalUserNum, ReadRef);
 	}
-	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsAroundRank"))) /* ONLINE (EOS if using EOSPlus) LEADERBOARDS ReadLeaderboardsAroundRank Rank=1 Range=10 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
+	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsAroundRank"))) /* ONLINE LEADERBOARDS ReadLeaderboardsAroundRank Rank=1 Range=10 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
 	{
 		int Rank;
 		FParse::Value(Cmd, TEXT("Rank="), Rank);
@@ -465,7 +465,7 @@ bool FOnlineLeaderboardsEOS::HandleLeaderboardsExec(UWorld* InWorld, const TCHAR
 
 		ReadLeaderboardsAroundRank(Rank, Range, ReadRef);
 	}
-	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsAroundUser"))) /* ONLINE (EOS if using EOSPlus) LEADERBOARDS ReadLeaderboardsAroundUser LocalUserNum=0 Range=10 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
+	else if (FParse::Command(&Cmd, TEXT("ReadLeaderboardsAroundUser"))) /* ONLINE LEADERBOARDS ReadLeaderboardsAroundUser LocalUserNum=0 Range=10 LeaderboardName=Deaths SortedColumn=Deaths DataType=Int32 */
 	{
 		int LocalUserNum;
 		FParse::Value(Cmd, TEXT("LocalUserNum="), LocalUserNum);

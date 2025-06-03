@@ -5154,7 +5154,7 @@ bool FOnlineSessionEOS::HandleSessionExec(UWorld* InWorld, const TCHAR* Cmd, FOu
 #if !UE_BUILD_SHIPPING
 	bool bWasHandled = true;
 
-	if (FParse::Command(&Cmd, TEXT("FindFriendSession"))) /* ONLINE (EOS if using EOSPlus) SESSION FindFriendSession LocalUserNum=0 FriendListName=default FriendIndex=0 */
+	if (FParse::Command(&Cmd, TEXT("FindFriendSession"))) /* ONLINE SESSION FindFriendSession LocalUserNum=0 FriendListName=default FriendIndex=0 */
 	{
 		int LocalUserNum = 0;
 		FParse::Value(Cmd, TEXT("LocalUserNum="), LocalUserNum);

@@ -23,18 +23,6 @@
 				"LinuxArm64",
 				"Android"
 			]
-		},
-		{
-			"Name": "OnlineSubsystemEOSPlus",
-			"Type": "Runtime",
-			"LoadingPhase": "None",
-			"PlatformAllowList": [
-				"Win64",
-				"Mac",
-				"Linux",
-				"LinuxArm64",
-				"Android"
-			]
 		}
 	],
 	"Plugins": [
