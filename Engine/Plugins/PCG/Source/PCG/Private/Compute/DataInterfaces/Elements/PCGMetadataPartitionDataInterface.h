@@ -32,6 +32,7 @@ class UPCGMetaDataPartitionDataProvider : public UPCGComputeDataProvider
 
 public:
 	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	//~ End UPCGComputeDataProvider Interface
 
@@ -42,35 +43,21 @@ public:
 	//~ End UComputeDataProvider Interface
 
 public:
-	UPROPERTY()
-	TObjectPtr<const UPCGComputeKernel> Kernel;
-
-	UPROPERTY()
 	int32 PartitionAttributeId = INDEX_NONE;
 
-	UPROPERTY()
-	int32 NumInputData = 0;
+	int32 NumInputData = INDEX_NONE;
 
-	UPROPERTY()
-	uint32 NumPartitions = 0;
+	TArray<int32> MaxAttributeValuePerInputData;
 
-	UPROPERTY()
-	int32 MaxAttributeValue = INDEX_NONE;
+	TArray<TArray<int32>> UniqueStringKeyValuesPerInputData;
 
-	UPROPERTY()
-	TArray<int32> UniqueStringKeyValues;
+	TArray<int32> AnalysisDataIndices;
 };
 
 class FPCGMetaDataPartitionProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGMetaDataPartitionProviderProxy(int32 InPartitionAttributeId, int32 InNumInputData, uint32 InNumPartitions, int32 InMaxAttributeValue, TArray<int32> InUniqueStringKeyValues)
-		: PartitionAttributeId(InPartitionAttributeId)
-		, NumInputData(InNumInputData)
-		, NumPartitions(InNumPartitions)
-		, MaxAttributeValue(InMaxAttributeValue)
-		, UniqueStringKeyValues(MoveTemp(InUniqueStringKeyValues))
-	{}
+	FPCGMetaDataPartitionProviderProxy(int32 InPartitionAttributeId, int32 InNumInputData, TArray<TArray<int32>> InUniqueStringKeyValuesPerInputData);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -83,14 +70,13 @@ protected:
 
 	int32 PartitionAttributeId = INDEX_NONE;
 
-	uint32 NumInputData = 0;
+	int32 NumInputData = INDEX_NONE;
 
-	uint32 NumPartitions = 0;
+	int32 NumPartitions = INDEX_NONE;
 
-	int32 MaxAttributeValue = INDEX_NONE;
+	TArray<TArray<int32>> UniqueStringKeyValuesPerInputData;
 
-	TArray<int32> UniqueStringKeyValues;
+	FRDGBufferSRVRef AttributeValueToOutputDataIndexSRV = nullptr;
 
-	FRDGBufferRef AttributeValueToPartitionIndex = nullptr;
-	FRDGBufferSRVRef AttributeValueToPartitionIndexSRV = nullptr;
+	FRDGBufferUAVRef WriteCountersUAV = nullptr;
 };

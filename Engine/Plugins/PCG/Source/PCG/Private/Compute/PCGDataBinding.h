@@ -126,6 +126,9 @@ public:
 	/** Helper to get index in input data collection of the first data item for the given kernel and input pin label. */
 	int32 GetFirstInputDataIndex(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
 
+	/** Returns indices of data in the input data collection arriving on the given kernel pin. */
+	TArray<int32> GetPinInputDataIndices(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
+
 	/** If there is a GPU proxy at the given index of the input data collection, triggers a readback and replaces the data item with CPU data if readback succeeds.
 	* Returns false while readback is in progress.
 	*/

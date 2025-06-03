@@ -22,22 +22,15 @@ void PCGMetadataPartitionCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 
 	if (In_IsPointRemoved(In_DataIndex, In_ElementIndex))
 	{
+		// Don't need to remove output point as we're appending points to the buffer below.
 		return;
 	}
 
 	const int PartitionAttributeId = MetadataPartition_GetPartitionAttributeId();
-	const int NumPartitions = MetadataPartition_GetNumPartitions();
-	
-	const int PartitionValueKey = In_GetStringKey(In_DataIndex, In_ElementIndex, PartitionAttributeId);
+	const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, PartitionAttributeId);
 
-	const int PartitionIndex = MetadataPartition_GetPartitionIndex(PartitionValueKey);
-
-	const uint Out_DataIndex = In_DataIndex * NumPartitions + PartitionIndex;
-	const int Out_ElementIndex = Out_AddToElementCounterInternal(Out_DataIndex, 1);
-	if (Out_ElementIndex == -1)
-	{
-		return;
-	}
+	uint Out_DataIndex, Out_ElementIndex;
+	MetadataPartition_GetOutputIndices(In_DataIndex, AttributeValue, Out_DataIndex, Out_ElementIndex);
 
 	// Write output point.
 	PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, Out_DataIndex, Out_ElementIndex, In_DataIndex, In_ElementIndex);

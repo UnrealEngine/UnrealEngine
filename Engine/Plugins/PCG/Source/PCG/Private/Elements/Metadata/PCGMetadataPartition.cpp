@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Elements/Metadata/PCGMetadataPartitionKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGHelpers.h"
@@ -59,17 +60,32 @@ void UPCGMetadataPartitionSettings::PostLoad()
 #if WITH_EDITOR
 void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
+	if (PartitionAttributeSelectors.IsEmpty())
+	{
+		ensure(false);
+		return;
+	}
+
 	FPCGComputeKernelParams KernelParams;
 	KernelParams.Settings = this;
 	KernelParams.bLogDescriptions = bDumpDataDescriptions;
 
-	UPCGMetadataPartitionKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionKernel>(InObjectOuter);
-	Kernel->Initialize(KernelParams);
-	OutKernels.Add(Kernel);
+	UPCGMetadataPartitionKernel* PartitionKernel = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionKernel>(InObjectOuter);
+	PartitionKernel->Initialize(KernelParams);
+	OutKernels.Add(PartitionKernel);
 
 	// Connect node pins to kernel pins
-	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
-	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(PartitionKernel, PCGPinConstants::DefaultInputLabel));
+	OutEdges.Emplace(FPCGPinReference(PartitionKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+
+	UPCGCountUniqueAttributeValuesKernel* CountKernel = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesKernel>(InObjectOuter);
+	CountKernel->Initialize(KernelParams);
+	CountKernel->SetAttributeName(PartitionAttributeSelectors[0].GetAttributeName());
+	CountKernel->SetEmitPerDataCounts(true);
+	OutKernels.Add(CountKernel);
+
+	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(CountKernel, PCGPinConstants::DefaultInputLabel));
+	OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PartitionKernel, PCGMetadataPartitionConstants::ElementCountsPinLabel));
 }
 
 void UPCGMetadataPartitionSettings::ApplyDeprecation(UPCGNode* InOutNode)

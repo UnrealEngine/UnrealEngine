@@ -32,12 +32,6 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetSupportedInputs(TArray<FSha
 		.AddReturnType(EShaderFundamentalType::Int);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("CountUniqueValues_GetValueIndex"))
-		.AddReturnType(EShaderFundamentalType::Uint)
-		.AddParam(EShaderFundamentalType::Uint) // InOutputDataIndex
-		.AddParam(EShaderFundamentalType::Uint); // InAttributeValue
-
-	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CountUniqueValues_GetEmitPerDataCounts"))
 		.AddReturnType(EShaderFundamentalType::Bool);
 }
@@ -47,7 +41,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGCountUniqueAttributeValuesDataInterfaceParamet
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
 	SHADER_PARAMETER(uint32, EmitPerDataCounts)
-	SHADER_PARAMETER(int32, MaxAttributeValueAcrossAllData)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGCountUniqueAttributeValuesDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -67,7 +60,6 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"int {DataInterfaceName}_OutputValueAttributeId;\n"
 		"int {DataInterfaceName}_OutputCountAttributeId;\n"
 		"uint {DataInterfaceName}_EmitPerDataCounts;\n"
-		"int {DataInterfaceName}_MaxAttributeValueAcrossAllData;\n"
 		"\n"
 		"int CountUniqueValues_GetAttributeToCountId_{DataInterfaceName}()\n"
 		"{\n"
@@ -82,11 +74,6 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"int CountUniqueValues_GetOutputCountAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_OutputCountAttributeId;\n"
-		"}\n"
-		"\n"
-		"uint CountUniqueValues_GetValueIndex_{DataInterfaceName}(uint InOutputDataIndex, int InAttributeValue)\n"
-		"{\n"
-		"	return (uint)( (int)InOutputDataIndex * {DataInterfaceName}_MaxAttributeValueAcrossAllData + InAttributeValue );\n"
 		"}\n"
 		"\n"
 		"bool CountUniqueValues_GetEmitPerDataCounts_{DataInterfaceName}()\n"
@@ -170,16 +157,6 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		}
 	}
 
-	MaxAttributeValueAcrossAllData = INDEX_NONE;
-
-	for (const TArray<int32>& UniqueStringKeyValues : UniqueStringKeyValuesPerOutputData)
-	{
-		for (int32 Value : UniqueStringKeyValues)
-		{
-			MaxAttributeValueAcrossAllData = FMath::Max(MaxAttributeValueAcrossAllData, Value);
-		}
-	}
-
 	return true;
 }
 
@@ -187,7 +164,6 @@ FComputeDataProviderRenderProxy* UPCGCountUniqueAttributeValuesDataProvider::Get
 {
 	FPCGCountUniqueAttributeValuesProviderProxy::FCountUniqueValuesData_RenderThread Data;
 	Data.AttributeToCountId = AttributeToCountId;
-	Data.MaxAttributeValueAcrossAllData = MaxAttributeValueAcrossAllData;
 	Data.OutputValueAttributeId = OutputValueAttributeId;
 	Data.OutputCountAttributeId = OutputCountAttributeId;
 	Data.bEmitPerDataCounts = bEmitPerDataCounts;
@@ -203,7 +179,6 @@ void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 	OutputValueAttributeId = INDEX_NONE;
 	OutputCountAttributeId = INDEX_NONE;
 	bEmitPerDataCounts = true;
-	MaxAttributeValueAcrossAllData = INDEX_NONE;
 
 	Super::Reset();
 }
@@ -224,6 +199,5 @@ void FPCGCountUniqueAttributeValuesProviderProxy::GatherDispatchData(FDispatchDa
 		Parameters.OutputValueAttributeId = Data.OutputValueAttributeId;
 		Parameters.OutputCountAttributeId = Data.OutputCountAttributeId;
 		Parameters.EmitPerDataCounts = Data.bEmitPerDataCounts ? 1u : 0u;
-		Parameters.MaxAttributeValueAcrossAllData = Data.MaxAttributeValueAcrossAllData + 1;
 	}
 }

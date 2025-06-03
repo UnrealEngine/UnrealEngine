@@ -12,6 +12,10 @@ namespace PCGCountUniqueAttributeValuesConstants
 	const FName ValueCountAttributeName = TEXT("UniqueValueCount");
 }
 
+/**
+* Counts how many unique values of a string key attribute are present in an input data collection. Output attribute set is a table of unique string key
+* values and corresponding counts. Can output an attribute set per input data, or a single attribute set that counts across all data.
+*/
 UCLASS()
 class UPCGCountUniqueAttributeValuesKernel : public UPCGComputeKernel
 {

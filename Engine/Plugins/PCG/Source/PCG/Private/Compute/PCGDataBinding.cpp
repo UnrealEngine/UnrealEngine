@@ -281,6 +281,31 @@ int32 UPCGDataBinding::GetFirstInputDataIndex(const UPCGComputeKernel* InKernel,
 	return FirstDataIndex;
 }
 
+TArray<int32> UPCGDataBinding::GetPinInputDataIndices(const UPCGComputeKernel* InKernel, FName InPinLabel) const
+{
+	TArray<int32> PinDataIndices;
+
+	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
+
+	if (ensure(BindingIndex != INDEX_NONE))
+	{
+		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
+		{
+			PinDataIndices.Reserve(InputDataCollection.TaggedData.Num());
+
+			for (int32 DataIndex = 0; DataIndex < InputDataCollection.TaggedData.Num(); ++DataIndex)
+			{
+				if (InputDataCollection.TaggedData[DataIndex].Pin == *VirtualLabel)
+				{
+					PinDataIndices.Add(DataIndex);
+				}
+			}
+		}
+	}
+
+	return PinDataIndices;
+}
+
 bool UPCGDataBinding::ReadbackInputDataToCPU(int32 InInputDataIndex)
 {
 	const UPCGProxyForGPUData* DataWithGPUSupport = InputDataCollection.TaggedData.IsValidIndex(InInputDataIndex) ? Cast<UPCGProxyForGPUData>(InputDataCollection.TaggedData[InInputDataIndex].Data) : nullptr;

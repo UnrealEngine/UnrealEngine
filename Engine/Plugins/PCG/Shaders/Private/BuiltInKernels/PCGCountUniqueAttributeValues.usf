@@ -47,14 +47,17 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 		const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
 
-		const uint Out_DataIndex = CountUniqueValues_GetEmitPerDataCounts() ? In_DataIndex : 0;
-		const uint Out_ElementIndex = CountUniqueValues_GetValueIndex(Out_DataIndex, AttributeValue);
-
-		if (Out_ElementIndex == (uint)-1)
+		if (AttributeValue < 0)
 		{
-			// Should not happen.
+			// Should not happen (0 is null/empty string, negative is invalid).
 			return;
 		}
+
+		// If not outputting per-data counts, then all counters are aggregated on a single data.
+		const uint Out_DataIndex = CountUniqueValues_GetEmitPerDataCounts() ? In_DataIndex : 0;
+
+		// Always one bucket per attribute value.
+		const uint Out_ElementIndex = AttributeValue;
 
 		const int OutputCountAttributeId = CountUniqueValues_GetOutputCountAttributeId();
 

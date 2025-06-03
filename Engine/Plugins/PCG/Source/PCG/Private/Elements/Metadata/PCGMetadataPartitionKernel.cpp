@@ -4,9 +4,12 @@
 
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
+#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/Elements/PCGMetadataPartitionDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
@@ -44,14 +47,14 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 		FPCGKernelAttributeDesc AttributeDesc;
 		bool bConflictingTypesInData = false;
 		bool bPresentOnAllData = false;
-		const bool bAttributePresent = InputDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData, bPresentOnAllData);
+		InputDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData, bPresentOnAllData);
 
-		if (!bAttributePresent)
+		if (!bPresentOnAllData)
 		{
 			if (!InputDesc->DataDescs.IsEmpty())
 			{
 				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
-					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."),
+					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present on all incoming data."),
 					FText::FromName(AttributeName)));
 			}
 
@@ -95,29 +98,96 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputPinDesc));
 
-	const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
+	if (InputPinDesc.DataDescs.IsEmpty())
+	{
+		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetadataPartitionKernel: No analysis data found from count kernel."));
+		return true;
+	}
+
+	const TArray<int32> AnalysisDataIndices = InBinding->GetPinInputDataIndices(this, PCGMetadataPartitionConstants::ElementCountsPinLabel);
+
+	if (AnalysisDataIndices.Num() != InputPinDesc.DataDescs.Num())
+	{
+		UE_LOG(LogPCG, Error, TEXT("UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d)."),
+			AnalysisDataIndices.Num(), InputPinDesc.DataDescs.Num());
+		return true;
+	}
+
+	if (AnalysisDataIndices.IsEmpty())
+	{
+		return true;
+	}
+
+	bool bAllReadBack = true;
+
+	for (int32 AnalysisDataIndex : AnalysisDataIndices)
+	{
+		// Readback analysis data - poll until readback complete (return true).
+		if (!InBinding->ReadbackInputDataToCPU(AnalysisDataIndex))
+		{
+			bAllReadBack = false;
+		}
+	}
+
+	if (!bAllReadBack)
+	{
+		return false;
+	}
 
 	FPCGDataCollectionDesc PinDesc;
 
-	// Emit a point data for each potential partition.
-	if (PartitionAttributeId != INDEX_NONE)
+	for (int32 AnalysisDataIndex : AnalysisDataIndices)
 	{
-		TArray<int32> UniqueStringKeyValues;
-		InputPinDesc.GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
+		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
-		for (const FPCGDataDesc& InputData : InputPinDesc.DataDescs)
+		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
+
+		TArray<uint32> AttributeValueToCount;
+
+		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
 		{
-			// Before execution we don't know what string key value each attribute has, so we have to assume worst case - could be up to N points in M partitions.
-			for (int32 StringKeyValue : UniqueStringKeyValues)
-			{
-				FPCGDataDesc& Desc = PinDesc.DataDescs.Add_GetRef(InputData);
+			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
 
-				// Set the unique string keys to reflect the partition operation.
-				for (FPCGKernelAttributeDesc& AttrDesc : Desc.AttributeDescs)
+			const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
+
+			AttributeValueToCount.Reserve(NumElements);
+
+			// TODO: Range based get would scale better.
+			for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+			{
+				AttributeValueToCount.Add(CountAttribute->GetValue(MetadataKey));
+			}
+		}
+		else
+		{
+			UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+
+			if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+			{
+				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+			}
+
+			return true;
+		}
+
+		const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
+
+		for (int32 Value = 0; Value < AttributeValueToCount.Num(); ++Value)
+		{
+			if (AttributeValueToCount[Value] > 0)
+			{
+				FPCGDataDesc& DataDesc = PinDesc.DataDescs.Emplace_GetRef();
+				DataDesc.Type = EPCGDataType::Point;
+				DataDesc.ElementCount = AttributeValueToCount[Value];
+				DataDesc.AttributeDescs.Append(InputPinDesc.DataDescs[0].AttributeDescs);
+
+				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
-					if (AttrDesc.AttributeId == PartitionAttributeId)
+					if (AttributeDesc.AttributeId == PartitionAttributeId)
 					{
-						AttrDesc.SetStringKeys(MakeArrayView(&StringKeyValue, 1));
+						// By definition each data emitted by the partition node will have a single value for this attribute.
+						AttributeDesc.SetStringKeys(MakeConstArrayView(&Value, 1));
 						break;
 					}
 				}
@@ -132,13 +202,14 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	}
 
 	OutDataDesc = MoveTemp(PinDesc);
+
 	return true;
 }
 
 int UPCGMetadataPartitionKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	const FPCGDataCollectionDesc* InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
-	return ensure(InputPinDesc) ? InputPinDesc->ComputeDataElementCount(EPCGDataType::Point) : 0;
+	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
+	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeDataElementCount(EPCGDataType::Point) : 0;
 }
 
 #if WITH_EDITOR
@@ -184,6 +255,7 @@ void UPCGMetadataPartitionKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttrib
 void UPCGMetadataPartitionKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
 	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	OutPins.Emplace(PCGMetadataPartitionConstants::ElementCountsPinLabel, EPCGDataType::Param);
 }
 
 void UPCGMetadataPartitionKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const

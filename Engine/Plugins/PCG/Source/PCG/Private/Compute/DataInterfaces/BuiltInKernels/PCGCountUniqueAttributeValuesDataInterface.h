@@ -61,8 +61,6 @@ public:
 	int32 OutputCountAttributeId = INDEX_NONE;
 
 	bool bEmitPerDataCounts = true;
-
-	int32 MaxAttributeValueAcrossAllData = INDEX_NONE;
 };
 
 class FPCGCountUniqueAttributeValuesProviderProxy : public FComputeDataProviderRenderProxy
@@ -74,7 +72,6 @@ public:
 		int32 OutputValueAttributeId = INDEX_NONE;
 		int32 OutputCountAttributeId = INDEX_NONE;
 		bool bEmitPerDataCounts = true;
-		int32 MaxAttributeValueAcrossAllData = INDEX_NONE;
 	};
 
 	FPCGCountUniqueAttributeValuesProviderProxy(FCountUniqueValuesData_RenderThread InData)

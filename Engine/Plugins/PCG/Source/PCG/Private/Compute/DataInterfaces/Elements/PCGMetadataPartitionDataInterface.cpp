@@ -2,8 +2,11 @@
 
 #include "PCGMetadataPartitionDataInterface.h"
 
+#include "PCGParamData.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Elements/Metadata/PCGMetadataPartitionKernel.h"
 
@@ -23,26 +26,18 @@ void UPCGMetadataPartitionDataInterface::GetSupportedInputs(TArray<FShaderFuncti
 		.AddReturnType(EShaderFundamentalType::Int);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MetadataPartition_GetNumPartitions"))
-		.AddReturnType(EShaderFundamentalType::Uint);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MetadataPartition_GetPartitionIndex"))
-		.AddReturnType(EShaderFundamentalType::Uint)
-		.AddParam(EShaderFundamentalType::Uint); // InAttributeValue
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MetadataPartition_GetElementIndexToWriteTo"))
-		.AddReturnType(EShaderFundamentalType::Uint)
-		.AddParam(EShaderFundamentalType::Int) // InInputDataIndex
-		.AddParam(EShaderFundamentalType::Uint) // InPartitionIndex
-		.AddParam(EShaderFundamentalType::Uint); // InNumPartitions
+		.SetName(TEXT("MetadataPartition_GetOutputIndices"))
+		.AddParam(EShaderFundamentalType::Uint) // InInputDataIndex
+		.AddParam(EShaderFundamentalType::Int) // InAttributeValue
+		.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutDataIndex
+		.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out); // OutElementIndex
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGMetadataPartitionDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, PartitionAttributeId)
-	SHADER_PARAMETER(uint32, NumPartitions)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, AttributeValueToPartitionIndex)
+	SHADER_PARAMETER(int32, NumPartitions)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, AttributeValueToOutputDataIndex)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, WriteCounters)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGMetadataPartitionDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -58,25 +53,29 @@ void UPCGMetadataPartitionDataInterface::GetHLSL(FString& OutHLSL, FString const
 	};
 
 	OutHLSL += FString::Format(TEXT(
-		"StructuredBuffer<uint> {DataInterfaceName}_AttributeValueToPartitionIndex;\n"
+		"StructuredBuffer<int> {DataInterfaceName}_AttributeValueToOutputDataIndex;\n"
 		"int {DataInterfaceName}_PartitionAttributeId;\n"
-		"uint {DataInterfaceName}_NumPartitions;\n"
+		"int {DataInterfaceName}_NumPartitions;\n"
+		"RWStructuredBuffer<uint> {DataInterfaceName}_WriteCounters;\n"
 		"\n"
 		"int MetadataPartition_GetPartitionAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_PartitionAttributeId;\n"
 		"}\n"
 		"\n"
-		"uint MetadataPartition_GetNumPartitions_{DataInterfaceName}()\n"
+		"int MetadataPartition_GetOutputDataIndex_{DataInterfaceName}(uint InInputDataIndex, int InAttributeValue)\n"
 		"{\n"
-		"	return {DataInterfaceName}_NumPartitions;\n"
+		"	const int TableIndex = {DataInterfaceName}_NumPartitions * (int)InInputDataIndex + InAttributeValue;"
+		"	return {DataInterfaceName}_AttributeValueToOutputDataIndex[TableIndex];\n"
 		"}\n"
 		"\n"
-		"uint MetadataPartition_GetPartitionIndex_{DataInterfaceName}(int InAttributeValue)\n"
+		"void MetadataPartition_GetOutputIndices_{DataInterfaceName}(uint InInputDataIndex, int InAttributeValue, out uint OutDataIndex, out uint OutElementIndex)\n"
 		"{\n"
-		"	return {DataInterfaceName}_AttributeValueToPartitionIndex[InAttributeValue];\n"
+		"	const int CounterIndex = (int)InInputDataIndex * {DataInterfaceName}_NumPartitions + InAttributeValue;\n"
+		"	\n"
+		"	OutDataIndex = MetadataPartition_GetOutputDataIndex_{DataInterfaceName}(InInputDataIndex, InAttributeValue);"
+		"	InterlockedAdd({DataInterfaceName}_WriteCounters[CounterIndex], 1u, OutElementIndex);\n"
 		"}\n"
-		"\n"
 	), TemplateArgs);
 }
 
@@ -92,26 +91,135 @@ void UPCGMetaDataPartitionDataProvider::Initialize(const UComputeDataInterface* 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGMetadataPartitionDataInterface* DataInterface = CastChecked<UPCGMetadataPartitionDataInterface>(InDataInterface);
-	Kernel = DataInterface->ProducerKernel;
+	ProducerKernel = DataInterface->ProducerKernel;
+}
+
+bool UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread);
+	check(InBinding);
+
+	if (!Super::PerformPreExecuteReadbacks_GameThread(InBinding))
+	{
+		return false;
+	}
+
+	if (AnalysisDataIndices.IsEmpty())
+	{
+		AnalysisDataIndices = InBinding->GetPinInputDataIndices(ProducerKernel, PCGMetadataPartitionConstants::ElementCountsPinLabel);
+
+		if (AnalysisDataIndices.IsEmpty())
+		{
+			UE_LOG(LogPCG, Verbose, TEXT("UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel."));
+			return true;
+		}
+
+	}
+
+	bool bAllReadBack = true;
+
+	for (int32 AnalysisDataIndex : AnalysisDataIndices)
+	{
+		// Readback analysis data - poll until readback complete (return true).
+		if (!InBinding->ReadbackInputDataToCPU(AnalysisDataIndex))
+		{
+			bAllReadBack = false;
+		}
+	}
+
+	return bAllReadBack;
 }
 
 bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::PrepareForExecute_GameThread);
 	check(InBinding);
+	check(ProducerKernel);
 
 	if (!Super::PrepareForExecute_GameThread(InBinding))
 	{
 		return false;
 	}
 
-	check(Kernel);
-	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionSettings>(Kernel->GetSettings());
+	if (AnalysisDataIndices.IsEmpty())
+	{
+		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel."));
+		return true;
+	}
+
+	const FPCGDataCollectionDesc* InputDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	if (!InputDesc)
+	{
+		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Could not retrieve input data description."));
+		return true;
+	}
+
+	if (AnalysisDataIndices.Num() != InputDesc->DataDescs.Num())
+	{
+		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Number of received analysis data items (%d) does not match input data count (%d)."),
+			AnalysisDataIndices.Num(), InputDesc->DataDescs.Num());
+		return true;
+	}
+
+	UniqueStringKeyValuesPerInputData.SetNum(AnalysisDataIndices.Num());
+	MaxAttributeValuePerInputData.SetNumZeroed(AnalysisDataIndices.Num());
+
+	for (int InputDataIndex = 0; InputDataIndex < AnalysisDataIndices.Num(); ++InputDataIndex)
+	{
+		const uint32 AnalysisDataIndex = AnalysisDataIndices[InputDataIndex];
+
+		if (!ensure(InBinding->InputDataCollection.TaggedData.IsValidIndex(AnalysisDataIndex)))
+		{
+			continue;
+		}
+
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
+		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
+
+		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
+
+		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
+		{
+			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
+
+			const int32 NumPartitionsInAnalysisData = AnalysisMetadata->GetItemCountForChild();
+
+			// TODO: Range based get would scale better.
+			for (int64 MetadataKey = 0; MetadataKey < NumPartitionsInAnalysisData; ++MetadataKey)
+			{
+				if (CountAttribute->GetValue(MetadataKey) > 0)
+				{
+					// The count kernel emits a count for each attribute value index, and the value attribute in the analysis data is just the identity map,
+					// so we don't bother reading the value attribute.
+					const int32 AttributeValue = static_cast<int32>(MetadataKey);
+
+					UniqueStringKeyValuesPerInputData[InputDataIndex].AddUnique(AttributeValue);
+
+					MaxAttributeValuePerInputData[InputDataIndex] = FMath::Max(MaxAttributeValuePerInputData[InputDataIndex], AttributeValue);
+				}
+			}
+		}
+		else
+		{
+			if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+			{
+				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+			}
+			else
+			{
+				UE_LOG(LogPCG, Error, TEXT("Analysis results attributes missing from read back data."));
+			}
+
+			return true;
+		}
+	}
+
+	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionSettings>(ProducerKernel->GetSettings());
 	check(Settings);
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))
 	{
-		const FPCGDataCollectionDesc* InputDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
+		const FPCGDataCollectionDesc* InputDataDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
 
 		if (!ensure(InputDataDesc))
 		{
@@ -119,19 +227,8 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		}
 
 		PartitionAttributeId = InBinding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
-		if (PartitionAttributeId != INDEX_NONE)
-		{
-			InputDataDesc->GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
-		}
-
-		MaxAttributeValue = INDEX_NONE;
-		for (int32 Key : UniqueStringKeyValues)
-		{
-			MaxAttributeValue = FMath::Max(MaxAttributeValue, Key);
-		}
 
 		NumInputData = InputDataDesc->DataDescs.Num();
-		NumPartitions = UniqueStringKeyValues.Num();
 	}
 
 	return true;
@@ -139,54 +236,110 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 FComputeDataProviderRenderProxy* UPCGMetaDataPartitionDataProvider::GetRenderProxy()
 {
-	return new FPCGMetaDataPartitionProviderProxy(PartitionAttributeId, NumInputData, NumPartitions, MaxAttributeValue, UniqueStringKeyValues);
+	return new FPCGMetaDataPartitionProviderProxy(PartitionAttributeId, NumInputData/*, MaxAttributeValuePerInputData*/, UniqueStringKeyValuesPerInputData);
 }
 
 void UPCGMetaDataPartitionDataProvider::Reset()
 {
-	Kernel = nullptr;
 	PartitionAttributeId = INDEX_NONE;
-	NumInputData = 0;
-	NumPartitions = 0;
-	MaxAttributeValue = INDEX_NONE;
-	UniqueStringKeyValues.Empty();
+	NumInputData = INDEX_NONE;
+	MaxAttributeValuePerInputData.Empty(MaxAttributeValuePerInputData.Num());
+	UniqueStringKeyValuesPerInputData.Empty(UniqueStringKeyValuesPerInputData.Num());
+	AnalysisDataIndices.Empty(AnalysisDataIndices.Num());
 
 	Super::Reset();
 }
 
+FPCGMetaDataPartitionProviderProxy::FPCGMetaDataPartitionProviderProxy(int32 InPartitionAttributeId, int32 InNumInputData, TArray<TArray<int32>> InUniqueStringKeyValuesPerInputData)
+	: PartitionAttributeId(InPartitionAttributeId)
+	, NumInputData(InNumInputData)
+	, UniqueStringKeyValuesPerInputData(MoveTemp(InUniqueStringKeyValuesPerInputData))
+{
+	int32 MaxAttributeValueAcrossAllData = INDEX_NONE;
+
+	for (const TArray<int32>& UniqueStringKeyValues : UniqueStringKeyValuesPerInputData)
+	{
+		for (int32 StringKeyValue : UniqueStringKeyValues)
+		{
+			MaxAttributeValueAcrossAllData = FMath::Max(MaxAttributeValueAcrossAllData, StringKeyValue);
+		}
+	}
+
+	// We'll allocate space for all possible partitions across all input data.
+	NumPartitions = MaxAttributeValueAcrossAllData + 1;
+}
+
 bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return InValidationData.ParameterStructSize == sizeof(FParameters)
-		&& !UniqueStringKeyValues.IsEmpty();
+	for (const TArray<int32>& UniqueStringKeyValues : UniqueStringKeyValuesPerInputData)
+	{
+		if (UniqueStringKeyValues.IsEmpty())
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, proxy invalid due to missing UniqueStringKeyValues."));
+			return false;
+		}
+	}
+
+	if (NumPartitions <= 0)
+	{
+		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, no partitions to generate."), NumPartitions);
+		return false;
+	}
+
+	if (PartitionAttributeId < 0)
+	{
+		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, partition attribute ID not set."));
+		return false;
+	}
+
+	return InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 void FPCGMetaDataPartitionProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
-	const int32 NumPartitionsToAllocate = FMath::Max(1u, NumInputData) * FMath::Max(1u, NumPartitions);
-	const int32 NumIndicesToAllocate = FMath::Max(1, MaxAttributeValue + 1);
-
-	TArray<uint32> Zeros;
-	Zeros.SetNumZeroed(FMath::Max(NumPartitionsToAllocate, NumIndicesToAllocate));
-
+	// For each data, precompute a target partition index for each attribute value.
 	{
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumIndicesToAllocate);
+		const int32 NumIndicesToAllocate = FMath::Max(1, NumInputData * NumPartitions);
+
+		TArray<int32, TInlineAllocator<32>> Indices;
+		Indices.SetNumZeroed(NumIndicesToAllocate);
+
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), NumIndicesToAllocate);
 		Desc.Usage |= BUF_SourceCopy;
 
-		AttributeValueToPartitionIndex = GraphBuilder.CreateBuffer(Desc, TEXT("PCGAttributeValueToPartitionIndex"));
-		AttributeValueToPartitionIndexSRV = GraphBuilder.CreateSRV(AttributeValueToPartitionIndex);
+		FRDGBufferRef AttributeValueToOutputDataIndex = GraphBuilder.CreateBuffer(Desc, TEXT("PCGAttributeValueToOutputDataIndex"));
+		AttributeValueToOutputDataIndexSRV = GraphBuilder.CreateSRV(AttributeValueToOutputDataIndex);
 
-		int PartitionCounter = 0;
-		// Skipping default empty string.
-		for (int Index = 1; Index <= MaxAttributeValue; ++Index)
+		int OutputDataIndex = 0;
+
+		for (int InputDataIndex = 0; InputDataIndex < NumInputData; ++InputDataIndex)
 		{
-			const int PartitionIndex = UniqueStringKeyValues.IndexOfByKey(Index);
-			if (PartitionIndex != INDEX_NONE) // TODO - probably should make it uint and give it index_nones.
+			for (int ValueIndex = 0; ValueIndex < NumPartitions; ++ValueIndex)
 			{
-				Zeros[Index] = PartitionIndex;
+				const int PartitionIndex = UniqueStringKeyValuesPerInputData[InputDataIndex].IndexOfByKey(ValueIndex);
+				// Each possible attribute value that is present in the input data should go to one output data.
+				const int OutputIndex = (PartitionIndex == -1) ? -1 : (OutputDataIndex++);
+				Indices[InputDataIndex * NumPartitions + ValueIndex] = OutputIndex;
 			}
 		}
 
-		GraphBuilder.QueueBufferUpload(AttributeValueToPartitionIndex, Zeros.GetData(), NumIndicesToAllocate * Zeros.GetTypeSize());
+		GraphBuilder.QueueBufferUpload(AttributeValueToOutputDataIndex, MakeConstArrayView(Indices));
+	}
+
+	// For each data, set up and 0-initialize a write counter for each partition that GPU threads can atomically increment and use as write index.
+	{
+		const int32 NumWriteCountersToAllocate = FMath::Max(1, NumInputData * NumPartitions);
+
+		FRDGBufferDesc CountersDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumWriteCountersToAllocate);
+		CountersDesc.Usage |= BUF_SourceCopy;
+
+		TArray<uint32, TInlineAllocator<32>> Zeroes;
+		Zeroes.SetNumZeroed(NumWriteCountersToAllocate);
+
+		FRDGBufferRef WriteCounters = GraphBuilder.CreateBuffer(CountersDesc, TEXT("PCGDataCollection_Counters"));
+		GraphBuilder.QueueBufferUpload(WriteCounters, MakeConstArrayView(Zeroes));
+
+		WriteCountersUAV = GraphBuilder.CreateUAV(WriteCounters);
 	}
 }
 
@@ -199,6 +352,7 @@ void FPCGMetaDataPartitionProviderProxy::GatherDispatchData(FDispatchData const&
 
 		Parameters.PartitionAttributeId = PartitionAttributeId;
 		Parameters.NumPartitions = NumPartitions;
-		Parameters.AttributeValueToPartitionIndex = AttributeValueToPartitionIndexSRV;
+		Parameters.AttributeValueToOutputDataIndex = AttributeValueToOutputDataIndexSRV;
+		Parameters.WriteCounters = WriteCountersUAV;
 	}
 }

@@ -8,6 +8,11 @@
 
 class UPCGMetadataPartitionSettings;
 
+namespace PCGMetadataPartitionConstants
+{
+	const FName ElementCountsPinLabel = TEXT("ElementCounts");
+}
+
 UCLASS()
 class UPCGMetadataPartitionKernel : public UPCGComputeKernel
 {
@@ -25,7 +30,6 @@ public:
 	virtual bool SplitGraphAtOutput() const override { return true; }
 #endif
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
-	virtual bool DoesOutputPinRequireElementCounters(FName InOutputPinLabel) const override { return true; }
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
