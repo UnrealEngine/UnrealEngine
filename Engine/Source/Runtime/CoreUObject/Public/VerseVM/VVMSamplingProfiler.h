@@ -61,11 +61,9 @@ inline uint32 GetTypeHash(const FVerseSample& Sample)
 }
 
 // - TODO: No longer assume a single mutator. Maybe this is OK in a UEFN context, but it quickly becomes
-//   not OK if we end up running the VM with multiple mutators.
-// - TODO: Set up late-connection from insights
-// - TODO: Emit 'pause' events to insights so it can adjust the duration of events appropriately
+//   not OK if we end up running the VM with multiple mutators
 // - TODO: Redact non-user visible callstacks
-struct FSamplingProfiler : FRunnable
+struct FSamplingProfiler final : FRunnable
 {
 	COREUOBJECT_API void Start();
 	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
@@ -74,9 +72,9 @@ struct FSamplingProfiler : FRunnable
 	void SetMutatorContext(FRunningContext* Context) { MutatorContext = Context; }
 
 	// FRunnable Interface
-	uint32 Run() override;
-	void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
-	void Exit() override;
+	COREUOBJECT_API uint32 Run() override;
+	COREUOBJECT_API void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
+	COREUOBJECT_API void Exit() override;
 	// ~FRunnable Interface
 
 	void Sample(FRunningContext Context, FOp* PC, VFrame* Frame, VTask* Task);
