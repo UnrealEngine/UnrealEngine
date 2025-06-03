@@ -76254,7 +76254,8 @@
     <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/include/google/protobuf/wrappers.proto" Hash="b01f136b5383eaf817f91fd913b3f8f7a35fedf9" />
     <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/lib/Linux/libprotobuf-lite.a" Hash="5116b26656b537fa41e68e7acf215ee0e92b1fca" />
     <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/lib/Mac/libprotobuf-lite.a" Hash="9c368992f5d2994e4a9bce65c044d90fd2cd13d1" />
-    <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/lib/Win64/libprotobuf-lite.lib" Hash="9652c4f40e69233c66f27abf79452be0a08e5ee0" />
+    <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/lib/Win64/arm64/Release/libprotobuf-lite.lib" Hash="0986db7c3f164f2f3d25127d0dc4ab97625579a0" />
+    <File Name="Engine/Plugins/Experimental/NNERuntimeRDG/Source/ThirdParty/ProtobufEditor/lib/Win64/x64/Release/libprotobuf-lite.lib" Hash="9652c4f40e69233c66f27abf79452be0a08e5ee0" />
     <File Name="Engine/Plugins/Experimental/NaniteDisplacedMesh/Resources/NaniteDisplacedMesh_16x.png" Hash="ff7497cacb5322416c525490554f78aeed95db56" />
     <File Name="Engine/Plugins/Experimental/NaniteDisplacedMesh/Resources/NaniteDisplacedMesh_64x.png" Hash="afe8b28079c07290c52520b7ed237bc473f7c6c1" />
     <File Name="Engine/Plugins/Experimental/OptiXDenoise/Source/ThirdParty/OptiXDenoiseBase/Private/OptiXDenoiserFunctionList.cu" Hash="abd9c4a31324c6dec4e99c81d8a61e138bc72082" />
@@ -115640,6 +115641,7 @@
     <Blob Hash="09831318e61bced911086c3c726f8fa2b75cab54" Size="9156" PackHash="a9cd19b798f333c3dfca5598f84548a68e44ddf7" PackOffset="1903368" />
     <Blob Hash="09842d94373f2e58140de75f356cb5df1057fb5b" Size="1561" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="393735" />
     <Blob Hash="0984a6291cf98ba3070ed92256b4d569fb2ef93d" Size="212255" PackHash="0d99271dc84d383e1714cbeb88f0567db5aacae3" PackOffset="1749074" />
+    <Blob Hash="0986db7c3f164f2f3d25127d0dc4ab97625579a0" Size="2633110" PackHash="60fdc1ede5ebf4870a9f80981264ed248b96479f" PackOffset="8" />
     <Blob Hash="0986ff77381003187b187db4d2a4c2216cae8529" Size="1253" PackHash="9adb25be554394fa7a212704dc30674b45108265" PackOffset="25026" />
     <Blob Hash="0987d5c58cb5994a4f551fcf7bd8e035c8c257fc" Size="100" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1100628" />
     <Blob Hash="09886a3d17173df97cee9cbfab3d22163105edf2" Size="7656" PackHash="168bd29595453d4d96847ffee68225786e7db9f2" PackOffset="1953163" />
@@ -187707,6 +187709,7 @@
     <Pack Hash="60e93264371e466f6abe9744d7760356986891a9" Size="3852984" CompressedSize="1362672" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="60ebd100d1dea975ea45dc06199a3c7c95f75df4" Size="2454" CompressedSize="1008" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="60f603d0be2137cab213213978b0dbbd48987c98" Size="3761608" CompressedSize="471287" RemotePath="UnrealEngine-40947337" />
+    <Pack Hash="60fdc1ede5ebf4870a9f80981264ed248b96479f" Size="2633118" CompressedSize="521313" RemotePath="UnrealEngine-43176869" />
     <Pack Hash="610a17f468cc8eea9d47be2d33fad3385ff95c1d" Size="20085299" CompressedSize="16073088" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="6114a521ef0284817e6a96e00eeca37256848e40" Size="139380" CompressedSize="135095" RemotePath="UnrealEngine-43139311" />
     <Pack Hash="6122fcc11da5211c4539a74a2d1e9b75159247f9" Size="2194" CompressedSize="1793" RemotePath="UnrealEngine-39049965" />

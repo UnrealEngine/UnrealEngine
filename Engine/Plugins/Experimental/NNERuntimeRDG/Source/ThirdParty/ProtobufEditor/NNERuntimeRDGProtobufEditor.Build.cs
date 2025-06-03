@@ -23,6 +23,7 @@ public class NNERuntimeRDGProtobufEditor : ModuleRules
 		string LibPlatformExtension = "";
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			LibraryPath = Path.Combine( LibraryPath, Target.Architecture.WindowsLibDir, "Release");
 			LibPlatformExtension = ".lib";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
