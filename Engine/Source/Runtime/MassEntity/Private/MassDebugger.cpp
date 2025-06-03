@@ -1177,6 +1177,13 @@ void FMassDebugger::ClearAllBreakpoints()
 	OnBreakpointsChangedDelegate.Broadcast();
 }
 
+void FMassDebugger::ShutdownDebugger()
+{
+	ClearAllBreakpoints();
+	ActiveEnvironments.Empty();
+	FragmentsByName.Empty();
+}
+
 const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 {
 	const UScriptStruct** FoundType = FragmentsByName.Find(FragmentName);

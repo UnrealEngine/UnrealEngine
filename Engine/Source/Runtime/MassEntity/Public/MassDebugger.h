@@ -383,8 +383,14 @@ struct FMassDebugger
 	 * Clears all breakpoints in all environments.
 	 */
 	static MASSENTITY_API void ClearAllBreakpoints();
+
+	/**
+	 * Destroy all debug environments and shutdown cleanly.
+	 */
+	static void ShutdownDebugger();
 	
 private:
+	// @todo: contain static data in an instanced struct and setup/teardown in startup/shutdown module
 	static MASSENTITY_API TArray<FEnvironment> ActiveEnvironments;
 	static MASSENTITY_API UE::FTransactionallySafeMutex EntityManagerRegistrationLock;
 	static MASSENTITY_API bool bHasBreakpoint;
