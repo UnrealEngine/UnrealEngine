@@ -1,4 +1,4 @@
-// Copyright 2011-2024 Molecular Matters GmbH, all rights reserved.
+// Copyright 2011-2025 Molecular Matters GmbH, all rights reserved.
 
 #pragma once
 
@@ -246,7 +246,7 @@ LPP_API void LppInternalCheckVersion(LppAgentModule lppModule)
 		(void)apiVersion;
 		(void)agentLibraryVersion;
 
-		__debugbreak();
+		LPP_DEBUG_BREAK;
 	}
 }
 
