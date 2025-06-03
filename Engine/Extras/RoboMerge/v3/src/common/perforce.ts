@@ -510,7 +510,7 @@ export class PerforceContext {
 
 		let opts: ExecOpts = { serverAddress }
 
-		if (serverAddress.startsWith("ssl:")) {
+		if (serverAddress?.startsWith("ssl:")) {
 			const trustArgs = ["trust", '-y']
 			await PerforceContext.execAndParse(logger, null, trustArgs, opts)
 		}
