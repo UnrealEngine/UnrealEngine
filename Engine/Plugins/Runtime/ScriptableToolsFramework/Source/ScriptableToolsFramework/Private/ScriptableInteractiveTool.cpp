@@ -460,8 +460,8 @@ void UScriptableInteractiveTool::SetTargetWorld(UWorld* World)
 }
 
 UWorld* UScriptableInteractiveTool::GetWorld() const 
-{ 
-	return TargetWorld.Get(); 
+{
+	return TargetWorld.Get() ; 
 }
 
 
@@ -1321,6 +1321,28 @@ UScriptableToolTriangleSet* UScriptableInteractiveTool::AddTriangleSet()
 	TriangleSet->Initialize(ToolDrawableGeometry);
 	TriangleSets.Add(TriangleSet);
 	return TriangleSet;
+}
+
+
+void UScriptableInteractiveTool::SetToolPanelToolHeaderWidget(UUserWidget* Widget)
+{
+	ToolPanelToolHeaderWidget = Widget;
+}
+
+TSharedRef<SWidget> UScriptableInteractiveTool::GetToolPanelToolHeaderWidget() const
+{
+	if (ToolPanelToolHeaderWidget)
+	{
+		TSharedRef<SWidget> WrappedWidget = ToolPanelToolHeaderWidget->TakeDerivedWidget<SObjectWidget>([](UUserWidget* Widget, TSharedRef<SWidget> Content)
+		{
+			return SNew(SObjectWidget, Widget)
+				[
+					Content
+				];
+		});
+		return WrappedWidget;
+	}
+	return SNullWidget::NullWidget;
 }
 
 

@@ -27,6 +27,7 @@ class UScriptableToolLineSet;
 class UScriptableToolPointSet;
 class UScriptableToolTriangleSet;
 class UUserWidget;
+class SWidget;
 
 UENUM(BlueprintType)
 enum class EToolsFrameworkOutcomePins : uint8
@@ -908,6 +909,30 @@ protected:
 
 public:
 
+	// Tool Panel Widget API
+
+	/**
+	 * Set a UUserWidget to display at the head of the Scriptable Tool panel details view.
+	 * Will only take effect when set during OnScriptSetup.
+	 * @param Widget The UUserWidget to set.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Widgets")
+	UE_API void SetToolPanelToolHeaderWidget(UUserWidget* Widget);
+	
+	/**
+	 * Retrieve an SWidget reference from the Scriptable Tool panel details view
+	 * header widget.
+	 * @return A reference to an SWidget
+	 */
+	UE_API TSharedRef<SWidget> GetToolPanelToolHeaderWidget() const;
+
+private:
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> ToolPanelToolHeaderWidget;
+
+public:
+	
 	// Widget Overlay API
 
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Widgets")

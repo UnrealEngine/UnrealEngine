@@ -464,6 +464,8 @@ void FScriptableToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& Ini
 			ToolPaletteLoadBar->AsShared()
 		];
 
+	ToolDetailsHeader = SNew(SVerticalBox);
+
 	if (bUsesToolkitBuilder)
 	{
 		RegisterPalettes();
@@ -497,7 +499,8 @@ void FScriptableToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& Ini
 		ToolkitSections->ModeWarningArea = ModeWarningArea;
 		ToolkitSections->DetailsView = ModeDetailsView;
 		ToolkitSections->ToolWarningArea = ToolWarningArea;
-		ToolkitSections->Footer = ToolPaletteHeader;
+		ToolkitSections->Header = ToolPaletteHeader;
+		ToolkitSections->ToolHeader = ToolDetailsHeader;
 
 		SAssignNew(ToolkitWidget, SBorder)
 		.HAlign(HAlign_Fill)
@@ -958,6 +961,17 @@ void FScriptableToolsEditorModeToolkit::OnToolStarted(UInteractiveToolManager* M
 		{
 			ActiveToolName = ScriptableTool->ToolName;
 		}
+
+		if (HasToolkitBuilder())
+		{
+			TSharedRef<SWidget> ActiveToolPanelHeaderWidget = ScriptableTool->GetToolPanelToolHeaderWidget(); 
+			ToolDetailsHeader->ClearChildren();
+			ToolDetailsHeader->AddSlot()
+			.AutoHeight()
+			[
+				ActiveToolPanelHeaderWidget
+			];
+		}
 	}
 
 	if (HasToolkitBuilder())
@@ -994,6 +1008,8 @@ void FScriptableToolsEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Man
 	{
 		ToolkitBuilder->SetActiveToolDisplayName(FText::GetEmpty());
 		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
+
+		ToolDetailsHeader->ClearChildren();
 	}
 	
 	ModeHeaderArea->SetVisibility(EVisibility::Visible);

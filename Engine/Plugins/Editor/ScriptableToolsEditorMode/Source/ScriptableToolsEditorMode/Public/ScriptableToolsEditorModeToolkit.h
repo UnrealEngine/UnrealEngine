@@ -121,6 +121,7 @@ private:
 	TSharedPtr<SWidget> ToolPaletteHeader;
 	TSharedPtr<SWidget> ToolPaletteTagPanel;
 	TSharedPtr<SWidget> ToolPaletteLoadBar;
+	TSharedPtr<SVerticalBox> ToolDetailsHeader;
 
 	bool bShowRealtimeWarning = false;
 	UE_API void UpdateShowWarnings();
