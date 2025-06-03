@@ -394,6 +394,62 @@ public:
 	}
 
 	/**
+	 * Less-than comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is less than the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator<(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() < Rhs.Get();
+	}
+
+	/**
+	 * Greater-than comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is greater than the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator>(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() > Rhs.Get();
+	}
+
+	/**
+	 * Less-than-or-equals comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is less than or equal to the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator<=(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() <= Rhs.Get();
+	}
+
+	/**
+	 * Greater-than-or-equals comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is greater than or equal to the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator>=(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() >= Rhs.Get();
+	}
+
+	/**
 	 * Equality comparison operator against nullptr.
 	 *
 	 * @param Lhs The TUniquePtr to compare.
@@ -432,6 +488,11 @@ public:
 		return IsValid();
 	}
 #endif
+
+	friend uint32 GetTypeHash(const TUniquePtr& UniquePtr)
+	{
+		return GetTypeHash(UniquePtr.Get());
+	}
 };
 
 template <typename T, typename Deleter>
@@ -712,6 +773,62 @@ public:
 	}
 
 	/**
+	 * Less-than comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is less than the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator<(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() < Rhs.Get();
+	}
+
+	/**
+	 * Greater-than comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is greater than the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator>(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() > Rhs.Get();
+	}
+
+	/**
+	 * Less-than-or-equals comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is less than or equal to the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator<=(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() <= Rhs.Get();
+	}
+
+	/**
+	 * Greater-than-or-equals comparison operator
+	 *
+	 * @param Lhs The first TUniquePtr to compare.
+	 * @param Rhs The second TUniquePtr to compare.
+	 *
+	 * @return true if the inner pointer of the left TUniquePtr is greater than or equal to the inner pointer of the right, false otherwise.
+	 */
+	template <typename RhsT>
+	[[nodiscard]] FORCEINLINE bool operator>=(const TUniquePtr<RhsT>& Rhs) const
+	{
+		return Get() >= Rhs.Get();
+	}
+
+	/**
 	 * Equality comparison operator against nullptr.
 	 *
 	 * @param Lhs The TUniquePtr to compare.
@@ -750,6 +867,11 @@ public:
 		return IsValid();
 	}
 #endif
+
+	[[nodiscard]] friend uint32 GetTypeHash(const TUniquePtr& UniquePtr)
+	{
+		return GetTypeHash(UniquePtr.Get());
+	}
 };
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS

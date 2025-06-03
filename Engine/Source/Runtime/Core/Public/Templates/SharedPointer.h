@@ -1821,6 +1821,54 @@ template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
 
 
 /**
+ * Global less than operator for TSharedRef
+ *
+ * @return  True if InSharedRefA is less than InSharedRefB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
+{
+	return &( InSharedRefA.Get() ) < &( InSharedRefB.Get() );
+}
+
+
+/**
+ * Global greater than operator for TSharedRef
+ *
+ * @return  True if InSharedRefA is greater than InSharedRefB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
+{
+	return &( InSharedRefA.Get() ) > &( InSharedRefB.Get() );
+}
+
+
+/**
+ * Global less than or equal to operator for TSharedRef
+ *
+ * @return  True if InSharedRefA is less than or equal to InSharedRefB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
+{
+	return &( InSharedRefA.Get() ) <= &( InSharedRefB.Get() );
+}
+
+
+/**
+ * Global greater than or equal to operator for TSharedRef
+ *
+ * @return  True if InSharedRefA is greater than or equal to InSharedRefB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
+{
+	return &( InSharedRefA.Get() ) >= &( InSharedRefB.Get() );
+}
+
+
+/**
  * Global inequality operator for TSharedRef
  *
  * @return  True if the two shared references are not equal
@@ -1841,6 +1889,54 @@ template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
 [[nodiscard]] FORCEINLINE bool operator==( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
 {
 	return InSharedPtrA.Get() == InSharedPtrB.Get();
+}
+
+
+/**
+ * Global less than operator for TSharedPtr
+ *
+ * @return  True if InSharedPtrA is less than InSharedPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
+{
+	return InSharedPtrA.Get() < InSharedPtrB.Get();
+}
+
+
+/**
+ * Global greater than operator for TSharedPtr
+ *
+ * @return  True if InSharedPtrA is greater than InSharedPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
+{
+	return InSharedPtrA.Get() > InSharedPtrB.Get();
+}
+
+
+/**
+ * Global less than or equal to operator for TSharedPtr
+ *
+ * @return  True if InSharedPtrA is less than or equal to InSharedPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
+{
+	return InSharedPtrA.Get() <= InSharedPtrB.Get();
+}
+
+
+/**
+ * Global greater than or equal to operator for TSharedPtr
+ *
+ * @return  True if InSharedPtrA is greater than or equal to InSharedPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
+{
+	return InSharedPtrA.Get() >= InSharedPtrB.Get();
 }
 
 
@@ -1961,6 +2057,54 @@ template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
 [[nodiscard]] FORCEINLINE bool operator==( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
 {
 	return InWeakPtrA.Pin().Get() == InWeakPtrB.Pin().Get();
+}
+
+
+/**
+ * Global less than operator for TWeakPtr
+ *
+ * @return  True if InWeakPtrA is less than InWeakPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
+{
+	return InWeakPtrA.Pin().Get() < InWeakPtrB.Pin().Get();
+}
+
+
+/**
+ * Global greater than operator for TWeakPtr
+ *
+ * @return  True if InWeakPtrA is greater than InWeakPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
+{
+	return InWeakPtrA.Pin().Get() > InWeakPtrB.Pin().Get();
+}
+
+
+/**
+ * Global less than or equal to operator for TWeakPtr
+ *
+ * @return  True if InWeakPtrA is less than or equal to InWeakPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator<=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
+{
+	return InWeakPtrA.Pin().Get() <= InWeakPtrB.Pin().Get();
+}
+
+
+/**
+ * Global greater than or equal to operator for TWeakPtr
+ *
+ * @return  True if InWeakPtrA is greater than or equal to InWeakPtrB
+ */
+template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
+[[nodiscard]] FORCEINLINE bool operator>=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
+{
+	return InWeakPtrA.Pin().Get() >= InWeakPtrB.Pin().Get();
 }
 
 
