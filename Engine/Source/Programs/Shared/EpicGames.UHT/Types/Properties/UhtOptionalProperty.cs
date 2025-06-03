@@ -110,6 +110,10 @@ namespace EpicGames.UHT.Types
 
 				case UhtPropertyTextType.VerseMangledType:
 					builder.Append('?');
+					if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
+					{
+						builder.Append($"{VerseName}:");
+					}
 					builder.AppendPropertyVerseMangledType(ValueProperty);
 					break;
 

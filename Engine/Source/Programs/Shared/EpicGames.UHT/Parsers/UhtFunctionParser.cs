@@ -434,21 +434,34 @@ namespace EpicGames.UHT.Parsers
 						// Get return type.  C++ style functions always have a return value type, even if it's void
 						UhtToken funcNameToken = new();
 						UhtProperty? returnValueProperty = null;
-						UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
-							function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+						bool firstArgIsReturnValue = false;
+						if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable))
+						{
+							if (topScope.TokenReader.TryOptional("FVerseResult"))
 							{
-								property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
-								funcNameToken = nameToken;
-								if (property is not UhtVoidProperty)
+								firstArgIsReturnValue = true;
+								function.FunctionExportFlags |= UhtFunctionExportFlags.VerseSuspends;
+								funcNameToken = topScope.TokenReader.GetIdentifier();
+							}
+						}
+						if (!firstArgIsReturnValue)
+						{
+							UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
+								function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
+								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
 								{
-									returnValueProperty = property;
-								}
-								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
-								{
-									function.FunctionExportFlags |= UhtFunctionExportFlags.VerseSuspends;
-								}
-							});
+									property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
+									funcNameToken = nameToken;
+									if (property is not UhtVoidProperty)
+									{
+										returnValueProperty = property;
+									}
+									if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
+									{
+										function.FunctionExportFlags |= UhtFunctionExportFlags.VerseSuspends;
+									}
+								});
+						}
 
 						if (funcNameToken.Value.Length == 0)
 						{
@@ -474,6 +487,22 @@ namespace EpicGames.UHT.Parsers
 
 						// Get parameter list.
 						ParseParameterList(topScope, function.GetPropertyParseOptions(false));
+
+						// If we are parsing a verse callable coroutine, then treat the first argument as the return value
+						if (firstArgIsReturnValue && function.Children.Count > 1)
+						{
+							UhtProperty firstProperty = (UhtProperty)function.Children[0];
+							function.Children.RemoveAt(0);
+							if (!firstProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
+							{
+								firstProperty.LogError("The first argument for a verse_callable coroutine must be TVerseCall<ReturnType>");
+							}
+							else if (firstProperty is not UhtVoidProperty)
+							{
+								firstProperty.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
+								returnValueProperty = firstProperty;
+							}
+						}
 
 						// Add back in the return value
 						if (returnValueProperty != null)
@@ -622,9 +651,7 @@ namespace EpicGames.UHT.Parsers
 								}
 							}
 
-							// allow exec functions to be added to the metaData, this is so we can have default params for them.
-							bool storeCppDefaultValueInMetaData = function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec);
-							if (defaultValueTokens.Count > 0 && storeCppDefaultValueInMetaData)
+							if (defaultValueTokens.Count > 0)
 							{
 								property.DefaultValueTokens = defaultValueTokens;
 							}

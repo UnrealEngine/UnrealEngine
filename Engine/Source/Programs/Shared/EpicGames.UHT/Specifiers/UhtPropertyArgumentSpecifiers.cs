@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -52,6 +54,31 @@ namespace EpicGames.UHT.Parsers
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
 			context.PropertySettings.PropertyFlags |= EPropertyFlags.RequiredParm;
 		}
+
+		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
+
+			// Extract all the elements of the meta data
+			foreach (KeyValuePair<StringView, StringView> kvp in values)
+			{
+				ReadOnlySpan<char> key = kvp.Key.Span;
+				if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
+				{
+					context.PropertySettings.VerseName = kvp.Value.ToString();
+				}
+				else if (key.Equals("named", StringComparison.OrdinalIgnoreCase))
+				{
+					context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.VerseNamed;
+				}
+				else if (key.Equals("hasdefault", StringComparison.OrdinalIgnoreCase))
+				{
+					context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.VerseDefaultValue;
+				}
+			}
+		}
+
 		#endregion
 	}
 }

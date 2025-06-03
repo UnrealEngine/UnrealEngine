@@ -1151,6 +1151,14 @@ namespace EpicGames.UHT.Parsers
 		{
 			return args.ParseWrappedType(EPropertyFlags.None, UhtPropertyExportFlags.TVerseTask);
 		}
+
+		[UhtPropertyType(Keyword = "TVerseCall", Options = UhtPropertyTypeOptions.Immediate)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseTaskCall(UhtPropertyResolveArgs args)
+		{
+			return args.ParseWrappedType(EPropertyFlags.None, UhtPropertyExportFlags.TVerseCall);
+		}
 	}
 
 	[UnrealHeaderTool]

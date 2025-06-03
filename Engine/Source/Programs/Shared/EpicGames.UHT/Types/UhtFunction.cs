@@ -146,6 +146,11 @@ namespace EpicGames.UHT.Types
 		/// True if the function is marked as rtfm_always_open
 		/// </summary>
 		VerseRTFMAlwaysOpen = 1 << 23,
+
+		/// <summary>
+		/// True if the function is an extension method
+		/// </summary>
+		VerseExtensionMethod = 1 << 24,
 	}
 
 	/// <summary>
@@ -473,6 +478,10 @@ namespace EpicGames.UHT.Types
 							builder.Append(',');
 						}
 						builder.Append(':').AppendPropertyVerseMangledType(property);
+						if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
+						{
+							builder.Append(" = ...");
+						}
 						isFirst = false;
 						if (!needsWhereClause)
 						{
@@ -508,6 +517,9 @@ namespace EpicGames.UHT.Types
 		{
 			bool results = base.ResolveSelf(phase);
 
+			// If true, we need to echo the default values into the meta data
+			bool storeCppDefaultValueInMetaData = FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec);
+
 			switch (phase)
 			{
 				case UhtResolvePhase.Bases:
@@ -523,35 +535,38 @@ namespace EpicGames.UHT.Types
 
 				case UhtResolvePhase.Properties:
 					UhtPropertyParser.ResolveChildren(this, GetPropertyParseOptions(false));
-					foreach (UhtProperty property in Properties)
+					if (storeCppDefaultValueInMetaData)
 					{
-						if (property.DefaultValueTokens != null)
+						foreach (UhtProperty property in Properties)
 						{
-							string key = "CPP_Default_" + property.EngineName;
-							if (!MetaData.ContainsKey(key))
+							if (property.DefaultValueTokens != null)
 							{
-								bool parsed = false;
-								try
+								string key = "CPP_Default_" + property.EngineName;
+								if (!MetaData.ContainsKey(key))
 								{
-									// All tokens MUST be consumed from the reader
-									StringBuilder builder = new();
-									using UhtTokenReplayReaderBorrower borrowedReader = new(property, HeaderFile.Data.Memory, property.DefaultValueTokens.ToArray(), UhtTokenType.EndOfDefault);
-									parsed = property.SanitizeDefaultValue(borrowedReader.Reader, builder) && borrowedReader.Reader.IsEOF;
-									if (parsed)
+									bool parsed = false;
+									try
 									{
-										MetaData.Add(key, builder.ToString());
+										// All tokens MUST be consumed from the reader
+										StringBuilder builder = new();
+										using UhtTokenReplayReaderBorrower borrowedReader = new(property, HeaderFile.Data.Memory, property.DefaultValueTokens.ToArray(), UhtTokenType.EndOfDefault);
+										parsed = property.SanitizeDefaultValue(borrowedReader.Reader, builder) && borrowedReader.Reader.IsEOF;
+										if (parsed)
+										{
+											MetaData.Add(key, builder.ToString());
+										}
 									}
-								}
-								catch (Exception)
-								{
-									// Ignore the exception for now
-								}
+									catch (Exception)
+									{
+										// Ignore the exception for now
+									}
 
-								if (!parsed)
-								{
-									StringView defaultValueText = new(HeaderFile.Data, property.DefaultValueTokens.First().InputStartPos,
-										property.DefaultValueTokens.Last().InputEndPos - property.DefaultValueTokens.First().InputStartPos);
-									property.LogError($"C++ Default parameter not parsed: {property.SourceName} '{defaultValueText}'");
+									if (!parsed)
+									{
+										StringView defaultValueText = new(HeaderFile.Data, property.DefaultValueTokens.First().InputStartPos,
+											property.DefaultValueTokens.Last().InputEndPos - property.DefaultValueTokens.First().InputStartPos);
+										property.LogError($"C++ Default parameter not parsed: {property.SourceName} '{defaultValueText}'");
+									}
 								}
 							}
 						}

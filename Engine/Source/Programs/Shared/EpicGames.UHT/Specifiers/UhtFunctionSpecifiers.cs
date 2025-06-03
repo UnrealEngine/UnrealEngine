@@ -439,6 +439,10 @@ namespace EpicGames.UHT.Parsers
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
 				}
+				else if (key.Equals("extension_method", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseExtensionMethod;
+				}
 				else if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.VerseName = kvp.Value.ToString();

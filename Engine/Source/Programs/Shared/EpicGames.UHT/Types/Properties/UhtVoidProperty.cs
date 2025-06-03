@@ -75,9 +75,9 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VoidProperty(UhtPropertyResolveArgs args)
 		{
-			if (args.PropertySettings.PropertyCategory != UhtPropertyCategory.Return)
+			if (args.PropertySettings.PropertyCategory != UhtPropertyCategory.Return && !args.PropertySettings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
 			{
-				args.TokenReader.LogError("void type is only valid as a return type");
+				args.TokenReader.LogError("void type is only valid as a return type or TVerseCall<void>");
 				return null;
 			}
 			return new UhtVoidProperty(args.PropertySettings);

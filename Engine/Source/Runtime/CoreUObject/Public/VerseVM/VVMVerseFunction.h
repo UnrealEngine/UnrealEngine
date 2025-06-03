@@ -13,6 +13,7 @@ enum class EVerseFunctionFlags : uint32
 {
 	None = 0x00000000u,
 	UHTNative = 0x00000001u,
+	UHTTaskUpdate = 0x00000002u,
 };
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
@@ -49,5 +50,12 @@ public:
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	Verse::TWriteBarrier<Verse::VValue> Callee;
+#endif
+
+#if WITH_VERSE_BPVM
+	virtual void Bind() override;
+
+private:
+	bool TryBindingCoroutine();
 #endif
 };

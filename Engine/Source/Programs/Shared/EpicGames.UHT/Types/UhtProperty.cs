@@ -26,87 +26,102 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Property should be exported as public
 		/// </summary>
-		Public = 0x00000001,
+		Public = 1 << 0,
 
 		/// <summary>
 		/// Property should be exported as private
 		/// </summary>
-		Private = 0x00000002,
+		Private = 1 << 1,
 
 		/// <summary>
 		/// Property should be exported as protected
 		/// </summary>
-		Protected = 0x00000004,
+		Protected = 1 << 2,
 
 		/// <summary>
 		/// The BlueprintPure flag was set in software and should not be considered an error
 		/// </summary>
-		ImpliedBlueprintPure = 0x00000008,
+		ImpliedBlueprintPure = 1 << 3,
 
 		/// <summary>
 		/// If true, the property has a getter function
 		/// </summary>
-		GetterSpecified = 0x00000010,
+		GetterSpecified = 1 << 4,
 
 		/// <summary>
 		/// If true, the property has a setter function
 		/// </summary>
-		SetterSpecified = 0x00000020,
+		SetterSpecified = 1 << 5,
 
 		/// <summary>
 		/// If true, the getter has been disabled in the specifiers
 		/// </summary>
-		GetterSpecifiedNone = 0x00000040,
+		GetterSpecifiedNone = 1 << 6,
 
 		/// <summary>
 		/// If true, the setter has been disabled in the specifiers
 		/// </summary>
-		SetterSpecifiedNone = 0x00000080,
+		SetterSpecifiedNone = 1 << 7,
 
 		/// <summary>
 		/// If true, the getter function was found
 		/// </summary>
-		GetterFound = 0x00000100,
+		GetterFound = 1 << 8,
 
 		/// <summary>
 		/// If true, the property has a setter function
 		/// </summary>
-		SetterFound = 0x00000200,
+		SetterFound = 1 << 9,
 
 		/// <summary>
 		/// Property is marked as a field notify
 		/// </summary>
-		FieldNotify = 0x00000400,
+		FieldNotify = 1 << 10,
 
 		/// <summary>
 		/// If true, the property should have a generated getter function
 		/// </summary>
-		GetterSpecifiedAuto = 0x00001000,
-		
+		GetterSpecifiedAuto = 1 << 11,
+
 		/// <summary>
 		/// If true, the property should have a generated setter function
 		/// </summary>
-		SetterSpecifiedAuto = 0x00002000,
+		SetterSpecifiedAuto = 1 << 12,
 
 		/// <summary>
 		/// If true, the type is a TVal
 		/// </summary>
-		TVal = 0x00004000,
+		TVal = 1 << 13,
 
 		/// <summary>
 		/// If true, the type is a TPtr
 		/// </summary>
-		TPtr = 0x00008000,
+		TPtr = 1 << 14,
 
 		/// <summary>
 		/// If true, the type is a TVerseTask
 		/// </summary>
-		TVerseTask = 0x00010000,
+		TVerseTask = 1 << 15,
+
+		/// <summary>
+		/// If true, the type is a TVerseCall
+		/// </summary>
+		TVerseCall = 1 << 16,
 
 		/// <summary>
 		/// If true, the type is a TNonNullPtr 
 		/// </summary>
-		TNonNullPtr = 0x00020000,
+		TNonNullPtr = 1 << 17,
+
+		/// <summary>
+		/// If true, this function argument is named
+		/// </summary>
+		VerseNamed = 1 << 18,
+
+		/// <summary>
+		/// If true, this function argument has a default value
+		/// </summary>
+		VerseDefaultValue = 1 << 19,
 	};
 
 	/// <summary>
@@ -933,7 +948,7 @@ namespace EpicGames.UHT.Types
 			ParentSettings = null;
 			SourceName = property.SourceName;
 			EngineName = property.EngineName;
-			VerseName = property.VerseName;
+			VerseName = property.VerseNameOverride;
 			MetaData = property.MetaData;
 			Outer = property.Outer;
 			LineNumber = property.LineNumber;
@@ -1032,9 +1047,14 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		/// <summary>
+		/// If set, the name was set via a UPROPERTY or UPARAM
+		/// </summary>
+		public string VerseNameOverride = String.Empty;
+
+		/// <summary>
 		/// Verse name of the property 
 		/// </summary>
-		public string VerseName { get; set; } = String.Empty;
+		public string VerseName => String.IsNullOrEmpty(VerseNameOverride) ? SourceName : VerseNameOverride;
 
 		/// <summary>
 		/// Property category
@@ -1214,7 +1234,7 @@ namespace EpicGames.UHT.Types
 			{
 				EngineName = propertySettings.EngineName;
 			}
-			VerseName = propertySettings.VerseName;
+			VerseNameOverride = propertySettings.VerseName;
 			PropertyCategory = propertySettings.PropertyCategory;
 			PropertyFlags = propertySettings.PropertyFlags;
 			DisallowPropertyFlags = propertySettings.DisallowPropertyFlags;
@@ -1530,7 +1550,7 @@ namespace EpicGames.UHT.Types
 						break;
 
 					case UhtPGetArgumentType.TypeText:
-						builder.AppendPropertyText(this, UhtPropertyTextType.FunctionThunkParameterArgType).Append(',');
+						builder.AppendFunctionThunkParameterArgType(this).Append(',');
 						break;
 				}
 			}
@@ -1549,7 +1569,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the name of a function thunk paramter
+		/// Append the name of a function thunk parameter
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <returns>Output builder</returns>
@@ -1562,6 +1582,40 @@ namespace EpicGames.UHT.Types
 			}
 			builder.Append(EngineName);
 			return builder;
+		}
+
+		/// <summary>
+		/// Append the Verse function unmarshaling for the given argument
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="isVerseVM">If true this is Verse VM and not BPVM</param>
+		/// <returns></returns>
+		/// <exception cref="UhtIceException"></exception>
+		public StringBuilder AppendVerseArgumentUnmarshal(StringBuilder builder, bool isVerseVM)
+		{
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
+			{
+				if (!isVerseVM && (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue) || DefaultValueTokens != null))
+				{
+					return AppendTypedVerseArgumentUnmarshal(builder);
+				}
+				else
+				{
+					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendFunctionThunkParameterArgType(this, true).Append("))");
+				}
+			}
+			return AppendTypedVerseArgumentUnmarshal(builder);
+		}
+
+		/// <summary>
+		/// Append the Verse function marshaling for the given argument
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <returns></returns>
+		/// <exception cref="UhtIceException"></exception>
+		protected virtual StringBuilder AppendTypedVerseArgumentUnmarshal(StringBuilder builder)
+		{
+			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendFunctionThunkParameterArgType(this, true).Append("))");
 		}
 
 		/// <summary>
@@ -1614,13 +1668,9 @@ namespace EpicGames.UHT.Types
 			{
 				return (false, EngineName);
 			}
-			if (!String.IsNullOrEmpty(VerseName))
-            {
-				return (false, VerseName);
-            }
 			if (Outer is UhtField fieldObj && fieldObj.IsVerseField)
 			{
-				return VerseNameMangling.MangleCasedName(String.IsNullOrEmpty(VerseName) ? StrippedEngineName : VerseName);
+				return VerseNameMangling.MangleCasedName(String.IsNullOrEmpty(VerseNameOverride) ? StrippedEngineName : VerseNameOverride);
 			}
 			return (false, EngineName);
 		}
@@ -1910,9 +1960,13 @@ namespace EpicGames.UHT.Types
 				this.LogError($"'TPtr' is only valid on member variables");
 			}
 
-			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask) && (PropertyCategory != UhtPropertyCategory.Return || !outerStruct.IsVerseField))
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
 			{
-				this.LogError($"'TVerseTask' is only valid on the return value for Verse functions");
+				bool isValid = PropertyCategory == UhtPropertyCategory.Return && outerStruct.IsVerseField && outerStruct is UhtFunction function && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
+				if (!isValid)
+				{
+					this.LogError($"'TVerseTask' is only valid on the return value for Verse native_callable functions");
+				}
 			}
 
 			if (outerStruct.IsVerseField && !PropertyCaps.HasAnyFlags(UhtPropertyCaps.SupportsVerse))
@@ -2329,6 +2383,18 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Append the function thunk parameter argument type
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendFunctionThunkParameterArgType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
+		{
+			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArgType, isTemplateArgument);
+		}
+
+		/// <summary>
 		/// Append the function thunk parameter argument
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -2547,6 +2613,19 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendPropertyVerseMangledType(this StringBuilder builder, UhtProperty property)
 		{
 			return property.AppendText(builder, UhtPropertyTextType.VerseMangledType, false);
+		}
+
+		/// <summary>
+		/// Append the Verse function marshaling for the given argument
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <param name="isVerseVM">If true, this is verse VM and not BPVM</param>
+		/// <returns></returns>
+		/// <exception cref="UhtIceException"></exception>
+		public static StringBuilder AppendVerseArgumentUnmarshal(this StringBuilder builder, UhtProperty property, bool isVerseVM)
+		{
+			return property.AppendVerseArgumentUnmarshal(builder, isVerseVM);
 		}
 	}
 }

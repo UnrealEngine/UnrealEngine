@@ -46,6 +46,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public bool NeedsVerseField { get; set; }
 			public bool NeedsVersePointer { get; set; }
 			public bool NeedsVerseTask { get; set; }
+			public bool NeedsVerseCoroutine { get; set; }
 		}
 		public HeaderInfo[] HeaderInfos { get; set; }
 
@@ -431,6 +432,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
 					{
 						headerInfo.NeedsVerseTask = true;
+					}
+					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
+					{
+						headerInfo.NeedsVerseCoroutine = true;
 					}
 					if (!headerInfo.NeedsVerseValue && childProperty is UhtVerseValueProperty)
 					{

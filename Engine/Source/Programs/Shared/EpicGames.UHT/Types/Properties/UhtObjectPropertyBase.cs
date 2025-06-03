@@ -62,19 +62,29 @@ namespace EpicGames.UHT.Types
 		VerseType,
 
 		/// <summary>
-		/// verse::castable_type
-		/// </summary>
-		VerseCastableType,
-
-		/// <summary>
 		/// verse::subtype
 		/// </summary>
 		VerseSubtype,
 
 		/// <summary>
+		/// verse::castable_type
+		/// </summary>
+		VerseCastableType,
+
+		/// <summary>
 		/// verse:castable_subtype
 		/// </summary>
 		VerseCastableSubtype,
+
+		/// <summary>
+		/// verse::concrete_type
+		/// </summary>
+		VerseConcreteType,
+
+		/// <summary>
+		/// verse:concrete_subtype
+		/// </summary>
+		VerseConcreteSubtype,
 
 		/// <summary>
 		/// TInterfaceInstance
@@ -109,9 +119,11 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					return false;
 
 				default:
@@ -133,9 +145,11 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TObjectPtrClass:
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.TSubclassOf:
 					return true;
 
@@ -170,9 +184,11 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					return cppForm;
 
 				default:
@@ -200,9 +216,11 @@ namespace EpicGames.UHT.Types
 					return false;
 
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					return true;
 
 				default:
@@ -240,14 +258,20 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseType:
 					return "VERSETYPE";
 
-				case UhtObjectCppForm.VerseCastableType:
-					return "VERSECASTABLETYPE";
-
 				case UhtObjectCppForm.VerseSubtype:
 					return "VERSESUBTYPE";
 
+				case UhtObjectCppForm.VerseCastableType:
+					return "VERSECASTABLETYPE";
+
 				case UhtObjectCppForm.VerseCastableSubtype:
 					return "VERSECASTABLESUBTYPE";
+
+				case UhtObjectCppForm.VerseConcreteType:
+					return "VERSECONCRETETYPE";
+
+				case UhtObjectCppForm.VerseConcreteSubtype:
+					return "VERSECONCRETESUBTYPE";
 
 				case UhtObjectCppForm.TInterfaceInstance:
 					return "INTERFACEINSTANCE";
@@ -269,6 +293,7 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseCastableType:
+				case UhtObjectCppForm.VerseConcreteType:
 					return UhtPGetArgumentType.None;
 
 				case UhtObjectCppForm.NativeObject:
@@ -280,6 +305,7 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.VerseSubtype:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.TInterfaceInstance:
 					return UhtPGetArgumentType.TypeText;
 
@@ -306,9 +332,11 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					return false;
 
 				case UhtObjectCppForm.TSubclassOf:
@@ -358,9 +386,11 @@ namespace EpicGames.UHT.Types
 					return (property.Session.UObject, null);
 
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					property.PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 					property.MetaData.Add("AllowAbstract", "True");
 					if (property.ReferencedClass.ClassType == UhtClassType.Interface)
@@ -554,9 +584,11 @@ namespace EpicGames.UHT.Types
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
+				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+				case UhtObjectCppForm.VerseConcreteType:
+				case UhtObjectCppForm.VerseConcreteSubtype:
 					builder.Append(SourceName);
 					break;
 
@@ -632,16 +664,24 @@ namespace EpicGames.UHT.Types
 					builder.Append("verse::type");
 					break;
 
-				case UhtObjectCppForm.VerseCastableType:
-					builder.Append("verse::castable_type");
-					break;
-
 				case UhtObjectCppForm.VerseSubtype:
 					builder.Append("verse::subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
+				case UhtObjectCppForm.VerseCastableType:
+					builder.Append("verse::castable_type");
+					break;
+
 				case UhtObjectCppForm.VerseCastableSubtype:
 					builder.Append("verse::castable_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
+					break;
+
+				case UhtObjectCppForm.VerseConcreteType:
+					builder.Append("verse::concrete_type");
+					break;
+
+				case UhtObjectCppForm.VerseConcreteSubtype:
+					builder.Append("verse::concrete_subtype<").Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
@@ -709,14 +749,6 @@ namespace EpicGames.UHT.Types
 			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseType, args.Session.UObject);
 		}
 
-		[UhtPropertyType(Keyword = "verse::castable_type", Options = UhtPropertyTypeOptions.Simple)]
-		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
-		{
-			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableType, args.Session.UObject);
-		}
-
 		[UhtPropertyType(Keyword = "verse::subtype")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
@@ -727,6 +759,14 @@ namespace EpicGames.UHT.Types
 			});
 		}
 
+		[UhtPropertyType(Keyword = "verse::castable_type", Options = UhtPropertyTypeOptions.Simple)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
+		{
+			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableType, args.Session.UObject);
+		}
+
 		[UhtPropertyType(Keyword = "verse::castable_subtype")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
@@ -734,6 +774,24 @@ namespace EpicGames.UHT.Types
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
 				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableSubtype, referencedClass);
+			});
+		}
+
+		[UhtPropertyType(Keyword = "verse::concrete_type", Options = UhtPropertyTypeOptions.Simple)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseConcreteTypeProperty(UhtPropertyResolveArgs args)
+		{
+			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteType, args.Session.UObject);
+		}
+
+		[UhtPropertyType(Keyword = "verse::concrete_subtype")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseConcreteSubtypeProperty(UhtPropertyResolveArgs args)
+		{
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
+				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteSubtype, referencedClass);
 			});
 		}
 

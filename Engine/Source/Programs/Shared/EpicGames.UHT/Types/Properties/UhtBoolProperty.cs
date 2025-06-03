@@ -249,6 +249,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		protected override StringBuilder AppendTypedVerseArgumentUnmarshal(StringBuilder builder)
+		{
+			return builder.Append($"V_MARSHAL_PARAM_BOOL({SourceName})");
+		}
+
+		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
 		{
 			UhtToken identifier = defaultValueReader.GetIdentifier();

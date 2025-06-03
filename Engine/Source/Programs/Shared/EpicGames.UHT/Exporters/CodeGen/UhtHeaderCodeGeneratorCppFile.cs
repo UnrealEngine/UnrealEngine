@@ -1278,12 +1278,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static StringBuilder AppendVerseNativeCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
+			bool isSuspends = returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 
 			builder.AppendVerseNativeCallableSignature(classObj, function, classNameSuffix).Append("\r\n");
 			builder.Append("{\r\n");
 
 			// Result value declaration
-			if (returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			if (isSuspends)
 			{
 				builder.Append('\t').AppendVerseNativeCallableReturnType(function).Append("Result;\r\n");
 			}
@@ -1295,7 +1296,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, returnProperty, false);
 			builder.Append("#endif\r\n");
 
-			if (returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			if (isSuspends)
 			{
 				builder.Append("\treturn Result;\r\n");
 			}
@@ -1326,16 +1327,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, _getUObject(), CalleePath};\r\n");
 			}
+			else if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseModule))
+			{
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
+			}
 			else
 			{
 				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_INSTANCE_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
 			}
-			/* MODULE
-			else
-			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
-			}
-			 */
 
 			// Invocation
 			builder.Append("\t\t");
@@ -1393,141 +1392,188 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendVerseCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, UhtProperty? returnProperty, bool isVerseVM)
 		{
+			bool isModule = classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseModule);
 			bool isDecides = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
 			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
-			bool isNoRollback = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback);
+			bool isExtensionMethod = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
 			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
-			bool isVoidReturn = returnProperty == null;
 
-			builder.Append("\tV_MARSHALLING_PARAM_BEGIN\r\n");
-			if (isVerseVM || !isCoroutine)
+			// V_MARSHALLING_...
 			{
-				// TODO 
-				//WriteParamMarshallingMacros(ParamExpression, Signature.GetParams().begin(), InteropBlock);
-				builder.Append("\tV_MARSHAL_TUPLE_BEGIN\r\n");				
-				builder.Append("\tV_MARSHAL_TUPLE_END\r\n");
+				builder.Append("\tV_MARSHALLING_PARAM_BEGIN\r\n");
+				if (isVerseVM || !isCoroutine)
+				{
+					ReadOnlySpan<UhtType> arguments = function.ParameterProperties.Span;
+					if (arguments.Length != 1)
+					{
+						builder.Append("\tV_MARSHAL_TUPLE_BEGIN\r\n");
+					}
+					foreach (UhtType argumentType in arguments)
+					{
+						UhtProperty argument = (UhtProperty)argumentType;
+						builder.Append('\t').AppendVerseArgumentUnmarshal(argument, isVerseVM).Append("\r\n");
+					}
+					if (arguments.Length != 1)
+					{
+						builder.Append("\tV_MARSHAL_TUPLE_END\r\n");
+					}
+				}
+				builder.Append("\tV_MARSHALLING_END\r\n");
 			}
-			builder.Append("\tV_MARSHALLING_END\r\n");
 
-			builder.Append("\tV_NATIVE_BEGIN(").Append(classObj.SourceName).Append(", V_COMMA_SEPARATED(");
-			if (!isVerseVM)
+			// V_NATIVE_BEGIN
 			{
-				if (isCoroutine)
+				builder.Append("\tV_NATIVE_BEGIN(").Append(classObj.SourceName).Append(", V_COMMA_SEPARATED(");
+				if (!isVerseVM && isCoroutine)
 				{
 					builder.Append("FVerseResult");
 				}
+				else if (returnProperty == null)
+				{
+					builder.Append("EVerseTrue");
+				}
 				else
 				{
-					builder.AppendVerseCallableReturnType(function, isVerseVM);
+					UhtProperty adjustedReturnProperty = returnProperty;
+					if (isVerseVM && adjustedReturnProperty is UhtOptionalProperty optionalProperty)
+					{
+						adjustedReturnProperty = optionalProperty.ValueProperty;
+					}
+					builder.AppendTokens(adjustedReturnProperty.TypeTokens.FullDeclarationTokens);
 				}
+				builder.Append("))\r\n");
 			}
-			else
-			{
-				builder.AppendVerseCallableReturnType(function, isVerseVM);
-			}
-			builder.Append("))\r\n");
 
-			//if (bUseVerseBPVM && bCoroutine)
-			//{
-			//	WriteCoroutineTask(Name, Signature, Scope->GetKind() != CScope::EKind::Module, Function->_ExtensionFieldAccessorKind, InteropBlock);
-			//}
-			if (isVerseVM && !isCoroutine && !isDecides && (isIncompleteReturn || isVoidReturn))
+			// Coroutine FTask
+			if (!isVerseVM && isCoroutine)
+			{
+				ReadOnlySpan<UhtType> arguments = function.ParameterProperties.Span;
+				builder.Append("\tstruct FTask : verse::task\r\n");
+				builder.Append("\t{\r\n");
+				if (!isModule)
+				{
+					builder.Append("\t\tV_THIS_CLASS* _Self;\r\n");
+				}
+				if (isModule && isExtensionMethod && arguments.Length > 0)
+				{
+					UhtProperty thisProperty = (UhtProperty)arguments[0];
+					arguments = arguments[1..];
+					builder.Append("\t\t").AppendTokens(thisProperty.TypeTokens.FullDeclarationTokens).Append($" {thisProperty.SourceName};\r\n");
+				}
+				builder.Append("\t\tstruct\r\n");
+				builder.Append("\t\t{\r\n");
+				foreach (UhtType argument in arguments)
+				{
+					UhtProperty property = (UhtProperty)argument;
+					builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
+				}
+				builder.Append("\t\t};\r\n");
+				if (returnProperty != null)
+				{
+					builder.Append("\t\t").AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens).Append(" _RetVal;\r\n");
+				}
+				builder.Append("\t};\r\n");
+			}
+
+			if (isVerseVM && !isCoroutine && !isDecides && (isIncompleteReturn || returnProperty == null))
 			{
 				builder.Append("\t__NativeReturnValue.Emplace();");
 			}
 
-			builder.Append('\t');
-			if (isCoroutine)
+			// Invocation
 			{
-				if (!isVerseVM)
+				builder.Append('\t');
+				if (isCoroutine)
 				{
-					builder.Append("*__NativeReturnValue = ");
+					if (!isVerseVM)
+					{
+						builder.Append("*__NativeReturnValue = ");
+					}
+					else
+					{
+						builder.Append("__ControlFlow = ");
+					}
+				}
+				else if (!isIncompleteReturn && (isDecides || returnProperty != null))
+				{
+					if (!isVerseVM)
+					{
+						builder.Append('*');
+					}
+					builder.Append("__NativeReturnValue = ");
+				}
+				if (isModule)
+				{
+					builder.Append($"{classObj.SourceName}::");
 				}
 				else
 				{
-					builder.Append("__ControlFlow = ");
+					if (!isVerseVM && isCoroutine)
+					{
+						builder.Append("((FTask*)V_THIS)->_Self->");
+					}
+					else
+					{
+						builder.Append("V_THIS->");
+					}
 				}
-			}
-			else if (!isIncompleteReturn && (isDecides || !isVoidReturn))
-			{
-				if (!isVerseVM)
-				{
-					builder.Append('*');
-				}
-				builder.Append("__NativeReturnValue = ");
-			}
-			//if (Scope->GetKind() == CScope::EKind::Module)
-			//{
-			//	InteropBlock.WriteFormat("verse::%s::", Scope->GetScopeName().AsCString());
-			//}
-			//else
-			{
-				if (!isVerseVM && isCoroutine)
-				{
-					builder.Append("((FTask*)V_THIS)->_Self->");
-				}
-				else
-				{
-					builder.Append("V_THIS->");
-				}
-			}
 
-			builder.Append(function.SourceName).Append('(');
+				builder.Append(function.SourceName).Append('(');
 
-			bool needsComma = false;
-			if (isCoroutine)
-			{
-				if (!isVerseVM)
+				bool needsComma = false;
+				if (isCoroutine)
 				{
-					builder.Append("(FTask*)V_THIS");
+					if (!isVerseVM)
+					{
+						builder.Append("(FTask*)V_THIS");
+					}
+					else
+					{
+						builder.Append("{__Context}");
+					}
+					needsComma = true;
 				}
-				else
-				{
-					builder.Append("{__Context}");
-				}
-				needsComma = true;
-			}
 
-			foreach (UhtType argumentType in function.ParameterProperties.Span)
-			{
-				if (argumentType is UhtProperty argument)
+				foreach (UhtType argumentType in function.ParameterProperties.Span)
+				{
+					if (argumentType is UhtProperty argument)
+					{
+						if (needsComma)
+						{
+							builder.Append(", ");
+						}
+						if (!isVerseVM && isCoroutine)
+						{
+							builder.Append("((FTask*)V_THIS)->");
+						}
+						builder.Append(argument.SourceName); // InteropBlock << GetRemappedSymbolString(Param->GetName());
+						needsComma = true;
+					}
+				}
+				if (!isCoroutine && isIncompleteReturn)
 				{
 					if (needsComma)
 					{
 						builder.Append(", ");
 					}
-					if (!isVerseVM && isCoroutine)
-					{
-						builder.Append("((FTask*)V_THIS)->");
-					}
-					builder.Append(argument.SourceName); // InteropBlock << GetRemappedSymbolString(Param->GetName());
-					needsComma = true;
-				}
-			}
-			if (!isCoroutine && isIncompleteReturn)
-			{
-				if (needsComma)
-				{
-					builder.Append(", ");
-				}
-				if (!isVerseVM)
-				{
-					builder.Append("*__NativeReturnValue");
-				}
-				else
-				{
-					if (isDecides)
-					{
-						builder.Append("__NativeReturnValue");
-					}
-					else
+					if (!isVerseVM)
 					{
 						builder.Append("*__NativeReturnValue");
 					}
+					else
+					{
+						if (isDecides)
+						{
+							builder.Append("__NativeReturnValue");
+						}
+						else
+						{
+							builder.Append("*__NativeReturnValue");
+						}
+					}
 				}
-				needsComma = true;
+				builder.Append(");\r\n");
 			}
-			builder.Append(");\r\n");
 
 			if (!isVerseVM && isCoroutine)
 			{
@@ -2482,6 +2528,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendFunctionThunk(StringBuilder builder, UhtFunction function)
 		{
+
+			// TEMPORARY: Verse suspends methods can't be called but must exist.  So generate an error
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			{
+				builder.Append("\tcheckf(false, TEXT(\"Verse coroutines can not be invoked from their UFunction\"));\r\n");
+				return builder;
+			}
+
 			// Export the GET macro for the parameters
 			foreach (UhtType parameter in function.ParameterProperties.Span)
 			{
