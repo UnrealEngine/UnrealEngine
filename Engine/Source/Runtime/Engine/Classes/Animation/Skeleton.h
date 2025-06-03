@@ -1058,6 +1058,9 @@ public:
 	ENGINE_API static const FName CurveNameTag;
 	ENGINE_API static const FString CurveTagDelimiter;
 
+	// Asset registry information for animation attributes
+	ENGINE_API static const FName AttributeTag;
+
 	// Asset registry information for compatible skeletons
 	ENGINE_API static const FName CompatibleSkeletonsNameTag;
 	ENGINE_API static const FString CompatibleSkeletonsTagDelimiter;

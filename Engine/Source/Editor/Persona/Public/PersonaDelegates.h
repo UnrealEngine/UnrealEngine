@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IAnimationEditor.h"
+#include "Animation/AnimData/AttributeIdentifier.h"
 
 class SAnimationEditorViewportTabBody;
 struct FTabId;
@@ -82,3 +83,6 @@ DECLARE_DELEGATE_OneParam(FOnNotifyPicked, const FName& /*PickedName*/);
 
 // Called by the curve picker to indicate the curves chosen by the user
 DECLARE_DELEGATE_OneParam(FOnCurvesPicked, const TConstArrayView<FName> /*Picked Curves*/);
+
+// Called by the attribute picker to indicate the attributes chosen by the user
+DECLARE_DELEGATE_OneParam(FOnAttributesPicked, const TConstArrayView<FAnimationAttributeIdentifier>);

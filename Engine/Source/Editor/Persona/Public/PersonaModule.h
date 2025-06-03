@@ -544,6 +544,13 @@ public:
 	UE_DEPRECATED(5.3, "Please use CreateCurvePicker that takes a const USkeleton*")
 	virtual TSharedRef<SWidget> CreateCurvePicker(TSharedRef<IEditableSkeleton> InEditableSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion = FIsCurveNameMarkedForExclusion());
 
+	/** Create a widget that can choose an attribute. Derives available attributes from the asset registry list of assets that use the specified skeleton. */
+	virtual TSharedRef<SWidget> CreateAttributePicker(
+		const TObjectPtr<const USkeleton> InSkeleton,
+		FOnAttributesPicked InOnAttributesPicked,
+		const bool bEnableMultiSelect,
+		const bool bCanShowOtherSkeletonAttributes);
+
 	/** Create a widget that can choose a notify name. @see SSkeletonAnimNotifies. */
 	virtual TSharedRef<SWidget> CreateSkeletonNotifyPicker(FOnNotifyPicked InOnNotifyPicked, TSharedPtr<IEditableSkeleton> InEditableSkeleton = nullptr, TSharedPtr<FAssetEditorToolkit> InHostingApp = nullptr, bool bInShowSyncMarkers = false, bool bInShowNotifies = true, bool bInShowCompatibleSkeletonAssets = true, bool bInShowOtherAssets = true);
 

@@ -53,6 +53,8 @@ const FString USkeleton::AnimSyncMarkerTagDelimiter = TEXT(";");
 const FName USkeleton::CurveNameTag = FName(TEXT("CurveNameList"));
 const FString USkeleton::CurveTagDelimiter = TEXT(";");
 
+const FName USkeleton::AttributeTag = FName(TEXT("AttributeList"));
+
 const FName USkeleton::CompatibleSkeletonsNameTag = FName(TEXT("CompatibleSkeletonList"));
 const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 #endif 

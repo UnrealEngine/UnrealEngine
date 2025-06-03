@@ -94,6 +94,7 @@
 #include "SAnimSequenceCurveEditor.h"
 #include "AnimSequenceTimelineCommands.h"
 #include "SAnimCurvePicker.h"
+#include "SAnimAttributePicker.h"
 #include "SAnimMontageSectionsPanel.h"
 #include "SPersonaToolBox.h"
 #include "Animation/AnimSequenceHelpers.h"
@@ -1168,6 +1169,18 @@ TSharedRef<SWidget> FPersonaModule::CreateCurvePicker(const USkeleton* InSkeleto
 			InOnCurvePicked.ExecuteIfBound(InCurves[0]);
 		})
 		.IsCurveNameMarkedForExclusion(InIsCurveNameMarkedForExclusion);
+}
+
+TSharedRef<SWidget> FPersonaModule::CreateAttributePicker(
+	const TObjectPtr<const USkeleton> InSkeleton,
+	FOnAttributesPicked InOnAttributesPicked,
+	const bool bEnableMultiSelect,
+	const bool bCanShowOtherSkeletonAttributes)
+{
+	return SNew(SAnimAttributePicker, InSkeleton)
+		.OnAttributesPicked(InOnAttributesPicked)
+		.bEnableMultiSelect(bEnableMultiSelect)
+		.bCanShowOtherSkeletonAttributes(bCanShowOtherSkeletonAttributes);
 }
 
 TSharedRef<SWidget> FPersonaModule::CreateSkeletonNotifyPicker(FOnNotifyPicked InOnNotifyPicked, TSharedPtr<IEditableSkeleton> InEditableSkeleton, TSharedPtr<FAssetEditorToolkit> InHostingApp, bool bInShowSyncMarkers, bool bInShowNotifies, bool bInShowCompatibleSkeletonAssets, bool bInShowOtherAssets)

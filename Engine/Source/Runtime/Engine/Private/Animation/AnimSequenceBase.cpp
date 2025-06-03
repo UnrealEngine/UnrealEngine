@@ -865,6 +865,22 @@ void UAnimSequenceBase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 		}
 	}
 	Context.AddTag(FAssetRegistryTag(USkeleton::CurveNameTag, CurveNameList, FAssetRegistryTag::TT_Hidden));
+
+	if (DataModelInterface.GetObject())
+	{
+		FAnimationAttributeIdentifierArray AttributeIdentifierArray;
+		AttributeIdentifierArray.AttributeIdentifiers.Reserve(DataModelInterface->GetNumberOfAttributes());
+		
+		for (const FAnimatedBoneAttribute& BoneAttribute : DataModelInterface->GetAttributes())
+		{
+			AttributeIdentifierArray.AttributeIdentifiers.Add(BoneAttribute.Identifier);
+		}
+
+		FString AttributeList;
+		FAnimationAttributeIdentifierArray::StaticStruct()->ExportText(AttributeList, &AttributeIdentifierArray.AttributeIdentifiers, nullptr, nullptr, PPF_None, nullptr);
+		
+		Context.AddTag(FAssetRegistryTag(USkeleton::AttributeTag, AttributeList, FAssetRegistryTag::TT_Hidden));
+	}
 }
 
 uint8* UAnimSequenceBase::FindNotifyPropertyData(int32 NotifyIndex, FArrayProperty*& ArrayProperty)
