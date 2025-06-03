@@ -82,6 +82,8 @@ protected:
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerTrackCreator> RewindDebuggerTrackCreator;
 #endif  // WITH_STATETREE_TRACE_DEBUGGER
 
+	FDelegateHandle OnPostEngineInitHandle;
+	UE_DEPRECATED(5.7, "OnUserDefinedStructReinstancedHandle is not used.")
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
 };

@@ -51,6 +51,22 @@ namespace UE::StateTree::Editor
 		return UStateTreeEditingSubsystem::CompileStateTree(&StateTree, Log);
 	}
 
+	static TSharedRef<FStateTreeNodeClassCache> InitNodeClassCache()
+	{
+		TSharedRef<FStateTreeNodeClassCache> NodeClassCache = MakeShareable(new FStateTreeNodeClassCache());
+		NodeClassCache->AddRootScriptStruct(FStateTreeEvaluatorBase::StaticStruct());
+		NodeClassCache->AddRootScriptStruct(FStateTreeTaskBase::StaticStruct());
+		NodeClassCache->AddRootScriptStruct(FStateTreeConditionBase::StaticStruct());
+		NodeClassCache->AddRootScriptStruct(FStateTreeConsiderationBase::StaticStruct());
+		NodeClassCache->AddRootScriptStruct(FStateTreePropertyFunctionBase::StaticStruct());
+		NodeClassCache->AddRootClass(UStateTreeEvaluatorBlueprintBase::StaticClass());
+		NodeClassCache->AddRootClass(UStateTreeTaskBlueprintBase::StaticClass());
+		NodeClassCache->AddRootClass(UStateTreeConditionBlueprintBase::StaticClass());
+		NodeClassCache->AddRootClass(UStateTreeConsiderationBlueprintBase::StaticClass());
+		NodeClassCache->AddRootClass(UStateTreeSchema::StaticClass());
+		return NodeClassCache;
+	}
+
 }; // UE::StateTree::Editor
 
 FStateTreeEditorModule& FStateTreeEditorModule::GetModule()
@@ -67,6 +83,11 @@ void FStateTreeEditorModule::StartupModule()
 {
 	UE::StateTree::Delegates::OnRequestCompile.BindStatic(&UE::StateTree::Editor::CompileStateTree);
 	UE::StateTree::Delegates::OnRequestEditorHash.BindLambda([](const UStateTree& InStateTree) -> uint32 { return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree); });
+
+	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+		{
+			NodeClassCache = UE::StateTree::Editor::InitNodeClassCache();
+		});
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	FStateTreeDebuggerCommands::Register();
@@ -109,21 +130,6 @@ void FStateTreeEditorModule::StartupModule()
 
 void FStateTreeEditorModule::ShutdownModule()
 {
-	UE::StateTree::Delegates::OnRequestCompile.Unbind();
-
-#if WITH_STATETREE_TRACE_DEBUGGER
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRuntimeExtension.Get());
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
-	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
-	FStateTreeDebuggerCommands::Unregister();
-#endif // WITH_STATETREE_TRACE_DEBUGGER
-	
-	MenuExtensibilityManager.Reset();
-	ToolBarExtensibilityManager.Reset();
-
-	FStateTreeEditorStyle::Unregister();
-	FStateTreeEditorCommands::Unregister();
-
 	// Unregister the details customization
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
@@ -143,6 +149,25 @@ void FStateTreeEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomClassLayout("StateTreeEditorData");
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
+
+	FStateTreeEditorStyle::Unregister();
+	FStateTreeEditorCommands::Unregister();
+
+	MenuExtensibilityManager.Reset();
+	ToolBarExtensibilityManager.Reset();
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
+	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRuntimeExtension.Get());
+	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
+	FStateTreeDebuggerCommands::Unregister();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
+	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
+	NodeClassCache.Reset();
+
+	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
+	UE::StateTree::Delegates::OnRequestCompile.Unbind();
 }
 
 TSharedRef<IStateTreeEditor> FStateTreeEditorModule::CreateStateTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UStateTree* StateTree)
@@ -160,21 +185,7 @@ void FStateTreeEditorModule::SetDetailPropertyHandlers(IDetailsView& DetailsView
 
 TSharedPtr<FStateTreeNodeClassCache> FStateTreeEditorModule::GetNodeClassCache()
 {
-	if (!NodeClassCache.IsValid())
-	{
-		NodeClassCache = MakeShareable(new FStateTreeNodeClassCache());
-		NodeClassCache->AddRootScriptStruct(FStateTreeEvaluatorBase::StaticStruct());
-		NodeClassCache->AddRootScriptStruct(FStateTreeTaskBase::StaticStruct());
-		NodeClassCache->AddRootScriptStruct(FStateTreeConditionBase::StaticStruct());
-		NodeClassCache->AddRootScriptStruct(FStateTreeConsiderationBase::StaticStruct());
-		NodeClassCache->AddRootScriptStruct(FStateTreePropertyFunctionBase::StaticStruct());
-		NodeClassCache->AddRootClass(UStateTreeEvaluatorBlueprintBase::StaticClass());
-		NodeClassCache->AddRootClass(UStateTreeTaskBlueprintBase::StaticClass());
-		NodeClassCache->AddRootClass(UStateTreeConditionBlueprintBase::StaticClass());
-		NodeClassCache->AddRootClass(UStateTreeConsiderationBlueprintBase::StaticClass());
-		NodeClassCache->AddRootClass(UStateTreeSchema::StaticClass());
-	}
-
+	check(NodeClassCache.IsValid());
 	return NodeClassCache;
 }
 

@@ -112,9 +112,12 @@ FStateTreeNodeClassCache::FStateTreeNodeClassCache()
 	FCoreUObjectDelegates::ReloadCompleteDelegate.AddRaw(this, &FStateTreeNodeClassCache::OnReloadComplete);
 
 	// Register to have Populate called when a Blueprint is compiled.
-	check(GEditor);
-	GEditor->OnBlueprintCompiled().AddRaw(this, &FStateTreeNodeClassCache::InvalidateCache);
-	GEditor->OnClassPackageLoadedOrUnloaded().AddRaw(this, &FStateTreeNodeClassCache::InvalidateCache);
+	if (GIsEditor)
+	{
+		check(GEditor);
+		GEditor->OnBlueprintCompiled().AddRaw(this, &FStateTreeNodeClassCache::InvalidateCache);
+		GEditor->OnClassPackageLoadedOrUnloaded().AddRaw(this, &FStateTreeNodeClassCache::InvalidateCache);
+	}
 }
 
 FStateTreeNodeClassCache::~FStateTreeNodeClassCache()
