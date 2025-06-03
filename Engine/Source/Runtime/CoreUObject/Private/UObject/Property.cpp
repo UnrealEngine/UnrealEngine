@@ -36,6 +36,10 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITORONLY_DATA
+#include "UObject/PropertyStateTracking.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogProperty);
 
 namespace UE::CoreUObject::Private

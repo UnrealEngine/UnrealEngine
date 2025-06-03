@@ -6,13 +6,12 @@
 
 #if WITH_EDITORONLY_DATA
 
-#include "UObject/PropertyStateTracking.h" // Temporary...
-
 #define UE_API COREUOBJECT_API
 
 class FFieldVariant;
 class FProperty;
 class FStructuredArchiveRecord;
+class FArchive;
 class UClass;
 class UObject;
 class UStruct;
@@ -90,6 +89,11 @@ UE_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 Sta
 
 /** Returns the IDO for the object if it has one, otherwise returns the object. */
 UE_API UObject* ResolveInstanceDataObject(UObject* Object);
+
+namespace Private
+{
+	UE_API bool TryCreateIDOForConstructedObject(UObject* Object, bool bCreateIDOsForSubObjects = true);
+} // Private
 
 } // UE
 
