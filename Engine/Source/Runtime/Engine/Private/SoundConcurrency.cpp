@@ -57,8 +57,49 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 }
 
 FSoundConcurrencySettings::FSoundConcurrencySettings()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: MaxCount(0)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	PlatformMaxCount = FPerPlatformInt(16);
+}
+
+
+int32 FSoundConcurrencySettings::GetMaxCount() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (MaxCount > 0)
+	{
+		return MaxCount;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return PlatformMaxCount.GetValue();
+}
+
+bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount, FName PlatformName)
+{
+	if (InMaxCount > 0)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MaxCount = 0;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		if (PlatformName.IsNone())
+		{
+			PlatformMaxCount.Default = InMaxCount;
+			return true;
+		}
+#if WITH_EDITORONLY_DATA
+		else
+		{
+			PlatformMaxCount.PerPlatform.FindOrAdd(PlatformName) = InMaxCount;
+			return true;
+		}
+#endif // WITH_EDITORONLY_DATA
+	}
+
+	return false;
 }
 
 float FSoundConcurrencySettings::GetVolumeScale() const
@@ -90,6 +131,9 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 	}
 }
 
+void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
+{
+}
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
 	: Settings(InSettings)
@@ -215,7 +259,7 @@ bool FConcurrencyGroup::IsEmpty() const
 
 bool FConcurrencyGroup::IsFull() const
 {
-	return Settings.MaxCount <= ActiveSounds.Num();
+	return Settings.GetMaxCount() <= ActiveSounds.Num();
 }
 
 void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
@@ -359,7 +403,7 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 {
 	// Nothing to do if our active sound count is less than or equal to our max active sounds
 	// or if eviction is supported
-	if (ActiveSounds.Num() <= Settings.MaxCount)
+	if (ActiveSounds.Num() <= Settings.GetMaxCount())
 	{
 		return;
 	}
@@ -425,7 +469,8 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 
 	// Need to make a new list when stopping the sounds since the process of stopping an active sound
 	// will remove the sound from this concurrency group's ActiveSounds array.
-	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.MaxCount;
+	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.GetMaxCount();
+
 	check(NumSoundsToStop > 0);
 	for (int32 i = 0; i < ActiveSounds.Num(); ++i)
 	{
@@ -564,7 +609,7 @@ FActiveSound* FSoundConcurrencyManager::CreateNewActiveSound(const FActiveSound&
 #if !UE_BUILD_SHIPPING
 	for (const FConcurrencyHandle& ConcurrencyHandle : ConcurrencyHandles)
 	{
-		check(ConcurrencyHandle.Settings.MaxCount > 0);
+		check(ConcurrencyHandle.Settings.GetMaxCount() > 0);
 	}
 #endif
 

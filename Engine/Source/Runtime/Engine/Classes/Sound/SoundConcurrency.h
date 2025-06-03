@@ -136,6 +136,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Voice Stealing", meta = (UIMin = "0.0", ClampMin = "0.0", UIMax = "1.0", ClampMax="1000000.0"))
 	float VoiceStealReleaseTime = 0.0f;
 
+	/**
+	  * Returns the MaxCount as a per-platform integer value.
+	  */
+	ENGINE_API int32 GetMaxCount() const;
+
+	/**
+	  * Sets the MaxCount as a per-platform integer value.
+	  * (Optional) PlatformName - If set, applies the given max count for the platform of the given name (editor only). Otherwise, applies value to default.
+	  */
+	ENGINE_API bool SetMaxCount(int32 InMaxCount, FName PlatformName = { });
 
 	FSoundConcurrencySettings();
 
@@ -149,7 +159,20 @@ public:
 	  * prior to being removed from a concurrency group.
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
+
+	ENGINE_API void PostSerialize(const FArchive& Ar);
 };
+
+template<>
+struct TStructOpsTypeTraits<FSoundConcurrencySettings>
+	: public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
+{
+	enum
+	{
+		WithPostSerialize = true
+	};
+};
+
 
 UCLASS(BlueprintType, hidecategories=Object, editinlinenew, MinimalAPI)
 class USoundConcurrency : public UObject
