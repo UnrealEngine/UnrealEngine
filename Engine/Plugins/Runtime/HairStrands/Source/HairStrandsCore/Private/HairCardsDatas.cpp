@@ -16,6 +16,7 @@ void FHairCardsBulkData::Serialize(FArchive& Ar)
 	Ar << VertexColors;
 	Ar << Indices;
 	Ar << Header.BoundingBox;
+	Ar << Header.NumUVs;
 	Ar << Header.bVertexColor;
 }
 
@@ -45,6 +46,7 @@ void FHairMeshesBulkData::Serialize(FArchive& Ar)
 	Ar << VertexColors;
 	Ar << Indices;
 	Ar << Header.BoundingBox;
+	Ar << Header.NumUVs;
 	Ar << Header.bVertexColor;
 }
 

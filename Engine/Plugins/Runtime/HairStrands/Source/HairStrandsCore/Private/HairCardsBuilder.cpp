@@ -66,7 +66,48 @@ namespace FHairCardsBuilder
 FString GetVersion()
 {
 	// Important to update the version when cards building or importing changes
-	return TEXT("12");
+	return TEXT("13i");
+}
+
+#define HAIR_CARD_UV_ROOTUV 0
+#define HAIR_CARD_UV_CARDUV 1
+
+// Example of layout with 3 texture coords
+//  -----------------------------------------------  -----------------------------------------------
+// |          Vertex0          ||          Vertex1          ||          Vertex2          ||
+// | 0.xy   0.zw   1.xy   1.zw || 0.xy   0.zw   1.xy   1.zw || 0.xy   0.zw   1.xy   1.zw ||
+// | UV0  | UV1  | UV2  | ---  || UV0  | UV1  | UV2  | ---  || UV0  | UV1  | UV2  | ---  ||
+//  -----------------------------------------------  -----------------------------------------------
+static void SetPackedUV(uint32 VertexIndex, uint32 UVIndex, uint32 UVCount, const FVector2f& InUV, TArray<FVector4f>& OutPackedUVs)
+{
+	const uint32 StrideInUint = FMath::DivideAndRoundUp(UVCount, 2u);
+	uint32 UVVertexIndex = VertexIndex * StrideInUint + (UVIndex / 2);
+	if (UVIndex % 2 == 0)
+	{
+		OutPackedUVs[UVVertexIndex].X = InUV.X; 
+		OutPackedUVs[UVVertexIndex].Y = InUV.Y; 
+	}
+	else
+	{
+		OutPackedUVs[UVVertexIndex].Z = InUV.X; 
+		OutPackedUVs[UVVertexIndex].W = InUV.Y; 
+	}
+}
+static FVector2f GetPackedUV(uint32 VertexIndex, uint32 UVIndex, uint32 UVCount, const TArray<FVector4f>& InPackedUVs)
+{
+	const uint32 StrideInUint = FMath::DivideAndRoundUp(UVCount, 2u);
+	const uint32 UVVertexIndex = VertexIndex * StrideInUint + (UVIndex / 2);
+	const FVector4f PackedUV = InPackedUVs[UVVertexIndex];
+	return (UVIndex % 2 == 0) ? FVector2f(PackedUV.X, PackedUV.Y) : FVector2f(PackedUV.Z, PackedUV.W);
+}
+
+static uint32 GetNumPackedUVs(uint32 PointCount, uint32 NumUVs)
+{
+	static_assert(FHairCardsGeometry::FUVChannel::GetCardUVIndex() == HAIR_CARD_UV_CARDUV);
+
+	// Packed 2 UVs into a single FVector4f
+	const uint32 StrideInUint = FMath::DivideAndRoundUp(NumUVs, 2u);
+	return PointCount * StrideInUint;
 }
 
 static bool InternalCreateCardsGuides(
@@ -94,7 +135,6 @@ static bool InternalCreateCardsGuides(
 	{
 		uint32 MainDirectionUCount = 0;
 		uint32 ValidCount = 0;
-		FVector4f TriangleUVs[3];
 		for (uint32 CardIt = 0; CardIt < NumCards; ++CardIt)
 		{
 			const uint32 NumTriangles = InCards.IndexCounts[CardIt] / 3;
@@ -142,7 +182,7 @@ static bool InternalCreateCardsGuides(
 				for (uint32 VertexIt = 0; VertexIt < 3; ++VertexIt)
 				{
 					const uint32 VertexIndex = InCards.Indices[VertexIndexOffset + VertexIt];
-					const FVector4f UV = TriangleUVs[VertexIt] = InCards.UVs[VertexIndex];
+					const FVector2f UV = InCards.UVs[HAIR_CARD_UV_CARDUV].UV[VertexIndex];
 					AddSimilarUV(SimilarVertexU, VertexIndex, UV.X, UV.Y, UVCoordTreshold);
 					AddSimilarUV(SimilarVertexV, VertexIndex, UV.Y, UV.X, UVCoordTreshold);
 				}
@@ -163,7 +203,6 @@ static bool InternalCreateCardsGuides(
 		bIsMainDirectionU = (float(MainDirectionUCount) / float(FMath::Max(1u,ValidCount))) > 0.5f;
 	}
 
-	FVector4f TriangleUVs[3];
 	for (uint32 CardIt = 0; CardIt < NumCards; ++CardIt)
 	{
 		const uint32 NumTriangles = InCards.IndexCounts[CardIt] / 3;
@@ -211,7 +250,7 @@ static bool InternalCreateCardsGuides(
 			for (uint32 VertexIt = 0; VertexIt < 3; ++VertexIt)
 			{
 				const uint32 VertexIndex = InCards.Indices[VertexIndexOffset + VertexIt];
-				const FVector4f UV = TriangleUVs[VertexIt] = InCards.UVs[VertexIndex];
+				const FVector2f UV = InCards.UVs[HAIR_CARD_UV_CARDUV].UV[VertexIndex];
 				AddSimilarUV(SimilarVertexU, VertexIndex, UV.X, UV.Y, UVCoordTreshold);
 				AddSimilarUV(SimilarVertexV, VertexIndex, UV.Y, UV.X, UVCoordTreshold);
 			}
@@ -534,12 +573,20 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 		}
 	}
 
+	const uint32 MeshDescriptionNumChannels = MeshDescription->GetNumUVElementChannels();
+	const uint32 NumUVSource = MeshDescriptionNumChannels;
+	const uint32 NumUVs = NumUVSource + 1 /*RootUV*/;
+
 	// Fill vertex data
 	Out.Cards.Positions.SetNum(VertexCount);
 	Out.Cards.Normals.SetNum(VertexCount);
 	Out.Cards.Tangents.SetNum(VertexCount);
-	Out.Cards.UVs.SetNum(VertexCount);
 	Out.Cards.VertexColors.Empty();
+	Out.Cards.UVs.SetNum(NumUVs);
+	for (uint32 UVIt = 0;UVIt<NumUVs; ++UVIt)
+	{
+		Out.Cards.UVs[UVIt].UV.Init(FVector2f::ZeroVector, VertexCount);
+	}
 	TArray<float> TangentFrameSigns;
 	TangentFrameSigns.SetNum(VertexCount);
 
@@ -571,7 +618,6 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 		const uint32 VertexIndex = VertexId.GetValue();
 		check(VertexIndex < VertexCount);
 		Out.Cards.Positions[VertexIndex]	= VertexPositions[VertexId];
-		Out.Cards.UVs[VertexIndex]			= FVector4f(VertexInstanceUVs[VertexInstanceId0].Component(0), VertexInstanceUVs[VertexInstanceId0].Component(1), 0, 0); // RootUV are not set here, but will be 'patched' later once guides & interpolation data are built
 		Out.Cards.Tangents[VertexIndex]		= VertexInstanceTangents[VertexInstanceId0];
 		Out.Cards.Normals[VertexIndex]		= VertexInstanceNormals[VertexInstanceId0];
 		TangentFrameSigns[VertexIndex] 		= VertexInstanceBinormalSigns[VertexInstanceId0];
@@ -579,17 +625,21 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 		{
 			Out.Cards.VertexColors[VertexIndex] = FLinearColor(VertexColors[VertexInstanceId0]);
 		}
-
+		for (uint32 UVIt = 0; UVIt < NumUVSource; ++UVIt)
+		{
+			Out.Cards.UVs[HAIR_CARD_UV_CARDUV + UVIt].UV[VertexIndex] = VertexInstanceUVs.Get(VertexInstanceId0, UVIt);
+		}
 		Out.Cards.BoundingBox += Out.Cards.Positions[VertexIndex];
 	}
 	OutBulk.Header.BoundingBox = ToFBox3d(Out.Cards.BoundingBox);
 	OutBulk.Header.bVertexColor = bHasVertexColor;
+	OutBulk.Header.NumUVs = NumUVs;
 
 	// Fill in render resources (do we need to keep it separated? e.g, format compression, packing)
 	const uint32 PointCount = Out.Cards.Positions.Num();
 	OutBulk.Positions.SetNum(PointCount);
 	OutBulk.Normals.SetNum(PointCount * FHairCardsNormalFormat::ComponentCount);
-	OutBulk.UVs.SetNum(PointCount);
+	OutBulk.UVs.SetNum(GetNumPackedUVs(PointCount, NumUVs));
 	OutBulk.Materials.SetNum(PointCount);
 	OutBulk.VertexColors.Empty();
 	if (bHasVertexColor)
@@ -599,7 +649,6 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 	for (uint32 PointIt = 0; PointIt < PointCount; ++PointIt)
 	{
 		OutBulk.Positions[PointIt] = FVector4f(Out.Cards.Positions[PointIt], 0);
-		OutBulk.UVs[PointIt] = FVector4f(Out.Cards.UVs[PointIt]);
 		OutBulk.Normals[PointIt * 2] = FVector4f(Out.Cards.Tangents[PointIt], 0);
 		OutBulk.Normals[PointIt * 2 + 1] = FVector4f(Out.Cards.Normals[PointIt], TangentFrameSigns[PointIt]);
 		OutBulk.Materials[PointIt] = 0;
@@ -874,12 +923,18 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 				// Root0  Root1
 				const float TexCoordV = Out.Cards.LocalUVs[VertexIndex].Y;
 				const FVector2f RootUV = FMath::Lerp(RootUVData.RootUV0, RootUVData.RootUV1, TexCoordV);
-
-				Out.Cards.UVs[VertexIndex].Z = RootUV.X;
-				Out.Cards.UVs[VertexIndex].W = RootUV.Y;
-				OutBulk.UVs[VertexIndex].Z   = RootUV.X;
-				OutBulk.UVs[VertexIndex].W   = RootUV.Y;
+				Out.Cards.UVs[HAIR_CARD_UV_ROOTUV].UV[VertexIndex] = RootUV;
 			}
+		}
+
+	}
+
+	// Pack texture coords
+	for (uint32 PointIt = 0; PointIt < PointCount; ++PointIt)
+	{
+		for (uint32 UVIt = 0; UVIt < NumUVs; ++UVIt)
+		{
+			SetPackedUV(PointIt, UVIt, NumUVs, Out.Cards.UVs[UVIt].UV[PointIt], OutBulk.UVs);
 		}
 	}
 
@@ -919,12 +974,14 @@ static bool InternalImportGeometry_WithImportedGuides(
 	const TVertexInstanceAttributesRef<const FVector2f> VertexInstanceUVs		= MeshDescription->VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	const TVertexInstanceAttributesRef<const FVector4f> VertexColors			= MeshDescription->VertexInstanceAttributes().GetAttributesRef<FVector4f>(MeshAttribute::VertexInstance::Color);
 
-	const bool bHasVertexColor = VertexColors.GetNumElements() > 0;
+	const bool bHasVertexColor = VertexColors.GetNumElements() > 0;	
+	const uint32 NumSourceUVs = StaticMesh->GetNumTexCoords(0);
+	const uint32 NumUVs = NumSourceUVs + 1u /*RootUV*/;
 
 	// Write out BulkData
 	OutBulk.Positions.SetNum(PointCount);
 	OutBulk.Normals.SetNum(PointCount * FHairCardsNormalFormat::ComponentCount);
-	OutBulk.UVs.SetNum(PointCount);
+	OutBulk.UVs.SetNum(GetNumPackedUVs(PointCount, NumUVs));
 	OutBulk.Materials.SetNum(PointCount);
 	OutBulk.VertexColors.Empty();
 	if (bHasVertexColor)
@@ -944,8 +1001,7 @@ static bool InternalImportGeometry_WithImportedGuides(
 
 		const uint32 VertexIndex = VertexId.GetValue();
 		check(VertexIndex < PointCount);
-		OutBulk.Positions[VertexIndex] 		= FVector4f(VertexPositions[VertexId], 0);
-		OutBulk.UVs[VertexIndex] 			= FVector4f(VertexInstanceUVs[VertexInstanceId0].Component(0), VertexInstanceUVs[VertexInstanceId0].Component(1), 0, 0); // RootUV are not set here, but will be 'patched' later once guides & interpolation data are built
+		OutBulk.Positions[VertexIndex] 		= FVector4f(VertexPositions[VertexId], 0);		
 		OutBulk.Normals[VertexIndex * 2]	= FVector4f(VertexInstanceTangents[VertexInstanceId0], 0);
 		OutBulk.Normals[VertexIndex * 2 + 1]= FVector4f(VertexInstanceNormals[VertexInstanceId0], VertexInstanceBinormalSigns[VertexInstanceId0] /*TangentFrameSigns*/);
 		OutBulk.Materials[VertexIndex] 		= 0;
@@ -953,11 +1009,23 @@ static bool InternalImportGeometry_WithImportedGuides(
 		{
 			OutBulk.VertexColors[VertexIndex]= FLinearColor(VertexColors[VertexInstanceId0]).ToFColor(true/*sRGB*/).Bits;
 		}
+		// UVs are packed 2 channels into a single float4
+		// * UVs[0]   -> Root UV - Not set here, but will be 'patched' later once guides & interpolation data are built
+		// * UVs[1-N] -> Card UV & else
+		for (uint32 UVIndex=0;UVIndex<NumSourceUVs;++UVIndex)
+		{
+			FVector2f UV = FVector2f::ZeroVector;
+			UV.X = VertexInstanceUVs[VertexInstanceId0].Component(UVIndex*2 + 0);
+			UV.Y = VertexInstanceUVs[VertexInstanceId0].Component(UVIndex*2 + 1);
+
+			SetPackedUV(VertexIndex, HAIR_CARD_UV_CARDUV + UVIndex, NumUVs, UV, OutBulk.UVs);
+		}
 
 		BoundingBox += OutBulk.Positions[VertexIndex];
 	}
 	OutBulk.Header.BoundingBox = ToFBox3d(BoundingBox);
 	OutBulk.Header.bVertexColor = bHasVertexColor;
+	OutBulk.Header.NumUVs = NumUVs;
 
 	TArray<FVector3f> CardBaseColor;
 	TArray<float> CardsRoughness;
@@ -1076,8 +1144,7 @@ static bool InternalImportGeometry_WithImportedGuides(
 			// Root UV bulk data
 			{
 				const FVector2f RootUV = InGuides.StrandsCurves.CurvesRootUV[ClosestGuide.GuideIndex];
-				OutBulk.UVs[PointIt].Z = RootUV.X;
-				OutBulk.UVs[PointIt].W = RootUV.Y;
+				SetPackedUV(PointIt, HAIR_CARD_UV_ROOTUV, NumUVs, RootUV, OutBulk.UVs);
 			}
 		}
 	}
@@ -1176,7 +1243,7 @@ namespace FHairMeshesBuilder
 FString GetVersion()
 {
 	// Important to update the version when meshes building or importing changes
-	return TEXT("4");
+	return TEXT("4g");
 }
 
 void BuildGeometry(
@@ -1195,8 +1262,9 @@ void BuildGeometry(
 	Out.Meshes.Positions.SetNum(TotalPointCount);
 	Out.Meshes.Normals.SetNum(TotalPointCount);
 	Out.Meshes.Tangents.SetNum(TotalPointCount);
-	Out.Meshes.UVs.SetNum(TotalPointCount);
 	Out.Meshes.Indices.SetNum(TotalIndexCount);
+	Out.Meshes.UVs.SetNum(1);
+	Out.Meshes.UVs[0].UV.SetNum(TotalPointCount);
 
 	Out.Meshes.Positions[0] = Center + FVector3f(-Extent.X, -Extent.Y, -Extent.Z);
 	Out.Meshes.Positions[1] = Center + FVector3f(+Extent.X, -Extent.Y, -Extent.Z);
@@ -1207,14 +1275,14 @@ void BuildGeometry(
 	Out.Meshes.Positions[6] = Center + FVector3f(+Extent.X, +Extent.Y, +Extent.Z);
 	Out.Meshes.Positions[7] = Center + FVector3f(-Extent.X, +Extent.Y, +Extent.Z);
 
-	Out.Meshes.UVs[0] = FVector2f(0, 0);
-	Out.Meshes.UVs[1] = FVector2f(1, 0);
-	Out.Meshes.UVs[2] = FVector2f(1, 1);
-	Out.Meshes.UVs[3] = FVector2f(0, 1);
-	Out.Meshes.UVs[4] = FVector2f(0, 0);
-	Out.Meshes.UVs[5] = FVector2f(1, 0);
-	Out.Meshes.UVs[6] = FVector2f(1, 1);
-	Out.Meshes.UVs[7] = FVector2f(0, 1);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[0] = FVector2f(0, 0);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[1] = FVector2f(1, 0);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[2] = FVector2f(1, 1);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[3] = FVector2f(0, 1);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[4] = FVector2f(0, 0);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[5] = FVector2f(1, 0);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[6] = FVector2f(1, 1);
+	Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[7] = FVector2f(0, 1);
 
 	Out.Meshes.Normals[0] = FVector3f(0, 0, 1);
 	Out.Meshes.Normals[1] = FVector3f(0, 0, 1);
@@ -1279,23 +1347,26 @@ void BuildGeometry(
 	Out.Meshes.BoundingBox.Init();
 
 	// Fill in render resources (do we need to keep it separated? e.g, format compression, packing)
+	const uint32 NumUVs = 2; // RootUV+CardUV
 	const uint32 PointCount = Out.Meshes.Positions.Num();
 	OutBulk.Positions.SetNum(PointCount);
 	OutBulk.Normals.SetNum(PointCount * FHairCardsNormalFormat::ComponentCount);
-	OutBulk.UVs.SetNum(PointCount);
+	OutBulk.UVs.SetNum(FHairCardsBuilder::GetNumPackedUVs(PointCount, NumUVs));
 	OutBulk.VertexColors.Empty();
 	for (uint32 PointIt = 0; PointIt < PointCount; ++PointIt)
 	{
 		OutBulk.Positions[PointIt] = FVector4f(Out.Meshes.Positions[PointIt], 0);
-		OutBulk.UVs[PointIt] = FVector4f(Out.Meshes.UVs[PointIt].X, Out.Meshes.UVs[PointIt].Y, 0, 0);
 		OutBulk.Normals[PointIt * 2] = FVector4f(Out.Meshes.Tangents[PointIt], 0);
 		OutBulk.Normals[PointIt * 2 + 1] = FVector4f(Out.Meshes.Normals[PointIt], 1);
+		FHairCardsBuilder::SetPackedUV(PointIt, HAIR_CARD_UV_CARDUV, NumUVs, Out.Meshes.UVs[HAIR_CARD_UV_CARDUV].UV[PointIt], OutBulk.UVs);
+		FHairCardsBuilder::SetPackedUV(PointIt, HAIR_CARD_UV_ROOTUV, NumUVs, FVector2f::ZeroVector, OutBulk.UVs);
 
 		Out.Meshes.BoundingBox += FVector4f(OutBulk.Positions[PointIt]);
 	}
 	OutBulk.Header.BoundingBox = ToFBox3d(Out.Meshes.BoundingBox);
 	OutBulk.Header.bVertexColor = false;
-	
+	OutBulk.Header.NumUVs = NumUVs;
+
 	const uint32 IndexCount = Out.Meshes.Indices.Num();
 	OutBulk.Indices.SetNum(IndexCount);
 	for (uint32 IndexIt = 0; IndexIt < IndexCount; ++IndexIt)
@@ -1320,13 +1391,20 @@ void ImportGeometry(
 	const uint32 VertexCount = LODData.VertexBuffers.PositionVertexBuffer.GetNumVertices();
 	const uint32 IndexCount = LODData.IndexBuffer.GetNumIndices();
 	const bool bHasVertexColor = LODData.VertexBuffers.ColorVertexBuffer.GetNumVertices() > 0;
-
+	const uint32 NumUVsSource = LODData.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+	const uint32 NumUVs = NumUVsSource + 1; // +1 for RootUV
+	
 	Out.Meshes.Positions.SetNum(VertexCount);
 	Out.Meshes.Normals.SetNum(VertexCount);
 	Out.Meshes.Tangents.SetNum(VertexCount);
-	Out.Meshes.UVs.SetNum(VertexCount);
 	Out.Meshes.VertexColors.Empty();
 	Out.Meshes.Indices.SetNum(IndexCount);
+	Out.Meshes.UVs.SetNum(NumUVs);
+	for (uint32 UVIt = 0; UVIt < NumUVs; ++UVIt)
+	{
+		Out.Meshes.UVs[UVIt].UV.Init(FVector2f::ZeroVector, VertexCount);
+	}
+
 	if (bHasVertexColor)
 	{
 		Out.Meshes.VertexColors.SetNum(VertexCount);
@@ -1337,9 +1415,14 @@ void ImportGeometry(
 	for (uint32 VertexIt = 0; VertexIt < VertexCount; ++VertexIt)
 	{
 		Out.Meshes.Positions[VertexIt]	= LODData.VertexBuffers.PositionVertexBuffer.VertexPosition(VertexIt);
-		Out.Meshes.UVs[VertexIt]		= LODData.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(VertexIt, 0);
 		Out.Meshes.Tangents[VertexIt]	= FVector4f(LODData.VertexBuffers.StaticMeshVertexBuffer.VertexTangentX(VertexIt));
 		Out.Meshes.Normals[VertexIt]	= FVector4f(LODData.VertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIt));
+
+		for (uint32 UVIt=0; UVIt<NumUVsSource; ++UVIt)
+		{
+			const FVector2f UV = LODData.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(VertexIt, UVIt);
+			Out.Meshes.UVs[HAIR_CARD_UV_CARDUV + UVIt].UV[VertexIt] = UV;
+		}
 
 		Out.Meshes.BoundingBox += Out.Meshes.Positions[VertexIt];
 	}
@@ -1352,11 +1435,12 @@ void ImportGeometry(
 	// Fill in render resources (do we need to keep it separated? e.g, format compression, packing)
 	OutBulk.Header.BoundingBox = ToFBox3d(Out.Meshes.BoundingBox);
 	OutBulk.Header.bVertexColor = bHasVertexColor;
+	OutBulk.Header.NumUVs = NumUVs;
 
 	const uint32 PointCount = Out.Meshes.Positions.Num();
 	OutBulk.Positions.SetNum(PointCount);
 	OutBulk.Normals.SetNum(PointCount * FHairCardsNormalFormat::ComponentCount);
-	OutBulk.UVs.SetNum(PointCount);
+	OutBulk.UVs.SetNum(FHairCardsBuilder::GetNumPackedUVs(PointCount, NumUVs));
 	OutBulk.VertexColors.Empty();
 	if (bHasVertexColor)
 	{
@@ -1365,12 +1449,16 @@ void ImportGeometry(
 	for (uint32 PointIt = 0; PointIt < PointCount; ++PointIt)
 	{
 		OutBulk.Positions[PointIt] = FVector4f(Out.Meshes.Positions[PointIt], 0);
-		OutBulk.UVs[PointIt] = FVector4f(Out.Meshes.UVs[PointIt].X, Out.Meshes.UVs[PointIt].Y, 0, 0);
 		OutBulk.Normals[PointIt * 2] = FVector4f(Out.Meshes.Tangents[PointIt], 0);
 		OutBulk.Normals[PointIt * 2 + 1] = FVector4f(Out.Meshes.Normals[PointIt], 1);
 		if (bHasVertexColor)
 		{
 			OutBulk.VertexColors[PointIt] = Out.Meshes.VertexColors[PointIt].Bits;
+		}
+		for (uint32 UVIt=0; UVIt<NumUVs; ++UVIt)
+		{
+			const FVector2f CardUVs = Out.Meshes.UVs[UVIt].UV[PointIt];
+			FHairCardsBuilder::SetPackedUV(PointIt, UVIt, NumUVs, CardUVs, OutBulk.UVs);
 		}
 	}
 
@@ -1533,10 +1621,13 @@ void ConvertCardsGeometryToMeshDescription(const FHairCardsGeometry& In, FMeshDe
 {
 	Out.Empty();
 
+	// Do not write out RootUV
+	const uint32 NumUVs = FMath::Max(1, In.UVs.Num()-1);
+
 	FMeshDescriptionBuilder Builder;
 	Builder.SetMeshDescription(&Out);
 	Builder.EnablePolyGroups();
-	Builder.SetNumUVLayers(1);
+	Builder.SetNumUVLayers(NumUVs);
 
 	// create vertices
 	TArray<FVertexInstanceID> VertexInstanceIDs;
@@ -1546,9 +1637,11 @@ void ConvertCardsGeometryToMeshDescription(const FHairCardsGeometry& In, FMeshDe
 	{
 		FVertexID VertexID = Builder.AppendVertex(In.Positions[VIndex]);
 		FVertexInstanceID InstanceID = Builder.AppendInstance(VertexID);
-		FVector2f UV = FVector2f(In.UVs[VIndex].X, In.UVs[VIndex].Y);
 		Builder.SetInstanceNormal(InstanceID, In.Normals[VIndex]);
-		Builder.SetInstanceUV(InstanceID, UV, 0);
+		for (uint32 UVIt = 0; UVIt < NumUVs; ++UVIt)
+		{
+			Builder.SetInstanceUV(InstanceID, In.UVs[HAIR_CARD_UV_CARDUV + UVIt].UV[VIndex], UVIt);
+		}
 
 		VertexInstanceIDs.Add(InstanceID);
 	}

@@ -70,6 +70,7 @@ void UE::GroomQueries::ExtractAllHairCards(AGroomActor* GroomActor,
 		}
 		const FHairCardsGeometry& CardGeo = CardData.Cards;
 
+		const uint32 CardUVIndex = FHairCardsGeometry::FUVChannel::GetCardUVIndex();
 		int32 NumVerts = CardGeo.GetNumVertices();
 		TArray<int32> MapV, MapN, MapU;
 		MapV.SetNum(NumVerts);
@@ -83,7 +84,7 @@ void UE::GroomQueries::ExtractAllHairCards(AGroomActor* GroomActor,
 			int32 NewNormID = Normals->AppendElement((FVector3f)CardGeo.Normals[k]);
 			MapN[k] = NewNormID;
 
-			int32 NewUVID = UVs->AppendElement( FVector2f(CardGeo.UVs[k].X, CardGeo.UVs[k].Y) );
+			int32 NewUVID = UVs->AppendElement( FVector2f(CardGeo.UVs[CardUVIndex].UV[k].X, CardGeo.UVs[CardUVIndex].UV[k].Y) );
 			MapU[k] = NewUVID;
 		}
 

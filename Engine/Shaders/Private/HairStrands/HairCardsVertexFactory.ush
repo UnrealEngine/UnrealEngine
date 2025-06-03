@@ -25,7 +25,7 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 // HAIR_CARD_MESH_FACTORY
-// This is set by compilation enviromenent of the vertex factory
+// This is set by compilation environment of the vertex factory
 ///////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -38,19 +38,35 @@ struct FVertexFactoryInput
 	uint VertexId : SV_VertexID;
 #else
 	float4 Position      : ATTRIBUTE0; 
-	float4 PrevPosition  : ATTRIBUTE5;
+	float4 PrevPosition  : ATTRIBUTE1;
 
 	// TangentZ.w contains sign of tangent basis determinant
   #if METAL_ES3_1_PROFILE
-	float3	TangentX : ATTRIBUTE1;
-	float4	TangentZ : ATTRIBUTE2;
+	float3	TangentX : ATTRIBUTE2;
+	float4	TangentZ : ATTRIBUTE3;
   #else
-	half3	TangentX : ATTRIBUTE1;
-	half4	TangentZ : ATTRIBUTE2;
+	half3	TangentX : ATTRIBUTE2;
+	half4	TangentZ : ATTRIBUTE3;
   #endif
-	float4 UVs		 : ATTRIBUTE3;
 	float4 Materials : ATTRIBUTE4;
-	float4 VertexColors : ATTRIBUTE6;
+	float4 VertexColors : ATTRIBUTE5;
+	float4 UVs : ATTRIBUTE6; // RootUV/AtlasUV
+
+  #if NUM_MATERIAL_TEXCOORDS_VERTEX
+	// These used to be packed texcoord arrays, but these cause problems with alighnment on some Vulkan drivers
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 1
+	float4	TexCoords0 : ATTRIBUTE7;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 3
+	float4	TexCoords1 : ATTRIBUTE8;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 5
+	float4	TexCoords2 : ATTRIBUTE9;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 7
+	float4	TexCoords3 : ATTRIBUTE10;
+	#endif
+  #endif
 #endif
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
@@ -84,8 +100,6 @@ struct FVertexFactoryIntermediates
 	half3x3 TangentToWorld;
 	half TangentToWorldSign;
 	half4 VertexColors;
-	float2 HairPrimitiveUV;
-	float2 HairPrimitiveRootUV;
 	float2 HairPrimitiveLength;
 	float4 HairPrimitiveMaterial;
 	float  HairPrimitiveGroupIndex;
@@ -111,8 +125,6 @@ uint GetHairVertexFetchId(FVertexFactoryInput Input)
 struct FHairCardsPoint
 {
 	float3 Position;
-	float2 CardsUVs;
-	float2 RootUVs;
 	float  CardLength;
 	float  GroupIndex;
 	float4 Materials;
@@ -125,7 +137,6 @@ FHairCardsPoint GetVertexPosition(FVertexFactoryInput Input)
 #if MANUAL_VERTEX_FETCH
 	const uint VertexFetchId = GetHairVertexFetchId(Input);
 	const float4 Data = HairCardsVF.PositionBuffer[VertexFetchId];
-	const float4 UVs  = HairCardsVF.UVsBuffer[VertexFetchId];
 	const float4 Materials = HairCardsVF.MaterialsBuffer[VertexFetchId];
 	if (HasHairCardsVertexColor())
 	{
@@ -133,7 +144,6 @@ FHairCardsPoint GetVertexPosition(FVertexFactoryInput Input)
 	}
 #else
 	const float4 Data = Input.Position;
-	const float4 UVs  = Input.UVs;
 	const float4 Materials = Input.Materials;
 	if (HasHairCardsVertexColor())
 	{
@@ -145,8 +155,6 @@ FHairCardsPoint GetVertexPosition(FVertexFactoryInput Input)
 
 	FHairCardsPoint Out;
 	Out.Position	= Data.xyz;
-	Out.CardsUVs	= UVs.xy;
-	Out.RootUVs		= UVs.zw;
 	Out.CardLength	= f16tof32(EncodedW & 0xFFFF);
 	Out.GroupIndex	= (EncodedW>>16u);
 	Out.Materials	= float4(Materials.xyz*Materials.xyz, Materials.w); // Decoding (cheap) sRGB -> linear color
@@ -200,7 +208,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.HairPrimitiveLength = Interpolants.HairPrimitiveLength;
 	Result.HairPrimitiveGroupIndex = Interpolants.HairPrimitiveGroupIndex;
 	Result.HairPrimitiveMaterial = Interpolants.HairPrimitiveMaterial;
-
 	Result.VertexColor = GetColor(Interpolants);
 
 #if NUM_TEX_COORD_INTERPOLATORS
@@ -226,6 +233,65 @@ half3x3 CalcTangentToWorldNoScale(FVertexFactoryIntermediates Intermediates, hal
 
 float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates);
 float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates);
+
+void GetRootUVsAtlasUVs(FVertexFactoryInput Input, inout float2 OutAtlasUV, inout float2 OutRootUV)
+{
+#if MANUAL_VERTEX_FETCH
+	const uint NumFetchUVs = DivideAndRoundUp2(HairCardsVF.NumUVs);
+	const uint UVFetchIndex = Input.VertexId * NumFetchUVs;
+	const float4 UVs = HairCardsVF.UVsBuffer[UVFetchIndex];
+	OutRootUV  = UVs.xy;
+	OutAtlasUV = UVs.zw;
+#else
+	OutRootUV  = Input.UVs.xy;
+	OutAtlasUV = Input.UVs.zw;
+#endif
+}
+
+void GetTexCoords(FVertexFactoryInput Input, inout float2 OutTexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX])
+{
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+#if MANUAL_VERTEX_FETCH
+	UNROLL
+	for (uint CoordIndex = 0; CoordIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; ++CoordIndex)
+	{
+		OutTexCoords[CoordIndex] = 0;
+		const uint ReadCoordIndex = CoordIndex + 1; // UVs[0] == RootUV, which is skipped 
+		if (ReadCoordIndex < HairCardsVF.NumUVs)
+		{
+			const uint FetchIndex = ReadCoordIndex >> 1u;
+			const float4 PackedUVs = HairCardsVF.UVsBuffer[FetchIndex];
+			OutTexCoords[CoordIndex] = (CoordIndex & 1) == 0 ? PackedUVs.zw : PackedUVs.xy; //.xy/.zw are inversed, as TexCoord are shifted by 1 due to UVs[0] == RootUV, which is skipped 
+		}
+	}
+#else // MANUAL_VERTEX_FETCH
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 0
+	OutTexCoords[0] = Input.TexCoords0.xy;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 1
+	OutTexCoords[1] = Input.TexCoords0.zw;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 2
+	OutTexCoords[2] = Input.TexCoords1.xy;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 3
+	OutTexCoords[3] = Input.TexCoords1.zw;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 4
+	OutTexCoords[4] = Input.TexCoords2.xy;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 5
+	OutTexCoords[5] = Input.TexCoords2.zw;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 6
+	OutTexCoords[6] = Input.TexCoords3.xy;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 7
+	OutTexCoords[7] = Input.TexCoords3.zw;
+	#endif
+#endif  //MANUAL_VERTEX_FETCH 
+#endif // NUM_MATERIAL_TEXCOORDS_VERTEX
+}
 
 /** Converts from vertex factory specific input to a FMaterialVertexParameters, which is used by vertex shader material inputs. */
 FMaterialVertexParameters GetMaterialVertexParameters(
@@ -259,6 +325,10 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.PreSkinnedNormal = TangentToLocal[2];
 
 	Result.LWCData = MakeMaterialLWCData(Result);
+
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+	GetTexCoords(Input, Result.TexCoords);
+#endif
 
 	return Result;
 }
@@ -309,8 +379,6 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 
 	FVertexFactoryIntermediates Intermediates;
 	Intermediates.SceneData					= VF_GPUSCENE_GET_INTERMEDIATES(Input);
-	Intermediates.HairPrimitiveUV			= CardsPoint.CardsUVs;
-	Intermediates.HairPrimitiveRootUV		= CardsPoint.RootUVs;
 	Intermediates.HairPrimitiveLength		= CardsPoint.CardLength; 
 	Intermediates.HairPrimitiveGroupIndex	= CardsPoint.GroupIndex;
 	Intermediates.HairPrimitiveMaterial		= CardsPoint.Materials;
@@ -370,16 +438,26 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	SetColor(Interpolants, Intermediates.VertexColors);
 
 	FHairCardsPoint CardsPoint = GetVertexPosition(Input);
-	Interpolants.HairPrimitiveUV			= CardsPoint.CardsUVs;
-	Interpolants.HairPrimitiveRootUV		= CardsPoint.RootUVs;
 	Interpolants.HairPrimitiveLength		= CardsPoint.CardLength;
 	Interpolants.HairPrimitiveGroupIndex	= CardsPoint.GroupIndex;
 	Interpolants.HairPrimitiveMaterial		= CardsPoint.Materials;
 
+	GetRootUVsAtlasUVs(Input, Interpolants.HairPrimitiveUV, Interpolants.HairPrimitiveRootUV);
+
 	SetPrimitiveId(Interpolants, Intermediates.SceneData.PrimitiveId);
 #if NUM_TEX_COORD_INTERPOLATORS 
-	SetUV(Interpolants, 0, Interpolants.HairPrimitiveUV);
+	float2 TexCoords[NUM_TEX_COORD_INTERPOLATORS];
+	GetTexCoords(Input, TexCoords);
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
+	{
+		SetUV(Interpolants, CoordinateIndex, TexCoords[CoordinateIndex]);
+	}
 #endif
+
+	#if NUM_TEX_COORD_INTERPOLATORS 
+	SetUV(Interpolants, 0, Interpolants.HairPrimitiveUV);
+	#endif
 
 	return Interpolants;
 }

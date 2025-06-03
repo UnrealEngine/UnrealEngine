@@ -84,8 +84,14 @@ struct FHairCardsInterpolationFormat
 // Data structure holding cards geometry information
 struct FHairCardsGeometry
 {
+	struct FUVChannel
+	{
+		TArray<FVector2f> UV;
+		static constexpr uint32 GetCardUVIndex() { return 1u; }
+	};
+
 	// Geometry
-	TArray<FVector4f>UVs;
+	TArray<FUVChannel>UVs;
 	TArray<FVector3f>Normals;
 	TArray<FVector3f>Tangents;
 	TArray<FVector3f>Positions;
@@ -182,6 +188,7 @@ struct FHairCardsBulkData
 	uint32 GetNumTriangles() const { return Indices.Num() / 3; }
 	uint32 GetNumVertices() const { return Positions.Num(); }
 	const FBox& GetBounds() const { return Header.BoundingBox; }
+	uint32 GetNumUVs() const { return Header.NumUVs; }
 
 	UTexture2D* DepthTexture = nullptr;
 	UTexture2D* TangentTexture = nullptr;
@@ -198,6 +205,7 @@ struct FHairCardsBulkData
 	struct FHeader
 	{
 		FBox BoundingBox = FBox(EForceInit::ForceInit);
+		uint32 NumUVs = 0;
 		bool bVertexColor = false;
 	} Header;
 
@@ -241,8 +249,13 @@ struct FHairCardsInterpolationBulkData
 
 struct FHairMeshes
 {
+	struct FUVChannel
+	{
+		TArray<FVector2f> UV;
+	};
+
 	// Geometry
-	TArray<FVector2f> UVs;
+	TArray<FUVChannel>UVs;
 	TArray<FColor>    VertexColors;
 	TArray<FVector3f> Normals;
 	TArray<FVector3f> Tangents;
@@ -282,6 +295,7 @@ struct FHairMeshesBulkData
 	uint32 GetNumTriangles() const { return Indices.Num() / 3; }
 	uint32 GetNumVertices() const { return Positions.Num(); }
 	const FBox& GetBounds() const { return Header.BoundingBox; }
+	uint32 GetNumUVs() const { return Header.NumUVs; }
 
 	TArray<FHairCardsPositionFormat::Type> Positions;
 	TArray<FHairCardsNormalFormat::Type> Normals;
@@ -292,6 +306,7 @@ struct FHairMeshesBulkData
 	struct FHeader
 	{
 		FBox BoundingBox = FBox(EForceInit::ForceInit);
+		uint32 NumUVs = 0;
 		bool bVertexColor = false;
 	} Header;
 
