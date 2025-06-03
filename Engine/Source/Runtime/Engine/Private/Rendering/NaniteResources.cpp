@@ -1056,10 +1056,12 @@ void FSceneProxy::OnEvaluateWorldPositionOffsetChanged_RenderThread()
 	bHasVertexProgrammableRaster = false;
 	for (FMaterialSection& MaterialSection : MaterialSections)
 	{
-		if (MaterialSection.IsVertexProgrammableRaster(bEvaluateWorldPositionOffset))
+		const bool bVertexProgrammable = MaterialSection.IsVertexProgrammableRaster(bEvaluateWorldPositionOffset);
+		const bool bPixelProgrammable = MaterialSection.IsPixelProgrammableRaster();
+		if (bVertexProgrammable || bPixelProgrammable)
 		{
 			MaterialSection.RasterMaterialProxy = MaterialSection.ShadingMaterialProxy;
-			bHasVertexProgrammableRaster = true;
+			bHasVertexProgrammableRaster |= bVertexProgrammable;
 		}
 		else
 		{
