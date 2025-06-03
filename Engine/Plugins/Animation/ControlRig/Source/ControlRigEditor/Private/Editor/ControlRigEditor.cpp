@@ -2122,7 +2122,12 @@ void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransactio
 	bool bAffectsThisAsset = false;
 	for(const UObject* Object : TransactedObjects)
 	{
-		if(Object->GetPackage() == Package)
+		if (Object == RigBlueprint->GetObjectBeingDebugged())
+		{
+			bAffectsThisAsset = true;
+			break;
+		}
+		if (Object->GetPackage() == Package)
 		{
 			bAffectsThisAsset = true;
 			break;
