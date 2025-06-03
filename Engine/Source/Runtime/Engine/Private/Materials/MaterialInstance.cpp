@@ -1368,7 +1368,10 @@ void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* Mate
 			{
 				for (UTexture* Texture : TextureCollection->Textures)
 				{
-					OutTextures.AddUnique(Texture);
+					if (Texture)
+					{
+						OutTextures.AddUnique(Texture);
+					}
 				}
 			}
 		}
