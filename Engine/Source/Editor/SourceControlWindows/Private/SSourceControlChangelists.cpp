@@ -3034,12 +3034,20 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				GetSelectedFiles(SelectedFiles, SelectedFiles);
 				
 				TArray<FString> PackageNames;
+				TArray<FString> PackageNamesToCheckout;
 				for (const FString& Filename : SelectedFiles)
 				{
-					PackageNames.Add(UPackageTools::FilenameToPackageName(Filename));
+					FString PackageName = UPackageTools::FilenameToPackageName(Filename);
+					PackageNames.Add(PackageName);
+
+					// If source control is disabled and the file does not exist then don't try to checkout.
+					if (PackageHelper.UseSourceControl() || IPlatformFile::GetPlatformPhysical().FileExists(*Filename))
+					{
+						PackageNamesToCheckout.Add(PackageName);
+					}
 				}
 				
-				if (!PackageHelper.Checkout(PackageNames))
+				if (!PackageHelper.Checkout(PackageNamesToCheckout))
 				{
 					return;
 				}
