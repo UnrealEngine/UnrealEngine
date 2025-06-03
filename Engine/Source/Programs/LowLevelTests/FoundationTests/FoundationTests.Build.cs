@@ -51,6 +51,10 @@ public class FoundationTests : TestModuleRules
 				"Serialization",
 			});
 
+		PrivateIncludePathModuleNames.AddRange(new string[] { 
+			"NetCore"
+		});
+
 		if (Target.bBuildWithEditorOnlyData)
 		{
 			PrivateDependencyModuleNames.AddRange(

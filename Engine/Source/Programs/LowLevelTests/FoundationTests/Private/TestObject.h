@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "CoreTypes.h"
 #include "TestInterface.h"
 #include "UObject/Object.h"
@@ -34,7 +36,7 @@ class UTestObject : public UObject, public ITestInterface
     GENERATED_BODY()
 
 public:
-    UPROPERTY()
+    UPROPERTY(ReplicatedUsing=OnRep_StrongObjectReference)
     TObjectPtr<UObject> StrongObjectReference;
 
 #if WITH_EDITORONLY_DATA
@@ -80,4 +82,7 @@ public:
 
     UFUNCTION(BlueprintCallable, Category="Test")
     virtual FName GetNumberedName(FName BaseName, int32 InNumber) override;
+
+    UFUNCTION()
+    void OnRep_StrongObjectReference();
 };
