@@ -741,7 +741,7 @@ void UNiagaraStackScriptItemGroup::Paste(const UNiagaraClipboardContent* Clipboa
 		int32 PasteIndex = ModuleItems.Num() > 0 ? ModuleItems.Last()->GetModuleIndex() + 1 : 0;
 		PasteModules(ClipboardContent, PasteIndex, OutPasteWarning);
 
-		OnCopyPasteDelegate.ExecuteIfBound();
+		RequestPulse();
 	}
 }
 

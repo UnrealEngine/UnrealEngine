@@ -300,9 +300,10 @@ void SNiagaraStack::Construct(const FArguments& InArgs, UNiagaraStackViewModel* 
 {
 	StackViewModel = InStackViewModel;
 	StackViewModel->OnChangeSearchTextExternal().BindSP(this, &SNiagaraStack::UpdateSearchTextFromExternal);
+	StackViewModel->OnStackEntrySelectionRequested().BindSP(this, &SNiagaraStack::SelectStackEntry);
 	StackViewModel->OnStructureChanged().AddSP(this, &SNiagaraStack::StackStructureChanged);
 	StackViewModel->OnExpansionChanged().AddSP(this, &SNiagaraStack::OnStackExpansionChanged);
-	StackViewModel->OnSearchCompleted().AddSP(this, &SNiagaraStack::OnStackSearchComplete); 
+	StackViewModel->OnSearchCompleted().AddSP(this, &SNiagaraStack::OnStackSearchComplete);
 	NameColumnWidth = .3f;
 	ContentColumnWidth = .7f;
 	StackCommandContext = MakeShared<FNiagaraStackCommandContext>();
@@ -518,6 +519,36 @@ bool SNiagaraStack::IsEntryFocusedInSearch(UNiagaraStackEntry* Entry) const
 	return false;
 }
 
+void SNiagaraStack::SelectStackEntry(UNiagaraStackEntry* StackEntry, FNiagaraStackEntrySelectionConfig Config)
+{
+	if(StackViewModel && StackEntry->IsFinalized() == false)
+	{
+		if(Config.bScrollToAndExpand)
+		{
+			TArray<UNiagaraStackEntry*> StackEntryPath;
+			StackViewModel->GetPathForEntry(StackEntry, StackEntryPath);
+			ExpandAllInPath(StackEntryPath);
+			
+			StackTree->RequestScrollIntoView(StackEntry);
+		}
+
+		if(Config.bSelectRow)
+		{
+			StackTree->SetSelection(StackEntry, ESelectInfo::Type::Direct);
+		}
+
+		if(Config.bPulse)
+		{
+			
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([StackEntry](double CurrentTime, float DeltaTime)
+			{
+				StackEntry->RequestPulse();
+				return EActiveTimerReturnType::Stop;
+			}));
+		}
+	}
+}
+
 void SNiagaraStack::ShowEmitterInContentBrowser(TWeakPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModelWeak)
 {
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
@@ -657,10 +688,14 @@ FReply SNiagaraStack::OnRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EIt
 	return bHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
-void SNiagaraStack::OnStackSearchComplete()
+void SNiagaraStack::OnStackSearchComplete(const FNiagaraStackSearchConfig& SearchConfig)
 {
 	ExpandSearchResults();
-	ScrollFocusedEntryIntoView();
+
+	if(SearchConfig.bScrollToResult)
+	{
+		ScrollFocusedEntryIntoView();
+	}
 }
 
 void SNiagaraStack::ExpandSearchResults()
@@ -677,7 +712,15 @@ void SNiagaraStack::OnSearchBoxTextCommitted(const FText& NewText, ETextCommit::
 {
 	if (CommitInfo == ETextCommit::OnEnter) // hasn't been autojumped yet or we hit enter
 	{
-		AddSearchScrollOffset(+1);
+		bool bIsShiftDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+		if(bIsShiftDown)
+		{
+			AddSearchScrollOffset(-1);
+		}
+		else
+		{
+			AddSearchScrollOffset(+1);
+		}
 	}
 }
 

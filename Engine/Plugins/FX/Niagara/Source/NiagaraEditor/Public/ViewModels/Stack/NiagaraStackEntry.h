@@ -538,7 +538,7 @@ public:
 
 	virtual bool TestCanCopyWithMessage(FText& OutMessage) const { return false; }
 
-	virtual void Copy(UNiagaraClipboardContent* ClipboardContent) const { OnCopyPasteDelegate.ExecuteIfBound(); }
+	virtual void Copy(UNiagaraClipboardContent* ClipboardContent) const { RequestPulse(); }
 
 	virtual bool SupportsPaste() const { return false; }
 
@@ -546,9 +546,10 @@ public:
 
 	virtual FText GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent) const { return FText(); }
 
-	virtual void Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning) { OnCopyPasteDelegate.ExecuteIfBound(); }
+	virtual void Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning) { RequestPulse(); }
 
-	FSimpleDelegate& OnCopyPaste() { return OnCopyPasteDelegate; }
+	void RequestPulse() const { OnPulseRequestedDelegate.ExecuteIfBound(); }
+	FSimpleDelegate& OnPulseRequested() { return OnPulseRequestedDelegate; }
 	
 	virtual bool SupportsDelete() const { return false; }
 
@@ -642,7 +643,7 @@ protected:
 
 	bool IsSystemViewModelValid() const { return SystemViewModel.IsValid(); }
 
-	FSimpleDelegate OnCopyPasteDelegate;
+	FSimpleDelegate OnPulseRequestedDelegate;
 private:
 	NIAGARAEDITOR_API void ChildStructureChanged(ENiagaraStructureChangedFlags Info);
 

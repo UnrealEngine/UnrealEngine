@@ -457,7 +457,7 @@ void UNiagaraStackFunctionInput::PasteFunctionInput(const UNiagaraClipboardFunct
 		SetClipboardContentViaConversionScript(*ClipboardInput);
 	}
 
-	OnCopyPasteDelegate.ExecuteIfBound();
+	RequestPulse();
 	
 	// For children inputs we are more strict and require name & type match as the user is less intentional about it when pasting
 	if(ClipboardInput->ChildrenInputs.Num() > 0)
@@ -3105,7 +3105,7 @@ const UNiagaraClipboardFunctionInput* UNiagaraStackFunctionInput::ToClipboardFun
 		break;
 	}
 
-	OnCopyPasteDelegate.ExecuteIfBound();
+	RequestPulse();
 
 	if(ClipboardInput)
 	{

@@ -516,8 +516,7 @@ void UNiagaraSystemSelectionViewModel::UpdateExternalSelectionState()
 			StackSelectionEntries.Add(SelectionEntry.Entry.Get());
 		}
 	}
-
-	SelectionStackViewModel->SetFocusedStackEntryOverride(nullptr);
+	
 	StackSelection->SetSelectedEntries(StackSelectionEntries);
 	OnEntrySelectionChangedDelegate.Broadcast();
 	if (bEmitterHandleIdSelectionChanged)

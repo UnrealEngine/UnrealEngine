@@ -43,7 +43,7 @@ SNiagaraStackTableRow::~SNiagaraStackTableRow()
 {
 	if(StackEntry && StackEntry->IsFinalized() == false)
 	{
-		StackEntry->OnCopyPaste().Unbind();
+		StackEntry->OnPulseRequested().Unbind();
 	}
 }
 
@@ -69,7 +69,7 @@ void SNiagaraStackTableRow::Construct(const FArguments& InArgs, UNiagaraStackVie
 
 	PulseAnimation.AddCurve(0.f, 0.5f, ECurveEaseFunction::CubicInOut);
 
-	InStackEntry->OnCopyPaste().BindSP(this, &SNiagaraStackTableRow::Pulse);
+	InStackEntry->OnPulseRequested().BindSP(this, &SNiagaraStackTableRow::Pulse);
 	
 	IndicatorColor = InArgs._IndicatorColor;
 

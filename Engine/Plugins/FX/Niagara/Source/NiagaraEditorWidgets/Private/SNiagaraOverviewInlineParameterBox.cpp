@@ -74,9 +74,13 @@ FReply SNiagaraOverviewInlineParameterBox::NavigateToStack(TWeakObjectPtr<UNiaga
 	{
 		FunctionInput = SubstituteEntry;
 	}
-	
-	ModuleItem->GetSystemViewModel()->GetSelectionViewModel()->GetSelectionStackViewModel()->SetFocusedStackEntryOverride(FunctionInput.Get());
 
+	FNiagaraStackEntrySelectionConfig Config;
+	Config.bScrollToAndExpand = true;
+	Config.bSelectRow = true;
+	Config.bPulse = true;
+	ModuleItem->GetSystemViewModel()->GetSelectionViewModel()->GetSelectionStackViewModel()->SelectStackEntry(FunctionInput.Get(), Config);
+	
 	return FReply::Handled();
 }
 

@@ -97,10 +97,12 @@ private:
 	FSlateColor GetTextColorForItem(UNiagaraStackEntry* Item) const;
 	void ScrollFocusedEntryIntoView();
 	void AddSearchScrollOffset(int NumberOfSteps);
-	void OnStackSearchComplete();
+	void OnStackSearchComplete(const FNiagaraStackSearchConfig& SearchConfig);
 	void ExpandSearchResults();
 	bool IsEntryFocusedInSearch(UNiagaraStackEntry* Entry) const;
-	
+
+	void SelectStackEntry(UNiagaraStackEntry* StackEntry, FNiagaraStackEntrySelectionConfig Config);
+
 	// Inline menu commands
 	void ShowEmitterInContentBrowser(TWeakPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModelWeak);
 	void NavigateTo(UNiagaraStackEntry* Item);

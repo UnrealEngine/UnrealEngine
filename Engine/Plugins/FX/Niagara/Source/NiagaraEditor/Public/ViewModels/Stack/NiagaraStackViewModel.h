@@ -35,6 +35,18 @@ private:
 	bool bIncludeEmitterInformation;
 };
 
+struct FNiagaraStackSearchConfig
+{
+	bool bScrollToResult = true;
+};
+
+struct FNiagaraStackEntrySelectionConfig
+{
+	bool bScrollToAndExpand = true;
+	bool bSelectRow = false;
+	bool bPulse = false;
+};
+
 UCLASS(MinimalAPI)
 class UNiagaraStackViewModel : public UObject
 {
@@ -42,9 +54,11 @@ class UNiagaraStackViewModel : public UObject
 
 public:
 	DECLARE_DELEGATE_OneParam(FOnChangeSearchTextExternal, FText)
+	
+	DECLARE_DELEGATE_TwoParams(FOnStackEntrySelectionRequested, UNiagaraStackEntry* StackEntry, FNiagaraStackEntrySelectionConfig SelectionConfig);
 	DECLARE_MULTICAST_DELEGATE(FOnExpansionChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStructureChanged, ENiagaraStructureChangedFlags);
-	DECLARE_MULTICAST_DELEGATE(FOnSearchCompleted);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSearchCompleted, const FNiagaraStackSearchConfig& SearchConfig);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDataObjectChanged, TArray<UObject*> /** Changed objects */, ENiagaraDataObjectChange /** Change type */);
 public:
 	struct FSearchResult
@@ -99,6 +113,7 @@ public:
 	NIAGARAEDITOR_API FOnStructureChanged& OnStructureChanged();
 	NIAGARAEDITOR_API FOnSearchCompleted& OnSearchCompleted();
 	NIAGARAEDITOR_API FOnDataObjectChanged& OnDataObjectChanged();
+	NIAGARAEDITOR_API FOnStackEntrySelectionRequested& OnStackEntrySelectionRequested();
 
 	NIAGARAEDITOR_API bool GetShowOnlyModified() const;
 	NIAGARAEDITOR_API void SetShowOnlyModified(bool bInShowOnlyModified);
@@ -118,8 +133,9 @@ public:
 	NIAGARAEDITOR_API double GetLastScrollPosition() const;
 	NIAGARAEDITOR_API void SetLastScrollPosition(double InLastScrollPosition);
 
-	NIAGARAEDITOR_API void SetFocusedStackEntryOverride(UNiagaraStackEntry* InStackEntry);
-	
+	/** Select a stack entry. This selection is distinct from the Selection from the FNiagaraSystemSelectionViewModel which changes the root stack selection. */
+	NIAGARAEDITOR_API void SelectStackEntry(UNiagaraStackEntry* StackEntryToSelect, FNiagaraStackEntrySelectionConfig Config) const;
+
 	NIAGARAEDITOR_API virtual void Tick();
 	//~ stack search stuff
 	NIAGARAEDITOR_API void ResetSearchText();
@@ -185,8 +201,8 @@ private:
 		TArray<FSearchWorkItem>& TraversedArray);
 	NIAGARAEDITOR_API bool ItemMatchesSearchCriteria(UNiagaraStackEntry::FStackSearchItem SearchItem);
 	NIAGARAEDITOR_API void GeneratePathForEntry(UNiagaraStackEntry* Root, UNiagaraStackEntry* Entry, TArray<UNiagaraStackEntry*> CurrentPath, TArray<UNiagaraStackEntry*>& EntryPath) const;
-
-	NIAGARAEDITOR_API void RestartSearch();
+	
+	NIAGARAEDITOR_API void RestartSearch(const FNiagaraStackSearchConfig& InConfig);
 	NIAGARAEDITOR_API void UpdateStackWithValidationResults();
 
 private:
@@ -207,15 +223,15 @@ private:
 	FOnExpansionChanged ExpansionInOverviewChangedDelegate;
 	FOnStructureChanged StructureChangedDelegate;
 	FOnDataObjectChanged DataObjectChangedDelegate;
-
+	FOnStackEntrySelectionRequested OnStackEntrySelectionRequestedDelegate;
 
 	// ~Search stuff
+	TOptional<FNiagaraStackSearchConfig> CurrentSearchConfig;
 	FText CurrentSearchText;
 	FOnSearchCompleted SearchCompletedDelegate;
 	TArray<FSearchWorkItem> ItemsToSearch;
 	TArray<FSearchResult> CurrentSearchResults;
 	static NIAGARAEDITOR_API const double MaxSearchTime;
-	TWeakObjectPtr<UNiagaraStackEntry> FocusedStackEntryOverride;
 	TOptional<FSearchResult> FocusedSearchResultCache;
 	bool bRestartSearch;
 	bool bRefreshPending;
