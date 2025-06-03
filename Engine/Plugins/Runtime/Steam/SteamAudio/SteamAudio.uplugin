@@ -23,6 +23,10 @@
 			"PlatformAllowList" :
 			[
 				"Win64", "Android"
+			],
+			"PlatformArchitectureDenyList":
+			[
+				"Win64:arm64"
 			]
 		}
 	]
