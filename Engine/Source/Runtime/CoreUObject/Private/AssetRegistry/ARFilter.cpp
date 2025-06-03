@@ -424,3 +424,59 @@ bool FARFilter::TryLoad(const FCbFieldView& Field)
 	}
 	return true;
 }
+
+namespace UE::AssetRegistry
+{
+	uint32 GetTypeHash(const FARFilter& Filter)
+	{
+		uint32 Hash = 0;
+		Hash = HashCombineFast(Hash, GetTypeHash(Filter.PackageNames));
+		Hash = HashCombineFast(Hash, GetTypeHash(Filter.PackagePaths));
+		Hash = HashCombineFast(Hash, GetTypeHash(Filter.SoftObjectPaths));
+		Hash = HashCombineFast(Hash, GetTypeHash(Filter.ClassPaths));
+
+		for (TMultiMap<FName, TOptional<FString>>::TConstIterator It = Filter.TagsAndValues.CreateConstIterator(); It; ++It)
+		{
+			Hash = HashCombineFast(Hash, GetTypeHash(It.Key()));
+
+			const TOptional<FString>& Value = It.Value();
+			if (Value.IsSet())
+			{
+				Hash = HashCombineFast(Hash, GetTypeHash(Value.GetValue()));
+			}
+		}
+
+		for (const FTopLevelAssetPath& AssetPath : Filter.RecursiveClassPathsExclusionSet)
+		{
+			Hash = HashCombineFast(Hash, GetTypeHash(AssetPath));
+		}
+
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Filter.bRecursivePaths));
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Filter.bRecursiveClasses));
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Filter.bIncludeOnlyOnDiskAssets));
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Filter.WithoutPackageFlags));
+		Hash = HashCombineFast(Hash, ::GetTypeHash(Filter.WithPackageFlags));
+
+		return Hash;
+	}
+
+	FARFilter ConvertToNonCompiledFilter(const FARCompiledFilter& CompiledFilter)
+	{
+		FARFilter OutFilter;
+		OutFilter.PackageNames = CompiledFilter.PackageNames.Array();
+		OutFilter.PackagePaths = CompiledFilter.PackagePaths.Array();
+
+		OutFilter.SoftObjectPaths = CompiledFilter.SoftObjectPaths.Array();
+
+		OutFilter.ClassPaths = CompiledFilter.ClassPaths.Array();
+		OutFilter.TagsAndValues = CompiledFilter.TagsAndValues;
+		OutFilter.bIncludeOnlyOnDiskAssets = CompiledFilter.bIncludeOnlyOnDiskAssets;
+		OutFilter.WithoutPackageFlags = CompiledFilter.WithoutPackageFlags;
+		OutFilter.WithPackageFlags = CompiledFilter.WithPackageFlags;
+
+		OutFilter.bRecursivePaths = false;
+		OutFilter.bRecursiveClasses = false;
+
+		return OutFilter;
+	}
+}

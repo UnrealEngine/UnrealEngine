@@ -5,6 +5,7 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
@@ -470,6 +471,16 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		}
 	}
 #endif
+
+	{
+		UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker& AssetRegistryTracker = UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get();
+		TArray<UE::CookAssetRegistryAccessTracker::FRecord> Records = AssetRegistryTracker.GetRecords(PackageName, TargetPlatform);
+		for (const UE::CookAssetRegistryAccessTracker::FRecord& Record : Records)
+		{
+			DefaultResultDependencies.Add(FCookDependency::AssetRegistryQuery(Record.Filter));
+		}
+	}
+
 	if (!UntrackedSoftPackageReferences.IsEmpty())
 	{
 		TArray<FCookDependency>& SaveDependencies = InOutResultDependencies.FindOrAdd(BuildResult::NAME_Save);

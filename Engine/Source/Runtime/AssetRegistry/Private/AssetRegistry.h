@@ -225,6 +225,9 @@ public:
 
 	UE::AssetRegistry::Impl::EGatherStatus TickOnBackgroundThread();
 
+	DECLARE_DERIVED_EVENT(UAssetRegistryImpl, IAssetRegistry::FEnumerateAssetsEvent, FEnumerateAssetsEvent)
+	virtual FEnumerateAssetsEvent& OnEnumerateAssetsEvent() override;
+
 protected:
 	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
 		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
@@ -427,6 +430,9 @@ private:
 
 	/** The delegate to execute when each batch of searching/gathering is complete */
 	FKnownGathersCompleteEvent KnownGathersCompleteEvent;
+
+	/** The delegate to execute when a query is made. */
+	FEnumerateAssetsEvent EnumerateAssetsEvent;
 
 	/**
 	 * Storage for events that will be broadcast later on the game thread. Only safe

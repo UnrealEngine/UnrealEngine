@@ -2390,6 +2390,9 @@ bool UAssetRegistryImpl::GetAssets(const FARCompiledFilter& CompiledFilter, TArr
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAssetRegistryImpl::GetAssets);
 	using namespace UE::AssetRegistry::Utils;
 
+	const UE::AssetRegistry::EEnumerateAssetsFlags Flags = bSkipARFilteredAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
+	EnumerateAssetsEvent.Broadcast(CompiledFilter, Flags);
+
 	TSet<FName> PackagesToSkip;
 	if (!CompiledFilter.bIncludeOnlyOnDiskAssets)
 	{
@@ -2404,7 +2407,6 @@ bool UAssetRegistryImpl::GetAssets(const FARCompiledFilter& CompiledFilter, TArr
 	}
 
 	{
-		const UE::AssetRegistry::EEnumerateAssetsFlags Flags = bSkipARFilteredAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
 		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 		GuardedData.EnumerateDiskAssets(CompiledFilter, PackagesToSkip, [&OutAssetData](const FAssetData& AssetData)
 			{
@@ -2431,6 +2433,10 @@ bool UAssetRegistryImpl::GetInMemoryAssets(const FARFilter& InFilter, TArray<FAs
 bool UAssetRegistryImpl::GetInMemoryAssets(const FARCompiledFilter& CompiledFilter, TArray<FAssetData>& OutAssetData, bool bSkipARFilteredAssets) const 
 {
 	using namespace UE::AssetRegistry::Utils;
+
+	const UE::AssetRegistry::EEnumerateAssetsFlags Flags = bSkipARFilteredAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets;
+	EnumerateAssetsEvent.Broadcast(CompiledFilter, Flags);
+
 	TSet<FName> PackagesToSkipUnused;
 	bool bStopIterationUnused;
 	EnumerateMemoryAssets(CompiledFilter, PackagesToSkipUnused, bStopIterationUnused,
@@ -2488,6 +2494,8 @@ bool UAssetRegistryImpl::EnumerateAssets(const FARCompiledFilter& InFilter, TFun
 	{
 		return false;
 	}
+
+	EnumerateAssetsEvent.Broadcast(InFilter, InEnumerateFlags);
 
 	TSet<FName> PackagesToSkip;
 	if (!InFilter.bIncludeOnlyOnDiskAssets)
@@ -4739,6 +4747,10 @@ UE::AssetRegistry::Impl::EGatherStatus UAssetRegistryImpl::TickOnBackgroundThrea
 	return Status;
 }
 
+UAssetRegistryImpl::FEnumerateAssetsEvent& UAssetRegistryImpl::OnEnumerateAssetsEvent()
+{
+	return EnumerateAssetsEvent;
+}
 
 void UAssetRegistryImpl::Tick(float DeltaTime)
 {

@@ -21,6 +21,7 @@
 #include "Containers/DirectoryTree.h"
 #include "Containers/RingBuffer.h"
 #include "Cooker/AsyncIODelete.h"
+#include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookDirector.h"
@@ -5606,6 +5607,13 @@ double UCookOnTheFlyServer::GetIdleTimeToGC() const
 
 void UCookOnTheFlyServer::BeginDestroy()
 {
+	// BeginDestroy will be called for the CDO of UCookOnTheFlyServer and I shouldn't call anything in this case.
+	// So check if Initialize was called using PackageDatas.IsValid() and only call Shutdown in this case.
+	if (PackageDatas.IsValid())
+	{
+		UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Shutdown();
+	}
+
 	ShutdownCookOnTheFly();
 
 	Super::BeginDestroy();
@@ -5945,6 +5953,8 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	FGenericCrashContext::OnAdditionalCrashContextDelegate().AddUObject(this, &UCookOnTheFlyServer::DumpCrashContext);
 #endif
+
+	UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Init();
 }
 
 void UCookOnTheFlyServer::InitializeAtFirstSession()

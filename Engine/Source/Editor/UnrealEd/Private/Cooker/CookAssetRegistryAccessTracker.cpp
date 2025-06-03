@@ -1,0 +1,158 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Cooker/CookAssetRegistryAccessTracker.h"
+
+#include "Algo/Unique.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Misc/PackageAccessTracking.h"
+
+namespace UE::CookAssetRegistryAccessTracker
+{
+	uint32 GetTypeHash(const FRecord& Data)
+	{
+		uint32 Hash = 0;
+		Hash = HashCombineFast(Hash, GetTypeHash(Data.Platform));
+		Hash = HashCombineFast(Hash, UE::AssetRegistry::GetTypeHash(Data.Filter));
+		return Hash;
+	}
+
+	bool FRecord::operator==(const FRecord& Other) const
+	{
+		return Filter == Other.Filter && Platform == Other.Platform;
+	}
+
+	bool FRecord::operator<(const FRecord& Other) const
+	{
+		if (Filter != Other.Filter)
+		{
+			return Filter < Other.Filter;
+		}
+
+		if (Platform != Other.Platform)
+		{
+			if (Platform == nullptr)
+			{
+				return true;
+			}
+			if (Other.Platform == nullptr)
+			{
+				return false;
+			}
+
+			return Platform->PlatformName() < Other.Platform->PlatformName();
+		}
+
+		return false;
+	}
+
+	FCookAssetRegistryAccessTracker FCookAssetRegistryAccessTracker::Singleton;
+
+	FCookAssetRegistryAccessTracker& FCookAssetRegistryAccessTracker::Get()
+	{ 
+		return Singleton; 
+	}
+
+	void FCookAssetRegistryAccessTracker::Init()
+	{
+		if (bEnabled)
+		{
+			return;
+		}
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
+		Handle = AssetRegistry.OnEnumerateAssetsEvent().AddLambda([this](const FARCompiledFilter& Filter, UE::AssetRegistry::EEnumerateAssetsFlags Flag) 
+			{ 
+				OnEnumerateAssets(Filter, Flag);
+			});
+
+		bEnabled = true;
+	}
+
+	void FCookAssetRegistryAccessTracker::Shutdown()
+	{
+		if (!bEnabled)
+		{
+			return;
+		}
+
+		if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+		{
+			IAssetRegistry& AssetRegistry = AssetRegistryModule->GetRegistry();
+			AssetRegistry.OnEnumerateAssetsEvent().Remove(Handle);
+		}
+
+		bEnabled = false;
+	}
+
+	TArray<FRecord> FCookAssetRegistryAccessTracker::GetRecords(const FName& PackageName, const ITargetPlatform* Platform) const
+	{
+		TArray<FRecord> PlatformRecords;
+
+		{
+			UE::TUniqueLock RecordsLock(RecordsMutex);
+
+			const TSet<FRecord>* FoundRecords = AccessRecords.Find(PackageName);
+			if (!FoundRecords)
+			{
+				return TArray<FRecord>();
+			}
+
+			PlatformRecords = FoundRecords->Array();
+		}
+
+		for (TArray<FRecord>::TIterator Iter(PlatformRecords); Iter; ++Iter)
+		{
+			FRecord& Record = *Iter;
+			if (Record.Platform != Platform && Record.Platform != nullptr)
+			{
+				Iter.RemoveCurrentSwap();
+			}
+		}
+
+		Algo::Sort(PlatformRecords);
+		PlatformRecords.SetNum(Algo::Unique(PlatformRecords));
+
+		return PlatformRecords;
+	}
+
+	FCookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker()
+		: AccessRecords()
+		, Handle()
+		, RecordsMutex()
+		, bEnabled(false)
+	{ }
+
+	FCookAssetRegistryAccessTracker::~FCookAssetRegistryAccessTracker()
+	{ }
+
+	void FCookAssetRegistryAccessTracker::OnEnumerateAssets(const FARCompiledFilter& CompiledFilter, UE::AssetRegistry::EEnumerateAssetsFlags Flag)
+	{
+		if (!bEnabled)
+		{
+			return;
+		}
+
+		PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData = PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+		if (!AccumulatedScopeData || AccumulatedScopeData->BuildOpName.IsNone())
+		{
+			return;
+		}
+
+		FName Referencer = AccumulatedScopeData->PackageName;
+
+		{
+			UE::TUniqueLock RecordsLock(RecordsMutex);
+
+			TSet<FRecord>& Records = AccessRecords.FindOrAdd(Referencer);
+			FRecord NewRecord;
+			NewRecord.Platform = AccumulatedScopeData->TargetPlatform;
+			NewRecord.Filter = UE::AssetRegistry::ConvertToNonCompiledFilter(CompiledFilter);
+			NewRecord.Filter.SortForSaving();
+
+			Records.Add(NewRecord);
+		}
+	}
+}

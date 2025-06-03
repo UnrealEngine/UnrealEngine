@@ -237,3 +237,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ensure(IsEmpty());
 	}
 };
+
+namespace UE::AssetRegistry
+{
+	COREUOBJECT_API uint32 GetTypeHash(const FARFilter& Filter);
+
+	COREUOBJECT_API FARFilter ConvertToNonCompiledFilter(const FARCompiledFilter& CompiledFilter);
+}
