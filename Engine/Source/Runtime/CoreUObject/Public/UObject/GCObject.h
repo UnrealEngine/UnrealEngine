@@ -87,7 +87,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Called when a new FGCObject is added to this referencer */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FGCObjectAddedDelegate, FGCObject*);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FGCObjectAddedDelegate, FGCObject*);
 
 private:
 
