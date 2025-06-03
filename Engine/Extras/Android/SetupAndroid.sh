@@ -36,7 +36,7 @@ if [[ -z "${CMAKE_VERSION}" ]]; then
     CMAKE_VERSION="3.22.1"
 fi
 if [[ -z "${NDK_VERSION}" ]]; then
-    NDK_VERSION="25.1.8937393"
+    NDK_VERSION="27.2.12479018"
 fi
 
 
