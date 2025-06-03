@@ -65,8 +65,17 @@ FLightSampler InitLightSampler(float RandomScalar)
 	return LightSampler;
 }
 
-void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint ForwardLightIndex, bool bWasVisibleInLastFrame)
+float DirectionalLightSampleRatio;
+float MinSampleClampingWeight;
+
+void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint ForwardLightIndex, bool bWasVisibleInLastFrame, bool bRadialLight)
 {
+	// Make sure that directional lights don't completely take over the entire sample budget
+	if (!bRadialLight && DirectionalLightSampleRatio > 0.0f)
+	{
+		SampleWeight = min(SampleWeight, max(LightSampler.WeightSum, MinSampleClampingWeight) * DirectionalLightSampleRatio);
+	}
+
 	float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
 	LightSampler.WeightSum += SampleWeight;
 
@@ -97,10 +106,9 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
  */
 void CombineLightSamplers(inout FLightSampler LightSampler, inout FLightSampler HiddenLightSampler, bool bHasValidHistory, float HiddenRatio, inout FShaderPrintContext DebugContext)
 {
-	const float ClampedWeightSum = max(LightSampler.WeightSum, 0.01f);
-	float WeightRatio = HiddenLightSampler.WeightSum / max(LightSampler.WeightSum, ClampedWeightSum);
+	float WeightRatio = HiddenLightSampler.WeightSum / max(LightSampler.WeightSum, MinSampleClampingWeight);
 	WeightRatio = min(WeightRatio, bHasValidHistory ? HiddenRatio : 1.0f);
-	float ClampedHiddenWeightSum = max(LightSampler.WeightSum, ClampedWeightSum) * WeightRatio;
+	float ClampedHiddenWeightSum = max(LightSampler.WeightSum, MinSampleClampingWeight) * WeightRatio;
 	float HiddenSampleWeightScale = ClampedHiddenWeightSum / HiddenLightSampler.WeightSum;
 
 	float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ClampedHiddenWeightSum);

@@ -53,6 +53,20 @@ static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsDirectionalLightSampleFraction(
+	TEXT("r.MegaLights.DirectionalLightSampleFraction"),
+	0.5f,
+	TEXT("Max fraction of samples which should be used to sample directional lights. Higher values make directional lights higher quality, but reduce quality of local lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsMinSampleClampingWeight(
+	TEXT("r.MegaLights.MinSampleClampingWeight"),
+	0.01f,
+	TEXT("Min weight for when any sample clamping can occur (r.MegaLights.DirectionalLightSampleFraction or r.MegaLights.GuideByHistory.VisibleSampleFraction)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
 	2,
@@ -63,10 +77,10 @@ static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryVisibleSamplePercentage(
-	TEXT("r.MegaLights.GuideByHistory.VisibleSamplePercentage"),
+static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryVisibleSampleFraction(
+	TEXT("r.MegaLights.GuideByHistory.VisibleSampleFraction"),
 	0.8f,
-	TEXT("Percentage of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
+	TEXT("Max fraction of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -332,10 +346,10 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistory(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage(
-	TEXT("r.MegaLights.Volume.GuideByHistory.VisibleSamplePercentage"),
+static TAutoConsoleVariable<float> CVarMegaLightsVolumeGuideByHistoryVisibleSampleFraction(
+	TEXT("r.MegaLights.Volume.GuideByHistory.VisibleSampleFraction"),
 	0.8f,
-	TEXT("Percentage of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
+	TEXT("Max fraction of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -411,10 +425,10 @@ static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeGuideByHistor
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsTranslucencyVolumeGuideByHistoryVisibleSamplePercentage(
-	TEXT("r.MegaLights.TranslucencyVolume.GuideByHistory.VisibleSamplePercentage"),
+static TAutoConsoleVariable<float> CVarMegaLightsTranslucencyVolumeGuideByHistoryVisibleSampleFraction(
+	TEXT("r.MegaLights.TranslucencyVolume.GuideByHistory.VisibleSampleFraction"),
 	0.8f,
-	TEXT("Percentage of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
+	TEXT("Max fraction of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -800,12 +814,25 @@ namespace MegaLights
 		return Out;
 	}
 
-	float GetGuideByHistoryHiddenRatio(float VisibleSamplePercentage)
+	float GetDirectionalLightSampleRatio()
 	{
-		VisibleSamplePercentage = FMath::Clamp(VisibleSamplePercentage, 0.0f, 1.0f);
-		if (VisibleSamplePercentage > 0.0f)
+		float Fraction = CVarMegaLightsDirectionalLightSampleFraction.GetValueOnRenderThread();
+		if (Fraction < 1.0f)
 		{
-			return (1 - VisibleSamplePercentage) / VisibleSamplePercentage;
+			return Fraction / (1.0f - Fraction);
+		}
+		else
+		{
+			return 0.0f;
+		}
+	}
+
+	float GetGuideByHistoryHiddenRatio(float VisibleSampleFraction)
+	{
+		VisibleSampleFraction = FMath::Clamp(VisibleSampleFraction, 0.0f, 1.0f);
+		if (VisibleSampleFraction > 0.0f)
+		{
+			return (1 - VisibleSampleFraction) / VisibleSampleFraction;
 		}
 		else
 		{
@@ -815,7 +842,7 @@ namespace MegaLights
 
 	float GetGuideByHistoryHiddenRatio()
 	{
-		return GetGuideByHistoryHiddenRatio(CVarMegaLightsGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+		return GetGuideByHistoryHiddenRatio(CVarMegaLightsGuideByHistoryVisibleSampleFraction.GetValueOnRenderThread());
 	}
 
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters)
@@ -843,7 +870,7 @@ namespace MegaLightsVolume
 
 	float GetGuideByHistoryHiddenRatio()
 	{
-		return MegaLights::GetGuideByHistoryHiddenRatio(CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+		return MegaLights::GetGuideByHistoryHiddenRatio(CVarMegaLightsVolumeGuideByHistoryVisibleSampleFraction.GetValueOnRenderThread());
 	}
 
 	int32 GetDebugMode()
@@ -871,7 +898,7 @@ namespace MegaLightsTranslucencyVolume
 
 	float GetGuideByHistoryHiddenRatio()
 	{
-		return MegaLights::GetGuideByHistoryHiddenRatio(CVarMegaLightsTranslucencyVolumeGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+		return MegaLights::GetGuideByHistoryHiddenRatio(CVarMegaLightsTranslucencyVolumeGuideByHistoryVisibleSampleFraction.GetValueOnRenderThread());
 	}
 
 	int32 GetDebugMode()
@@ -972,6 +999,8 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER(float, GuideByHistoryHiddenRatio)
+		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
+		SHADER_PARAMETER(float, MinSampleClampingWeight)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
@@ -1068,6 +1097,8 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector, HistoryVolumeVisibleLightHashViewSizeInTiles)
 		SHADER_PARAMETER(FIntVector, VolumeVisibleLightHashTileSize)
 		SHADER_PARAMETER(float, VolumeGuideByHistoryHiddenRatio)
+		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
+		SHADER_PARAMETER(float, MinSampleClampingWeight)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
@@ -2309,6 +2340,8 @@ static void InternalRenderMegaLights(
 				PassParameters->GuideByHistoryMode = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
 				PassParameters->AreaLightHiddenPDFWeight = CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread();
 				PassParameters->GuideByHistoryHiddenRatio = MegaLights::GetGuideByHistoryHiddenRatio();
+				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
+				PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
 				PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 				PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 				PassParameters->HistoryUVMinMax = HistoryUVMinMax;
@@ -2353,6 +2386,8 @@ static void InternalRenderMegaLights(
 				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
 				PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
 				PassParameters->VolumeGuideByHistoryHiddenRatio = MegaLightsVolume::GetGuideByHistoryHiddenRatio();
+				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
+				PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FTranslucencyLightingVolume>(false);
@@ -2398,6 +2433,8 @@ static void InternalRenderMegaLights(
 					PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
 					PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
 					PassParameters->VolumeGuideByHistoryHiddenRatio = MegaLightsTranslucencyVolume::GetGuideByHistoryHiddenRatio();
+					PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
+					PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
 
 					FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FVolumeGenerateLightSamplesCS::FTranslucencyLightingVolume>(true);
