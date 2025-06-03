@@ -404,5 +404,23 @@ namespace DatasmithRhino.Utils
 
 			return true;
 		}
+
+		public static FDatasmithFacadeMaterialExpression GetMaterialExpressionByName(string Name, FDatasmithFacadeUEPbrMaterial Material)
+		{
+			int QtyExpressions = Material.GetExpressionsCount();
+
+			for (int i = 0; i < QtyExpressions; i++)
+			{
+				FDatasmithFacadeMaterialExpression Expression = Material.GetExpression(i);
+				
+				if (Expression.GetName() == Name)
+				{
+					return Expression;
+				}
+					
+			}
+
+			return null;
+		}
 	}
 }
