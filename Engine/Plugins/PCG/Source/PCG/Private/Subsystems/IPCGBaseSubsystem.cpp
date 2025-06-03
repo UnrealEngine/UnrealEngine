@@ -5,6 +5,7 @@
 #include "PCGActorAndComponentMapping.h"
 #include "PCGComponent.h"
 #include "PCGGraph.h"
+#include "PCGModule.h"
 #include "Graph/PCGGraphCache.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -24,10 +25,18 @@ void IPCGBaseSubsystem::InitializeBaseSubsystem()
 {
 	check(!GraphExecutor);
 	GraphExecutor = MakeShared<FPCGGraphExecutor>(GetSubsystemWorld());
+
+#if WITH_EDITOR
+	FPCGModule::GetPCGModuleChecked().OnGraphChanged().AddRaw(this, &IPCGBaseSubsystem::NotifyGraphChanged);
+#endif
 }
 
 void IPCGBaseSubsystem::DeinitializeBaseSubsystem()
 {
+#if WITH_EDITOR
+	FPCGModule::GetPCGModuleChecked().OnGraphChanged().RemoveAll(this);
+#endif
+
 	GraphExecutor = nullptr;
 }
 

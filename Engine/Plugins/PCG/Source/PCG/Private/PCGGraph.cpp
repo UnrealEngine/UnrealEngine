@@ -785,19 +785,7 @@ void UPCGGraph::BeginDestroy()
 		InputNode->OnNodeChangedDelegate.RemoveAll(this);
 	}
 
-	EPCGChangeType ChangeTypes = EPCGChangeType::Structural | EPCGChangeType::GenerationGrid;
-
-	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
-	{
-		PCGEditorModule->NotifyGraphChanged(this, ChangeTypes);
-	}
-
-	// Notify the compiler to remove this graph from its cache
-	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetActiveEditorInstance())
-	{
-		PCGSubsystem->NotifyGraphChanged(this, ChangeTypes);
-	}
-
+	FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 #endif
 
 	Super::BeginDestroy();
@@ -1777,25 +1765,9 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 
 	// Notify the subsystem/compiler cache before so it gets recompiled properly
 	const bool bNotifySubsystem = ((ChangeType & (EPCGChangeType::Structural | EPCGChangeType::Edge)) != EPCGChangeType::None);
-	if (bNotifySubsystem && GEditor)
+	if (bNotifySubsystem)
 	{
-		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
-		{
-			PCGEditorModule->NotifyGraphChanged(this, ChangeType);
-		}
-
-		if (GEditor->PlayWorld)
-		{
-			if (UPCGSubsystem* PCGPIESubsystem = UPCGSubsystem::GetInstance(GEditor->PlayWorld.Get()))
-			{
-				PCGPIESubsystem->NotifyGraphChanged(this, ChangeType);
-			}
-		}
-
-		if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetInstance(GEditor->GetEditorWorldContext().World()))
-		{
-			PCGSubsystem->NotifyGraphChanged(this, ChangeType);
-		}
+		FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, ChangeType);
 	}
 
 	if (bNonCosmeticChange)

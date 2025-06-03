@@ -158,6 +158,8 @@ private:
 	friend UPCGSubsystem;
 	friend IPCGBaseSubsystem;
 
+	IPCGBaseSubsystem* GetSubsystem() const;
+
 	enum class EExecutionCacheDataType : int8
 	{
 		PCGData = 0,

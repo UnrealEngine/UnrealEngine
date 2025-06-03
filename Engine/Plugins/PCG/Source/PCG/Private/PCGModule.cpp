@@ -25,6 +25,10 @@
 
 #define LOCTEXT_NAMESPACE "FPCGModule"
 
+#if WITH_EDITOR
+FPCGGraphChangedDelegate FPCGModule::OnGraphChangedDelegate;
+#endif
+
 namespace PCGModule
 {
 	FPCGModule* PCGModulePtr = nullptr;

@@ -307,7 +307,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		PCGEditorModule->OnScheduleGraph(*StackContextPtr);
 	}
 
-	if (UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(InParams.ExecutionSource->GetExecutionState().GetWorld()))
+	if (IPCGBaseSubsystem* Subsystem = InParams.ExecutionSource->GetExecutionState().GetSubsystem())
 	{
 		Subsystem->OnScheduleGraph(*StackContextPtr);
 	}
@@ -694,6 +694,24 @@ bool FPCGGraphExecutor::IsAnyGraphCurrentlyExecuting() const
 int32 FPCGGraphExecutor::GetNonScheduledRemainingTaskCount() const
 {
 	return NewReadyTaskCount + Tasks.Num() + ReadyTasks.Num() + ActiveTasks.Num() + ActiveTasksGameThreadOnly.Num() + PausedTasks.Num();
+}
+
+IPCGBaseSubsystem* FPCGGraphExecutor::GetSubsystem() const
+{
+	if (World)
+	{
+		return UPCGSubsystem::GetInstance(World);
+	}
+#if WITH_EDITOR
+	else if(IPCGEditorModule* EditorModule = IPCGEditorModule::Get())
+	{
+		return EditorModule->GetEditorSubsystem();
+	}
+#endif
+	else
+	{
+		return nullptr;
+	}
 }
 
 UPCGData* FPCGGraphExecutor::GetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId, EExecutionCacheDataType InExecutionCacheDataType)
@@ -2859,7 +2877,7 @@ void FPCGGraphExecutor::OnNotificationCancel()
 {
 	ReleaseGenerationNotification();
 
-	if (UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(World))
+	if (IPCGBaseSubsystem* PCGSubsystem = GetSubsystem())
 	{
 		PCGSubsystem->CancelAllGeneration();
 	}

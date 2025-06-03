@@ -98,7 +98,7 @@ public:
 #if WITH_EDITOR
 public:
 	/** Propagate to the graph compiler graph changes */
-	PCG_API void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
+	PCG_API virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
 
 	/** Cleans up the graph cache on an element basis. InSettings is used for debugging and is optional. */
 	PCG_API void CleanFromCache(const IPCGElement* InElement, const UPCGSettings* InSettings = nullptr);

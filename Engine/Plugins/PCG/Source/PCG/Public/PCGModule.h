@@ -8,6 +8,7 @@
 #include "Utils/PCGLogErrors.h"
 
 #include "Containers/Ticker.h"
+#include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
 // Logs
@@ -25,6 +26,9 @@ namespace PCGEngineShowFlags
 DECLARE_STATS_GROUP(TEXT("PCG"), STATGROUP_PCG, STATCAT_Advanced);
 
 // CVars
+
+// Delegates
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPCGGraphChangedDelegate, UPCGGraph* /*InGraph*/, EPCGChangeType /*ChangeType*/);
 
 class FPCGModule final : public IModuleInterface
 {
@@ -48,6 +52,10 @@ public:
 	
 	PCG_API void ExecuteNextTick(TFunction<void()> TickFunction);
 
+#if WITH_EDITOR
+	static FPCGGraphChangedDelegate& OnGraphChanged() { return OnGraphChangedDelegate; }
+#endif
+
 private:
 	bool Tick(float DeltaTime);
 	
@@ -63,14 +71,17 @@ private:
 private:
 	void RegisterNativeElementDeterminismTests();
 	void DeregisterNativeElementDeterminismTests();
-#endif
 
-#if WITH_EDITOR
 public:
 	static const FPCGDataVisualizationRegistry& GetConstPCGDataVisualizationRegistry() { return GetPCGModuleChecked().PCGDataVisualizationRegistry; }
 	static FPCGDataVisualizationRegistry& GetMutablePCGDataVisualizationRegistry() { return GetPCGModuleChecked().PCGDataVisualizationRegistry; }
 
 private:
 	FPCGDataVisualizationRegistry PCGDataVisualizationRegistry;
-#endif
+
+	friend class UPCGGraph;
+	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) { OnGraphChangedDelegate.Broadcast(InGraph, ChangeType); }
+
+	static FPCGGraphChangedDelegate OnGraphChangedDelegate;
+#endif // WITH_EDITOR
 };

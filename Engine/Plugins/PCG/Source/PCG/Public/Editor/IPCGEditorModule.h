@@ -37,6 +37,7 @@ protected:
 	friend class SPCGEditorGraphFind;
 	friend class UPCGGraph;
 	friend class UPCGSubsystem;
+	friend class UPCGEditorSubsystem;
 
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) = 0;
 	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) = 0;
