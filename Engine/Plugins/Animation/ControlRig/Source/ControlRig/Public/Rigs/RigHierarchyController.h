@@ -1106,6 +1106,17 @@ private:
 
 	UE_API void UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo);
 
+	/**
+	 * Adds a newly created transform element to the hierarchy
+	 * @param InNewElement The new transform element previously created.
+	 * @param InParent The (optional) parent of the new transform element (this can be null).
+	 * @param InInitialTransform The initial transform for the new element - either in local or global space, based on bTransformInGlobal.
+	 * @param bTransformInGlobal Set this to true if the Transform passed is expressed in global space, false for local space.
+ 	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
+	 * @param InName The original desired name.
+	 */
+	UE_API void AddTransformElementInternal(FRigTransformElement* InNewElement, FRigBaseElement* InParent, const FTransform& InInitialTransform, const bool bTransformInGlobal, const bool bMaintainGlobalTransform, const FName InName);
+	
 	/** 
 	 * If set to true all notifications coming from this hierarchy will be suspended
 	 */

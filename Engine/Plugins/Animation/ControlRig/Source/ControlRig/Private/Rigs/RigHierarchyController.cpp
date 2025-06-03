@@ -67,7 +67,7 @@ void URigHierarchyController::Serialize(FArchive& Ar)
 
 URigHierarchy* URigHierarchyController::GetHierarchy() const
 {
-	return Cast<URigHierarchy>(GetOuter());;
+	return Cast<URigHierarchy>(GetOuter());
 }
 
 void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
@@ -375,21 +375,10 @@ FRigElementKey URigHierarchyController::AddBone(FName InName, FRigElementKey InP
 		NewElement->Key.Type = ERigElementType::Bone;
 		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
 		NewElement->BoneType = InBoneType;
-		AddElement(NewElement, Hierarchy->Get(Hierarchy->GetIndex(InParent)), true, InName);
 
-		if(bTransformInGlobal)
-		{
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialGlobal, true, false);
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::CurrentGlobal, true, false);
-		}
-		else
-		{
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialLocal, true, false);
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::CurrentLocal, true, false);
-		}
-
-		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
-		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+		constexpr bool bMaintainGlobalTransform = true;
+		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
+		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bMaintainGlobalTransform, InName);
 	}
 
 #if WITH_EDITOR
@@ -439,19 +428,10 @@ FRigElementKey URigHierarchyController::AddNull(FName InName, FRigElementKey InP
 		TGuardValue<bool> DisableCacheValidityChecks(Hierarchy->bEnableCacheValidityCheck, false);		
 		NewElement->Key.Type = ERigElementType::Null;
 		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		AddElement(NewElement, Hierarchy->Get(Hierarchy->GetIndex(InParent)), false, InName);
 
-		if(bTransformInGlobal)
-		{
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialGlobal, true, false);
-		}
-		else
-		{
-			Hierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialLocal, true, false);
-		}
-
-		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
-		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+		constexpr bool bDoNotMaintainGlobalTransform = false;
+		FRigBaseElement* Parent = Hierarchy->Get(Hierarchy->GetIndex(InParent));
+		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bDoNotMaintainGlobalTransform, InName);
 	}
 
 #if WITH_EDITOR
@@ -802,21 +782,10 @@ FRigElementKey URigHierarchyController::AddSocket(FName InName, FRigElementKey I
 		TGuardValue<bool> DisableCacheValidityChecks(CurrentHierarchy->bEnableCacheValidityCheck, false);
 		NewElement->Key.Type = ERigElementType::Socket;
 		NewElement->Key.Name = GetSafeNewName(InName, NewElement->Key.Type);
-		AddElement(NewElement, CurrentHierarchy->Get(CurrentHierarchy->GetIndex(InParent)), true, InName);
-
-		if(bTransformInGlobal)
-		{
-			CurrentHierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialGlobal, true, false);
-			CurrentHierarchy->SetTransform(NewElement, InTransform, ERigTransformType::CurrentGlobal, true, false);
-		}
-		else
-		{
-			CurrentHierarchy->SetTransform(NewElement, InTransform, ERigTransformType::InitialLocal, true, false);
-			CurrentHierarchy->SetTransform(NewElement, InTransform, ERigTransformType::CurrentLocal, true, false);
-		}
-
-		NewElement->GetTransform().Current = NewElement->GetTransform().Initial;
-		NewElement->GetDirtyState().Current = NewElement->GetDirtyState().Initial;
+		
+		constexpr bool bMaintainGlobalTransform = true;
+		FRigBaseElement* Parent = CurrentHierarchy->Get(CurrentHierarchy->GetIndex(InParent));
+		AddTransformElementInternal(NewElement, Parent, InTransform, bTransformInGlobal, bMaintainGlobalTransform, InName);
 
 		NewElement->SetColor(InColor, CurrentHierarchy);
 		NewElement->SetDescription(InDescription, CurrentHierarchy);
@@ -3121,6 +3090,31 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 	Hierarchy->EnsureCacheValidity();
 
 	return NumElementsRemoved == 1;
+}
+
+void URigHierarchyController::AddTransformElementInternal(
+	FRigTransformElement* InNewTransformElement, FRigBaseElement* InParent,
+	const FTransform& InInitialTransform, const bool bTransformInGlobal,
+    const bool bMaintainGlobalTransform, const FName InName)
+{
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	AddElement(InNewTransformElement, InParent, bMaintainGlobalTransform, InName);
+
+	constexpr bool bAffectChildren = true, bNoUndo = false;
+	if (bTransformInGlobal)
+	{
+		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::InitialGlobal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::CurrentGlobal, bAffectChildren, bNoUndo);
+	}
+	else
+	{
+		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::InitialLocal, bAffectChildren, bNoUndo);
+		Hierarchy->SetTransform(InNewTransformElement, InInitialTransform, ERigTransformType::CurrentLocal, bAffectChildren, bNoUndo);
+	}
+
+	InNewTransformElement->GetTransform().Current = InNewTransformElement->GetTransform().Initial;
+	InNewTransformElement->GetDirtyState().Current = InNewTransformElement->GetDirtyState().Initial;
 }
 
 FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, FName InName, bool bSetupUndo, bool bPrintPythonCommand, bool bClearSelection)
