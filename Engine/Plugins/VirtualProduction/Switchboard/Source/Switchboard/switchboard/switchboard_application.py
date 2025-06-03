@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-
 from typing import NamedTuple, Optional, Union
 
 import pythonosc.dispatcher
@@ -18,6 +17,7 @@ import pythonosc.osc_server
 
 from .config import CONFIG, SETTINGS
 from .switchboard_logging import LOGGER
+from . import switchboard_ctypes as sb_ctypes
 from . import switchboard_utils as sb_utils
 
 
@@ -347,6 +347,12 @@ hosts allow = {allowed_addrs}
         self._monitor_thread: Optional[threading.Thread] = None
         self._monitor_recoveries = 0
 
+        self._cleanup_helper = None
+        try:
+            self._cleanup_helper = sb_ctypes.CloseSubprocessOnExitHelper()
+        except Exception as exc:
+            LOGGER.warning('RsyncServer: Error creating cleanup helper')
+
     def is_running(self) -> bool:
         return (self.process is not None) and (self.process.poll() is None)
 
@@ -438,7 +444,6 @@ hosts allow = {allowed_addrs}
         LOGGER.debug(f'RsyncServer.launch: {" ".join(args)}')
 
         try:
-            # TODO: Look into AssignProcessToJobObject to ensure cleanup?
             self.process = subprocess.Popen(
                 args,
                 stdin=subprocess.DEVNULL,
@@ -449,6 +454,12 @@ hosts allow = {allowed_addrs}
             LOGGER.error('RsyncServer.launch: '
                          f'Failed with exception: {exc}', exc_info=exc)
             return False
+
+        try:
+            if self._cleanup_helper:
+                self._cleanup_helper.add_process(self.process.pid)
+        except Exception as exc:
+            LOGGER.warning('RsyncServer.launch: Error registering process for cleanup', exc_info=exc)
 
         self._shutdown_event.clear()
         self._monitor_thread = threading.Thread(

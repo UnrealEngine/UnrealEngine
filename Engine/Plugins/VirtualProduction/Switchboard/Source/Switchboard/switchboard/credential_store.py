@@ -133,112 +133,14 @@ if sys.platform.startswith('win'):
     import ctypes
     import ctypes.wintypes
 
-    CRED_PERSIST_LOCAL_MACHINE = 2
-    CRED_TYPE_GENERIC = 1
-    ERROR_NOT_FOUND = 1168
+    from .switchboard_ctypes import (CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
+                                     CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC)
 
-    class CREDENTIALW(ctypes.Structure):
-        _fields_ = [
-            ('Flags', ctypes.wintypes.DWORD),
-            ('Type', ctypes.wintypes.DWORD),
-            ('TargetName', ctypes.wintypes.LPWSTR),
-            ('Comment', ctypes.wintypes.LPWSTR),
-            ('LastWritten', ctypes.wintypes.FILETIME),
-            ('CredentialBlobSize', ctypes.wintypes.DWORD),
-            ('CredentialBlob', ctypes.wintypes.LPBYTE),
-            ('Persist', ctypes.wintypes.DWORD),
-            ('AttributeCount', ctypes.wintypes.DWORD),
-            ('Attributes', ctypes.c_void_p),
-            ('TargetAlias', ctypes.wintypes.LPWSTR),
-            ('UserName', ctypes.wintypes.LPWSTR),
-        ]
 
     class CredentialStoreWindows(CredentialStoreGeneric):
         def __init__(self):
             super().__init__()
-
             del self._tempstore
-
-            self._advapi32 = ctypes.WinDLL('Advapi32')
-
-            self._CredFree_prototype = ctypes.WINFUNCTYPE(
-                None,  # return type
-
-                ctypes.c_void_p,  # Buffer
-            )
-
-            self._CredFree = self._CredFree_prototype(
-                ('CredFree', self._advapi32),
-                (
-                    (1, 'Buffer'),
-                )
-            )
-
-            self._CredDeleteW_prototype = ctypes.WINFUNCTYPE(
-                ctypes.wintypes.BOOL,  # return type
-
-                ctypes.wintypes.LPCWSTR,  # TargetName
-                ctypes.wintypes.DWORD,  # Type
-                ctypes.wintypes.DWORD,  # Flags (reserved)
-            )
-
-            self._CredDeleteW = self._CredDeleteW_prototype(
-                ('CredDeleteW', self._advapi32),
-                (
-                    (1, 'TargetName'),
-                    (1, 'Type'),
-                    (1, 'Flags', 0),
-                )
-            )
-
-            self._CredReadW_prototype = ctypes.WINFUNCTYPE(
-                ctypes.wintypes.BOOL,  # return type
-
-                ctypes.wintypes.LPWSTR,  # TargetName
-                ctypes.wintypes.DWORD,  # Type
-                ctypes.wintypes.DWORD,  # Flags (reserved)
-                ctypes.POINTER(ctypes.POINTER(CREDENTIALW)),  # OutCredential
-
-                use_last_error=True,
-            )
-            self._CredReadW = self._CredReadW_prototype(
-                ("CredReadW", self._advapi32),
-                (
-                    (1, 'TargetName'),
-                    (1, 'Type'),
-                    (1, 'Flags', 0),
-                    (3, 'Credential'),
-                )
-            )
-
-            self._CredWriteW_prototype = ctypes.WINFUNCTYPE(
-                ctypes.wintypes.BOOL,  # return type
-
-                ctypes.POINTER(CREDENTIALW),  # Credential
-                ctypes.wintypes.DWORD,  # Flags
-
-                use_last_error=True,
-            )
-            self._CredWriteW = self._CredWriteW_prototype(
-                ("CredWriteW", self._advapi32),
-                (
-                    (1, 'Credential'),
-                    (1, 'Flags', 0),
-                )
-            )
-
-            def Cred_errcheck(result, func, args):
-                if not result:
-                    last_err = ctypes.get_last_error()
-                    if last_err == ERROR_NOT_FOUND:
-                        raise KeyError()
-                    else:
-                        raise ctypes.WinError(last_err)
-
-                return args
-
-            self._CredReadW.errcheck = Cred_errcheck
-            self._CredWriteW.errcheck = Cred_errcheck
 
         @classmethod
         def encrypted_at_rest(cls) -> bool:
@@ -248,7 +150,7 @@ if sys.platform.startswith('win'):
             need_credfree = False
             cred = ctypes.pointer(CREDENTIALW())
             try:
-                self._CredReadW(
+                CredReadW(
                     TargetName=f'Switchboard_{key}',
                     Type=CRED_TYPE_GENERIC,
                     Flags=0,
@@ -270,7 +172,7 @@ if sys.platform.startswith('win'):
                 return None
             finally:
                 if need_credfree:
-                    self._CredFree(cred)
+                    CredFree(cred)
 
         def set(
             self,
@@ -279,7 +181,7 @@ if sys.platform.startswith('win'):
         ) -> None:
             target_name = f'Switchboard_{key}'
             if not val:
-                self._CredDeleteW(target_name, CRED_TYPE_GENERIC)
+                CredDeleteW(target_name, CRED_TYPE_GENERIC)
                 return
 
             cred = CREDENTIALW()
@@ -297,7 +199,7 @@ if sys.platform.startswith('win'):
             cred.CredentialBlob = ((ctypes.wintypes.BYTE * blob_byte_len)
                                    .from_buffer(blob_bytearr))
 
-            self._CredWriteW(ctypes.byref(cred), 0)
+            CredWriteW(ctypes.byref(cred), 0)
 
 
 CREDENTIAL_STORE = CredentialStore.create()
