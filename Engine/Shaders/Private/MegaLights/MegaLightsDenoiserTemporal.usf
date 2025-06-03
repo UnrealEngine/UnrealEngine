@@ -10,7 +10,8 @@
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 
 #include "../Common.ush"
-#include "MegaLightsShading.ush"
+#include "MegaLights.ush"
+#include "MegaLightsMaterial.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 

@@ -964,6 +964,7 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT DownsampledWorldNormal;
 
 	FLumenSharedRT LumenTileBitmask;
+	FLumenSharedRT MegaLightsTileBitmask;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information

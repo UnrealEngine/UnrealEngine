@@ -304,7 +304,7 @@ void GenerateLightSamplesCS(
 	{
 		uint LocalCandidateLightHiMask = 0;
 		uint2 DownsampledTileCoord = UnpackTile(DownsampledTileData[DownsampledTileIndex + TILE_TYPE * DownsampledTileDataStride]);
-		uint2 DownsampledScreenCoord = DownsampledTileCoord * TILE_SIZE + GroupThreadId.xy;
+		uint2 DownsampledScreenCoord = DownsampledTileCoord * TILE_SIZE + GroupThreadId.xy + DownsampledViewMin;
 
 		const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
 
@@ -371,25 +371,6 @@ void GenerateLightSamplesCS(
 
 				if (DebugContext.bIsActive)
 				{
-#if SUBSTRATE_ENABLED
-					const uint MaxTileType = TILE_MODE_MAX;
-#else
-					const uint MaxTileType = TILE_MODE_MAX_LEGACY;
-#endif
-
-					Print(DebugContext, TEXT("MegaLights"), FontTitle);
-					Newline(DebugContext);
-					Print(DebugContext, TEXT("TileType             | Num      "), FontSilver);
-					for (uint TileTypeIndex = 0; TileTypeIndex < MaxTileType; ++TileTypeIndex)
-					{
-						Newline(DebugContext);
-						PrintTileTypeString(DebugContext, TileTypeIndex, FontValue);
-						Print(DebugContext, TEXT(": "));
-						Print(DebugContext, DownsampledTileAllocator[TileTypeIndex], FontValue);
-					}
-					Newline(DebugContext);
-					Newline(DebugContext);
-
 					Print(DebugContext, TEXT("GenerateSamples"), FontTitle);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("ScreenCoord        : "));
@@ -657,7 +638,7 @@ void ClearLightSamplesCS(
 	if (DownsampledTileIndex < DownsampledTileAllocator[TILE_MODE_EMPTY])
 	{
 		uint2 DownsampledTileCoord = UnpackTile(DownsampledTileData[DownsampledTileIndex + TILE_MODE_EMPTY * DownsampledTileDataStride]);
-		uint2 DownsampledScreenCoord = DownsampledTileCoord * TILE_SIZE + GroupThreadId.xy;
+		uint2 DownsampledScreenCoord = DownsampledTileCoord * TILE_SIZE + GroupThreadId.xy + DownsampledViewMin;
 
 		if (all(DownsampledScreenCoord < DownsampledViewMin + DownsampledViewSize))
 		{

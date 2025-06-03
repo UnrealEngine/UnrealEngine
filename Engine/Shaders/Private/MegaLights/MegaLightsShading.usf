@@ -152,7 +152,7 @@ void ShadeLightSamplesCS(
 	if (TileIndex < TileAllocator[TILE_TYPE])
 	{
 		uint2 TileCoord = UnpackTile(TileData[TileIndex + TILE_TYPE * TileDataStride]);
-		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy;
+		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy + View.ViewRectMinAndSize.xy;
 		uint LocalLightHiMask = 0;
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
@@ -417,7 +417,7 @@ void ClearResolvedLightingCS(
 	if (TileIndex < TileAllocator[TILE_MODE_EMPTY])
 	{
 		uint2 TileCoord = UnpackTile(TileData[TileIndex + TILE_MODE_EMPTY * TileDataStride]);
-		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy;
+		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy + View.ViewRectMinAndSize.xy;
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{

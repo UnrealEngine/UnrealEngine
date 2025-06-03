@@ -7,7 +7,8 @@
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 
 #include "../Common.ush"
-#include "MegaLightsShading.ush"
+#include "MegaLights.ush"
+#include "MegaLightsMaterial.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 
 // Spatial denoise is the last pass writing to the SceneColor buffer. We allow SSS checkerboard pixel to adjust 

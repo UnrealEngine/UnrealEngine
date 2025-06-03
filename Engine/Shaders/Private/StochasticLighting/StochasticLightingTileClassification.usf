@@ -4,9 +4,11 @@
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
 
 #include "../Common.ush"
+#include "../LightGridCommon.ush"
 #include "../Lumen/LumenMaterial.ush"
 #include "../Lumen/LumenReflectionCommon.ush"
 #include "../Lumen/LumenScreenProbeTileClassication.ush"
+#include "../MegaLights/MegaLightsTileClassification.ush"
 #include "StochasticLightingUpsample.ush"
 #include "StochasticLightingCommon.ush"
 
@@ -16,15 +18,18 @@
 RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
+RWTexture2DArray<uint> RWMegaLightsTileBitmask;
 
-#if TILE_CLASSIFY_LUMEN
-	 groupshared uint SharedLumenTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
+	 groupshared uint SharedTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
 #endif
 
 #if DOWNSAMPLE_DEPTH_AND_NORMAL
 	RWTexture2D<float> RWDownsampledSceneDepth;
 	RWTexture2D<UNORM float3> RWDownsampledWorldNormal;
 #endif
+
+uint EnableTexturedRectLights;
 
 /**
  * Load GBuffer data once and transform it for subsequent lighting passes
@@ -38,8 +43,8 @@ void StochasticLightingTileClassificationMarkCS(
 {
 	uint LinearThreadIndex = GroupThreadId.x + THREADGROUP_SIZE * GroupThreadId.y;
 
-#if TILE_CLASSIFY_LUMEN
-	SharedLumenTileBitmask[LinearThreadIndex] = 0;
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
+	SharedTileBitmask[LinearThreadIndex] = 0;
 
 	GroupMemoryBarrierWithGroupSync();
 #endif
@@ -86,72 +91,125 @@ void StochasticLightingTileClassificationMarkCS(
 #if TILE_CLASSIFY_LUMEN
 	if (bIsValid && IsValid(Material))
 	{
+		uint TileBitmask = 0;
 		uint DiffuseIntegrationMethod = GetDiffuseIntegrationMethod(Material);
 		const float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
 
 		if (IsHair(Material))
 		{
-			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_ALL;
+			TileBitmask |= LUMEN_TILE_BITMASK_GI_ALL;
 		}
 		else if (DiffuseIntegrationMethod == DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF || DiffuseLerp < 1.0f)
 		{
-			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_IMPORTANCE_SAMPLE_BRDF;
+			TileBitmask |= LUMEN_TILE_BITMASK_GI_IMPORTANCE_SAMPLE_BRDF;
 		}
 		else
 		{
-			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_SIMPLE_DIFFUSE;
+			TileBitmask |= LUMEN_TILE_BITMASK_GI_SIMPLE_DIFFUSE;
 		}
 
 		Material = ApplySmoothBias(Material, false /*bTopLayerRoughness*/);
 		if (NeedRayTracedReflections(Material.Roughness, Material))
 		{
-			SharedLumenTileBitmask[LinearThreadIndex] |= LUMEN_TILE_BITMASK_REFLECTIONS;
+			TileBitmask |= LUMEN_TILE_BITMASK_REFLECTIONS;
 		}
-	}
 
+		// Pack into shared tile bitmask for 8x8 reduction
+		SharedTileBitmask[LinearThreadIndex] = TileBitmask & 0xFFFF;
+	}
+#endif
+
+#if TILE_CLASSIFY_MEGALIGHTS
+	if (bIsValid)
+	{
+		uint TileBitmask = 0;
+
+		if (Material.IsSimple())
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_SIMPLE;
+		}
+		else if (Material.IsSingle())
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_SINGLE;
+		}
+		else if (Material.IsComplexSpecial())
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX_SPECIAL;
+		}
+		else if (Material.IsValid())
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_COMPLEX;
+		}
+
+		const uint EyeIndex = 0;
+		const uint GridIndex = ComputeLightGridCellIndex(Coord.SvPosition - View.ViewRectMin.xy, Material.SceneDepth, EyeIndex);
+		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
+
+		if (CulledLightGridHeader.bHasRectLight)
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_RECT_LIGHT;
+		}
+
+		if (CulledLightGridHeader.bHasTexturedLight && EnableTexturedRectLights != 0)
+		{
+			TileBitmask |= MEGALIGHTS_TILE_BITMASK_TEXTURED_RECT_LIGHT;
+		}
+
+		// Pack into shared tile bitmask for 8x8 reduction
+		SharedTileBitmask[LinearThreadIndex] |= (TileBitmask & 0xFFFF) << 16;
+	}
+#endif
+
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
 	GroupMemoryBarrierWithGroupSync();
 
 	// GroupShared reduction
 	if (LinearThreadIndex < 32)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 32];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 32];
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearThreadIndex < 16)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 16];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 16];
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearThreadIndex < 8)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 8];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 8];
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearThreadIndex < 4)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 4];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 4];
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearThreadIndex < 2)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 2];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 2];
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearThreadIndex < 1)
 	{
-		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 1];
+		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 1];
 
-		RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = SharedLumenTileBitmask[0];
+	#if TILE_CLASSIFY_LUMEN
+		RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = SharedTileBitmask[0] & 0xFFFF;
+	#endif
+
+	#if TILE_CLASSIFY_MEGALIGHTS
+		RWMegaLightsTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = (SharedTileBitmask[0] >> 16) & 0xFFFF;
+	#endif
 	}
 #endif
 }

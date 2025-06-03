@@ -1,0 +1,329 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../DeferredShadingCommon.ush"
+#include "../Lumen/LumenPosition.ush"
+
+#include "../HairStrands/HairStrandsVisibilityCommon.ush"
+#include "../HairStrands/HairStrandsVisibilityUtils.ush"
+
+#include "../Substrate/Substrate.ush"
+#include "../Substrate/SubstrateEvaluation.ush"
+#include "../Substrate/SubstrateDeferredLighting.ush"
+#include "../Substrate/SubstrateMaterialSampling.ush"
+#include "../Substrate/SubstrateTile.ush"
+
+// Types of FMegaLightsMaterial input
+#define INPUT_TYPE_GBUFFER 0
+#define INPUT_TYPE_HAIRSTRANDS 1
+
+#ifndef INPUT_TYPE
+	#define INPUT_TYPE INPUT_TYPE_GBUFFER
+#endif
+
+struct FMegaLightsMaterial
+{
+	float  Depth;
+	float3 WorldNormal;
+	float3 WorldNormalForPositionBias;
+	float  Roughness;
+	bool   bIsValid;
+	bool   bIsSimple;
+	bool   bIsSingle;
+	bool   bIsComplexSpecial;
+	bool   bIsHair;
+	bool   bHasBackfaceDiffuse;
+	bool   bNeedsSeparateSubsurfaceLightAccumulation;
+	bool   bAllowSpatialFilter;
+	uint   LightingChannelMask; // Not loaded by default
+
+	float3 DiffuseColor;
+	float3 SpecularColor;
+
+	bool IsValid()
+	{
+		return bIsValid;
+	}
+
+	bool IsSimple()
+	{
+		return bIsSimple;
+	}
+
+	bool IsSingle()
+	{
+		return bIsSingle;
+	}
+
+	bool IsComplexSpecial()
+	{
+		return bIsComplexSpecial;
+	}
+
+	void SetDepth(float In)
+	{
+		Depth = In;
+		#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT==0
+		GBuffer.Depth = In;
+		#endif
+	}
+
+	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+	FGBufferData GBuffer;
+	uint MacroGroupId;
+	#elif SUBSTRATE_GBUFFER_FORMAT==1
+	uint ClosureIndex;
+	float PDF;
+	FSubstrateBSDF BSDF;
+	float3x3 BSDFTangentBasis;
+	float BSDFAO;
+	#else
+	FGBufferData GBuffer;
+	#endif
+};
+
+FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false)
+#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+{
+	const uint3 PixelCoord = uint3(ScreenCoord, 0);
+	const float HairDeviceZ = HairStrands.HairOnlyDepthTexture.Load(PixelCoord).x;
+	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(PixelCoord));
+	const float PixelCoverage = min(HairStrands.HairCoverageTexture.Load(PixelCoord), 1);
+
+	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.Depth = ConvertFromDeviceZ(HairDeviceZ);
+	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
+
+	if (Out.bIsValid)
+	{
+		// For now, only take the first sample
+		//LOOP
+		//for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+		uint SampleIt = 0;
+		{
+			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
+			FGBufferData GBuffer = HairSampleToGBufferData(Sample);
+			const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+			GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+
+			Out.bIsValid   		= bIsLit;
+			Out.bIsSimple  		= false; //GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+			Out.bIsSingle		= false;
+			Out.bIsComplexSpecial= false;
+			Out.bIsHair 		= true;
+			Out.bHasBackfaceDiffuse = false;
+			Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
+			Out.WorldNormal  	= GBuffer.WorldNormal;
+			Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+			Out.Depth        	= GBuffer.Depth;
+			Out.Roughness    	= GBuffer.Roughness;
+			Out.DiffuseColor 	= GBuffer.DiffuseColor;
+			Out.SpecularColor	= GBuffer.SpecularColor;
+			Out.GBuffer      	= GBuffer;
+			Out.bAllowSpatialFilter = true; // false ?
+			{
+				const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
+				const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+				float3 FakeNormal = normalize(V - Out.WorldNormal * dot(V, Out.WorldNormal));
+				Out.WorldNormalForPositionBias = FakeNormal;
+			}
+
+			Out.MacroGroupId  = Sample.MacroGroupId;
+			Out.LightingChannelMask = Sample.LightChannelMask;
+		}
+	}
+	return Out;
+}
+#elif INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==1
+{
+	#if SUBSTRATE_STOCHASTIC_LIGHTING
+	if (Substrate.bStochasticLighting)
+	{
+		const FSubstrateSampledMaterial SampledMaterial = UnpackSampledMaterial(Substrate.SampledMaterialTexture[ScreenCoord]);
+
+		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+		Out.WorldNormal = SampledMaterial.WorldNormal;
+		Out.WorldNormalForPositionBias = SampledMaterial.WorldNormal;
+		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
+		Out.Roughness = SampledMaterial.Roughness;
+		Out.bAllowSpatialFilter = SampledMaterial.bAllowSpatialFilter;
+
+		Out.bIsValid = SampledMaterial.bIsValid;
+		Out.bIsSimple = SampledMaterial.bIsSimple;
+		Out.bIsSingle = SampledMaterial.bIsSingle;
+		Out.bIsComplexSpecial = false;
+		Out.bIsHair = SampledMaterial.bIsHair;
+
+		// SUBSTRATE_TODO: implement Out.bHasBackfaceDiffuse
+		Out.bHasBackfaceDiffuse	= false;
+
+		Out.bNeedsSeparateSubsurfaceLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
+		Out.DiffuseColor = SampledMaterial.DiffuseAlbedo;
+		Out.SpecularColor = SampledMaterial.SpecularAlbedo;
+		Out.ClosureIndex = SampledMaterial.ClosureIndex;
+		Out.PDF = SampledMaterial.PDF;
+
+		return Out;
+	}
+	else
+	#endif // SUBSTRATE_STOCHASTIC_LIGHTING
+	{
+		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(ScreenCoord, 0)));
+		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+		Out.WorldNormal = TopLayerData.WorldNormal;
+		Out.WorldNormalForPositionBias = TopLayerData.WorldNormal;
+		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
+		Out.Roughness = TopLayerData.Roughness;
+		Out.bAllowSpatialFilter = true;
+		Out.ClosureIndex = 0;
+		Out.PDF = 1.f;
+
+#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+
+		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
+		const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+
+		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(ScreenCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+
+		Out.bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
+		Out.bIsSimple = SubstratePixelHeader.IsSimpleMaterial();
+		Out.bIsSingle = SubstratePixelHeader.IsSingleMaterial();
+		Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
+		Out.bIsHair = SubstratePixelHeader.IsHair();
+		Out.bHasBackfaceDiffuse = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
+
+		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+		Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
+		#else
+		if (SubstratePixelHeader.ClosureCount > 0)
+		#endif
+		{
+			FSubstrateBSDF BSDF = UnpackSubstrateBSDF(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
+
+			// Create the BSDF context
+			FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
+			const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, BSDF);
+
+			// Evaluate environment lighting
+			FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, true /*bEnableSpecular*/, Settings);
+
+			Out.DiffuseColor += BSDFThroughput * SubstrateEnvLight.DiffuseColor;  //SubstrateEnvLight.DiffuseWeight;
+			Out.SpecularColor += BSDFThroughput * SubstrateEnvLight.SpecularColor; //SubstrateEnvLight.SpecularWeight;
+
+			#if SUBSTRATE_FASTPATH==0
+			if (any(SubstrateEnvLight.SpecularHazeWeight > 0.0f))
+			{
+				Out.SpecularColor += BSDFThroughput * SubstrateEnvLight.SpecularHazeWeight;
+			}
+			#endif 
+
+			if (SubstrateEnvLight.bPostProcessSubsurface)
+			{
+				Out.bNeedsSeparateSubsurfaceLightAccumulation = true;
+			}
+
+			#if SUBSTRATE_FASTPATH==0
+			if (SubstratePixelHeader.IsComplexSpecialMaterial() && BSDF_GETHASGLINT(BSDF))
+			{
+				Out.bAllowSpatialFilter = false;
+			}
+			#endif
+
+			#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER == 0
+			Out.BSDF = BSDF;
+			Out.BSDFTangentBasis = SubstrateBSDFContext.TangentBasis;
+			Out.BSDFAO = SubstrateGetAO(SubstratePixelHeader);
+			#endif
+		}
+		#endif //SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+
+		return Out;
+	}
+}
+#elif INPUT_TYPE == INPUT_TYPE_GBUFFER
+{
+	FGBufferData GBuffer = GetGBufferData(ScreenUV);
+	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+
+	if (bForceSimpleShading)
+	{
+		checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
+		GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+	}
+
+	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.bIsValid = bIsLit;
+	Out.bIsSimple = GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
+	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
+	Out.bHasBackfaceDiffuse = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE;
+	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
+	Out.WorldNormal = GBuffer.WorldNormal;
+	Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+	Out.Depth = GBuffer.Depth;
+	Out.Roughness = GBuffer.Roughness;
+	Out.DiffuseColor = GBuffer.DiffuseColor;
+	Out.SpecularColor = GBuffer.SpecularColor;
+	Out.GBuffer = GBuffer;
+	Out.bAllowSpatialFilter = true;
+
+	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
+	{
+		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
+		const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+		float3 FakeNormal = normalize(V - Out.WorldNormal * dot(V, Out.WorldNormal));
+		Out.WorldNormalForPositionBias = FakeNormal;
+	}
+
+	return Out;
+}
+#endif
+
+// Remove texture detail before denoising
+void DemodulateLighting(FMegaLightsMaterial Material, float3 TranslatedWorldPosition, inout float3 DiffuseLighting, inout float3 SpecularLighting)
+{
+	const float3 N = Material.WorldNormal;
+	const float3 V = normalize(View.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
+	const float NoV = saturate(dot(N, V));
+	float3 SpecularEnv = EnvBRDF(Material.SpecularColor, Material.Roughness, NoV);
+	
+	// Hair should technically use the follow function, but it is expansive and does not improve visuals/stability. 
+	#if 0
+	if (Material.bIsHair)
+	{
+		float3 L = 0;
+		SpecularEnv = EvaluateEnvHair(Material.GBuffer, V, N, L /*out*/);
+	}
+	#endif
+
+	// #ml_todo: demodulate earlier during BRDF evaluation
+	DiffuseLighting = DiffuseLighting / max(Material.DiffuseColor, 0.001f);
+	SpecularLighting = SpecularLighting / max(SpecularEnv, 0.001f);	
+}
+
+// Restore texture detail after denoising
+void ModulateLighting(FMegaLightsMaterial Material, float3 TranslatedWorldPosition, inout float3 DiffuseLighting, inout float3 SpecularLighting)
+{
+	const float3 N = Material.WorldNormal;
+	const float3 V = normalize(View.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
+	const float NoV = saturate(dot(N, V));
+	float3 SpecularEnv = EnvBRDF(Material.SpecularColor, Material.Roughness, NoV);
+
+	// Hair should technically use the follow function, but it is expansive and does not improve visuals/stability. 
+	#if 0
+	if (Material.bIsHair)
+	{
+		float3 L = 0;
+		SpecularEnv = EvaluateEnvHair(Material.GBuffer, V, N, L /*out*/);
+	}
+	#endif
+
+	// Final pass outputs composites irradiance and outputs it to scene color
+	DiffuseLighting = DiffuseLighting * max(Material.DiffuseColor, 0.001f);
+	SpecularLighting = SpecularLighting * max(SpecularEnv, 0.001f);
+}

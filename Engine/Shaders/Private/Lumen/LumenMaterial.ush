@@ -2,9 +2,23 @@
 
 #pragma once
 
+// StochasticLighting::EInputType
+#define MATERIAL_SOURCE_GBUFFER				0
+#define MATERIAL_SOURCE_FRONT_LAYER_GBUFFER	1
+#define MATERIAL_SOURCE_HAIR_STRANDS		2
+
+#ifndef MATERIAL_SOURCE
+	#define MATERIAL_SOURCE MATERIAL_SOURCE_GBUFFER
+#endif
+
 #include "../Common.ush"
 #include "../ShadingModelsSampling.ush"
 #include "../ClearCoatCommon.ush"
+
+#if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
+	#include "../HairStrands/HairStrandsVisibilityCommon.ush"
+	#include "../HairStrands/HairStrandsVisibilityUtils.ush"
+#endif
 
 #ifndef SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
 #define SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED 0
@@ -238,6 +252,10 @@ struct FLumenMaterialData
 	uint   DiffuseIndirectSampleOcclusion;
 	bool   bNeedsSeparateLightAccumulation; 
 	bool   bRequiresBxDFImportanceSampling;
+	bool   bIsValid;
+	bool   bIsSimple;
+	bool   bIsSingle;
+	bool   bIsComplexSpecial;
 	bool   bIsSLW;
 	bool   bIsHair;
 	bool   bHasBackfaceDiffuse;
@@ -246,7 +264,6 @@ struct FLumenMaterialData
 	float  Anisotropy;
 
 #if SUBSTRATE_GBUFFER_FORMAT==1
-	bool bIsValid;
 	bool bHasSecondSpecularLobe;
 	bool bHasBottomNormal;
 	float2 BottomNormalOct;
@@ -255,6 +272,26 @@ struct FLumenMaterialData
 #elif !FRONT_LAYER_TRANSLUCENCY
 	FGBufferData GBufferData;
 #endif
+
+	bool IsValid()
+	{
+		return bIsValid;
+	}
+
+	bool IsSimple()
+	{
+		return bIsSimple;
+	}
+
+	bool IsSingle()
+	{
+		return bIsSingle;
+	}
+
+	bool IsComplexSpecial()
+	{
+		return bIsComplexSpecial;
+	}
 };
 
 // Note: must match SampleBxDFWrapper
@@ -289,6 +326,10 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.DiffuseIndirectSampleOcclusion	= IrradianceAO.DiffuseIndirectSampleOcclusion;
 			Out.bNeedsSeparateLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
 			Out.bIsSLW							= SampledMaterial.bIsSLW;
+			Out.bIsValid						= SampledMaterial.bIsValid;
+			Out.bIsSimple						= SampledMaterial.bIsSimple;
+			Out.bIsSingle						= SampledMaterial.bIsSingle;
+			Out.bIsComplexSpecial				= false;
 			Out.bIsHair							= SampledMaterial.bIsHair;
 			Out.bHasBackfaceDiffuse				= SampledMaterial.bHasBackScattering;;
 			Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
@@ -358,6 +399,10 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.DiffuseIndirectSampleOcclusion	= SubstrateGetIrradianceAndAO(SubstratePixelHeader).DiffuseIndirectSampleOcclusion;
 	Out.bNeedsSeparateLightAccumulation = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 	Out.bIsSLW							= BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
+	Out.bIsValid						= SubstratePixelHeader.IsSubstrateMaterial();
+	Out.bIsSimple						= SubstratePixelHeader.IsSimpleMaterial();
+	Out.bIsSingle						= SubstratePixelHeader.IsSingleMaterial();
+	Out.bIsComplexSpecial				= SubstratePixelHeader.IsComplexSpecialMaterial();
 	Out.bIsHair							= BSDFType == SUBSTRATE_BSDF_TYPE_HAIR;
 	Out.bHasBackfaceDiffuse				= BSDFType == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
 	Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
@@ -416,6 +461,10 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.DiffuseIndirectSampleOcclusion	= IrradianceAO.DiffuseIndirectSampleOcclusion;
 			Out.bNeedsSeparateLightAccumulation = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 			Out.bIsSLW							= BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
+			Out.bIsValid						= SubstratePixelHeader.IsSubstrateMaterial();
+			Out.bIsSimple						= SubstratePixelHeader.IsSimpleMaterial();
+			Out.bIsSingle						= SubstratePixelHeader.IsSingleMaterial();
+			Out.bIsComplexSpecial				= SubstratePixelHeader.IsComplexSpecialMaterial();
 			Out.bIsHair							= BSDFType == SUBSTRATE_BSDF_TYPE_HAIR;
 			Out.bHasBackfaceDiffuse				= BSDFType == SUBSTRATE_BSDF_TYPE_SLAB ? BSDF.HasBackScattering() : false;
 			Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
@@ -481,6 +530,47 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos, bool bAl
 	}
 }
 
+
+FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
+{
+	FLumenMaterialData Out = (FLumenMaterialData)0;
+#if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
+	const uint3 PixelCoord = uint3(ScreenCoord, 0);
+	const float HairDeviceZ = HairStrands.HairOnlyDepthTexture.Load(PixelCoord).x;
+	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(PixelCoord));
+	const float PixelCoverage = min(HairStrands.HairCoverageTexture.Load(PixelCoord), 1);
+
+	Out.SceneDepth = ConvertFromDeviceZ(HairDeviceZ);
+	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
+
+	if (Out.bIsValid)
+	{
+		// For now, only take the first sample
+		//LOOP
+		//for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+		uint SampleIt = 0;
+		{
+			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
+			FGBufferData GBuffer = HairSampleToGBufferData(Sample);
+			const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+			GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+
+			Out.bIsValid   			= bIsLit;
+			Out.bIsSimple  			= false;
+			Out.bIsSingle			= false;
+			Out.bIsComplexSpecial	= false;
+			Out.bIsHair 			= true;
+			Out.bHasBackfaceDiffuse = false;
+
+			Out.WorldNormal  		= GBuffer.WorldNormal;
+			Out.SceneDepth			= GBuffer.Depth;
+			Out.Roughness    		= GBuffer.Roughness;
+		}
+	}
+#endif
+	return Out;
+}
+
 Texture2D FrontLayerTranslucencySceneDepth;
 Texture2D FrontLayerTranslucencyNormal;
 
@@ -499,6 +589,10 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.DiffuseIndirectSampleOcclusion = 0;
 	Out.bNeedsSeparateLightAccumulation = false;
 	Out.bIsSLW = false;
+	Out.bIsValid = NormalRoughnessEncoded.w > 0.0f;
+	Out.bIsSimple = true;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
 	Out.bIsHair = false;
 	Out.bHasBackfaceDiffuse = false;
 	Out.bRequiresBxDFImportanceSampling = false;
@@ -524,6 +618,10 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.DiffuseIndirectSampleOcclusion = GBufferData.DiffuseIndirectSampleOcclusion;
 	Out.bNeedsSeparateLightAccumulation = UseSubsurfaceProfile(GBufferData.ShadingModelID);
 	Out.bIsSLW = GBufferData.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER;
+	Out.bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
+	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
 	Out.bIsHair = GBufferData.ShadingModelID == SHADINGMODELID_HAIR;
 	Out.bHasBackfaceDiffuse = GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE;
 	Out.bRequiresBxDFImportanceSampling = RequiresBxDFImportanceSampling(GBufferData.ShadingModelID);
@@ -540,7 +638,9 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)		{ return Inter
 // Read material data
 FLumenMaterialData ReadMaterialData(uint2 InPixelPos, bool bAllowStochaticMaterial=true)
 {
-#if FRONT_LAYER_TRANSLUCENCY
+#if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
+	return InternalReadMaterialData_HairStrands(InPixelPos);
+#elif FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
 #elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
@@ -560,7 +660,9 @@ FLumenMaterialData ReadMaterialDataFromSceneTextures(uint2 InPixelPos, float2 In
 
 FLumenMaterialData ReadMaterialData(uint2 InPixelPos, float2 InBufferUV, bool bAllowStochaticMaterial=true)
 {
-#if FRONT_LAYER_TRANSLUCENCY
+#if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
+	return InternalReadMaterialData_HairStrands(InPixelPos);
+#elif FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
 #elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
@@ -571,7 +673,9 @@ FLumenMaterialData ReadMaterialData(uint2 InPixelPos, float2 InBufferUV, bool bA
 
 FLumenMaterialData ReadMaterialData(FLumenMaterialCoord InCoord, float MaxRoughnessToTraceSmoothReflection, bool bAllowStochaticMaterial=true)
 {
-#if FRONT_LAYER_TRANSLUCENCY
+#if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
+	return InternalReadMaterialData_HairStrands(InCoord.SvPosition);
+#elif FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InCoord.SvPosition);
 #elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InCoord.SvPosition, InCoord.ClosureIndex, MaxRoughnessToTraceSmoothReflection, bAllowStochaticMaterial);

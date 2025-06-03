@@ -9,6 +9,7 @@
 #include "VolumetricFogShared.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "HairStrands/HairStrandsData.h"
+#include "StochasticLighting/StochasticLighting.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsProjectSetting(
 	TEXT("r.MegaLights.EnableForProject"),
@@ -202,6 +203,16 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLight(
 	TEXT("r.MegaLights.Debug.VisualizeLight"),
 	0,
 	TEXT("Whether to visualize selected light. Useful to find in in the level."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
+	TEXT("r.MegaLights.Debug.TileClassification"),
+	0,
+	TEXT("Whether to visualize tile classification.")
+	TEXT("0 - Disable\n")
+	TEXT("1 - Visualize tiles\n")
+	TEXT("2 - Visualize downsampled tiles"),
 	ECVF_RenderThreadSafe
 );
 
@@ -806,6 +817,11 @@ namespace MegaLights
 	{
 		return GetGuideByHistoryHiddenRatio(CVarMegaLightsGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
 	}
+
+	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters)
+	{
+		OutParameters.EnableTexturedRectLights = CVarMegaLightsTexturedRectLights.GetValueOnRenderThread();
+	}
 };
 
 namespace MegaLightsVolume
@@ -864,25 +880,28 @@ namespace MegaLightsTranslucencyVolume
 	}
 }
 
-class FTileClassificationCS : public FGlobalShader
+class FMegaLightsTileClassificationBuildListsCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FTileClassificationCS)
-	SHADER_USE_PARAMETER_STRUCT(FTileClassificationCS, FGlobalShader)
+	DECLARE_GLOBAL_SHADER(FMegaLightsTileClassificationBuildListsCS)
+	SHADER_USE_PARAMETER_STRUCT(FMegaLightsTileClassificationBuildListsCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileData)
-		SHADER_PARAMETER(uint32, EnableTexturedRectLights)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, MegaLightsTileBitmask)
+		SHADER_PARAMETER(FIntPoint, ViewSizeInTiles)
+		SHADER_PARAMETER(FIntPoint, ViewMinInTiles)
+		SHADER_PARAMETER(FIntPoint, DownsampledViewSizeInTiles)
+		SHADER_PARAMETER(FIntPoint, DownsampledViewMinInTiles)
+		SHADER_PARAMETER(uint32, OutputTileDataStride)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FDownsampledClassification : SHADER_PERMUTATION_BOOL("DOWNSAMPLED_CLASSIFICATION");
-	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampledClassification, FDebugMode, FInputType>;
+	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactor>;
 
 	static int32 GetGroupSize()
-	{	
+	{
 		return 8;
 	}
 
@@ -896,10 +915,11 @@ class FTileClassificationCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FTileClassificationCS, "/Engine/Private/MegaLights/MegaLights.usf", "TileClassificationCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FMegaLightsTileClassificationBuildListsCS, "/Engine/Private/MegaLights/MegaLights.usf", "MegaLightsTileClassificationBuildListsCS", SF_Compute);
 
 class FInitTileIndirectArgsCS : public FGlobalShader
 {
@@ -1705,6 +1725,46 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FMegaLightHairTransmittanceCS, "/Engine/Private/MegaLights/MegaLights.usf", "HairTransmittanceCS", SF_Compute);
 
+class FMegaLightsDebugCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FMegaLightsDebugCS)
+	SHADER_USE_PARAMETER_STRUCT(FMegaLightsDebugCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileData)
+		SHADER_PARAMETER(uint32, DebugTileClassificationMode)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static int32 GetGroupSize()
+	{
+		return 64;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return MegaLights::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMegaLightsDebugCS, "/Engine/Private/MegaLights/MegaLightsDebug.usf", "MegaLightsDebugCS", SF_Compute);
+
 DECLARE_GPU_STAT(MegaLights);
 
 extern int32 GetTranslucencyLightingVolumeDim();
@@ -1718,8 +1778,9 @@ static void InternalRenderMegaLights(
 	const FViewInfo& View,
 	const FSceneViewFamily& ViewFamily,
 	const FScene* Scene,
-	const FSceneTextures& SceneTextures, 
-	FRDGTextureRef LightingChannelsTexture, 
+	const FSceneTextures& SceneTextures,
+	FRDGTextureRef LightingChannelsTexture,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVirtualShadowMapArray* VirtualShadowMapArray,
 	FMegaLightsVolume* MegaLightsVolume,
@@ -1984,7 +2045,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 			MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 
-			if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug)
+			if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || CVarMegaLightsDebugTileClassification.GetValueOnRenderThread() != 0)
 			{
 				const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 				const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
@@ -2073,58 +2134,94 @@ static void InternalRenderMegaLights(
 		FRDGBufferRef DownsampledTileAllocator = TileAllocator;
 		FRDGBufferRef DownsampledTileData = TileData;
 
-		// #ml_todo: merge classification passes or reuse downsampled one to create full res tiles
+		if (DownsampleFactor != 1)
+		{
+			DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
+			DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0);
+		}
+
 		// Run tile classification to generate tiles for the subsequent passes
 		{
+			// Opaque was already tile classified
+			FRDGTextureRef MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+
+			if (InputType == EMegaLightsInput::HairStrands)
 			{
-				FTileClassificationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTileClassificationCS::FParameters>();
+				const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
+
+				MegaLightsTileBitmask = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+					TEXT("MegaLights.TileBitmask"));
+
+				FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
+				FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
+				FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
+
+				StochasticLighting::TileClassificationMark(
+					GraphBuilder,
+					View,
+					SceneTextures,
+					FrontLayerTranslucencyGBuffer,
+					StochasticLighting::EMaterialSource::HairStrands,
+					EReflectionsMethod::Disabled,
+					/*DepthHistory*/ nullptr,
+					/*NormalHistory*/ nullptr,
+					/*DownsampledSceneDepth*/ nullptr,
+					/*DownsampledWorldNormal*/ nullptr,
+					/*LumenTileBitmask*/ nullptr,
+					GraphBuilder.CreateUAV(MegaLightsTileBitmask),
+					/*ComputePassFlags*/ ERDGPassFlags::Compute);
+			}
+
+			{
+				FMegaLightsTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsTileClassificationBuildListsCS::FParameters>();
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
+				PassParameters->MegaLightsParameters.TileDataStride = TileDataStride;
 				PassParameters->RWTileAllocator = GraphBuilder.CreateUAV(TileAllocator);
 				PassParameters->RWTileData = GraphBuilder.CreateUAV(TileData);
-				PassParameters->EnableTexturedRectLights = CVarMegaLightsTexturedRectLights.GetValueOnRenderThread();
+				PassParameters->MegaLightsTileBitmask = MegaLightsTileBitmask;
+				PassParameters->ViewSizeInTiles = ViewSizeInTiles;
+				PassParameters->ViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::TileSize);
+				PassParameters->DownsampledViewSizeInTiles = DownsampledViewSizeInTiles;
+				PassParameters->DownsampledViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(MegaLightsParameters.DownsampledViewMin, MegaLights::TileSize);
+				PassParameters->OutputTileDataStride = TileDataStride;
 
-				FTileClassificationCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(false);
-				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
-				PermutationVector.Set<FTileClassificationCS::FInputType>(uint32(InputType));
-				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
-
-				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FTileClassificationCS::GetGroupSize());
-
+				FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactor>(1);
+				auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsTileClassificationBuildListsCS>(PermutationVector);
+				 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("TileClassification %dx%d", View.ViewRect.Size().X, View.ViewRect.Size().Y),
+					RDG_EVENT_NAME("TileClassificationBuildLists"),
 					ComputeShader,
 					PassParameters,
-					GroupCount);
+					FComputeShaderUtils::GetGroupCount(ViewSizeInTiles, FMegaLightsTileClassificationBuildListsCS::GetGroupSize()));
 			}
 
 			if (DownsampleFactor != 1)
 			{
-				DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
-				DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
-				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0);
-
-				FTileClassificationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTileClassificationCS::FParameters>();
+				FMegaLightsTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsTileClassificationBuildListsCS::FParameters>();
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
 				PassParameters->RWTileAllocator = GraphBuilder.CreateUAV(DownsampledTileAllocator);
 				PassParameters->RWTileData = GraphBuilder.CreateUAV(DownsampledTileData);
-				PassParameters->EnableTexturedRectLights = CVarMegaLightsTexturedRectLights.GetValueOnRenderThread();
+				PassParameters->MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+				PassParameters->ViewSizeInTiles = ViewSizeInTiles;
+				PassParameters->ViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::TileSize);
+				PassParameters->DownsampledViewSizeInTiles = DownsampledViewSizeInTiles;
+				PassParameters->DownsampledViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(MegaLightsParameters.DownsampledViewMin, MegaLights::TileSize);
+				PassParameters->OutputTileDataStride = DownsampledTileDataStride;
 
-				FTileClassificationCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(true);
-				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
-				PermutationVector.Set<FTileClassificationCS::FInputType>(uint32(InputType));
-				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
-
-				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DownsampledViewSize, FTileClassificationCS::GetGroupSize());
+				FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactor>(DownsampleFactor);
+				auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsTileClassificationBuildListsCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("DownsampledTileClassification %dx%d", DownsampledViewSize.X, DownsampledViewSize.Y),
+					RDG_EVENT_NAME("DownsampledTileClassificationBuildLists"),
 					ComputeShader,
 					PassParameters,
-					GroupCount);
+					FComputeShaderUtils::GetGroupCount(DownsampledViewSizeInTiles, FMegaLightsTileClassificationBuildListsCS::GetGroupSize()));
 			}
 		}
 
@@ -2800,6 +2897,30 @@ static void InternalRenderMegaLights(
 				GroupCount);
 		}
 
+		// Debug pass
+		const int32 DebugTileClassification = CVarMegaLightsDebugTileClassification.GetValueOnRenderThread();
+		if (DebugTileClassification != 0 && ((DebugTileClassification - 1) / 2) == (uint32)InputType)
+		{
+			FMegaLightsDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsDebugCS::FParameters>();
+			PassParameters->IndirectArgs = DownsampledTileIndirectArgs;
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
+			PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
+			PassParameters->DownsampledTileAllocator = GraphBuilder.CreateSRV(DownsampledTileAllocator);
+			PassParameters->DownsampledTileData = GraphBuilder.CreateSRV(DownsampledTileData);
+			PassParameters->DebugTileClassificationMode = DebugTileClassification;
+
+			auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsDebugCS>();
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(ViewSizeInTiles.X * ViewSizeInTiles.Y, FMegaLightsDebugCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("Debug"),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
+
 		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			FMegaLightsViewState& MegaLightsViewState = View.ViewState->MegaLights;
@@ -2880,7 +3001,7 @@ static void InternalRenderMegaLights(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
+void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
 	{
@@ -2914,6 +3035,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				Scene, 
 				SceneTextures, 
 				LightingChannelsTexture,  
+				FrameTemporaries,
 				SortedLightSet, 
 				bUseVSM ? &VirtualShadowMapArray : nullptr, 
 				&View.GetOwnMegaLightsVolume(),
@@ -2936,6 +3058,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				Scene, 
 				SceneTextures, 
 				LightingChannelsTexture, 
+				FrameTemporaries,
 				SortedLightSet, 
 				bUseVSM ? &VirtualShadowMapArray : nullptr, 
 				nullptr /*MegaLightsVolume*/, 

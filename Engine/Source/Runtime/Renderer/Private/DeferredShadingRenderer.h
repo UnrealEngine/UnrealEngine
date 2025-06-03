@@ -713,6 +713,7 @@ private:
 	void RenderMegaLights(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
+		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		const FSortedLightSetSceneInfo& SortedLightSet);
 

@@ -3149,6 +3149,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderMegaLights(
 					GraphBuilder,
 					SceneTextures,
+					LumenFrameTemporaries,
 					LightingChannelsTexture,
 					SortedLightSet);
 			}

@@ -61,4 +61,10 @@ namespace MegaLights
 
 	bool HasWarning(const FSceneViewFamily& ViewFamily);
 	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
+		SHADER_PARAMETER(uint32, EnableTexturedRectLights)
+	END_SHADER_PARAMETER_STRUCT()
+
+	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters);
 };

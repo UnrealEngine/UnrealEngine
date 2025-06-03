@@ -5,6 +5,7 @@
 #include "Lumen/LumenScreenProbeGather.h"
 #include "Lumen/LumenReflections.h"
 #include "MegaLights/MegaLights.h"
+#include "BasePassRendering.h"
 
 namespace StochasticLighting
 {
@@ -23,22 +24,27 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLumenTileBitmask)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWMegaLightsTileBitmask)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWNormalTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledWorldNormal)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenScreenProbeGather::FTileClassifyParameters, ScreenProbeGatherTileClassifyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FTileClassifyParameters, MegaLightsTileClassifyParameters)
 		SHADER_PARAMETER(uint32, ReflectionPass)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FCopyDepthAndNormal : SHADER_PERMUTATION_BOOL("COPY_DEPTH_AND_NORMAL"); // #kris_todo; fixup naming
+	class FCopyDepthAndNormal : SHADER_PERMUTATION_BOOL("COPY_DEPTH_AND_NORMAL");
 	class FDownsampleDepthAndNormal : SHADER_PERMUTATION_BOOL("DOWNSAMPLE_DEPTH_AND_NORMAL");
 	class FTileClassifyLumen : SHADER_PERMUTATION_BOOL("TILE_CLASSIFY_LUMEN");
-	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
+	class FTileClassifyMegaLights : SHADER_PERMUTATION_BOOL("TILE_CLASSIFY_MEGALIGHTS");
+	class FMaterialSource : SHADER_PERMUTATION_ENUM_CLASS("MATERIAL_SOURCE", StochasticLighting::EMaterialSource);
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	using FPermutationDomain = TShaderPermutationDomain<FCopyDepthAndNormal, FDownsampleDepthAndNormal, FTileClassifyLumen, FFrontLayerTranslucency, FOverflowTile>;
+	using FPermutationDomain = TShaderPermutationDomain<FCopyDepthAndNormal, FDownsampleDepthAndNormal, FTileClassifyLumen, FTileClassifyMegaLights, FMaterialSource, FOverflowTile>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
@@ -47,15 +53,14 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			PermutationVector.Set<FOverflowTile>(false);
 		}
 
-		if (PermutationVector.Get<FOverflowTile>())
+		if (PermutationVector.Get<FMaterialSource>() != StochasticLighting::EMaterialSource::GBuffer)
 		{
 			PermutationVector.Set<FCopyDepthAndNormal>(false);
 			PermutationVector.Set<FDownsampleDepthAndNormal>(false);
-			PermutationVector.Set<FTileClassifyLumen>(true);
-			PermutationVector.Set<FFrontLayerTranslucency>(false);
+			PermutationVector.Set<FOverflowTile>(false);
 		}
 
-		if (PermutationVector.Get<FFrontLayerTranslucency>())
+		if (PermutationVector.Get<FOverflowTile>())
 		{
 			PermutationVector.Set<FCopyDepthAndNormal>(false);
 			PermutationVector.Set<FDownsampleDepthAndNormal>(false);
@@ -77,33 +82,41 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FMaterialSource>() == StochasticLighting::EMaterialSource::FrontLayerGBuffer)
+		{
+			OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TRANSLUCENCY"), 1);
+		}
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FStochasticLightingTileClassificationMarkCS, "/Engine/Private/StochasticLighting/StochasticLightingDenoising.usf", "StochasticLightingTileClassificationMarkCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FStochasticLightingTileClassificationMarkCS, "/Engine/Private/StochasticLighting/StochasticLightingTileClassification.usf", "StochasticLightingTileClassificationMarkCS", SF_Compute);
 
 void StochasticLighting::TileClassificationMark(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FMinimalSceneTextures& SceneTextures,
 	const FLumenFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
+	StochasticLighting::EMaterialSource MaterialSource,
 	EReflectionsMethod ReflectionsMethod,
 	FRDGTextureUAVRef DepthHistoryUAV,
 	FRDGTextureUAVRef NormalHistoryUAV,
 	FRDGTextureUAVRef DownsampledSceneDepthUAV,
 	FRDGTextureUAVRef DownsampledWorldNormalUAV,
 	FRDGTextureUAVRef LumenTileBitmaskUAV,
+	FRDGTextureUAVRef MegaLightsTileBitmaskUAV,
 	ERDGPassFlags ComputePassFlags,
 	bool bSubstrateOverflow)
 {
-	const bool bFrontLayer = FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth != nullptr;
-
 	FStochasticLightingTileClassificationMarkCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FCopyDepthAndNormal>(DepthHistoryUAV != nullptr);
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FDownsampleDepthAndNormal>(DownsampledSceneDepthUAV != nullptr);
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FTileClassifyLumen>(LumenTileBitmaskUAV != nullptr);
-	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FFrontLayerTranslucency>(bFrontLayer);
+	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FTileClassifyMegaLights>(MegaLightsTileBitmaskUAV != nullptr);
+	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FMaterialSource>(MaterialSource);
 	PermutationVector.Set<FStochasticLightingTileClassificationMarkCS::FOverflowTile>(bSubstrateOverflow);
 	auto ComputeShader = View.ShaderMap->GetShader<FStochasticLightingTileClassificationMarkCS>(PermutationVector);
 
@@ -117,16 +130,20 @@ void StochasticLighting::TileClassificationMark(
 	PassParameters->RWDownsampledSceneDepth = DownsampledSceneDepthUAV;
 	PassParameters->RWDownsampledWorldNormal = DownsampledWorldNormalUAV;
 	PassParameters->RWLumenTileBitmask = LumenTileBitmaskUAV;
+	PassParameters->RWMegaLightsTileBitmask = MegaLightsTileBitmaskUAV;
 	LumenScreenProbeGather::SetupTileClassifyParameters(View, PassParameters->ScreenProbeGatherTileClassifyParameters);
 	LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
-	PassParameters->ReflectionPass = (uint32)(bFrontLayer ? ELumenReflectionPass::FrontLayerTranslucency : ELumenReflectionPass::Opaque);
+	MegaLights::SetupTileClassifyParameters(View, PassParameters->MegaLightsTileClassifyParameters);
+	PassParameters->ReflectionPass = (uint32)(MaterialSource == StochasticLighting::EMaterialSource::FrontLayerGBuffer ? ELumenReflectionPass::FrontLayerTranslucency : ELumenReflectionPass::Opaque);
+	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	PassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 
 	if (bSubstrateOverflow)
 	{
 		PassParameters->TileIndirectBuffer = View.SubstrateViewData.ClosureTileDispatchIndirectBuffer;
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("SL TileClassificationMark(Overflow)"),
+			RDG_EVENT_NAME("TileClassificationMark(Overflow)"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -137,7 +154,7 @@ void StochasticLighting::TileClassificationMark(
 	{
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("SL TileClassificationMark"),
+			RDG_EVENT_NAME("TileClassificationMark"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -166,6 +183,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			const bool bCopyDepthAndNormal = View.ViewState && !View.bStatePrevViewInfoIsReadOnly;
 			const bool bDownsampleDepthAndNormal = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenScreenProbeGather::IsUsingDownsampledDepthAndNormal(View);
 			const bool bTileClassifyLumen = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
+			const bool bTileClassifyMegaLights = MegaLights::IsEnabled(ViewFamily);
 
 			FRDGTextureRef DepthHistory = nullptr;
 			FRDGTextureRef NormalHistory = nullptr;
@@ -213,6 +231,17 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 					TEXT("StochasticLighting.LumenTileBitmask"));
 			}
 
+			FRDGTextureRef MegaLightsTileBitmask = nullptr;
+			if (bTileClassifyMegaLights)
+			{
+				const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, StochasticLighting::TileSize);
+
+				MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.CreateSharedRT(GraphBuilder,
+					FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+					FrameTemporaries.ViewExtent,
+					TEXT("StochasticLighting.MegaLightsTileBitmask"));
+			}
+
 			FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
@@ -222,18 +251,21 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			FRDGTextureUAVRef DownsampledSceneDepthUAV = DownsampledSceneDepth ? GraphBuilder.CreateUAV(DownsampledSceneDepth, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef DownsampledWorldNormalUAV = DownsampledWorldNormal ? GraphBuilder.CreateUAV(DownsampledWorldNormal, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef LumenTileBitmaskUAV = LumenTileBitmask ? GraphBuilder.CreateUAV(LumenTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+			FRDGTextureUAVRef MegaLightsTileBitmaskUAV = MegaLightsTileBitmask ? GraphBuilder.CreateUAV(MegaLightsTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 			StochasticLighting::TileClassificationMark(
 				GraphBuilder,
 				View,
 				SceneTextures,
 				FrontLayerTranslucencyGBuffer,
+				StochasticLighting::EMaterialSource::GBuffer,
 				ViewPipelineState.ReflectionsMethod,
 				DepthHistoryUAV,
 				NormalHistoryUAV,
 				DownsampledSceneDepthUAV,
 				DownsampledWorldNormalUAV,
 				LumenTileBitmaskUAV,
+				MegaLightsTileBitmaskUAV,
 				ComputePassFlags);
 
 			if (Lumen::SupportsMultipleClosureEvaluation(View))
@@ -243,12 +275,14 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 					View,
 					SceneTextures,
 					FrontLayerTranslucencyGBuffer,
+					StochasticLighting::EMaterialSource::GBuffer,
 					ViewPipelineState.ReflectionsMethod,
 					DepthHistoryUAV,
 					NormalHistoryUAV,
 					DownsampledSceneDepthUAV,
 					DownsampledWorldNormalUAV,
 					LumenTileBitmaskUAV,
+					MegaLightsTileBitmaskUAV,
 					ComputePassFlags,
 					/*bSubstrateOverflow*/ true);
 			}
