@@ -139,8 +139,9 @@ FLumenCardSample ComputeSurfaceCacheSample(FLumenCardData Card, uint CardIndex, 
 	float2 MaxUVBorder = select(PageCoord.xy + 1 == SizeInPages.xy, 0.0f, 0.5f);
 	float2 CoordInPage = (PageUV * (AtlasScale - MinUVBorder - MaxUVBorder)) + MinUVBorder;
 
-	// Card edges need to be clamped to [0.5; CardResolution - 1 - 0.5] so that bilinear filtering doesn't read texels from other cards
-	CoordInPage = clamp(CoordInPage, 0.5f, AtlasScale - 1.0f - 0.5f);
+	// Card edges need to be clamped to [0.5; CardResolution - 0.5 - 1/512] so that bilinear filtering doesn't read texels from other cards.
+	// The -1/512 is needed to avoid gathering out of page texels due to limited sub-texel precision
+	CoordInPage = clamp(CoordInPage, 0.5f, AtlasScale - 0.5f - 1.0f / 512.0f);
 
 	float2 PhysicalAtlasUV = (CoordInPage + AtlasBias) * LumenCardScene.InvPhysicalAtlasSize;
 	
