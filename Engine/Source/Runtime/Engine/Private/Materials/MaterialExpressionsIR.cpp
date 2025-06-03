@@ -550,6 +550,19 @@ void UMaterialExpressionLength::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Length(Em.Input(&Input)));
 }
 
+void UMaterialExpressionNormalize::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloatKind(Em.Input(&VectorInput));
+	if (InputValue->IsScalar())
+	{
+		Em.Output(0, Em.ConstantOne(MIR::ScalarKind_Float));
+	}
+	else
+	{
+		Em.Output(0, Em.Multiply(InputValue, Em.Rsqrt(Em.Dot(InputValue, InputValue))));
+	}
+}
+
 void UMaterialExpressionRound::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.Round(Em.Input(&Input)));
@@ -678,6 +691,11 @@ void UMaterialExpressionSaturate::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Saturate(Em.Input(&Input)));
 }
 
+void UMaterialExpressionSign::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Sign(Em.Input(&Input)));
+}
+
 void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.Sqrt(Em.Input(&Input)));
@@ -771,6 +789,11 @@ void UMaterialExpressionMax::Build(MIR::FEmitter& Em)
 void UMaterialExpressionMin::Build(MIR::FEmitter& Em)
 { 
 	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Min, &A, ConstA, &B, ConstB);
+}
+
+void UMaterialExpressionStep::Build(MIR::FEmitter& Em)
+{
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Step, &Y, ConstY, &X, ConstX);
 }
 
 void UMaterialExpressionDotProduct::Build(MIR::FEmitter& Em)
@@ -1267,6 +1290,19 @@ void UMaterialExpressionColorRamp::Build(MIR::FEmitter& Em)
 
 	FValueRef FinalVector = Em.Vector4(Red, Green, Blue, Alpha);
 	Em.Output(0, FinalVector);
+}
+
+void UMaterialExpressionInverseLinearInterpolate::Build(MIR::FEmitter& Em)
+{
+	FValueRef ValueA = Em.InputDefaultFloat(&A, ConstA);
+	FValueRef ValueB = Em.InputDefaultFloat(&B, ConstB);
+	FValueRef ValueC = Em.InputDefaultFloat(&Value, ConstValue);
+	FValueRef Result = Em.Divide(Em.CastToFloatKind(Em.Subtract(ValueC, ValueA)), Em.CastToFloatKind(Em.Subtract(ValueB, ValueA)));
+	if (bClampResult)
+	{
+		Result = Em.Saturate(Result);
+	}
+	Em.Output(0, Result);
 }
 
 void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Em)

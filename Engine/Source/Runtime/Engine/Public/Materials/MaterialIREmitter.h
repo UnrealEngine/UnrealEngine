@@ -535,6 +535,7 @@ public:
 	FValueRef Round(FValueRef A) { return Operator(UO_Round, A); }
 	FValueRef Rsqrt(FValueRef A) { return Operator(UO_Rsqrt, A); }
 	FValueRef Saturate(FValueRef A) { return Operator(UO_Saturate, A); }
+	FValueRef Sign(FValueRef A) { return Operator(UO_Sign, A); }
 	FValueRef Sin(FValueRef A) { return Operator(UO_Sin, A); }
 	FValueRef Sinh(FValueRef A) { return Operator(UO_Sinh, A); }
 	FValueRef Sqrt(FValueRef A) { return Operator(UO_Sqrt, A); }
@@ -562,6 +563,7 @@ public:
 	FValueRef Fmod(FValueRef A, FValueRef B) { return Operator(BO_Fmod, A, B); }
 	FValueRef Max(FValueRef A, FValueRef B) { return Operator(BO_Max, A, B); }
 	FValueRef Min(FValueRef A, FValueRef B) { return Operator(BO_Min, A, B); }
+	FValueRef Step(FValueRef A, FValueRef B) { return Operator(BO_Step, A, B); }
 	FValueRef Dot(FValueRef A, FValueRef B) { return Operator(BO_Dot, A, B); }
 	FValueRef Cross(FValueRef A, FValueRef B) { return Operator(BO_Cross, A, B); }
 	FValueRef Atan2(FValueRef A, FValueRef B) { return Operator(BO_ATan2, A, B); }
