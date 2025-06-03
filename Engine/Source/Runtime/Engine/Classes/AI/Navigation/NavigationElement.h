@@ -52,10 +52,7 @@ struct FNavigationElementHandle
 	inline bool IsValid() const;
 
 	/** Invalidates the current handle so further calls to IsValid will return false. */
-	void Invalidate()
-	{
-		*this = Invalid;
-	}
+	inline void Invalidate();
 
 	/** Hash function to use TSet/TMap */
 	inline friend uint32 GetTypeHash(const FNavigationElementHandle& Handle);
@@ -368,6 +365,11 @@ FNavigationElementHandle::operator bool() const
 bool FNavigationElementHandle::IsValid() const
 {
 	return *this != Invalid;
+}
+
+void FNavigationElementHandle::Invalidate()
+{
+	*this = Invalid;
 }
 
 
