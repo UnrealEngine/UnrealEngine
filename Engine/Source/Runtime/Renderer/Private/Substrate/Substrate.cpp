@@ -65,7 +65,7 @@ static TAutoConsoleVariable<int32> CVarSubstrateAllocationMode(
 
 static TAutoConsoleVariable<int32> CVarSubstrateTileCoord8Bits(
 	TEXT("r.Substrate.TileCoord8bits"),
-	0,
+	1, // Substrate 60fps by default
 	TEXT("Format of tile coord. This variable is read-only."),
 	ECVF_RenderThreadSafe);
 

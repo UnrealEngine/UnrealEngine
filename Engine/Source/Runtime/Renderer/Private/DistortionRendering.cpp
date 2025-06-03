@@ -31,7 +31,7 @@ static TAutoConsoleVariable<int32> CVarDisableDistortion(
 
 static TAutoConsoleVariable<int32> CVarRefractionBlur(
 	TEXT("r.Refraction.Blur"),
-	1,
+	0, // Substrate 60fps by default
 	TEXT("Enables rough refractions, i.e. blurring of the background. Only enabled when Substrate is enabled."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
