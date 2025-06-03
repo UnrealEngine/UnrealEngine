@@ -136,7 +136,7 @@ private:
 
 	void FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result);
 	void RehydrateDataFromP4State();
-	bool AreCLDescriptionsIdentical();
+	bool AreCLDescriptionsIdentical() const;
 	void PrintFilesAndShelvedFiles();
 
 	void PrintMessages(const FSourceControlResultInfo& ResultInfo) const;
