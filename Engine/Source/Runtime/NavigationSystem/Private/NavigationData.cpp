@@ -152,6 +152,27 @@ FSupportedAreaData::FSupportedAreaData(TSubclassOf<UNavArea> NavAreaClass, int32
 }
 
 //----------------------------------------------------------------------//
+// FNavigationPath
+//----------------------------------------------------------------------//
+void FNavigationPath::RemoveOverlappingPoints(const FVector& Tolerance)
+{
+	// Remove overlapping points according to the tolerance.
+	for (int32 Index = 0; Index+1 < PathPoints.Num();)
+	{
+		const FVector Delta = PathPoints[Index+1].Location - PathPoints[Index].Location;
+		const bool bSameLocation = FMath::Abs(Delta.X) <= Tolerance.X && FMath::Abs(Delta.Y) <= Tolerance.Y && FMath::Abs(Delta.Z) <= Tolerance.Z;
+		if (bSameLocation)
+		{
+			PathPoints.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+}
+
+//----------------------------------------------------------------------//
 // ANavigationData                                                                
 //----------------------------------------------------------------------//
 ANavigationData::ANavigationData(const FObjectInitializer& ObjectInitializer)

@@ -137,7 +137,8 @@ void UNavCorridorTestingComponent::UpdateTests()
 
 		const FPathFindingQuery PathQuery(this, *NavData, ActorLocation, GoalLocation, UNavigationQueryFilter::GetQueryFilter(*NavData, this, FilterClass));
 		const FSharedConstNavQueryFilter NavQueryFilter = PathQuery.QueryFilter ? PathQuery.QueryFilter : NavData->GetDefaultQueryFilter();
-		const FPathFindingResult PathResult = NavSys->FindPathSync(NavAgentProps, PathQuery);
+		FPathFindingResult PathResult = NavSys->FindPathSync(NavAgentProps, PathQuery);
+
 		Path = PathResult.Path;
 
 		EndTime = FPlatformTime::Seconds();
@@ -148,6 +149,7 @@ void UNavCorridorTestingComponent::UpdateTests()
 
 		if (PathResult.IsSuccessful())
 		{
+			PathResult.Path->RemoveOverlappingPoints(FNavCorridor::OverlappingPointTolerance);
 			Corridor.BuildFromPath(*Path, NavQueryFilter, CorridorParams);
 			Corridor.OffsetPathLocationsFromWalls(PathOffset);
 		}

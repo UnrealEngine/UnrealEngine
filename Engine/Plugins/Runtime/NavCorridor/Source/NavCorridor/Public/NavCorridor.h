@@ -155,6 +155,11 @@ struct FNavCorridor : public TSharedFromThis<FNavCorridor>
 
 	/** Portal points defining the corridor. */
 	TArray<FNavCorridorPortal> Portals;
+
+	/** Tolerance used to remove overlappint points in path before building the corridor (arbitrary value used to fix common cases).
+	 * @todo: Make corridor support overlapping points and remove this.
+	 */
+	UE_API const static FVector OverlappingPointTolerance;
 };
 
 #undef UE_API

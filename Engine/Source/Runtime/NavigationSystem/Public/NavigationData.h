@@ -264,6 +264,9 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	  * This function will NOT reset setup variables like goal actor, filter, observer, etc */
 	NAVIGATIONSYSTEM_API virtual void ResetForRepath();
 
+	/** Remove points that are at the same location. */
+	NAVIGATIONSYSTEM_API void RemoveOverlappingPoints(const FVector& Tolerance);
+
 	NAVIGATIONSYSTEM_API virtual void DebugDraw(const ANavigationData* NavData, const FColor PathColor, class UCanvas* Canvas, const bool bPersistent, const float LifeTime, const uint32 NextPathPointIndex = 0) const;
 	
 #if ENABLE_VISUAL_LOG

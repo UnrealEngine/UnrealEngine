@@ -1355,6 +1355,7 @@ FString FNavCorridorParams::ToString() const
 //-------------------------------------------------------
 // FNavCorridor
 //-------------------------------------------------------
+const FVector FNavCorridor::OverlappingPointTolerance = FVector(1,1,30); 
 
 void FNavCorridor::Reset()
 {

@@ -69,6 +69,8 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 
 	if (Result.IsSuccessful())
 	{
+		Result.Path->RemoveOverlappingPoints(FNavCorridor::OverlappingPointTolerance);
+		
 		// @todo: Investigate single point paths but for now, only move if we have more than one point.
 		if (Result.Path.Get()->GetPathPoints().Num() > 1)
 		{
