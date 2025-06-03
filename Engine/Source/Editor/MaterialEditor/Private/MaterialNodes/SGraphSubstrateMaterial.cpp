@@ -455,7 +455,7 @@ void FSubstrateWidget::GetPinColor(TSharedPtr<SGraphPin>& Out, const UMaterialGr
 			 InNode->MaterialExpression->IsA(UMaterialExpressionFunctionInput::StaticClass()) ||
 			 InNode->MaterialExpression->IsA(UMaterialExpressionFunctionOutput::StaticClass()))
 	{
-		const uint32 PinType = UMaterialGraphSchema::GetMaterialValueType(Pin);
+		const EMaterialValueType PinType = UMaterialGraphSchema::GetMaterialIOValueType(Pin);
 		if ((Out->GetDirection() == EGPD_Input || Out->GetDirection() == EGPD_Output) && (PinType & MCT_Substrate) != 0)
 		{
 			bHasColorModifier = true;
@@ -463,12 +463,12 @@ void FSubstrateWidget::GetPinColor(TSharedPtr<SGraphPin>& Out, const UMaterialGr
 		}
 	}
 
-	if (InNode->MaterialExpression->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()) && Out->GetDirection() == EGPD_Output && UMaterialGraphSchema::GetMaterialValueType(Pin) == MCT_Substrate)
+	if (InNode->MaterialExpression->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()) && Out->GetDirection() == EGPD_Output && UMaterialGraphSchema::GetMaterialIOValueType(Pin) == MCT_Substrate)
 	{
 		bHasColorModifier = true;
 		ColorModifier = FSubstrateWidget::GetConnectionColor();
 	}
-	else if (Pin && UMaterialGraphSchema::GetMaterialValueType(Pin) == MCT_Substrate)
+	else if (Pin && UMaterialGraphSchema::GetMaterialIOValueType(Pin) == MCT_Substrate)
 	{
 		if (!Out->IsConnected())
 		{

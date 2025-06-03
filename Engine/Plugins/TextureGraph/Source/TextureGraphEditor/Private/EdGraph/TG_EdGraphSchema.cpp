@@ -205,7 +205,7 @@ const FPinConnectionResponse UTG_EdGraphSchema::CanCreateConnection(const UEdGra
 	// For non-exec pins, break existing connections on inputs only - multiple output connections are acceptable
 	if (InputPin->LinkedTo.Num() > 0)
 	{
-		const uint32 InputType = 1; //GetMaterialValueType(InputPin);
+		const EMaterialValueType InputType = MCT_Float1; //GetMaterialValueType(InputPin);
 		if (!(InputType & MCT_Execution))
 		{
 			ECanCreateConnectionResponse ReplyBreakOutputs;
@@ -227,7 +227,7 @@ const FPinConnectionResponse UTG_EdGraphSchema::CanCreateConnection(const UEdGra
 	// For exec pins, reverse is true - multiple input connections are acceptable
 	if (OutputPin->LinkedTo.Num() > 0)
 	{
-		const uint32 OutputType = 1; //GetMaterialValueType(InputPin);
+		const EMaterialValueType OutputType = MCT_Float1; //GetMaterialValueType(InputPin);
 		if (OutputType & MCT_Execution)
 		{
 			ECanCreateConnectionResponse ReplyBreakInputs;

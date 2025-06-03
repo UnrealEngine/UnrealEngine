@@ -164,10 +164,10 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(AssetRegistrySearchable)
-	uint32 CombinedInputTypes;
+	uint64 CombinedInputTypes;
 
 	UPROPERTY(AssetRegistrySearchable)
-	uint32 CombinedOutputTypes;
+	uint64 CombinedOutputTypes;
 
 	/** Information for thumbnail rendering */
 	UPROPERTY(VisibleAnywhere, Instanced, Category = Thumbnail)

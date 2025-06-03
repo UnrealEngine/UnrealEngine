@@ -692,10 +692,10 @@ void FMaterialEditorUtilities::AddMaterialExpressionCategory(FGraphActionMenuBui
 void FMaterialEditorUtilities::AddMaterialExpressionCategory(FGraphActionMenuBuilder& ActionMenuBuilder, FText CategoryName, TArray<struct FMaterialExpression>* MaterialExpressions, const UObject* MaterialOrFunction)
 {
 	// Get type of dragged pin
-	uint32 FromPinType = 0;
+	EMaterialValueType FromPinType{};
 	if (ActionMenuBuilder.FromPin)
 	{
-		FromPinType = UMaterialGraphSchema::GetMaterialValueType(ActionMenuBuilder.FromPin);
+		FromPinType = UMaterialGraphSchema::GetMaterialIOValueType(ActionMenuBuilder.FromPin);
 	}
 
 	bool bMaterialFunction = Cast<UMaterialFunction>(MaterialOrFunction) != nullptr;
@@ -741,6 +741,11 @@ void FMaterialEditorUtilities::AddMaterialExpressionCategory(FGraphActionMenuBui
 }
 
 bool FMaterialEditorUtilities::HasCompatibleConnection(UClass* ExpressionClass, uint32 TestType, EEdGraphPinDirection TestDirection, bool bMaterialFunction)
+{
+	return HasCompatibleConnection(ExpressionClass, static_cast<EMaterialValueType>(TestType), TestDirection, bMaterialFunction);
+}
+
+bool FMaterialEditorUtilities::HasCompatibleConnection(UClass* ExpressionClass, EMaterialValueType TestType, EEdGraphPinDirection TestDirection, bool bMaterialFunction)
 {
 	if (TestType != 0)
 	{

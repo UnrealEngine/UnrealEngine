@@ -17,7 +17,7 @@ void SGraphPinMaterialInput::Construct(const FArguments& InArgs, UEdGraphPin* In
 	bool bUsePinColor = true;
 	if (Substrate::IsSubstrateEnabled())
 	{
-		if (UMaterialGraphSchema::GetMaterialValueType(InGraphPinObj) == MCT_Substrate)
+		if (UMaterialGraphSchema::GetMaterialIOValueType(InGraphPinObj) == MCT_Substrate)
 		{
 			bUsePinColor = false;
 		}			
@@ -35,7 +35,7 @@ FSlateColor SGraphPinMaterialInput::GetPinColor() const
 	{
 		if (Substrate::IsSubstrateEnabled())
 		{
-			if (UMaterialGraphSchema::GetMaterialValueType(GraphPinObj) == MCT_Substrate)
+			if (UMaterialGraphSchema::GetMaterialIOValueType(GraphPinObj) == MCT_Substrate)
 			{
 				return FSlateColor(FSubstrateWidget::GetConnectionColor());
 			}			

@@ -6,6 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "UObject/ObjectMacros.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "MaterialValueType.h"
 #include "MaterialGraphSchema.generated.h"
 
 class UEdGraph;
@@ -50,7 +51,9 @@ struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 	 * @param	FunctionInput		The function input to set.
 	 * @param	MaterialValueType	Value type we want input to accept.
 	 */
+	UE_DEPRECATED(5.8, "Use SetFunctionInputType(..., EMaterialValueType) overload instead")
 	UNREALED_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, uint32 MaterialValueType) const;
+	UNREALED_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, EMaterialValueType MaterialValueType) const;
 };
 
 /** Action to add a Material Function call to the graph */
@@ -254,7 +257,9 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API void UpdateDetailView(const UEdGraph* Graph) const;
 
 	/** Gets the type of this pin (must be part of a UMaterialGraphNode_Base) */
+	UE_DEPRECATED(5.8, "Use GetMaterialIOValueType instead")
 	UNREALED_API static uint32 GetMaterialValueType(const UEdGraphPin* MaterialPin);
+	UNREALED_API static EMaterialValueType GetMaterialIOValueType(const UEdGraphPin* MaterialPin);
 
 	//~ Begin UEdGraphSchema Interface
 	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
@@ -301,7 +306,7 @@ private:
 	 * @param	TestType			Material Value Type we are testing.
 	 * @param	TestDirection		Pin Direction we are testing.
 	*/
-	bool HasCompatibleConnection(const FAssetData& FunctionAssetData, uint32 TestType, EEdGraphPinDirection TestDirection) const;
+	bool HasCompatibleConnection(const FAssetData& FunctionAssetData, EMaterialValueType TestType, EEdGraphPinDirection TestDirection) const;
 
 	/** Will promote selected pin to a parameter of the pin type */
 	void OnPromoteToParameter(const FToolMenuContext& InMenuContext);

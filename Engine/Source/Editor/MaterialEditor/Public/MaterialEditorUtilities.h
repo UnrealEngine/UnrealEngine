@@ -302,7 +302,9 @@ public:
 	 * @param	TestDirection		Pin Direction we are testing.
 	 * @param	bMaterialFunction	Whether we are testing for a material function.
 	*/
+	UE_DEPRECATED(5.8, "Use the HasCompatibleConnection(..., EMaterialValueType, ...) overload instead")
 	static UE_API bool HasCompatibleConnection(UClass* ExpressionClass, uint32 TestType, EEdGraphPinDirection TestDirection, bool bMaterialFunction);
+	static UE_API bool HasCompatibleConnection(UClass* ExpressionClass, EMaterialValueType TestType, EEdGraphPinDirection TestDirection, bool bMaterialFunction);
 
 	/** Constructor */
 	FMaterialEditorUtilities() {}

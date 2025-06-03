@@ -391,10 +391,15 @@ void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineL
 	}
 }
 
-void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FText>& OutDescriptions)
+extern ENGINE_API void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FText>& OutDescriptions)
+{
+	return GetMaterialValueTypeDescriptions(static_cast<EMaterialValueType>(MaterialValueType), OutDescriptions);
+}
+
+extern ENGINE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType MaterialValueType, TArray<FText>& OutDescriptions)
 {
 	// Get exact float type if possible
-	uint32 MaskedFloatType = MaterialValueType & MCT_Float;
+	EMaterialValueType MaskedFloatType = static_cast<EMaterialValueType>(MaterialValueType & MCT_Float);
 	if (MaskedFloatType)
 	{
 		switch (MaskedFloatType)
@@ -409,7 +414,7 @@ void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FTe
 	}
 
 	// Get exact int type if possible
-	uint32 MaskedUIntType = MaterialValueType & MCT_UInt;
+	EMaterialValueType MaskedUIntType = static_cast<EMaterialValueType>(MaterialValueType & MCT_UInt);
 	if (MaskedUIntType)
 	{
 		switch (MaskedUIntType)
@@ -423,7 +428,7 @@ void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FTe
 		}
 	}
 	// Get exact texture type if possible
-	uint32 MaskedTextureType = MaterialValueType & MCT_Texture;
+	EMaterialValueType MaskedTextureType = static_cast<EMaterialValueType>(MaterialValueType & MCT_Texture);
 	if (MaskedTextureType)
 	{
 		switch (MaskedTextureType)
@@ -466,6 +471,11 @@ void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FTe
 }
 
 bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType)
+{
+	return CanConnectMaterialValueTypes(static_cast<EMaterialValueType>(InputType), static_cast<EMaterialValueType>(OutputType));
+}
+
+bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType)
 {
 	if ((InputType & MCT_Execution) || (OutputType & MCT_Execution))
 	{
@@ -13737,8 +13747,8 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 
 void UMaterialFunction::UpdateInputOutputTypes()
 {
-	CombinedInputTypes = 0;
-	CombinedOutputTypes = 0;
+	CombinedInputTypes = {};
+	CombinedOutputTypes = {};
 
 	for (UMaterialExpression* CurrentExpression : GetExpressions())
 	{
@@ -13751,7 +13761,7 @@ void UMaterialFunction::UpdateInputOutputTypes()
 		}
 		else if (OutputExpression)
 		{
-			CombinedOutputTypes |= OutputExpression->GetOutputValueType(0);
+			CombinedInputTypes |= OutputExpression->GetOutputValueType(0);
 		}
 	}
 }
