@@ -676,7 +676,11 @@ FReply SSourceControlSubmitWidget::OnKeyDown( const FGeometry& MyGeometry, const
 
 void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
 	ISourceControlModule::Get().Tick();
+
+	FTSTicker::GetCoreTicker().Tick(InDeltaTime);
 }
 
 ECheckBoxState SSourceControlSubmitWidget::GetToggleSelectedState() const
