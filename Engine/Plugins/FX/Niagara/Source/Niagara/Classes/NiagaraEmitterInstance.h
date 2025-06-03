@@ -138,7 +138,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] const UNiagaraRendererProperties* GetRenderer(int32 i) const { return GetRenderers()[i]; }
+	[[nodiscard]] const UNiagaraRendererProperties* GetRenderer(int32 i) const
+	{
+		TConstArrayView<UNiagaraRendererProperties*> LocalRenderers = GetRenderers();
+		return LocalRenderers.IsValidIndex(i) ? LocalRenderers[i] : nullptr;
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	//-TODO:Stateless: Should we cache this data? clean up const casting

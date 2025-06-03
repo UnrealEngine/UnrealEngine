@@ -418,8 +418,10 @@ void FNiagaraSystemRenderData::OnSystemComplete(const FNiagaraSystemInstance& Sy
 			const FNiagaraEmitterInstance& EmitterInstance = EmitterInstances[ExecIdx.EmitterIndex].Get();
 			if (FNiagaraRenderer* EmitterRenderer = EmitterRenderers_GT[ExecIdx.SystemRendererIndex])
 			{
-				const UNiagaraRendererProperties* RendererProperties = EmitterInstance.GetRenderer(ExecIdx.EmitterRendererIndex);
-				EmitterRenderer->OnSystemComplete_GameThread(RendererProperties, &EmitterInstance);
+				if (const UNiagaraRendererProperties* RendererProperties = EmitterInstance.GetRenderer(ExecIdx.EmitterRendererIndex))
+				{
+					EmitterRenderer->OnSystemComplete_GameThread(RendererProperties, &EmitterInstance);
+				}
 			}
 		}
 	}
