@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using EpicGames.Serialization;
+using JsonExtensions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using EpicGames.Core;
-using JsonExtensions;
+using System.Runtime.InteropServices;
 
 namespace UnrealBuildTool
 {
@@ -182,6 +184,16 @@ namespace UnrealBuildTool
 		/// List of disallowed platforms
 		/// </summary>
 		public List<UnrealTargetPlatform>? PlatformDenyList;
+		
+		/// <summary>
+		/// Collection of allowed architectures per platform
+		/// </summary>
+		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureAllowList;
+
+		/// <summary>
+		/// Collection of disallowed architectures per platform
+		/// </summary>
+		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureDenyList;
 
 		/// <summary>
 		/// List of allowed targets
@@ -300,12 +312,70 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+
+				
+				Dictionary<UnrealTargetPlatform,List<UnrealArch>> ParsePlatformArchitectureList( string[] PlatformArchitectureList )
+				{
+					Dictionary<UnrealTargetPlatform,List<UnrealArch>> Result = [];
+
+					foreach (string PlatformArchitecture in PlatformArchitectureList)
+					{
+						string[] Pair = PlatformArchitecture.Split(':');
+						if (Pair.Length != 2)
+						{
+							Log.TraceWarningTask(JsonFilePath, $"Malformed Platform:Architecture pair : {PlatformArchitecture} while parsing platform architecture list for module descriptor {Module.Name}");
+							continue;
+						}
+
+						UnrealTargetPlatform Platform;
+						if (!UnrealTargetPlatform.TryParse(Pair[0], out Platform))
+						{
+							if ( !PluginDescriptor.IsAllowableMissingPlatform(Pair[0], JsonFilePath.Directory) )
+							{
+								Log.TraceWarningTask(JsonFilePath, $"Unknown platform {Pair[0]} while parsing platform architecture list for module descriptor {Module.Name}");
+							}
+							continue;
+						}
+
+						UnrealArch Architecture;
+						if (!UnrealArch.TryParse(Pair[1], out Architecture))
+						{
+							Log.TraceWarningTask(JsonFilePath, $"Unknown architecture {Pair[1]} while parsing platform architecture list for module descriptor {Module.Name}");
+							continue;
+						}
+
+						if (Result.ContainsKey(Platform))
+						{
+							Result[Platform].Add(Architecture);
+						}
+						else
+						{
+							Result.Add(Platform, [Architecture]);
+						}
+					}
+
+					return Result;
+
+				}
+
+
+				if (InObject.TryGetStringArrayField("PlatformArchitectureAllowList", out string[]? PlatformArchitectureAllowList ))
+				{
+					Module.PlatformArchitectureAllowList = ParsePlatformArchitectureList(PlatformArchitectureAllowList);
+				}
+
+				if (InObject.TryGetStringArrayField("PlatformArchitectureDenyList", out string[]? PlatformArchitectureDenyList ))
+				{
+					Module.PlatformArchitectureDenyList = ParsePlatformArchitectureList(PlatformArchitectureDenyList);
+				}
 			}
 			catch (BuildException Ex)
 			{
 				ExceptionUtils.AddContext(Ex, "while parsing module descriptor '{0}'", Module.Name);
 				throw;
 			}
+
+
 
 			TargetType[]? TargetAllowList;
 			if (InObject.TryGetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets", out TargetAllowList))
@@ -401,6 +471,24 @@ namespace UnrealBuildTool
 				}
 				Writer.WriteArrayEnd();
 			}
+			if (PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.Count > 0)
+			{
+				Writer.WriteArrayStart("PlatformArchitectureAllowList");
+				foreach (string PlatformArchitecture in PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ))
+				{
+					Writer.WriteValue(PlatformArchitecture);
+				}
+				Writer.WriteArrayEnd();
+			}
+			if (PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.Count > 0)
+			{
+				Writer.WriteArrayStart("PlatformArchitectureDenyList");
+				foreach (string PlatformArchitecture in PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ))
+				{
+					Writer.WriteValue(PlatformArchitecture);
+				}
+				Writer.WriteArrayEnd();
+			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
 				Writer.WriteArrayStart("TargetAllowList");
@@ -487,6 +575,16 @@ namespace UnrealBuildTool
 			{
 				string[] PlatformDenyListStringArray = PlatformDenyList.Select(X => X.ToString()).ToArray();
 				ModuleObject.AddOrSetFieldValue("PlatformDenyList", PlatformDenyListStringArray);
+			}
+			if (PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.Count > 0)
+			{
+				string[] PlatformArchitectureStringArray = PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ).ToArray();
+				ModuleObject.AddOrSetFieldValue("PlatformArchitectureAllowList", PlatformArchitectureStringArray);
+			}
+			if (PlatformArchitectureDenyList != null)
+			{
+				string[] PlatformArchitectureStringArray = PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ).ToArray();
+				ModuleObject.AddOrSetFieldValue("PlatformArchitectureDenyList", PlatformArchitectureStringArray);
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
@@ -583,9 +681,10 @@ namespace UnrealBuildTool
 		/// <param name="TargetType">The type of the target being compiled</param>
 		/// <param name="bBuildDeveloperTools">Whether the configuration includes developer tools (typically UEBuildConfiguration.bBuildDeveloperTools for UBT callers)</param>
 		/// <param name="bBuildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
-		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData)
+		/// <param name="Architectures">The architectures being compiled</param>
+		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, UnrealArchitectures? Architectures = null)
 		{
-			return IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, out string? _);
+			return IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures, out string? _);
 		}
 
 		/// <summary>
@@ -597,8 +696,9 @@ namespace UnrealBuildTool
 		/// <param name="TargetType">The type of the target being compiled</param>
 		/// <param name="bBuildDeveloperTools">Whether the configuration includes developer tools (typically UEBuildConfiguration.bBuildDeveloperTools for UBT callers)</param>
 		/// <param name="bBuildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
+		/// <param name="Architectures">The architectures being compiled</param>
 		/// <param name="invalidReason">Out parameter, reason why this plugin module is invalid</param>
-		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, [NotNullWhen(false)] out string? invalidReason)
+		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, UnrealArchitectures? Architectures, [NotNullWhen(false)] out string? invalidReason)
 		{
 			// Check the platform is allowed
 			// important note: we don't check the length of the platform allow list, because if an unknown platform was read in, but was not valid, the 
@@ -615,6 +715,24 @@ namespace UnrealBuildTool
 			if (PlatformDenyList != null && PlatformDenyList.Contains(Platform))
 			{
 				invalidReason = $"PlatformDenyList includes {Platform}";
+				return false;
+			}
+
+			// Check the architecture is allowed
+			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.TryGetValue(Platform, out List<UnrealArch>? AllowedArchitectures) && !AllowedArchitectures.Contains(Architectures.SingleArchitecture))
+			{
+				invalidReason = $"PlatformArchitectureAllowList does not include {Platform}:{Architectures.SingleArchitecture}";
+				return false;
+			}
+
+			// check the architecture is not denied
+			if (Architectures != null && Architectures.bIsMultiArch && PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.Any())
+			{
+				throw new Exception($"PlatformArchitectureDenyList does not support {Platform} Multi-architecture builds ({Name})");
+			}
+			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.TryGetValue(Platform, out List<UnrealArch>? DeniedArchitectures) && DeniedArchitectures.Contains(Architectures.SingleArchitecture))
+			{
+				invalidReason = $"PlatformArchitectureDenyList includes {Platform}:{Architectures.SingleArchitecture}";
 				return false;
 			}
 

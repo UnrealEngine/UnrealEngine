@@ -1265,6 +1265,8 @@ public:
 
 	static CORE_API const TCHAR* GetUBTTarget();
 
+	static CORE_API const TCHAR* GetUBTArchitecture();
+
 	static CORE_API void SetUBTTargetName(const TCHAR* InTargetName);
 	static CORE_API const TCHAR* GetUBTTargetName();
 

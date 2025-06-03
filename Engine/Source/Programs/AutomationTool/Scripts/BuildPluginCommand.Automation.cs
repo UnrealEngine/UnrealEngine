@@ -307,10 +307,11 @@ public sealed class BuildPlugin : BuildCommand
 		{
 			bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
 			bool bBuildRequiresCookedData = (TargetType != TargetType.Editor && TargetType != TargetType.Program);
+			UnrealArchitectures Architectures = PlatformToArchitectureMap.TryGetValue(Platform, out string SpecifiedArchitecture) ? UnrealArchitectures.FromString(SpecifiedArchitecture, null) : null;
 
 			foreach (ModuleDescriptor Module in Plugin.Modules)
 			{
-				if (Module.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData))
+				if (Module.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures))
 				{
 					bCompilePlatform = true;
 				}
@@ -350,10 +351,11 @@ public sealed class BuildPlugin : BuildCommand
 		{
 			bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
 			bool bBuildRequiresCookedData = (TargetType != TargetType.Editor && TargetType != TargetType.Program);
+			UnrealArchitectures Architectures = PlatformToArchitectureMap.TryGetValue(Platform, out string SpecifiedArchitecture) ? UnrealArchitectures.FromString(SpecifiedArchitecture, null) : null;
 
 			foreach (ModuleDescriptor Module in Plugin.Modules)
 			{
-				if (Module.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData))
+				if (Module.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures))
 				{
 					bCompilePlatform = true;
 				}

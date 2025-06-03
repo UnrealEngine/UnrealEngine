@@ -1231,53 +1231,11 @@ namespace UnrealBuildTool
 
 			if (Platform == UnrealTargetPlatform.Win64)
 			{
-				Target.WindowsPlatform.Architecture = Target.Architecture;// == UnrealArch.Default ? UnrealArch.X64 : Target.Architecture;
+				Target.WindowsPlatform.Architecture = Target.Architecture;
 
-				// Add names of plugins here that are incompatible with arm64ec or arm64
 				bool bCompilingForArm = !Target.Architecture.bIsX64;
 				if (bCompilingForArm && Target.Name != "UnrealHeaderTool")
 				{
-					// TODO: Force unique build environment due to disabled plugins
-					Target.BuildEnvironment = TargetBuildEnvironment.Unique;
-					if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64ec)
-					{
-						Target.DisablePlugins.AddRange(new string[]
-						{
-							"Reflex", // nvapi
-						});
-						Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
-					}
-
-					// disabling some plugins until we get arm64 libs
-					if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
-					{
-						Target.DisablePlugins.AddRange(new string[]
-						{
-							// steamapi
-							"OnlineSubsystemSteam",
-							"SteamSockets",
-							"SteamShared",
-							"SteamController",
-							"SocketSubsystemSteamIP",
-
-							// nvapi
-							"Reflex",
-
-							// DVP
-							"MediaIOFramework",
-							"Composure",
-
-							// Permanently disabled meaning we have no plans to add arm64 suppport at this time.
-							// LiveLinkOpenVR is used in virtual production where arm64 machines are unlikely to be used at this time and the OpenVR library is generally being abandoned in favor of OpenXR.
-							"LiveLinkOpenVR",
-						});
-					}
-
-					Target.DisablePlugins.AddRange(new string[]
-					{
-						"OpenImageDenoise",
-					});
-
 					// VTune does not support ARM
 					Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 				}

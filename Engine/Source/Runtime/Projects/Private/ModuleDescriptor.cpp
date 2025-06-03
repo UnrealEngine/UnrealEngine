@@ -230,6 +230,37 @@ bool FModuleDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*=
 	Object.TryGetStringArrayField(TEXT("GameTargetAllowList"), GameTargetAllowList);
 	Object.TryGetStringArrayField(TEXT("GameTargetDenyList"), GameTargetDenyList);
 	
+	// Read the platform architecture allow/deny lists
+	auto ReadPlatformArchitectureList = [this, Object, OutFailReason]( const TCHAR* FieldName, TMap<FString,TArray<FString>>& OutPlatformArchitectureList )
+	{
+		TArray<FString> PlatformArchitecturePairs;
+		Object.TryGetStringArrayField(FieldName, PlatformArchitecturePairs);
+		for (const FString& PlatformArchitecturePair : PlatformArchitecturePairs)
+		{
+			FString Platform, Architecture;
+			if (!PlatformArchitecturePair.Split(TEXT(":"), &Platform, &Architecture))
+			{
+				if (OutFailReason)
+				{
+					*OutFailReason = FText::Format( LOCTEXT( "ModuleWithInvalidPlatformArchitecture", "Module entry '{0}' specified an unrecognized Platform:Architecture pair '{1}'" ), FText::FromName(Name), FText::FromString(PlatformArchitecturePair) );
+				}
+				return false;
+			}
+
+			OutPlatformArchitectureList.FindOrAdd(Platform).AddUnique(Architecture);
+		}
+		return true;
+
+	};
+	if (!ReadPlatformArchitectureList(TEXT("PlatformArchitectureAllowList"), PlatformArchitectureAllowList))
+	{
+		return false;
+	}
+	if (!ReadPlatformArchitectureList(TEXT("PlatformArchitectureDenyList"), PlatformArchitectureDenyList))
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -321,6 +352,41 @@ void FModuleDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	{
 		JsonObject.RemoveField(TEXT("PlatformDenyList"));
 	}
+
+
+	auto GetPlatformArchitectureListValues = []( const TMap<FString,TArray<FString>>& PlatformArchitectureList )
+	{
+		TArray<TSharedPtr<FJsonValue>> ListValues;
+		for (const TPair<FString,TArray<FString>>& Pairs : PlatformArchitectureList)
+		{
+			for (const FString& Value : Pairs.Value)
+			{
+				FString PlatformArchitectureValue = Pairs.Key + TEXT(":") + Value;
+				ListValues.Add(MakeShareable(new FJsonValueString(PlatformArchitectureValue)));
+			}
+		}
+
+		return ListValues;
+	};
+
+	if (PlatformArchitectureAllowList.Num() > 0)
+	{
+		JsonObject.SetArrayField(TEXT("PlatformArchitectureAllowList"), GetPlatformArchitectureListValues(PlatformArchitectureAllowList));
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("PlatformArchitectureAllowList"));
+	}
+		
+	if (PlatformArchitectureDenyList.Num() > 0)
+	{
+		JsonObject.SetArrayField(TEXT("PlatformArchitectureDenyList"), GetPlatformArchitectureListValues(PlatformArchitectureDenyList));
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("PlatformArchitectureDenyList"));
+	}
+
 
 	if (TargetAllowList.Num() > 0)
 	{
@@ -491,7 +557,7 @@ void FModuleDescriptor::UpdateArray(FJsonObject& JsonObject, const TCHAR* ArrayN
 		FModuleJsonArrayUpdater::FUpdateJsonObject::CreateStatic(ModuleDescriptor::UpdateModuleJsonObject));
 }
 
-bool FModuleDescriptor::IsCompiledInConfiguration(const FString& Platform, EBuildConfiguration Configuration, const FString& TargetName, EBuildTargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData) const
+bool FModuleDescriptor::IsCompiledInConfiguration(const FString& Platform, EBuildConfiguration Configuration, const FString& TargetName, EBuildTargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, const FString& Architecture) const
 {
 	// Check the platform is allowed
 	if ((bHasExplicitPlatforms || PlatformAllowList.Num() > 0) && !PlatformAllowList.Contains(Platform))
@@ -501,6 +567,19 @@ bool FModuleDescriptor::IsCompiledInConfiguration(const FString& Platform, EBuil
 
 	// Check the platform is not denied
 	if (PlatformDenyList.Contains(Platform))
+	{
+		return false;
+	}
+
+	// Check the platform architecture is allowed
+	if (!Architecture.IsEmpty() && PlatformArchitectureAllowList.Contains(Platform) && !PlatformArchitectureAllowList[Platform].Contains(Architecture))
+	{
+		return false;
+	}
+
+	// Check the platform architecture is not denied
+	checkf(!(PlatformArchitectureDenyList.Contains(Platform) && Architecture == TEXT("MULTI")), TEXT("PlatformArchitectureDenyList does not support %s Multi-architecture builds (%s)"), *Platform, *Name.ToString());
+	if (!Architecture.IsEmpty() && PlatformArchitectureDenyList.Contains(Platform) && PlatformArchitectureDenyList[Platform].Contains(Architecture))
 	{
 		return false;
 	}
@@ -592,7 +671,7 @@ bool FModuleDescriptor::IsCompiledInConfiguration(const FString& Platform, EBuil
 
 bool FModuleDescriptor::IsCompiledInCurrentConfiguration() const
 {
-	return IsCompiledInConfiguration(FPlatformMisc::GetUBTPlatform(), FApp::GetBuildConfiguration(), UE_APP_NAME, FApp::GetBuildTargetType(), !!WITH_UNREAL_DEVELOPER_TOOLS, FPlatformProperties::RequiresCookedData());
+	return IsCompiledInConfiguration(FPlatformMisc::GetUBTPlatform(), FApp::GetBuildConfiguration(), UE_APP_NAME, FApp::GetBuildTargetType(), !!WITH_UNREAL_DEVELOPER_TOOLS, FPlatformProperties::RequiresCookedData(), FPlatformMisc::GetUBTArchitecture());
 }
 
 bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const

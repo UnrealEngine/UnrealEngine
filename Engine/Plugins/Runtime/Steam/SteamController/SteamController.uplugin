@@ -24,6 +24,10 @@
 			[
 				"Win64",
 				"Linux"
+			],
+			"PlatformArchitectureDenyList" :
+			[
+				"Win64:arm64"
 			]
 		}
 	],

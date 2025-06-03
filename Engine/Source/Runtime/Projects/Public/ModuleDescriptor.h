@@ -168,6 +168,12 @@ struct FModuleDescriptor
 	/** List of disallowed platforms */
 	TArray<FString> PlatformDenyList;
 
+	/** List of allowed platform architectures */
+	TMap<FString,TArray<FString>> PlatformArchitectureAllowList;
+
+	/** List of disallowed platform architectures */
+	TMap<FString,TArray<FString>> PlatformArchitectureDenyList;
+
 	/** List of allowed targets */
 	TArray<EBuildTargetType> TargetAllowList;
 
@@ -227,7 +233,7 @@ struct FModuleDescriptor
 	static PROJECTS_API void UpdateArray(FJsonObject& JsonObject, const TCHAR* ArrayName, const TArray<FModuleDescriptor>& Modules);
 
 	/** Tests whether the module should be built for the given target */
-	PROJECTS_API bool IsCompiledInConfiguration(const FString& Platform, EBuildConfiguration Configuration, const FString& TargetName, EBuildTargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData) const;
+	PROJECTS_API bool IsCompiledInConfiguration(const FString& Platform, EBuildConfiguration Configuration, const FString& TargetName, EBuildTargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, const FString& Architecture = FString()) const;
 
 	/** Tests whether the module should be built for the current engine configuration */
 	PROJECTS_API bool IsCompiledInCurrentConfiguration() const;

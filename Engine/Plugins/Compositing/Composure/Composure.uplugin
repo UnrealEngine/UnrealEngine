@@ -17,19 +17,22 @@
 	"Modules" :
 	[
 		{
-			"Name" : "Composure",
-			"Type" : "Runtime",
-			"LoadingPhase" : "Default"
+			"Name": "Composure",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		},
 		{
-			"Name" : "ComposureEditor",
-			"Type" : "Editor",
-			"LoadingPhase" : "Default"
+			"Name": "ComposureEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		},
 		{
-			"Name" : "ComposureLayersEditor",
-			"Type" : "Editor",
-			"LoadingPhase" : "PostEngineInit"
+			"Name": "ComposureLayersEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		}
 	],
 	"Plugins": [

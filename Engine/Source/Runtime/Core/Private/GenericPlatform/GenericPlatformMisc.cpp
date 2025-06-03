@@ -1512,6 +1512,12 @@ const TCHAR* FGenericPlatformMisc::GetUBTTarget()
 	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET));
 }
 
+const TCHAR* FGenericPlatformMisc::GetUBTArchitecture()
+{
+	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_ARCHITECTURE));
+}
+
+
 using FUBTTargetNameArrayType = TCHAR[128];
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR

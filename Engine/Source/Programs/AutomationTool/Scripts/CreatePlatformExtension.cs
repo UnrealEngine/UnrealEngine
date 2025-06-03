@@ -340,6 +340,14 @@ public class CreatePlatformExtension : BuildCommand
 						{
 							ChildPlugin.WriteStringArrayField("PlatformDenyList", new string[] { Platform.ToString() } );
 						}
+						if (ParentModuleDesc.PlatformArchitectureAllowList != null && ParentModuleDesc.PlatformArchitectureAllowList.ContainsKey(Platform))
+						{
+							ChildPlugin.WriteStringArrayField("PlatformArchitectureAllowList", ParentModuleDesc.PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ));
+						}
+						if (ParentModuleDesc.PlatformArchitectureDenyList != null && ParentModuleDesc.PlatformArchitectureDenyList.ContainsKey(Platform))
+						{
+							ChildPlugin.WriteStringArrayField("PlatformArchitectureDenyList", ParentModuleDesc.PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ));
+						}
 						ChildPlugin.WriteObjectEnd();
 
 						// see if there is a module rule file too & generate the rules file for this platform
@@ -355,6 +363,14 @@ public class CreatePlatformExtension : BuildCommand
 							ParentModuleDesc.PlatformAllowList.Remove(Platform);
 							ParentModuleDesc.bHasExplicitPlatforms |= (ParentModuleDesc.PlatformAllowList.Count == 0); // an empty list is interpreted as 'all platforms are allowed' otherwise
 							bParentPluginDirty = true;
+						}
+						if (bHasPlatform && ParentModuleDesc.PlatformArchitectureAllowList != null)
+						{
+							bParentPluginDirty |= ParentModuleDesc.PlatformArchitectureAllowList.Remove(Platform);
+						}
+						if (bHasPlatform && ParentModuleDesc.PlatformArchitectureDenyList != null)
+						{
+							bParentPluginDirty |= ParentModuleDesc.PlatformArchitectureDenyList.Remove(Platform);
 						}
 						if (bHasPlatform && ParentModuleDesc.PlatformDenyList != null)
 						{

@@ -15,7 +15,12 @@
 		{
 			"Name" : "Reflex",
 			"Type" : "ClientOnly",
-			"PlatformAllowList" : [ "Win64" ]
+			"PlatformAllowList" : [ "Win64" ],
+			"PlatformArchitectureDenyList" :
+			[
+				"Win64:arm64",
+				"Win64:arm64ec"
+			]
 		}
 	]
 }

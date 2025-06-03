@@ -974,6 +974,31 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 
 						// if we want to deny a platform, add it even if the parent didn't have a deny list. this won't cause problems with other platforms
 						ParentModule.PlatformDenyList.Append(ChildModule.PlatformDenyList);
+
+						// merge platform architecture allow/deny lists
+						auto MergePlatformArchitectureLists = []( TMap<FString,TArray<FString>>& Parent, const TMap<FString,TArray<FString>>& Child )
+						{
+							for (TPair<FString,TArray<FString>> Pair : Child)
+							{
+								TArray<FString>* ArchList = Parent.Find(Pair.Key);
+								if (ArchList == nullptr)
+								{
+									Parent.Add(Pair.Key, Pair.Value);
+								}
+								else
+								{
+									for (const FString& Arch : Pair.Value)
+									{
+										if (!ArchList->Contains(Arch))
+										{
+											ArchList->Add(Arch);
+										}
+									}
+								}
+							}							
+						};
+						MergePlatformArchitectureLists( ParentModule.PlatformArchitectureAllowList, ChildModule.PlatformArchitectureAllowList);
+						MergePlatformArchitectureLists( ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
 					}
 				}
 				

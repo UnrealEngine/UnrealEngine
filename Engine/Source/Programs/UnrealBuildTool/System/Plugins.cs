@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
+using System.Runtime.InteropServices;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -505,6 +506,53 @@ namespace UnrealBuildTool
 									ParentModule.PlatformDenyList = ParentModule.PlatformDenyList.Union(ChildModule.PlatformDenyList).ToList();
 								}
 							}
+
+							// merge platform architecture allow/deny lists
+							static void MergePlatformArchitectureLists( Dictionary<UnrealTargetPlatform,List<UnrealArch>> Parent, Dictionary<UnrealTargetPlatform,List<UnrealArch>> Child)
+							{
+								foreach (KeyValuePair<UnrealTargetPlatform,List<UnrealArch>> Pair in Child)
+								{
+									if (!Parent.TryGetValue(Pair.Key, out List<UnrealArch>? ArchList))
+									{
+										Parent[Pair.Key] = Pair.Value;
+									}
+									else
+									{
+										foreach (UnrealArch Arch in Pair.Value)
+										{
+											if (!ArchList.Contains(Arch))
+											{
+												ArchList.Add(Arch);
+											}
+										}
+									}
+								}
+							}
+
+							if (ChildModule.PlatformArchitectureAllowList != null)
+							{
+								if (ParentModule.PlatformArchitectureAllowList == null)
+								{
+									ParentModule.PlatformArchitectureAllowList = ChildModule.PlatformArchitectureAllowList;
+								}
+								else
+								{
+									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureAllowList, ChildModule.PlatformArchitectureAllowList);
+								}
+							}
+
+							if (ChildModule.PlatformArchitectureDenyList != null)
+							{
+								if (ParentModule.PlatformArchitectureDenyList == null)
+								{
+									ParentModule.PlatformArchitectureDenyList = ChildModule.PlatformArchitectureDenyList;
+								}
+								else
+								{
+									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
+								}
+							}
+
 						}
 						else
 						{
@@ -656,8 +704,9 @@ namespace UnrealBuildTool
 		/// <param name="Configuration">The target configuration</param>
 		/// <param name="TargetType">The type of target being built</param>
 		/// <param name="bRequiresCookedData">Whether the target requires cooked data</param>
+		/// <param name="Architectures">The architectures being built</param>
 		/// <returns>True if the plugin should be enabled for this project</returns>
-		public static bool IsPluginCompiledForTarget(PluginInfo Plugin, ProjectDescriptor Project, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bRequiresCookedData)
+		public static bool IsPluginCompiledForTarget(PluginInfo Plugin, ProjectDescriptor Project, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bRequiresCookedData, UnrealArchitectures? Architectures = null)
 		{
 			bool bCompiledForTarget = false;
 			if (IsPluginEnabledForTarget(Plugin, Project, Platform, Configuration, TargetType) && Plugin.Descriptor.Modules != null)
@@ -665,7 +714,7 @@ namespace UnrealBuildTool
 				bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
 				foreach (ModuleDescriptor Module in Plugin.Descriptor.Modules)
 				{
-					if (Module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData))
+					if (Module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData, Architectures))
 					{
 						bCompiledForTarget = true;
 						break;
