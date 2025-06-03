@@ -909,7 +909,9 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
 		auto CreateProperty = [this, Context, Environment, UeClassOrStruct, &AttributeElements, &PropertyListBuilder, bIsInitializing](VArchetype::VEntry& Entry, int32 Index) {
 			// Create the property
-			bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+			bool bHasAttributes = AttributeIndices
+							   && 1 + Index + 1 < AttributeIndices->Num()
+							   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
