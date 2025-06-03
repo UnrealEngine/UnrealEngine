@@ -693,10 +693,11 @@ void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const 
 	UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Send Event '%s'"), *Tag.ToString());
 
 	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
-	LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin);
-	ScheduleNextTick();
-
-	UE_STATETREE_DEBUG_SEND_EVENT(this, &RootStateTree, Tag, Payload, Origin);
+	if (LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin))
+	{
+		ScheduleNextTick();
+		UE_STATETREE_DEBUG_SEND_EVENT(this, &RootStateTree, Tag, Payload, Origin);
+	}
 }
 
 void FStateTreeMinimalExecutionContext::ScheduleNextTick()

@@ -23,21 +23,22 @@ void FStateTreeSharedEvent::AddStructReferencedObjects(FReferenceCollector& Coll
 // FStateTreeEventQueue
 //----------------------------------------------------------------//
 
-void FStateTreeEventQueue::SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload, const FName Origin)
+bool FStateTreeEventQueue::SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload, const FName Origin)
 {
 	if (!Tag.IsValid() && !Payload.IsValid())
 	{
 		UE_VLOG_UELOG(Owner, LogStateTree, Error, TEXT("%s: An event with an invalid tag and payload has been sent to '%s'. This is not allowed."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner));
-		return;
+		return false;
 	}
 
 	if (SharedEvents.Num() >= MaxActiveEvents)
 	{
 		UE_VLOG_UELOG(Owner, LogStateTree, Error, TEXT("%s: Too many events send on '%s'. Dropping event %s"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Owner), *Tag.ToString());
-		return;
+		return false;
 	}
 
 	SharedEvents.Emplace(Tag, Payload, Origin);
+	return true;
 }
 
 bool FStateTreeEventQueue::ConsumeEvent(const FStateTreeSharedEvent& Event)

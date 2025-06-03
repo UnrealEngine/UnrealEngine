@@ -184,8 +184,9 @@ struct FStateTreeEventQueue
 	 * @param Tag tag identifying the event.
 	 * @param Payload Optional reference to the payload struct.
 	 * @param Origin Optional name identifying the origin of the event.
+	 * @return true if successfully added the event to the events queue.
 	 */
-	UE_API void SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
+	UE_API bool SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
 	/**
 	 * Consumes and removes the specified event from the event queue.
