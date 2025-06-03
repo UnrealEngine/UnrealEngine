@@ -746,6 +746,7 @@ export void NNERuntimeBasicCPUOperatorConv1d(
 							#pragma ignore warning
 							Idx = Idx % InputNum;
 							if (Idx < 0) {Idx += InputNum;}
+							#pragma ignore warning
 							Sum += InChannelsItr[Idx] * WeightsInChannelsItr[KernelIdx];
 						}
 					}
