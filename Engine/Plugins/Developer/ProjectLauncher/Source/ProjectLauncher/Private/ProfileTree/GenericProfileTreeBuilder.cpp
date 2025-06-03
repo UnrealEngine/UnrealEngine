@@ -568,7 +568,7 @@ namespace ProjectLauncher
 			Model->GetProfileManager()->SaveJSONProfile(Profile);
 		}
 
-		TreeData->RequestTreeRefresh();
+		TreeData->OnPropertyChanged();
 	}
 
 

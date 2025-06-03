@@ -103,6 +103,7 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddHeading( FText InName );
 		UE_API void CreateExtensionsUI();
 
+		UE_API void OnPropertyChanged();
 		UE_API void RequestTreeRefresh();
 
 		// member variables

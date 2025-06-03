@@ -80,6 +80,16 @@ namespace ProjectLauncher
 		bRequestTreeRefresh = true;
 	}
 
+	void FLaunchProfileTreeData::OnPropertyChanged()
+	{
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			ExtensionInstance->OnPropertyChanged();
+		}
+
+		RequestTreeRefresh();
+	}
+
 
 
 	FLaunchProfileTreeNode::FLaunchProfileTreeNode( FLaunchProfileTreeData* InTreeData ) 

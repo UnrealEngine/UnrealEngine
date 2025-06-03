@@ -76,6 +76,10 @@ namespace ProjectLauncher
 		 */
 		virtual void CustomizeLaunchCommandLine( FString& InOutCommandLine ) {};
 
+		/**
+		 * Notification callback when a property has been changed in our profile
+		 */
+		virtual void OnPropertyChanged() {};
 
 		/**
 		 * Determine if this extension also provides items in the bespoke extensions menu
