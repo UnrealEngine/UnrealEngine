@@ -38,7 +38,7 @@ protected:
 	TSubclassOf<ATwinStickNPCDestruction> DestructionProxyClass;
 
 	/** Time to wait after this NPC is hit before destroying it */
-	UPROPERTY(EditAnywhere, Category="Pickup", meta=(ClampMin = 0, ClampMax = 5, Units = "Seconds"))
+	UPROPERTY(EditAnywhere, Category="Pickup", meta=(ClampMin = 0, ClampMax = 5, Units = "s"))
 	float DeferredDestructionTime = 0.1f;
 
 	/** Deferred destruction timer */
@@ -46,7 +46,7 @@ protected:
 
 public:
 
-	/** If true, this NPC has already been hit by a projectile and is being destroyed */
+	/** If true, this NPC has already been hit by a projectile and is being destroyed. Exposed to BP so it can be read by StateTree */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="NPC")
 	bool bHit = false;
 

@@ -39,7 +39,7 @@ protected:
 	virtual void OnPossess(APawn* aPawn) override;
 
 	/** Input Mapping Contexts */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Input", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Category ="Input")
 	TArray<UInputMappingContext*> DefaultMappingContexts;
 
 	/** Input mapping context setup */

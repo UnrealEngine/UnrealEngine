@@ -27,13 +27,14 @@ public:
 protected:
 
 	/** Amount of HP this box starts with. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Damage")
+	UPROPERTY(EditAnywhere, Category="Damage")
 	float CurrentHP = 3.0f;
 
 	/** Time to wait before we remove this box from the level. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Damage")
+	UPROPERTY(EditAnywhere, Category="Damage", meta = (ClampMin = 0, ClampMax = 10, Units = "s"))
 	float DeathDelayTime = 6.0f;
 
+	/** Timer to defer destruction of this box after its HP are depleted */
 	FTimerHandle DeathTimer;
 
 	/** Blueprint damage handler for effect playback */

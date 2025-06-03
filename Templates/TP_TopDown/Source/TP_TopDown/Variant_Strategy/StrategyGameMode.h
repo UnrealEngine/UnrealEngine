@@ -7,7 +7,7 @@
 #include "StrategyGameMode.generated.h"
 
 /**
- * 
+ *  Simple GameMode for a top down strategy game.
  */
 UCLASS(abstract)
 class AStrategyGameMode : public AGameModeBase

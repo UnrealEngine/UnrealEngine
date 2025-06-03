@@ -17,13 +17,13 @@ class ACombatActivationVolume : public AActor
 	GENERATED_BODY()
 
 	/** Collision box volume */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Components, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
 	UBoxComponent* Box;
 	
 protected:
 
 	/** List of actors to activate when this volume is entered */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Activation Volume")
+	UPROPERTY(EditAnywhere, Category="Activation Volume")
 	TArray<AActor*> ActorsToActivate;
 
 public:	

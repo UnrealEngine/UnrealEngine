@@ -26,7 +26,7 @@ public:
 	void SetSelectedUnitsCount(int32 Count);
 
 	/** Blueprint handler to update unit count sub-widgets */
-	UFUNCTION(BlueprintImplementableEvent, Category="UI", meta=(DisplayName="Update Units Count"))
+	UFUNCTION(BlueprintImplementableEvent, Category="UI", meta = (DisplayName="Update Units Count"))
 	void BP_UpdateUnitsCount();
 
 protected:

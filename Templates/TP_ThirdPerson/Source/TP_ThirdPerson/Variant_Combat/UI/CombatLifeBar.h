@@ -17,10 +17,10 @@ class UCombatLifeBar : public UUserWidget
 public:
 
 	/** Sets the life bar to the provided 0-1 percentage value*/
-	UFUNCTION(BlueprintImplementableEvent, Category="LifeBar")
+	UFUNCTION(BlueprintImplementableEvent, Category="Life Bar")
 	void SetLifePercentage(float Percent);
 
 	// Sets the life bar fill color
-	UFUNCTION(BlueprintImplementableEvent, Category="LifeBar")
+	UFUNCTION(BlueprintImplementableEvent, Category="Life Bar")
 	void SetBarColor(FLinearColor Color);
 };

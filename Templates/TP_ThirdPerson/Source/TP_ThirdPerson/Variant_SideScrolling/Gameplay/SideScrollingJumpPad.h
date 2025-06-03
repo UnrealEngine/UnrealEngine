@@ -17,13 +17,13 @@ class ASideScrollingJumpPad : public AActor
 	GENERATED_BODY()
 	
 	/** Jump pad bounding box */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UBoxComponent* Box;
 
 protected:
 
-	/** Vertical velocity to set the character to when they use the jump pad*/
-	UPROPERTY(EditAnywhere, Category="Jump Pad", meta=(ClampMin=0, ClampMax=10000, Units="cm/s"))
+	/** Vertical velocity to set the character to when they use the jump pad */
+	UPROPERTY(EditAnywhere, Category="Jump Pad", meta = (ClampMin=0, ClampMax=10000, Units="cm/s"))
 	float ZStrength = 1000.0f;
 
 public:	

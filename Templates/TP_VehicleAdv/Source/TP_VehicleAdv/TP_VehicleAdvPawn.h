@@ -12,8 +12,6 @@ class UInputAction;
 class UChaosWheeledVehicleMovementComponent;
 struct FInputActionValue;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogTemplateVehicle, Log, All);
-
 /**
  *  Vehicle Pawn class
  *  Handles common functionality for all vehicle types,
@@ -27,19 +25,19 @@ class ATP_VehicleAdvPawn : public AWheeledVehiclePawn
 	GENERATED_BODY()
 
 	/** Spring Arm for the front camera */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
 	USpringArmComponent* FrontSpringArm;
 
 	/** Front Camera component */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FrontCamera;
 
 	/** Spring Arm for the back camera */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
 	USpringArmComponent* BackSpringArm;
 
 	/** Back Camera component */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category ="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* BackCamera;
 
 	/** Cast pointer to the Chaos Vehicle movement component */
@@ -48,31 +46,31 @@ class ATP_VehicleAdvPawn : public AWheeledVehiclePawn
 protected:
 
 	/** Steering Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SteeringAction;
 
 	/** Throttle Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ThrottleAction;
 
 	/** Brake Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* BrakeAction;
 
 	/** Handbrake Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* HandbrakeAction;
 
 	/** Look Around Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* LookAroundAction;
 
 	/** Toggle Camera Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ToggleCameraAction;
 
 	/** Reset Vehicle Action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ResetVehicleAction;
 
 	/** Keeps track of which camera is active */

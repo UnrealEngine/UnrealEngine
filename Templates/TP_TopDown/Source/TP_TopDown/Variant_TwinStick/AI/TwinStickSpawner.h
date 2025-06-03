@@ -24,23 +24,23 @@ protected:
 	TSubclassOf<ATwinStickNPC> NPCClass;
 	
 	/** Time delay between enemy group spawns */
-	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta=(ClampMin = 0, ClampMax = 20, Units = "s"))
+	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 20, Units = "s"))
 	float SpawnGroupDelay = 5.0f;
 
 	/** Min time delay between individual NPC spawns */
-	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta=(ClampMin = 0, ClampMax = 2, Units = "s"))
+	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
 	float MinSpawnDelay = 0.33f;
 
 	/** Max time delay between individual NPC spawns */
-	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta=(ClampMin = 0, ClampMax = 2, Units = "s"))
+	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
 	float MaxSpawnDelay = 0.66f;
 
 	/** Radius around the spawner where it can spawn NPCs */
-	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta=(ClampMin = 0, ClampMax = 20, Units = "cm"))
+	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 20, Units = "cm"))
 	float SpawnRadius = 600.0f;
 
 	/** Number of NPCs to spawn per group */
-	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta=(ClampMin = 0, ClampMax = 10))
+	UPROPERTY(EditAnywhere, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 10))
 	int32 SpawnGroupSize = 3;
 	
 	/** Number of NPCs spawned in the current group */

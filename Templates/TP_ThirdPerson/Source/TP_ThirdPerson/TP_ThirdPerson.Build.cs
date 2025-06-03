@@ -25,11 +25,18 @@ public class TP_ThirdPerson : ModuleRules
 		PublicIncludePaths.AddRange(new string[] {
 			"TP_ThirdPerson",
 			"TP_ThirdPerson/Variant_Platforming",
+			"TP_ThirdPerson/Variant_Platforming/Animation",
 			"TP_ThirdPerson/Variant_Combat",
 			"TP_ThirdPerson/Variant_Combat/AI",
+			"TP_ThirdPerson/Variant_Combat/Animation",
+			"TP_ThirdPerson/Variant_Combat/Gameplay",
+			"TP_ThirdPerson/Variant_Combat/Interfaces",
+			"TP_ThirdPerson/Variant_Combat/UI",
 			"TP_ThirdPerson/Variant_SideScrolling",
+			"TP_ThirdPerson/Variant_SideScrolling/AI",
 			"TP_ThirdPerson/Variant_SideScrolling/Gameplay",
-			"TP_ThirdPerson/Variant_SideScrolling/AI"
+			"TP_ThirdPerson/Variant_SideScrolling/Interfaces",
+			"TP_ThirdPerson/Variant_SideScrolling/UI"
 		});
 
 		// Uncomment if you are using Slate UI

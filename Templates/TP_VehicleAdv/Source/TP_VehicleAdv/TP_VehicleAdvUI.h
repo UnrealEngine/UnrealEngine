@@ -19,7 +19,7 @@ class UTP_VehicleAdvUI : public UUserWidget
 protected:
 
 	/** Controls the display of speed in Km/h or MPH */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Vehicle)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vehicle")
 	bool bIsMPH = false;
 
 public:
@@ -33,10 +33,10 @@ public:
 protected:
 
 	/** Implemented in Blueprint to display the new speed */
-	UFUNCTION(BlueprintImplementableEvent, Category = Vehicle)
+	UFUNCTION(BlueprintImplementableEvent, Category="Vehicle")
 	void OnSpeedUpdate(float NewSpeed);
 
 	/** Implemented in Blueprint to display the new gear */
-	UFUNCTION(BlueprintImplementableEvent, Category = Vehicle)
+	UFUNCTION(BlueprintImplementableEvent, Category="Vehicle")
 	void OnGearUpdate(int32 NewGear);
 };

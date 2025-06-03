@@ -29,7 +29,7 @@ protected:
 	TObjectPtr<USideScrollingUI> UserInterface;
 
 	/** Number of pickups collected by the player */
-	UPROPERTY(BlueprintReadOnly, Category="Picups")
+	UPROPERTY(BlueprintReadOnly, Category="Pickups")
 	int32 PickupsCollected = 0;
 
 protected:

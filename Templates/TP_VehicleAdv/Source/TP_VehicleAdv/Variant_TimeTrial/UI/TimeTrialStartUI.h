@@ -26,7 +26,7 @@ public:
 protected:
 
 	/** Passes control to Blueprint to animate the race countdown. FinishCountdown should be called to start the race when it's done. */
-	UFUNCTION(BlueprintImplementableEvent, Category="Countdown", meta=(DisplayName = "Start Countdown"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Countdown", meta = (DisplayName = "Start Countdown"))
 	void BP_StartCountdown();
 
 	/** Finishes the countdown and starts the race. */

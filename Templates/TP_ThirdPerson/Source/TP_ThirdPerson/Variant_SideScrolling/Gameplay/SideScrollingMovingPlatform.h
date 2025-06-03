@@ -31,7 +31,7 @@ protected:
 	FVector PlatformTarget;
 
 	/** Time for the platform to move to the destination */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Moving Platform", meta=(ClampMin=0, Units="s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Moving Platform", meta = (ClampMin = 0, ClampMax = 10, Units="s"))
 	float MoveDuration = 5.0f;
 
 	/** If this is true, the platform will only move once. */
@@ -54,7 +54,7 @@ public:
 protected:
 
 	/** Allows Blueprint code to do the actual platform movement */
-	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category="Moving Platform", meta=(DisplayName="Move to Target"))
+	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category="Moving Platform", meta = (DisplayName="Move to Target"))
 	void BP_MoveToTarget();
 
 };

@@ -31,23 +31,23 @@ class TP_FIRSTPERSON_API AShooterCharacter : public ATP_FirstPersonCharacter, pu
 protected:
 
 	/** Fire weapon input action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Input")
+	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* FireAction;
 
 	/** Switch weapon input action */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Input")
+	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SwitchWeaponAction;
 
 	/** Name of the first person mesh weapon socket */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Weapons")
+	UPROPERTY(EditAnywhere, Category ="Weapons")
 	FName FirstPersonWeaponSocket = FName("HandGrip_R");
 
 	/** Name of the third person mesh weapon socket */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Weapons")
+	UPROPERTY(EditAnywhere, Category ="Weapons")
 	FName ThirdPersonWeaponSocket = FName("HandGrip_R");
 
 	/** Max distance to use for aim traces */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category ="Aim")
+	UPROPERTY(EditAnywhere, Category ="Aim", meta = (ClampMin = 0, ClampMax = 100000, Units = "cm"))
 	float MaxAimDistance = 10000.0f;
 
 	/** Current HP remaining to this character */

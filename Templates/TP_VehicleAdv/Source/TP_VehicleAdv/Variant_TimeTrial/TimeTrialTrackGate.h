@@ -18,7 +18,7 @@ class ATimeTrialTrackGate : public AActor
 	GENERATED_BODY()
 	
 	/** Collision Box */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	UBoxComponent* CollisionBox;
 
 protected:

@@ -66,15 +66,15 @@ protected:
 protected:
 
 	/** Blueprint handler for strategy game selection */
-	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta=(DisplayName="Unit Selected"))
+	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta = (DisplayName="Unit Selected"))
 	void BP_UnitSelected();
 
 	/** Blueprint handler for strategy game deselection */
-	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta=(DisplayName="Unit Deselected"))
+	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta = (DisplayName="Unit Deselected"))
 	void BP_UnitDeselected();
 
 	/** Blueprint handler for strategy game interactions */
-	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta=(DisplayName="Interaction Behavior"))
+	UFUNCTION(BlueprintImplementableEvent, Category="NPC", meta = (DisplayName="Interaction Behavior"))
 	void BP_InteractionBehavior(AStrategyUnit* Interactor);
 
 public:

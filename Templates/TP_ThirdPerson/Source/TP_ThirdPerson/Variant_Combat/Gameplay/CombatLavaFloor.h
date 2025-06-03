@@ -18,7 +18,7 @@ class ACombatLavaFloor : public AActor
 	GENERATED_BODY()
 	
 	/** Floor mesh */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UStaticMeshComponent* Mesh;
 
 protected:

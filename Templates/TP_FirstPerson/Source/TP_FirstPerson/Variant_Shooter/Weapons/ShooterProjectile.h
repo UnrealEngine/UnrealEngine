@@ -29,11 +29,11 @@ class TP_FIRSTPERSON_API AShooterProjectile : public AActor
 protected:
 
 	/** Loudness of the AI perception noise done by this projectile on hit */
-	UPROPERTY(EditAnywhere, Category="Noise")
+	UPROPERTY(EditAnywhere, Category="Noise", meta = (ClampMin = 0, ClampMax = 100))
 	float NoiseLoudness = 3.0f;
 
 	/** Range of the AI perception noise done by this projectile on hit */
-	UPROPERTY(EditAnywhere, Category="Noise")
+	UPROPERTY(EditAnywhere, Category="Noise", meta = (ClampMin = 0, ClampMax = 100000, Units = "cm"))
 	float NoiseRange = 3000.0f;
 
 	/** Tag of the AI perception noise done by this projectile on hit */
@@ -41,11 +41,11 @@ protected:
 	FName NoiseTag = FName("Projectile");
 
 	/** Physics force to apply on hit */
-	UPROPERTY(EditAnywhere, Category="Hit")
+	UPROPERTY(EditAnywhere, Category="Hit", meta = (ClampMin = 0, ClampMax = 1000))
 	float PhysicsForce = 100.0f;
 
 	/** Damage to apply on hit */
-	UPROPERTY(EditAnywhere, Category="Hit")
+	UPROPERTY(EditAnywhere, Category="Hit", meta = (ClampMin = 0, ClampMax = 100))
 	float HitDamage = 25.0f;
 
 	/** Type of damage to apply. Can be used to represent specific types of damage such as fire, explosion, etc. */
@@ -75,6 +75,6 @@ protected:
 	virtual void DamageCharacter(ACharacter* HitCharacter, const FHitResult& Hit);
 
 	/** Passes control to Blueprint to implement any effects on hit */
-	UFUNCTION(BlueprintImplementableEvent, Category="Projectile", meta=(DisplayName = "On Projectile Hit"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Projectile", meta = (DisplayName = "On Projectile Hit"))
 	void BP_OnProjectileHit(const FHitResult& Hit);
 };

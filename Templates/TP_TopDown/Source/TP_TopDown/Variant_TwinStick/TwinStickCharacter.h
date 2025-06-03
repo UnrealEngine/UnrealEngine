@@ -64,7 +64,7 @@ protected:
 	TEnumAsByte<ETraceTypeQuery> MouseAimTraceChannel;
 
 	/** Impulse to apply to the character when dashing */
-	UPROPERTY(EditAnywhere, Category="Dash")
+	UPROPERTY(EditAnywhere, Category="Dash", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm/s"))
 	float DashImpulse = 2500.0f;
 
 	/** Type of projectile to spawn when shooting */
@@ -72,7 +72,7 @@ protected:
 	TSubclassOf<ATwinStickProjectile> ProjectileClass;
 
 	/** Distance ahead of the character that the projectile will be spawned at */
-	UPROPERTY(EditAnywhere, Category="Projectile", meta=(ClampMin = 0, ClampMax = 1000, Units = "cm"))
+	UPROPERTY(EditAnywhere, Category="Projectile", meta = (ClampMin = 0, ClampMax = 1000, Units = "cm"))
 	float ProjectileOffset = 100.0f;
 
 	/** Type of AoE attack actor to spawn */
@@ -84,15 +84,15 @@ protected:
 	int32 Items = 1;
 
 	/** Knockback impulse to apply to the character when they're damaged */
-	UPROPERTY(EditAnywhere, Category="Damage", meta=(ClampMin = 0, ClampMax = 1000, Units = "cm"))
+	UPROPERTY(EditAnywhere, Category="Damage", meta = (ClampMin = 0, ClampMax = 1000, Units = "cm"))
 	float KnockbackStrength = 2500.0f;
 
 	/** Time to disallow AoE attacks after one is performed */
-	UPROPERTY(EditAnywhere, Category="AoE", meta=(ClampMin = 0, ClampMax = 10, Units = "s"))
+	UPROPERTY(EditAnywhere, Category="AoE", meta = (ClampMin = 0, ClampMax = 10, Units = "s"))
 	float AoECooldownTime = 1.0f;
 
 	/** Speed to blend between our current rotation and the target aim rotation when stick aiming */
-	UPROPERTY(EditAnywhere, Category="Aim", meta=(ClampMin = 0, ClampMax = 100))
+	UPROPERTY(EditAnywhere, Category="Aim", meta = (ClampMin = 0, ClampMax = 100, Units = "s"))
 	float AimRotationInterpSpeed = 10.0f;
 
 	/** Game time of the last AoE attack */
@@ -181,7 +181,7 @@ public:
 protected:
 
 	/** Allows Blueprint code to react to damage */
-	UFUNCTION(BlueprintImplementableEvent, Category="Damage", meta=(DisplayName = "Damaged"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Damage", meta = (DisplayName = "Damaged"))
 	void BP_Damaged();
 
 public:

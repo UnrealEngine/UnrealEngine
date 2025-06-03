@@ -33,7 +33,7 @@ class ACombatEnemy : public ACharacter, public ICombatAttacker, public ICombatDa
 	GENERATED_BODY()
 
 	/** Life bar widget component */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = UI, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UWidgetComponent* LifeBar;
 
 public:

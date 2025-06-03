@@ -55,7 +55,7 @@ protected:
 	TSubclassOf<AShooterWeapon> WeaponClass;
 	
 	/** Time to wait before respawning this pickup */
-	UPROPERTY(EditAnywhere, Category="Pickup")
+	UPROPERTY(EditAnywhere, Category="Pickup", meta = (ClampMin = 0, ClampMax = 120, Units = "s"))
 	float RespawnTime = 4.0f;
 
 	/** Timer to respawn the pickup */
@@ -87,7 +87,7 @@ protected:
 	void RespawnPickup();
 
 	/** Passes control to Blueprint to animate the pickup respawn. Should end by calling FinishRespawn */
-	UFUNCTION(BlueprintImplementableEvent, Category="Pickup", meta=(DisplayName = "OnRespawn"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Pickup", meta = (DisplayName = "OnRespawn"))
 	void BP_OnRespawn();
 
 	/** Enables this pickup after respawning */

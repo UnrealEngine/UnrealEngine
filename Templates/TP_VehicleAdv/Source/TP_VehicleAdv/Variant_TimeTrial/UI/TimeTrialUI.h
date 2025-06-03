@@ -54,7 +54,7 @@ public:
 	void UpdateLapCount(int32 Lap, float NewLapStartTime);
 
 	/** Allows Blueprint control to update the lap tracker widgets */
-	UFUNCTION(BlueprintImplementableEvent, Category="Time Trial", meta=(DisplayName = "Update Laps"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Time Trial", meta = (DisplayName = "Update Laps"))
 	void BP_UpdateLaps();
 
 protected:

@@ -33,10 +33,10 @@ public:
 protected:
 
 	/** Passes control to Blueprint to update the sprint meter widgets */
-	UFUNCTION(BlueprintImplementableEvent, Category="Horror", meta=(DisplayName = "Sprint Meter Updated"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Horror", meta = (DisplayName = "Sprint Meter Updated"))
 	void BP_SprintMeterUpdated(float Percent);
 
 	/** Passes control to Blueprint to update the sprint meter status */
-	UFUNCTION(BlueprintImplementableEvent, Category="Horror", meta=(DisplayName = "Sprint State Changed"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Horror", meta = (DisplayName = "Sprint State Changed"))
 	void BP_SprintStateChanged(bool bSprinting);
 };

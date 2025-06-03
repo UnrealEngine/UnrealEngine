@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "Variant_Horror/HorrorUI.h"
+#include "HorrorUI.h"
 #include "HorrorCharacter.h"
 
 void UHorrorUI::SetupCharacter(AHorrorCharacter* HorrorCharacter)

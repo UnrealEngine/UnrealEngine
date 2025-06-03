@@ -14,6 +14,7 @@ class AStrategyHUD;
 class AStrategyNPC;
 class UInputAction;
 
+/** Enum to determine the last used input type */
 UENUM(BlueprintType)
 enum EStrategyInputMode : uint8
 {
@@ -22,7 +23,9 @@ enum EStrategyInputMode : uint8
 };
 
 /**
- * 
+ *  Player Controller for a top-down strategy game.
+ *  Handles unit selection and commands.
+ *  Implements both mouse and touch controls.
  */
 UCLASS(abstract)
 class AStrategyPlayerController : public APlayerController
@@ -38,15 +41,15 @@ protected:
 	TObjectPtr<AStrategyHUD> StrategyHUD;
 
 	/** Determines the chosen input type */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	TEnumAsByte<EStrategyInputMode> InputMode = SIM_Mouse;
 
 	/** Input mapping context to use with mouse input */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputMappingContext* MouseMappingContext;
 
 	/** Input mapping context to use with touch input */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputMappingContext* TouchMappingContext;
 
 	/** If true, the player is adding or removing units to the selected units list */
@@ -59,59 +62,59 @@ protected:
 	bool bAllowInteraction = true;
 
 	/** Input Action for moving the camera */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MoveCameraAction;
 
 	/** Input Action for zooming the camera */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ZoomCameraAction;
 
 	/** Input Action for resetting the camera to its default position */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* ResetCameraAction;
 
 	/** Input Action for select and click */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SelectClickAction;
 
 	/** Input Action for select press and hold */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SelectHoldAction;
 
 	/** Input Action for click interaction */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* InteractClickAction;
 
 	/** Input Action for interaction press and hold */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* InteractHoldAction;
 
 	/** Input Action for modifying selection mode */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SelectionModifierAction;
 
 	/** Input Action for primary touch tap */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchPrimaryTapAction;
 
 	/** Input Action for primary touch hold */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchPrimaryHoldAction;
 
 	/** Input Action for secondary touch */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchSecondaryAction;
 
 	/** Input Action for touch double tap */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchDoubleTapAction;
 
 	/** Max distance to look for nearby units when doing a click or touch interaction */
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
+	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
 	float InteractionRadius = 250.0f;
 
 	/** Max distance between the starting and current position of the second touch finger to be considered a box selection */
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (ClampMin = 0, ClampMax = 10000))
+	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 10000))
 	float MinSecondFingerDistanceForBoxSelect = 10.0f;
 
 	/** Saves the world location of the last initiated interaction */
@@ -277,7 +280,7 @@ protected:
 	FVector ProjectTouchPointToWorldSpace();
 
 	/** Spawns the positive cursor effect */
-	UFUNCTION(BlueprintImplementableEvent, Category="Cursor", meta=(DisplayName="Cursor Feedback"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Cursor", meta = (DisplayName="Cursor Feedback"))
 	void BP_CursorFeedback(FVector Location, bool bPositive);
 
 	/** Resets the interaction flag */

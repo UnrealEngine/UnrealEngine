@@ -16,8 +16,6 @@
 #include "Engine/LocalPlayer.h"
 #include "CombatPlayerController.h"
 
-DEFINE_LOG_CATEGORY(LogCombatCharacter);
-
 ACombatCharacter::ACombatCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;

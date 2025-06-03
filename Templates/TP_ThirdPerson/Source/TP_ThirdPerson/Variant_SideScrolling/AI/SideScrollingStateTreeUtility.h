@@ -18,23 +18,23 @@ struct FStateTreeGetPlayerInstanceData
 	GENERATED_BODY()
 
 	/** NPC owning this task */
-	UPROPERTY(VisibleAnywhere, Category = Context)
+	UPROPERTY(VisibleAnywhere, Category="Context")
 	TObjectPtr<APawn> NPC;
 
 	/** Holds the found player pawn */
-	UPROPERTY(VisibleAnywhere, Category = Context)
+	UPROPERTY(VisibleAnywhere, Category="Context")
 	TObjectPtr<AAIController> Controller;
 
 	/** Holds the found player pawn */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	TObjectPtr<APawn> TargetPlayer;
 
 	/** Is the pawn close enough to be considered a valid target? */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	bool bValidTarget = false;
 
 	/** Max distance to be considered a valid target */
-	UPROPERTY(EditAnywhere, Category = Parameter, meta=(ClampMin = 0, Units = "cm"))
+	UPROPERTY(EditAnywhere, Category="Parameter", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
 	float RangeMax = 1000.0f;
 };
 

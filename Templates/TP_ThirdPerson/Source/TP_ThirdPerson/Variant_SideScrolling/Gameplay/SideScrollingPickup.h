@@ -33,6 +33,6 @@ protected:
 	void BeginOverlap(AActor* OverlappedActor, AActor* OtherActor);
 
 	/** Passes control to BP to play effects on pickup */
-	UFUNCTION(BlueprintImplementableEvent, Category="Pickup", meta=(DisplayName = "On Picked Up"))
+	UFUNCTION(BlueprintImplementableEvent, Category="Pickup", meta = (DisplayName = "On Picked Up"))
 	void BP_OnPickedUp();
 };

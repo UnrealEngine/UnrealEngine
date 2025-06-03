@@ -18,11 +18,11 @@ struct FStateTreeGetPlayerInstanceData
 	GENERATED_BODY()
 
 	/** Character that owns this task */
-	UPROPERTY(EditAnywhere, Category = Context)
+	UPROPERTY(EditAnywhere, Category="Context")
 	TObjectPtr<ACharacter> Character;
 
 	/** Character that owns this task */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	TObjectPtr<ACharacter> TargetPlayerCharacter;
 };
 
