@@ -1688,30 +1688,33 @@ EPixelFormat FSlateRHIRenderer::GetSlateRecommendedColorFormat()
 	return bIsStandaloneStereoOnlyDevice ? PF_R8G8B8A8 : PF_B8G8R8A8;
 }
 
-void FSlateRHIRenderer::DestroyCachedFastPathRenderingData(FSlateCachedFastPathRenderingData* CachedRenderingData)
+void FSlateRHIRenderer::DestroyCachedFastPathRenderingData(FSlateCachedFastPathRenderingData* CachedFastPathRenderingData)
 {
-	check(CachedRenderingData);
-	PendingDeletes.CachedRenderingData.Emplace(CachedRenderingData);
+	check(CachedFastPathRenderingData);
+	FScopeLock ScopeLock(GetResourceCriticalSection());
+	PendingDeletes.CachedFastPathRenderingData.Emplace(CachedFastPathRenderingData);
 }
 
 void FSlateRHIRenderer::DestroyCachedFastPathElementData(FSlateCachedElementData* CachedElementData)
 {
 	check(CachedElementData);
+	FScopeLock ScopeLock(GetResourceCriticalSection());
 	PendingDeletes.CachedElementData.Emplace(CachedElementData);
 }
 
 void FSlateRHIRenderer::FlushPendingDeletes()
 {
+	FScopeLock ScopeLock(GetResourceCriticalSection());
 	if (!PendingDeletes.IsEmpty())
 	{
-		ENQUEUE_RENDER_COMMAND(SlateDeferredDelete)([PendingDeletes = MoveTemp(PendingDeletes)](FRHICommandListBase&)
+		ENQUEUE_RENDER_COMMAND(SlateDeferredDelete)([InPendingDeletes = MoveTemp(PendingDeletes)](FRHICommandListBase&)
 		{
-			for (FSlateCachedFastPathRenderingData* Data : PendingDeletes.CachedRenderingData)
+			for (FSlateCachedFastPathRenderingData* Data : InPendingDeletes.CachedFastPathRenderingData)
 			{
 				delete Data;
 			}
 
-			for (FSlateCachedElementData* Data : PendingDeletes.CachedElementData)
+			for (FSlateCachedElementData* Data : InPendingDeletes.CachedElementData)
 			{
 				delete Data;
 			}

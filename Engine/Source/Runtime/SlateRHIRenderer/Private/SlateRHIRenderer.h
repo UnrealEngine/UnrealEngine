@@ -162,10 +162,10 @@ private:
 
 	struct
 	{
-		TArray<FSlateCachedFastPathRenderingData*, FConcurrentLinearArrayAllocator> CachedRenderingData;
+		TArray<FSlateCachedFastPathRenderingData*, FConcurrentLinearArrayAllocator> CachedFastPathRenderingData;
 		TArray<FSlateCachedElementData*, FConcurrentLinearArrayAllocator> CachedElementData;
 
-		bool IsEmpty() const { return CachedRenderingData.IsEmpty() && CachedElementData.IsEmpty(); }
+		bool IsEmpty() const { return CachedFastPathRenderingData.IsEmpty() && CachedElementData.IsEmpty(); }
 
 	} PendingDeletes;
 

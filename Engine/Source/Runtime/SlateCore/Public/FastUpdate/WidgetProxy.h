@@ -129,7 +129,7 @@ public:
 	};
 
 	/**
-	 * Similar to SWidget::Paint but use the saved PersistenState. Only paint/tick if needed.
+	 * Similar to SWidget::Paint but use the saved PersistentState. Only paint/tick if needed.
 	 * @return the new and previous LayerId is the widget was painted.
 	 */
 	FUpdateResult Update(const FPaintArgs& PaintArgs, FSlateWindowElementList& OutDrawElements);
