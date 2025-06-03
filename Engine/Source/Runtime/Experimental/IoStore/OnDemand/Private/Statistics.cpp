@@ -277,6 +277,7 @@ FCounterAtomicInt		GIoRequestReadBytes(TEXT("Ias/IoRequestReadBytes"), TraceCoun
 FCounterInt				GIoRequestCancelCount(TEXT("Ias/IoRequestCancelCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GIoRequestErrorCount(TEXT("Ias/IoRequestErrorCount"), TraceCounterDisplayHint_None);
 // cache stats
+static uint32			GCacheBootMs = 0;
 FCounterAtomicInt		GCacheErrorCount(TEXT("Ias/CacheErrorCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheDecodeErrorCount(TEXT("Ias/CacheDecodeErrorCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheGetCount(TEXT("Ias/CacheGetCount"), TraceCounterDisplayHint_None);
@@ -743,6 +744,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
 			CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
 			CachingText << TEXT(" (") << GCacheGetCount.Get() << TEXT(")");
+			CachingText << TEXT(" (Boot: ") << GCacheBootMs << TEXT("ms)");
 		}
 		else
 		{
@@ -1056,6 +1058,11 @@ void FOnDemandIoBackendStats::OnIoRequestError()
 {
 	GIoRequestErrorCount.Increment();
 	CSV_CUSTOM_STAT_DEFINED(FrameIoRequestErrorCount, int32(GIoRequestErrorCount.Get()), ECsvCustomStatOp::Set);
+}
+
+void FOnDemandIoBackendStats::OnCacheBootMs(uint64 TimeMs)
+{
+	GCacheBootMs = uint32(TimeMs);
 }
 
 void FOnDemandIoBackendStats::OnCacheError()

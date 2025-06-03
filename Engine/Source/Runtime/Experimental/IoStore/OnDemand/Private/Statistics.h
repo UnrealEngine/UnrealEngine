@@ -54,6 +54,7 @@ public:
 	void OnIoRequestCancel() IAS_STATISTICS_IMPL()
 	void OnIoRequestError() IAS_STATISTICS_IMPL()
 
+	void OnCacheBootMs(uint64 TimeMs) IAS_STATISTICS_IMPL()
 	void OnCacheError() IAS_STATISTICS_IMPL()
 	void OnCacheDecodeError() IAS_STATISTICS_IMPL()
 	void OnCacheGet(uint64 DataSize) IAS_STATISTICS_IMPL()

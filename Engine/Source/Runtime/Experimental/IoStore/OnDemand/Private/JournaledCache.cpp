@@ -1020,6 +1020,14 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	}
 
 	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: %u byte journal found"), DataSize);
+	
+	uint64 BootTimestamp = FPlatformTime::Cycles64();
+	ON_SCOPE_EXIT
+	{
+		BootTimestamp = FPlatformTime::Cycles64() - BootTimestamp;
+		uint64 TimeMs = uint64(FPlatformTime::ToMilliseconds64(BootTimestamp));
+		FOnDemandIoBackendStats::Get()->OnCacheBootMs(TimeMs);
+	};
 
 	struct FParagraph
 	{
