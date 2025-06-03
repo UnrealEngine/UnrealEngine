@@ -549,13 +549,7 @@ void UNiagaraEmitter::PostLoad()
 	// state.  While investigation continues into hwo this happens, this call to Preload() seems to resolve the somewhat reproducible case
 	// that we have.  There's some evidence that UNiagaraScript having instanced properties is leading to an edge case in object serialization
 	// but more investigation is required.
-	if (HasAnyFlags(RF_NeedLoad))
-	{
-		if (FLinkerLoad* LinkerLoad = GetLinker())
-		{
-			LinkerLoad->Preload(this);
-		}
-	}
+	ConditionalPreload();
 #endif
 
 #if WITH_EDITORONLY_DATA

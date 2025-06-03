@@ -1224,10 +1224,11 @@ void UNiagaraSystem::PostLoad()
 			if (Dependency->HasAnyFlags(RF_NeedLoad))
 			{
 				UE_LOG(LogNiagara, Log, TEXT("NiagaraSystem::PostLoad() - SubObject(%s) RF_NeedLoad"), *GetFullNameSafe(Dependency));
-				if (GNiagaraObjectNeedsLoadMode == 2)
-				{
-					Dependency->GetLinker()->Preload(Dependency);
-				}
+			}
+
+			if (GNiagaraObjectNeedsLoadMode == 2)
+			{
+				Dependency->ConditionalPreload();
 			}
 		}
 	}
