@@ -106,6 +106,7 @@ public:
     ULANG_FORCEINLINE bool IsContainedIn(const STextRange& ContainingRange) const { return _Begin >= ContainingRange._Begin && _Begin <= ContainingRange._End && _End >= ContainingRange._Begin && _End <= ContainingRange._End; } // = "no character of this is outside of ContainingRange"
 
     ULANG_FORCEINLINE bool IsInRange(const STextPosition& Position) const { return _Begin <= Position && Position < _End; }
+    ULANG_FORCEINLINE bool IsInRangeInclusive(const STextPosition& Position) const { return _Begin <= Position && Position <= _End; }
 
     // Operations
 
