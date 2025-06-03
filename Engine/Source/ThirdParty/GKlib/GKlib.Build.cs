@@ -20,14 +20,13 @@ public class GKlib : ModuleRules
         {
             PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, BuildConfig, "GKlib.lib"));
         }
-        // TODO: Get Mac & Linux builds working.
-        /*else if (Target.Platform == UnrealTargetPlatform.Mac)
+        else if (Target.Platform == UnrealTargetPlatform.Mac)
         {
-            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", BuildConfig, "GKlib.a"));
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", BuildConfig, "libGKlib.a"));
         }
         else if (Target.Platform == UnrealTargetPlatform.Linux)
         {
-            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Linux", "x86_64-unknown-linux-gnu", BuildConfig, "GKlib.a"));
-        }*/
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Linux", Target.Architecture.LinuxName, BuildConfig, "libGKlib.a"));
+        }
     }
 }
