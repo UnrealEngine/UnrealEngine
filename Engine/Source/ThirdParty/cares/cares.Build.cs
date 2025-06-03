@@ -1,0 +1,27 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using UnrealBuildTool;
+using System.IO;
+
+public class cares : ModuleRules
+{
+	protected readonly string Version = "1.19.1";
+	
+	public cares(ReadOnlyTargetRules Target) : base(Target)
+	{
+		Type = ModuleType.External;
+		
+		string VersionPath = Path.Combine(ModuleDirectory, Version);
+
+		PublicSystemIncludePaths.Add(Path.Combine(VersionPath, "include"));
+		
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(),
+				"Release", "cares.lib"));
+		}
+
+		PublicDefinitions.Add("WITH_CARES");
+	}
+}
