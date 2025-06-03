@@ -148,7 +148,9 @@ FEOSSettings::FEOSSettings()
 	, bUseEAS(false)
 	, bUseEOSConnect(false)
 	, bUseEOSRTC(true)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bUseNewLoginFlow(false)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 
 }
@@ -193,7 +195,9 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEAS"), GCachedSettings->bUseEAS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSConnect"), GCachedSettings->bUseEOSConnect, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSRTC"), GCachedSettings->bUseEOSRTC, GEngineIni);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GConfig->GetBool(INI_SECTION, TEXT("bUseNewLoginFlow"), GCachedSettings->bUseNewLoginFlow, GEngineIni);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Artifacts explicitly skipped
 		GConfig->GetArray(INI_SECTION, TEXT("TitleStorageTags"), GCachedSettings->TitleStorageTags, GEngineIni);
 		GConfig->GetArray(INI_SECTION, TEXT("AuthScopeFlags"), GCachedSettings->AuthScopeFlags, GEngineIni);
@@ -223,7 +227,9 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.bUseEAS = bUseEAS;
 	Native.bUseEOSConnect = bUseEOSConnect;
 	Native.bUseEOSRTC = bUseEOSRTC;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Native.bUseNewLoginFlow = bUseNewLoginFlow;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Algo::Transform(Artifacts, Native.Artifacts, &FArtifactSettings::ToNative);
 	Native.TitleStorageTags = TitleStorageTags;
 	Native.AuthScopeFlags = AuthScopeFlags;
