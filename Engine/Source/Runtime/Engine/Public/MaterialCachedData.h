@@ -20,6 +20,7 @@ class UFont;
 class UMaterial;
 class UMaterialExpression;
 class UMaterialExpressionExternalCodeBase;
+class UMaterialParameterCollection;
 class URuntimeVirtualTexture;
 class ULandscapeGrassType;
 class UMaterialFunctionInterface;
@@ -62,7 +63,7 @@ struct FMaterialParameterCollectionInfo
 
 	/** The collection which this material has a dependency on. */
 	UPROPERTY()
-	TObjectPtr<class UMaterialParameterCollection> ParameterCollection = nullptr;
+	TObjectPtr<UMaterialParameterCollection> ParameterCollection = nullptr;
 
 	bool operator==(const FMaterialParameterCollectionInfo& Other) const
 	{
@@ -310,6 +311,9 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTextureCollection>> TextureCollectionValues;
+
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UMaterialParameterCollection>> ParameterCollectionValues;
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UFont>> FontValues;

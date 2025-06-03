@@ -49,6 +49,10 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category=MaterialFunctionInstance)
 	TArray<struct FTextureCollectionParameterValue> TextureCollectionParameterValues;
 
+	/** Parameter Collection parameters. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunctionInstance)
+	TArray<struct FParameterCollectionParameterValue> ParameterCollectionParameterValues;
+
 	/** Font parameters. */
 	UPROPERTY(EditAnywhere, Category=MaterialFunctionInstance)
 	TArray<struct FFontParameterValue> FontParameterValues;

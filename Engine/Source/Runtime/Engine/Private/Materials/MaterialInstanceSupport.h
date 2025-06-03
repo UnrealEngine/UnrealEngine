@@ -248,6 +248,7 @@ public:
 		TextureCollectionParameterArray.Empty();
 		RuntimeVirtualTextureParameterArray.Empty();
 		SparseVolumeTextureParameterArray.Empty();
+		ParameterCollectionParameterArray.Empty();
 		UserSceneTextureOverrides.Empty();
 		EnumerationParameterArray.Empty();
 	}
@@ -308,6 +309,8 @@ public:
 	}
 
 private:
+	virtual void EvaluateParameterCollections(FRHICommandListBase& RHICmdList, FUniformExpressionCache& OutUniformExpressionCache, const FMaterialRenderContext& Context, FUniformExpressionCacheAsyncUpdater* Updater) const override;
+
 	/**
 	 * Retrieves the array of values for a given type.
 	 */
@@ -319,6 +322,7 @@ private:
 	static bool IsValidParameterValue(const FVector4d&) { return true; }
 	static bool IsValidParameterValue(const UTexture* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(const UTextureCollection* Value) { return Value != nullptr; }
+	static bool IsValidParameterValue(const UMaterialParameterCollection* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(const URuntimeVirtualTexture* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(const USparseVolumeTexture* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(FName Value) { return true; }
@@ -413,6 +417,8 @@ private:
 	THashedMaterialParameterMap<const URuntimeVirtualTexture*> RuntimeVirtualTextureParameterArray;
 	/** Sparse Volume Texture parameters for this material instance. */
 	THashedMaterialParameterMap<const USparseVolumeTexture*> SparseVolumeTextureParameterArray;
+	/** Parameter collection parameters for this material instance. */
+	THashedMaterialParameterMap<const UMaterialParameterCollection*> ParameterCollectionParameterArray;
 	/** Enumeration parameters for this material instance. */
 	THashedMaterialParameterMap<FName> EnumerationParameterArray;
 	/** Remap layer indices for parent */
@@ -431,6 +437,7 @@ template <> FORCEINLINE THashedMaterialParameterMap<const UTexture*>& FMaterialI
 template <> FORCEINLINE THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceResource::GetValueArray() { return TextureCollectionParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() { return SparseVolumeTextureParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() { return ParameterCollectionParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<FName>& FMaterialInstanceResource::GetValueArray() { return EnumerationParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<bool>& FMaterialInstanceResource::GetValueArray() const { return StaticSwitchParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<float>& FMaterialInstanceResource::GetValueArray() const { return ScalarParameterArray; }
@@ -440,21 +447,23 @@ template <> FORCEINLINE const THashedMaterialParameterMap<const UTexture*>& FMat
 template <> FORCEINLINE const THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceResource::GetValueArray() const { return TextureCollectionParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() const { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() const { return SparseVolumeTextureParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() const { return ParameterCollectionParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<FName>& FMaterialInstanceResource::GetValueArray() const { return EnumerationParameterArray; }
 
 struct FMaterialInstanceParameterSet
 {
-	TArray<THashedMaterialParameterMap<bool>::TNamedParameter>							StaticSwitchParameters;
-	TArray<THashedMaterialParameterMap<float>::TNamedParameter>							ScalarParameters;
-	TArray<THashedMaterialParameterMap<FLinearColor>::TNamedParameter>					VectorParameters;
-	TArray<THashedMaterialParameterMap<FVector4d>::TNamedParameter>						DoubleVectorParameters;
-	TArray<THashedMaterialParameterMap<const UTexture*>::TNamedParameter>				TextureParameters;
-	TArray<THashedMaterialParameterMap<const UTextureCollection*>::TNamedParameter>		TextureCollectionParameters;
-	TArray<THashedMaterialParameterMap<const URuntimeVirtualTexture*>::TNamedParameter>	RuntimeVirtualTextureParameters;
-	TArray<THashedMaterialParameterMap<const USparseVolumeTexture*>::TNamedParameter>	SparseVolumeTextureParameters;
-	TArray<THashedMaterialParameterMap<FName>::TNamedParameter>							EnumerationParameters;
-	TArray<FUserSceneTextureOverride>													UserSceneTextureOverrides;
-	FPostProcessBlendableOverrides														PostProcessBlendableOverrides;
+	TArray<THashedMaterialParameterMap<bool>::TNamedParameter>									StaticSwitchParameters;
+	TArray<THashedMaterialParameterMap<float>::TNamedParameter>									ScalarParameters;
+	TArray<THashedMaterialParameterMap<FLinearColor>::TNamedParameter>							VectorParameters;
+	TArray<THashedMaterialParameterMap<FVector4d>::TNamedParameter>								DoubleVectorParameters;
+	TArray<THashedMaterialParameterMap<const UTexture*>::TNamedParameter>						TextureParameters;
+	TArray<THashedMaterialParameterMap<const UTextureCollection*>::TNamedParameter>				TextureCollectionParameters;
+	TArray<THashedMaterialParameterMap<const URuntimeVirtualTexture*>::TNamedParameter>			RuntimeVirtualTextureParameters;
+	TArray<THashedMaterialParameterMap<const USparseVolumeTexture*>::TNamedParameter>			SparseVolumeTextureParameters;
+	TArray<THashedMaterialParameterMap<const UMaterialParameterCollection*>::TNamedParameter>	ParameterCollectionParameters;
+	TArray<THashedMaterialParameterMap<FName>::TNamedParameter>									EnumerationParameters;
+	TArray<FUserSceneTextureOverride>															UserSceneTextureOverrides;
+	FPostProcessBlendableOverrides																PostProcessBlendableOverrides;
 };
 	
 /** Finds a parameter by name from the game thread. */

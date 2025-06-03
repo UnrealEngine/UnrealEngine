@@ -79,6 +79,10 @@ class UMaterialParameterCollection : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
+	friend class FMaterialParameterCollectionDetails;
+
+public:
+
 	/** Used by materials using this collection to know when to recompile. */
 	UPROPERTY(duplicatetransient)
 	FGuid StateId;
@@ -182,9 +186,32 @@ class UMaterialParameterCollection : public UObject
 	/** Create an instance for this collection in every world. */
 	ENGINE_API void SetupWorldParameterCollectionInstances();
 
+	ENGINE_API void GetParameterData(TArray<FVector4f>& ParameterData, const TMap<FName, float>* ScalarParameterInstanceOverrides, const TMap<FName, FLinearColor>* VectorParameterInstanceOverrides) const;
+
+	ENGINE_API bool IsInstanceOf(const FGuid& CollectionStateId) const;
+
 private:
 	virtual ENGINE_API void FinishDestroy() override;
 	virtual ENGINE_API bool IsReadyForFinishDestroy() override;
+
+	template<typename FCollectionParameterType>
+	void SanitizeParameters(TArray<FCollectionParameterType> UMaterialParameterCollection::* CollectionParameters);
+
+	bool UpdateOverrides(UMaterialParameterCollection* BaseCollection);
+
+	UPROPERTY(EditAnywhere, Category=Material)
+	TObjectPtr<UMaterialParameterCollection> Base;
+
+	UPROPERTY()
+	FGuid BaseStateId;
+
+	/** Overrides for scalar parameter values. */
+	UPROPERTY()
+	TMap<FGuid, float> ScalarParameterBaseOverrides;
+
+	/** Overrides for vector parameter values. */
+	UPROPERTY()
+	TMap<FGuid, FLinearColor> VectorParameterBaseOverrides;
 
 	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
 	FThreadSafeBool ReleasedByRT;

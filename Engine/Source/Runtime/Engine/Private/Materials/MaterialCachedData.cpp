@@ -240,6 +240,10 @@ bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 			OutReferencedTextureCollection = ParameterMeta.Value.TextureCollection;
 			break;
 
+		case EMaterialParameterType::ParameterCollection:
+			ParameterCollectionValues.Insert(ParameterMeta.Value.ParameterCollection, Index);
+			break;
+
 		case EMaterialParameterType::Font:
 			FontValues.Insert(ParameterMeta.Value.Font.Value, Index);
 			FontPageValues.Insert(ParameterMeta.Value.Font.Page, Index);
@@ -332,6 +336,14 @@ bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 			if (!bSameValue)
 			{
 				OutErrorMessage = ReportError(TextureCollectionValues[Index].ToString(), TSoftObjectPtr<UTextureCollection>(ParameterMeta.Value.TextureCollection).ToString(), *PreviousEditorInfo, EditorInfo);
+			}
+			break;
+
+		case EMaterialParameterType::ParameterCollection:
+			bSameValue = ParameterCollectionValues[Index] == ParameterMeta.Value.ParameterCollection;
+			if (!bSameValue)
+			{
+				OutErrorMessage = ReportError(ParameterCollectionValues[Index].ToString(), TSoftObjectPtr<UMaterialParameterCollection>(ParameterMeta.Value.ParameterCollection).ToString(), *PreviousEditorInfo, EditorInfo);
 			}
 			break;
 
@@ -899,6 +911,9 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 		break;
 	case EMaterialParameterType::TextureCollection:
 		OutResult.Value = TextureCollectionValues[ParameterIndex].LoadSynchronous();
+		break;
+	case EMaterialParameterType::ParameterCollection:
+		OutResult.Value = ParameterCollectionValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::RuntimeVirtualTexture:
 		OutResult.Value = RuntimeVirtualTextureValues[ParameterIndex].LoadSynchronous();

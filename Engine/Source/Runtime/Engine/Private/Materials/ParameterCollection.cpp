@@ -12,12 +12,21 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
 #include "RenderGraphBuilder.h"
+#include "Templates/Tuple.h"
 
 int32 GDeferUpdateRenderStates = 1;
 FAutoConsoleVariableRef CVarDeferUpdateRenderStates(
 	TEXT("r.DeferUpdateRenderStates"),
 	GDeferUpdateRenderStates,
 	TEXT("Whether to defer updating the render states of material parameter collections when a paramter is changed until a rendering command needs them up to date.  Deferring updates is more efficient because multiple SetVectorParameterValue and SetScalarParameterValue calls in a frame will only result in one update."),
+	ECVF_RenderThreadSafe
+);
+
+int32 GMaterialParameterCollectionMaxVectorStorage = 1280;
+FAutoConsoleVariableRef CVarMaterialParameterCollectionMaxVectorStorage(
+	TEXT("r.MPC.MaxVectorStorage"),
+	GMaterialParameterCollectionMaxVectorStorage,
+	TEXT("The maximum number of vectors allowed in a parameter collection without generating a warning."),
 	ECVF_RenderThreadSafe
 );
 
@@ -43,6 +52,26 @@ void UMaterialParameterCollection::PostInitProperties()
 void UMaterialParameterCollection::PostLoad()
 {
 	Super::PostLoad();
+
+	if (Base)
+	{
+		// Determine if the structure of the Base has changed.
+		if (BaseStateId != Base->StateId)
+		{
+			UpdateOverrides(Base);
+		}
+	}
+	else
+	{
+		// Determine if there used to be a Base.
+		if (BaseStateId != FGuid())
+		{
+			BaseStateId = FGuid();
+			StateId = FGuid::NewGuid();
+			ScalarParameterBaseOverrides.Empty();
+			VectorParameterBaseOverrides.Empty();
+		}
+	}
 	
 	if (!StateId.IsValid())
 	{
@@ -110,162 +139,146 @@ void UMaterialParameterCollection::FinishDestroy()
 
 #if WITH_EDITOR
 
-template<typename ParameterType>
-FName CreateUniqueName(TArray<ParameterType>& Parameters, int32 RenameParameterIndex)
-{
-	FString RenameString;
-	Parameters[RenameParameterIndex].ParameterName.ToString(RenameString);
-
-	int32 NumberStartIndex = RenameString.FindLastCharByPredicate([](TCHAR Letter){ return !FChar::IsDigit(Letter); }) + 1;
-	
-	int32 RenameNumber = 0;
-	if (NumberStartIndex < RenameString.Len() - 1)
-	{
-		FString RenameStringNumberPart = RenameString.RightChop(NumberStartIndex);
-		ensure(RenameStringNumberPart.IsNumeric());
-
-		TTypeFromString<int32>::FromString(RenameNumber, *RenameStringNumberPart);
-	}
-
-	FString BaseString = RenameString.Left(NumberStartIndex);
-
-	FName Renamed = FName(*FString::Printf(TEXT("%s%u"), *BaseString, ++RenameNumber));
-
-	bool bMatchFound = false;
-	
-	do
-	{
-		bMatchFound = false;
-
-		for (int32 i = 0; i < Parameters.Num(); ++i)
-		{
-			if (Parameters[i].ParameterName == Renamed && RenameParameterIndex != i)
-			{
-				Renamed = FName(*FString::Printf(TEXT("%s%u"), *BaseString, ++RenameNumber));
-				bMatchFound = true;
-				break;
-			}
-		}
-	} while (bMatchFound);
-	
-	return Renamed;
-}
-
-template<typename ParameterType>
-void SanitizeParameters(TArray<ParameterType>& Parameters)
-{
-	for (int32 i = 0; i < Parameters.Num() - 1; ++i)
-	{
-		for (int32 j = i + 1; j < Parameters.Num(); ++j)
-		{
-			if (Parameters[i].Id == Parameters[j].Id)
-			{
-				FPlatformMisc::CreateGuid(Parameters[j].Id);
-			}
-
-			if (Parameters[i].ParameterName == Parameters[j].ParameterName)
-			{
-				Parameters[j].ParameterName = CreateUniqueName(Parameters, j);
-			}
-		}
-	}
-}
-
 bool UMaterialParameterCollection::SetScalarParameterDefaultValueByInfo(FCollectionScalarParameter ScalarParameter)
 {
-	if(GetScalarParameterByName(ScalarParameter.ParameterName))
-	{
-		// if the input parameter exists, pass the name and value down to SetScalarParameterDefaultValue
-		// since we want to preserve the Guid of the parameter that's already on the asset
-		return SetScalarParameterDefaultValue(ScalarParameter.ParameterName, ScalarParameter.DefaultValue);
-	}
-	// otherwise, return false
-	return false;
+	// if the input parameter exists, pass the name and value down to SetScalarParameterDefaultValue
+	// since we want to preserve the Guid of the parameter that's already on the asset
+	return SetScalarParameterDefaultValue(ScalarParameter.ParameterName, ScalarParameter.DefaultValue);
 }
 
 bool UMaterialParameterCollection::SetScalarParameterDefaultValue(FName ParameterName, const float Value)
 {
-	// make sure the input parameter name exists in the array
-	const int32 ParameterIndex = GetScalarParameterIndexByName(ParameterName);
-	if(ParameterIndex == -1)
+	for (UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
 	{
-		return false;
-	}
-	// if so, change the value on the parameter in the array itself to maintain its GUID
-	ScalarParameters[ParameterIndex].DefaultValue = Value;
+		// Search each collection's scalar parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->ScalarParameters.Num(); ++ParameterIndex)
+		{
+			FCollectionScalarParameter& CollectionParameter = BaseCollection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName != ParameterName)
+			{
+				continue;
+			}
 
-	// and return a positive result
-	return true;
+			if (BaseCollection == this)
+			{
+				// If this collections own the parameter,
+				// change the value in the array itself to maintain its GUID.
+				CollectionParameter.DefaultValue = Value;
+			}
+			else
+			{
+				// Otherwise, set an override value for the parameter in this collection.
+				float& OverrideValue = ScalarParameterBaseOverrides.FindOrAdd(CollectionParameter.Id);
+				OverrideValue = Value;
+			}
+
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UMaterialParameterCollection::SetVectorParameterDefaultValueByInfo(FCollectionVectorParameter VectorParameter)
 {
-	if(GetVectorParameterByName(VectorParameter.ParameterName))
-    {
-    	// if the input parameter exists, pass the name and value down to SetVectorParameterDefaultValue
-    	// since we want to preserve the Guid of the parameter that's already on the asset
-    	return SetVectorParameterDefaultValue(VectorParameter.ParameterName, VectorParameter.DefaultValue);
-    }
-	// otherwise, return false
-    return false;
+	// if the input parameter exists, pass the name and value down to SetVectorParameterDefaultValue
+	// since we want to preserve the Guid of the parameter that's already on the asset
+	return SetVectorParameterDefaultValue(VectorParameter.ParameterName, VectorParameter.DefaultValue);
 }
 
 bool UMaterialParameterCollection::SetVectorParameterDefaultValue(FName ParameterName, const FLinearColor& Value)
 {
-	// make sure the input parameter name exists in the array
-	const int32 ParameterIndex = GetVectorParameterIndexByName(ParameterName);
-	if(ParameterIndex == -1)
+	for (UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
 	{
-		return false;
-	}
-	// if so, change the value on the parameter in the array itself to maintain its GUID
-	VectorParameters[ParameterIndex].DefaultValue = Value;
+		// Search each collection's vector parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->VectorParameters.Num(); ++ParameterIndex)
+		{
+			FCollectionVectorParameter& CollectionParameter = BaseCollection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName != ParameterName)
+			{
+				continue;
+			}
 
-	// and return a positive result
-	return true;
+			if (BaseCollection == this)
+			{
+				// If this collections own the parameter,
+				// change the value in the array itself to maintain its GUID.
+				CollectionParameter.DefaultValue = Value;
+			}
+			else
+			{
+				// Otherwise, set an override value for the parameter in this collection.
+				FLinearColor& OverrideValue = VectorParameterBaseOverrides.FindOrAdd(CollectionParameter.Id);
+				OverrideValue = Value;
+			}
+
+			return true;
+		}
+	}
+
+	return false;
 }
 
-int32 PreviousNumScalarParameters = 0;
-int32 PreviousNumVectorParameters = 0;
+int32 PreviousTotalVectorStorage = 0;
 
 void UMaterialParameterCollection::PreEditChange(FProperty* PropertyThatWillChange)
 {
 	Super::PreEditChange(PropertyThatWillChange);
 
-	PreviousNumScalarParameters = ScalarParameters.Num();
-	PreviousNumVectorParameters = VectorParameters.Num();
+	PreviousTotalVectorStorage = GetTotalVectorStorage();
 }
 
 void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	SanitizeParameters(ScalarParameters);
-	SanitizeParameters(VectorParameters);
-
-	// If the array counts have changed, an element has been added or removed, and we need to update the uniform buffer layout,
-	// Which also requires recompiling any referencing materials
-	if (ScalarParameters.Num() != PreviousNumScalarParameters || VectorParameters.Num() != PreviousNumVectorParameters)
+	if (Base && (!BaseStateId.IsValid() || BaseStateId != Base->StateId))
 	{
-		// Limit the count of parameters to fit within uniform buffer limits
-		const uint32 MaxScalarParameters = 1024;
+		BaseStateId = Base->StateId;
 
-		if (ScalarParameters.Num() > MaxScalarParameters)
+		// Verify that a new Base does not create a circular dependency.
+		for (UMaterialParameterCollection* BaseCollection = Base; BaseCollection; BaseCollection = BaseCollection->Base)
 		{
-			ScalarParameters.RemoveAt(MaxScalarParameters, ScalarParameters.Num() - MaxScalarParameters);
+			if (BaseCollection == this)
+			{
+				Base = nullptr;
+				break;
+			}
 		}
+	}
 
-		const uint32 MaxVectorParameters = 1024;
+	if (!Base)
+	{
+		// Clear Base-dependent state.
+		BaseStateId = FGuid();
+		ScalarParameterBaseOverrides.Empty();
+		VectorParameterBaseOverrides.Empty();
+	}
 
-		if (VectorParameters.Num() > MaxVectorParameters)
-		{
-			VectorParameters.RemoveAt(MaxVectorParameters, VectorParameters.Num() - MaxVectorParameters);
-		}
+	SanitizeParameters(&UMaterialParameterCollection::ScalarParameters);
+	SanitizeParameters(&UMaterialParameterCollection::VectorParameters);
 
+	// If the storage total has changed, an element has been added or removed, and we need to update the uniform buffer layout,
+	// Which also requires recompiling any referencing materials
+	int32 TotalVectorStorage = GetTotalVectorStorage();
+	if (TotalVectorStorage != PreviousTotalVectorStorage)
+	{
 		// Generate a new Id so that unloaded materials that reference this collection will update correctly on load
 		// Now that we changed the guid, we must recompile all materials which reference this collection
 		StateId = FGuid::NewGuid();
 
 		// Update the uniform buffer layout
 		CreateBufferStruct();
+
+		// If this collection is the base of another collection, the other collection must be updated.
+		TArray<UMaterialParameterCollection*> DerivedCollections;
+		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UMaterialParameterCollection* Collection = *It;
+			if (Collection != this && Collection->UpdateOverrides(this))
+			{
+				Collection->CreateBufferStruct();
+				DerivedCollections.Add(Collection);
+			}
+		}
 
 		// Create a material update context so we can safely update materials using this parameter collection.
 		{
@@ -286,9 +299,16 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 				}
 				else
 				{
-					for (int32 FunctionIndex = 0; FunctionIndex < CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos.Num() && !bRecompile; FunctionIndex++)
+					for (int32 CollectionInfoIndex = 0; CollectionInfoIndex < CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos.Num(); ++CollectionInfoIndex)
 					{
-						if (CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[FunctionIndex].ParameterCollection == this)
+						// If this collection is referenced by a material, or is a base of a collection referenced by a material, the material must be recompiled.
+						UMaterialParameterCollection* Collection = CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[CollectionInfoIndex].ParameterCollection;
+						while (Collection != this && Collection)
+						{
+							Collection = Collection->Base;
+						}
+
+						if (Collection)
 						{
 							bRecompile = true;
 							break;
@@ -307,7 +327,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 				}
 			}
 
-			// Recreate all uniform buffers based off of this collection
+			// Recreate all uniform buffers based on this collection
 			for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				UWorld* CurrentWorld = *It;
@@ -315,6 +335,12 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 			}
 
 			UpdateDefaultResource(true);
+
+			// Updated the default resource of any derived collections that are loaded.
+			for (UMaterialParameterCollection* DerivedCollection : DerivedCollections)
+			{
+				DerivedCollection->UpdateDefaultResource(true);
+			}
 		}
 	}
 	else
@@ -333,6 +359,132 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 }
 
 #endif // WITH_EDITOR
+
+TTuple<FString, int32> SplitParameterName(FName ParameterName)
+{
+	FString NameString;
+	ParameterName.ToString(NameString);
+
+	int32 Number = 0;
+	int32 NumberStartIndex = NameString.FindLastCharByPredicate([](TCHAR Letter){ return !FChar::IsDigit(Letter); }) + 1;
+	if (NumberStartIndex < NameString.Len() - 1)
+	{
+		ensure(TCString<TCHAR>::IsNumeric(&NameString[NumberStartIndex]));
+		TTypeFromString<int32>::FromString(Number, &NameString[NumberStartIndex]);
+	}
+	
+	return { NameString.Left(NumberStartIndex), Number };
+}
+
+template<typename FCollectionParameterType>
+void UMaterialParameterCollection::SanitizeParameters(TArray<FCollectionParameterType> UMaterialParameterCollection::* CollectionParameters)
+{
+	TSet<FGuid> ActiveParameterIds;
+	TMap<FString, TSet<int32>> ActiveParameterNames;
+
+	// Collect active parameter ids and names from any base collections.
+	// SanitizeParameters should be called when base collections have already been sanitized.
+	for (const UMaterialParameterCollection* BaseCollection = Base; BaseCollection; BaseCollection = BaseCollection->Base)
+	{
+		// Add each parameter in each base.
+		for (int32 BaseParameterIndex = 0; BaseParameterIndex < (BaseCollection->*CollectionParameters).Num(); ++BaseParameterIndex)
+		{
+			const FCollectionParameterType& BaseCollectionParameter = (BaseCollection->*CollectionParameters)[BaseParameterIndex];
+
+			// Update the set of active ids.
+			ActiveParameterIds.Add(BaseCollectionParameter.Id);
+
+			// Split the parameter name into a name and number.
+			TTuple<FString, int32> ParameterNameAndNumber = SplitParameterName(BaseCollectionParameter.ParameterName);
+
+			// Update the map of active parameter numbers.
+			ActiveParameterNames.FindOrAdd(get<0>(ParameterNameAndNumber)).Add(get<1>(ParameterNameAndNumber));
+		}
+	}
+
+	// Sanitize each parameter in the collection.
+	for (int32 ParameterIndex = 0; ParameterIndex < (this->*CollectionParameters).Num(); ++ParameterIndex)
+	{
+		FCollectionParameterType& CollectionParameter = (this->*CollectionParameters)[ParameterIndex];
+
+		// Ensure the parameter has a unique id.
+		while (ActiveParameterIds.Contains(CollectionParameter.Id))
+		{
+			FPlatformMisc::CreateGuid(CollectionParameter.Id);
+		}
+		ActiveParameterIds.Add(CollectionParameter.Id);
+
+		// Split the parameter name into a name and number.
+		TTuple<FString, int32> ParameterNameAndNumber = SplitParameterName(CollectionParameter.ParameterName);
+
+		// Find the next available parameter number for the parameter name.
+		int32 ParameterNumber = get<1>(ParameterNameAndNumber);
+		TSet<int32>& ActiveParameterNumbers = ActiveParameterNames.FindOrAdd(get<0>(ParameterNameAndNumber));
+		while (ActiveParameterNumbers.Contains(ParameterNumber))
+		{
+			++ParameterNumber;
+		}
+		ActiveParameterNumbers.Add(ParameterNumber);
+
+		// If the parameter number has changed, update the parameter name.
+		if (ParameterNumber != get<1>(ParameterNameAndNumber))
+		{
+			CollectionParameter.ParameterName = FName(*FString::Printf(TEXT("%s%u"), *get<0>(ParameterNameAndNumber), ParameterNumber));
+		}
+	}
+}
+
+bool UMaterialParameterCollection::UpdateOverrides(UMaterialParameterCollection* BaseCollection)
+{
+	if (!Base || (Base != BaseCollection && !Base->UpdateOverrides(BaseCollection)))
+	{
+		// Indicate that this collection is not based on the BaseCollection.
+		return false;
+	}
+
+	// If the BaseStateId is up-to-date, the base overrides should be as well.
+	if (BaseStateId == Base->StateId)
+	{
+		return true;
+	}
+
+	BaseStateId = Base->StateId;
+
+	// Generate a new Id so that unloaded materials that reference this collection will update correctly on load.
+	// All materials that reference this collection must be recompiled.
+	StateId = FGuid::NewGuid();
+
+	// Remove missing scalar parameter overrides.
+	TMap<FGuid, float> ScalarParameterBaseOverridesCache;
+	Swap(ScalarParameterBaseOverridesCache, ScalarParameterBaseOverrides);
+	ScalarParameterBaseOverrides.Empty(ScalarParameterBaseOverridesCache.Num());
+	for (auto& Entry : ScalarParameterBaseOverridesCache)
+	{
+		if (Base->GetParameterName(Entry.Key) != NAME_None)
+		{
+			ScalarParameterBaseOverrides.Add(Entry);
+		}
+	}
+
+	// Remove missing vector parameter overrides.
+	TMap<FGuid, FLinearColor> VectorParameterBaseOverridesCache;
+	Swap(VectorParameterBaseOverridesCache, VectorParameterBaseOverrides);
+	VectorParameterBaseOverrides.Empty(VectorParameterBaseOverridesCache.Num());
+	for (auto& Entry : VectorParameterBaseOverridesCache)
+	{
+		if (Base->GetParameterName(Entry.Key) != NAME_None)
+		{
+			VectorParameterBaseOverrides.Add(Entry);
+		}
+	}
+
+	// Ensure the collection's parameter names account for the new base.
+	SanitizeParameters(&UMaterialParameterCollection::ScalarParameters);
+	SanitizeParameters(&UMaterialParameterCollection::VectorParameters);
+
+	// Indicate that this collection is based on the BaseCollection.
+	return true;
+}
 
 int32 UMaterialParameterCollection::GetScalarParameterIndexByName(FName ParameterName) const
 {
@@ -378,50 +530,90 @@ TArray<FName> UMaterialParameterCollection::GetVectorParameterNames() const
 
 float UMaterialParameterCollection::GetScalarParameterDefaultValue(FName ParameterName, bool& bParameterFound) const
 {
-	const int32 ParameterIndex = GetScalarParameterIndexByName(ParameterName);
-	bParameterFound = true;
-	if(ParameterIndex == -1)
+	for (const UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
 	{
-		bParameterFound = false;
-		return 0.0;
+		// Search each base collection's scalar parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->ScalarParameters.Num(); ++ParameterIndex)
+		{
+			const FCollectionScalarParameter& CollectionParameter = BaseCollection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				bParameterFound = true;
+
+				// Search each derived collection's overrides for the parameter's id.
+				for (const UMaterialParameterCollection* OverrideCollection = this; OverrideCollection != BaseCollection; OverrideCollection = OverrideCollection->Base)
+				{
+					if (const float* OverrideValue = OverrideCollection->ScalarParameterBaseOverrides.Find(CollectionParameter.Id))
+					{
+						// Use the overridden value.
+						return *OverrideValue;
+					}
+				}
+
+				// Use the default value.
+				return CollectionParameter.DefaultValue;
+			}
+		}
 	}
-	
-	return ScalarParameters[ParameterIndex].DefaultValue;
+
+	bParameterFound = false;
+	return 0.f;
 }
 
 FLinearColor UMaterialParameterCollection::GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const
 {
-	const int32 ParameterIndex = GetVectorParameterIndexByName(ParameterName);
-	bParameterFound = true;
-	if(ParameterIndex == -1)
+	for (const UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
 	{
-		bParameterFound = false;
-		return FLinearColor::Black;
-	}
-	
-	return VectorParameters[ParameterIndex].DefaultValue;
-}
-
-
-FName UMaterialParameterCollection::GetParameterName(const FGuid& Id) const
-{
-	for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
-	{
-		const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
-
-		if (Parameter.Id == Id)
+		// Search each base collection's vector parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->VectorParameters.Num(); ++ParameterIndex)
 		{
-			return Parameter.ParameterName;
+			const FCollectionVectorParameter& CollectionParameter = BaseCollection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				bParameterFound = true;
+
+				// Search each derived collection's overrides for the parameter's id.
+				for (const UMaterialParameterCollection* OverrideCollection = this; OverrideCollection != BaseCollection; OverrideCollection = OverrideCollection->Base)
+				{
+					if (const FLinearColor* OverrideValue = OverrideCollection->VectorParameterBaseOverrides.Find(CollectionParameter.Id))
+					{
+						// Use the overridden value.
+						return *OverrideValue;
+					}
+				}
+
+				// Use the default value.
+				return CollectionParameter.DefaultValue;
+			}
 		}
 	}
 
-	for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
-	{
-		const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
+	bParameterFound = false;
+	return FLinearColor::Black;
+}
 
-		if (Parameter.Id == Id)
+FName UMaterialParameterCollection::GetParameterName(const FGuid& Id) const
+{
+	for (const UMaterialParameterCollection* Collection = this; Collection; Collection = Collection->Base)
+	{
+		// Search each base collection's scalar parameters for the parameter's id.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->ScalarParameters.Num(); ++ParameterIndex)
 		{
-			return Parameter.ParameterName;
+			const FCollectionScalarParameter& CollectionParameter = Collection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.Id == Id)
+			{
+				return CollectionParameter.ParameterName;
+			}
+		}
+
+		// Search each base collection's vector parameters for the parameter's id.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->VectorParameters.Num(); ++ParameterIndex)
+		{
+			const FCollectionVectorParameter& CollectionParameter = Collection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.Id == Id)
+			{
+				return CollectionParameter.ParameterName;
+			}
 		}
 	}
 
@@ -430,23 +622,26 @@ FName UMaterialParameterCollection::GetParameterName(const FGuid& Id) const
 
 FGuid UMaterialParameterCollection::GetParameterId(FName ParameterName) const
 {
-	for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
+	for (const UMaterialParameterCollection* Collection = this; Collection; Collection = Collection->Base)
 	{
-		const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
-
-		if (Parameter.ParameterName == ParameterName)
+		// Search each base collection's scalar parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->ScalarParameters.Num(); ++ParameterIndex)
 		{
-			return Parameter.Id;
+			const FCollectionScalarParameter& CollectionParameter = Collection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				return CollectionParameter.Id;
+			}
 		}
-	}
 
-	for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
-	{
-		const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
-
-		if (Parameter.ParameterName == ParameterName)
+		// Search each base collection's vector parameters for the named parameter.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->VectorParameters.Num(); ++ParameterIndex)
 		{
-			return Parameter.Id;
+			const FCollectionVectorParameter& CollectionParameter = Collection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				return CollectionParameter.Id;
+			}
 		}
 	}
 
@@ -455,48 +650,69 @@ FGuid UMaterialParameterCollection::GetParameterId(FName ParameterName) const
 
 void UMaterialParameterCollection::GetParameterIndex(const FGuid& Id, int32& OutIndex, int32& OutComponentIndex) const
 {
-	// The parameter and component index allocated in this function must match the memory layout in UMaterialParameterCollectionInstance::GetParameterData
-
 	OutIndex = -1;
 	OutComponentIndex = -1;
 
-	for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
+	int32 ScalarParameterBase = GetTotalVectorStorage();
+	for (const UMaterialParameterCollection* Collection = this; Collection; Collection = Collection->Base)
 	{
-		const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
+		// Find this collection's scalar and vector parameter offsets into the vector storage.
+		int32 VectorParameterBase = ScalarParameterBase - Collection->VectorParameters.Num();
+		ScalarParameterBase = VectorParameterBase - FMath::DivideAndRoundUp(Collection->ScalarParameters.Num(), 4);
 
-		if (Parameter.Id == Id)
+		// Search the scalar parameters for the parameter id.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->ScalarParameters.Num(); ++ParameterIndex)
 		{
-			// Scalar parameters are packed into float4's
-			OutIndex = ParameterIndex / 4;
-			OutComponentIndex = ParameterIndex % 4;
-			break;
+			const FCollectionScalarParameter& CollectionParameter = Collection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.Id == Id)
+			{
+				// Scalar parameters are packed into float4's, so derive the indices accordingly.
+				OutIndex = ScalarParameterBase + ParameterIndex / 4;
+				OutComponentIndex = ParameterIndex % 4;
+				return;
+			}
 		}
-	}
 
-	const int32 VectorParameterBase = FMath::DivideAndRoundUp(ScalarParameters.Num(), 4);
-
-	for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
-	{
-		const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
-
-		if (Parameter.Id == Id)
+		// Search the vector parameters for the parameter id.
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->VectorParameters.Num(); ++ParameterIndex)
 		{
-			OutIndex = ParameterIndex + VectorParameterBase;
-			break;
+			const FCollectionVectorParameter& CollectionParameter = Collection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.Id == Id)
+			{
+				// Vector parameters don't use the component index.
+				OutIndex = VectorParameterBase + ParameterIndex;
+				return;
+			}
 		}
 	}
 }
 
 int32 UMaterialParameterCollection::GetTotalVectorStorage() const
 {
-	return FMath::DivideAndRoundUp(ScalarParameters.Num(), 4) + VectorParameters.Num();
+	// Sum the vector-aligned storage required for each collection's scalar and vector parameters.
+	int32 NumVectors = FMath::DivideAndRoundUp(ScalarParameters.Num(), 4) + VectorParameters.Num();
+	for (const UMaterialParameterCollection* Collection = Base; Collection; Collection = Collection->Base)
+	{
+		NumVectors += FMath::DivideAndRoundUp(Collection->ScalarParameters.Num(), 4) + Collection->VectorParameters.Num();
+	}
+	UE_CLOG(NumVectors > GMaterialParameterCollectionMaxVectorStorage, LogMaterial, Warning,
+		TEXT("'%s' requires more than the maximum configured number of vectors of storage (%u) specified by the 'r.MPC.MaxVectorStorage' cvar."),
+		*GetPathName(), GMaterialParameterCollectionMaxVectorStorage);
+	return NumVectors;
 }
 
 void UMaterialParameterCollection::GetParameterNames(TArray<FName>& OutParameterNames, bool bVectorParameters) const
 {
+	if (Base)
+	{
+		// Add base collection parameter names.
+		Base->GetParameterNames(OutParameterNames, bVectorParameters);
+	}
+
 	if (bVectorParameters)
 	{
-		for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
+		// Add each vector parameter name.
+		for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ++ParameterIndex)
 		{
 			const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
 			OutParameterNames.Add(Parameter.ParameterName);
@@ -504,7 +720,8 @@ void UMaterialParameterCollection::GetParameterNames(TArray<FName>& OutParameter
 	}
 	else
 	{
-		for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
+		// Add each scalar parameter name.
+		for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ++ParameterIndex)
 		{
 			const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
 			OutParameterNames.Add(Parameter.ParameterName);
@@ -514,13 +731,16 @@ void UMaterialParameterCollection::GetParameterNames(TArray<FName>& OutParameter
 
 const FCollectionScalarParameter* UMaterialParameterCollection::GetScalarParameterByName(FName ParameterName) const
 {
-	for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
+	// Search each collection's scalar parameters for the named parameter.
+	for (const UMaterialParameterCollection* Collection = this; Collection; Collection = Collection->Base)
 	{
-		const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
-
-		if (Parameter.ParameterName == ParameterName)
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->ScalarParameters.Num(); ++ParameterIndex)
 		{
-			return &Parameter;
+			const FCollectionScalarParameter& CollectionParameter = Collection->ScalarParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				return &CollectionParameter;
+			}
 		}
 	}
 
@@ -529,13 +749,16 @@ const FCollectionScalarParameter* UMaterialParameterCollection::GetScalarParamet
 
 const FCollectionVectorParameter* UMaterialParameterCollection::GetVectorParameterByName(FName ParameterName) const
 {
-	for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
+	// Search each collection's vector parameters for the named parameter.
+	for (const UMaterialParameterCollection* Collection = this; Collection; Collection = Collection->Base)
 	{
-		const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
-
-		if (Parameter.ParameterName == ParameterName)
+		for (int32 ParameterIndex = 0; ParameterIndex < Collection->VectorParameters.Num(); ++ParameterIndex)
 		{
-			return &Parameter;
+			const FCollectionVectorParameter& CollectionParameter = Collection->VectorParameters[ParameterIndex];
+			if (CollectionParameter.ParameterName == ParameterName)
+			{
+				return &CollectionParameter;
+			}
 		}
 	}
 
@@ -551,8 +774,8 @@ void UMaterialParameterCollection::CreateBufferStruct()
 
 	TArray<FShaderParametersMetadata::FMember> Members;
 	uint32 NextMemberOffset = 0;
-
-	const uint32 NumVectors = FMath::DivideAndRoundUp(ScalarParameters.Num(), 4) + VectorParameters.Num();
+	
+	const uint32 NumVectors = GetTotalVectorStorage();
 	new(Members) FShaderParametersMetadata::FMember(TEXT("Vectors"),TEXT(""),__LINE__,NextMemberOffset,UBMT_FLOAT32,EShaderPrecisionModifier::Half,1,4,NumVectors, nullptr);
 	const uint32 VectorArraySize = NumVectors * sizeof(FVector4f);
 	NextMemberOffset += VectorArraySize;
@@ -577,29 +800,92 @@ void UMaterialParameterCollection::CreateBufferStruct()
 
 void UMaterialParameterCollection::GetDefaultParameterData(TArray<FVector4f>& ParameterData) const
 {
+	GetParameterData(ParameterData, nullptr, nullptr);
+}
+
+void UMaterialParameterCollection::GetParameterData(TArray<FVector4f>& ParameterData, const TMap<FName, float>* ScalarParameterInstanceOverrides, const TMap<FName, FLinearColor>* VectorParameterInstanceOverrides) const
+{
 	// The memory layout created here must match the index assignment in UMaterialParameterCollection::GetParameterIndex
 
-	ParameterData.Empty(FMath::DivideAndRoundUp(ScalarParameters.Num(), 4) + VectorParameters.Num());
+	// Allocate the vector storage.
+	ParameterData.SetNum(GetTotalVectorStorage());
 
-	for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameters.Num(); ParameterIndex++)
+	int32 ScalarParameterBase = ParameterData.Num();
+	for (const UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
 	{
-		const FCollectionScalarParameter& Parameter = ScalarParameters[ParameterIndex];
+		// Find this collection's scalar and vector parameter offsets into the vector storage.
+		int32 VectorParameterBase = ScalarParameterBase - BaseCollection->VectorParameters.Num();
+		ScalarParameterBase = VectorParameterBase - FMath::DivideAndRoundUp(BaseCollection->ScalarParameters.Num(), 4);
 
-		// Add a new vector for each packed vector
-		if (ParameterIndex % 4 == 0)
+		// Set the value of each scalar parameter in this collection.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->ScalarParameters.Num(); ++ParameterIndex)
 		{
-			ParameterData.Add(FVector4f(0, 0, 0, 0));
+			const FCollectionScalarParameter& CollectionParameter = BaseCollection->ScalarParameters[ParameterIndex];
+			FVector4f& CurrentVector = ParameterData[ScalarParameterBase + ParameterIndex / 4];
+
+			// Pack into the appropriate component of this packed vector
+			float& CurrentValue = CurrentVector[ParameterIndex % 4];
+
+			// Determine if scalar instance parameters are available.
+			if (ScalarParameterInstanceOverrides)
+			{
+				// Search the instance's scalar parameters for the named parameter.
+				if (const float* OverrideValue = ScalarParameterInstanceOverrides->Find(CollectionParameter.ParameterName))
+				{
+					// Use the instance's parameter value.
+					CurrentValue = *OverrideValue;
+					continue;
+				}
+			}
+
+			// Speculatively set the parameter value to the default.
+			CurrentValue = CollectionParameter.DefaultValue;
+
+			// Search the derived collections' scalar parameter overrides for the parameter id.
+			for (const UMaterialParameterCollection* OverrideCollection = this; OverrideCollection != BaseCollection; OverrideCollection = OverrideCollection->Base)
+			{
+				if (const float* OverrideValue = OverrideCollection->ScalarParameterBaseOverrides.Find(CollectionParameter.Id))
+				{
+					// Use the overridden parameter value.
+					CurrentValue = *OverrideValue;
+					break;
+				}
+			}
 		}
 
-		FVector4f& CurrentVector = ParameterData.Last();
-		// Pack into the appropriate component of this packed vector
-		CurrentVector[ParameterIndex % 4] = Parameter.DefaultValue;
-	}
+		// Set the value of each vector parameter in this collection.
+		for (int32 ParameterIndex = 0; ParameterIndex < BaseCollection->VectorParameters.Num(); ++ParameterIndex)
+		{
+			const FCollectionVectorParameter& CollectionParameter = BaseCollection->VectorParameters[ParameterIndex];
 
-	for (int32 ParameterIndex = 0; ParameterIndex < VectorParameters.Num(); ParameterIndex++)
-	{
-		const FCollectionVectorParameter& Parameter = VectorParameters[ParameterIndex];
-		ParameterData.Add(FVector4f(Parameter.DefaultValue));
+			FVector4f& CurrentValue = ParameterData[VectorParameterBase + ParameterIndex];
+
+			// Determine if vector instance parameters are available.
+			if (VectorParameterInstanceOverrides)
+			{
+				// Search the instance's vector parameters for the named parameter.
+				if (const FLinearColor* OverrideValue = VectorParameterInstanceOverrides->Find(CollectionParameter.ParameterName))
+				{
+					// Use the instance's parameter value.
+					CurrentValue = *OverrideValue;
+					continue;
+				}
+			}
+
+			// Speculatively set the parameter value to the default.
+			CurrentValue = CollectionParameter.DefaultValue;
+
+			// Search the derived collections' vector parameter overrides for the parameter id.
+			for (const UMaterialParameterCollection* OverrideCollection = this; OverrideCollection != BaseCollection; OverrideCollection = OverrideCollection->Base)
+			{
+				if (const FLinearColor* OverrideValue = OverrideCollection->VectorParameterBaseOverrides.Find(CollectionParameter.Id))
+				{
+					// Use the overridden parameter value.
+					CurrentValue = *OverrideValue;
+					break;
+				}
+			}
+		}
 	}
 }
 
@@ -804,34 +1090,9 @@ void UMaterialParameterCollectionInstance::ForceReturnToDefaultValues()
 
 void UMaterialParameterCollectionInstance::GetParameterData(TArray<FVector4f>& ParameterData) const
 {
-	// The memory layout created here must match the index assignment in UMaterialParameterCollection::GetParameterIndex
-
-	if (Collection.IsValid())
+	if (const UMaterialParameterCollection* BaseCollection = Collection.Get())
 	{
-		ParameterData.Empty(FMath::DivideAndRoundUp(Collection->ScalarParameters.Num(), 4) + Collection->VectorParameters.Num());
-
-		for (int32 ParameterIndex = 0; ParameterIndex < Collection->ScalarParameters.Num(); ParameterIndex++)
-		{
-			const FCollectionScalarParameter& Parameter = Collection->ScalarParameters[ParameterIndex];
-
-			// Add a new vector for each packed vector
-			if (ParameterIndex % 4 == 0)
-			{
-				ParameterData.Add(FVector4f(0, 0, 0, 0));
-			}
-
-			FVector4f& CurrentVector = ParameterData.Last();
-			const float* InstanceData = ScalarParameterValues.Find(Parameter.ParameterName);
-			// Pack into the appropriate component of this packed vector
-			CurrentVector[ParameterIndex % 4] = InstanceData ? *InstanceData : Parameter.DefaultValue;
-		}
-
-		for (int32 ParameterIndex = 0; ParameterIndex < Collection->VectorParameters.Num(); ParameterIndex++)
-		{
-			const FCollectionVectorParameter& Parameter = Collection->VectorParameters[ParameterIndex];
-			const FLinearColor* InstanceData = VectorParameterValues.Find(Parameter.ParameterName);
-			ParameterData.Add(InstanceData ? FVector4f(*InstanceData) : FVector4f(Parameter.DefaultValue));
-		}
+		BaseCollection->GetParameterData(ParameterData, &ScalarParameterValues, &VectorParameterValues);
 	}
 }
 

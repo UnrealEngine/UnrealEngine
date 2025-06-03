@@ -12,6 +12,7 @@
 #include "MaterialEditor/DEditorStaticSwitchParameterValue.h"
 #include "MaterialEditor/DEditorTextureParameterValue.h"
 #include "MaterialEditor/DEditorTextureCollectionParameterValue.h"
+#include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/DEditorVectorParameterValue.h"
 #include "MaterialEditor/DEditorEnumerationParameterValue.h"
 #include "Materials/MaterialEnumeration.h"
@@ -61,6 +62,11 @@ UDEditorTextureParameterValue::UDEditorTextureParameterValue(const FObjectInitia
 }
 
 UDEditorTextureCollectionParameterValue::UDEditorTextureCollectionParameterValue(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+UDEditorParameterCollectionParameterValue::UDEditorParameterCollectionParameterValue(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
@@ -208,6 +214,16 @@ static UDEditorParameterValue* CreateParameter_StaticSwitch(UObject* Owner, cons
 	return Parameter;
 }
 
+static UDEditorParameterValue* CreateParameter_ParameterCollection(UObject* Owner, const FMaterialParameterMetadata& Meta)
+{
+	UDEditorParameterCollectionParameterValue* Parameter = NewObject<UDEditorParameterCollectionParameterValue>(Owner);
+	if (Meta.Value.Type == EMaterialParameterType::ParameterCollection)
+	{
+		Parameter->ParameterValue = Meta.Value.ParameterCollection;
+	}
+	return Parameter;
+}
+
 static UDEditorParameterValue* CreateParameter_StaticComponentMask(UObject* Owner, const FMaterialParameterMetadata& Meta)
 {
 	UDEditorStaticComponentMaskParameterValue* Parameter = NewObject<UDEditorStaticComponentMaskParameterValue>(Owner);
@@ -249,6 +265,7 @@ UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	case EMaterialParameterType::SparseVolumeTexture: Parameter = CreateParameter_SparseVolumeTexture(Owner, Meta); break;
 	case EMaterialParameterType::Font: Parameter = CreateParameter_Font(Owner, Meta); break;
 	case EMaterialParameterType::StaticSwitch: Parameter = CreateParameter_StaticSwitch(Owner, Meta); break;
+	case EMaterialParameterType::ParameterCollection: Parameter = CreateParameter_ParameterCollection(Owner, Meta); break;
 	case EMaterialParameterType::StaticComponentMask: Parameter = CreateParameter_StaticComponentMask(Owner, Meta); break;
 	case EMaterialParameterType::Enumeration: Parameter = CreateParameter_Enumeration(Owner, Meta); break;
 	default: break;

@@ -10,9 +10,11 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
+#include "MaterialCachedData.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
+#include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
 #include "MaterialEditor/DEditorSparseVolumeTextureParameterValue.h"
 #include "MaterialEditor/DEditorScalarParameterValue.h"
@@ -28,6 +30,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "EditorSupportDelegates.h"
 #include "DetailWidgetRow.h"
@@ -502,6 +505,8 @@ void FMaterialInstanceParameterDetails::CreateSingleGroupWidget(FEditorParameter
 {
 	TSharedPtr<IPropertyHandle> ParametersArrayProperty = ParameterGroupProperty->GetChildHandle("Parameters");
 
+	TMap<UMaterialParameterCollection*, TArray<int32>> ParameterCollectionSharedOverrideMap;
+
 	// Create a custom widget for each parameter in the group
 	for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num(); ++ParamIdx)
 	{
@@ -519,6 +524,28 @@ void FMaterialInstanceParameterDetails::CreateSingleGroupWidget(FEditorParameter
 			UDEditorRuntimeVirtualTextureParameterValue* RuntimeVirtualTextureParam = Cast<UDEditorRuntimeVirtualTextureParameterValue>(Parameter);
 			UDEditorSparseVolumeTextureParameterValue* SparseVolumeTextureParam = Cast<UDEditorSparseVolumeTextureParameterValue>(Parameter);
 			UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(Parameter);
+			UDEditorParameterCollectionParameterValue* ParameterCollectionParam = Cast<UDEditorParameterCollectionParameterValue>(Parameter);
+
+			if (ParameterCollectionParam)
+			{
+				if (MaterialEditorInstance && MaterialEditorInstance->SourceInstance)
+				{
+					// Map each parameter collection to its referencing parameters.
+					for (const FMaterialParameterCollectionInfo& CollectionInfo : MaterialEditorInstance->SourceInstance->GetCachedExpressionData().ParameterCollectionInfos)
+					{
+						FMaterialParameterMetadata Result;
+						if (ParameterCollectionParam->GetValue(Result) && ensure(Result.Value.Type == EMaterialParameterType::ParameterCollection) &&
+							Result.Value.ParameterCollection && Result.Value.ParameterCollection->IsInstanceOf(CollectionInfo.StateId))
+						{
+							TArray<int32>& ParameterIndices = ParameterCollectionSharedOverrideMap.FindOrAdd(CollectionInfo.ParameterCollection);
+							ParameterIndices.Add(ParamIdx);
+							break;
+						}
+					}
+				}
+
+				continue;
+			}
 
 			// Don't display custom primitive data parameters in the details panel.
 			// This data is pulled from the primitive and can't be changed on the material.
@@ -588,6 +615,85 @@ void FMaterialInstanceParameterDetails::CreateSingleGroupWidget(FEditorParameter
 
 					CreateParameterValueWidget(Parameter, ParameterProperty, DetailGroup);
 				}
+			}
+		}
+	}
+
+	for (auto& Entry : ParameterCollectionSharedOverrideMap)
+	{
+		UMaterialParameterCollection* ParameterCollection = Entry.Key;
+		const TArray<int32>& ParameterIndices = Entry.Value;
+		int32 NumParameterIndices = ParameterIndices.Num();
+		if (NumParameterIndices > 0)
+		{
+			UDEditorParameterValue* FirstParameter = ParameterGroup.Parameters[ParameterIndices[0]];
+			TSharedPtr<IPropertyHandle> FirstParameterProperty = ParametersArrayProperty->GetChildHandle(ParameterIndices[0]);
+
+			// Create a parameter value widget for the first parameter.
+			CreateParameterValueWidget(FirstParameter, FirstParameterProperty, DetailGroup);
+
+			if (TSharedPtr<IPropertyHandle> FirstParameterValueProperty = FirstParameterProperty->GetChildHandle("ParameterValue"))
+			{
+				// Display the parameter collection's name on the widget.
+				FirstParameterValueProperty->SetPropertyDisplayName(FText::FromName(ParameterCollection->GetFName()));
+
+				// Gather the relevant property handles of the collection's referencing parameters.
+				TArray<TSharedRef<IPropertyHandle>> PropertyHandles{ FirstParameterValueProperty.ToSharedRef() };
+				for (int32 ParameterIndex = 1; ParameterIndex < NumParameterIndices; ++ParameterIndex)
+				{
+					if (TSharedPtr<IPropertyHandle> ParameterProperty = ParametersArrayProperty->GetChildHandle(ParameterIndices[ParameterIndex]))
+					{
+						if (TSharedPtr<IPropertyHandle> ParameterValueProperty = ParameterProperty->GetChildHandle("ParameterValue"))
+						{
+							PropertyHandles.Add(ParameterValueProperty.ToSharedRef());
+						}
+					}
+				}
+
+				// Create a delegate to invoke when the property value changes.
+				TDelegate<void(const FPropertyChangedEvent&)> OnPropertyValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateWeakLambda(ParameterCollection, [ParameterCollection, PropertyHandles = MoveTemp(PropertyHandles)](const FPropertyChangedEvent& PropertyChangedEvent)
+					{
+						// Determine if this is the final setting of the property value.
+						if (PropertyChangedEvent.ChangeType != EPropertyChangeType::ValueSet)
+						{
+							return;
+						}
+
+						if (PropertyHandles.IsEmpty())
+						{
+							return;
+						}
+
+						// Get the new value from the first property handle.
+						UObject* Value = nullptr;
+						if (PropertyHandles[0]->GetValue(Value) != FPropertyAccess::Success)
+						{
+							return;
+						}
+
+						// Verify that the new value is valid.
+						if (auto* Collection = Cast<UMaterialParameterCollection>(Value))
+						{
+							if (Collection->IsInstanceOf(ParameterCollection->StateId))
+							{
+								// Set the same value on all of the collection's referencing parameters.
+								for (int32 PropertyHandleIndex = 1; PropertyHandleIndex < PropertyHandles.Num(); ++PropertyHandleIndex)
+								{
+									PropertyHandles[PropertyHandleIndex]->SetValue(Value);
+								}
+
+								return;
+							}
+						}
+
+						// Reset the value to the default parameter collection.
+						Value = ParameterCollection;
+						PropertyHandles[0]->SetValue(Value);
+					});
+
+				// Invoke the delegate when the property value or one of its child property values changes.
+				FirstParameterValueProperty->SetOnPropertyValueChangedWithData(OnPropertyValueChangedDelegate);
+				FirstParameterValueProperty->SetOnChildPropertyValueChangedWithData(OnPropertyValueChangedDelegate);
 			}
 		}
 	}

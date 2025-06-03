@@ -27,6 +27,18 @@ class UMaterialExpressionCollectionParameter : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionCollectionParameter)
 	FName ParameterName;
 
+	/** GUID that should be unique within the material, this is used for parameter renaming. */
+	UPROPERTY()
+	FGuid ExpressionGUID;
+
+	/** The name of the parameter Group to display in MaterialInstance Editor. Default is None group */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionCollectionParameter)
+	FName Group;
+
+	/** Controls where the this parameter is displayed in a material instance parameter list. The lower the number the higher up in the parameter list. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionCollectionParameter)
+	int32 SortPriority = 32;
+
 	/** Id that is set from the name, and used to handle renaming of collection parameters. */
 	UPROPERTY()
 	FGuid ParameterId;
@@ -46,6 +58,10 @@ class UMaterialExpressionCollectionParameter : public UMaterialExpression
 	virtual bool HasAParameterName() const override { return true; }
 	virtual FName GetParameterName() const override { return ParameterName; }
 	virtual void SetParameterName(const FName& Name) override { ParameterName = Name; }
+
+	ENGINE_API virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const;
+	ENGINE_API virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
+
 	virtual void ValidateParameterName(const bool bAllowDuplicateName) override {};
 
 	virtual bool MatchesSearchQuery( const TCHAR* SearchQuery ) override;

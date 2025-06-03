@@ -25,6 +25,7 @@ class FMaterialUpdateContext;
 class UMaterialInterface;
 class UMaterialExpression;
 struct FFunctionExpressionOutput;
+class UMaterialParameterCollection;
 
 /** Usage set on a material function determines feature compatibility and validation. */
 UENUM()
@@ -338,6 +339,7 @@ public:
 	ENGINE_API bool OverrideNamedSparseVolumeTextureParameter(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue);
 	ENGINE_API bool OverrideNamedFontParameter(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage);
 	ENGINE_API bool OverrideNamedStaticSwitchParameter(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutValue, FGuid& OutExpressionGuid);
+	ENGINE_API bool OverrideNamedParameterCollectionParameter(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue);
 	ENGINE_API bool OverrideNamedStaticComponentMaskParameter(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutR, bool& OutG, bool& OutB, bool& OutA, FGuid& OutExpressionGuid);
 
 	virtual bool IsUsingNewHLSLGenerator() const { return false; }

@@ -297,7 +297,10 @@ bool UpdateParameterSet(TArray<FStaticComponentMaskParameter>& Parameters, UMate
 {
 	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FStaticComponentMaskParameter, ExpressionType>(EMaterialParameterType::StaticComponentMask, Parameters, ParentMaterial);
 }
-
-
+template <typename ParameterType, typename ExpressionType>
+bool UpdateParameterSet(TArray<FParameterCollectionParameterValue>& Parameters, UMaterial* ParentMaterial)
+{
+	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FParameterCollectionParameterValue, ExpressionType>(EMaterialParameterType::ParameterCollection, Parameters, ParentMaterial);
+}
 
 #endif // WITH_EDITOR

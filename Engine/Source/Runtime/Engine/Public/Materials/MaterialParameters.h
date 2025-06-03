@@ -18,6 +18,7 @@ class UCurveLinearColorAtlas;
 class UFont;
 class URuntimeVirtualTexture;
 class USparseVolumeTexture;
+class UMaterialParameterCollection;
 
 UENUM()
 enum EMaterialParameterAssociation : int
@@ -193,6 +194,7 @@ enum class EMaterialParameterType : uint8
 	RuntimeVirtualTexture,
 	SparseVolumeTexture,
 	StaticSwitch,
+	ParameterCollection,
 	Enumeration,
 
 	NumRuntime, // Runtime parameter types must go above here, and editor-only ones below
@@ -351,6 +353,7 @@ struct FMaterialParameterValue
 	FMaterialParameterValue(const TObjectPtr<URuntimeVirtualTexture>& InValue) : Type(EMaterialParameterType::RuntimeVirtualTexture) { RuntimeVirtualTexture = InValue; }
 	FMaterialParameterValue(USparseVolumeTexture* InValue) : Type(EMaterialParameterType::SparseVolumeTexture) { SparseVolumeTexture = InValue; }
 	FMaterialParameterValue(const TObjectPtr<USparseVolumeTexture>& InValue) : Type(EMaterialParameterType::SparseVolumeTexture) { SparseVolumeTexture = InValue; }
+	FMaterialParameterValue(const TObjectPtr<UMaterialParameterCollection>& InValue) : Type(EMaterialParameterType::ParameterCollection) { ParameterCollection = InValue; }
 
 	// Gamethread parameters are typically non-const, but renderthread parameters are const
 	// Would be possible to store an additional const-flag member, and provide runtime checks to ensure constness is not violated...maybe worth doing in the future
@@ -362,6 +365,7 @@ struct FMaterialParameterValue
 	FMaterialParameterValue(const TObjectPtr<const URuntimeVirtualTexture>& InValue) : Type(EMaterialParameterType::RuntimeVirtualTexture) { RuntimeVirtualTexture = const_cast<URuntimeVirtualTexture*>(InValue.Get()); }
 	FMaterialParameterValue(const USparseVolumeTexture* InValue) : Type(EMaterialParameterType::SparseVolumeTexture) { SparseVolumeTexture = const_cast<USparseVolumeTexture*>(InValue); }
 	FMaterialParameterValue(const TObjectPtr<const USparseVolumeTexture>& InValue) : Type(EMaterialParameterType::SparseVolumeTexture) { SparseVolumeTexture = const_cast<USparseVolumeTexture*>(InValue.Get()); }
+	FMaterialParameterValue(const UMaterialParameterCollection* InValue) : Type(EMaterialParameterType::ParameterCollection) { ParameterCollection = const_cast<UMaterialParameterCollection*>(InValue); }
 
 	FMaterialParameterValue(UFont* InValue, int32 InPage) : Type(EMaterialParameterType::Font) { Font.Value = InValue; Font.Page = InPage; }
 	FMaterialParameterValue(bool InValue) : Type(EMaterialParameterType::StaticSwitch) { Bool[0] = InValue; }
@@ -392,6 +396,7 @@ struct FMaterialParameterValue
 			UFont* Value;
 			int32 Page;
 		} Font;
+		UMaterialParameterCollection* ParameterCollection;
 		FName EnumEntry;
 	};
 	EMaterialParameterType Type;
@@ -423,6 +428,7 @@ struct FMaterialParameterValue
 		case EMaterialParameterType::RuntimeVirtualTexture: return Lhs.RuntimeVirtualTexture == Rhs.RuntimeVirtualTexture;
 		case EMaterialParameterType::SparseVolumeTexture: return Lhs.SparseVolumeTexture == Rhs.SparseVolumeTexture;
 		case EMaterialParameterType::StaticSwitch: return Lhs.Bool[0] == Rhs.Bool[0];
+		case EMaterialParameterType::ParameterCollection: return Lhs.ParameterCollection == Rhs.ParameterCollection;
 		case EMaterialParameterType::StaticComponentMask: return
 			Lhs.Bool[0] == Rhs.Bool[0] &&
 			Lhs.Bool[1] == Rhs.Bool[1] &&

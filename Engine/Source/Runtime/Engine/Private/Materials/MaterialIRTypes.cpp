@@ -115,6 +115,7 @@ const FType* FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::DoubleVector: UE_MIR_TODO();
 		case EMaterialParameterType::Texture: return FObjectType::GetTexture2D();
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
+		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
 		case EMaterialParameterType::RuntimeVirtualTexture: UE_MIR_TODO();
 		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();

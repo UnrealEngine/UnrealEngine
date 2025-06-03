@@ -257,6 +257,17 @@ bool FMaterialRenderProxy::GetTextureCollectionValue(const FHashedMaterialParame
 	return false;
 }
 
+bool FMaterialRenderProxy::GetParameterCollectionValue(const FHashedMaterialParameterInfo& ParameterInfo, const UMaterialParameterCollection** OutValue, const FMaterialRenderContext& Context) const
+{
+	FMaterialParameterValue Value;
+	if (GetParameterValue(EMaterialParameterType::ParameterCollection, ParameterInfo, Value, Context))
+	{
+		*OutValue = Value.ParameterCollection;
+		return true;
+	}
+	return false;
+}
+
 bool FMaterialRenderProxy::GetParameterShaderValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, UE::Shader::FValue& OutValue, const FMaterialRenderContext& Context) const
 {
 	FMaterialParameterValue Value;
@@ -520,12 +531,21 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		}
 	}
 
-	OutUniformExpressionCache.ParameterCollections = UniformExpressionSet.ParameterCollections;
+	EvaluateParameterCollections(RHICmdList, OutUniformExpressionCache, Context, Updater);
 
 	// Deliberately set this last, see comment above where it's initialized to nullptr
 	OutUniformExpressionCache.CachedUniformExpressionShaderMap = ShaderMap;
 
 	++UniformExpressionCacheSerialNumber;
+}
+
+void FMaterialRenderProxy::EvaluateParameterCollections(FRHICommandListBase& RHICmdList, FUniformExpressionCache& OutUniformExpressionCache, const FMaterialRenderContext& Context, FUniformExpressionCacheAsyncUpdater* Updater) const
+{
+	// Retrieve the material's uniform expression set.
+	FMaterialShaderMap* ShaderMap = Context.Material.GetRenderingThreadShaderMap();
+	const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
+
+	OutUniformExpressionCache.ParameterCollections = UniformExpressionSet.ParameterCollections;
 }
 
 void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer)
