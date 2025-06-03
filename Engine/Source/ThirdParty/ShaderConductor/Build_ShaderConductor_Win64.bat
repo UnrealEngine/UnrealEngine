@@ -1,4 +1,5 @@
 @echo off
+setlocal EnableDelayedExpansion
 
 set CONFIG=RelWithDebInfo
 
@@ -11,7 +12,13 @@ if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
 	set TARGET_ARCH=arm64
 	set TARGET_PLATFORM=WinArm64
 ) else (
-	set CMAKE_ARGS=-T host=x64
+	if "%1"=="-clang" (
+		set TOOLSET=ClangCL
+	) else (
+		set TOOLSET=host=x64
+	)
+
+	set CMAKE_ARGS=-T !TOOLSET!
 	set TARGET_ARCH=x64
 	set TARGET_PLATFORM=Win64
 )
