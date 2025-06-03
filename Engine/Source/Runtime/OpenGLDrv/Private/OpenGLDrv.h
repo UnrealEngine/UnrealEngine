@@ -446,7 +446,7 @@ public:
 	UE_API virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override;
 	UE_API virtual void RHIEndBreadcrumbGPU  (FRHIBreadcrumbNode* Breadcrumb) final override;
 #endif
-	UE_API virtual void RHIDiscardRenderTargets(bool Depth,bool Stencil,uint32 ColorBitMask) final override;
+	void DiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMask);
 
 	// FIXME: Broken on Android for cubemaps
 	UE_API virtual void RHICopyTexture(FRHITexture* SourceTexture, FRHITexture* DestTexture, const FRHICopyTextureInfo& CopyInfo) final override;

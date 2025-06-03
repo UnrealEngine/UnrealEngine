@@ -558,9 +558,3 @@ void FRHICommandEndDrawingViewport::Execute(FRHICommandListBase& CmdList)
 	RHISTAT(EndDrawingViewport);
 	INTERNAL_DECORATOR(RHIEndDrawingViewport)(Viewport, bPresent, bLockToVsync);
 }
-
-void FRHICommandDiscardRenderTargets::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(RHIDiscardRenderTargets);
-	INTERNAL_DECORATOR(RHIDiscardRenderTargets)(Depth, Stencil, ColorBitMask);
-}

@@ -1681,7 +1681,7 @@ void FOpenGLDynamicRHI::SetRenderTargets(
 	}
 }
 
-void FOpenGLDynamicRHI::RHIDiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMaskIn)
+void FOpenGLDynamicRHI::DiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMaskIn)
 {
 	if (FOpenGL::SupportsDiscardFrameBuffer())
 	{

@@ -2862,49 +2862,6 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 	}
 }
 
-void FMetalStateCache::DiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMask)
-{
-	if (Depth)
-	{
-		switch (DepthStore)
-		{
-			case MTL::StoreActionUnknown:
-			case MTL::StoreActionStore:
-				DepthStore = MTL::StoreActionDontCare;
-				break;
-			case MTL::StoreActionStoreAndMultisampleResolve:
-				DepthStore = MTL::StoreActionMultisampleResolve;
-				break;
-			default:
-				break;
-		}
-	}
-
-	if (Stencil)
-	{
-		StencilStore = MTL::StoreActionDontCare;
-	}
-
-	for (uint32 Index = 0; Index < MaxSimultaneousRenderTargets; ++Index)
-	{
-		if ((ColorBitMask & (1u << Index)) != 0)
-		{
-			switch (ColorStore[Index])
-			{
-				case MTL::StoreActionUnknown:
-				case MTL::StoreActionStore:
-					ColorStore[Index] = MTL::StoreActionDontCare;
-					break;
-				case MTL::StoreActionStoreAndMultisampleResolve:
-					ColorStore[Index] = MTL::StoreActionMultisampleResolve;
-					break;
-				default:
-					break;
-			}
-		}
-	}
-}
-
 void FMetalStateCache::ReleaseDescriptor(MTL::RenderPassDescriptor* Desc)
 {
 	FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(Desc);

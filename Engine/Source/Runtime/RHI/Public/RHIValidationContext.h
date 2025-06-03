@@ -752,12 +752,6 @@ public:
 	}
 #endif
 
-	// Not all RHIs need this (Mobile specific)
-	virtual void RHIDiscardRenderTargets(bool bDepth, bool bStencil, uint32 ColorBitMask) override final
-	{
-		RHIContext->RHIDiscardRenderTargets(bDepth, bStencil, ColorBitMask);
-	}
-
 	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
 	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) override final
 	{

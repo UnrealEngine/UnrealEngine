@@ -2521,22 +2521,6 @@ FRHICOMMAND_MACRO(FRHICommandEndDrawingViewport)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandDiscardRenderTargets)
-{
-	uint32 ColorBitMask;
-	bool Depth;
-	bool Stencil;
-
-	FORCEINLINE_DEBUGGABLE FRHICommandDiscardRenderTargets(bool InDepth, bool InStencil, uint32 InColorBitMask)
-		: ColorBitMask(InColorBitMask)
-		, Depth(InDepth)
-		, Stencil(InStencil)
-	{
-	}
-	
-	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
-};
-
 FRHICOMMAND_MACRO(FRHICommandCopyBufferRegion)
 {
 	FRHIBuffer* DestBuffer;

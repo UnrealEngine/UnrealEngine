@@ -1317,11 +1317,6 @@ void FMetalRHICommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 	METAL_IGNORED(FMetalRHICommandContextSetDepthBounds);
 }
 
-void FMetalRHICommandContext::RHIDiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMask)
-{
-	StateCache.DiscardRenderTargets(Depth, Stencil, ColorBitMask);
-}
-
 #if PLATFORM_USES_FIXED_RHI_CLASS
 #define INTERNAL_DECORATOR(Method) ((FMetalRHICommandContext&)CmdList.GetContext()).FMetalRHICommandContext::Method
 #include "RHICommandListCommandExecutes.inl"

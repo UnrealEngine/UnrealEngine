@@ -1109,7 +1109,7 @@ void FOpenGLDynamicRHI::RHIEndRenderPass()
 
 	if (bDiscardDepthStencil || ColorMask != 0)
 	{
-		RHIDiscardRenderTargets(bDiscardDepthStencil, bDiscardDepthStencil, ColorMask);
+		DiscardRenderTargets(bDiscardDepthStencil, bDiscardDepthStencil, ColorMask);
 	}
 
 	FRHIRenderTargetView RTV(nullptr, ERenderTargetLoadAction::ENoAction);

@@ -191,8 +191,6 @@ public:
 	void SetRenderPipelineState(FMetalCommandEncoder& CommandEncoder);
     void SetComputePipelineState(FMetalCommandEncoder& CommandEncoder);
 	void FlushVisibilityResults(FMetalCommandEncoder& CommandEncoder);
-
-	void DiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMask);
 	
 	void ReleaseDescriptor(MTL::RenderPassDescriptor* Desc);
 	void ClearPreviousComputeState();
