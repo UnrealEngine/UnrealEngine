@@ -10,6 +10,7 @@
 
 void FMetasoundExperimentalRuntimeModule::StartupModule()
 {
+	FModuleManager::Get().LoadModule("AudioExperimentalRuntime");
 	FMetasoundFrontendRegistryContainer::Get()->RegisterPendingNodes();
 
 	// Datatypes.
