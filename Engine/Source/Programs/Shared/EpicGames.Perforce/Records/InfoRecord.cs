@@ -45,6 +45,11 @@ namespace EpicGames.Perforce
 		/// </summary>
 		[PerforceTag("serverAddress", Optional = true)]
 		public string? ServerAddress { get; set; }
+		/// <summary>
+		/// Address of the Perforce server
+		/// </summary>
+		[PerforceTag("serverCluster", Optional = true)]
+		public string? ServerCluster { get; set; }
 
 		/// <summary>
 		/// Date and time on the server

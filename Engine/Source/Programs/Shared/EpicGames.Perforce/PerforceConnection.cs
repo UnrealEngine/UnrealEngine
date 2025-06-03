@@ -2868,6 +2868,42 @@ namespace EpicGames.Perforce
 
 		#endregion
 
+		#region property
+
+		// ATTN: We currently support only getting a single value (p4 property -l -n)
+
+		/// <summary>
+		/// Execute the 'property' command for a single value 
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="propertyName">Name of the property</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Value of the property</returns>
+		public static async Task<string> GetProperty(this IPerforceConnection connection, string propertyName, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetSingleProperty(connection, propertyName, cancellationToken)).Data.Value;
+		}
+
+
+		/// <summary>
+		/// Execute the 'property' command for a single value 
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="propertyName">Name of the property</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Value of the property</returns>
+		public static async Task<PerforceResponse<PropertyRecord>> TryGetSingleProperty(this IPerforceConnection connection, string propertyName, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = new List<string>();
+			arguments.Add("-l");
+			arguments.Add("-n");
+			arguments.Add(propertyName);
+			
+			return await SingleResponseCommandAsync<PropertyRecord>(connection, "property", arguments, null, cancellationToken);
+		}
+
+		#endregion
+
 		#region p4 reconcile
 
 		/// <summary>
