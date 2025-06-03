@@ -4643,6 +4643,11 @@ void FLinkerLoad::Preload( UObject* Object )
 	//check(IsValidLowLevel());
 	check(Object);
 
+	// This is important to take the lock before checking the RF_NeedLoad flag in case
+	// Preload is called on the same objects from 2 different threads, one might see the RF_NeedLoad and remove it
+	// before the other, making one thread return from Preload before the object is fully serialized.
+	UE::TUniqueLock UniqueLock(Mutex);
+
 	// Preload the object if necessary.
 	if (Object->HasAnyFlags(RF_NeedLoad))
 	{
@@ -5034,6 +5039,8 @@ void FLinkerLoad::Preload( UObject* Object )
 		else if (FLinkerLoad* Linker = Object->GetLinker())
 		{
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
+			// We need to take the lock before changing the flags
+			UE::TUniqueLock UniqueLockInner(Linker->Mutex);
 			uint32 const DeferredLoadFlag = (LoadFlags & LOAD_DeferDependencyLoads);
 			TGuardValue<uint32> LoadFlagsGuard(Linker->LoadFlags, Linker->LoadFlags | DeferredLoadFlag);
 #endif

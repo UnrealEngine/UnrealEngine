@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Mutex.h"
+#include "Async/RecursiveMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -169,6 +170,9 @@ public:
 	UObject*				TemplateForGetArchetypeFromLoader;
 	bool					bForceSimpleIndexToObject;
 	bool					bLockoutLegacyOperations;
+
+	// Used to protect LinkerLoad from multithreaded access
+	UE::FRecursiveMutex     Mutex;
 
 	/** True if Loader is FAsyncArchive  */
 	bool					bIsAsyncLoader;

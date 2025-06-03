@@ -15,6 +15,7 @@
 #include "Serialization/DuplicatedDataWriter.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
+#include "Async/UniqueLock.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/GCObject.h"
 #include "UObject/LinkerLoad.h"
@@ -1487,6 +1488,7 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 void FLinkerLoad::ResolveDeferredDependencies(UStruct* LoadStruct)
 {
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
+	UE::TUniqueLock ScopeLock(Mutex);
 	//--------------------------------------
 	// Phase 2: Resolve Dependency Stubs
 	//--------------------------------------

@@ -26,6 +26,7 @@ static inline void PreloadInnerStructMembers(FStructProperty* StructProperty)
 		{
 			if (FLinkerLoad* StructLinker = Struct->GetLinker())
 			{
+				UE::TUniqueLock ScopeLock(StructLinker->Mutex);
 				TGuardValue<uint32> LoadFlagGuard(StructLinker->LoadFlags, StructLinker->LoadFlags | PropagatedLoadFlags);
 				Struct->RecursivelyPreload();
 			}
@@ -295,8 +296,10 @@ const TCHAR* FStructProperty::ImportText_Internal(const TCHAR* InBuffer, void* C
 
 	uint32 OldFlags = 0;
 	FLinkerLoad* StructLinker = Struct->GetLinker();
+	TOptional<UE::TUniqueLock<UE::FRecursiveMutex>> OptionalMutex;
 	if (StructLinker)
 	{
+		OptionalMutex.Emplace(StructLinker->Mutex);
 		OldFlags = StructLinker->LoadFlags;
 		StructLinker->LoadFlags |= OldFlags | PropagatedLoadFlags;
 	}

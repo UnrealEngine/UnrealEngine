@@ -805,6 +805,7 @@ static inline void PreloadInnerStructMembers(UStructProperty* StructProperty)
 	{
 		if (FLinkerLoad* StructLinker = Struct->GetLinker())
 		{
+			UE::TUniqueLock ScopeLock(StructLinker->Mutex);
 			TGuardValue<uint32> LoadFlagGuard(StructLinker->LoadFlags, StructLinker->LoadFlags | PropagatedLoadFlags);
 			Struct->RecursivelyPreload();
 		}
