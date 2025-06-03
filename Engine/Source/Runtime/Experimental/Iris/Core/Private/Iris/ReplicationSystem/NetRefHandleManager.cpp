@@ -1,21 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NetRefHandleManager.h"
+
+#include "Iris/Core/IrisLog.h"
+#include "Iris/Core/IrisProfiler.h"
+
+#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
+
+#include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/Serialization/NetSerializationContext.h"
+
+#include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTrace.h"
+
+#include "ProfilingDebugging/CsvProfiler.h"
+
 #include "ReplicationOperationsInternal.h"
 #include "ReplicationProtocol.h"
 #include "ReplicationProtocolManager.h"
-#include "Iris/Core/IrisLog.h"
-#include "Iris/Core/IrisProfiler.h"
-#include "Iris/Serialization/NetSerializationContext.h"
-#include "Iris/Serialization/InternalNetSerializationContext.h"
-#include "Net/Core/Trace/NetDebugName.h"
-#include "Net/Core/Trace/NetTrace.h"
+
+#include "Stats/StatsMisc.h"
+
+#include "UObject/CoreNetTypes.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/CoreNetTypes.h"
-#include "ProfilingDebugging/CsvProfiler.h"
-#include "Stats/StatsMisc.h"
 
 CSV_DEFINE_CATEGORY(IrisCommon, true);
 
@@ -187,7 +196,7 @@ FInternalNetRefIndex FNetRefHandleManager::GetNextFreeInternalIndex() const
 	return NextFreeIndex != FNetBitArray::InvalidIndex ? NextFreeIndex : InvalidInternalIndex;
 }
 
-FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRefHandle NetRefHandle, const FNetHandle GlobalHandle, const FReplicationProtocol* ReplicationProtocol)
+FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRefHandle NetRefHandle, const FNetHandle GlobalHandle, const FCreateNetObjectParams& Params)
 {
 	if (ActiveObjectCount >= MaxActiveObjectCount)
 	{
@@ -213,7 +222,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 		// If we could not grow anymore, kill the process now. The system cannot replicate objects anymore and the game behavior is undefined.
 		if (InternalIndex == InvalidInternalIndex)
 		{
-			UE_LOG(LogIris, Fatal, TEXT("NetRefHandleManager: Hit the maximum limit of active replicated objects: %u. Aborting since we cannot replicate %s"), MaxActiveObjectCount, ReplicationProtocol->DebugName->Name);
+			UE_LOG(LogIris, Fatal, TEXT("NetRefHandleManager: Hit the maximum limit of active replicated objects: %u. Aborting since we cannot replicate %s"), MaxActiveObjectCount, Params.ReplicationProtocol->DebugName->Name);
 			return InvalidInternalIndex;
 		}
 	}
@@ -233,7 +242,9 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 
 	Data.RefHandle = NetRefHandle;
 	Data.NetHandle = GlobalHandle;
-	Data.Protocol = ReplicationProtocol;
+	Data.Protocol = Params.ReplicationProtocol;
+	Data.NetFactoryId = Params.NetFactoryId;
+	Data.IrisAsyncLoadingPriority = Params.IrisAsyncLoadingPriority;
 	Data.InstanceProtocol = nullptr;
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
 	ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
@@ -331,14 +342,16 @@ FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic)
 	return NewHandle;
 }
 
-FNetRefHandle FNetRefHandleManager::CreateNetObject(FNetRefHandle WantedHandle, FNetHandle GlobalHandle, const FReplicationProtocol* ReplicationProtocol)
+FNetRefHandle FNetRefHandleManager::CreateNetObject(FNetRefHandle WantedHandle, FNetHandle GlobalHandle, const FCreateNetObjectParams& Params)
 {
 	FNetRefHandle NetRefHandle = WantedHandle;
 
-	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, GlobalHandle, ReplicationProtocol);
+	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, GlobalHandle, Params);
 	if (InternalIndex != InvalidInternalIndex)
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
+
+		const UE::Net::FReplicationProtocol* ReplicationProtocol = Params.ReplicationProtocol;
 		
 		// Allocate storage for outgoing data. We need a valid pointer even if the size is zero.
 		uint8* StateBuffer = (uint8*)FMemory::MallocZeroed(FPlatformMath::Max(ReplicationProtocol->InternalTotalSize, 1U), ReplicationProtocol->InternalTotalAlignment);
@@ -363,37 +376,35 @@ FNetRefHandle FNetRefHandleManager::CreateNetObject(FNetRefHandle WantedHandle, 
 }
 
 // Create NetRefHandle not owned by us
-FNetRefHandle FNetRefHandleManager::CreateNetObjectFromRemote(FNetRefHandle WantedHandle, const FReplicationProtocol* ReplicationProtocol,  UE::Net::FNetObjectFactoryId FactoryId)
+FNetRefHandle FNetRefHandleManager::CreateNetObjectFromRemote(FNetRefHandle WantedHandle, const FCreateNetObjectParams& Params)
 {
 	if (!ensureMsgf(WantedHandle.IsValid() && !WantedHandle.IsCompleteHandle(), TEXT("FNetRefHandleManager::CreateNetObjectFromRemote Expected WantedHandle %s to be valid and incomplete"), *WantedHandle.ToString()))
 	{
 		return FNetRefHandle();
 	}
 
-	check(FactoryId != UE::Net::InvalidNetObjectFactoryId);
+	check(Params.NetFactoryId != UE::Net::InvalidNetObjectFactoryId);
 
 	FNetRefHandle NetRefHandle = MakeNetRefHandle(WantedHandle.GetId(), ReplicationSystemId);
 
-	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, FNetHandle(), ReplicationProtocol);
+	const FInternalNetRefIndex InternalIndex = InternalCreateNetObject(NetRefHandle, FNetHandle(), Params);
 	if (InternalIndex != InvalidInternalIndex)
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 
-		Data.NetFactoryId = FactoryId;
-
 		// Allocate storage for incoming data
-		Data.ReceiveStateBuffer = (uint8*)FMemory::Malloc(ReplicationProtocol->InternalTotalSize, ReplicationProtocol->InternalTotalAlignment);
+		Data.ReceiveStateBuffer = (uint8*)FMemory::Malloc(Params.ReplicationProtocol->InternalTotalSize, Params.ReplicationProtocol->InternalTotalAlignment);
 
 		// Since we currently do not have any default values, just initialize to zero
 		// N.B. If this Memzero is optimized away for some reason it still needs to be done for protocols with dynamic state.
-		FMemory::Memzero(Data.ReceiveStateBuffer, ReplicationProtocol->InternalTotalSize);
+		FMemory::Memzero(Data.ReceiveStateBuffer, Params.ReplicationProtocol->InternalTotalSize);
 
 		// Note: We could initialize this from default but at the moment it is part of the contract for all serializers to write the value when we serialize and we will only apply dirty states
 
 		// Don't bother initializing the conditional changemask if present since it's currently unused on the receiving end.
 
 		// Bump protocol refcount
-		ReplicationProtocol->AddRef();
+		Params.ReplicationProtocol->AddRef();
 
 		return NetRefHandle;
 	}
@@ -501,12 +512,12 @@ void FNetRefHandleManager::ClearStateForFreedInternalIndex(FInternalNetRefIndex 
 	ObjectsWithFullPushBasedDirtiness.ClearBit(FreedInternalIndex);
 }
 
-FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle Handle, const FReplicationProtocol* DestroyedObjectProtocol)
+FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params)
 {
 	// Create destruction info handle carrying destruction info
 	constexpr bool bIsStaticHandle = false;
 	FNetRefHandle AllocatedHandle = AllocateNetRefHandle(bIsStaticHandle);
-	FNetRefHandle DestructionInfoHandle = CreateNetObject(AllocatedHandle, FNetHandle(), DestroyedObjectProtocol);
+	FNetRefHandle DestructionInfoHandle = CreateNetObject(AllocatedHandle, FNetHandle(), Params);
 
 	if (DestructionInfoHandle.IsValid())
 	{

@@ -2,16 +2,24 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/Map.h"
+
+#include "HAL/Platform.h"
+
 #include "Iris/Core/NetObjectReference.h"
-#include "Iris/ReplicationSystem/NetRefHandle.h"
+
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
+
 #include "Misc/EnumClassFlags.h"
+
 #include "Net/Core/NetHandle/NetHandle.h"
+
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectMacros.h"
 
@@ -24,7 +32,6 @@ class UNetDriver;
 namespace UE::Net
 {
 	enum class ENetRefHandleError : uint32;
-	typedef uint8 FNetObjectFactoryId;
 
 	struct FNetDependencyInfo;
 	struct FReplicationInstanceProtocol;
@@ -49,7 +56,9 @@ namespace UE::Net
 		class FReplicationSystemImpl;
 		class FReplicationSystemInternal;
 		class FReplicationWriter;
+		
 		struct FChangeMaskCache;
+		struct FCreateNetObjectParams;
 	}
 
 	typedef TArray<FNetDependencyInfo, TInlineAllocator<32> > FNetDependencyInfoArray;
@@ -200,16 +209,14 @@ protected:
 	virtual bool CanCreateDestructionInfo() const { return true; }
 
 protected:
+
 	// Forward calls to internal operations that we allow replication bridges to access
 
 	/** Create a local NetRefHandle / NetObject using the ReplicationProtocol. */
-	IRISCORE_API FNetRefHandle InternalCreateNetObject(FNetRefHandle AllocatedHandle, FNetHandle GlobalHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol);
-
-	/** Create a local NetRefHandle / NetObject using the ReplicationProtocol. */
-	IRISCORE_API FNetRefHandle InternalCreateNetObject(FNetRefHandle AllocatedHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol);
+	IRISCORE_API FNetRefHandle InternalCreateNetObject(FNetRefHandle AllocatedHandle, FNetHandle GlobalHandle, const UE::Net::Private::FCreateNetObjectParams& Params);
 
 	/** Create a NetRefHandle / NetObject on request from the authoritative end. */
-	IRISCORE_API FNetRefHandle InternalCreateNetObjectFromRemote(FNetRefHandle WantedNetHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol,  UE::Net::FNetObjectFactoryId FactoryId);
+	IRISCORE_API FNetRefHandle InternalCreateNetObjectFromRemote(FNetRefHandle WantedNetHandle, const UE::Net::Private::FCreateNetObjectParams& Params);
 
 	/** Attach instance to NetRefHandle. */
 	IRISCORE_API void InternalAttachInstanceToNetRefHandle(FNetRefHandle RefHandle, bool bBindInstanceProtocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance, FNetHandle NetHandle);

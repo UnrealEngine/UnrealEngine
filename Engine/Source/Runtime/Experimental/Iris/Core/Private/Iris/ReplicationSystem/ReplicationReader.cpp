@@ -1,33 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/ReplicationReader.h"
-#include "Iris/IrisConfigInternal.h"
+
+#include "Algo/RemoveIf.h"
+
+#include "HAL/IConsoleManager.h"
+
+#include "Iris/Core/IrisDebugging.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
-#include "Iris/Core/IrisDebugging.h"
-#include "Net/Core/Trace/NetTrace.h"
-#include "Net/Core/Trace/NetDebugName.h"
+
 #include "Iris/DataStream/DataStream.h"
+
+#include "Iris/IrisConfigInternal.h"
+
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
-#include "Iris/ReplicationSystem/NetRefHandleManager.h"
-#include "Iris/Serialization/NetReferenceCollector.h"
-#include "Iris/ReplicationSystem/ReplicationOperations.h"
-#include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/DequantizeAndApplyHelper.h"
-#include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+#include "Iris/ReplicationSystem/ReplicationOperations.h"
+#include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
+#include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializer.h"
-#include "HAL/IConsoleManager.h"
-#include "UObject/Class.h"
-#include "Algo/RemoveIf.h"
-#include "Misc/ScopeExit.h"
+
 #include "Misc/CoreMisc.h"
+#include "Misc/ScopeExit.h"
+
+#include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTrace.h"
+
 #include "ProfilingDebugging/CsvProfiler.h"
+
+#include "UObject/Class.h"
 
 #if UE_NET_ENABLE_REPLICATIONREADER_LOG
 #	define UE_LOG_REPLICATIONREADER(Format, ...)  UE_LOG(LogIris, Log, Format, ##__VA_ARGS__)
@@ -731,7 +743,7 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 	}
 }
 
-FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FNetRefHandle InHandle, TArray<FNetRefHandle>& MustBeMappedReferences)
+FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FNetRefHandle InHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority IrisAsyncLoadingPriority)
 {
 	FPendingBatchData* PendingBatch = PendingBatches.Find(InHandle);
 	// If we already have a pending batch we append any new must be mapped references to it.
@@ -749,7 +761,15 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 
 	Unresolved.Reserve(MustBeMappedReferences.Num());
 	QueuedObjectsToTrack.SetNum(MustBeMappedReferences.Num());
-	
+
+	// Assign the priority of the current object
+	ResolveContext.AsyncLoadingPriority = ConvertAsyncLoadingPriority(IrisAsyncLoadingPriority);
+	ON_SCOPE_EXIT
+	{
+		// Revert to an invalid priority to detect paths that are not setting the priority
+		ResolveContext.AsyncLoadingPriority = INDEX_NONE;
+	};
+
 	for (FNetRefHandle Handle : MustBeMappedReferences)
 	{
 		UObject* ResolvedObject = nullptr;
@@ -1008,6 +1028,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	uint32 BatchEndPos = BatchEndOrStartOfExportsPos;
 
 	TempMustBeMappedReferences.Reset();
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 	if (bHasExports)
 	{
 		const uint32 ReturnPos = Reader.GetPosBits();
@@ -1016,7 +1037,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		Reader.Seek(BatchEndPos);
 
 		// Read exports and any must be mapped references
-		ObjectReferenceCache->ReadExports(Context, &TempMustBeMappedReferences);
+		ObjectReferenceCache->ReadExports(IncompleteHandle, Context, &TempMustBeMappedReferences, IrisAsyncLoadingPriority);
 		if (Context.HasErrorOrOverflow())
 		{
 			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read exports for handle: %s.\n%s"), *IncompleteHandle.ToString(), *Context.PrintReadJournal());
@@ -1044,10 +1065,12 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	FPendingBatchData* PendingBatch = PendingBatches.Find(IncompleteHandle);
 
 	// This object has pending must be mapped references that must be resolved before we can process the data.
-	FPendingBatchData* PendingBatchData = ObjectReferenceCache->ShouldAsyncLoad() ? UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences) : nullptr;
+	FPendingBatchData* PendingBatchData = ObjectReferenceCache->ShouldAsyncLoad() ? UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences, IrisAsyncLoadingPriority) : nullptr;
 	if (PendingBatchData)
 	{
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has unresolved must be mapped references"), *IncompleteHandle.ToString());
+		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has %d unresolved must be mapped references"), *IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num());
+
+		PendingBatchData->IrisAsyncLoadingPriority = IrisAsyncLoadingPriority;
 
 		UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 		UE_NET_TRACE_SCOPE(QueuedBatch, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
@@ -2662,7 +2685,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 		// Try to resolve remaining must be mapped references
 		TempMustBeMappedReferences.Reset();
-		UpdateUnresolvedMustBeMappedReferences(PendingBatchData.Handle, TempMustBeMappedReferences);
+		UpdateUnresolvedMustBeMappedReferences(PendingBatchData.Handle, TempMustBeMappedReferences, PendingBatchData.IrisAsyncLoadingPriority);
 
 		// If we have no more pending must be references we can apply the received state
 		if (PendingBatchData.PendingMustBeMappedReferences.IsEmpty())		

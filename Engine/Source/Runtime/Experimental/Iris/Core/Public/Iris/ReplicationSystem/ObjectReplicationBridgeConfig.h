@@ -4,7 +4,9 @@
 
 #include "Containers/ContainersFwd.h"
 #include "UObject/ObjectMacros.h"
-//#include "UObject/NameTypes.h"
+
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+
 #include "ObjectReplicationBridgeConfig.generated.h"
 
 USTRUCT()
@@ -103,6 +105,20 @@ struct FObjectReplicatedBridgeCriticalClassConfig
 };
 
 USTRUCT()
+struct FObjectReplicationBridgeAsyncLoadingClassConfig
+{
+	GENERATED_BODY()
+
+	/** Path names of classes that want to configure their async loading priority. */
+	UPROPERTY()
+	FName ClassName;
+
+	/** The async loading priority to use for assets reference by instances of a class */
+	UPROPERTY()
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+};
+
+USTRUCT()
 struct FObjectReplicationBridgeTypeStatsConfig
 {
 	GENERATED_BODY()
@@ -135,6 +151,7 @@ public:
 	IRISCORE_API TConstArrayView<FObjectReplicationBridgeDeltaCompressionConfig> GetDeltaCompressionConfigs() const;
 	IRISCORE_API TConstArrayView<FObjectReplicatedBridgeCriticalClassConfig> GetCriticalClassConfigs() const;
 	IRISCORE_API TConstArrayView<FObjectReplicationBridgeTypeStatsConfig> GetTypeStatsConfigs() const;
+	IRISCORE_API TConstArrayView<FObjectReplicationBridgeAsyncLoadingClassConfig> GetAsyncLoadingClassConfigs() const;
 
 	FName GetDefaultSpatialFilterName() const;
 	FName GetRequiredNetDriverChannelClassName() const;
@@ -194,12 +211,17 @@ private:
 	UPROPERTY(Config)
 	FName DefaultSpatialFilterName;
 
+	/** The names of classes that want to configure the priority when async loading packages of replicated references. */
+	UPROPERTY(Config)
+	TArray<FObjectReplicationBridgeAsyncLoadingClassConfig> AsyncLoadingClassConfigs;
+
 	/**
 	 * The name of the channel class required for object replication to work.
 	 */
 	UPROPERTY(Config)
 	FName RequiredNetDriverChannelClassName;
 
+	/** Classes that must be instantiated otherwise we need to disconnect from the session entirely.  */
 	UPROPERTY(Config)
 	TArray<FName> CriticalActorClasses;
 };

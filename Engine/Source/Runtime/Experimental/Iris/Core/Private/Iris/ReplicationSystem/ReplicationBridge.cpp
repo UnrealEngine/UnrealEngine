@@ -1,32 +1,42 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
+
 #include "Containers/ArrayView.h"
+
 #include "HAL/IConsoleManager.h"
-#include "Iris/IrisConfigInternal.h"
+
 #include "Iris/Core/IrisCsv.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
-#include "Net/Core/NetBitArray.h"
-#include "Net/Core/NetHandle/NetHandleManager.h"
-#include "Net/Core/Trace/NetTrace.h"
-#include "Net/Core/Trace/NetDebugName.h"
+#include "Iris/IrisConfigInternal.h"
+
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
+
+#include "Iris/ReplicationSystem/ChangeMaskCache.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
-#include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
+#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Iris/ReplicationSystem/RepTag.h"
 #include "Iris/ReplicationSystem/WorldLocations.h"
-#include "ReplicationOperationsInternal.h"
-#include "Iris/Serialization/ObjectNetSerializer.h"
-#include "Iris/Serialization/NetBitStreamWriter.h"
-#include "Iris/ReplicationSystem/ChangeMaskCache.h"
-#include "Iris/ReplicationSystem/ReplicationWriter.h"
+
+#include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
+
 #include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/ObjectNetSerializer.h"
+
+#include "Net/Core/NetBitArray.h"
+#include "Net/Core/NetHandle/NetHandleManager.h"
+#include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTrace.h"
+
 #include "ReplicationFragmentInternal.h"
+#include "ReplicationOperationsInternal.h"
 
 #define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIris, Category, TEXT("RepBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
 
@@ -333,6 +343,10 @@ void UReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicationBri
 
 		CallDetachInstanceFromRemote(ReferenceToDestroy.GetRefHandle(), DestroyReason, DestroyFlags, NetFactoryId);
 	}
+	else
+	{
+		//$TODO: Need to validate that it's safe if the resolve returns false
+	}
 }
 
 void UReplicationBridge::CallSubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
@@ -418,32 +432,27 @@ void UReplicationBridge::Deinitialize()
 	Groups = nullptr;
 }
 
-UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObject(FNetRefHandle AllocatedHandle, FNetHandle GlobalHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol)
+UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObject(FNetRefHandle AllocatedHandle, FNetHandle GlobalHandle, const UE::Net::Private::FCreateNetObjectParams& Params)
 {
 	check(AllocatedHandle.IsValid() && AllocatedHandle.IsCompleteHandle());
 
-	FNetRefHandle Handle = NetRefHandleManager->CreateNetObject(AllocatedHandle, GlobalHandle, ReplicationProtocol);
+	FNetRefHandle Handle = NetRefHandleManager->CreateNetObject(AllocatedHandle, GlobalHandle, Params);
 
 	if (Handle.IsValid())
 	{
-		UE_NET_TRACE_NETHANDLE_CREATED(Handle, ReplicationProtocol->DebugName, (uint64)ReplicationProtocol->ProtocolIdentifier, 0/*Local*/);
+		UE_NET_TRACE_NETHANDLE_CREATED(Handle, Params.ReplicationProtocol->DebugName, (uint64)Params.ReplicationProtocol->ProtocolIdentifier, 0/*Local*/);
 	}
 
 	return Handle;
 }
 
-UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObject(FNetRefHandle AllocatedHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol)
+UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObjectFromRemote(FNetRefHandle WantedNetHandle, const UE::Net::Private::FCreateNetObjectParams& Params)
 {
-	return InternalCreateNetObject(AllocatedHandle, FNetHandle(), ReplicationProtocol);
-}
-
-UE::Net::FNetRefHandle UReplicationBridge::InternalCreateNetObjectFromRemote(FNetRefHandle WantedNetHandle, const UE::Net::FReplicationProtocol* ReplicationProtocol, UE::Net::FNetObjectFactoryId FactoryId)
-{
-	FNetRefHandle Handle = NetRefHandleManager->CreateNetObjectFromRemote(WantedNetHandle, ReplicationProtocol, FactoryId);
+	FNetRefHandle Handle = NetRefHandleManager->CreateNetObjectFromRemote(WantedNetHandle, Params);
 
 	if (Handle.IsValid())
 	{
-		UE_NET_TRACE_NETHANDLE_CREATED(Handle, ReplicationProtocol->DebugName, (uint64)ReplicationProtocol->ProtocolIdentifier, 1/*Remote*/);
+		UE_NET_TRACE_NETHANDLE_CREATED(Handle, Params.ReplicationProtocol->DebugName, (uint64)Params.ReplicationProtocol->ProtocolIdentifier, 1/*Remote*/);
 	}
 
 	return Handle;
@@ -1029,11 +1038,15 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 
 	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
 
-	const FNetObjectFactoryId NetFactoryId = Parameters.NetFactoryId;
+	const FCreateNetObjectParams CreateNetObjectParams
+	{
+		.NetFactoryId = Parameters.NetFactoryId,
+		.ReplicationProtocol = DestructionInfoProtocol,
+	};
 
 	// Create handle for DestructionInfo to be able to scope destruction infos
 	const FNetObjectGroupHandle LevelGroupHandle = GetLevelGroup(Parameters.Level);
-	FNetRefHandle DestructionInfoHandle = NetRefHandleManager->CreateHandleForDestructionInfo(Handle, DestructionInfoProtocol);
+	FNetRefHandle DestructionInfoHandle = NetRefHandleManager->CreateHandleForDestructionInfo(Handle, CreateNetObjectParams);
 
 	if (LevelGroupHandle.IsValid())
 	{
@@ -1047,7 +1060,7 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 	{
 		.StaticRef = FObjectReferenceCache::MakeNetObjectReference(Handle),
 		.LevelGroupHandle = LevelGroupHandle,
-		.NetFactoryId = NetFactoryId,
+		.NetFactoryId = Parameters.NetFactoryId,
 		.InternalReplicationIndex = InternalReplicationIndex
 	};
 

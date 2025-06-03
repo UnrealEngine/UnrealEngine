@@ -1,14 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectReferenceCache.h"
+
+#include "HAL/IConsoleManager.h"
+
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisMemoryTracker.h"
+
 #include "Iris/IrisConstants.h"
+
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Iris/ReplicationSystem/PendingBatchData.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
-#include "Iris/ReplicationSystem/PendingBatchData.h"
+
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -17,14 +24,17 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/Serialization/QuantizedObjectReference.h"
+
 #include "Iris/Stats/NetStatsContext.h"
+
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
+
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
+
 #include "UObject/Package.h"
-#include "HAL/IConsoleManager.h"
 
 #ifndef UE_NET_VALIDATE_REFERENCECACHE
 #	define UE_NET_VALIDATE_REFERENCECACHE 0
@@ -69,9 +79,6 @@ FAutoConsoleVariableRef CVarIrisAsyncLoadingFailAllLoads(TEXT("net.Iris.AsyncLoa
 
 static bool bIrisEnableRemoveReferenceFallbackPath = true;
 FAutoConsoleVariableRef CVarIrisEnableRemoveReferenceFallbackPath(TEXT("net.iris.ObjectReferenceCache.EnableRemoveReferenceFallbackPath"), bIrisEnableRemoveReferenceFallbackPath, TEXT("Whether to enable the slow fallback path or not when ObjectReferenceCache::RemoveReference is passed a null pointer object."), ECVF_Default);
-
-static int32 IrisAsyncLoadingPriority = 0;
-FAutoConsoleVariableRef CVarIrisAsyncLoadingPriority(TEXT("net.iris.AsyncLoadingPriority"), IrisAsyncLoadingPriority, TEXT("The default priority to use when async loading packages referenced by replicated properties."), ECVF_Default);
 
 
 FObjectReferenceCache::FPendingAsyncLoadRequest::FPendingAsyncLoadRequest(FNetRefHandle InNetRefHandle, double InRequestStartTime)
@@ -914,7 +921,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 				{
 					CacheObjectPtr->bIsPending = true;
 
-					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, RefHandle, false);
+					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, false);
 					UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("GetObjectFromRefHandle: Async loading package. Path: %s, %s"), *ObjectPath, *RefHandle.ToString());
 				}
 				else
@@ -976,7 +983,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			if (ShouldAsyncLoad() && !ResolveContext.bForceSyncLoad && Package->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 			{
 				// Something else is already async loading this package, calling load again will add our callback to the existing load request
-				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, RefHandle, true);
+				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true);
 				UE_LOG(LogIrisReferences, Verbose, TEXT("GetObjectFromRefHandle: Listening to existing async load. Path: %s, NetRefHandle: %s"), *ObjectPath, *RefHandle.ToString());
 			}
 			else if (/*!GbNetCheckNoLoadPackages ||*/ !CacheObjectPtr->bNoLoad)
@@ -1699,7 +1706,7 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 					NetTokenStore->WriteNetToken(Context, NetToken);
 					NetTokenStore->WriteTokenData(Context, NetToken);
 
-					ExportContext->AddExported(NetToken);			
+					ExportContext->AddExported(NetToken);
 				}
 			}
 		}
@@ -1714,6 +1721,8 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 			{
 				Writer.WriteBool(true);
 				WriteFullReference(Context, Reference);
+
+				//UE_LOG(LogIrisReferences, Verbose, TEXT("WritePendingExports for %s : Export[%d] %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 
 #if UE_NET_IRIS_CSV_STATS
 				++CountExports;
@@ -1747,8 +1756,9 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 	return EWriteExportsResult::NoExports;
 }
 
-bool FObjectReferenceCache::ReadExports(FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports)
+bool FObjectReferenceCache::ReadExports(const FNetRefHandle& NetObjectHandle, FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports, EIrisAsyncLoadingPriority& OutIrisAsyncLoadingPriority)
 {
+	check(MustBeMappedExports);
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 
 	// Read NetToken exports
@@ -1789,13 +1799,13 @@ bool FObjectReferenceCache::ReadExports(FNetSerializationContext& Context, TArra
 
 	if (!Context.HasErrorOrOverflow())
 	{
-		ReadMustBeMappedExports(Context, MustBeMappedExports);
+		ReadMustBeMappedExports(NetObjectHandle, Context, MustBeMappedExports, OutIrisAsyncLoadingPriority);
 	}
 
 	return !Context.HasErrorOrOverflow();
 }
 
-bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& Context, FInternalNetRefIndex ObjectIndex,TArrayView<const FNetObjectReference> ExportsView) const
+bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& Context, FInternalNetRefIndex ObjectIndex, TArrayView<const FNetObjectReference> ExportsView) const
 {
 	FNetBitStreamWriter& Writer = *Context.GetBitStreamWriter();
 	FNetExportContext* ExportContext = Context.GetExportContext();
@@ -1808,6 +1818,11 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 		uint32 CountExports = 0;
 #endif
 
+		const EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = NetRefHandleManager->GetIrisAsyncLoadingPriority(ObjectIndex);
+
+		// Only write the loading priority before the first reference
+		bool bHasWrittenPriority = false;
+
 		for (const FNetObjectReference& Reference : ExportsView)
 		{
 			const FNetRefHandle Handle = Reference.GetRefHandle();
@@ -1816,13 +1831,28 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 			{
 				UE_NET_TRACE_OBJECT_SCOPE(Handle, *Context.GetBitStreamWriter(), Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 				Writer.WriteBool(true);
+
+				if (!bHasWrittenPriority)
+				{
+					bHasWrittenPriority = true;
+					Writer.WriteBits((uint32)IrisAsyncLoadingPriority, GetIrisAsyncLoadingPriorityBits());
+				}
+
 				WriteNetRefHandle(Context, Handle);
+
+#if UE_NET_IRIS_CSV_STATS
+				UE_LOG(LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. MustBeMapped[%d] %s (%s)"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, *GetNameSafe(CachedObject->Object.Get()), *Handle.ToString());
+#endif
 
 #if UE_NET_IRIS_CSV_STATS
 				++CountExports;
 #endif
 			}
 		}
+
+#if UE_NET_IRIS_CSV_STATS
+		UE_CLOG(CountExports>0, LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. Wrote %d exports with priority: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, LexToString(IrisAsyncLoadingPriority));
+#endif
 
 		// $TODO: This should be a separate state, as MustBeMapped is not really an export, just a list of important exports
 		UE_NET_IRIS_STATS_ADD_COUNT_FOR_OBJECT(Context.GetNetStatsContext(), WriteExports, ObjectIndex, CountExports);
@@ -1834,12 +1864,19 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 	return !Writer.IsOverflown();
 }
 
-void FObjectReferenceCache::ReadMustBeMappedExports(FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports)
+void FObjectReferenceCache::ReadMustBeMappedExports(const FNetRefHandle& NetObjectHandle, FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports, EIrisAsyncLoadingPriority& OutIrisAsyncLoadingPriority)
 {
+	check(MustBeMappedExports);
+
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 
 	bool bHasExportsToRead = Reader.ReadBool(); 
 	UE_NET_TRACE_SCOPE(MustBeMappedExports, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+
+	if (bHasExportsToRead)
+	{	
+		OutIrisAsyncLoadingPriority = static_cast<EIrisAsyncLoadingPriority>(Reader.ReadBits(GetIrisAsyncLoadingPriorityBits()));
+	}
 
 	while (bHasExportsToRead && !Context.HasErrorOrOverflow())
 	{
@@ -1849,11 +1886,12 @@ void FObjectReferenceCache::ReadMustBeMappedExports(FNetSerializationContext& Co
 
 		bHasExportsToRead = Reader.ReadBool();
 
-		if (MustBeMappedExports)
-		{
-			MustBeMappedExports->Add(MustBeMappedHandle);
-		}
+		UE_LOG(LogIrisReferences, VeryVerbose, TEXT("ReadMustBeMappedExports for %s. MustBeMapped[%d] %s"), *NetObjectHandle.ToString(), MustBeMappedExports->Num(), *MustBeMappedHandle.ToString());
+
+		MustBeMappedExports->Add(MustBeMappedHandle);
 	}
+
+	UE_CLOG(MustBeMappedExports->Num() > 0, LogIrisReferences, VeryVerbose, TEXT("ReadMustBeMappedExports for %s. Read %d references with priority: %s"), *NetObjectHandle.ToString(), MustBeMappedExports->Num(), LexToString(OutIrisAsyncLoadingPriority));
 }
 
 FString FObjectReferenceCache::DescribeObjectReference(const FNetObjectReference Ref, const FNetObjectResolveContext& ResolveContext)
@@ -1976,9 +2014,18 @@ void FObjectReferenceCache::ValidateAsyncLoadingPackage(FCachedNetObjectReferenc
 //#endif
 }
 
-void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& CacheObject, FName PackagePath, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading)
+void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& CacheObject, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading)
 {
 	LLM_SCOPE_BYTAG(Iris);
+
+	const bool bIsPrioritySet = AsyncLoadingPriority != INDEX_NONE;
+	if (!bIsPrioritySet)
+	{
+		ensureMsgf(false, TEXT("AsyncLoadingPriorty wasn't set in the ResolveContext. Using default value as fallback"));
+		AsyncLoadingPriority = ConvertAsyncLoadingPriority(EIrisAsyncLoadingPriority::Default);
+	}
+
+	UE_LOG(LogIrisReferences, Verbose, TEXT("StartAsyncLoadingPackage for %s: Package: %s (Async loading priority: %d)"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *PackagePath.ToString(), AsyncLoadingPriority);
 
 	// Need timer?
 	FPendingAsyncLoadRequest LoadRequest(RefHandle, ReplicationSystem->GetElapsedTime());
@@ -2018,7 +2065,7 @@ void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& 
 				{
 					AsyncPackageCallback(PackageName, Package, Result);
 				}),
-			IrisAsyncLoadingPriority
+			AsyncLoadingPriority
 		);
 	}
 }

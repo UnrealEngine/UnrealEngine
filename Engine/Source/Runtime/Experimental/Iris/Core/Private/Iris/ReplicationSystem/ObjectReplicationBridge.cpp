@@ -21,26 +21,29 @@
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Trace/NetDebugName.h"
 
+#include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
+#include "Iris/ReplicationState/ReplicationStateUtil.h"
+
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
+#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ObjectPollFrequencyLimiter.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
+#include "Iris/ReplicationSystem/Polling/ObjectPoller.h"
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentInternal.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
-#include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
-#include "Iris/ReplicationState/ReplicationStateUtil.h"
-#include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
-#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
-#include "Iris/ReplicationSystem/NetObjectFactory.h"
-#include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/RepTag.h"
-#include "Iris/ReplicationSystem/Polling/ObjectPoller.h"
+
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -91,7 +94,7 @@ static FAutoConsoleVariableRef CVarEnableForceNetUpdate(
 	TEXT("net.Iris.EnableForceNetUpdate"),
 	bEnableForceNetUpdate,
 	TEXT("When true the system only allows ForceNetUpdate to skip the poll frequency of objects. When false any MarkDirty object will be immediately polled.")
-);
+	);
 
 #if UE_BUILD_SHIPPING
 static int32 GInvalidLocationWarnings = 0; // don't check OOB locations in Shipping
@@ -418,11 +421,18 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 		return FNetRefHandle::GetInvalid();
 	}
 
-	IRIS_PROFILER_PROTOCOL_NAME(ReplicationProtocol->DebugName->Name);		
+	IRIS_PROFILER_PROTOCOL_NAME(ReplicationProtocol->DebugName->Name);
+
+	const FCreateNetObjectParams CreateNetObjectParams
+	{
+		.NetFactoryId = NetFactoryId,
+		.IrisAsyncLoadingPriority = GetClassIrisAsyncLoadingPriority(Instance->GetClass()),
+		.ReplicationProtocol = ReplicationProtocol,
+	};
 
 	// Create NetHandle and bind instance
 	FNetHandle NetHandle = FNetHandleManager::GetOrCreateNetHandle(Instance);
-	FNetRefHandle RefHandle = InternalCreateNetObject(AllocatedRefHandle, NetHandle, ReplicationProtocol);
+	FNetRefHandle RefHandle = InternalCreateNetObject(AllocatedRefHandle, NetHandle, CreateNetObjectParams);
 
 	if (!RefHandle.IsValid())
 	{
@@ -1055,21 +1065,26 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		FIrisDelegates::GetCriticalErrorDetectedDelegate().Broadcast(ReplicationSystem);
 
 		OnProtocolMismatchDetected(WantedNetHandle);
+		return FReplicationBridgeCreateNetRefHandleResult();
 	}
-	else
+	
+	// Create NetHandle
+	const FCreateNetObjectParams CreateNetObjectParams
 	{
-		// Create NetHandle
-		FNetRefHandle Handle = InternalCreateNetObjectFromRemote(WantedNetHandle, ReplicationProtocol, FactoryId);
-		CreateResult.NetRefHandle = Handle;
-		if (Handle.IsValid())
-		{
-			RegisterRemoteInstance(Handle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
+		.NetFactoryId = FactoryId,
+		.ReplicationProtocol = ReplicationProtocol,
+	};
 
-			// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
-			(void)InstanceProtocol.Release();
+	FNetRefHandle Handle = InternalCreateNetObjectFromRemote(WantedNetHandle, CreateNetObjectParams);
+	CreateResult.NetRefHandle = Handle;
+	if (Handle.IsValid())
+	{
+		RegisterRemoteInstance(Handle, InstancePtr, ReplicationProtocol, InstanceProtocol.Get(), Context.ConnectionId);
 
-			Factory->PostInstantiation(UNetObjectFactory::FPostInstantiationContext{ .Instance = InstancePtr, .Header = Header.Get(), .ConnectionId = Context.ConnectionId });
-		}
+		// Release instance protocol from the uniquePtr as it is now successfully bound to the handle
+		(void)InstanceProtocol.Release();
+
+		Factory->PostInstantiation(UNetObjectFactory::FPostInstantiationContext{ .Instance = InstancePtr, .Header = Header.Get(), .ConnectionId = Context.ConnectionId });
 	}
 
 	return CreateResult;
@@ -1900,6 +1915,23 @@ bool UObjectReplicationBridge::FindOrCachePollFrequency(const UClass* Class, flo
 	return false;
 }
 
+EIrisAsyncLoadingPriority UObjectReplicationBridge::GetClassIrisAsyncLoadingPriority(const UClass* Class)
+{
+	const FName ClassName = GetConfigClassPathName(Class);
+	
+	//$IRIS TODO: Add a passive cache of classes we looked up here
+	for (const UClass* ClassToFind = Class; ClassToFind != nullptr; ClassToFind = ClassToFind->GetSuperClass())
+	{
+		const FName ClassToFindName = GetConfigClassPathName(ClassToFind);
+		if (const EIrisAsyncLoadingPriority* AsyncLoadingPriority = ClassesIrisAsyncLoadingPriority.Find(ClassToFindName))
+		{
+			return *AsyncLoadingPriority;
+		}
+	}
+
+	return EIrisAsyncLoadingPriority::Default;
+}
+
 FName UObjectReplicationBridge::GetConfigClassPathName(const UClass* Class)
 {
 	if (FName* CachedPathName = ConfigClassPathNameCache.Find(Class))
@@ -2215,6 +2247,7 @@ void UObjectReplicationBridge::LoadConfig()
 	ClassesWithPrioritizer.Empty();
 	ClassesWithDeltaCompression.Empty();
 	ClassesFlaggedCritical.Empty();
+	ClassesIrisAsyncLoadingPriority.Empty();
 
 	// Reset PathNameCache
 	ConfigClassPathNameCache.Empty();
@@ -2307,6 +2340,7 @@ void UObjectReplicationBridge::LoadConfig()
 			ClassesFlaggedCritical.Add(CriticalClassConfig.ClassName, CriticalClassConfig.bDisconnectOnProtocolMismatch);
 		}
 	}
+
 	// Load TypeStats settings
 	{
 		for (const FObjectReplicationBridgeTypeStatsConfig& TypeStatsConfig : BridgeConfig->GetTypeStatsConfigs())
@@ -2318,6 +2352,14 @@ void UObjectReplicationBridge::LoadConfig()
 			}
 			
 			ClassesWithTypeStats.Add(TypeStatsConfig.ClassName, TypeStatsConfig.TypeStatsName);
+		}
+	}
+
+	// Async loading priority
+	{
+		for (const FObjectReplicationBridgeAsyncLoadingClassConfig& AsyncLoadingConfig : BridgeConfig->GetAsyncLoadingClassConfigs())
+		{
+			ClassesIrisAsyncLoadingPriority.Add(AsyncLoadingConfig.ClassName, AsyncLoadingConfig.IrisAsyncLoadingPriority);
 		}
 	}
 }

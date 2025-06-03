@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+
+#include "HAL/IConsoleManager.h"
+
+namespace UE::Net::Private
+{
+	static int32 IrisDefaultAsyncLoadingPriority = 0;
+	static FAutoConsoleVariableRef CVarIrisDefaultAsyncLoadingPriority(
+		TEXT("net.iris.AsyncLoading.DefaultPriority"),
+		IrisDefaultAsyncLoadingPriority,
+		TEXT("The default priority to use when async loading packages referenced by replicated properties.")
+		);
+
+	static int32 IrisHighAsyncLoadingPriority = 50;
+	static FAutoConsoleVariableRef CVarIrisHighAsyncLoadingPriority(
+		TEXT("net.iris.AsyncLoading.HighPriority"),
+		IrisHighAsyncLoadingPriority,
+		TEXT("The high priority value to use when async loading packages referenced by replicated properties.")
+		);
+
+	static int32 IrisVeryHighAsyncLoadingPriority = 100;
+	static FAutoConsoleVariableRef CVarIrisVeryHighAsyncLoadingPriority(
+		TEXT("net.iris.AsyncLoading.VeryHighPriority"),
+		IrisVeryHighAsyncLoadingPriority,
+		TEXT("The very high priority value to use when async loading packages referenced by replicated properties.")
+		);
+
+}
+
+TAsyncLoadPriority ConvertAsyncLoadingPriority(EIrisAsyncLoadingPriority IrisPriority)
+{
+	switch(IrisPriority)
+	{
+		case EIrisAsyncLoadingPriority::High:
+		{
+			return UE::Net::Private::IrisHighAsyncLoadingPriority;
+		} break;
+
+		case EIrisAsyncLoadingPriority::VeryHigh:
+		{
+			return UE::Net::Private::IrisVeryHighAsyncLoadingPriority;
+		} break;
+
+		default:
+		{
+			return UE::Net::Private::IrisDefaultAsyncLoadingPriority;
+		} break;
+	}
+}

@@ -5,12 +5,17 @@
 #include "ChunkedDataStreamCommon.h"
 #include "Containers/Array.h"
 #include "Containers/RingBuffer.h"
+
 #include "Iris/DataStream/DataStream.h"
+
 #include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStream.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCacheFwd.h"
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
 #include "Iris/Serialization/IrisPackageMapExportUtil.h"
 #include "Iris/Serialization/NetExportContext.h"
+
 #include "Net/Core/NetToken/NetTokenExportContext.h"
 
 namespace UE::Net::Private
@@ -29,6 +34,7 @@ public:
 	{
 		FIrisPackageMapExportsQuantizedType QuantizedExports;
 		TArray<FNetRefHandle> MustBeMappedReferences;
+		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 
 		~FReferencesForImport()
 		{
@@ -73,7 +79,7 @@ public:
 
 	bool ProcessExportPayload(FNetSerializationContext& Context, FRecvQueueEntry& Entry);
 	void AssemblePayloadsPendingAssembly(UE::Net::FNetSerializationContext& Context);
-	bool TryResolveUnresolvedMustBeMappedReferences(TArray<FNetRefHandle>& MustBeMappedReferences);
+	bool TryResolveUnresolvedMustBeMappedReferences(TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority IrisAsyncLoadingPriority);
 	UChunkedDataStream::EDispatchResult DispatchReceivedPayload(TFunctionRef<void(TConstArrayView64<uint8>)> DispatchPayloadFunction);
 	UChunkedDataStream::EDispatchResult DispatchReceivedPayloads(TFunctionRef<void(TConstArrayView64<uint8>)> DispatchPayloadFunction);
 

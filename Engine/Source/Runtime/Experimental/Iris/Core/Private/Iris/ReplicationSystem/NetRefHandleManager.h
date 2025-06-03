@@ -2,20 +2,28 @@
 
 #pragma once
 
-#include "CoreTypes.h"
 #include "Containers/Array.h"
-#include "Containers/Map.h"
 #include "Containers/ArrayView.h"
-#include "Net/Core/NetBitArray.h"
-#include "Net/Core/NetHandle/NetHandle.h"
-#include "Iris/IrisConstants.h"
+#include "Containers/Map.h"
+
+#include "CoreTypes.h"
+
+#include "Delegates/Delegate.h"
+
 #include "Iris/Core/NetChunkedArray.h"
+
+#include "Iris/IrisConstants.h"
+
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
-#include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetDependencyData.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+
+#include "Net/Core/NetBitArray.h"
+#include "Net/Core/NetHandle/NetHandle.h"
+
 #include "UObject/ObjectPtr.h"
-#include "Delegates/Delegate.h"
 
 class FReferenceCollector;
 namespace UE::Net
@@ -26,6 +34,8 @@ namespace UE::Net
 	namespace Private
 	{
 		class FReplicationProtocolManager;
+
+		struct FCreateNetObjectParams;
 	}
 }
 
@@ -88,6 +98,9 @@ public:
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
+
+		/** The async loading priority for references collected from this object */
+		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 
 		union
 		{
@@ -153,10 +166,10 @@ public:
 	FNetRefHandle AllocateNetRefHandle(bool bIsStatic);
 
 	// Create local Net Object
-	FNetRefHandle CreateNetObject(FNetRefHandle WantedHandle, FNetHandle GlobalHandle, const FReplicationProtocol* ReplicationProtocol);
+	FNetRefHandle CreateNetObject(FNetRefHandle WantedHandle, FNetHandle GlobalHandle, const FCreateNetObjectParams& Params);
 
 	// Create NetObject on request from remote
-	FNetRefHandle CreateNetObjectFromRemote(FNetRefHandle WantedHandle, const FReplicationProtocol* ReplicationProtocol, FNetObjectFactoryId FactoryId);
+	FNetRefHandle CreateNetObjectFromRemote(FNetRefHandle WantedHandle, const FCreateNetObjectParams& Params);
 
 	// Attach Instance protocol to handle
 	// Instance can be null, we only track the Instance for legacy support
@@ -171,7 +184,7 @@ public:
 	// Creates a DestructionInfo Handle which is used to replicate persistently destroyed static objects when late joining or streaming in levels with static objects that already has been destroyed
 	// Returns a new handle used to replicate the destruction info, and adds a cross-reference to the original handle being destroyed if that still exists 
 	// Handle is a reference to an already replicated Handle that is about to be destroyed
-	FNetRefHandle CreateHandleForDestructionInfo(FNetRefHandle Handle, const FReplicationProtocol* DestroydObjectProtocol);
+	FNetRefHandle CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params);
 	
 	void DestroyNetObject(FNetRefHandle Handle);
 
@@ -189,6 +202,8 @@ public:
 	inline const uint8* GetReplicatedObjectStateBufferNoCheck(FInternalNetRefIndex InternalObjectIndex) const { return ReplicatedObjectStateBuffers[InternalObjectIndex]; }
 	inline uint8* GetReplicatedObjectStateBufferNoCheck(FInternalNetRefIndex InternalObjectIndex) { return ReplicatedObjectStateBuffers[InternalObjectIndex]; }
 	inline const TNetChunkedArray<uint8*>& GetReplicatedObjectStateBuffers() const { return ReplicatedObjectStateBuffers; }
+
+	inline EIrisAsyncLoadingPriority GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex) const;
 
 	/** Verify a handle against internal handle. A handle is valid if it matches internal storage. */
 	inline bool IsValidNetRefHandle(FNetRefHandle Handle) const;
@@ -374,7 +389,8 @@ private:
 
 	void InitNetBitArray(FNetBitArray* NetBitArray);
 
-	FInternalNetRefIndex InternalCreateNetObject(const FNetRefHandle NetRefHandle, const FNetHandle GlobalHandle, const FReplicationProtocol* ReplicationProtocol);
+	FInternalNetRefIndex InternalCreateNetObject(const FNetRefHandle NetRefHandle, const FNetHandle GlobalHandle, const FCreateNetObjectParams& Params);
+
 	void InternalDestroyNetObject(FInternalNetRefIndex InternalIndex);
 
 	/** Clear the status of all internal bit arrays when an internal index is put back in the free list */
@@ -561,6 +577,19 @@ FNetRefHandle FNetRefHandleManager::GetCompleteNetRefHandle(FNetRefHandle Incomp
 	{
 		return FNetRefHandle::GetInvalid();
 	}
+}
+
+EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex) const
+{
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
+	
+	// If it's a subobject, take the priority of the RootObject
+	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	{
+		return GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex).IrisAsyncLoadingPriority;
+	}
+
+	return ObjectData.IrisAsyncLoadingPriority;
 }
 
 bool FNetRefHandleManager::IsValidNetRefHandle(FNetRefHandle Handle) const

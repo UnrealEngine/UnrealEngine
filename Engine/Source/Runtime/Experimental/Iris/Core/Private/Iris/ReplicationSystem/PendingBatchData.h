@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 
 namespace UE::Net::Private
 {
@@ -56,6 +58,9 @@ struct FPendingBatchData
 	
 	// Incremented every time we try to process queued batches, reset each time we output warning.
 	int32 PendingBatchTryProcessCount = 0;
+
+	// The async loading priority of the object stored in the queued batch
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 };
 
 struct FPendingBatches

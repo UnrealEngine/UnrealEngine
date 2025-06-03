@@ -42,3 +42,8 @@ TConstArrayView<FObjectReplicationBridgeTypeStatsConfig> UObjectReplicationBridg
 {
 	return MakeArrayView(TypeStatsConfigs);
 }
+
+TConstArrayView<FObjectReplicationBridgeAsyncLoadingClassConfig> UObjectReplicationBridgeConfig::GetAsyncLoadingClassConfigs() const
+{
+	return MakeArrayView(AsyncLoadingClassConfigs);
+}

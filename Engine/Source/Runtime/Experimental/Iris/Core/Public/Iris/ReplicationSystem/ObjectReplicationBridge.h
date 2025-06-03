@@ -359,6 +359,9 @@ protected:
 	 */
 	IRISCORE_API bool GetClassPollFrequency(const UClass* Class, float& OutPollPeriod) const;
 
+	/** Find the configured async loading priority for a given class.  Will return EIrisAsyncLoadingPriority::Default if no class config exist */
+	IRISCORE_API EIrisAsyncLoadingPriority GetClassIrisAsyncLoadingPriority(const UClass* Class);
+
 	/** Returns true if the class is considered critical and we force a disconnection if a protocol mismatch prevents instances of this class from replicating. */
 	IRISCORE_API bool IsClassCritical(const UClass* Class);
 
@@ -514,6 +517,9 @@ private:
 
 	// Classes that may force a disconnection when a protocol mismatch is detected.
 	TMap<FName, bool> ClassesFlaggedCritical;
+
+	// Classes that have an async loading priority
+	TMap<FName, EIrisAsyncLoadingPriority> ClassesIrisAsyncLoadingPriority;
 
 	// Type stats
 	TMap<FName, FName> ClassesWithTypeStats;

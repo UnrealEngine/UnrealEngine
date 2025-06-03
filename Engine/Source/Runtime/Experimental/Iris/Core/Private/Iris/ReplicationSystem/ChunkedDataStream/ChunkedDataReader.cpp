@@ -147,7 +147,7 @@ ON_SCOPE_EXIT
 		const uint32 ReturnPos = ExportsReader.GetPosBits();
 		ExportsReader.Seek(ReturnPos + ExportsOffset);
 
-		if (!ObjectReferenceCache->ReadExports(SubContext, &Entry.References->MustBeMappedReferences))
+		if (!ObjectReferenceCache->ReadExports(FNetRefHandle::GetInvalid(), SubContext, &Entry.References->MustBeMappedReferences, Entry.References->IrisAsyncLoadingPriority))
 		{
 			return false;
 		}
@@ -266,7 +266,7 @@ void FChunkedDataReader::AssemblePayloadsPendingAssembly(UE::Net::FNetSerializat
 	}
 }
 
-bool FChunkedDataReader::TryResolveUnresolvedMustBeMappedReferences(TArray<FNetRefHandle>& MustBeMappedReferences)
+bool FChunkedDataReader::TryResolveUnresolvedMustBeMappedReferences(TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority IrisAsyncLoadingPriority)
 {
 	// Resolve
 	TArray<FNetRefHandle> Unresolved;
@@ -274,6 +274,12 @@ bool FChunkedDataReader::TryResolveUnresolvedMustBeMappedReferences(TArray<FNetR
 
 	Unresolved.Reserve(MustBeMappedReferences.Num());
 	QueuedObjectsToTrack.SetNum(MustBeMappedReferences.Num());
+
+	ResolveContext.AsyncLoadingPriority = ConvertAsyncLoadingPriority(IrisAsyncLoadingPriority);
+	ON_SCOPE_EXIT
+	{
+		ResolveContext.AsyncLoadingPriority = INDEX_NONE;
+	};
 
 	// Try to resolve references
 	for (FNetRefHandle Handle : MustBeMappedReferences)
@@ -330,7 +336,7 @@ UChunkedDataStream::EDispatchResult FChunkedDataReader::DispatchReceivedPayload(
 	const bool bProcessReferences = Entry.References.IsValid();
 	if (bProcessReferences)
 	{					
-		if (ObjectReferenceCache->ShouldAsyncLoad() && !TryResolveUnresolvedMustBeMappedReferences(Entry.References->MustBeMappedReferences))
+		if (ObjectReferenceCache->ShouldAsyncLoad() && !TryResolveUnresolvedMustBeMappedReferences(Entry.References->MustBeMappedReferences, Entry.References->IrisAsyncLoadingPriority))
 		{
 			// Wait for async loading to complete if we have any mustbemapped entries
 			UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("Waiting for %d MustBeMapped references to be resolvable"), Entry.References->MustBeMappedReferences.Num());
