@@ -17,20 +17,30 @@ struct FPropertyChangedEvent;
 UENUM(BlueprintType)
 enum EFunctionInputType : int
 {
-	FunctionInput_Scalar,
-	FunctionInput_Vector2,
-	FunctionInput_Vector3,
-	FunctionInput_Vector4,
-	FunctionInput_Texture2D,
-	FunctionInput_TextureCube,
-	FunctionInput_Texture2DArray,
-	FunctionInput_VolumeTexture,
-	FunctionInput_StaticBool,
-	FunctionInput_MaterialAttributes,
-	FunctionInput_TextureExternal,
-	FunctionInput_Bool,
-	FunctionInput_Substrate,
-	FunctionInput_MAX,
+	FunctionInput_Scalar UMETA(DisplayName = "Scalar"),
+	FunctionInput_Vector2 UMETA(DisplayName = "Vector2"),
+	FunctionInput_Vector3 UMETA(DisplayName = "Vector3"),
+	FunctionInput_Vector4 UMETA(DisplayName = "Vector4"),
+	FunctionInput_Texture2D UMETA(DisplayName = "Texture2D"),
+	FunctionInput_TextureCube UMETA(DisplayName = "TextureCube"),
+	FunctionInput_Texture2DArray UMETA(DisplayName = "Texture2DArray"),
+	FunctionInput_VolumeTexture UMETA(DisplayName = "VolumeTexture"),
+	FunctionInput_StaticBool UMETA(DisplayName = "StaticBool"),
+	FunctionInput_MaterialAttributes UMETA(DisplayName = "MaterialAttributes"),
+	FunctionInput_TextureExternal UMETA(DisplayName = "TextureExternal"),
+	FunctionInput_Bool UMETA(DisplayName = "Bool"),
+	FunctionInput_Substrate UMETA(DisplayName = "Substrate"),
+	FunctionInput_MAX UMETA(DisplayName = "NULL"),
+};
+#define EXPECTED_NUM_INPUT_TYPES 13
+
+/** Supported input types */
+UENUM()
+enum EBlendInputRelevance : int
+{
+	General,
+	Top,
+	Bottom
 };
 
 UCLASS(hidecategories=object, MinimalAPI)
@@ -72,6 +82,10 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	/** Controls where the input is displayed relative to the other inputs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpression)
 	int32 SortPriority;
+
+	/** Marks that this input is necessary for blend function use **/
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionFunctionInput)
+	TEnumAsByte<enum EBlendInputRelevance> BlendInputRelevance = EBlendInputRelevance::General;
 
 	UE_DEPRECATED(5.6, "bCompilingFunctionPreview has been deprecated.")
 	UPROPERTY(transient, meta = (DeprecatedProperty, DeprecationMessage = "bCompilingFunctionPreview has been removed from function inputs and has no functional usage, it has been replaced by automatic state tracking between function calls."))
@@ -118,11 +132,13 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	/** Generate the Id for this input. */
 	ENGINE_API void ConditionallyGenerateId(bool bForce);
 
+	ENGINE_API static FString GetInputTypeDisplayName(EFunctionInputType InputType);
+	ENGINE_API static EMaterialValueType GetMaterialTypeFromInputType(EFunctionInputType InputType);
+	ENGINE_API static EFunctionInputType GetInputTypeFromMaterialType(EMaterialValueType MaterialType);
 #if WITH_EDITOR
 	/** Validate InputName.  Must be called after InputName is changed to prevent duplicate inputs. */
 	ENGINE_API void ValidateName();
 #endif // WITH_EDITOR
-
 
 private:
 #if WITH_EDITOR

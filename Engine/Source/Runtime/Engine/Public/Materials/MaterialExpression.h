@@ -363,6 +363,7 @@ class UMaterialExpression : public UObject
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	virtual bool IsStaticExpression() const { return false; }
 	virtual bool CanUserDeleteExpression() const { return true; }
 
 	/** Find the property that is associated with the input pin. */

@@ -159,93 +159,100 @@ void FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(const struct FAssetDa
 
 bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAssetData, FMaterialLayersFunctions* LayerFunction, EMaterialParameterAssociation MaterialType, int32 Index)
 {
-	bool ShouldAssetBeFilteredOut = false;
+	bool bShouldAssetBeFilteredOut = true;
+
 	const FName FilterTag = FName(TEXT("MaterialFunctionUsage"));
-	const FName BaseTag = FName(TEXT("Base"));
 	FAssetDataTagMapSharedView::FFindTagResult MaterialFunctionUsage = InAssetData.TagsAndValues.FindTag(FilterTag);
-
-	FName BaseClassName;
-	FName InstanceClassName;
-
-	FString CompareString;
 	if (MaterialFunctionUsage.IsSet())
 	{
+		static const UEnum* FunctionUsageEnum = StaticEnum<EMaterialFunctionUsage>();
+		if (!FunctionUsageEnum)
+		{
+			return bShouldAssetBeFilteredOut;
+		}
+
+		const FName BaseTag = FName(TEXT("Base"));
 		FAssetDataTagMapSharedView::FFindTagResult Base = InAssetData.TagsAndValues.FindTag(BaseTag);
+		FSoftObjectPath AssetPath = LayerFunction->LayerStackCache != nullptr && Base.IsSet() ? FSoftObjectPath(Base.GetValue()) : InAssetData.ToSoftObjectPath();
 
-		FString BaseString;
-		FString DiscardString;
-		FString CleanString;
-		if (Base.IsSet())
-		{
-			BaseString = Base.GetValue();
-			BaseString.Split(".", &DiscardString, &CleanString);
-			CleanString.Split("'", &CleanString, &DiscardString);
-		}
-		else
-		{
-			CleanString = InAssetData.AssetName.ToString();
-		}
-
-		FString LeftPath;
 		FString RightPath;
-		bool bShouldFilter = false;
+		bool bLegacyShouldRestrict = false;
 		switch (MaterialType)
 		{
 		case EMaterialParameterAssociation::LayerParameter:
 		{
-			CompareString = "MaterialLayer";
-			if (LayerFunction->Layers[Index] != nullptr)
+			if (MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::Default) 
+				|| MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::MaterialLayer))
 			{
-				RightPath = LayerFunction->Layers[Index]->GetBaseFunction()->GetFName().ToString();
-				if (RightPath.IsEmpty())
+				//If we are using the new layer stack node, we only need to ensure whether the asset is usable.
+				if (LayerFunction->LayerStackCache)
 				{
-					RightPath = LayerFunction->Layers[Index]->GetFName().ToString();
+					bShouldAssetBeFilteredOut = !LayerFunction->LayerStackCache->AvailableLayerPaths.Contains(AssetPath);
+				}
+				else
+				{
+					bShouldAssetBeFilteredOut = false;
+					bLegacyShouldRestrict = LayerFunction->EditorOnly.RestrictToLayerRelatives[Index];
+					if (bLegacyShouldRestrict && LayerFunction->Layers[Index] != nullptr)
+					{
+						RightPath = LayerFunction->Layers[Index]->GetBaseFunction()->GetFName().ToString();
+						if (RightPath.IsEmpty())
+						{
+							RightPath = LayerFunction->Layers[Index]->GetFName().ToString();
+						}
+					}
 				}
 			}
-			bShouldFilter = LayerFunction->EditorOnly.RestrictToLayerRelatives[Index];
-			BaseClassName = UMaterialFunctionMaterialLayer::StaticClass()->GetFName();
-			InstanceClassName = UMaterialFunctionMaterialLayerInstance::StaticClass()->GetFName();
+			break;
 		}
-		break;
 		case EMaterialParameterAssociation::BlendParameter:
 		{
-			CompareString = "MaterialLayerBlend";
-			if (LayerFunction->Blends[Index] != nullptr)
+			if (MaterialFunctionUsage.GetValue() == FunctionUsageEnum->GetNameStringByValue((int64)EMaterialFunctionUsage::MaterialLayerBlend))
 			{
-				RightPath = LayerFunction->Blends[Index]->GetBaseFunction()->GetFName().ToString();
-				if (RightPath.IsEmpty())
+				if (LayerFunction->LayerStackCache)
 				{
-					RightPath = LayerFunction->Blends[Index]->GetFName().ToString();
+					bShouldAssetBeFilteredOut = !LayerFunction->LayerStackCache->AvailableBlendPaths.Contains(AssetPath);
+				}
+				else
+				{
+					bShouldAssetBeFilteredOut = false;
+					bLegacyShouldRestrict = LayerFunction->EditorOnly.RestrictToBlendRelatives[Index];
+					if (bLegacyShouldRestrict && LayerFunction->Blends[Index] != nullptr)
+					{
+						RightPath = LayerFunction->Blends[Index]->GetBaseFunction()->GetFName().ToString();
+						if (RightPath.IsEmpty())
+						{
+							RightPath = LayerFunction->Blends[Index]->GetFName().ToString();
+						}
+					}
 				}
 			}
-			bShouldFilter = LayerFunction->EditorOnly.RestrictToBlendRelatives[Index];
-			BaseClassName = UMaterialFunctionMaterialLayerBlend::StaticClass()->GetFName();
-			InstanceClassName = UMaterialFunctionMaterialLayerBlendInstance::StaticClass()->GetFName();
+			break;
 		}
-		break;
 		default:
-		break;
+			break;
 		}
 
-		if (MaterialFunctionUsage.GetValue() != CompareString)
+		if (bLegacyShouldRestrict)
 		{
-
-			ShouldAssetBeFilteredOut = true;
-		}
-		else
-		{
-			bool bSameBase = CleanString == RightPath;
-			if (!RightPath.IsEmpty() && !bSameBase && bShouldFilter)
+			FString BaseString;
+			FString DiscardString;
+			FString CleanString;
+			if (Base.IsSet())
 			{
-				ShouldAssetBeFilteredOut = true;
+				BaseString = Base.GetValue();
+				BaseString.Split(".", &DiscardString, &CleanString);
+				CleanString.Split("'", &CleanString, &DiscardString);
 			}
+			else
+			{
+				CleanString = InAssetData.AssetName.ToString();
+			}
+
+			bShouldAssetBeFilteredOut = CleanString != RightPath;
 		}
 	}
-	else
-	{
-		ShouldAssetBeFilteredOut = true;
-	}
-	return ShouldAssetBeFilteredOut;
+	return bShouldAssetBeFilteredOut;
 }
 
 FReply FMaterialPropertyHelpers::OnClickedSaveNewMaterialInstance(UMaterialInterface* Parent, UObject* EditorObject)

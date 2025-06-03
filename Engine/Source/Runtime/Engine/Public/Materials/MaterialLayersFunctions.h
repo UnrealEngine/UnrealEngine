@@ -399,6 +399,12 @@ struct FMaterialLayersFunctionsRuntimeGraphCache
 #endif
 };
 
+struct FMaterialLayerStackFunctionsCache
+{
+	//Helper struct for managing available layers and blends across parent/instance materials utilising the LayerStack node.
+	TArray<FSoftObjectPath> AvailableLayerPaths;
+	TArray<FSoftObjectPath> AvailableBlendPaths;
+};
 
 USTRUCT()
 struct FMaterialLayersFunctionsRuntimeData
@@ -417,12 +423,17 @@ struct FMaterialLayersFunctionsRuntimeData
 
 	mutable TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> RuntimeGraphCache;
 
+	// In multiple locations there are const references to this runtime data/it's children, 
+	// so this mutable entry is required to ensure we can keep available layers/blend up to date across all instances.
+	mutable TSharedPtr<FMaterialLayerStackFunctionsCache> LayerStackCache;
+
 	FMaterialLayersFunctionsRuntimeData() = default;
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
 		, Tree(Rhs.Tree)
 		, RuntimeGraphCache(Rhs.RuntimeGraphCache)
+		, LayerStackCache(Rhs.LayerStackCache)
 	{}
 
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctions& Rhs) = delete;
@@ -433,6 +444,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		Blends = Rhs.Blends;
 		Tree = Rhs.Tree;
 		RuntimeGraphCache = Rhs.RuntimeGraphCache;
+		LayerStackCache = Rhs.LayerStackCache;
 		return *this;
 	}
 
@@ -446,6 +458,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		Blends.Empty();
 		Tree.Empty();
 		RuntimeGraphCache.Reset();
+		LayerStackCache.Reset();
 	}
 
 	FORCEINLINE bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
@@ -455,6 +468,16 @@ struct FMaterialLayersFunctionsRuntimeData
 		)
 		{
 			return false;
+		}
+
+		if (LayerStackCache || Other.LayerStackCache)
+		{
+			if (!LayerStackCache || !Other.LayerStackCache 
+				|| LayerStackCache->AvailableLayerPaths != Other.LayerStackCache->AvailableLayerPaths
+				|| LayerStackCache->AvailableBlendPaths != Other.LayerStackCache->AvailableBlendPaths)
+			{
+				return false;
+			}
 		}
 		return true;
 	}

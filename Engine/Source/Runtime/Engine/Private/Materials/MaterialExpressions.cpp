@@ -8,6 +8,7 @@
 #include "Misc/MessageDialog.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Internationalization/LocKeyFuncs.h"
 #include "UObject/NaniteResearchStreamObjectVersion.h"
@@ -24,8 +25,9 @@
 #include "MaterialShared.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialExpressionLayerStack.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
@@ -149,7 +151,6 @@
 #include "Materials/MaterialExpressionLogarithm10.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMax.h"
-#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionModulo.h"
@@ -6629,9 +6630,8 @@ EMaterialValueType UMaterialExpressionSetMaterialAttributes::GetInputValueType(i
 	{
 		InputType = MCT_MaterialAttributes;
 	}
-	else
+	else if(InputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX && InputIndex < AttributeSetTypes.Num() + 1)
 	{
-		ensure(InputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX && InputIndex < AttributeSetTypes.Num() + 1);
 		InputType = FMaterialAttributeDefinitionMap::GetValueType(AttributeSetTypes[InputIndex - 1]);
 		if (InputType == MCT_ShadingModel)
 		{
@@ -7437,8 +7437,6 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 
 		if (ValidateLayerConfiguration(nullptr, bReportErrors))
 		{
-
-
 			// Initialize layer function callers
 			for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 			{
@@ -7553,13 +7551,32 @@ void UMaterialExpressionMaterialAttributeLayers::OverrideLayerGraph(const FMater
 	}
 }
 
+
+void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...)
+{
+	TStringBuilder<256> Builder;
+	Builder.Append(TEXT("LayerValidation:"));
+	va_list Args;
+	va_start(Args, Format);
+	const TCHAR* ErrorMsg = Builder.AppendV(Format, Args).GetData();
+	va_end(Args);
+
+	if (Compiler)
+	{
+		Compiler->Errorf(ErrorMsg);
+	}
+	else
+	{
+		UE_LOG(LogMaterial, Warning, TEXT("%s"), ErrorMsg);
+	}
+}
+
 bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors)
 {
-#define COMPILER_OR_LOG_ERROR(Format, ...)								\
-	if (bReportErrors)													\
-	{																	\
-		if (Compiler) { Compiler->Errorf(Format, ##__VA_ARGS__); }		\
-		else { UE_LOG(LogMaterial, Warning, Format, ##__VA_ARGS__); }	\
+#define COMPILER_OR_LOG_ERROR(Format, ...)				\
+	if (bReportErrors)									\
+	{													\
+		LogError(Compiler, Format, ##__VA_ARGS__);		\
 	}
 
 	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
@@ -7596,7 +7613,7 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 			{
 				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
 				Layer->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
-				if (InputExpressions.Num() > 1)
+				if (InputExpressions.Num() > AcceptableNumLayerMAInputs)
 				{
 					COMPILER_OR_LOG_ERROR(TEXT("Layer %i, %s, must have one MaterialAttributes input only."), LayerIndex, *Layer->GetName());
 					bIsValid = false;
@@ -7634,7 +7651,7 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
 				Blend->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
 
-				if (Substrate::IsMaterialLayeringSupportEnabled() ? InputExpressions.Num() < 2 : InputExpressions.Num() != 2)
+				if (Substrate::IsMaterialLayeringSupportEnabled() ? InputExpressions.Num() < AcceptableNumBlendMAInputs : InputExpressions.Num() != AcceptableNumBlendMAInputs)
 				{
 					COMPILER_OR_LOG_ERROR(TEXT("Blend %i, %s, must have two MaterialAttributes inputs."), BlendIndex, *Blend->GetName());
 					bIsValid = false;
@@ -7869,10 +7886,7 @@ EMaterialValueType UMaterialExpressionMaterialAttributeLayers::GetInputValueType
 }
 #endif // WITH_EDITOR
 
-
-// -----
 #if WITH_EDITOR
-
 int32 UMaterialExpressionFloatToUInt::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	if (!Input.GetTracedInput().Expression)
@@ -13843,6 +13857,8 @@ void UMaterialFunction::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 #if WITH_EDITOR
 	if (Ar.UEVer() < VER_UE4_FLIP_MATERIAL_COORDS)
 	{
@@ -14707,39 +14723,7 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 		}
 		else
 		{
-			// Material layers must have a single MA input and output only
-			for (UMaterialExpression* Expression : GetExpressions())
-			{
-				if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
-				{
-					++NumInputs;
-					if (NumInputs > 1 || !InputExpression->IsResultMaterialAttributes(0))
-					{
-						Compiler->Errorf(TEXT("Layer graphs only support a single material attributes input."));
-						bHasValidOutput = false;
-					}
-				}
-				else if (UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(Expression))
-				{
-					++NumOutputs;
-					if (NumOutputs > 1 || !OutputExpression->IsResultMaterialAttributes(0))
-					{
-						Compiler->Errorf(TEXT("Layer graphs only support a single material attributes output."));
-						bHasValidOutput = false;
-					}
-				}
-				else if (UMaterialExpressionMaterialAttributeLayers* RecursiveLayer = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
-				{
-					Compiler->Errorf(TEXT("Layer graphs do not support layers within layers."));
-						bHasValidOutput = false;
-				}
-			}
-
-			if ( NumInputs > 1 || NumOutputs < 1)
-			{
-				Compiler->Errorf(TEXT("Layer graphs require a single material attributes output and optionally, a single material attributes input."));
-				bHasValidOutput = false;
-			}
+			bHasValidOutput = UMaterialExpressionLayerStack::ValidateFunctionForLayerUsage(Compiler, this);
 		}
 	}
 	else if (GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
@@ -14789,39 +14773,7 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 		}
 		else
 		{
-			// Material layer blends can have up to two MA inputs and single MA output only
-			for (UMaterialExpression* Expression : GetExpressions())
-			{
-				if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
-				{
-					++NumInputs;
-					if (NumInputs > 2 || !InputExpression->IsResultMaterialAttributes(0))
-					{
-						Compiler->Errorf(TEXT("Layer blend graphs only support two material attributes inputs."));
-						bHasValidOutput = false;
-					}
-				}
-				else if (UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(Expression))
-				{
-					++NumOutputs;
-					if (NumOutputs > 1 || !OutputExpression->IsResultMaterialAttributes(0))
-					{
-						Compiler->Errorf(TEXT("Layer blend graphs only support a single material attributes output."));
-						bHasValidOutput = false;
-					}
-				}
-				else if (UMaterialExpressionMaterialAttributeLayers* RecursiveLayer = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
-				{
-					Compiler->Errorf(TEXT("Layer blend graphs do not support layers within layers."));
-						bHasValidOutput = false;
-				}
-			}
-
-			if (NumOutputs < 1)
-			{
-				Compiler->Errorf(TEXT("Layer blend graphs can have up to two material attributes inputs and a single output."));
-				bHasValidOutput = false;
-			}
+			bHasValidOutput = UMaterialExpressionLayerStack::ValidateFunctionForBlendUsage(Compiler, this);
 		}
 	}
 #endif
@@ -15104,6 +15056,63 @@ bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 }
 
 #endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialFunctionMaterialLayerBlend
+///////////////////////////////////////////////////////////////////////////////
+void UMaterialFunctionMaterialLayerBlend::PostLoad()
+{
+	Super::PostLoad();
+#if WITH_EDITORONLY_DATA
+	const int32 FortMainVer = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (FortMainVer < FFortniteMainBranchObjectVersion::MaterialFunctionBlendTopBottomInputEnum)
+	{
+		/**
+		* This code takes the legacy blend nodes which were based on an unreliable method of node generation
+		* and converts it to assign designated blend input enum types which explicitly defines whether the input node
+		* is relevant to the top or the bottom attributes input. No other inputs need updating as legacy blends have
+		* a strict rule of only 2 inputs exactly.
+		*/
+		bool TopAssigned = false;
+		bool BottomAssigned = false;
+
+		TArray<TObjectPtr<UMaterialExpression>>& BlendExpressions = GetExpressionCollection().Expressions;
+		for (UMaterialExpression* Expression : BlendExpressions)
+		{
+			UMaterialExpressionFunctionInput* InputNode = Cast<UMaterialExpressionFunctionInput>(Expression);
+			if (!InputNode)
+			{
+				continue;
+			}
+
+			if (InputNode->InputType == FunctionInput_MaterialAttributes)
+			{
+				if (!TopAssigned && InputNode->InputName == TopMaterialBlendInputName)
+				{
+					InputNode->BlendInputRelevance = EBlendInputRelevance::Top;
+					TopAssigned = true;
+				}
+				if (!BottomAssigned && InputNode->InputName == BottomMaterialBlendInputName)
+				{
+					InputNode->BlendInputRelevance = EBlendInputRelevance::Bottom;
+					BottomAssigned = true;
+				}
+
+				//Historical Blends likely only have 2 inputs anyway so early out.
+				if (TopAssigned && BottomAssigned)
+				{
+					break;
+				}
+			}
+		}
+
+		if (!TopAssigned || !BottomAssigned)
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("Legacy Material Layer Blend Function \"%s\" has renamed Top and Bottom input nodes. Please manually set BlendInputRelevance on these nodes to their relative type."), *GetFullName());
+		}
+	}
+#endif
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialFunctionInstance
@@ -16768,6 +16777,9 @@ bool FMaterialLayersFunctions::ResolveParent(const FMaterialLayersFunctionsRunti
 	TArray<int32> ParentLayerIndices;
 
 	ResolvedLayers.Empty();
+	
+	//Ensure we retain the layer stack cache before we do anything else (only applies for LayerStack node usage, otherwise null and inconsequential).
+	ResolvedLayers.LayerStackCache = ParentRuntime.LayerStackCache;
 
 	bool bHasUninitializedLinks = false;
 	for (int32 LayerIndex = 0; LayerIndex < Runtime.Layers.Num(); ++LayerIndex)
@@ -18138,6 +18150,86 @@ void UMaterialExpressionFunctionInput::ConditionallyGenerateId(bool bForce)
 	}
 }
 
+FString UMaterialExpressionFunctionInput::GetInputTypeDisplayName(EFunctionInputType InputType)
+{
+	static const UEnum* FunctionInputEnum = StaticEnum<EFunctionInputType>();
+	return FunctionInputEnum->GetDisplayNameTextByValue((int64)InputType).ToString();
+}
+
+EMaterialValueType UMaterialExpressionFunctionInput::GetMaterialTypeFromInputType(EFunctionInputType InputType)
+{
+	static_assert(FunctionInput_MAX == EXPECTED_NUM_INPUT_TYPES, "Number of expected Function Input types is incorrect. Need to update");
+	switch (InputType)
+	{
+	case FunctionInput_Scalar:
+		return MCT_Float;
+	case FunctionInput_Vector2:
+		return MCT_Float2;
+	case FunctionInput_Vector3:
+		return MCT_Float3;
+	case FunctionInput_Vector4:
+		return MCT_Float4;
+	case FunctionInput_Texture2D:
+		return MCT_Texture2D;
+	case FunctionInput_TextureCube:
+		return MCT_TextureCube;
+	case FunctionInput_Texture2DArray:
+		return MCT_Texture2DArray;
+	case FunctionInput_TextureExternal:
+		return MCT_TextureExternal;
+	case FunctionInput_VolumeTexture:
+		return MCT_VolumeTexture;
+	case FunctionInput_StaticBool:
+		return MCT_StaticBool;
+	case FunctionInput_Bool:
+		return MCT_Bool;
+	case FunctionInput_MaterialAttributes:
+		return MCT_MaterialAttributes;
+	case FunctionInput_Substrate:
+		return MCT_Substrate;
+	default:
+		return MCT_Unknown;
+	}
+}
+
+EFunctionInputType UMaterialExpressionFunctionInput::GetInputTypeFromMaterialType(EMaterialValueType MaterialType)
+{
+	static_assert(FunctionInput_MAX == EXPECTED_NUM_INPUT_TYPES, "Number of expected Function Input types is incorrect. Need to update");
+	switch (MaterialType)
+	{
+	case MCT_Float:
+	case MCT_Float1:
+		return FunctionInput_Scalar;
+	case MCT_Float2:
+		return FunctionInput_Vector2;
+	case MCT_Float3:
+		return FunctionInput_Vector3;
+	case MCT_Float4:
+		return FunctionInput_Vector4;
+	case MCT_Texture:
+	case MCT_Texture2D:
+		return FunctionInput_Texture2D;
+	case MCT_TextureCube:
+		return FunctionInput_TextureCube;
+	case MCT_Texture2DArray:
+		return FunctionInput_Texture2DArray;
+	case MCT_TextureExternal:
+		return FunctionInput_TextureExternal;
+	case MCT_VolumeTexture:
+		return FunctionInput_VolumeTexture;
+	case MCT_StaticBool:
+		return FunctionInput_StaticBool;
+	case MCT_Bool:
+		return FunctionInput_Bool;
+	case MCT_MaterialAttributes:
+		return FunctionInput_MaterialAttributes;
+	case MCT_Substrate:
+		return FunctionInput_Substrate;
+	default:
+		return FunctionInput_MAX;
+	}
+}
+
 #if WITH_EDITOR
 void UMaterialExpressionFunctionInput::ValidateName()
 {
@@ -18287,37 +18379,7 @@ FSubstrateOperator* UMaterialExpressionFunctionInput::SubstrateGenerateMaterialT
 
 EMaterialValueType UMaterialExpressionFunctionInput::GetInputValueType(int32 InputIndex)
 {
-	switch (InputType)
-	{
-	case FunctionInput_Scalar:
-		return MCT_Float;
-	case FunctionInput_Vector2:
-		return MCT_Float2;
-	case FunctionInput_Vector3:
-		return MCT_Float3;
-	case FunctionInput_Vector4:
-		return MCT_Float4;
-	case FunctionInput_Texture2D:
-		return MCT_Texture2D;
-	case FunctionInput_TextureCube:
-		return MCT_TextureCube;
-	case FunctionInput_Texture2DArray:
-		return MCT_Texture2DArray;
-	case FunctionInput_TextureExternal:
-		return MCT_TextureExternal;
-	case FunctionInput_VolumeTexture:
-		return MCT_VolumeTexture;
-	case FunctionInput_StaticBool:
-		return MCT_StaticBool;
-	case FunctionInput_Bool:
-		return MCT_Bool;
-	case FunctionInput_MaterialAttributes:
-		return MCT_MaterialAttributes;
-	case FunctionInput_Substrate:
-		return MCT_Substrate;
-	default:
-		return MCT_Unknown;
-	}
+	return GetMaterialTypeFromInputType(InputType);
 }
 
 EMaterialValueType UMaterialExpressionFunctionInput::GetOutputValueType(int32 OutputIndex)

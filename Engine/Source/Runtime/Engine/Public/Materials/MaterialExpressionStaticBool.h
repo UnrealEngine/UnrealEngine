@@ -25,7 +25,7 @@ class UMaterialExpressionStaticBool : public UMaterialExpression
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override {return MCT_StaticBool;}
-
+	virtual bool IsStaticExpression() const override { return true; }
 #endif
 	//~ End UMaterialExpression Interface
 };

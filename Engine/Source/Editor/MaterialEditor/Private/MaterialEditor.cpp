@@ -102,6 +102,7 @@
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialParameterCollection.h"
 
 #include "MaterialGraphNode_Knot.h"
@@ -942,8 +943,9 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 						{
 							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputTop);
 							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = TEXT("Top Layer");
+							BaseAttributesInput->InputName = TopMaterialBlendInputName;
 							BaseAttributesInput->bUsePreviewValueAsDefault = true;
+							BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Top;
 						}
 
 						UMaterialExpression* InputBottom = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 200), false, true);
@@ -951,8 +953,9 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 						{
 							UMaterialExpressionFunctionInput* BaseAttributesInput = Cast<UMaterialExpressionFunctionInput>(InputBottom);
 							BaseAttributesInput->InputType = FunctionInput_MaterialAttributes;
-							BaseAttributesInput->InputName = TEXT("Bottom Layer");
+							BaseAttributesInput->InputName = BottomMaterialBlendInputName;
 							BaseAttributesInput->bUsePreviewValueAsDefault = true;
+							BaseAttributesInput->BlendInputRelevance = EBlendInputRelevance::Bottom;
 						}
 						if (GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
 						{
@@ -3075,118 +3078,9 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 		{
 			continue;
 		}
-
-		if (MaterialFunction && ExpressionPreviewMaterial)
-		{
-			bool bHasValidOutput = true;
-			int32 NumInputs = 0;
-			int32 NumOutputs = 0;
-			// For Material Layers
-
-			if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
-			{
-				// Material layers must have a single MA input and output only
-				for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
-				{
-					if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
-					{
-						++NumInputs;
-						if (NumInputs > 1 || !InputExpression->IsResultMaterialAttributes(0))
-						{
-							CompileErrors.Add(TEXT("Layer graphs only support a single material attributes input."));
-							FailingExpression.Add(nullptr);
-						}
-					}
-					else if (UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(Expression))
-					{
-						++NumOutputs;
-						if (NumOutputs > 1 || !OutputExpression->IsResultMaterialAttributes(0))
-						{
-							CompileErrors.Add(TEXT("Layer graphs only support a single material attributes output."));
-							FailingExpression.Add(nullptr);
-						}
-					}
-					else if (UMaterialExpressionMaterialAttributeLayers* RecursiveLayer = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
-					{
-						CompileErrors.Add(TEXT("Layer graphs do not support layers within layers."));
-						FailingExpression.Add(nullptr);
-					}
-				}
-
-				if (NumInputs > 1 || NumOutputs < 1)
-				{
-					CompileErrors.Add(TEXT("Layer graphs require a single material attributes output and optionally, a single material attributes input."));
-					FailingExpression.Add(nullptr);
-				}
-			}
-			else if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
-			{
-				// Material layer blends can have two MA inputs and single MA output only
-				for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
-				{
-					if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
-					{
-						++NumInputs;
-						if (NumInputs > 2 || !InputExpression->IsResultMaterialAttributes(0))
-						{
-							CompileErrors.Add(TEXT("Layer blend graphs only support two material attributes inputs."));
-							FailingExpression.Add(nullptr);
-						}
-					}
-					else if (UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(Expression))
-					{
-						++NumOutputs;
-						if (NumOutputs > 1 || !OutputExpression->IsResultMaterialAttributes(0))
-						{
-							CompileErrors.Add(TEXT("Layer blend graphs only support a single material attributes output."));
-							FailingExpression.Add(nullptr);
-						}
-					}
-					else if (UMaterialExpressionMaterialAttributeLayers* RecursiveLayer = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
-					{
-						CompileErrors.Add(TEXT("Layer blend graphs do not support layers within layers."));
-						FailingExpression.Add(nullptr);
-					}
-				}
-
-				if (NumOutputs < 1)
-				{
-					CompileErrors.Add(TEXT("Layer blend graphs can have up to two material attributes inputs and a single output."));
-					FailingExpression.Add(nullptr);
-				}
-			}
-			else
-			{
-				// Add a compile error message for functions missing an output
-				FMaterialResource* CurrentResource = ExpressionPreviewMaterial->GetMaterialResource(FeatureLevel);
-				if (CurrentResource)
-				{
-					CompileErrors = CurrentResource->GetCompileErrors();
-					FailingExpression = CurrentResource->GetErrorExpressions();
-				}
-
-				bool bFoundFunctionOutput = false;
-				for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
-				{
-					if (MaterialExpression->IsA(UMaterialExpressionFunctionOutput::StaticClass()))
-					{
-						bFoundFunctionOutput = true;
-						break;
-					}
-				}
-
-				if (!bFoundFunctionOutput)
-				{
-					CompileErrors.Add(TEXT("Missing a function output"));
-					FailingExpression.Add(nullptr);
-				}
-			}
-		}
-		else
-		{
-			CompileErrors = MaterialResource->GetCompileErrors();
-			FailingExpression = MaterialResource->GetErrorExpressions();
-		}
+		
+		CompileErrors = MaterialResource->GetCompileErrors();
+		FailingExpression = MaterialResource->GetErrorExpressions();
 
 		// Only show general info if there are no errors and stats are enabled - Stats show for Materials, layers and blends
 		if (CompileErrors.Num() == 0 && (!MaterialFunction || MaterialFunction->GetMaterialFunctionUsage() != EMaterialFunctionUsage::Default))
