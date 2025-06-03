@@ -95,8 +95,9 @@ namespace ProjectLauncher
 	class FLaunchProfileTreeData : public TSharedFromThis<FLaunchProfileTreeData>
 	{
 	public:
-		// construction
+		// construction/destruction
 		UE_API FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder);
+		UE_API ~FLaunchProfileTreeData();
 
 		// node creation
 		UE_API FLaunchProfileTreeNode& AddHeading( FText InName );

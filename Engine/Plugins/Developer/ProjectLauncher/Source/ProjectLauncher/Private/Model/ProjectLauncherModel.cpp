@@ -332,10 +332,13 @@ namespace ProjectLauncher
 		AllProfiles.Add(Profile);
 	}
 
+	extern void RemoveExtensionInstancesForProfile( const ILauncherProfileRef& Profile );
 
 
 	void FModel::HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile)
 	{
+		RemoveExtensionInstancesForProfile(Profile);
+
 		AllProfiles.Remove(Profile);
 
 		if (Profile == SelectedProfile)

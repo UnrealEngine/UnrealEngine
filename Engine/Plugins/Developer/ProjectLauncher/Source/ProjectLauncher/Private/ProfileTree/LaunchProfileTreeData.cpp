@@ -34,11 +34,13 @@ namespace ProjectLauncher
 
 		if (InProfile.IsValid())
 		{
-			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, InTreeBuilder);
+			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel);
 
 			bHasAnyMenuExtensions = false;
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 			{
+				ExtensionInstance->GetPropertyChangedDelegate().AddRaw(TreeBuilder, &ILaunchProfileTreeBuilder::OnPropertyChanged );
+
 				if (ExtensionInstance->HasCustomExtensionMenu())
 				{
 					bHasAnyMenuExtensions = true;
@@ -46,6 +48,15 @@ namespace ProjectLauncher
 			}
 		}
 	}
+
+	FLaunchProfileTreeData::~FLaunchProfileTreeData()
+	{
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			ExtensionInstance->GetPropertyChangedDelegate().RemoveAll(TreeBuilder);
+		}
+	}
+
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( FText InName )
 	{

@@ -6,12 +6,15 @@
 #include "ProfileTree/LaunchProfileTreeData.h"
 #include "ILauncherProfile.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Delegates/Delegate.h"
 
 #define UE_API PROJECTLAUNCHER_API
 
 namespace ProjectLauncher
 {
 	class FLaunchExtension;
+
+	typedef TMulticastDelegate<void()> FPropertyChangedDelegate;
 
 	/**
 	 * Base class for a launch extension instance.
@@ -30,7 +33,6 @@ namespace ProjectLauncher
 		struct FArgs
 		{
 			ILauncherProfileRef Profile;
-			ILaunchProfileTreeBuilder* TreeBuilder;
 			TSharedRef<FModel> Model;
 			TSharedRef<FLaunchExtension> Extension;
 		};
@@ -90,6 +92,11 @@ namespace ProjectLauncher
 		 * Get the extension that instantiated us
 		 */
 		inline TSharedRef<FLaunchExtension> GetExtension() const { return Extension; }
+
+		/**
+		 * Get the property changed delegate that will be called when an extension changes the profile
+		 */
+		inline FPropertyChangedDelegate& GetPropertyChangedDelegate() { return PropertyChangedDelegate; }
 
 	protected:
 
@@ -237,7 +244,10 @@ namespace ProjectLauncher
 		 */
 		UE_API FString GetConfigKeyName( EConfig Config, const TCHAR* Name ) const;
 
-
+		/**
+		 * Signal to any listeners that a property in the profile has changed
+		 */
+		void BroadcastPropertyChanged() const;
 
 	private:
 		UE_API bool IsParameterGroup( const FString& InParameter ) const;
@@ -245,9 +255,9 @@ namespace ProjectLauncher
 
 
 		ILauncherProfileRef Profile;
-		ILaunchProfileTreeBuilder* TreeBuilder;
 		TSharedRef<FModel> Model;
 		TSharedRef<FLaunchExtension> Extension;
+		FPropertyChangedDelegate PropertyChangedDelegate;
 
 		friend class FLaunchProfileTreeNode;
 		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
@@ -270,13 +280,6 @@ namespace ProjectLauncher
 		virtual ~FLaunchExtension() = default;
 
 		/**
-		 * Create an instance of the launch extension for the given profile
-		 *
-		 * @returns: new instance, or null if it isn't appropriate
-		 */
-		virtual TSharedPtr<FLaunchExtensionInstance> CreateInstanceForProfile( FLaunchExtensionInstance::FArgs& InArgs ) = 0;
-
-		/**
 		 * Returns the debug name for this extension
 		 */
 		virtual const TCHAR* GetInternalName() const = 0;
@@ -291,11 +294,19 @@ namespace ProjectLauncher
 		 * Instantiate all compatible extensions
 		 * 
 		 * @param InProfile the current profile 
-		 * @param InTreeBuilder the active tree builder
 		 * @param InModel helper class
 		 * @returns array of all compatible extensions
 		 */
-		static UE_API TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder );
+		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel );
+
+
+	private:
+		/**
+		 * Create an instance of the launch extension for the given profile - called internally by CreateExtensionInstancesForProfile
+		 *
+		 * @returns: new instance, or null if it isn't appropriate
+		 */
+		virtual TSharedPtr<FLaunchExtensionInstance> CreateInstanceForProfile( FLaunchExtensionInstance::FArgs& InArgs ) = 0;
 	};
 
 

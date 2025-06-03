@@ -2,7 +2,6 @@
 
 #include "Extension/LaunchExtension.h"
 #include "Model/ProjectLauncherModel.h"
-#include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 #include "HAL/CriticalSection.h"
@@ -19,6 +18,7 @@
 namespace ProjectLauncher
 {
 	static TArray<TSharedPtr<FLaunchExtension>> GExtensions;
+	static TMap<ILauncherProfilePtr, TArray<TSharedPtr<FLaunchExtensionInstance>>> GExtensionInstances;
 	static FCriticalSection GExtensionsCS;
 
 
@@ -37,25 +37,19 @@ namespace ProjectLauncher
 
 	void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel )
 	{
-		// take a snapshot of the extension list
-		TArray<TSharedPtr<FLaunchExtension>> Extensions;
+		// take a snapshot of the extension instances for this profile
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
 		{
 			FScopeLock Lock(&GExtensionsCS);
-			Extensions = GExtensions;
+			if (GExtensionInstances.Contains(InProfile))
+			{
+				ExtensionInstances = GExtensionInstances[InProfile];
+			}
 		}
 
 
-		for (TSharedPtr<FLaunchExtension> Extension : Extensions)
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 		{
-			// instantiate the extension and apply the extension variables
-			FLaunchExtensionInstance::FArgs Args
-			{
-				.Profile = InProfile,
-				.TreeBuilder = nullptr,
-				.Model = InModel,
-				.Extension = Extension.ToSharedRef(),
-			};
-			TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = Extension->CreateInstanceForProfile(Args);
 			if (ExtensionInstance.IsValid())
 			{
 				// apply variable substitutions
@@ -82,10 +76,19 @@ namespace ProjectLauncher
 	}
 
 
-
-
-	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder )
+	void RemoveExtensionInstancesForProfile( const ILauncherProfileRef& Profile )
 	{
+		FScopeLock Lock(&GExtensionsCS);
+		GExtensionInstances.Remove(Profile.ToSharedPtr());
+	}
+
+
+
+	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel )
+	{
+		// make sure the extensions for this profile haven't been created already
+		check(!GExtensionInstances.Contains(InProfile.ToSharedPtr()));
+
 		// take a snapshot of the extension list
 		TArray<TSharedPtr<FLaunchExtension>> Extensions;
 		{
@@ -100,7 +103,6 @@ namespace ProjectLauncher
 			FLaunchExtensionInstance::FArgs Args
 			{
 				.Profile = InProfile,
-				.TreeBuilder = InTreeBuilder,
 				.Model = InModel,
 				.Extension = Extension.ToSharedRef(),
 			};
@@ -112,6 +114,11 @@ namespace ProjectLauncher
 			}
 		}
 
+		// record the extension instances for the this profile
+		{
+			FScopeLock Lock(&GExtensionsCS);
+			GExtensionInstances.Add(InProfile.ToSharedPtr(), Result);
+		}
 		return Result;
 	}
 
@@ -127,7 +134,6 @@ namespace ProjectLauncher
 
 	FLaunchExtensionInstance::FLaunchExtensionInstance( FArgs& InArgs )
 		: Profile(InArgs.Profile)
-		, TreeBuilder(InArgs.TreeBuilder)
 		, Model(InArgs.Model)
 		, Extension(InArgs.Extension)
 	{
@@ -380,7 +386,7 @@ namespace ProjectLauncher
 	void FLaunchExtensionInstance::SetCommandLine( const FString& CommandLine )
 	{
 		Profile->SetAdditionalCommandLineParameters(CommandLine);
-		TreeBuilder->OnPropertyChanged();
+		BroadcastPropertyChanged();
 	}
 
 	FName FLaunchExtensionInstance::GetLaunchPlatformName() const
@@ -436,7 +442,7 @@ namespace ProjectLauncher
 			{
 				Profile->GetCustomStringProperties().Add(KeyName, Value);
 			}
-			TreeBuilder->OnPropertyChanged();
+			BroadcastPropertyChanged();
 		}
 		else
 		{
@@ -457,7 +463,7 @@ namespace ProjectLauncher
 			{
 				Profile->GetCustomBoolProperties().Add(KeyName, Value);
 			}
-			TreeBuilder->OnPropertyChanged();
+			BroadcastPropertyChanged();
 		}
 		else
 		{
@@ -486,6 +492,11 @@ namespace ProjectLauncher
 
 		checkNoEntry();
 		return Name;
+	}
+
+	void FLaunchExtensionInstance::BroadcastPropertyChanged() const
+	{
+		PropertyChangedDelegate.Broadcast();
 	}
 }
 
