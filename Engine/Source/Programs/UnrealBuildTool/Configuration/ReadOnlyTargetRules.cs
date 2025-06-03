@@ -403,6 +403,8 @@ namespace UnrealBuildTool
 
 		public bool bPreferThinLTO => Inner.bPreferThinLTO;
 
+		public bool bThinLTODistributed => Inner.bThinLTODistributed;
+
 		public bool bCompressDebugFile => Inner.bCompressDebugFile;
 
 		public bool bPGOProfile => Inner.bPGOProfile;

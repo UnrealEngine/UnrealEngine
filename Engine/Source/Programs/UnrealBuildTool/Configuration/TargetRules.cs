@@ -2052,6 +2052,14 @@ namespace UnrealBuildTool
 		public string? ThinLTOCachePruningArguments { get; set; }
 
 		/// <summary>
+		/// When ThinLTO is enabled we use distributed linking if supported
+		/// This can save a lot of time for large binaries
+		/// </summary>
+		[CommandLine("-ThinLTODistributed")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bThinLTODistributed { get; set; }
+
+		/// <summary>
 		/// Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 		/// </summary>
 		[CommandLine("-PGOProfile", Value = "true")]

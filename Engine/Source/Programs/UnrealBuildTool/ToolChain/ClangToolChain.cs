@@ -69,6 +69,11 @@ namespace UnrealBuildTool
 		EnableThinLTO = 1 << 8,
 
 		/// <summary>
+		/// Enable thin LTO
+		/// </summary>
+		ThinLTODistributed = 1 << 9,
+
+		/// <summary>
 		/// Enable tuning of debug info for LLDB
 		/// </summary>
 		TuneDebugInfoForLLDB = 1 << 10,
