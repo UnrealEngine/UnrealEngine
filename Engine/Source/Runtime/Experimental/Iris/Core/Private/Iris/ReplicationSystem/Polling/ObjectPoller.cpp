@@ -40,11 +40,11 @@ namespace CVars
 		TEXT("Enable conditional profiler scopes for polling. Useful to see exactly what properties gets polled in cpu profiler..")
 	);
 
-	static int32 GNumPollingTasks = 8;
+	static int32 GNumPollingTasks = 32;
 	static FAutoConsoleVariableRef CvarNumPollingTasks(
 		TEXT("net.Iris.NumPollingTasks"),
 		GNumPollingTasks,
-		TEXT("Number of Tasks that will be created to poll dirty objects in a single frame")
+		TEXT("Number of Tasks that will be created to poll dirty objects in a single frame. Setting to 0 will run Polling Synchronously instead.")
 	);
 
 	static int32 GNumWordsPerChunk = 16;
@@ -227,7 +227,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 	const uint32 BitsPerChunk = CVars::GNumWordsPerChunk * FNetBitArray::WordBitCount;
 	const bool bEachTaskHasAChunkOfWork = (BitsPerChunk * NumPollingTasks) < ObjectsConsideredForPolling.GetNumBits();
 	
-	if (ReplicationSystemInternal->AreParallelTasksAllowed() && bEachTaskHasAChunkOfWork)
+	if (ReplicationSystemInternal->AreParallelTasksAllowed() && bEachTaskHasAChunkOfWork && NumPollingTasks > 0)
 	{
 		ReplicationSystemInternal->StartParallelPhase();
 
