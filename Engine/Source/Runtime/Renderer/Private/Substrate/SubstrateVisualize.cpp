@@ -1002,13 +1002,13 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	{
 		return;
 	}
+	const bool bSubstrateBlendableGBufferEnabled = IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform());
 
 	// Force ShaderPrint on.
 	ShaderPrint::SetEnabled(true);
 	ShaderPrint::RequestSpaceForLines(1024);
 	ShaderPrint::RequestSpaceForCharacters(1024);
 
-	const FRDGTextureDesc MaterialBufferDesc = View.SubstrateViewData.SceneData->MaterialTextureArray->Desc;
 	const FShadingEnergyConservationData ShadingEnergyConservationData = ShadingEnergyConservation::GetData(View);
 
 	FSubstrateSystemInfoCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateSystemInfoCS::FParameters>();
@@ -1058,7 +1058,12 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	} SystemInformation;
 	SystemInformation.CurrentBytesPerPixel = View.SubstrateViewData.SceneData->EffectiveMaxBytesPerPixel;
 	SystemInformation.ProjectMaxBytesPerPixel = GetBytePerPixel(View.GetShaderPlatform());
-	SystemInformation.MaterialBufferAllocationInBytes = MaterialBufferDesc.Extent.X * MaterialBufferDesc.Extent.Y * MaterialBufferDesc.ArraySize * sizeof(uint32);
+	SystemInformation.MaterialBufferAllocationInBytes = 0;
+	if (!bSubstrateBlendableGBufferEnabled)
+	{
+		const FRDGTextureDesc MaterialBufferDesc = View.SubstrateViewData.SceneData->MaterialTextureArray->Desc;
+		SystemInformation.MaterialBufferAllocationInBytes = MaterialBufferDesc.Extent.X * MaterialBufferDesc.Extent.Y * MaterialBufferDesc.ArraySize * sizeof(uint32);
+	}
 	SystemInformation.ViewsMaxBytesPerPixel = View.SubstrateViewData.SceneData->ViewsMaxBytesPerPixel;
 	SystemInformation.CurrentClosuresPerPixel = View.SubstrateViewData.SceneData->EffectiveMaxClosurePerPixel;
 	SystemInformation.ViewsMaxClosuresPerPixel = View.SubstrateViewData.SceneData->ViewsMaxClosurePerPixel;
@@ -1100,7 +1105,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 
 		////////////////////////////////////////////////////////////////////////////////////////////////////
 		AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(ScreenPassSceneColor.Texture, View.ViewRect, ERenderTargetLoadAction::ELoad),
-			[&View, SystemInfoDebugDataToPrint, SystemInformation](FCanvas& Canvas)
+			[&View, SystemInfoDebugDataToPrint, SystemInformation, bSubstrateBlendableGBufferEnabled](FCanvas& Canvas)
 		{
 			Canvas.SetScaledToRenderTarget(true);
 
@@ -1145,7 +1150,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 			PrintS(DrawPosX, DrawPosY, TEXT("General"), Yellow);
 			NewLine();
 			{
-				if (IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))
+				if (bSubstrateBlendableGBufferEnabled)
 				{
 					PrintS(DrawPosX, DrawPosY, TEXT("  Using blendable GBuffer with fixed layout."), DarkYellow);
 					NewLine();
