@@ -21,9 +21,6 @@
 
 namespace UE::RHI::GPUProfiler
 {
-	DECLARE_MULTICAST_DELEGATE(FRHIOnProfileGPU);
-	extern RHI_API FRHIOnProfileGPU OnProfileGPU;
-
 	struct FQueue
 	{
 		enum class EType : uint8
