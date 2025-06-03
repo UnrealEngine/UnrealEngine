@@ -196,7 +196,7 @@ static FAutoConsoleVariableRef CVarDisableLandscapeNaniteGI(
 
 static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheCaptureNaniteLandscape(
 	TEXT("r.LumenScene.SurfaceCache.CaptureNaniteLandscapes"),
-	1,
+	0,
 	TEXT("Whether to use Nanite landscape meshes when capturing landscape Lumen cards."),
 	FConsoleVariableDelegate::CreateStatic(&InvalidateRenderStateForLandscapeNaniteComponents),
 	ECVF_RenderThreadSafe | ECVF_Scalability
