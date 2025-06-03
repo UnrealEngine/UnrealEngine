@@ -13,45 +13,6 @@ struct FIKRetargetRunIKRigOp;
 struct FResolvedBoneChain;
 struct FIKRetargetPelvisMotionOp;
 
-struct FSourceChainIK
-{
-	bool Initialize(const FResolvedBoneChain& InSourceBoneChain, FIKRigLogger& InLog);
-
-	const FResolvedBoneChain* SourceBoneChain;
-	int32 StartBoneIndex = INDEX_NONE;
-	int32 EndBoneIndex = INDEX_NONE;
-	
-	FVector InitialEndPosition = FVector::ZeroVector;
-	FQuat InitialEndRotation = FQuat::Identity;
-	double InvInitialLength = 1.0f;
-
-	// results after encoding...
-	FVector PreviousEndPosition = FVector::ZeroVector;
-	FVector CurrentEndPosition = FVector::ZeroVector;
-	FVector CurrentEndDirectionNormalized = FVector::ZeroVector;
-	FQuat CurrentEndRotation = FQuat::Identity;
-	double CurrentHeightFromGroundNormalized = 0.0f;
-};
-
-struct FTargetChainIK
-{
-	bool Initialize(const FResolvedBoneChain& InTargetBoneChain, FIKRigLogger& InLog);
-
-	const FResolvedBoneChain* TargetBoneChain;
-	int32 BoneIndexA = INDEX_NONE;
-	int32 BoneIndexC = INDEX_NONE;
-	
-	double InitialLength = 1.0f;
-	FVector InitialEndPosition = FVector::ZeroVector;
-	FQuat InitialEndRotation = FQuat::Identity;
-	FVector PrevEndPosition = FVector::ZeroVector;
-};
-
-struct FDecodedIKChain
-{
-	FVector EndEffectorPosition = FVector::ZeroVector;
-	FQuat EndEffectorRotation = FQuat::Identity;
-};
 
 struct FIKChainRetargeter
 {
@@ -61,28 +22,42 @@ struct FIKChainRetargeter
 		const FRetargetIKChainSettings& InSettings,
 		FIKRigLogger& InLog);
 
-	void EncodePose(const TArray<FTransform> &SourceInputGlobalPose);
-	
-	void DecodePose(
-		const FIKRetargetPelvisMotionOp* PelvisMotionOp,
-		const TArray<FTransform>& InGlobalPose);
-	
-	const FDecodedIKChain& GetResults() const { return Results; };
+	const FTransform& GenerateGoalTransform(
+		const FIKRetargetPelvisMotionOp* InPelvisMotionOp,
+		const TArray<FTransform>& InSourceGlobalPose,
+		const TArray<FTransform>& InTargetGlobalPose,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FRetargetSkeleton& InTargetSkeleton);
 
-	const FSourceChainIK& GetSource() const {return Source; };
-
-	const FTargetChainIK& GetTarget() const {return Target; };
+	const FResolvedBoneChain& GetSourceChain() const { return *SourceBoneChain; };
 	
-	const FResolvedBoneChain& GetTargetChain() const { return *Target.TargetBoneChain; };
+	const FResolvedBoneChain& GetTargetChain() const { return *TargetBoneChain; };
 	
 	const FRetargetIKChainSettings* GetSettings() const { return Settings; };
 
+	const FTransform& GetGoalTransform() const {return GoalOutput; }
+
 private:
 
-	FSourceChainIK Source;
-	FTargetChainIK Target;
-	FDecodedIKChain Results;
+	FQuat CalculateGoalRotation(const TArray<FTransform>& InSourceGlobalPose) const;
+
+	FVector CalculateGoalPosition(
+		const FIKRetargetPelvisMotionOp* InPelvisMotionOp,
+		const TArray<FTransform>& InSourceGlobalPose,
+		const TArray<FTransform>& InTargetGlobalPose,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FRetargetSkeleton& InTargetSkeleton) const;
+
+	// cached data
+	FTransform GoalOutput;
+	const FResolvedBoneChain* SourceBoneChain;
+	const FResolvedBoneChain* TargetBoneChain;
 	const FRetargetIKChainSettings* Settings;
+	double InvInitialLengthSource = 1.0f;
+	double InitialTargetChainLength = 1.0f;
+
+	
+	FTransform InitialTargetEndRelativeToSourceEnd;
 };
 
 USTRUCT(BlueprintType)

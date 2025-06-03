@@ -95,18 +95,17 @@ void FIKRetargetPelvisMotionOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	FTransform NewPelvisGlobalTransform;
-	
 	EncodePose(InSourceGlobalPose);
-	DecodePose(NewPelvisGlobalTransform);
+
+	FTransform PelvisGlobal;
+	DecodePose(PelvisGlobal);
 	
 	// update global transforms below root
 	FTargetSkeleton& TargetSkeleton = Processor.GetTargetSkeleton();
-	TargetSkeleton.SetGlobalTransformAndUpdateChildren(Target.BoneIndex, NewPelvisGlobalTransform, TargetSkeleton.OutputGlobalPose);
+	TargetSkeleton.SetGlobalTransformAndUpdateChildren(Target.BoneIndex, PelvisGlobal, TargetSkeleton.OutputGlobalPose);
 
 #if WITH_EDITOR
-	FScopeLock ScopeLock(&DebugDataMutex);
-	DebugPelvisTransform = OutTargetGlobalPose[Target.BoneIndex];
+	CurrentPelvisTransform = PelvisGlobal;
 #endif
 }
 
@@ -236,6 +235,11 @@ FVector FIKRetargetPelvisMotionOp::GetPelvisTranslationOffset() const
 	return Target.PelvisTranslationDelta;
 }
 
+int32 FIKRetargetPelvisMotionOp::GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const
+{
+	return SourceOrTarget == ERetargetSourceOrTarget::Source ? Source.BoneIndex : Target.BoneIndex;
+}
+
 void FIKRetargetPelvisMotionOp::Reset()
 {
 	Source = FPelvisSource();
@@ -329,7 +333,7 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
-	const FTransform PelvisTransform = DebugPelvisTransform * InComponentTransform;
+	const FTransform PelvisTransform = CurrentPelvisTransform * InComponentTransform;
 	const FVector PelvisCircleLocation = PelvisTransform.GetLocation() * FVector(1,1,0);
 	const FLinearColor CircleColor = InEditorState.bIsRootSelected ? InEditorState.MainColor : InEditorState.MainColor * InEditorState.NonSelected;
 

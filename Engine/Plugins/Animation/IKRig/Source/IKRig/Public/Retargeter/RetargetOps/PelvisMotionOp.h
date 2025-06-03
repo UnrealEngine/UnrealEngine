@@ -157,6 +157,8 @@ struct FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 
 	IKRIG_API FVector GetPelvisTranslationOffset() const;
 
+	int32 GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const;
+
 	UPROPERTY()
 	FIKRetargetPelvisMotionOpSettings Settings;
 
@@ -191,7 +193,7 @@ public:
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
-	FTransform DebugPelvisTransform;
+	FTransform CurrentPelvisTransform;
 	static IKRIG_API FCriticalSection DebugDataMutex;
 #endif
 };
