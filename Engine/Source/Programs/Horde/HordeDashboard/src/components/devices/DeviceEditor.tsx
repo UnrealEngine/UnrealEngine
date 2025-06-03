@@ -1,9 +1,11 @@
 import { SpinnerSize, DialogType, IDropdownOption, MessageBarType, Text, Checkbox, DefaultButton, Dialog, DialogFooter, Dropdown, MessageBar, Modal, PrimaryButton, Spinner, Stack, TextField } from "@fluentui/react";
 import React, { useState } from "react";
 import backend from "../../backend";
-import { GetDeviceResponse } from "../../backend/Api";
+import { DashboardPreference, GetDeviceResponse } from "../../backend/Api";
 import { getHordeStyling } from "../../styles/Styles";
 import { DeviceHandler, DeviceStatus } from "../../backend/DeviceHandler";
+import dashboard from "horde/backend/Dashboard";
+import { isBright } from "horde/base/utilities/colors";
 
 type DeviceEditData = {
    // if defined, existing device
@@ -275,6 +277,9 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
 
    }
 
+   const deleteButtonColor = dashboard.getPreference(DashboardPreference.ColorError) ? dashboard.getPreference(DashboardPreference.ColorError) : "#FF0000";
+   const deleteButtonTextColor = isBright(deleteButtonColor!) ? "#2D3F5F" : "#FFFFFF";
+
    return <Modal className={hordeClasses.modal} isOpen={true} styles={{ main: { padding: 8, width: 700 } }} onDismiss={() => onClose()}>
       {!!error && <MessageBar
          messageBarType={MessageBarType.error}
@@ -367,7 +372,7 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
          </Stack>
 
          <Stack horizontal style={{ paddingTop: 64 }}>
-            {!!existing && !editNote && !reservation && <PrimaryButton style={{ backgroundColor: "red", border: 0 }} onClick={() => setConfirmDelete(true)} text="Delete Device" />}
+            {!!existing && !editNote && !reservation && <PrimaryButton style={{ color: deleteButtonTextColor, backgroundColor: deleteButtonColor, border: 0 }} onClick={() => setConfirmDelete(true)} text="Delete Device" />}
             <Stack grow />
             <Stack horizontal tokens={{ childrenGap: 28 }}>
                <PrimaryButton onClick={() => onSave()} text="Save" />
