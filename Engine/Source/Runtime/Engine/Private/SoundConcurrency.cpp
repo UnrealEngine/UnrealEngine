@@ -131,21 +131,9 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 	}
 }
 
-#if WITH_EDITORONLY_DATA
 void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
 {
-	if (Ar.IsLoading())
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (MaxCount > 0)
-		{
-			PlatformMaxCount.Default = MaxCount;
-			MaxCount = 0;
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 }
-#endif // WITH_EDITORONLY_DATA
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
 	: Settings(InSettings)

@@ -77,10 +77,10 @@ struct FSoundConcurrencySettings
 	GENERATED_BODY()
 
 	/** The max number of allowable concurrent active voices for voices playing in this concurrency group. */
-	UPROPERTY(BlueprintReadWrite, Category = Concurrency, meta = (UIMin = "1", ClampMin = "1"))
-	int32 MaxCount = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency, meta = (UIMin = "1", ClampMin = "1"))
+	int32 MaxCount = 16;
 
-	UPROPERTY(EditAnywhere, Category = Concurrency, meta = (DisplayName = "Max Count", UIMin = "1", ClampMin = "1"))
+	UPROPERTY()
 	FPerPlatformInt PlatformMaxCount;
 
 	/* Whether or not to limit the concurrency to per sound owner (i.e. the actor that plays the sound). If the sound doesn't have an owner, it falls back to global concurrency. */
@@ -160,12 +160,9 @@ public:
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
 
-#if WITH_EDITORONLY_DATA
 	ENGINE_API void PostSerialize(const FArchive& Ar);
-#endif // WITH_EDITORONLY_DATA
 };
 
-#if WITH_EDITORONLY_DATA
 template<>
 struct TStructOpsTypeTraits<FSoundConcurrencySettings>
 	: public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
@@ -175,7 +172,6 @@ struct TStructOpsTypeTraits<FSoundConcurrencySettings>
 		WithPostSerialize = true
 	};
 };
-#endif // WITH_EDITORONLY_DATA
 
 
 UCLASS(BlueprintType, hidecategories=Object, editinlinenew, MinimalAPI)
