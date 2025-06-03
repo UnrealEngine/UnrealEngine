@@ -1376,6 +1376,20 @@ void UObject::ConditionalPostLoad()
 	}
 }
 
+void UObject::ConditionalPreload()
+{
+	// The check for EInternalObjectFlags::AsyncLoadingPhase1 is important here to make sure we go
+	// through the Preload function to get rid of any potential race condition that might happen
+	// with the parallel loader threads when going wide.
+	if (HasAnyFlags(RF_NeedLoad) || HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+	{
+		if (FLinkerLoad* LinkerLoad = GetLinker())
+		{
+			LinkerLoad->Preload(this);
+		}
+	}
+}
+
 void UObject::PostLoadSubobjects( FObjectInstancingGraph* OuterInstanceGraph/*=NULL*/ )
 {
 	// if this class contains instanced object properties and a new object property has been added since this object was saved,

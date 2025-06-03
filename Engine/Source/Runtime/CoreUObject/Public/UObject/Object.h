@@ -1179,6 +1179,9 @@ public:
 	/** PostLoad if needed. */
 	COREUOBJECT_API void ConditionalPostLoad();
 
+	/** Preload if needed. Mostly used in the loader or loader threads. */
+	COREUOBJECT_API void ConditionalPreload();
+
 	/**
 	 * Instances subobjects and components for objects being loaded from disk, if necessary.  Ensures that references
 	 * between nested components are fixed up correctly.
