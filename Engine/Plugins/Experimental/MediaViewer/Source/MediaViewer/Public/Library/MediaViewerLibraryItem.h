@@ -16,6 +16,7 @@
 
 class UTexture;
 struct FSlateBrush;
+struct FSlateColor;
 
 namespace UE::MediaViewer
 {
@@ -59,6 +60,8 @@ public:
 
 	MEDIAVIEWER_API virtual FText GetItemTypeDisplayName() const;
 
+	MEDIAVIEWER_API virtual FSlateColor GetItemTypeColor() const;
+
 	MEDIAVIEWER_API bool IsTransient() const;
 
 	virtual TSharedPtr<FSlateBrush> CreateThumbnail() { return nullptr; }
@@ -76,6 +79,8 @@ public:
 	//~ End FMediaViewerLibraryEntry
 
 protected:
+	MEDIAVIEWER_API static FSlateColor GetClassColor(UClass* InClass);
+
 	/** If all this entry and all its children are transient. */
 	bool bTransient;
 

@@ -115,6 +115,11 @@ FText FTexture2DImageViewer::FItem::GetItemTypeDisplayName() const
 	return LOCTEXT("Texture2D", "Texture 2D");
 }
 
+FSlateColor FTexture2DImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UTexture2D::StaticClass());
+}
+
 TSharedPtr<FSlateBrush> FTexture2DImageViewer::FItem::CreateThumbnail()
 {
 	if (StringValue.IsEmpty())

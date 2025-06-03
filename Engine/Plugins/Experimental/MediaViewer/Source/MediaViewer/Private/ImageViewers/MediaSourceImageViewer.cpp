@@ -167,6 +167,11 @@ FName FMediaSourceImageViewer::FAssetItem::GetItemType() const
 	return FMediaSourceImageViewer::ItemTypeName_Asset;
 }
 
+FSlateColor FMediaSourceImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UFileMediaSource::StaticClass());
+}
+
 FText FMediaSourceImageViewer::FAssetItem::GetItemTypeDisplayName() const
 {
 	return LOCTEXT("MediaSource", "Media Asset");

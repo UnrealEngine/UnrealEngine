@@ -2,6 +2,11 @@
 
 #include "Library/MediaViewerLibraryItem.h"
 
+#include "AssetDefinitionRegistry.h"
+#include "AssetToolsModule.h"
+#include "Modules/ModuleManager.h"
+#include "Styling/StyleColors.h"
+
 #define LOCTEXT_NAMESPACE "MediaViewerLibraryItem"
 
 FMediaViewerLibraryItem::FMediaViewerLibraryItem()
@@ -33,6 +38,11 @@ FText FMediaViewerLibraryItem::GetItemTypeDisplayName() const
 	return LOCTEXT("Error", "Error");
 }
 
+FSlateColor FMediaViewerLibraryItem::GetItemTypeColor() const
+{
+	return GetClassColor(nullptr);
+}
+
 bool FMediaViewerLibraryItem::IsTransient() const
 {
 	return bTransient;
@@ -41,6 +51,22 @@ bool FMediaViewerLibraryItem::IsTransient() const
 const FString& FMediaViewerLibraryItem::GetStringValue() const
 {
 	return StringValue;
+}
+
+FSlateColor FMediaViewerLibraryItem::GetClassColor(UClass* InClass)
+{
+	if (InClass)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+		TWeakPtr<IAssetTypeActions> AssetTypeActionsWeak = AssetToolsModule.Get().GetAssetTypeActionsForClass(InClass);
+
+		if (TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetTypeActionsWeak.Pin())
+		{
+			return AssetTypeActions->GetTypeColor();
+		}
+	}
+
+	return FSlateColor::UseForeground();
 }
 
 #undef LOCTEXT_NAMESPACE

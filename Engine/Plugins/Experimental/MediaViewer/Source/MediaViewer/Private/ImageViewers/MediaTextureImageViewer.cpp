@@ -115,6 +115,11 @@ FText FMediaTextureImageViewer::FItem::GetItemTypeDisplayName() const
 	return LOCTEXT("MediaTexture", "Media Texture");
 }
 
+FSlateColor FMediaTextureImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UMediaTexture::StaticClass());
+}
+
 TSharedPtr<FSlateBrush> FMediaTextureImageViewer::FItem::CreateThumbnail()
 {
 	UMediaTexture* MediaTexture = LoadAssetFromString<UMediaTexture>(StringValue);

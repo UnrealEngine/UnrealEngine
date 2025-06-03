@@ -3,8 +3,10 @@
 #include "MediaViewerStyle.h"
 
 #include "DetailLayoutBuilder.h"
+#include "Interfaces/IPluginManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
@@ -59,6 +61,12 @@ FMediaViewerStyle::FMediaViewerStyle()
 		.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.1, 0.1, 0.1, 0.5), 3.f, FVector2D(20.f)))
 		.SetNormalPadding(FMargin(2.f, 0.f, 2.f, 0.f))
 		.SetPressedPadding(FMargin(2.f, 0.f, 2.f, 0.f)));
+
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME))
+	{
+		SetContentRoot(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Content")));
+		Set("ColorChip", new IMAGE_BRUSH_SVG(TEXT("color-chip"), FVector2D(12.0)));
+	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

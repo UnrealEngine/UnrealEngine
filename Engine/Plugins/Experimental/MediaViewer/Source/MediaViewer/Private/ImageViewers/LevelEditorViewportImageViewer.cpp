@@ -3,6 +3,7 @@
 #include "ImageViewers/LevelEditorViewportImageViewer.h"
 
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "LevelEditor.h"
 #include "MediaViewerUtils.h"
 #include "Modules/ModuleManager.h"
@@ -136,6 +137,11 @@ FLevelEditorViewportImageViewer::FItem::FItem(FPrivateToken&& InPrivateToken, co
 FName FLevelEditorViewportImageViewer::FItem::GetItemType() const
 {
 	return FLevelEditorViewportImageViewer::ItemTypeName;
+}
+
+FSlateColor FLevelEditorViewportImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UWorld::StaticClass());
 }
 
 FText FLevelEditorViewportImageViewer::FItem::GetItemTypeDisplayName() const

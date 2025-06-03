@@ -62,6 +62,7 @@ public:
 		FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue);
 
 		//~ Begin FMediaViewerLibraryItem
+		virtual FSlateColor GetItemTypeColor() const override;
 		virtual TSharedPtr<FSlateBrush> CreateThumbnail() override;
 		//~ End FMediaViewerLibraryItem
 

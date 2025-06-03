@@ -112,6 +112,11 @@ FText FTextureRenderTarget2DImageViewer::FItem::GetItemTypeDisplayName() const
 	return LOCTEXT("TextureRenderTarget2D", "Render Target 2D");
 }
 
+FSlateColor FTextureRenderTarget2DImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UTextureRenderTarget2D::StaticClass());
+}
+
 TSharedPtr<FSlateBrush> FTextureRenderTarget2DImageViewer::FItem::CreateThumbnail()
 {
 	UTextureRenderTarget2D* RenderTarget = LoadAssetFromString<UTextureRenderTarget2D>(StringValue);

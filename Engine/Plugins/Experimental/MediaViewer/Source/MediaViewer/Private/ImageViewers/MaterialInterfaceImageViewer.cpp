@@ -147,6 +147,11 @@ FName FMaterialInterfaceImageViewer::FItem::GetItemType() const
 	return FMaterialInterfaceImageViewer::ItemTypeName;
 }
 
+FSlateColor FMaterialInterfaceImageViewer::FItem::GetItemTypeColor() const
+{
+	return GetClassColor(UMaterial::StaticClass());
+}
+
 FText FMaterialInterfaceImageViewer::FItem::GetItemTypeDisplayName() const
 {
 	return LOCTEXT("Material", "Material");

@@ -49,6 +49,7 @@ public:
 		//~ Begin FMediaViewerLibraryItem
 		virtual FName GetItemType() const override;
 		virtual FText GetItemTypeDisplayName() const override;
+		virtual FSlateColor GetItemTypeColor() const override;
 		virtual TSharedPtr<FSlateBrush> CreateThumbnail() override;
 		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;

@@ -24,6 +24,7 @@
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaViewerLibraryItem"
@@ -71,12 +72,25 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.f, 5.f, 0.f, 5.f)
+		.Padding(0.f, 5.f, 5.f, 5.f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SImage)
-			.Image(this, &SMediaViewerLibraryItem::GetThumbnail)
-			.DesiredSizeOverride(FVector2D(24.f))
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.Image(this, &SMediaViewerLibraryItem::GetThumbnail)
+				.DesiredSizeOverride(FVector2D(40.f))
+			]
+			+ SOverlay::Slot()
+			.Padding(30.f, 0.f, 0.f, 30.f)
+			[
+				SNew(SImage)
+				.Image(FMediaViewerStyle::Get().GetBrush("ColorChip"))
+				.DesiredSizeOverride(FVector2D(12.0))
+				.ColorAndOpacity(Item->GetItemTypeColor())
+				.RenderTransform(FSlateRenderTransform(FVector2D(2.f, -2.f)))
+			]
 		] 
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.f)
@@ -89,6 +103,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 			.AutoHeight()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 0.f, 5.f)
 			[
 				SNew(STextBlock)
 				.Text(Item->Name)
