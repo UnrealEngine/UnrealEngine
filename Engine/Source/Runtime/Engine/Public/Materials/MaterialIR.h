@@ -624,10 +624,13 @@ enum EOperator
 	// Unary intrinsics
 	UO_Abs,
 	UO_ACos,
+	UO_ACosFast,
 	UO_ACosh,
 	UO_ASin,
+	UO_ASinFast,
 	UO_ASinh,
 	UO_ATan,
+	UO_ATanFast,
 	UO_ATanh,
 	UO_Ceil,
 	UO_Cos,
@@ -682,6 +685,7 @@ enum EOperator
 	
 	// Binary intrinsics
 	BO_ATan2,
+	BO_ATan2Fast,
 	BO_Cross,
 	BO_Distance,
 	BO_Dot,

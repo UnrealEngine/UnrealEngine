@@ -1139,10 +1139,13 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 		switch (Operator)
 		{
 			case UO_ACos: return FGenericPlatformMath::Acos(A);
+			case UO_ACosFast: return FGenericPlatformMath::Acos(A);
 			case UO_ACosh: return MIR::ACosh(A);
 			case UO_ASin: return FGenericPlatformMath::Asin(A);
+			case UO_ASinFast: return FGenericPlatformMath::Asin(A);
 			case UO_ASinh: return MIR::ASinh(A);
 			case UO_ATan: return FGenericPlatformMath::Atan(A);
+			case UO_ATanFast: return FGenericPlatformMath::Atan(A);
 			case UO_ATanh: return MIR::ATanh(A);
 			case UO_Ceil:
 				if constexpr (std::is_same<T, float>::value)
@@ -1205,6 +1208,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 					return FGenericPlatformMath::TruncToDouble(A);
 				}
 			case BO_ATan2: return FGenericPlatformMath::Atan2(A, B);
+			case BO_ATan2Fast: return FGenericPlatformMath::Atan2(A, B);
 			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
 			case BO_Pow: return FGenericPlatformMath::Pow(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
@@ -1566,10 +1570,13 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 
 		S[UO_Abs] 						= UnaryFloatLWC;
 		S[UO_ACos] 						= UnaryFloatLWCDemote;
+		S[UO_ACosFast]					= UnaryFloat;
 		S[UO_ACosh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsOneOrGreaterFloatConst }, ORT_FirstArgumentType };
 		S[UO_ASin] 						= UnaryFloatLWCDemote;
+		S[UO_ASinFast]					= UnaryFloat;
 		S[UO_ASinh] 					= UnaryFloat;
 		S[UO_ATan] 						= UnaryFloatLWCDemote;
+		S[UO_ATanFast]					= UnaryFloat;
 		S[UO_ATanh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, ORT_FirstArgumentType };
 		S[UO_Ceil] 						= UnaryFloatLWC;
 		S[UO_Cos] 						= UnaryFloatLWCDemote;
@@ -1616,6 +1623,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_BitShiftRight]				= BinaryInteger;
 
 		S[BO_ATan2]						= BinaryFloat;
+		S[BO_ATan2Fast]					= BinaryFloat;
 		S[BO_Cross] 					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsVector3, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentType };
 		S[BO_Distance]					= { { OPTF_CastToCommonFloatType | OPTF_LWCInput, OPTF_CastToCommonFloatType | OPTF_LWCInput }, ORT_FirstArgumentTypeToScalarLWC };
 		S[BO_Dot] 						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix | OPTF_LWCInput, OPTF_CastToFirstArgumentType | OPTF_LWCInput }, ORT_FirstArgumentTypeToScalarLWC };
@@ -2848,6 +2856,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx arccos(f(x)) = -1 / sqrt(1 - f(x)^2) * f'(x)
 		case UO_ACos:
+		case UO_ACosFast:
 			return E.Negate(E.Divide(dF, E.Sqrt(E.Subtract(One(), E.Multiply(F, F)))));
 			
 		// d/dx acosh(f(x)) = 1 / sqrt(f(x)^2 - 1) * f'(x)
@@ -2856,6 +2865,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 			
 		// d/dx arcsin(f(x)) = 1 / sqrt(1 - f(x)^2) * f'(x)
 		case UO_ASin:
+		case UO_ASinFast:
 			return E.Divide(dF, E.Sqrt(E.Subtract(One(), E.Multiply(F, F))));
 		
 		// d/dx asinh(f(x)) = 1 / sqrt(f(x)^2 + 1) * f'(x)
@@ -2864,6 +2874,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx arctan(f(x)) = 1 / (1 + f(x)^2) * f'(x)
 		case UO_ATan:
+		case UO_ATanFast:
 			return E.Divide(dF, E.Add(One(), E.Multiply(F, F)));
 
     	// d/dx atanh(f(x)) = f'(x) / (1 - f(x)^2)
@@ -2997,6 +3008,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx atan2(f(x), g(x)) = g(x) / (f(x)^2 + g(x)^2) * f'(x)  -  f(x) / (f(x)^2 + g(x)^2) * g'(x)
 		case BO_ATan2:
+		case BO_ATan2Fast:
 		{
 			FValue* Magnitude = E.Divide(One(), E.Add(E.Multiply(F, F), E.Multiply(G, G)));		// 1 / (f(x)^2 + g(x)^2)
 			return E.Subtract(E.Multiply(E.Multiply(G, Magnitude), dF), E.Multiply(E.Multiply(F, Magnitude), dG));

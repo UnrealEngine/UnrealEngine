@@ -1157,10 +1157,13 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				{
 					case MIR::UO_Abs: OpString = TEXT("abs"); break;
 					case MIR::UO_ACos: OpString = TEXT("acos"); break;
+					case MIR::UO_ACosFast: OpString = TEXT("acosFast"); break;
 					case MIR::UO_ACosh: OpString = TEXT("acosh"); break;
 					case MIR::UO_ASin: OpString = TEXT("asin"); break;
+					case MIR::UO_ASinFast: OpString = TEXT("asinFast"); break;
 					case MIR::UO_ASinh: OpString = TEXT("asinh"); break;
 					case MIR::UO_ATan: OpString = TEXT("atan"); break;
+					case MIR::UO_ATanFast: OpString = TEXT("atanFast"); break;
 					case MIR::UO_ATanh: OpString = TEXT("atanh"); break;
 					case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
 					case MIR::UO_Cos: OpString = TEXT("cos"); break;
@@ -1190,6 +1193,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 					case MIR::BO_And: OpString = TEXT("and"); break;
 					case MIR::BO_ATan2: OpString = TEXT("atan2"); break;
+					case MIR::BO_ATan2Fast: OpString = TEXT("atan2Fast"); break;
 					case MIR::BO_Cross: OpString = TEXT("cross"); break;
 					case MIR::BO_Distance: OpString = TEXT("distance"); break;
 					case MIR::BO_Dot: OpString = TEXT("dot"); break;

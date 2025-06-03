@@ -348,6 +348,11 @@ void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Em)
 	}
 }
 
+void UMaterialExpressionConstantBiasScale::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Multiply(Em.Add(Em.ConstantFloat(Bias), Em.Input(&Input)), Em.ConstantFloat(Scale)));
+}
+
 void UMaterialExpressionStaticBool::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.ConstantBool(Value));
@@ -613,6 +618,21 @@ void UMaterialExpressionArctangent::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.ATan(Em.Input(&Input)));
 }
 
+void UMaterialExpressionArccosineFast::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Operator(MIR::UO_ACosFast, Em.Input(&Input)));
+}
+
+void UMaterialExpressionArcsineFast::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Operator(MIR::UO_ASinFast, Em.Input(&Input)));
+}
+
+void UMaterialExpressionArctangentFast::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Operator(MIR::UO_ATanFast, Em.Input(&Input)));
+}
+
 void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = Em.Input(&Input);
@@ -809,6 +829,11 @@ void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Em)
 void UMaterialExpressionArctangent2::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.Atan2(Em.Input(&Y), Em.Input(&X)));
+}
+
+void UMaterialExpressionArctangent2Fast::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Operator(MIR::BO_ATan2Fast, Em.Input(&Y), Em.Input(&X)));
 }
 
 void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Em)

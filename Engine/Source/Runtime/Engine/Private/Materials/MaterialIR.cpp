@@ -701,10 +701,13 @@ const TCHAR* LexToString(EOperator Op)
 		/* Unary operators */
 		case UO_Abs: return TEXT("Abs");
 		case UO_ACos: return TEXT("ACos");
+		case UO_ACosFast: return TEXT("ACosFast");
 		case UO_ACosh: return TEXT("ACosh");
 		case UO_ASin: return TEXT("ASin");
+		case UO_ASinFast: return TEXT("ASinFast");
 		case UO_ASinh: return TEXT("ASinh");
 		case UO_ATan: return TEXT("ATan");
+		case UO_ATanFast: return TEXT("ATanFast");
 		case UO_ATanh: return TEXT("ATanh");
 		case UO_BitwiseNot: return TEXT("BitwiseNot");
 		case UO_Ceil: return TEXT("Ceil");
@@ -739,6 +742,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_Add: return TEXT("Add");
 		case BO_And: return TEXT("And");
 		case BO_ATan2: return TEXT("ATan2");
+		case BO_ATan2Fast: return TEXT("ATan2Fast");
 		case BO_BitShiftLeft: return TEXT("BitShiftLeft");
 		case BO_BitShiftRight: return TEXT("BitShiftRight");
 		case BO_BitwiseAnd: return TEXT("BitwiseAnd");
