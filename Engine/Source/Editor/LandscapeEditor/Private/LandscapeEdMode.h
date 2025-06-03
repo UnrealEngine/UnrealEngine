@@ -54,13 +54,13 @@ template<typename TargetType> class FLandscapeToolCopyPaste;
 struct FLandscapeToolMode
 {
 	const FName				ToolModeName;
-	int32					SupportedTargetTypes; // ELandscapeToolTargetTypeMask::Type
+	ELandscapeToolTargetTypeFlags	SupportedTargetTypes;
 
 	TArray<FName>			ValidTools;
 	FName					CurrentToolName;
 	FName					CurrentTargetLayerName;
 
-	FLandscapeToolMode(FName InToolModeName, int32 InSupportedTargetTypes)
+	FLandscapeToolMode(FName InToolModeName, ELandscapeToolTargetTypeFlags InSupportedTargetTypes)
 		: ToolModeName(InToolModeName)
 		, SupportedTargetTypes(InSupportedTargetTypes)
 	{
@@ -584,7 +584,8 @@ public:
 	void UpdateLandscapeSplines(bool bUpdateOnlySelected = false);
 	void AutoUpdateDirtyLandscapeSplines();
 	bool CanEditLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
-	bool CanEditTargetLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
+	bool CanEditSelectedTargetLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
+	bool CanEditTargetLayer(FText* Reason = nullptr, const ULandscapeLayerInfoObject* InLayerInfo = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
 
 	void AddBrushToCurrentLayer(class ALandscapeBlueprintBrushBase* InBrush);
 	void RemoveBrushFromCurrentLayer(int32 InBrushIndex);

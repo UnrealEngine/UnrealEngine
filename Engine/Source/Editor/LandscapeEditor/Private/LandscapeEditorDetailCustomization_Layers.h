@@ -85,11 +85,8 @@ protected:
 
 	const FSlateBrush* GetEditLayerIconBrush(int32 InLayerIndex) const;
 
-	bool CanClearTargetLayerOnLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo, FText& OutReason) const;
-	void ClearTargetLayerOnLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo);
-	bool CanClearLayer(int32 InLayerIndex, FText& OutReason) const;
-	bool CanClearTargetLayersOnLayer(int32 InLayerIndex, ELandscapeClearMode InClearMode, FText& OutReason) const;
-	void ClearTargetLayersOnLayer(int32 InLayerIndex, ELandscapeClearMode InClearMode);
+	void ClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode);
+	bool CanClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode, FText& OutToolTip) const;
 
 	bool CanRenameLayerTo(const FText& NewText, FText& OutErrorMessage, int32 InLayerIndex);
 	bool CanRenameLayer(int32 InLayerIndex, FText& OutReason) const;
@@ -131,9 +128,6 @@ protected:
 	// Add Existing BP Brush (Brushes with no landscape actor assigned)
 	void FillUnassignedBrushMenu(FMenuBuilder& MenuBuilder, TArray<ALandscapeBlueprintBrushBase*> Brushes, int32 InLayerIndex);
 	void AssignBrushToEditLayer(ALandscapeBlueprintBrushBase* Brush, int32 InLayerIndex);
-
-	void FillClearTargetLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex, TArray<ULandscapeLayerInfoObject*> InUsedLayerInfos);
-	void FillClearLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex);
 
 private:
 

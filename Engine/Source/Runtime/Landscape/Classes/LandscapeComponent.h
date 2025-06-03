@@ -395,9 +395,8 @@ static const uint32 DefaultSplineHash = 0xFFFFFFFF;
 
 #endif
 
-// TODO [jonathan.bard] : Deprecate : this is now kinda redundant with ELandscapeToolTargetType
 UENUM()
-enum ELandscapeClearMode : int
+enum UE_DEPRECATED(5.7, "Use ELandscapeToolTargetTypeFlags instead.") ELandscapeClearMode : int
 {
 	Clear_Weightmap = 1 << 0 UMETA(DisplayName = "Paint"),
 	Clear_Heightmap = 1 << 1 UMETA(DisplayName = "Sculpt"),

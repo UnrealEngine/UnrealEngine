@@ -271,13 +271,8 @@ bool FLandscapeEditorDetailCustomization_TargetLayers::ShouldShowTargetLayers()
 	{
 		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
 
-		//bool bSupportsHeightmap = (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & ELandscapeToolTargetTypeMask::Heightmap) != 0;
-		//bool bSupportsWeightmap = (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & ELandscapeToolTargetTypeMask::Weightmap) != 0;
-		//bool bSupportsVisibility = (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & ELandscapeToolTargetTypeMask::Visibility) != 0;
-
-		//// Visible if there are possible choices
-		//if (bSupportsWeightmap || bSupportsHeightmap || bSupportsVisibility)
-		if (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes != 0 
+		// Target layers are included unless the tool focuses specifically on edit layers or components
+		if (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes != ELandscapeToolTargetTypeFlags::None
 			&& CurrentToolName != TEXT("BlueprintBrush")
 			&& CurrentToolName != TEXT("Mask"))
 		{
@@ -440,7 +435,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 			.Text(LOCTEXT("LayersLabel", "Layers"))
 		];
 
-	if (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & ELandscapeToolTargetTypeMask::Weightmap)
+	if (EnumHasAllFlags(LandscapeEdMode->CurrentToolMode->SupportedTargetTypes, ELandscapeToolTargetTypeFlags::Weightmap))
 	{
 		NodeRow.ValueWidget
 		[
@@ -1102,7 +1097,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		if ((LandscapeEdMode->CurrentTool->GetSupportedTargetTypes() & LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & ELandscapeToolTargetTypeMask::FromType(Target->TargetType)) == 0)
+		if ((LandscapeEdMode->CurrentTool->GetSupportedTargetTypes() & LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType)) == ELandscapeToolTargetTypeFlags::None)
 		{
 			return RowWidget;
 		}
@@ -1549,8 +1544,8 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLaye
 		if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 		{
 			FUIAction LandscapeHeightmapChangeToolsAction = FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnHeightmapLayerContextMenu, Target));
-			MenuBuilder.AddMenuEntry(LOCTEXT("LayerContextMenu.Heightmap", "Import From/Export To File..."),
-				LOCTEXT("LayerContextMenu.HeightmapToolTip", "Opens the Landscape Import tool in order to import / export layers from / to external files."), FSlateIcon(), LandscapeHeightmapChangeToolsAction);
+			MenuBuilder.AddMenuEntry(LOCTEXT("LayerContextMenu.ImportExport", "Import From/Export To File..."),
+				LOCTEXT("LayerContextMenu.ImportExportToolTip", "Opens the Landscape Import tool in order to import / export layers from / to external files."), FSlateIcon(), LandscapeHeightmapChangeToolsAction);
 
 			if (Target->TargetType == ELandscapeToolTargetType::Weightmap && InLayerIndex != INDEX_NONE)
 			{
@@ -1576,32 +1571,20 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLaye
 					LOCTEXT("LayerContextMenu.Fill_Tooltip", "Fills this layer to 100% across the entire landscape. If this is a weight-blended layer, all other weight-blended layers will be cleared."),
 					FSlateIcon(),
 					FillAction);
-
-				// Clear
-				FUIAction ClearAction = FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnClearLayer, Target),
-					FCanExecuteAction::CreateLambda([Target]()
-						{
-							return Target->LayerInfoObj != nullptr;
-						}));
-
-				MenuBuilder.AddMenuEntry(LOCTEXT("LayerContextMenu.Clear", "Clear Layer"),
-					LOCTEXT("LayerContextMenu.Clear_Tooltip", "Clears this layer to 0% across the entire landscape. If this is a weight-blended layer, other weight-blended layers will be adjusted to compensate."),
-					FSlateIcon(),
-					ClearAction);
 			}
-			else if (Target->TargetType == ELandscapeToolTargetType::Visibility)
-			{
-				MenuBuilder.AddMenuSeparator();
 
-				// Clear
-				FUIAction ClearAction = FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnClearLayer, Target),
-					FCanExecuteAction::CreateLambda([Target]()
-						{
-							return Target->LayerInfoObj != nullptr;
-						}));
+			// Clear action shown for Weightmap, Heightmap, and Visibility 
+			TAttribute<FText> CanClearLayerToolTipText = MakeAttributeSPLambda(this, [this, Target] {FText Reason; CanClearLayer(Target, Reason); return Reason; });
+			FUIAction ClearAction = FUIAction(FExecuteAction::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnClearLayer, Target),
+				FCanExecuteAction::CreateSPLambda(this, [this, Target] {FText Reason; return CanClearLayer(Target, Reason); }));
+			// Convert TargetType to UI label 
+			const ELandscapeToolTargetTypeFlags TargetTypeFlags = UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType);
+			const FText& TargetTypeText = FText::FromString(UE::Landscape::GetLandscapeToolTargetTypeFlagsAsString(TargetTypeFlags));
 
-				MenuBuilder.AddMenuEntry(LOCTEXT("LayerContextMenu.ClearHoles", "Remove All Holes"), FText(), FSlateIcon(), ClearAction);
-			}
+			MenuBuilder.AddMenuEntry(FText::Format(LOCTEXT("LayerContextMenu.ClearLayer", "Clear {0} Layer"), TargetTypeText),
+				CanClearLayerToolTipText,
+				FSlateIcon(),
+				ClearAction);
 		}
 	}
 	MenuBuilder.EndSection();
@@ -1774,18 +1757,65 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnFillLayer(const TSharedRe
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
-	FScopedTransaction Transaction(LOCTEXT("Undo_ClearLayer", "Clearing Landscape Layer"));
-	if (Target->LandscapeInfo.IsValid() && Target->LayerInfoObj.IsValid())
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	// Heightmap and Visibility will always have valid landscape info but Target layer may be unset
+	if (LandscapeEdMode && Target->LandscapeInfo.IsValid())
 	{
-		FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-		if (LandscapeEdMode)
+		ALandscape* Landscape = LandscapeEdMode->GetLandscape();
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetLandscapeSelectedLayer();
+		if (Landscape != nullptr && EditLayer != nullptr)
 		{
-			FScopedSetLandscapeEditingLayer Scope(LandscapeEdMode->GetLandscape(), LandscapeEdMode->GetCurrentLayerGuid(), [&] { LandscapeEdMode->RequestLayersContentUpdateForceAll(); });
-			FLandscapeEditDataInterface LandscapeEdit(Target->LandscapeInfo.Get());
-			LandscapeEdit.DeleteLayer(Target->LayerInfoObj.Get());
-			LandscapeEdMode->RequestUpdateLayerUsageInformation();
+			const FScopedTransaction Transaction(FText::Format(LOCTEXT("Landscape_TargetLayers_Clear", "Clear Edit Layer {0} Data"), UEnum::GetDisplayValueAsText(Target->TargetType)));
+
+			switch (Target->TargetType)
+			{
+				case ELandscapeToolTargetType::Weightmap: 
+					Landscape->ClearPaintLayer(LandscapeEdMode->GetSelectedEditLayerIndex(), Target->LayerInfoObj.Get()); 
+					break;
+				case ELandscapeToolTargetType::Heightmap:
+				case ELandscapeToolTargetType::Visibility: 
+					Landscape->ClearEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex(), /*InComponents =*/nullptr, UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType));
+					break;
+				default:
+					check(false);
+					return;
+			}
+	
+			if (Target->TargetType == ELandscapeToolTargetType::Weightmap || Target->TargetType == ELandscapeToolTargetType::Visibility)
+			{
+				LandscapeEdMode->RequestUpdateLayerUsageInformation();
+			}
 		}
 	}
+}
+
+bool FLandscapeEditorCustomNodeBuilder_TargetLayers::CanClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target, FText& OutToolTip)
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && Target->LandscapeInfo.IsValid())
+	{
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetLandscapeSelectedLayer();
+
+		switch (Target->TargetType)
+		{
+			case ELandscapeToolTargetType::Heightmap:
+				OutToolTip = LOCTEXT("LayerContextMenu.Clear_HeightmapTooltip", "Clears all sculpting heightmap data for this edit layer.");
+				break;
+			case ELandscapeToolTargetType::Visibility:
+				OutToolTip = LOCTEXT("LayerContextMenu.Clear_VisibilityLayerTooltip", "Removes all holes painted in the visibility for this edit layer.");
+				break;
+			case ELandscapeToolTargetType::Weightmap:
+				OutToolTip = LOCTEXT("LayerContextMenu.Clear_TargetLayerTooltip", "Clears this target layer to 0% across the entire landscape. If this is a weight-blended layer, other weight-blended layers will be adjusted to compensate.");
+				return LandscapeEdMode->CanEditTargetLayer(&OutToolTip, Target->LayerInfoObj.Get(), EditLayer);
+			default:
+				check(false);
+				return false;
+		}
+		// Return tooltip should always be set (Shows valid tooltip or reason why the operation is disabled)
+		check(OutToolTip.ToString() != FString());
+		return LandscapeEdMode->CanEditLayer(&OutToolTip, EditLayer);
+	}
+	return false;
 }
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnRebuildMICs(const TSharedRef<FLandscapeTargetListInfo> Target)

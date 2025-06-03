@@ -453,75 +453,11 @@ FSlateColor FLandscapeEditorCustomNodeBuilder_Layers::GetLayerTextColor(int32 In
 	return IsLayerSelected(InLayerIndex) ? FStyleColors::ForegroundHover : FSlateColor::UseForeground();
 }
 
-
-void FLandscapeEditorCustomNodeBuilder_Layers::FillClearTargetLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex, TArray<ULandscapeLayerInfoObject*> InUsedLayerInfos)
-{
-	// Clear All Weightmap Data
-	FUIAction ClearAction = FUIAction(FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayersOnLayer, InLayerIndex, ELandscapeClearMode::Clear_Weightmap));
-	MenuBuilder.AddMenuEntry(LOCTEXT("LandscapeClearAllWeightmap", "All"), FText(), FSlateIcon(), ClearAction);
-	MenuBuilder.AddMenuSeparator();
-
-	// Clear Per LayerInfo
-	for (ULandscapeLayerInfoObject* LayerInfo : InUsedLayerInfos)
-	{
-		FUIAction ClearLayerInfoAction = FUIAction(
-			FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayerOnLayer,InLayerIndex, LayerInfo),
-			FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex, LayerInfo]() { FText Reason; return CanClearTargetLayerOnLayer(InLayerIndex, LayerInfo, Reason); }));
-		TAttribute<FText> CanClearTargetLayerOnLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex, LayerInfo] { FText Reason; CanClearTargetLayerOnLayer(InLayerIndex, LayerInfo, Reason); return Reason; });
-		MenuBuilder.AddMenuEntry(FText::FromName(LayerInfo->LayerName), CanClearTargetLayerOnLayerTooltipText, FSlateIcon(), ClearLayerInfoAction);
-	}
-}
-
-void FLandscapeEditorCustomNodeBuilder_Layers::FillClearLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex)
-{
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/Landscape.ELandscapeClearMode"), EFindObjectFlags::ExactClass);
-	if (ensure(EnumPtr != nullptr))
-	{
-		// NumEnums()-1 to exclude Enum Max Value
-		for (int32 i = 0; i < EnumPtr->NumEnums()-1; ++i)
-		{
-			ELandscapeClearMode EnumValue = (ELandscapeClearMode)EnumPtr->GetValueByIndex(i);
-			if(EnumValue == ELandscapeClearMode::Clear_Weightmap)
-			{
-				TArray<ULandscapeLayerInfoObject*> UsedLayerInfos;
-				FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-				check(LandscapeEdMode);
-				ALandscape* Landscape = LandscapeEdMode->GetLandscape();
-				check(Landscape);
-
-				Landscape->GetUsedPaintLayers(InLayerIndex, UsedLayerInfos);
-				if (UsedLayerInfos.Num() > 0)
-				{
-					FUIAction ClearLayerAction = FUIAction(
-						FExecuteAction(),
-						FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex, EnumValue] { FText Reason; return CanClearTargetLayersOnLayer(InLayerIndex, EnumValue, Reason); }));
-					TAttribute<FText> CanClearLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex, EnumValue] { FText Reason; CanClearTargetLayersOnLayer(InLayerIndex, EnumValue, Reason); return Reason; });
-					MenuBuilder.AddSubMenu(
-						EnumPtr->GetDisplayNameTextByIndex(i),
-						CanClearLayerTooltipText,
-						FNewMenuDelegate::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::FillClearTargetLayerMenu, InLayerIndex, UsedLayerInfos),
-						ClearLayerAction,
-						/*InExtensionHook = */NAME_None,
-						EUserInterfaceActionType::None);
-				}
-			}
-			else
-			{
-				FUIAction ClearLayerAction = FUIAction(
-					FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayersOnLayer, InLayerIndex, EnumValue),
-					FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex, EnumValue]() { FText Reason; return CanClearTargetLayersOnLayer(InLayerIndex, EnumValue, Reason); }));
-				TAttribute<FText> CanClearLayerActionTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex, EnumValue] { FText Reason; CanClearTargetLayersOnLayer(InLayerIndex, EnumValue, Reason); return Reason; });
-				MenuBuilder.AddMenuEntry(EnumPtr->GetDisplayNameTextByIndex(i), CanClearLayerActionTooltipText, FSlateIcon(), ClearLayerAction);
-			}
-		}
-	}
-}
-
 TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenuOpening(int32 InLayerIndex)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (Landscape && LandscapeEdMode && LandscapeEdMode->DoesCurrentToolAffectEditLayers())
+	if (Landscape && LandscapeEdMode)
 	{
 		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 		FMenuBuilder MenuBuilder(true, nullptr);
@@ -534,34 +470,44 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 					FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::RenameLayer, InLayerIndex),
 					FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex] { FText Reason; return CanRenameLayer(InLayerIndex, Reason); }));
 				TAttribute<FText> CanRenameLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex] { FText Reason; CanRenameLayer(InLayerIndex, Reason); return Reason; });
-				MenuBuilder.AddMenuEntry(LOCTEXT("RenameLayer", "Rename..."), CanRenameLayerTooltipText, FSlateIcon(), RenameLayerAction);
-
-				// Clear Layer
-				FUIAction ClearLayerAction = FUIAction(
-					FExecuteAction(),
-					FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex] { FText Reason; return CanClearLayer(InLayerIndex, Reason); }));
-				TAttribute<FText> CanClearLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex] { FText Reason; CanClearLayer(InLayerIndex, Reason); return Reason; });
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("LandscapeEditorClearLayerSubMenu", "Clear"),
-					CanClearLayerTooltipText,
-					FNewMenuDelegate::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::FillClearLayerMenu, InLayerIndex),
-					ClearLayerAction, 
-					/*InExtensionHook = */NAME_None,
-					EUserInterfaceActionType::None);
+				MenuBuilder.AddMenuEntry(LOCTEXT("RenameLayer", "Rename"), CanRenameLayerTooltipText, FSlateIcon(), RenameLayerAction);
 
 				// Delete Layer
 				FUIAction DeleteLayerAction = FUIAction(
 					FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::DeleteLayer, InLayerIndex),
 					FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex] { FText Reason; return CanDeleteLayer(InLayerIndex, Reason); }));
 				TAttribute<FText> DeleteLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex] { FText Reason; CanDeleteLayer(InLayerIndex, Reason); return Reason; });
-				MenuBuilder.AddMenuEntry(LOCTEXT("DeleteLayer", "Delete..."), DeleteLayerTooltipText, FSlateIcon(), DeleteLayerAction);
+				MenuBuilder.AddMenuEntry(LOCTEXT("DeleteLayer", "Delete"), DeleteLayerTooltipText, FSlateIcon(), DeleteLayerAction);
 
 				// Collapse Layer
 				FUIAction CollapseLayerAction = FUIAction(
 					FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::CollapseLayer, InLayerIndex),
 					FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex] { FText Reason; return CanCollapseLayer(InLayerIndex, Reason); }));
 				TAttribute<FText> CollapseLayerTooltipText = MakeAttributeSPLambda(this, [this, InLayerIndex] { FText Reason; CanCollapseLayer(InLayerIndex, Reason); return Reason; });
-				MenuBuilder.AddMenuEntry(LOCTEXT("CollapseLayer", "Collapse..."), CollapseLayerTooltipText, FSlateIcon(), CollapseLayerAction);
+				MenuBuilder.AddMenuEntry(LOCTEXT("CollapseLayer", "Collapse"), CollapseLayerTooltipText, FSlateIcon(), CollapseLayerAction);
+
+				if (LandscapeEdMode->DoesCurrentToolAffectEditLayers())
+				{
+					const ELandscapeToolTargetType CurrentTargetType = LandscapeEdMode->CurrentToolTarget.TargetType;
+					// Use ELandscapeToolTargetType::Weightmap as default mode: used for Target Layers and ELandscapeToolTargetType::Invalid (Paint tool with no target layers)
+					FText ClearEditLayerDataText = LOCTEXT("ClearAllTargetLayers", "Clear All Target Layers");
+
+					if (CurrentTargetType == ELandscapeToolTargetType::Heightmap)
+					{
+						ClearEditLayerDataText = LOCTEXT("ClearSculptLayer", "Clear Sculpt Layer");
+					}
+					else if (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility)
+					{
+						ClearEditLayerDataText = LOCTEXT("ClearVisibilityLayer", "Clear Visibility Layer");
+					}
+
+					FUIAction ClearEditLayerAction = FUIAction(
+						FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::ClearEditLayerData, InLayerIndex, CurrentTargetType),
+						FCanExecuteAction::CreateSPLambda(this, [this, InLayerIndex, CurrentTargetType] { FText Reason; return CanClearEditLayerData(InLayerIndex, CurrentTargetType, Reason); }));
+					TAttribute<FText> ClearEditLayerDataTooltip = MakeAttributeSPLambda(this, [this, InLayerIndex, CurrentTargetType] { FText Reason; CanClearEditLayerData(InLayerIndex, CurrentTargetType, Reason); return Reason; });
+
+					MenuBuilder.AddMenuEntry(ClearEditLayerDataText, ClearEditLayerDataTooltip, FSlateIcon(), ClearEditLayerAction);
+				}
 
 				// Add custom actions : 
 				if (!EditLayer->GetActions().IsEmpty())
@@ -683,148 +629,62 @@ void FLandscapeEditorCustomNodeBuilder_Layers::RenameLayer(int32 InLayerIndex)
 	}
 }
 
-
-bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayerOnLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo, FText& OutReason) const
+void FLandscapeEditorCustomNodeBuilder_Layers::ClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-
-	if (EditLayer == nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		return false;
-	}
-
-	// Visibility case : 
-	if (InLayerInfo->LayerName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
-	{
-		if (!EditLayer->SupportsTargetType(ELandscapeToolTargetType::Visibility))
+		ALandscape* Landscape = LandscapeEdMode->GetLandscape();
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InEditLayerIndex);
+		if (Landscape != nullptr && EditLayer != nullptr)
 		{
-			OutReason = FText::Format(LOCTEXT("ClearTargetLayer_CantClearVisibilityOnLayerType", "Cannot clear visibility : the type of layer {0} ({1}) doesn't support visibility"),
-				FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-			return false;
-		}
-	}
-		
-	if (!EditLayer->SupportsTargetType(ELandscapeToolTargetType::Weightmap))
-	{
-		OutReason = FText::Format(LOCTEXT("ClearTargetLayer_CantClearWeightmapOnLayerType", "Cannot clear weightmap : the type of layer {0} ({1}) doesn't support weightmaps"),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-		return false;
-	}
+			const FText ClearType = UEnum::GetDisplayValueAsText(InClearMode);
 
-	OutReason = LOCTEXT("ClearTargetLayer_CanClear", "Clear the target layer on this edit layer");
-	return true;
-}
-
-void FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayerOnLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo)
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (Landscape)
-	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		if (EditLayer)
-		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearTargetLayer_Message", "The layer {0} : {1} content will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName()), FText::FromName(InLayerInfo->LayerName)));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearEditLayer_Dialog", "Edit layer {0}'s {1} data will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName()), ClearType));
 			if (Result == EAppReturnType::Yes)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_TargetClear", "Clear Target Layer"));
-				Landscape->ClearPaintLayer(InLayerIndex, InLayerInfo);
-				LandscapeEdMode->RequestUpdateLayerUsageInformation();
-			}
-		}
-	}
-}
+				const FScopedTransaction Transaction(FText::Format(LOCTEXT("Landscape_Edit_Layers_Clear", "Clear Edit Layer {0} Data"), ClearType));
+				Landscape->ClearEditLayer(InEditLayerIndex, /*InComponents = */ nullptr, UE::Landscape::GetLandscapeToolTargetTypeAsFlags(InClearMode));
+				OnLayerSelectionChanged(InEditLayerIndex);
 
-bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearLayer(int32 InLayerIndex, FText& OutReason) const
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-
-	if (EditLayer == nullptr)
-	{
-		return false;
-	}
-
-	if (EditLayer->IsLocked())
-	{
-		OutReason = LOCTEXT("ClearLayer_CantClearLocked", "Cannot clear a locked edit layer");
-		return false;
-	}
-
-	if (!EditLayer->SupportsEditingTools())
-	{
-		OutReason = FText::Format(LOCTEXT("ClearLayer_CantClearLayerWithoutPersistentTextures", "Cannot clear an edit layer which doesn't have editable textures (procedural)"),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-		return false;
-	}
-
-	OutReason = LOCTEXT("ClearLayer_CanClear", "Clear the edit layer");
-	return true;
-}
-
-bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayersOnLayer(int32 InLayerIndex, ELandscapeClearMode InClearMode, FText& OutReason) const
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-	if (EditLayer == nullptr)
-	{
-		return false;
-	}
-
-	// TODO [jonathan.bard] : Ideally, ELandscapeClearMode should be deprecated and we would treat Visibility and Weightmap separately but for now just keep on treating visibility as a standard weightmap : 
-	if ((InClearMode == ELandscapeClearMode::Clear_Weightmap)
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Weightmap) 
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Visibility))
-	{
-			OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearWeightmapsOnLayerType", "Cannot clear weightmaps : the type of layer {0} ({1}) doesn't support weightmaps"), 
-				FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-			return false;
-	}
-	else if ((InClearMode == ELandscapeClearMode::Clear_Heightmap)
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Heightmap))
-	{
-		OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearHeightmapOnLayerType", "Cannot clear heightmap : the type of layer {0} ({1}) doesn't support heightmaps"),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-			return false;
-	}
-	if ((InClearMode == ELandscapeClearMode::Clear_All)
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Heightmap)
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Weightmap)
-		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Visibility))
-	if ((InClearMode == ELandscapeClearMode::Clear_Heightmap) && !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Heightmap))
-	{
-		OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearOnLayerType", "Cannot clear : the type of layer {0} ({1}) doesn't support heightmaps or weightmaps"),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
-		return false;
-	}
-
-	OutReason = LOCTEXT("ClearTargetLayers_CanClear", "Clear the target layers on the edit layer");
-	return true;
-}
-
-void FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayersOnLayer(int32 InLayerIndex, ELandscapeClearMode InClearMode)
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (Landscape)
-	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		if (EditLayer)
-		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearLayer_Message", "The layer {0} content will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName())));
-			if (Result == EAppReturnType::Yes)
-			{
-				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Clean", "Clear Layer"));
-				Landscape->ClearLayer(InLayerIndex, nullptr, InClearMode);
-				OnLayerSelectionChanged(InLayerIndex);
-				if (InClearMode & ELandscapeClearMode::Clear_Weightmap)
+				if (InClearMode == ELandscapeToolTargetType::Weightmap || InClearMode == ELandscapeToolTargetType::Visibility)
 				{
 					LandscapeEdMode->RequestUpdateLayerUsageInformation();
 				}
 			}
 		}
 	}
+}
+
+bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearEditLayerData(int32 InEditLayerIndex, ELandscapeToolTargetType InClearMode, FText& OutToolTip) const
+{
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+	{
+		switch (InClearMode)
+		{
+			case ELandscapeToolTargetType::Invalid:
+				// In paint mode with no target layers 
+				OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_WeightmapNoneToolTip", "No target layer data to clear for this edit layer.");
+				return false;
+			case ELandscapeToolTargetType::Heightmap:
+				OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_HeightmapTooltip", "Clears all sculpting heightmap data for this edit layer.");
+				break;
+			case ELandscapeToolTargetType::Visibility:
+				OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_VisibilityLayerTooltip", "Removes all holes painted in visibility for this edit layer.");
+				break;
+			case ELandscapeToolTargetType::Weightmap:
+				OutToolTip = LOCTEXT("EditLayerContextMenu.Clear_AllTargetLayerTooltip", "Clears all target layer weightmap data for this edit layer.");
+				break;
+			default:
+				check(false);
+				return false;
+		}
+
+		// InClearMode should always set the tooltip when valid
+		check(OutToolTip.ToString() != FString());
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InEditLayerIndex);
+		return EditLayer && LandscapeEdMode->GetLandscape() && LandscapeEdMode->CanEditLayer(&OutToolTip, EditLayer);
+	}
+	return false;
 }
 
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanDeleteLayer(int32 InLayerIndex, FText& OutReason) const

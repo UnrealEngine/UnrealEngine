@@ -212,7 +212,7 @@ void FEdModeLandscape::UpdateToolModes()
 
 	LandscapeToolModes.Reset();
 	
-	FLandscapeToolMode* ToolMode_Manage = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Manage"), ELandscapeToolTargetTypeMask::NA);
+	FLandscapeToolMode* ToolMode_Manage = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Manage"), ELandscapeToolTargetTypeFlags::None);
 	ToolMode_Manage->ValidTools.Add(TEXT("NewLandscape"));
 	ToolMode_Manage->ValidTools.Add(TEXT("Select"));
 	ToolMode_Manage->ValidTools.Add(TEXT("AddComponent"));
@@ -234,7 +234,7 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Manage->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
 		
 
-	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Sculpt"), ELandscapeToolTargetTypeMask::Heightmap | ELandscapeToolTargetTypeMask::Visibility);
+	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Sculpt"), ELandscapeToolTargetTypeFlags::Heightmap | ELandscapeToolTargetTypeFlags::Visibility);
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Sculpt"));
 	if (CanHaveLandscapeLayersContent())
 	{
@@ -260,7 +260,7 @@ void FEdModeLandscape::UpdateToolModes()
 	PreviousTargetLayerName = PreviousTargetLayerNames.Find(ToolMode_Sculpt->ToolModeName);
 	ToolMode_Sculpt->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
 
-	FLandscapeToolMode* ToolMode_Paint = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Paint"), ELandscapeToolTargetTypeMask::Weightmap);
+	FLandscapeToolMode* ToolMode_Paint = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Paint"), ELandscapeToolTargetTypeFlags::Weightmap);
 	ToolMode_Paint->ValidTools.Add(TEXT("Paint"));
 	ToolMode_Paint->ValidTools.Add(TEXT("Smooth"));
 	ToolMode_Paint->ValidTools.Add(TEXT("Flatten"));
@@ -1972,12 +1972,12 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl   && IsCtrlDown(Viewport)) ||
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && !IsCtrlDown(Viewport)))))
 			{
-				if (CurrentTool && (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeMask::NA || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
+				if (CurrentTool && (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
 				{
 					FVector HitLocation;
 					if (LandscapeMouseTrace(ViewportClient, HitLocation))
 					{
-						if (CurrentTool->AffectsEditLayers() && !CanEditTargetLayer(&ErrorReasonOnMouseUp))
+						if (CurrentTool->AffectsEditLayers() && !CanEditSelectedTargetLayer(&ErrorReasonOnMouseUp))
 						{
 							return true;
 						}
@@ -2134,7 +2134,7 @@ void FEdModeLandscape::SetCurrentTool(FName ToolName, FName TargetLayerName)
 		FLandscapeTool* Tool = LandscapeTools[i].Get();
 		if (ToolName == Tool->GetToolName())
 		{
-			if ((Tool->GetSupportedTargetTypes() & CurrentToolMode->SupportedTargetTypes) != 0)
+			if (EnumHasAnyFlags(Tool->GetSupportedTargetTypes(), CurrentToolMode->SupportedTargetTypes))
 			{
 				ToolIndex = i;
 				break;
@@ -2204,19 +2204,19 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 	CurrentTool = NewTool;
 
 	// Set target type appropriate for tool
-	if (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeMask::NA)
+	if (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None)
 	{
 		CurrentToolTarget.TargetType = ELandscapeToolTargetType::Invalid;
 		SetCurrentTargetLayer(NAME_None, nullptr);
 	}
 	else
 	{
-		const uint8 TargetTypeMask = CurrentToolMode->SupportedTargetTypes & CurrentTool->GetSupportedTargetTypes();
-		checkSlow(TargetTypeMask != 0);
-
-		if ((TargetTypeMask & ELandscapeToolTargetTypeMask::FromType(CurrentToolTarget.TargetType)) == 0)
+		const ELandscapeToolTargetTypeFlags TargetTypeMask = CurrentTool->GetSupportedTargetTypes();
+		checkSlow(TargetTypeMask != ELandscapeToolTargetTypeFlags::None);
+		// GetLandscapeToolTargetTypeAsFlags does not support ELandscapeToolTargetType::Invalid so explicitly check this first 
+		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid || !EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CurrentToolTarget.TargetType), TargetTypeMask))
 		{
-			auto filter = [TargetTypeMask, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target){ return (TargetTypeMask & ELandscapeToolTargetTypeMask::FromType(Target->TargetType)) != 0 && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
+			auto filter = [TargetTypeMask, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType), TargetTypeMask)) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
 			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(filter);
 			if (Target != nullptr)
 			{
@@ -4234,7 +4234,12 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const ULandscape
 	return true;
 }
 
-bool FEdModeLandscape::CanEditTargetLayer(FText* Reason /*=nullptr*/, const ULandscapeEditLayerBase* InLayer /*= nullptr*/)
+bool FEdModeLandscape::CanEditSelectedTargetLayer(FText* Reason /*=nullptr*/, const ULandscapeEditLayerBase* InLayer /*= nullptr*/)
+{
+	return CanEditTargetLayer(Reason, CurrentToolTarget.LayerInfo.Get(), InLayer);
+}
+
+bool FEdModeLandscape::CanEditTargetLayer(FText* Reason /*=nullptr*/, const ULandscapeLayerInfoObject* InLayerInfo  /*=nullptr*/, const ULandscapeEditLayerBase* InLayer /*= nullptr*/)
 {
 	// Target layer is only editable when the edit layer is
 	if (!CanEditLayer(Reason, InLayer))
@@ -4242,7 +4247,7 @@ bool FEdModeLandscape::CanEditTargetLayer(FText* Reason /*=nullptr*/, const ULan
 		return false;
 	}
 
-	if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolTarget.LayerInfo == nullptr)
+	if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && InLayerInfo == nullptr)
 	{
 		if (Reason)
 		{

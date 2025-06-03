@@ -567,10 +567,10 @@ public:
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Retopologize", "Retopologize"); }
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Retopologize_Message", "Similar to the smooth tool, Retopologize will push and pull triangles to smooth the transition of the terrain, however it will attempt to keep the basic form of the terrain, minimizing change in the Z direction. An X/Y offset map makes the Landscape slower to render and paint on with other tools, so only use the Retopologize tool if needed."); }
 
-	virtual ELandscapeToolTargetTypeMask::Type GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
 	{
 		// technically not entirely accurate, also modifies the XYOffset map
-		return ELandscapeToolTargetTypeMask::Heightmap;
+		return ELandscapeToolTargetTypeFlags::Heightmap;
 	}
 };
 

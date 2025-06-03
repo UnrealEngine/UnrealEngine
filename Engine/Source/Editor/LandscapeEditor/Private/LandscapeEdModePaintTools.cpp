@@ -56,9 +56,9 @@ public:
 	{
 	}
 
-	virtual ELandscapeToolTargetTypeMask::Type GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
 	{
-		return ELandscapeToolTargetTypeMask::FromType(TToolTarget::TargetType);
+		return UE::Landscape::GetLandscapeToolTargetTypeAsFlags(TToolTarget::TargetType);
 	}
 };
 

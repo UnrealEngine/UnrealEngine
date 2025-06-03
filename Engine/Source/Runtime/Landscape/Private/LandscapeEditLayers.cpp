@@ -12909,15 +12909,29 @@ void ALandscape::ClearPaintLayer(const FGuid& InLayerGuid, ULandscapeLayerInfoOb
 	});
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// Deprecated
 void ALandscape::ClearLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeClearMode InClearMode)
+{
+	ClearEditLayer(InLayerIndex, InComponents, InClearMode == ELandscapeClearMode::Clear_Weightmap ? ELandscapeToolTargetTypeFlags::Weightmap : ELandscapeToolTargetTypeFlags::Heightmap);
+}
+
+// Deprecated
+void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeClearMode InClearMode, bool bMarkPackageDirty)
+{
+	ClearEditLayer(InLayerGuid, InComponents, InClearMode == ELandscapeClearMode::Clear_Weightmap ? ELandscapeToolTargetTypeFlags::Weightmap : ELandscapeToolTargetTypeFlags::Heightmap, bMarkPackageDirty);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void ALandscape::ClearEditLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeToolTargetTypeFlags InClearMode)
 {
 	if (const ULandscapeEditLayerBase* EditLayer = GetEditLayer(InLayerIndex))
 	{
-		ClearLayer(EditLayer->GetGuid(), InComponents, InClearMode);
+		ClearEditLayer(EditLayer->GetGuid(), InComponents, InClearMode);
 	}
 }
 
-void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeClearMode InClearMode, bool bMarkPackageDirty)
+void ALandscape::ClearEditLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents, ELandscapeToolTargetTypeFlags InClearMode, bool bMarkPackageDirty)
 {
 	ensure(HasLayersContent());
 
@@ -12941,8 +12955,7 @@ void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscape
 
 	TArray<uint16> NewHeightAlphaBlendData;
 	TArray<uint8> NewHeightFlagsData;
-
-	if (InClearMode & ELandscapeClearMode::Clear_Heightmap)
+	if (EnumHasAllFlags(InClearMode, ELandscapeToolTargetTypeFlags::Heightmap))
 	{
 		if (EditLayer->GetBlendMode() == LSBM_AlphaBlend)
 		{
@@ -12984,7 +12997,7 @@ void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscape
 	FLandscapeDoNotDirtyScope DoNotDirtyScope(LandscapeEdit, !bMarkPackageDirty);
 	for (ULandscapeComponent* Component : Components)
 	{
-		if (InClearMode & ELandscapeClearMode::Clear_Heightmap)
+		if (EnumHasAllFlags(InClearMode, ELandscapeToolTargetTypeFlags::Heightmap))
 		{
 			int32 MinX = MAX_int32;
 			int32 MinY = MAX_int32;
@@ -12996,12 +13009,28 @@ void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscape
 			LandscapeEdit.SetHeightData(MinX, MinY, MaxX, MaxY, NewHeightData.GetData(), 0, false, nullptr, NewHeightAlphaBlendData.GetData(), NewHeightFlagsData.GetData());
 		}
 
-		if (InClearMode & ELandscapeClearMode::Clear_Weightmap)
+		if (EnumHasAllFlags(InClearMode, ELandscapeToolTargetTypeFlags::Weightmap))
 		{
 			// Clear weight maps
 			for (FLandscapeInfoLayerSettings& LayerSettings : LandscapeInfo->Layers)
 			{
-				Component->DeleteLayer(LayerSettings.LayerInfoObj, LandscapeEdit);
+				if (LayerSettings.LayerInfoObj != ALandscapeProxy::VisibilityLayer)
+				{
+					Component->DeleteLayer(LayerSettings.LayerInfoObj, LandscapeEdit);
+				}
+			}
+		}
+
+		if (EnumHasAllFlags(InClearMode, ELandscapeToolTargetTypeFlags::Visibility))
+		{
+			// Clear visibility layer only
+			for (FLandscapeInfoLayerSettings& LayerSettings : LandscapeInfo->Layers)
+			{
+				if (LayerSettings.LayerInfoObj == ALandscapeProxy::VisibilityLayer)
+				{
+					Component->DeleteLayer(LayerSettings.LayerInfoObj, LandscapeEdit);
+					break;
+				}
 			}
 		}
 	}
@@ -13130,7 +13159,7 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 
 			// Clear layers without affecting weightmap allocations
 			const bool bMarkPackageDirty = false;
-			ClearLayer(SplinesEditLayer->GetGuid(), (!bInForceUpdateAllCompoments && LandscapeSplinesAffectedComponents.Num()) ? &LandscapeSplinesAffectedComponents : nullptr, Clear_All, bMarkPackageDirty);
+			ClearEditLayer(SplinesEditLayer->GetGuid(), (!bInForceUpdateAllCompoments && LandscapeSplinesAffectedComponents.Num()) ? &LandscapeSplinesAffectedComponents : nullptr, ELandscapeToolTargetTypeFlags::All, bMarkPackageDirty);
 			LandscapeSplinesAffectedComponents.Empty();
 			ModifiedComponent = &LandscapeSplinesAffectedComponents;
 			// For now, in Landscape Layer System Mode with a reserved layer for splines, we always update all the splines since we clear the whole layer first

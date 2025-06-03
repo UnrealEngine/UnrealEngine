@@ -101,6 +101,7 @@ protected:
 	static void OnHeightmapLayerContextMenu(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnFillLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
+	static bool CanClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target, FText& OutToolTip);
 	static void OnRebuildMICs(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static bool ShouldFilterLayerInfo(const struct FAssetData& AssetData, FName LayerName);
 	static void OnTargetLayerSetObject(const FAssetData& AssetData, const TSharedRef<FLandscapeTargetListInfo> Target); 

@@ -145,7 +145,7 @@ struct FLandscapeBrushSet
 
 namespace ELandscapeToolTargetTypeMask
 {
-	enum Type : uint8
+	enum UE_DEPRECATED(5.7, "Use ELandscapeToolTargetTypeFlags instead.")  Type : uint8
 	{
 		Heightmap  = 1 << static_cast<uint8>(ELandscapeToolTargetType::Heightmap),
 		Weightmap  = 1 << static_cast<uint8>(ELandscapeToolTargetType::Weightmap),
@@ -155,6 +155,8 @@ namespace ELandscapeToolTargetTypeMask
 		All = 0xFF,
 	};
 
+	UE_DEPRECATED(5.7, "Use UE::Landscape::GetLandscapeToolTargetTypeAsFlags with ELandscapeToolTargetType instead.")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	inline ELandscapeToolTargetTypeMask::Type FromType(ELandscapeToolTargetType TargetType)
 	{
 		if (TargetType == ELandscapeToolTargetType::Invalid)
@@ -162,6 +164,7 @@ namespace ELandscapeToolTargetTypeMask
 			return ELandscapeToolTargetTypeMask::NA;
 		}
 		return (ELandscapeToolTargetTypeMask::Type)(1 << static_cast<uint8>(TargetType));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -259,7 +262,7 @@ public:
 	// Functions which doesn't need Viewport data...
 	virtual void Process(int32 Index, int32 Arg) {}
 	virtual ELandscapeToolType GetToolType() { return ELandscapeToolType::Normal; }
-	virtual ELandscapeToolTargetTypeMask::Type GetSupportedTargetTypes() { return ELandscapeToolTargetTypeMask::NA; };
+	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() { return ELandscapeToolTargetTypeFlags::None; };
 
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override {}
