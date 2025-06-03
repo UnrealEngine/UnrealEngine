@@ -9,6 +9,9 @@
 
 namespace PlainProps
 {
+	
+inline FRangeSchema GetSchema(FRangeView Range) { return Range.Schema; }
+inline FMemoryView GetValues(FRangeView Range) { return Range.Values; }
 
 template<typename MemberType, typename IndexType>
 TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> InnerRangeTypes, IndexType& InOutIdx)

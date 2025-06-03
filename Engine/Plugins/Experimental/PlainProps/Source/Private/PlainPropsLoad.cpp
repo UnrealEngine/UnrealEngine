@@ -1258,16 +1258,17 @@ FRangeLoadView FMemberLoader::GrabRange()
 	const FRangeView In = Reader.GrabRange();
 
 	// Replace ReadId with LoadId
-	FOptionalSchemaId InnermostId = In.Schema.InnermostSchema;
-	if (LoadIdIt && InnermostId && GetInnermostType(In.Schema).IsStruct())
+	FRangeSchema InSchema = GetSchema(In);
+	FOptionalSchemaId InnermostId = InSchema.InnermostSchema;
+	if (LoadIdIt && InnermostId && GetInnermostType(InSchema).IsStruct())
 	{
 		check(LoadIdIt->Idx > InnermostId.Get().Idx);
 		check(InnermostId == Batch.GetReadId(*LoadIdIt));
 		InnermostId = *LoadIdIt++;
 	}
 
-	FRangeLoadSchema OutSchema = { In.Schema.ItemType, InnermostId, In.Schema.NestedItemTypes, Batch };
-	return { OutSchema, In.NumItems, In.Values };
+	FRangeLoadSchema OutSchema = { InSchema.ItemType, InnermostId, InSchema.NestedItemTypes, Batch };
+	return { OutSchema, In.Num(), GetValues(In) };
 }
 
 FStructLoadView FMemberLoader::GrabStruct()

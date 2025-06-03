@@ -13,8 +13,6 @@ namespace PlainProps
 {
 
 class FLeafRangeLoadView;
-class FMemberLoader;
-class FMemberPrinter;
 struct FEnumSchema;
 struct FSchemaBatch;
 struct FStructSchema;
@@ -30,7 +28,7 @@ class FSchemaBatchId
 
 // @param Schemas must outlive read batch
 PLAINPROPS_API const FSchemaBatch*		ValidateSchemas(FMemoryView Schemas);
-PLAINPROPS_API FSchemaBatchId				MountReadSchemas(const FSchemaBatch* Schemas);
+PLAINPROPS_API FSchemaBatchId			MountReadSchemas(const FSchemaBatch* Schemas);
 PLAINPROPS_API const FSchemaBatch*		UnmountReadSchemas(FSchemaBatchId Batch);
 
 PLAINPROPS_API uint32					NumStructSchemas(FSchemaBatchId Batch);
@@ -316,8 +314,8 @@ public:
 	PLAINPROPS_API FNestedRangeView	AsRanges() const;		// @pre IsNestedRange()
 
 private:
-	friend FMemberLoader;
-	friend FMemberPrinter;
+	friend FRangeSchema GetSchema(FRangeView Range);
+	friend FMemoryView GetValues(FRangeView Range);
 	friend FMemberReader;
 	friend FNestedRangeIterator;
 
