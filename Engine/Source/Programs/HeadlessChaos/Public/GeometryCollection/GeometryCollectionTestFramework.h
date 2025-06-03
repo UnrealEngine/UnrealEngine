@@ -34,25 +34,27 @@ namespace GeometryCollectionTest
 	{
 		WrapperType Type;
 		WrapperBase(WrapperType TypeIn) : Type(TypeIn) {}
+		virtual ~WrapperBase() {}
 		template<class AS_T> AS_T* As() { return AS_T::StaticType() == Type ? static_cast<AS_T*>(this) : nullptr; }
 		template<class AS_T> const AS_T* As() const { return AS_T::StaticType() == Type ? static_cast<const AS_T*>(this) : nullptr; }
 	};
 
 	struct FGeometryCollectionWrapper : public WrapperBase
 	{
-		FGeometryCollectionWrapper() : WrapperBase(WrapperType::GeometryCollection) {}
-		FGeometryCollectionWrapper(
-			TSharedPtr<FGeometryCollection> RestCollectionIn,
-			TSharedPtr<FGeometryDynamicCollection> DynamicCollectionIn,
-			FGeometryCollectionPhysicsProxy* PhysObjectIn)
-			: WrapperBase(WrapperType::GeometryCollection)
-			, RestCollection(RestCollectionIn)
-			, DynamicCollection(DynamicCollectionIn)
-			, PhysObject(PhysObjectIn) {}
+		FGeometryCollectionWrapper();
+		//FGeometryCollectionWrapper(
+		//	TSharedPtr<FGeometryCollection> RestCollectionIn,
+		//	TSharedPtr<FGeometryDynamicCollection> DynamicCollectionIn,
+		//	FGeometryCollectionPhysicsProxy* PhysObjectIn)
+		//	: WrapperBase(WrapperType::GeometryCollection)
+		//	, RestCollection(RestCollectionIn)
+		//	, DynamicCollection(DynamicCollectionIn)
+		//	, PhysObject(PhysObjectIn) {}
 		static WrapperType StaticType() { return WrapperType::GeometryCollection; }
 		TSharedPtr<FGeometryCollection> RestCollection;
 		TSharedPtr<FGeometryDynamicCollection> DynamicCollection;
 		FGeometryCollectionPhysicsProxy* PhysObject;
+		FChaosUserData UserData;
 	};
 
 	struct RigidBodyWrapper : public WrapperBase
@@ -120,9 +122,8 @@ namespace GeometryCollectionTest
 
 	struct FrameworkParameters
 	{
-		FrameworkParameters() : Dt(1/60.) {}
-		FrameworkParameters(FReal dt) : Dt(Dt) {}
-		FReal Dt;
+		FReal Dt = 1.0 / 60.0;
+		FReal AsyncDt = -1.0;
 		Chaos::EThreadingMode ThreadingMode = Chaos::EThreadingMode::SingleThread;
 	};
 
@@ -134,6 +135,7 @@ namespace GeometryCollectionTest
 		virtual ~FFramework();
 
 		void AddSimulationObject(WrapperBase* Object);
+		void RemoveSimulationObject(WrapperBase* Object);
 		void Initialize();
 		void Advance();
 		FReal Dt;

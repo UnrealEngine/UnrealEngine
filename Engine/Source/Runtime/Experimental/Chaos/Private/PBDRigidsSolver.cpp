@@ -833,6 +833,32 @@ namespace Chaos
 	bool bResimDelayDestroyObject = true;
 	FAutoConsoleVariableRef CVarResimDelayDestroyObject(TEXT("p.Resim.DelayDestroyObject"), bResimDelayDestroyObject, TEXT("Keep physics objects and physics proxy available until after they go out of rewind history. Disabled by default due to not fully implemented."));
 
+	void FPBDRigidsSolver::ClearCollisionEventsForProxy(const IPhysicsProxyBase* Proxy)
+	{
+		// @todo(chaos): Race Condition: In async mode UnregisterObject may be called while the physics thread is
+		// running, and perhaps just about to dispatch events. The command below will not execute until the 
+		// next frame, so we may still get collision events referencing our owner (via the UserData). 
+		// See FEventDefaults::RegisterCollisionEvent. The logic for collecting events checks Proxy->GetMarkDeleted(), 
+		// but the events may have already been collected, and that flag is also not intended for PT access and is
+		// not thread safe.
+		// For now we require the user to check GetMarkDeleted() in their collision handler to avoid the race condition.
+
+		GetEventManager()->template ClearEvents<FCollisionEventData>(EEventType::Collision, [Proxy]
+			(FCollisionEventData& EventDataInOut)
+			{
+				FCollisionDataArray const& CollisionData = EventDataInOut.CollisionData.AllCollisionsArray;
+				if (CollisionData.Num() > 0)
+				{
+					check(Proxy);
+					TArray<int32> const* const CollisionIndices = EventDataInOut.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Proxy);
+					if (CollisionIndices)
+					{
+						EventDataInOut.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Remove(Proxy);
+					}
+				}
+			});
+	}
+
 	void FPBDRigidsSolver::UnregisterObject(FSingleParticlePhysicsProxy* Proxy)
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(GetExternalDataLock_External());
@@ -872,22 +898,9 @@ namespace Chaos
 		{
 			UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("FPBDRigidsSolver::UnregisterObject() ~ Dequeue"));
 
-				// Generally need to remove stale events for particles that no longer exist
-				GetEventManager()->template ClearEvents<FCollisionEventData>(EEventType::Collision, [Proxy]
-				(FCollisionEventData& EventDataInOut)
-				{
-					FCollisionDataArray const& CollisionData = EventDataInOut.CollisionData.AllCollisionsArray;
-					if (CollisionData.Num() > 0)
-					{
-						check(Proxy);
-						TArray<int32> const* const CollisionIndices = EventDataInOut.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Proxy);
-						if (CollisionIndices)
-						{
-							EventDataInOut.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Remove(Proxy);
-						}
-					}
-
-				});
+			// Remove stale events for particles that no longer exist
+			// See comments in ClearCollisionEventsForProxy for potential race condition
+			ClearCollisionEventsForProxy(Proxy);
 
 			FGeometryParticleHandle* Handle = Proxy->GetHandle_LowLevel();
 			if (MRewindData)
@@ -953,6 +966,10 @@ namespace Chaos
 
 		EnqueueCommandImmediate([InProxy, this]()
 		{
+			// Remove stale events for particles that no longer exist
+			// See comments in ClearCollisionEventsForProxy for potential race condition
+			ClearCollisionEventsForProxy(InProxy);
+
 			GeometryCollectionPhysicsProxies_Internal.RemoveSingle(InProxy);
 			InProxy->SyncBeforeDestroy();
 			PendingDestroyGeometryCollectionPhysicsProxy.Add(InProxy);
@@ -1004,6 +1021,10 @@ namespace Chaos
 		EnqueueCommandImmediate(
 			[Proxy, this]()
 			{
+				// Remove stale events for particles that no longer exist
+				// See comments in ClearCollisionEventsForProxy for potential race condition
+				ClearCollisionEventsForProxy(Proxy);
+
 				if (Proxy->GetParticle_Internal())
 				{
 					MEvolution->DisableParticle(Proxy->GetParticle_Internal());

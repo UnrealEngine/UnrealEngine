@@ -134,6 +134,12 @@ namespace GeometryCollectionTest
 			FTransform::Identity, GeomTransform, NumberOfMaterials);
 	}
 
+	FGeometryCollectionWrapper::FGeometryCollectionWrapper() 
+		: WrapperBase(WrapperType::GeometryCollection)
+	{
+		FChaosUserData::Set<FCustomChaosPayload>(&UserData, reinterpret_cast<FCustomChaosPayload*>(this));
+	}
+
 	WrapperBase* CommonInit(const TSharedPtr<FGeometryCollection>& RestCollection, const CreationParameters& Params)
 	{
 		FTransformCollection SingleTransform = FTransformCollection::SingleTransform();
@@ -149,6 +155,8 @@ namespace GeometryCollectionTest
 		Chaos::FPhysicalMaterialManager::Get().UpdateMaterial(NewHandle);
 
 		TSharedPtr<FGeometryDynamicCollection> DynamicCollection = GeometryCollectionToGeometryDynamicCollection(RestCollection, Params.DynamicState);
+
+		FGeometryCollectionWrapper* Wrapper = new FGeometryCollectionWrapper();
 
 		FSimulationParameters SimulationParams;
 		{
@@ -181,6 +189,7 @@ namespace GeometryCollectionTest
 			SimulationParams.PositionSolverIterations = 8;
 			SimulationParams.VelocitySolverIterations = 1;
 			SimulationParams.ProjectionSolverIterations = 1;
+			SimulationParams.UserData = reinterpret_cast<void*>(&Wrapper->UserData);
 
 			Chaos::FErrorReporter ErrorReporter;
 			BuildSimulationData(ErrorReporter, *RestCollection.Get(), SimulationParams.Shared);
@@ -199,7 +208,7 @@ namespace GeometryCollectionTest
 
 		// Enable all collisions
 		SimFilterData.Word1 = 0xFFFF; // this body channel
-		SimFilterData.Word3 = 0xFFFF; // collision candidate channels
+		SimFilterData.Word3 = 0xFFFF; // collision candidate channels (also enables EPDF_ContactNotify)
 
 		FGeometryCollectionPhysicsProxy* PhysObject =
 			new FGeometryCollectionPhysicsProxy(
@@ -208,7 +217,11 @@ namespace GeometryCollectionTest
 				SimulationParams,
 				SimFilterData,
 				QueryFilterData);
-		return new FGeometryCollectionWrapper(RestCollection, DynamicCollection, PhysObject);
+
+		Wrapper->RestCollection = RestCollection;
+		Wrapper->DynamicCollection = DynamicCollection;
+		Wrapper->PhysObject = PhysObject;
+		return Wrapper;
 	}
 
 	template <>
@@ -280,7 +293,7 @@ namespace GeometryCollectionTest
 	, Module(FChaosSolversModule::GetModule())
 	, Solver(nullptr)
 	{
-		Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1, Parameters.ThreadingMode);	//until refactor is done, solver must be created after thread change
+		Solver = Module->CreateSolver(nullptr, Parameters.AsyncDt, Parameters.ThreadingMode);	//until refactor is done, solver must be created after thread change
 		ChaosTest::InitSolverSettings(Solver);
 	}
 
@@ -313,6 +326,23 @@ namespace GeometryCollectionTest
 		PhysicsObjects.Add(Object);
 	}
 
+	void FFramework::RemoveSimulationObject(WrapperBase* Object)
+	{
+		if (PhysicsObjects.Remove(Object) > 0)
+		{
+			if (FGeometryCollectionWrapper* GCW = Object->As<FGeometryCollectionWrapper>())
+			{
+				Solver->UnregisterObject(GCW->PhysObject);
+			}
+			else if (RigidBodyWrapper* BCW = Object->As<RigidBodyWrapper>())
+			{
+				Solver->UnregisterObject(BCW->Particle);
+			}
+
+			delete Object;
+		}
+	}
+
 	void FFramework::Initialize()
 	{
 		for (WrapperBase* Object : PhysicsObjects)
@@ -331,9 +361,9 @@ namespace GeometryCollectionTest
 
 	void FFramework::Advance()
 	{
-		Solver->SyncEvents_GameThread();
 		Solver->AdvanceAndDispatch_External(Dt);
 		Solver->UpdateGameThreadStructures();
+		Solver->SyncEvents_GameThread();
 	}
 
 } // end namespace GeometryCollectionTest
