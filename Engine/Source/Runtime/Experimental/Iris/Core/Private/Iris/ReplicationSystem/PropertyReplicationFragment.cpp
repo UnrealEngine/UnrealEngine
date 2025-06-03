@@ -7,6 +7,7 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/IrisLog.h"
 #include "HAL/IConsoleManager.h"
+#include "Iris/IrisConfigInternal.h"
 
 namespace UE::Net
 {
@@ -64,6 +65,10 @@ FPropertyReplicationFragment::FPropertyReplicationFragment(EReplicationFragmentT
 	if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
 	{
 		Traits |= EReplicationFragmentTraits::HasPushBasedDirtiness;
+		if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness))
+		{
+			Traits |= EReplicationFragmentTraits::HasFullPushBasedDirtiness;
+		}
 	}
 
 	// Propagate object reference.
@@ -148,20 +153,41 @@ void FPropertyReplicationFragment::ApplyReplicatedState(FReplicationStateApplyCo
 
 bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
 {
-	// Since PollPropertyReplicationState always copies the new value we do not need to do anything special
-	// with object references if the EReplicationFragmentPollOption::All flag is set
+	bool bIsDirty = false;
+	const bool bEnableVerboseProfiling = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::EnableVerboseProfiling);
+
 	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState))
 	{
+		IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollAllState, bEnableVerboseProfiling);
+
+		// Since PollPropertyReplicationState always copies the new value we do not need to do anything special
+		// with object references if the EReplicationFragmentPollOption::All flag is set
 		const void* ExternalSourceState = static_cast<void*>(Owner);
 		return SrcReplicationState->PollPropertyReplicationState(ExternalSourceState);
 	}
+	else if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState))
+	{
+		const bool bForceRefreshObjectReferences = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC) && ReplicationStateDescriptor->HasObjectReference();
+
+		// We can skip, fully push based states if they are not dirty and we are not refreshing object references
+		if (!EnumHasAnyFlags(ReplicationStateDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness) || bForceRefreshObjectReferences || SrcReplicationState->IsDirtyForPolling())
+		{
+			IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollDirtyState, bEnableVerboseProfiling);
+
+			const void* ExternalSourceState = static_cast<void*>(Owner);
+			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bEnableVerboseProfiling };
+			bIsDirty = SrcReplicationState->PollPushBasedPropertyReplicationState(ExternalSourceState, Params);
+		}
+	}
 	else if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC))
 	{
+		IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollObjectReferences, bEnableVerboseProfiling);
+
 		const void* ExternalSourceState = static_cast<void*>(Owner);
 		return SrcReplicationState->PollObjectReferences(ExternalSourceState);
 	}
 
-	return false;
+	return bIsDirty;
 }
 
 void FPropertyReplicationFragment::ReplicatedStateToString(FStringBuilderBase& StringBuilder, FReplicationStateApplyContext& Context, EReplicationStateToStringFlags Flags) const

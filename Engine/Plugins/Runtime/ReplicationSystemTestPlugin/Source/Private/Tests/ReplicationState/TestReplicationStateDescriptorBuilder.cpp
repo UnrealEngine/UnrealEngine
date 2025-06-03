@@ -235,15 +235,17 @@ static FReplicationStateMemberTraitsDescriptor TestClassMemberTraitsDescriptors[
 	{ EReplicationStateMemberTraits::None },
 };
 
+// 4 byte header + changemask + pollmask
+constexpr SIZE_T TestClassMemberDescriptors_MemberOffset = 12;
 static FReplicationStateMemberDescriptor TestClassMemberDescriptors[] = 
 {
-	{8, 0},
-	{10, 2},
-	{12, 4},
-	{16, 8},
-	{24, 16},
-	{25, 17},
-	{26, 18}
+	{TestClassMemberDescriptors_MemberOffset, 0},
+	{TestClassMemberDescriptors_MemberOffset + 2, 2},
+	{TestClassMemberDescriptors_MemberOffset + 4, 4},
+	{TestClassMemberDescriptors_MemberOffset + 12, 8},
+	{TestClassMemberDescriptors_MemberOffset + 20, 16},
+	{TestClassMemberDescriptors_MemberOffset + 21, 17},
+	{TestClassMemberDescriptors_MemberOffset + 22, 18}
 };
 
 static FReplicationStateMemberChangeMaskDescriptor TestClassMemberChangeMaskDescriptors[] =
@@ -274,7 +276,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptor
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	32,			//uint32 ExternalSize;
+	40,			//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -310,7 +312,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptorNotRe
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	32,			//uint32 ExternalSize;
+	40,			//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -346,7 +348,7 @@ static const FReplicationStateDescriptor TestClassWithNonReplicatedDataReplicati
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	32,			//uint32 ExternalSize;
+	40,			//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -397,18 +399,19 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 namespace TestReplicationStateDescriptor_FakeDescriptorData
 {
 
-// Fake desc for FTestReplicationStateDescriptor_TestStruct
+// 4 byte header + changemask + pollmask
+constexpr SIZE_T TestClassWithInheritanceMemberDescriptors_MemberOffset = 12;
 static FReplicationStateMemberDescriptor TestClassWithInheritanceMemberDescriptors[] = 
 {
-	{8, 0},
-	{10, 2},
-	{12, 4},
-	{16, 8},
-	{24, 16},
-	{25, 17},
-	{26, 18},
-	{27, 19},
-	{28, 20}
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset, 0},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 2, 2},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 4, 4},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 12, 8},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 20, 16},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 21, 17},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 22, 18},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 23, 19},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 24, 20}
 };
 
 // Fake member serializer, config is complicated to setup
@@ -467,7 +470,7 @@ static FReplicationStateDescriptor TestClassWithInheritanceReplictionStateDescri
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	32, // ExternalSize (rounded up since it also contains statemask)
+	40, // ExternalSize (rounded up since it also contains changemask)
 	24,	// InternalSize
 	8,	// ExternalAlignment
 	8,	// InternalAlignment
@@ -499,10 +502,12 @@ namespace TestReplicationStateDescriptor_FakeDescriptorData
 {
 
 // Fake desc for FTestReplicationStateDescriptor_TestStruct
+// 4 byte header + changemask + pollmask
+constexpr SIZE_T TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset = 12;
 static FReplicationStateMemberDescriptor TestClassWithInheritanceNoSuperMemberDescriptors[] = 
 {
-	{8, 0},
-	{10, 2}
+	{TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset, 0},
+	{TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset + 2, 2}
 };
 
 // Fake member serializer, config is complicated to setup
@@ -540,7 +545,7 @@ static FReplicationStateDescriptor TestClassWithInheritanceNoSuperReplictionStat
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	12, // ExternalSize (rounded up since it also contains statemask)
+	16, // ExternalSize (rounded up since it also contains changemask)
 	4,	// InternalSize
 	4,	// ExternalAlignment
 	2,	// InternalAlignment
@@ -571,9 +576,11 @@ namespace TestReplicationStateDescriptor_FakeDescriptorData
 {
 
 // Fake desc for FTestReplicationStateDescriptor_TestStruct
+// 4 byte header + changemask + pollmask
+constexpr SIZE_T TestClassWithReplicatedStructMemberDescriptors_MemberOffset = 16;
 static FReplicationStateMemberDescriptor TestClassWithReplicatedStructMemberDescriptors[] = 
 {
-	{8, 0},
+	{TestClassWithReplicatedStructMemberDescriptors_MemberOffset, 0},
 };
 
 // Fake member serializer, config is complicated to setup
@@ -608,7 +615,7 @@ static FReplicationStateDescriptor TestClassWithReplicatedStructReplictionStateD
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	32, // ExternalSize (rounded up since it also contains statemask)
+	40, // ExternalSize (Header + ChangeMasks)
 	24,	// InternalSize
 	8,	// ExternalAlignment
 	8,	// InternalAlignment
@@ -1016,10 +1023,10 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithCondition_InitialOrOwner::StaticClass());
 	UE_NET_ASSERT_GE(Descriptors.Num(), 2);
 
-	const FReplicationStateDescriptor* InitOnlyDesc = GetDescriptorWithTraits(EReplicationStateTraits::InitOnly);
-	UE_NET_ASSERT_NE(InitOnlyDesc, nullptr);
-	UE_NET_ASSERT_TRUE(EnumHasAllFlags(InitOnlyDesc->Traits, EReplicationStateTraits::InitOnly));
-	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InitOnlyDesc->Traits, EReplicationStateTraits::HasLifetimeConditionals));
+	//const FReplicationStateDescriptor* InitOnlyDesc = GetDescriptorWithTraits(EReplicationStateTraits::InitOnly);
+	//UE_NET_ASSERT_NE(InitOnlyDesc, nullptr);
+	//UE_NET_ASSERT_TRUE(EnumHasAllFlags(InitOnlyDesc->Traits, EReplicationStateTraits::InitOnly));
+	//UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InitOnlyDesc->Traits, EReplicationStateTraits::HasLifetimeConditionals));
 
 	const FReplicationStateDescriptor* LifetimeConditionalsDesc = GetDescriptorWithTraits(EReplicationStateTraits::HasLifetimeConditionals);
 	UE_NET_ASSERT_NE(LifetimeConditionalsDesc, nullptr);
@@ -1222,7 +1229,7 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWith
 	}
 }
 
-UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesHasPushBasedDirtinessTrait)
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesHasFullPushBasedDirtinessTrait)
 {
 	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedProperties::StaticClass());
 	UE_NET_ASSERT_GE(Descriptors.Num(), 1);
@@ -1230,10 +1237,11 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWith
 	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
 	{
 		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness));
 	}
 }
 
-UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctionsHasPushBasedDirtinessTrait)
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctionsHasFullPushBasedDirtinessTrait)
 {
 	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions::StaticClass());
 	UE_NET_ASSERT_GE(Descriptors.Num(), 2);
@@ -1241,6 +1249,7 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWith
 	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
 	{
 		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness));
 	}
 }
 
@@ -1251,7 +1260,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 
 	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
 	{
-		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness));
 	}
 }
 

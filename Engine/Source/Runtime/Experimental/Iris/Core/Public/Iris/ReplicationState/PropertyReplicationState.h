@@ -87,6 +87,23 @@ public:
 	*/
 	IRISCORE_API bool PollPropertyReplicationState(const void* RESTRICT SrcData);
 
+	struct FPollParameters
+	{
+		bool bEnableVerboseProfiling = false;
+		bool bForceRefreshObjectReferences = false;
+	};
+
+	/**
+	 * Partial poll src data from properties in SrcData based on the state of the inlined per member pollmask
+	 * non-pushbased properties are always polled, 
+	 * Compare and update representation in DstStateBuffer and update ChangeMask. This is currently used to track and update dirtiness for the properties.
+	 * @SrcData is a UClass/UStruct containing properties.
+	 * @return True if any state is dirty, false if not.
+	 * @todo This requires some thought as the property offset we get in all are expressed from the base, but we do generate descriptors for all parts of the inheritance chain.
+	 * Do we carry around the base pointer or should we recalculate the offsets when we build the descriptor
+	*/
+	IRISCORE_API bool PollPushBasedPropertyReplicationState(const void* RESTRICT SrcData, const FPollParameters& PollParameters);
+
 	/** Certain rep notifies requires the current state to be stored before we overwrite it, this method will copy property values from src data, , where SrcData is a UClass/UStruct containing properties
 	 * if the property is marked as dirty in NewStateToBeApplied
 	 */
@@ -119,7 +136,6 @@ public:
 		// Only call repnotify if value differs from local value
 		bool bOnlyCallIfDiffersFromLocal = false;
 	};
-
 
 	/** Invoke repnotifies for all dirty members */
 	IRISCORE_API void CallRepNotifies(void* RESTRICT DstData, const FCallRepNotifiesParameters& Params) const;
@@ -157,15 +173,23 @@ public:
 	 */
 	IRISCORE_API bool IsCustomConditionEnabled(uint32 Index) const;
 
+	/**
+	 * Returns true if state is marked dirty for polling
+	 */
+	IRISCORE_API bool IsDirtyForPolling() const;
+
 private:
-	bool IsInitState() const;
+	// Returns true if member should be polled, returns true if memberpollmask is dirty or if changemask is dirty.
+	bool IsDirtyForPolling(uint32 Index) const;
+
+	// Returns true if changemask or header of the state is marked dirty
 	bool IsDirty() const;
+	bool IsInitState() const;
 	void ConstructStateInternal();
 	void DestructStateInternal();
 	void InjectState(const FReplicationStateDescriptor* Descriptor, uint8* InStateBuffer);
 	void PollPropertyValue(uint32 Index, const void* SrcValue);
 	void PushPropertyValue(uint32 Index, void* DstValue) const;
-
 
 	TRefCountPtr<const FReplicationStateDescriptor> ReplicationStateDescriptor;
 	uint8* StateBuffer;

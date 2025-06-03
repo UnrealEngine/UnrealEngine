@@ -1146,9 +1146,12 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberChangeMaskDescriptor
 	Descriptor->ChangeMaskBitCount = static_cast<uint16>(CurrentBitOffset);
 	Descriptor->ChangeMasksExternalOffset = static_cast<uint32>(Align(Context.External.Size, ChangeMaskMemberAlignment));
 
+	// We also reserve room for the MemberPollMask
+	const SIZE_T MemberPollMaskMemberSize = FNetBitArrayView::CalculateRequiredWordCount(Members.Num()) * sizeof(FNetBitArrayView::StorageWordType);
+
 	// Update context
 	Context.External.Alignment = FMath::Max(Context.External.Alignment, ChangeMaskMemberAlignment);
-	Context.External.Size = Descriptor->ChangeMasksExternalOffset + ChangeMaskMemberSize + ConditionalChangeMaskMemberSize;
+	Context.External.Size = Descriptor->ChangeMasksExternalOffset + ChangeMaskMemberSize + ConditionalChangeMaskMemberSize + MemberPollMaskMemberSize;
 }
 
 void FPropertyReplicationStateDescriptorBuilder::BuildMemberSerializerDescriptors(FReplicationStateMemberSerializerDescriptor* MemberSerializerDescriptors, FReplicationStateDescriptor* Descriptor) const
@@ -1179,6 +1182,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberTraitsDescriptors(FR
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::HasObjectReference) ? EReplicationStateMemberTraits::HasObjectReference : EReplicationStateMemberTraits::None);
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::RepNotifyAlways) ? EReplicationStateMemberTraits::HasRepNotifyAlways : EReplicationStateMemberTraits::None);
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::UseSerializerIsEqual) ? EReplicationStateMemberTraits::UseSerializerIsEqual : EReplicationStateMemberTraits::None);
+		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::HasPushBasedDirtiness) ? EReplicationStateMemberTraits::HasPushBasedDirtiness : EReplicationStateMemberTraits::None);
 		++CurrentMemberTraitsDescriptor;
 	}
 
@@ -1586,11 +1590,16 @@ EReplicationStateTraits FPropertyReplicationStateDescriptorBuilder::BuildReplica
 	{
 		Traits |= EReplicationStateTraits::UseSerializerIsEqual;
 	}
-
-	// Only set the PushBasedDirtiness trait if all properties are push based. An alternative could be to split into multiple states.
-	if (EnumHasAnyFlags(SharedPropertyTraits, EMemberPropertyTraits::HasPushBasedDirtiness))
+	
+	if (EnumHasAnyFlags(PropertyTraits, EMemberPropertyTraits::HasPushBasedDirtiness))
 	{
 		Traits |= EReplicationStateTraits::HasPushBasedDirtiness;
+
+		// Only set the HasFullPushBasedDirtiness trait if all properties are push based. An alternative could be to split into multiple states.
+		if (EnumHasAnyFlags(SharedPropertyTraits, EMemberPropertyTraits::HasPushBasedDirtiness))
+		{
+			Traits |= EReplicationStateTraits::HasFullPushBasedDirtiness;
+		}
 	}
 
 	// Struct traits
@@ -1651,6 +1660,7 @@ EReplicationStateTraits FPropertyReplicationStateDescriptorBuilder::BuildReplica
 	if (Context.MemberFunctionCache.Num() && Members.Num() == 0)
 	{
 		Traits |= EReplicationStateTraits::HasPushBasedDirtiness;
+		Traits |= EReplicationStateTraits::HasFullPushBasedDirtiness;
 	}
 
 	Traits |= EReplicationStateTraits::NeedsRefCount;
@@ -2030,9 +2040,7 @@ EMemberPropertyTraits FPropertyReplicationStateDescriptorBuilder::GetConnectionF
 
 EMemberPropertyTraits FPropertyReplicationStateDescriptorBuilder::GetInitOnlyTrait(ELifetimeCondition Condition)
 { 
-	bool bResult = 
-		Condition == COND_InitialOnly ||
-		Condition == COND_InitialOrOwner;
+	bool bResult = Condition == COND_InitialOnly;
 
 	return bResult ? EMemberPropertyTraits::InitOnly : EMemberPropertyTraits::None;
 }

@@ -90,6 +90,10 @@ FFastArrayReplicationFragmentBase::FFastArrayReplicationFragmentBase(EReplicatio
 		FFastArraySerializer* FastArraySerializer = reinterpret_cast<FFastArraySerializer*>(reinterpret_cast<uint8*>(InOwner) + InDescriptor->MemberProperties[0]->GetOffset_ForGC());
 		FastArraySerializer->CachePushModelState(InOwner, InDescriptor->MemberProperties[0]->RepIndex);
 		Traits |= EReplicationFragmentTraits::HasPushBasedDirtiness;
+		if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness))
+		{
+			Traits |= EReplicationFragmentTraits::HasFullPushBasedDirtiness;
+		}
 	}
 #endif
 }

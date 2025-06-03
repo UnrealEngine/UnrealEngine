@@ -61,13 +61,13 @@ void FNetHandleLegacyPushModelHelper::ClearNetPushID(UObject* Object)
 void FNetHandleLegacyPushModelHelper::MarkPropertyOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 RepIndex)
 {
 	const FNetPushObjectHandle Handle(PushId);
-	MarkNetObjectStateDirty(Handle.GetNetHandle());
+	MarkNetObjectStateDirty(Handle.GetNetHandle(), RepIndex, RepIndex);
 }
 
 void FNetHandleLegacyPushModelHelper::MarkPropertiesOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 StartRepIndex, const int32 EndRepIndex)
 {
 	const FNetPushObjectHandle Handle(PushId);
-	MarkNetObjectStateDirty(Handle.GetNetHandle());
+	MarkNetObjectStateDirty(Handle.GetNetHandle(), StartRepIndex, EndRepIndex);
 }
 
 void FNetHandleLegacyPushModelHelper::OptionallyMarkPropertyOwnerDirty(const UObject* Object, UEPushModelPrivate::FNetIrisPushObjectId PushId, const int32 RepIndex)
@@ -75,7 +75,7 @@ void FNetHandleLegacyPushModelHelper::OptionallyMarkPropertyOwnerDirty(const UOb
 	if (IsIrisPushModelEnabled(true))
 	{
 		const FNetPushObjectHandle Handle(PushId);
-		MarkNetObjectStateDirty(Handle.GetNetHandle());
+		MarkNetObjectStateDirty(Handle.GetNetHandle(), RepIndex, RepIndex);
 	}
 }
 
@@ -84,7 +84,7 @@ void FNetHandleLegacyPushModelHelper::OptionallyMarkPropertiesOwnerDirty(const U
 	if (IsIrisPushModelEnabled(true))
 	{
 		const FNetPushObjectHandle Handle(PushId);
-		MarkNetObjectStateDirty(Handle.GetNetHandle());
+		MarkNetObjectStateDirty(Handle.GetNetHandle(), StartRepIndex, EndRepIndex);
 	}
 }	
 

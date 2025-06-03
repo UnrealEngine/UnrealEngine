@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/StringFwd.h"
 #include "Misc/EnumClassFlags.h"
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
 
 namespace UE::Net
 {
@@ -23,10 +25,12 @@ enum class EReplicationInstanceProtocolTraits : uint16
 	NeedsLegacyCallbacks		= NeedsPoll << 1,
 	IsBound						= NeedsLegacyCallbacks << 1,
 	NeedsPreSendUpdate			= IsBound << 1,
-	HasPartialPushBasedDirtiness = NeedsPreSendUpdate << 1,
-	HasFullPushBasedDirtiness	 = HasPartialPushBasedDirtiness << 1,
+	HasPushBasedDirtiness		= NeedsPreSendUpdate << 1,
+	HasFullPushBasedDirtiness	= HasPushBasedDirtiness << 1,
+	// Whether this instance contains fragments from multiple owners
+	IsMultiObjectInstance	 = HasFullPushBasedDirtiness << 1,
 	// Whether there's a state that has object references
-	HasObjectReference = HasFullPushBasedDirtiness << 1,
+	HasObjectReference = IsMultiObjectInstance << 1,
 };
 ENUM_CLASS_FLAGS(EReplicationInstanceProtocolTraits);
 
@@ -40,6 +44,7 @@ struct FReplicationInstanceProtocol
 	struct FFragmentData
 	{
 		uint8* ExternalSrcBuffer;
+		EReplicationFragmentTraits Traits;
 	};
 	
 	FFragmentData* FragmentData;
@@ -63,6 +68,10 @@ enum class EReplicationProtocolTraits : uint16
 	HasObjectReference = HasConnectionSpecificSerialization << 1U,
 	// Whether delta compression is supported or not, essentially whether it makes sense to create baselines or not.
 	SupportsDeltaCompression = HasObjectReference << 1U,
+	// If there are some states in the protocol that partially uses pushbased dirtiness
+	HasPushBasedDirtiness = SupportsDeltaCompression << 1U,
+	// If all states uses full pushbased dirtiness
+	HasFullPushBasedDirtiness	 = HasPushBasedDirtiness << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationProtocolTraits);
 
@@ -72,6 +81,21 @@ ENUM_CLASS_FLAGS(EReplicationProtocolTraits);
  */
 struct FReplicationProtocol
 {
+	struct FRepIndexToFragmentIndex
+	{
+		enum : uint16
+		{
+			InvalidEntry = 65535U,
+		};
+		
+		uint16 FragmentIndex = InvalidEntry;
+	};
+	struct FRepIndexToFragmentIndexTable
+	{
+		const FRepIndexToFragmentIndex* RepIndexToFragmentIndex;
+		uint32 NumEntries;
+	};
+
 	uint32 GetConditionalChangeMaskOffset() const { return InternalChangeMasksOffset; }
 
 	// RefCounting used to track usage of the replication protocol
@@ -104,6 +128,11 @@ struct FReplicationProtocol
 
 	// Selected traits from the ReplicationStateDescriptors that might be handy to cache in the protocol.
 	EReplicationProtocolTraits ProtocolTraits;
+
+	// Keep a table of repindex -> fragment for each owner with pushbased data.
+	const FRepIndexToFragmentIndexTable* PushModelOwnerRepIndexToFragmentIndexTable;
+	// Owner count
+	uint16 PushModelOwnerCount;
 
 	mutable int32 RefCount;
 };

@@ -48,6 +48,7 @@ enum class EReplicationStateMemberTraits : uint16
 	HasConnectionSpecificSerialization = HasObjectReference << 1U,
 	HasRepNotifyAlways = HasConnectionSpecificSerialization << 1U,
 	UseSerializerIsEqual = HasRepNotifyAlways << 1U,
+	HasPushBasedDirtiness = UseSerializerIsEqual << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationStateMemberTraits);
 
@@ -176,8 +177,9 @@ enum class EReplicationStateTraits : uint32
 	IsNativeFastArrayReplicationState	= IsFastArrayReplicationState << 1U,
 	HasConnectionSpecificSerialization	= IsNativeFastArrayReplicationState << 1U,
 	HasPushBasedDirtiness				= HasConnectionSpecificSerialization << 1U,
+	HasFullPushBasedDirtiness			= HasPushBasedDirtiness << 1U,
 	// Whether delta compression is supported or not
-	SupportsDeltaCompression			= HasPushBasedDirtiness << 1U,
+	SupportsDeltaCompression			= HasFullPushBasedDirtiness << 1U,
 	UseSerializerIsEqual				= SupportsDeltaCompression << 1U,
 	// Whether this is a descriptor for a struct derived from something with a NetSerializer, but doesn't have a custom NetSerializer itself.
 	IsDerivedFromStructWithCustomSerializer	= UseSerializerIsEqual << 1U,
@@ -204,7 +206,7 @@ struct FReplicationStateDescriptor
 
 	uint32 GetChangeMaskOffset() const { return ChangeMasksExternalOffset; }
 	uint32 GetConditionalChangeMaskOffset() const { return ChangeMasksExternalOffset + 4U*((ChangeMaskBitCount + 31)/32); }
-
+	uint32 GetMemberPollMaskOffset() const { return GetConditionalChangeMaskOffset() + (EnumHasAnyFlags(Traits, EReplicationStateTraits::HasLifetimeConditionals) ? (4U*((ChangeMaskBitCount + 31)/32)) : 0U); }
 
 	const FReplicationStateMemberDescriptor* MemberDescriptors;
 	const FReplicationStateMemberChangeMaskDescriptor* MemberChangeMaskDescriptors;
@@ -252,8 +254,9 @@ struct FReplicationStateDescriptor
 
 	// How many bits do we need for our tracking of dirty changes
 	uint16 ChangeMaskBitCount;
-	// This is the offset to where we store data for changemasks in the external state.
-	// Retrieve offset with helper methods, GetChangeMaskOffset(), GetConditionalChangeMaskOffset().
+
+	// This is the offset to where we store data for ChangeMask, ConditionalChangeMask and MemberPollMask in the external state.
+	// Retrieve offset with helper methods, GetChangeMaskOffset(), GetConditionalChangeMaskOffset(), GetMemberPollMaskOffset()
 	uint32 ChangeMasksExternalOffset;
 
 	// We need to assign a unique key that is stable between server and client (name hash of class + state type for now)

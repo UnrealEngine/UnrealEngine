@@ -17,12 +17,28 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Stats/NetStatsContext.h"
 
+#include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "HAL/IConsoleManager.h"
 
 namespace UE::Net::Private
 {
+namespace CVars
+{
+	static bool bFilterOutNonDirtyPushBasedObjects = true;
+	static FAutoConsoleVariableRef CVarFilterOutNonDirtyPushBasedObjects(
+		TEXT("net.Iris.Poll.FilterOutNonDirtyPushBasedObjects"),
+		bFilterOutNonDirtyPushBasedObjects,
+		TEXT("When true fully push based objects that are not considered to require polling are masked off before the poll loop.")
+	);
+
+	static bool bEnableVerbosePollProfiling = false;
+	static FAutoConsoleVariableRef CVarEnableVerbosePollProfiling(
+		TEXT("net.Iris.Poll.EnableVerboseProfiling"),
+		bEnableVerbosePollProfiling,
+		TEXT("Enable conditional profiler scopes for polling. Useful to see exactly what properties gets polled in cpu profiler..")
+	);
 
 	static int32 GNumPollingTasks = 8;
 	static FAutoConsoleVariableRef CvarNumPollingTasks(
@@ -37,6 +53,7 @@ namespace UE::Net::Private
 		GNumWordsPerChunk,
 		TEXT("Number of words in a row to interleave before queuing to the next task")
 	);
+}
 
 	struct FReplicationPollTaskData
 	{
@@ -90,6 +107,9 @@ namespace UE::Net::Private
 		void DoTask(const ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) const
 		{
 			check(ReplicationSystemInternal->GetIsInParallelPhase());
+
+			IRIS_PROFILER_SCOPE_CONDITIONAL(PollAndCopyPushBased, PollTaskData.bUsePushModel);
+			IRIS_PROFILER_SCOPE_CONDITIONAL(ForcePollAndCopy, !PollTaskData.bUsePushModel);
 
 			FNetStatsContext* ChildNetStatsContext = PollTaskData.NetTypeStats->AcquireChildNetStatsContext();
 
@@ -154,24 +174,57 @@ FObjectPoller::FObjectPoller(const FInitParams& InitParams)
 	GarbageCollectionAffectedObjects = MakeNetBitArrayView(ObjectReplicationBridge->GarbageCollectionAffectedObjects);
 
 	// DirtyObjectsThisFrame is acquired only during polling 
+	bUsePerPropertyDirtyTracking = FGlobalDirtyNetObjectTracker::IsUsingPerPropertyDirtyTracking();
 }
 
-void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& ObjectsConsideredForPolling)
+void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsideredForPolling)
 {
 	FDirtyObjectsAccessor DirtyObjectsAccessor(ReplicationSystemInternal->GetDirtyNetObjectTracker());
 	DirtyObjectsThisFrame = DirtyObjectsAccessor.GetDirtyNetObjects();
 
 	NetStatsContext = ReplicationSystemInternal->GetNetTypeStats().GetNetStatsContext();
 
-	IRIS_PROFILER_SCOPE_VERBOSE_CONDITIONAL(PollAndCopyPushBased, IsIrisPushModelEnabled());
-	IRIS_PROFILER_SCOPE_VERBOSE_CONDITIONAL(ForcePollAndCopy, !IsIrisPushModelEnabled());
+	const bool bIsIrisPushModelEnabled = IsIrisPushModelEnabled();
 	
+	FNetBitArray TempObjectsToPoll;
+	
+	// Prepare bitarray with objects to poll, filtering out all fully push based that we can skip.
+	const bool bUseFilteredObjectsConsideredForPolling = CVars::bFilterOutNonDirtyPushBasedObjects && bIsIrisPushModelEnabled;
+	if (bUseFilteredObjectsConsideredForPolling)
+	{
+		IRIS_PROFILER_SCOPE(FilterObjectsConsideredForPolling);
+
+		using StorageWordType = UE::Net::FNetBitArrayBase::StorageWordType;
+
+		TempObjectsToPoll.Init(InObjectsConsideredForPolling.GetNumBits());
+
+		const FNetBitArrayView ObjectsWithFullPushBasedDirtiness = LocalNetRefHandleManager.GetObjectsWithFullPushBasedDirtiness();
+
+		const StorageWordType* ObjectsConsideredForPollingData = InObjectsConsideredForPolling.GetData();
+		const StorageWordType* ObjectsWithFullPushBasedDirtinessData = ObjectsWithFullPushBasedDirtiness.GetData();
+		const StorageWordType* DirtyObjectsThisFrameData = DirtyObjectsThisFrame.GetData();
+		const StorageWordType* AccumulatedDirtyObjectsData = AccumulatedDirtyObjects.GetData();
+		const StorageWordType* GarbageCollectionAffectedObjectsData = GarbageCollectionAffectedObjects.GetData();
+		StorageWordType* TempObjectsToPollData = TempObjectsToPoll.GetData();
+
+		// Build a bitarray for all objects that we need to poll, masking off all objects we can skip (fully push based, not dirty, and not affected by GC).
+		// Assumes that "new"-objects are properly marked as dirty.
+		for (uint32 WordIt = 0U; WordIt < InObjectsConsideredForPolling.GetNumWords(); ++WordIt)
+		{
+			const FNetBitArrayBase::StorageWordType SkippableObjects = ObjectsWithFullPushBasedDirtinessData[WordIt] & ~(DirtyObjectsThisFrameData[WordIt] | AccumulatedDirtyObjectsData[WordIt] | GarbageCollectionAffectedObjectsData[WordIt]);
+			TempObjectsToPollData[WordIt] = ObjectsConsideredForPollingData[WordIt] & ~SkippableObjects;
+		}
+	}
+
+	// Pick filtered or non-filtered polling list.
+	const FNetBitArrayView ObjectsConsideredForPolling = bUseFilteredObjectsConsideredForPolling ? UE::Net::MakeNetBitArrayView(TempObjectsToPoll, FNetBitArrayBase::NoResetNoValidate) : InObjectsConsideredForPolling;
+
 	// We need to split the work somewhat evenly across multiple tasks, so we define a Chunk as
 	// a number of contiguous words (each 32-bit word represents 32 objects), so 16 words per chunk 
 	// is 64-bytes and should fill out a whole cache line on standard platforms.
 	// The Chunk size must be small enough to result in at least one chunk per task, otherwise fall back to synchronous
-	const uint32 NumPollingTasks = GNumPollingTasks;
-	const uint32 BitsPerChunk = GNumWordsPerChunk * FNetBitArray::WordBitCount;
+	const uint32 NumPollingTasks = CVars::GNumPollingTasks;
+	const uint32 BitsPerChunk = CVars::GNumWordsPerChunk * FNetBitArray::WordBitCount;
 	const bool bEachTaskHasAChunkOfWork = (BitsPerChunk * NumPollingTasks) < ObjectsConsideredForPolling.GetNumBits();
 	
 	if (ReplicationSystemInternal->AreParallelTasksAllowed() && bEachTaskHasAChunkOfWork)
@@ -184,10 +237,10 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& ObjectsConsidered
 
 		for (uint32 CurrentTaskIndex = 0; CurrentTaskIndex < NumPollingTasks; CurrentTaskIndex++)
 		{
-			IRIS_PROFILER_SCOPE(UObjectPoller_PrepareAndDispatchTask);
+			IRIS_PROFILER_SCOPE(PrepareAndDispatchTask);
 			
 			FReplicationPollTaskData& Data = TaskData[CurrentTaskIndex];
-			Data.bUsePushModel = IsIrisPushModelEnabled();//If pushmodel is disabled, call ForcePollObject instead
+			Data.bUsePushModel = bIsIrisPushModelEnabled;//If pushmodel is disabled, call ForcePollObject instead
 			Data.NetTypeStats = &ReplicationSystemInternal->GetNetTypeStats();
 			Data.CurrentTaskIndex = CurrentTaskIndex;
 			Data.BitsPerChunk = BitsPerChunk;
@@ -215,8 +268,10 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& ObjectsConsidered
 	else
 	{
 		//Synchronous, non-task based polling of all objects considered for polling
-		if(IsIrisPushModelEnabled())
+		if (IsIrisPushModelEnabled())
 		{
+			IRIS_PROFILER_SCOPE(PollAndCopyPushBased);
+
 			ObjectsConsideredForPolling.ForAllSetBits([this](FInternalNetRefIndex Objectindex)
 			{
 				PushModelPollObject(Objectindex, NetStatsContext, PollStats);
@@ -224,6 +279,8 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& ObjectsConsidered
 		}
 		else
 		{
+			IRIS_PROFILER_SCOPE(ForcePollAndCopy);
+
 			ObjectsConsideredForPolling.ForAllSetBits([this](FInternalNetRefIndex Objectindex)
 			{
 				ForcePollObject(Objectindex, NetStatsContext, PollStats);
@@ -241,6 +298,8 @@ void FObjectPoller::PollAndCopySingleObject(FInternalNetRefIndex ObjectIndex)
 
 	//We don't run this PollAndCopySingleObject during the parallel Poll phase, so we can use the parent context NetStatsContext and PollStats
 	check(!ReplicationSystemInternal->GetIsInParallelPhase());
+
+	IRIS_PROFILER_SCOPE_VERBOSE(ForcePollAndCopy);
 	ForcePollObject(ObjectIndex, NetStatsContext, PollStats);
 
 	// Clear ref to locked dirty bit array
@@ -256,15 +315,13 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsC
 		return;
 	}
 
-	IRIS_PROFILER_PROTOCOL_NAME(ObjectData.Protocol->DebugName->Name);
-
 	// We always poll all states here.
 	ObjectData.bWantsFullPoll = 0U;
 
 	// Poll properties if the instance protocol requires it
 	if (EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll))
 	{
-		IRIS_PROFILER_SCOPE_VERBOSE(PollAndCopy);
+		IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
 		UE_NET_IRIS_STATS_TIMER(Timer, InNetStatsContext);
 		UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
@@ -273,6 +330,7 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsC
 
 		// If this object has been around for a garbage collect and it has object references we must make sure that we update all cached object references
 		EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState;
+		PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 		PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
 
 		const bool bWasAlreadyDirty = DirtyObjectsThisFrame.IsBitSet(ObjectIndex);
@@ -301,14 +359,11 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsC
 void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats)
 {
 	FNetRefHandleManager::FReplicatedObjectData& ObjectData = LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectIndex);
-	if (UNLIKELY(ObjectData.InstanceProtocol == nullptr))
+	const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
+	if (UNLIKELY(InstanceProtocol == nullptr))
 	{
 		return;
 	}
-
-	IRIS_PROFILER_PROTOCOL_NAME(ObjectData.Protocol->DebugName->Name);
-
-	const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
 
 	const EReplicationInstanceProtocolTraits InstanceTraits = InstanceProtocol->InstanceTraits;
 	const bool bNeedsPoll = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll);
@@ -330,10 +385,6 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 		return;
 	}
 
-	IRIS_PROFILER_SCOPE_VERBOSE(PollPushBased);
-	UE_NET_IRIS_STATS_TIMER(Timer, InNetStatsContext);
-	UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
-
 	// Does the object need to poll all states once.
 	const bool bWantsFullPoll = ObjectData.bWantsFullPoll;
 	ObjectData.bWantsFullPoll = 0U;
@@ -344,55 +395,79 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	{
 		if (bIsDirtyObject || bWantsFullPoll)
 		{
+			IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
+			UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+			UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
+
 			// We need to do a poll if object is marked as dirty
-			EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState;
+			EReplicationFragmentPollFlags PollOptions = bUsePerPropertyDirtyTracking && !bWantsFullPoll ? EReplicationFragmentPollFlags::PollDirtyState : EReplicationFragmentPollFlags::PollAllState;
+			PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 			PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
 			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, EReplicationFragmentTraits::None, PollOptions);
 			++InPollStats.PolledObjectCount;
+
+			UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Poll, ObjectIndex);
 		}
 		else if (bIsGCAffectedObject)
 		{
+			IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
+			UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+			UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
+
 			// If this object might have been affected by GC, only refresh cached references
-			const EReplicationFragmentTraits RequiredTraits = EReplicationFragmentTraits::HasPushBasedDirtiness;
-			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyObjectReferences(InstanceProtocol, RequiredTraits);
+			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyObjectReferences(InstanceProtocol, EReplicationFragmentTraits::None);
 			++InPollStats.PolledReferencesObjectCount;
+
+			UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Poll, ObjectIndex);
+		}
+		else
+		{
+			++PollStats.SkippedObjectCount;
 		}
 	}
 	else
 	{
-		// If the object has pushed based fragments, and not is marked dirty and object is affected by GC we need to make sure that we refresh cached references for all push based fragments
-		const bool bIsPushBasedObject = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPartialPushBasedDirtiness | EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness);
+		IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
+		UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+		UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
+
+		// If the object has fragments with pushed based properties, and is not marked dirty and object is affected by GC we need to make sure that we refresh cached references for all fragments with push based properties
+		const bool bIsFullPushBasedObject = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness);
 		const bool bHasObjectReferences = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasObjectReference);
-		const bool bNeedsRefreshOfCachedObjectReferences = ((!(bWantsFullPoll | bIsDirtyObject)) & bIsGCAffectedObject & bIsPushBasedObject & bHasObjectReferences);
+		const bool bNeedsRefreshOfCachedObjectReferences = ((!(bWantsFullPoll | bIsDirtyObject)) & bIsGCAffectedObject & bIsFullPushBasedObject & bHasObjectReferences);
 		if (bNeedsRefreshOfCachedObjectReferences)
 		{
-			// Only states which has push based dirtiness need to be updated as the other states will be polled in full anyway.
-			const EReplicationFragmentTraits RequiredTraits = EReplicationFragmentTraits::HasPushBasedDirtiness;
+			// Only states which has full push based dirtiness need to be updated as the other states will be at least partially polled anyway.
+			const EReplicationFragmentTraits RequiredTraits = EReplicationFragmentTraits::HasFullPushBasedDirtiness;
 			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyObjectReferences(InstanceProtocol, RequiredTraits);
 			++InPollStats.PolledReferencesObjectCount;
 		}
 
+		// We currently cannot trust changemask for multi-owner instances so we need to poll.
+		const bool bIsMultiOwnerInstance = EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance);
+
 		// If this object has been around for a garbage collect and it has object references we must make sure that we update all cached object references 
-		EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState;
+		EReplicationFragmentPollFlags PollOptions = bUsePerPropertyDirtyTracking && !bWantsFullPoll && !bIsMultiOwnerInstance ? EReplicationFragmentPollFlags::PollDirtyState : EReplicationFragmentPollFlags::PollAllState;
+		PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 		PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
 
-		// If the object is not new or dirty at this point we only need to poll non-push based fragments as we know that pushed based states have not been modified
-		const EReplicationFragmentTraits ExcludeTraits = (bIsDirtyObject || bWantsFullPoll) ? EReplicationFragmentTraits::None : EReplicationFragmentTraits::HasPushBasedDirtiness;
+		// If the object is not new or dirty at this point we only need to poll non-fully push based fragments as we know that fully pushed based states have not been modified or have already had their 
+		const EReplicationFragmentTraits ExcludeTraits = (bIsDirtyObject || bWantsFullPoll || bIsMultiOwnerInstance) ? EReplicationFragmentTraits::None : EReplicationFragmentTraits::HasFullPushBasedDirtiness;
 		bPollFoundDirty |= FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, ExcludeTraits, PollOptions);
 		++InPollStats.PolledObjectCount;
-	}
 
-	if (bIsDirtyObject || bPollFoundDirty)
-	{
-		UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Poll, ObjectIndex);
+		if (bPollFoundDirty)
+		{
+			UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Poll, ObjectIndex);
 
-		DirtyObjectsToQuantize.SetBit(ObjectIndex);
-		DirtyObjectsThisFrame.SetBit(ObjectIndex);
-	}
-	else
-	{
-		UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT_AS_WASTE(Timer, Poll, ObjectIndex);
-		UE_NET_TRACE_POLL_OBJECT_IS_WASTE();
+			DirtyObjectsToQuantize.SetBit(ObjectIndex);
+			DirtyObjectsThisFrame.SetBit(ObjectIndex);
+		}
+		else
+		{
+			UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT_AS_WASTE(Timer, Poll, ObjectIndex);
+			UE_NET_TRACE_POLL_OBJECT_IS_WASTE();
+		}
 	}
 }
 

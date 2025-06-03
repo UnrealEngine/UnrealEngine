@@ -16,6 +16,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "Containers/StringFwd.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Iris/IrisConfigInternal.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIrisRepNotify, Warning, All);
 
@@ -82,6 +83,11 @@ bool FPropertyReplicationState::IsValid() const
 bool FPropertyReplicationState::IsInitState() const
 {
 	return IsValid() && ReplicationStateDescriptor->IsInitState();
+}
+
+bool FPropertyReplicationState::IsDirtyForPolling() const
+{
+	return IsDirty() || Private::GetMemberPollMask(StateBuffer, ReplicationStateDescriptor).IsAnyBitSet();
 }
 
 bool FPropertyReplicationState::IsDirty() const
@@ -220,6 +226,11 @@ void FPropertyReplicationState::MarkDirty(uint32 Index)
 	}
 }
 
+bool FPropertyReplicationState::IsDirtyForPolling(uint32 Index) const
+{
+	return IsDirty(Index) || Private::GetMemberPollMask(StateBuffer, ReplicationStateDescriptor).GetBit(Index);
+}
+
 bool FPropertyReplicationState::IsDirty(uint32 Index) const
 {
 	const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
@@ -270,7 +281,9 @@ bool FPropertyReplicationState::PollPropertyReplicationState(const void* RESTRIC
 		const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
 		const uint8* SrcBuffer = reinterpret_cast<const uint8*>(SrcStateData);
 
+#if UE_NET_WITH_VERBOSE_POLL_PROFILING
 		IRIS_PROFILER_PROTOCOL_NAME(ReplicationStateDescriptor->DebugName->Name);
+#endif
 
 		const FReplicationStateMemberDescriptor* MemberDescriptors = Descriptor->MemberDescriptors;
 		const FProperty** MemberProperties = Descriptor->MemberProperties;
@@ -286,6 +299,44 @@ bool FPropertyReplicationState::PollPropertyReplicationState(const void* RESTRIC
 			//$TODO: make special version to avoid unnecessary overhead.
 			PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
 		}
+	}
+
+	return IsDirty();
+}
+
+bool FPropertyReplicationState::PollPushBasedPropertyReplicationState(const void* RESTRICT SrcStateData, const FPollParameters& PollParameters)
+{
+	if (IsValid())
+	{
+		const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
+		const uint8* SrcBuffer = reinterpret_cast<const uint8*>(SrcStateData);
+
+#if UE_NET_WITH_VERBOSE_POLL_PROFILING
+		IRIS_PROFILER_SCOPE_TEXT_CONDITIONAL(Descriptor->DebugName->Name, PollParameters.bEnableVerboseProfiling);
+#endif
+
+		const FReplicationStateMemberDescriptor* MemberDescriptors = Descriptor->MemberDescriptors;
+		const FProperty** MemberProperties = Descriptor->MemberProperties;
+		const FReplicationStateMemberPropertyDescriptor* MemberPropertyDescriptors = Descriptor->MemberPropertyDescriptors;
+		const uint32 MemberCount = Descriptor->MemberCount;
+		const FReplicationStateMemberTraitsDescriptor* MemberTraits = Descriptor->MemberTraitsDescriptors;
+		for (uint32 MemberIt = 0; MemberIt < MemberCount; ++MemberIt)
+		{
+			const bool bForcePoll = (PollParameters.bForceRefreshObjectReferences && EnumHasAnyFlags(MemberTraits[MemberIt].Traits, EReplicationStateMemberTraits::HasObjectReference)) || !EnumHasAnyFlags(MemberTraits[MemberIt].Traits, EReplicationStateMemberTraits::HasPushBasedDirtiness);
+			if (bForcePoll || IsDirtyForPolling(MemberIt))
+			{
+#if UE_NET_WITH_VERBOSE_POLL_PROFILING
+				IRIS_PROFILER_SCOPE_TEXT_CONDITIONAL(EnumHasAnyFlags(MemberTraits[MemberIt].Traits, EReplicationStateMemberTraits::HasPushBasedDirtiness) ? TEXT("PushBased") : TEXT("AlwaysPolled"), PollParameters.bEnableVerboseProfiling);
+				IRIS_PROFILER_SCOPE_TEXT_CONDITIONAL(Descriptor->MemberDebugDescriptors[MemberIt].DebugName->Name, PollParameters.bEnableVerboseProfiling);
+#endif
+				const FReplicationStateMemberDescriptor& MemberDescriptor = MemberDescriptors[MemberIt];
+				const FReplicationStateMemberPropertyDescriptor& MemberPropertyDescriptor = MemberPropertyDescriptors[MemberIt];
+				const FProperty* Property = MemberProperties[MemberIt];
+
+				// $TODO: make special version to avoid unnecessary overhead related to looking up same things for every single member.
+				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
+			}
+		}		
 	}
 
 	return IsDirty();
@@ -341,7 +392,9 @@ void FPropertyReplicationState::PushPropertyReplicationState(const UObject* Owne
 		const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
 		uint8* DstBuffer = static_cast<uint8*>(DstData);
 
+#if UE_NET_WITH_VERBOSE_POLL_PROFILING
 		IRIS_PROFILER_PROTOCOL_NAME(ReplicationStateDescriptor->DebugName->Name);
+#endif
 
 		const FReplicationStateMemberDescriptor* MemberDescriptors = Descriptor->MemberDescriptors;
 		const FProperty** MemberProperties = Descriptor->MemberProperties;

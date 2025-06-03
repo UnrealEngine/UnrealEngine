@@ -35,7 +35,7 @@ UE_NET_TEST_FIXTURE(FReplicationBridgeTestFixture, CreateObjectWithSingleFragmen
 	UE_NET_ASSERT_EQ(1u, Protocol->ReplicationStateCount);
 	UE_NET_ASSERT_EQ(4u, Protocol->InternalTotalAlignment);
 	UE_NET_ASSERT_EQ(20u, Protocol->InternalTotalSize);
-	UE_NET_ASSERT_EQ(32u, Protocol->MaxExternalStateSize);
+	UE_NET_ASSERT_EQ(36u, Protocol->MaxExternalStateSize);
 	UE_NET_ASSERT_EQ(5u, Protocol->ChangeMaskBitCount);
 	UE_NET_ASSERT_EQ(EReplicationProtocolTraits::SupportsDeltaCompression, Protocol->ProtocolTraits);
 

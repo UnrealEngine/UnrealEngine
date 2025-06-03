@@ -54,6 +54,22 @@ inline FNetBitArrayView GetMemberConditionalChangeMask(uint8* StateBuffer, const
 }
 
 /**
+ * Get MemberPollMask. Valid if state has members
+ */
+inline FNetBitArrayView GetMemberPollMask(uint8* StateBuffer, const FReplicationStateDescriptor* Descriptor)
+{
+	return FNetBitArrayView((FNetBitArrayView::StorageWordType*)(StateBuffer + Descriptor->GetMemberPollMaskOffset()), Descriptor->MemberCount, FNetBitArrayView::NoResetNoValidate);
+}
+
+/**
+ * Reset MemberPollMask
+ */
+inline void ResetMemberPollMask(uint8* StateBuffer, const FReplicationStateDescriptor* Descriptor)
+{
+	FNetBitArrayView((FNetBitArrayView::StorageWordType*)(StateBuffer + Descriptor->GetMemberPollMaskOffset()), Descriptor->MemberCount, FNetBitArrayView::ResetOnInit);
+}
+
+/**
  * Mark specific member dirty, if this is the first bit marked as dirty in the local MemberChangeMask and the state is bound, mark owning object as dirty as well.
  * Note that all bits described by the ChangeMaskInfo will be dirtied by the call. 
  */

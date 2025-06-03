@@ -54,6 +54,10 @@ FMinimalGameplayCueReplicationProxyReplicationFragment::FMinimalGameplayCueRepli
 	if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
 	{
 		Traits |= EReplicationFragmentTraits::HasPushBasedDirtiness;
+		if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness))
+		{
+			Traits |= EReplicationFragmentTraits::HasFullPushBasedDirtiness;
+		}
 	}
 #endif
 	
@@ -97,7 +101,11 @@ void FMinimalGameplayCueReplicationProxyReplicationFragment::ApplyReplicatedStat
 
 bool FMinimalGameplayCueReplicationProxyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
 {
-	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState))
+	// We can early out if we are pushbased and not dirty for polling
+	const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
+	(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
+
+	if (bPoll)
 	{
 		const uint8* ExternalStateBuffer = reinterpret_cast<uint8*>(Owner) + ReplicationStateDescriptor->MemberProperties[0]->GetOffset_ForGC();
 		const FMinimalGameplayCueReplicationProxy* ExternalSourceState = reinterpret_cast<const FMinimalGameplayCueReplicationProxy*>(ExternalStateBuffer);
@@ -113,6 +121,11 @@ bool FMinimalGameplayCueReplicationProxyReplicationFragment::PollReplicatedState
 	}
 
 	return SrcReplicationState->IsDirty(0);
+}
+
+void FMinimalGameplayCueReplicationProxyReplicationFragment::CollectOwner(FReplicationStateOwnerCollector* Owners) const
+{
+	Owners->AddOwner(Owner);
 }
 
 void FMinimalGameplayCueReplicationProxyReplicationFragment::CallRepNotifies(FReplicationStateApplyContext& Context)

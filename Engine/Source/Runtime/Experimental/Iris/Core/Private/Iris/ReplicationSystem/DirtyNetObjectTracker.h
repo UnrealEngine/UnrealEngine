@@ -112,6 +112,9 @@ private:
 	/** Can only be accessed via FDirtyObjectsAccessor */
 	FNetBitArrayView GetDirtyNetObjectsThisFrame();
 
+	/** Propagate properties marked dirty for given object and OwnerIndex */
+	bool MarkPushbasedPropertiesDirty(FInternalNetRefIndex ObjectIndex, uint16 OwnerIndex, const FNetBitArrayView& DirtyProperties);
+
 private:
 
 	// Dirty objects that persist across frames.

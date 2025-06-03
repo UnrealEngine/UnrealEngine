@@ -132,8 +132,11 @@ enum class EReplicationFragmentTraits : uint32
 	// Fragment supports push based dirtiness
 	HasPushBasedDirtiness				= NeedsPreSendUpdate << 1,
 
+	// Fragment supports full push based dirtiness
+	HasFullPushBasedDirtiness			= HasPushBasedDirtiness << 1,
+
 	// Fragment is a PropertyReplication, or is using PropertyReplicationState
-	HasPropertyReplicationState			= HasPushBasedDirtiness << 1,
+	HasPropertyReplicationState			= HasFullPushBasedDirtiness << 1,
 
 	// Fragment has object references
 	HasObjectReference					= HasPropertyReplicationState << 1,
@@ -146,10 +149,18 @@ ENUM_CLASS_FLAGS(EReplicationFragmentTraits);
 enum class EReplicationFragmentPollFlags : uint32
 {
 	None = 0,
-	/** If set, we need to refresh all cached object references, typically set after a GC to detect stale references in cached data. */
+
+	/** If set, we need to refresh all cached object references, typically set after a GC to detect stale references in cached data, regardless of if they are dirty or not. */
 	ForceRefreshCachedObjectReferencesAfterGC = 1,
-	/** Normal poll. */
-	PollAllState = ForceRefreshCachedObjectReferencesAfterGC << 1,
+
+	/** Pull members marked for polling or marked as dirty in the changemask, non-push based members will alwasys be considered for polling. Note: if ForceRefreshCachedObjectReferencesAfterGC is set as well, object references must be polled as well. */
+	PollDirtyState = ForceRefreshCachedObjectReferencesAfterGC << 1,
+
+	/** Normal full poll. */
+	PollAllState = PollDirtyState << 1,
+
+	/** Enable Verbose profiling  */
+	EnableVerboseProfiling = PollAllState << 1,
 };
 ENUM_CLASS_FLAGS(EReplicationFragmentPollFlags);
 

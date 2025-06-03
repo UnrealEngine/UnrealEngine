@@ -50,6 +50,9 @@ protected:
 	// Returns true if the FastArray is dirty
 	bool IsDirty() const;
 
+	// Returns true if the FastArray should be polled
+	bool IsDirtyForPolling() const;
+
 	// Mark FastArray dirty
 	void MarkDirty();
 
@@ -169,10 +172,19 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollReplic
 		constexpr bool bForceFullCompare = true;
 		return PollAllState(bForceFullCompare);
 	}
-	else
+
+	// We can early out if we are pushbased and not dirty for polling
+	const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
+		(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirtyForPolling()));
+
+	if (bPoll)
 	{
 		constexpr bool bForceFullCompare = false;
 		return PollAllState(bForceFullCompare);
+	}
+	else
+	{
+		return IsDirty();
 	}
 }
 
@@ -291,6 +303,14 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::IsDirty() 
 }
 
 template <typename FastArrayItemType, typename FastArrayType>
+bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::IsDirtyForPolling() const
+{
+	FReplicationStateHeader& ReplicationStateHeader = Private::GetReplicationStateHeader(ReplicationState->GetStateBuffer(), ReplicationStateDescriptor);
+	bool bIsStateDirty = Private::FReplicationStateHeaderAccessor::GetIsStateDirty(ReplicationStateHeader);
+	return bIsStateDirty || Private::GetMemberPollMask(ReplicationState->GetStateBuffer(), ReplicationStateDescriptor).IsAnyBitSet();
+}
+
+template <typename FastArrayItemType, typename FastArrayType>
 void TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::MarkDirty()
 {
 	// Mark the NetObject as dirty
@@ -376,9 +396,12 @@ template <typename FastArrayItemType, typename FastArrayType, typename PollingPo
 bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
 {
 	// We ignore object references polling. Since the source state will have references cleaned up they will be valid once any affected item is dirtied.
-	if (PollOption == EReplicationFragmentPollFlags::PollAllState)
+	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState | EReplicationFragmentPollFlags::PollDirtyState))
 	{
-		return PollAllState();
+		if (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirty())
+		{
+			return PollAllState();
+		}
 	}
 
 	return IsDirty();

@@ -671,17 +671,16 @@ void FReplicationStateOperations::ApplyStruct(FNetSerializationContext& Context,
 bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, EReplicationFragmentPollFlags PollOptions)
 {
 	bool bIsStateDirty = false;
-	FReplicationFragment* const * Fragments = InstanceProtocol->Fragments;
 
 	// @TODO Cache traits to avoid touching fragments
 	const uint32 FragmentCount = InstanceProtocol->FragmentCount;
 	for (uint32 StateIt = 0; StateIt < FragmentCount; ++StateIt)
 	{
 		// Only poll fragments with NeedsPoll and none of the ExcludedTraits set.
-		const EReplicationFragmentTraits MaskedFragmentTraits = Fragments[StateIt]->GetTraits() & (EReplicationFragmentTraits::NeedsPoll | ExcludeTraits);
+		const EReplicationFragmentTraits MaskedFragmentTraits = InstanceProtocol->FragmentData[StateIt].Traits & (EReplicationFragmentTraits::NeedsPoll | ExcludeTraits);
 		if (MaskedFragmentTraits == EReplicationFragmentTraits::NeedsPoll)
 		{
-			bIsStateDirty |= Fragments[StateIt]->PollReplicatedState(PollOptions);
+			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollOptions);
 		}
 	}
 
@@ -693,19 +692,18 @@ bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationI
 	return PollAndCopyPropertyData(InstanceProtocol, EReplicationFragmentTraits::None, PollOptions);
 }
 
-bool FReplicationInstanceOperations::PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits)
+bool FReplicationInstanceOperations::PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, EReplicationFragmentPollFlags PollOptions)
 {
 	bool bIsStateDirty = false;
 	const EReplicationFragmentTraits ExpectedTraits = EReplicationFragmentTraits::HasObjectReference | RequiredTraits;
 
-	FReplicationFragment* const * Fragments = InstanceProtocol->Fragments;
 	const uint32 FragmentCount = InstanceProtocol->FragmentCount;
 	for (uint32 StateIt = 0; StateIt < FragmentCount; ++StateIt)
 	{
-		const EReplicationFragmentTraits MaskedFragmentTraits = Fragments[StateIt]->GetTraits() & ExpectedTraits;
+		const EReplicationFragmentTraits MaskedFragmentTraits = InstanceProtocol->FragmentData[StateIt].Traits & ExpectedTraits;
 		if (MaskedFragmentTraits == ExpectedTraits)
 		{			
-			bIsStateDirty |= Fragments[StateIt]->PollReplicatedState(EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC);
+			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollOptions | EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC);
 		}
 	}
 
@@ -815,6 +813,7 @@ void FReplicationInstanceOperations::ResetDirtiness(const FReplicationInstancePr
 	{
 		const FReplicationStateDescriptor* CurrentDescriptor = ReplicationStateDescriptors[StateIt];
 		Private::ResetMemberChangeMasks(FragmentData[StateIt].ExternalSrcBuffer, CurrentDescriptor);
+		Private::ResetMemberPollMask(FragmentData[StateIt].ExternalSrcBuffer, CurrentDescriptor);
 	}
 }
 

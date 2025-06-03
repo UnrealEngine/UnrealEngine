@@ -2,10 +2,25 @@
 
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
 #include "Containers/Set.h"
+#include "Containers/Map.h"
+#include "Containers/Array.h"
 #include "Misc/CoreDelegates.h"
+#include "HAL/IConsoleManager.h"
 
 namespace UE::Net
 {
+
+namespace Private::CVars
+{
+
+bool bUsePerPropertyDirtyTracking = true;
+static FAutoConsoleVariableRef CVarUsePerPropertyDirtyTracking(
+	TEXT("net.Iris.UsePerPropertyDirtyTracking"),
+	bUsePerPropertyDirtyTracking,
+	TEXT("When true we use per property dirty tracking.")
+);
+
+}
 
 class FGlobalDirtyNetObjectTracker::FPimpl
 {
@@ -13,6 +28,7 @@ private:
 	friend FGlobalDirtyNetObjectTracker;
 
 	static TSet<FNetHandle> EmptyDirtyObjects;
+	static FDirtyHandleAndPropertyMap EmptyDirtyObjectsAndProperties;
 
 private:
 
@@ -38,6 +54,8 @@ private:
 
 	TSet<FNetHandle> DirtyObjects;
 
+	FDirtyHandleAndPropertyMap DirtyObjectsAndProperties;
+
 	FNetBitArray AssignedHandleIndices;
 	FNetBitArray Pollers;
 
@@ -50,16 +68,34 @@ private:
 };
 
 TSet<FNetHandle> FGlobalDirtyNetObjectTracker::FPimpl::EmptyDirtyObjects;
+FGlobalDirtyNetObjectTracker::FDirtyHandleAndPropertyMap FGlobalDirtyNetObjectTracker::FPimpl::EmptyDirtyObjectsAndProperties;
 
 FGlobalDirtyNetObjectTracker::FPimpl* FGlobalDirtyNetObjectTracker::Instance = nullptr;
 
-void FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(FNetHandle NetHandle)
+void FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(FNetHandle NetHandle, const int32 StartRepIndex, const int32 EndRepIndex)
 {
 	if (Instance && Instance->PollerCount > 0)
 	{
 		if (ensureMsgf(!Instance->bLockDirtyList, TEXT("MarkNetObjectStateDirty was called while the dirty list was set to read-only.")))
 		{
-			Instance->DirtyObjects.Add(NetHandle);
+			if (Private::CVars::bUsePerPropertyDirtyTracking)
+			{
+				FDirtyPropertyStorage& Entry = Instance->DirtyObjectsAndProperties.FindOrAdd(NetHandle);
+				if (EndRepIndex != INDEX_NONE)
+				{
+					const int32 WordCount = (int32)FNetBitArrayView::CalculateRequiredWordCount(EndRepIndex + 1);
+					if (WordCount > Entry.Num())
+					{
+						Entry.SetNumZeroed(WordCount);
+					}
+					FNetBitArrayView BitMask(Entry.GetData(), Entry.Num() * 32U, FNetBitArrayView::NoResetNoValidate);
+					BitMask.SetBits(StartRepIndex, EndRepIndex - StartRepIndex + 1U);
+				}
+			}
+			else
+			{
+				Instance->DirtyObjects.Add(NetHandle);
+			}
 
 			// If there are multiple pollers, any poller that has already gathered this frame will need to gather again
 			// to know about this newly dirtied object, since it may have happened in another replication system's PreUpdate.
@@ -125,6 +161,7 @@ void FGlobalDirtyNetObjectTracker::DestroyPoller(uint32 HandleIndex)
 		if (Instance->PollerCount <= 0)
 		{
 			Instance->DirtyObjects.Reset();
+			Instance->DirtyObjectsAndProperties.Reset();
 			Instance->bLockDirtyList = false;
 		}
 	}
@@ -142,6 +179,20 @@ const TSet<FNetHandle>& FGlobalDirtyNetObjectTracker::GetDirtyNetObjects(const F
 	}
 
 	return FPimpl::EmptyDirtyObjects;
+}
+
+const FGlobalDirtyNetObjectTracker::FDirtyHandleAndPropertyMap& FGlobalDirtyNetObjectTracker::GetDirtyNetObjectsAndProperties(const FPollHandle& Handle)
+{
+	if (Instance && Handle.IsValid())
+	{
+		check(Instance->PollerStatuses[Handle.Index].bIsActive);
+
+		Instance->Pollers.SetBit(Handle.Index);
+		Instance->PollerStatuses[Handle.Index].bNeedsGather = false;
+		return Instance->DirtyObjectsAndProperties;
+	}
+
+	return FPimpl::EmptyDirtyObjectsAndProperties;
 }
 
 void FGlobalDirtyNetObjectTracker::LockDirtyListUntilReset(const FPollHandle& Handle)
@@ -180,6 +231,7 @@ void FGlobalDirtyNetObjectTracker::ResetDirtyNetObjects(const FPollHandle& Handl
 			}
 
 			Instance->DirtyObjects.Reset();
+			Instance->DirtyObjectsAndProperties.Reset();
 		}
 
 		Instance->bLockDirtyList = false;
@@ -200,7 +252,7 @@ bool FGlobalDirtyNetObjectTracker::ResetDirtyNetObjectsIfSinglePoller(const FPol
 			check(Instance->Pollers.IsBitSet(Handle.Index));
 
 			Instance->DirtyObjects.Reset();
-
+			Instance->DirtyObjectsAndProperties.Reset();
 			Instance->Pollers.ClearBit(Handle.Index);
 
 			return true;
@@ -208,6 +260,11 @@ bool FGlobalDirtyNetObjectTracker::ResetDirtyNetObjectsIfSinglePoller(const FPol
 	}
 
 	return false;
+}
+
+bool FGlobalDirtyNetObjectTracker::IsUsingPerPropertyDirtyTracking()
+{
+	return UE::Net::Private::CVars::bUsePerPropertyDirtyTracking;
 }
 
 void FGlobalDirtyNetObjectTracker::Init()

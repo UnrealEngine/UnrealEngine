@@ -11,7 +11,7 @@ class FNetCoreModule;
 namespace UE::Net
 {
 
-void MarkNetObjectStateDirty(FNetHandle NetHandle);
+void MarkNetObjectStateDirty(FNetHandle NetHandle, int32 StartRepIndex, int32 EndRepIndex);
 
 class FGlobalDirtyNetObjectTracker
 {
@@ -46,9 +46,21 @@ public:
 		uint32 Index = InvalidIndex;
 	};
 
+	using FDirtyPropertyStorage = TArray<FNetBitArrayBase::StorageWordType, TInlineAllocator<4>>;
+	using FDirtyHandleAndPropertyMap = TMap<FNetHandle, FDirtyPropertyStorage>;
+
 public:
+	/** Returns true if we are tracking dirtiness per property. */
+	NETCORE_API static bool IsUsingPerPropertyDirtyTracking();
+
 	/** Marks an object as dirty. Assumes Init() has been called. */
-	NETCORE_API static void MarkNetObjectStateDirty(FNetHandle);
+	NETCORE_API static void MarkNetObjectStateDirty(FNetHandle, const int32, const int32);
+
+	/** Marks an object as dirty. Assumes Init() has been called. */
+	inline static void MarkNetObjectStateDirty(FNetHandle Handle) 
+	{
+		MarkNetObjectStateDirty(Handle, INDEX_NONE, INDEX_NONE);
+	}
 
 	/** Delegate called on pollers that haven't gathered dirty state before it resets */
 	DECLARE_DELEGATE(FPreResetDelegate);
@@ -62,6 +74,13 @@ public:
 	 * Assumes Init() has been called.
 	 */
 	NETCORE_API static const TSet<FNetHandle>& GetDirtyNetObjects(const FPollHandle& Handle);
+
+	/**
+	 * Returns the objects with dirty state including per property dirtiness. The reference can only be assumed to be valid until the next call to ResetDirtyNetObjects().
+	 * A matching call to ResetDirtyNetObjects() is required but should not be called until all pollers have had the chance to call GetDirtyNetObjects().
+	 * Assumes Init() has been called.
+	 */
+	NETCORE_API static const FDirtyHandleAndPropertyMap& GetDirtyNetObjectsAndProperties(const FPollHandle& Handle);
 
 	/**
 	 * Detect any updates to the dirty list until all pollers have gathered and reset the list.
@@ -100,7 +119,12 @@ private:
 
 inline void MarkNetObjectStateDirty(FNetHandle NetHandle)
 {
-	FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(NetHandle);
+	FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(NetHandle, INDEX_NONE, INDEX_NONE);
+}
+
+inline void MarkNetObjectStateDirty(FNetHandle NetHandle, int32 StartRepIndex, int32 EndRepIndex)
+{
+	FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(NetHandle, StartRepIndex, EndRepIndex);
 }
 
 inline FGlobalDirtyNetObjectTracker::FPollHandle::FPollHandle(uint32 InIndex)

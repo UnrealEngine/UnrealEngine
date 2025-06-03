@@ -1730,7 +1730,7 @@ void UObjectReplicationBridge::SetNetPushIdOnInstance(UE::Net::FReplicationInsta
 	using namespace UE::Net;
 
 	// Set push ID only if any state supports it. If no state supports it then we might crash if setting the ID.
-	if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasPartialPushBasedDirtiness | EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness))
+	if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness))
 	{
 		const Private::FNetPushObjectHandle PushHandle(NetHandle);
 		TArrayView<const FReplicationFragment* const> Fragments(InstanceProtocol->Fragments, InstanceProtocol->FragmentCount);

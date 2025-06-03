@@ -87,7 +87,7 @@ struct FReplicationInstanceOperations
 	static IRISCORE_API bool PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState);
 
 	/** Update object references in fragments that has object references and additional required traits. Returns true if a polled state is dirty. */
-	static IRISCORE_API bool PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits);
+	static IRISCORE_API bool PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::None);
 
 	/**
 	 * Quantize the state for a replicated object with a given InstanceProtocol using the ReplicationProtocol. 

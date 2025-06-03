@@ -30,6 +30,7 @@ protected:
 	virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override;
 	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
 	virtual void CallRepNotifies(FReplicationStateApplyContext& Context) override;
+	virtual void CollectOwner(FReplicationStateOwnerCollector* Owners) const override;
 
 private:
 	void MimicMinimalGameplayCueReplicationProxyReceiveLogic(FReplicationStateApplyContext& Context) const;

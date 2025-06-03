@@ -571,7 +571,19 @@ public:
 	void SetIntB(int32 InValue);
 	int32 GetIntB() const;
 
+	void SetInitialOnlyInt(int32 InValue);
+	int32 GetInitialOnlyInt() const;
+
+	void SetInitialOrOwnerInt(int32 InValue);
+	int32 GetInitialOrOwnerInt() const;
+
 private:
+	UPROPERTY(Transient, Replicated)
+	int32 InitialOnlyInt;
+
+	UPROPERTY(Transient, Replicated)
+	int32 InitialOrOwnerInt;
+	
 	UPROPERTY(Transient, Replicated)
 	int32 IntA;
 

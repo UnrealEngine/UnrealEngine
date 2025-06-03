@@ -1076,4 +1076,127 @@ UE_NET_TEST_FIXTURE(FTestConditionalsFixture, ReplayOnlyIsNotReplicatedToRegular
 	UE_NET_ASSERT_EQ(ClientObject->ConnectionFilteredComponents[0]->ReplayOnlyInt, ExpectedClientValue);
 }
 
+UE_NET_TEST_FIXTURE(FTestConditionalsFixture, PushBased_COND_InitialOrOwner)
+{
+	// Add clients
+	FReplicationSystemTestClient* SomeClients[] = { CreateClient(), CreateClient() };
+	constexpr SIZE_T NonOwnerClientIndex = 0;
+	constexpr SIZE_T OwnerClientIndex = 1;
+
+	UTestReplicatedIrisPushModelObject* ServerObject = Server->CreateObject<UTestReplicatedIrisPushModelObject>();
+
+	// Set value
+	ServerObject->SetInitialOrOwnerInt(13);
+
+	// Set owning connection
+	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, SomeClients[OwnerClientIndex]->ConnectionIdOnServer);
+
+	// Send and deliver packets
+	for (auto Client : SomeClients)
+	{
+		Server->NetUpdate();
+		Server->SendAndDeliverTo(Client, DeliverPacket);
+		Server->PostSendUpdate();
+	}
+	
+	// Check value on owning client
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(SomeClients[OwnerClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOrOwnerInt(), ServerObject->GetInitialOrOwnerInt());
+	}
+
+	// Check value on non-owning client
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(SomeClients[NonOwnerClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOrOwnerInt(), ServerObject->GetInitialOrOwnerInt());
+	}
+
+	// Modify value
+	const int32 PrevValue = ServerObject->GetInitialOrOwnerInt();
+	ServerObject->SetInitialOrOwnerInt(PrevValue + 13);
+
+	// Send and deliver packets
+	for (auto Client : SomeClients)
+	{
+		Server->NetUpdate();
+		Server->SendAndDeliverTo(Client, DeliverPacket);
+		Server->PostSendUpdate();
+	}
+
+	// Check value on owning client. It should've been updated.
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(SomeClients[OwnerClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOrOwnerInt(), ServerObject->GetInitialOrOwnerInt());
+	}
+
+	// Check value on non-owning client. It should remain the same as the previous value.
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(SomeClients[NonOwnerClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is unmodified.
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOrOwnerInt(), PrevValue);
+	}
+}
+
+UE_NET_TEST_FIXTURE(FTestConditionalsFixture, PushBased_COND_InitialOnly)
+{
+	// Create ClientA
+	FReplicationSystemTestClient* ClientA =  CreateClient();
+
+	UTestReplicatedIrisPushModelObject* ServerObject = Server->CreateObject<UTestReplicatedIrisPushModelObject>();
+
+	// Set value
+	ServerObject->SetInitialOnlyInt(13);
+
+	// Send and deliver to clientA
+	Server->UpdateAndSend({ ClientA });
+	
+	// Check value on ClientA
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(ClientA->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOnlyInt(), ServerObject->GetInitialOnlyInt());
+	}
+
+	// Modify value
+	const int32 PrevValue = ServerObject->GetInitialOnlyInt();
+	ServerObject->SetInitialOnlyInt(PrevValue + 13);
+
+	// Create ClientB
+	FReplicationSystemTestClient* ClientB =  CreateClient();
+
+	// Send and deliver to clientA
+	Server->UpdateAndSend({ ClientA, ClientB});
+
+	// Check value on ClientA, should still be the PrevValue
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(ClientA->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOnlyInt(), PrevValue);
+	}
+
+	// Check value on ClientB, it should be the updated value
+	{
+		const UTestReplicatedIrisPushModelObject* ClientObject = Cast<UTestReplicatedIrisPushModelObject>(ClientB->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		// Check that the value is the same as on the server
+		UE_NET_ASSERT_EQ(ClientObject->GetInitialOnlyInt(), ServerObject->GetInitialOnlyInt());
+	}
+}
+
 }

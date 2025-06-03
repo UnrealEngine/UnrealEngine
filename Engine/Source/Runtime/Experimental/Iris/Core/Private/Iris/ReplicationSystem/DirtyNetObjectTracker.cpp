@@ -3,7 +3,9 @@
 #include "DirtyNetObjectTracker.h"
 #include "Iris/IrisConstants.h"
 #include "Iris/Core/IrisProfiler.h"
+#include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -63,8 +65,133 @@ void FDirtyNetObjectTracker::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIn
 	NetObjectIdCount = NewMaxInternalIndex;
 }
 
+bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex ObjectIndex, uint16 OwnerIndex, const FNetBitArrayView& DirtyProperties)
+{
+	bool bShouldMarkObjectDirty = false;
+
+	// For now, we do not support more than a single push based owner per protocol. JIRA: UE-278338
+	if (!ensure(OwnerIndex == 0U))
+	{
+		return false;
+	}
+
+	const FNetRefHandleManager::FReplicatedObjectData& ReplicatedObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+	const FReplicationProtocol* Protocol = ReplicatedObjectData.Protocol;
+	const FReplicationInstanceProtocol* InstanceProtocol = ReplicatedObjectData.InstanceProtocol;
+
+	// Nothing to poll to or from.
+	if (!InstanceProtocol || !NetRefHandleManager->GetReplicatedObjectStateBufferNoCheck(ObjectIndex))
+	{
+		return false;
+	}
+	
+	if (Protocol->PushModelOwnerCount == 0U)
+	{
+		return false;
+	}
+
+	if (Protocol->PushModelOwnerCount > 1U)
+	{
+		UE_LOG(LogIris, Error, TEXT("Failed to mark dirty due to too many pushmodel state owners ObjectIndex %d"), ObjectIndex);					
+		return false;
+	}
+
+	const FNetRefHandleManager* LocalNetRefHandleManager = NetRefHandleManager;
+	DirtyProperties.ForAllSetBits([ObjectIndex, OwnerIndex, LocalNetRefHandleManager,  &Protocol, &InstanceProtocol, &bShouldMarkObjectDirty](uint32 RepIndex)
+		{
+			// Dynamic part
+			const FReplicationProtocol::FRepIndexToFragmentIndexTable& FragmentIndexTable = Protocol->PushModelOwnerRepIndexToFragmentIndexTable[OwnerIndex];
+			if (RepIndex >= FragmentIndexTable.NumEntries)
+			{
+				ensureMsgf(false, TEXT("Trying to mark invalid property dirty (Could be a disabled property). Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				return;
+			}
+			const FReplicationProtocol::FRepIndexToFragmentIndex FragmentIndex = FragmentIndexTable.RepIndexToFragmentIndex[RepIndex];
+
+			if (FragmentIndex.FragmentIndex == FReplicationProtocol::FRepIndexToFragmentIndex::InvalidEntry)
+			{
+				return;
+			}
+
+			const FReplicationInstanceProtocol::FFragmentData& Fragment = InstanceProtocol->FragmentData[FragmentIndex.FragmentIndex];
+			const FReplicationStateDescriptor* StateDescriptor = Protocol->ReplicationStateDescriptors[FragmentIndex.FragmentIndex];
+
+			// Does this state contain this property?
+			const FReplicationStateMemberRepIndexToMemberIndexDescriptor& RepIndexToMemberIndexDescriptor = StateDescriptor->MemberRepIndexToMemberIndexDescriptors[RepIndex];
+			if (RepIndexToMemberIndexDescriptor.MemberIndex == FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
+			{
+				ensureMsgf(false, TEXT("Trying to mark not existing property dirty. Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				return;
+			}
+
+			// Skip custom conditionals
+			{
+				const EReplicationStateTraits Traits = StateDescriptor->Traits;
+				if (EnumHasAnyFlags(Traits, EReplicationStateTraits::HasLifetimeConditionals))
+				{
+					const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskInfo = StateDescriptor->MemberChangeMaskDescriptors[RepIndexToMemberIndexDescriptor.MemberIndex];
+
+					if (ChangeMaskInfo.BitCount > 0)
+					{
+						FNetBitArrayView MemberConditionalChangeMask = Private::GetMemberConditionalChangeMask(Fragment.ExternalSrcBuffer, StateDescriptor);
+						if (!MemberConditionalChangeMask.GetBit(ChangeMaskInfo.BitOffset))
+						{
+							return;
+						}
+					}
+				}
+			}
+
+			// Mark dirty
+			FNetBitArrayView DirtyMembersForPolling = GetMemberPollMask(Fragment.ExternalSrcBuffer, StateDescriptor);
+			DirtyMembersForPolling.SetBit(RepIndexToMemberIndexDescriptor.MemberIndex);
+			bShouldMarkObjectDirty |= true;
+		}
+	);
+
+	return bShouldMarkObjectDirty;
+}
+
 void FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList()
 {
+	if (FGlobalDirtyNetObjectTracker::IsUsingPerPropertyDirtyTracking())
+	{
+		if (UReplicationSystem* ReplicationSystem = GetReplicationSystem(ReplicationSystemId))
+		{
+			FReplicationConditionals& Conditionals = ReplicationSystem->GetReplicationSystemInternal()->GetConditionals();
+
+			const FGlobalDirtyNetObjectTracker::FDirtyHandleAndPropertyMap& GlobalDirtyNetObjects = FGlobalDirtyNetObjectTracker::GetDirtyNetObjectsAndProperties(GlobalDirtyTrackerPollHandle);
+			for (const FGlobalDirtyNetObjectTracker::FDirtyHandleAndPropertyMap::ElementType& Element : GlobalDirtyNetObjects)
+			{
+				const FNetHandle NetHandle = Element.Key;
+
+				const FInternalNetRefIndex NetObjectIndex = NetRefHandleManager->GetInternalIndexFromNetHandle(NetHandle);
+				if (NetObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
+				{
+					// Update changemasks based on rep-indices marked dirty
+					const FGlobalDirtyNetObjectTracker::FDirtyPropertyStorage& DirtyPropertyData = Element.Value;
+					if (DirtyPropertyData.Num())
+					{
+						const uint32 BitCount = DirtyPropertyData.Num() * sizeof(FGlobalDirtyNetObjectTracker::FDirtyPropertyStorage::ElementType) * 8U;						
+						constexpr uint32 OwnerIndex = 0U; // Always 0 as we currently onyly support a single push based fragment owner
+
+						FNetBitArrayView DirtyRepIndices = MakeNetBitArrayView(DirtyPropertyData.GetData(), BitCount, FNetBitArrayView::NoResetNoValidate);
+						if (const bool bShouldMarkObjectDirty = MarkPushbasedPropertiesDirty(NetObjectIndex, OwnerIndex, DirtyRepIndices))
+						{
+							// MarkObjectDirty
+							DirtyNetObjects.SetBit(NetObjectIndex);							
+						}
+					}
+					else
+					{
+						// If it was an explicit dirty call for the object, mark object dirty
+						DirtyNetObjects.SetBit(NetObjectIndex);
+					}
+				}
+			}
+		}
+	}
+	else
 	{
 		const TSet<FNetHandle>& GlobalDirtyNetObjects = FGlobalDirtyNetObjectTracker::GetDirtyNetObjects(GlobalDirtyTrackerPollHandle);
 		for (FNetHandle NetHandle : GlobalDirtyNetObjects)
@@ -175,7 +302,7 @@ void FDirtyNetObjectTracker::ForceNetUpdate(FInternalNetRefIndex NetObjectIndex)
 
 	ForceNetUpdateObjects.SetBit(NetObjectIndex);
 
-	// Flag the object dirty so we update his filters too
+	// Flag the object dirty so we update filters etc too
 	MarkNetObjectDirty(NetObjectIndex);
 
 	UE_LOG(LogIrisDirtyTracker, Verbose, TEXT("FDirtyNetObjectTracker::ForceNetUpdateObjects[%u]: %s"), ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(NetObjectIndex));

@@ -37,6 +37,7 @@ public:
 	{
 		uint32 PreUpdatedObjectCount = 0;
 		uint32 PolledObjectCount = 0;
+		uint32 SkippedObjectCount = 0;
 		uint32 PolledReferencesObjectCount = 0;
 
 		void Accumulate(const FPreUpdateAndPollStats& StatsToAdd)
@@ -89,6 +90,8 @@ private:
 	FNetBitArrayView GarbageCollectionAffectedObjects;
 
 	FPreUpdateAndPollStats PollStats;
+
+	bool bUsePerPropertyDirtyTracking = false;
 };
 
 } // end namespace UE::Net::Private

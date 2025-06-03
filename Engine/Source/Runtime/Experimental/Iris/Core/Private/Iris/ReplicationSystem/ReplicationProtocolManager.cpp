@@ -14,6 +14,7 @@
 #include "Containers/StringFwd.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Iris/Stats/NetStats.h"
+#include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 
 #ifndef UE_NET_ENABLE_PROTOCOLMANAGER_LOG
 // Default is to enable protocol logs in non-shipping
@@ -37,6 +38,21 @@ static FAutoConsoleVariableRef CVarIrisLogReplicationProtocols(
 	bIrisLogReplicationProtocols,
 	TEXT("If true, log all created replication protocols."
 	));
+
+static void GetInstanceTraits(const FReplicationFragments& Fragments, EReplicationFragmentTraits& OutAccumulatedTraits, EReplicationFragmentTraits& OutSharedTraits, const EReplicationFragmentTraits InObjectTraits)
+{
+	EReplicationFragmentTraits AccumulatedTraits = InObjectTraits;
+	EReplicationFragmentTraits SharedTraits = Fragments.Num() > 0 ? ~EReplicationFragmentTraits::None : EReplicationFragmentTraits::None;
+	for (const FReplicationFragmentInfo& Info : Fragments)
+	{
+		const EReplicationFragmentTraits FragmentTraits = Info.Fragment->GetTraits();
+		AccumulatedTraits |= FragmentTraits;
+		SharedTraits &= FragmentTraits;
+	}
+
+	OutAccumulatedTraits = AccumulatedTraits;
+	OutSharedTraits = SharedTraits;
+}
 
 FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtocol(const FReplicationFragments& Fragments, UE::Net::EReplicationFragmentTraits ObjectTraits)
 {
@@ -69,19 +85,32 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 	InstanceProtocol->Fragments = reinterpret_cast<FReplicationFragment* const *>(Buffer + LayoutData.FragmentsSizeAndOffset.Offset);
 	InstanceProtocol->FragmentCount = static_cast<uint16>(FragmentCount);
 
+	// Setup owner collector
+	constexpr uint32 MaxFragmentOwnerCount = 2U;
+	UObject* FragmentOwnersForPushBasedFragments[MaxFragmentOwnerCount] = {};
+	FReplicationStateOwnerCollector UniquePushBasedOwners(FragmentOwnersForPushBasedFragments, MaxFragmentOwnerCount);
+
 	// Fill in fragment data and fragment pointer
-	uint32 FragmentIt = 0u;
-	EReplicationFragmentTraits AccumulatedTraits = ObjectTraits;
-	EReplicationFragmentTraits SharedTraits = FragmentCount > 0 ? ~EReplicationFragmentTraits::None : EReplicationFragmentTraits::None;
+	uint32 FragmentIt = 0U;
+
 	for (const FReplicationFragmentInfo& Info : Fragments)
 	{
 		InstanceProtocol->FragmentData[FragmentIt].ExternalSrcBuffer = reinterpret_cast<uint8*>(Info.SrcReplicationStateBuffer);
+		InstanceProtocol->FragmentData[FragmentIt].Traits = Info.Fragment->GetTraits();
 		const_cast<FReplicationFragment**>(InstanceProtocol->Fragments)[FragmentIt] = Info.Fragment;
-		const EReplicationFragmentTraits FragmentTraits = Info.Fragment->GetTraits();
-		AccumulatedTraits |= FragmentTraits;
-		SharedTraits &= FragmentTraits;
+
+		// We collect unique owners with properties that are pushbased
+		if (Info.Descriptor->MemberCount > 0 && EnumHasAnyFlags(Info.Fragment->GetTraits(), EReplicationFragmentTraits::HasPushBasedDirtiness))
+		{
+			Info.Fragment->CollectOwner(&UniquePushBasedOwners);		
+		}
 		++FragmentIt;
 	}
+
+	// Get accumulated and shared traits
+	EReplicationFragmentTraits AccumulatedTraits;
+	EReplicationFragmentTraits SharedTraits;
+	GetInstanceTraits(Fragments, AccumulatedTraits, SharedTraits, ObjectTraits);
 
 	// Init instance traits
 	EReplicationInstanceProtocolTraits InstanceTraits = EReplicationInstanceProtocolTraits::None;
@@ -101,10 +130,19 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 	{
 		InstanceTraits |= EReplicationInstanceProtocolTraits::HasObjectReference;
 	}
-	// Push based dirtiness?
-	if (EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
+	// Currently we do not support push based dirtiness for protocols with multiple pushbased fragments with different owners.
+	if (UniquePushBasedOwners.GetOwnerCount() > 1U)
 	{
-		InstanceTraits |= (EnumHasAnyFlags(SharedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness) ? EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness : EReplicationInstanceProtocolTraits::HasPartialPushBasedDirtiness);
+		InstanceTraits |= EReplicationInstanceProtocolTraits::IsMultiObjectInstance;
+		UE_LOG(LogIris, Warning, TEXT("Currently we do not support pushbased dirtiness for multiowner instances"));
+	}
+	else if (EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
+	{
+		InstanceTraits |= EReplicationInstanceProtocolTraits::HasPushBasedDirtiness;
+		if (EnumHasAnyFlags(SharedTraits, EReplicationFragmentTraits::HasFullPushBasedDirtiness))
+		{
+			InstanceTraits |= EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness;
+		}
 	}
 
 	InstanceProtocol->InstanceTraits = InstanceTraits;
@@ -245,17 +283,76 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		return nullptr;
 	}
 
+	// Build table to map from RepIndex to fragment
+	TArray<TArray<FReplicationProtocol::FRepIndexToFragmentIndex, TInlineAllocator<128>>> OwnerRepIndicesToFragment;
+	{
+		// $TODO: Remove when we change FReplicationFragment::GetOwner()
+		auto GetFragmentOwner = [](const FReplicationFragment* Fragment)
+		{
+			constexpr uint32 MaxFragmentOwnerCount = 2U;
+			UObject* FragmentOwnersForPushBasedFragments[MaxFragmentOwnerCount];
+			FReplicationStateOwnerCollector OwnerCollector(FragmentOwnersForPushBasedFragments, MaxFragmentOwnerCount);
+			Fragment->CollectOwner(&OwnerCollector);
+
+			ensure(OwnerCollector.GetOwnerCount() > 0U);
+			return OwnerCollector.GetOwnerCount() > 0U ? OwnerCollector.GetOwners()[0U] : nullptr;
+		};
+		
+		// Fill in fragment data and fragment pointer
+		TArray<const UObject*, TInlineAllocator<16>> Owners;
+
+		for (const FReplicationFragmentInfo& Info : Fragments)
+		{
+			const uint16 FragmentIndex = static_cast<uint16>(&Info - Fragments.GetData());
+			if (Info.Descriptor->MemberCount > 0U && EnumHasAnyFlags(Info.Fragment->GetTraits(), EReplicationFragmentTraits::HasPushBasedDirtiness))
+			{
+				const UObject* Owner = GetFragmentOwner(Info.Fragment);
+				const int32 OwnerId = Owners.AddUnique(Owner);
+
+				// Resize if necessary
+				OwnerRepIndicesToFragment.SetNum(Owners.Num());
+				OwnerRepIndicesToFragment[OwnerId].SetNum(FPlatformMath::Max(Info.Descriptor->RepIndexCount, (uint16)OwnerRepIndicesToFragment[OwnerId].Num()));
+
+				for (const FReplicationStateMemberRepIndexToMemberIndexDescriptor& MemberIndex : MakeArrayView(Info.Descriptor->MemberRepIndexToMemberIndexDescriptors, Info.Descriptor->RepIndexCount))
+				{
+					const int32 RepIndex = static_cast<int32>(&MemberIndex - Info.Descriptor->MemberRepIndexToMemberIndexDescriptors);
+					if (MemberIndex.MemberIndex != FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
+					{
+						//UE_LOG(LogIris, VeryVerbose, TEXT("Mapping Property: %s:%s repindex %d memberindex %d to fragment %d"), *GetNameSafe(Owner), Info.Descriptor->MemberDebugDescriptors[MemberIndex.MemberIndex].DebugName->Name, RepIndex, MemberIndex.MemberIndex, FragmentIndex)					
+						OwnerRepIndicesToFragment[OwnerId][RepIndex].FragmentIndex = (uint16)FragmentIndex;
+					}
+				}
+			}
+		}
+	}
+
 	// We want to keep this as a single allocation so we first build a layout and allocate enough space for the InstanceProtocol and its data
 	struct FReplicationProtocolLayoutData
 	{
 		FMemoryLayoutUtil::FOffsetAndSize ReplicationProtocolSizeAndOffset;
 		FMemoryLayoutUtil::FOffsetAndSize ReplicationStateDescriptorsSizeAndOffset;
+		FMemoryLayoutUtil::FOffsetAndSize PushModelOwnerTableSizeAndOffset;
+		FMemoryLayoutUtil::FOffsetAndSize PushModelOwnerRepIndexToFragmentIndexDataSizeAndOffset;
 	};
 	FReplicationProtocolLayoutData LayoutData;
 
 	FMemoryLayoutUtil::FLayout Layout;
 	FMemoryLayoutUtil::AddToLayout<FReplicationProtocol>(Layout, LayoutData.ReplicationProtocolSizeAndOffset, 1);
 	FMemoryLayoutUtil::AddToLayout<const FReplicationStateDescriptor*>(Layout, LayoutData.ReplicationStateDescriptorsSizeAndOffset, FragmentCount);
+
+	// Fill in RepIndex -> Fragmeent lookup tables
+	const uint16 OwnerCount = (uint16)OwnerRepIndicesToFragment.Num();
+
+	uint32 TotalRepIndexToFragmentCount = 0U;
+	for (const TArray<FReplicationProtocol::FRepIndexToFragmentIndex, TInlineAllocator<128>>& TableEntry : OwnerRepIndicesToFragment)
+	{
+		TotalRepIndexToFragmentCount += TableEntry.Num();
+	}
+
+	// Add lookup table to layout
+	FMemoryLayoutUtil::AddToLayout<const FReplicationProtocol::FRepIndexToFragmentIndexTable>(Layout, LayoutData.PushModelOwnerTableSizeAndOffset, OwnerCount);
+	// Actual data for all table entries.
+	FMemoryLayoutUtil::AddToLayout<const FReplicationProtocol::FRepIndexToFragmentIndex>(Layout, LayoutData.PushModelOwnerRepIndexToFragmentIndexDataSizeAndOffset, TotalRepIndexToFragmentCount);
 
 	// Allocate memory for the protocol, the replication protocol must be refcounted by all NetObjects
 	// We could also choose to explicitly control the lifetime 
@@ -266,6 +363,30 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 	Protocol->ReplicationStateDescriptors = FragmentCount ? reinterpret_cast<const FReplicationStateDescriptor**>(Buffer + LayoutData.ReplicationStateDescriptorsSizeAndOffset.Offset) : nullptr;
 	Protocol->ReplicationStateCount = FragmentCount;
 
+	// Fill in the data for the the RepIndex -> Fragment lookup tables.
+	{
+		// Setup table pointer and count
+		FReplicationProtocol::FRepIndexToFragmentIndexTable* RepIndexToFragmentIndexTables = OwnerCount ? reinterpret_cast<FReplicationProtocol::FRepIndexToFragmentIndexTable*>(Buffer + LayoutData.PushModelOwnerTableSizeAndOffset.Offset) : nullptr;
+		Protocol->PushModelOwnerRepIndexToFragmentIndexTable = RepIndexToFragmentIndexTables;
+		Protocol->PushModelOwnerCount = OwnerCount;
+
+		// Setup table data.
+		FReplicationProtocol::FRepIndexToFragmentIndex* PushModelRepIndexToFragmentIndexData = OwnerCount ? reinterpret_cast<FReplicationProtocol::FRepIndexToFragmentIndex*>(Buffer + LayoutData.PushModelOwnerRepIndexToFragmentIndexDataSizeAndOffset.Offset) : nullptr;
+		for (uint32 OwnerIt = 0U; OwnerIt < OwnerCount; ++OwnerIt)
+		{
+			const uint32 RepIndexToFragmentCount = OwnerRepIndicesToFragment[OwnerIt].Num();
+
+			// Copy data
+			FPlatformMemory::Memcpy(PushModelRepIndexToFragmentIndexData, OwnerRepIndicesToFragment[OwnerIt].GetData(), RepIndexToFragmentCount * sizeof(FReplicationProtocol::FRepIndexToFragmentIndex)); 
+
+			// Setup table entry
+			RepIndexToFragmentIndexTables[OwnerIt].RepIndexToFragmentIndex = PushModelRepIndexToFragmentIndexData;
+			RepIndexToFragmentIndexTables[OwnerIt].NumEntries = OwnerRepIndicesToFragment[OwnerIt].Num();
+
+			PushModelRepIndexToFragmentIndexData += RepIndexToFragmentCount;
+		}
+	}
+
 	// Cached data
 	uint32 MaxExternalSize = 0;
 	uint32 MaxExternalAlign = 0;
@@ -274,6 +395,11 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 	uint32 ChangeMaskBitCount = 0;
 	EReplicationProtocolTraits ProtocolTraits = EReplicationProtocolTraits::None;
 	EReplicationStateTraits CombinedStateTraits = EReplicationStateTraits::None;
+
+	// Get accumulated and shared traits for fragments
+	EReplicationFragmentTraits AccumulatedTraits;
+	EReplicationFragmentTraits SharedTraits;
+	GetInstanceTraits(Fragments, AccumulatedTraits, SharedTraits, EReplicationFragmentTraits::None);
 
 	// Fill in data for the protocol
 	uint32 FirstLifetimeConditionalsStateIndex = ~0U;
@@ -353,6 +479,16 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		Protocol->FirstLifetimeConditionalsChangeMaskOffset = FirstLifetimeConditionalsChangeMaskOffset;
 
 		InternalSize += FNetBitArrayView::CalculateRequiredWordCount(ChangeMaskBitCount)*sizeof(FNetBitArrayView::StorageWordType);
+	}
+
+	// Setup Pushbased traits
+	if (EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
+	{
+		ProtocolTraits |= EReplicationProtocolTraits::HasPushBasedDirtiness;
+		if (EnumHasAnyFlags(SharedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
+		{
+			ProtocolTraits |= EReplicationProtocolTraits::HasFullPushBasedDirtiness;	
+		}
 	}
 
 	Protocol->InternalTotalAlignment = FPlatformMath::Max(InternalAlign, 1U);

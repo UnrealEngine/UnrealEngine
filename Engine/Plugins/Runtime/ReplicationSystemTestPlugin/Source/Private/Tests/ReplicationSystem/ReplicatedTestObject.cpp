@@ -489,6 +489,14 @@ void UTestReplicatedIrisPushModelObject::GetLifetimeReplicatedProps(TArray< clas
 	FDoRepLifetimeParams Params{ .bIsPushBased = true };
 	DOREPLIFETIME_WITH_PARAMS(UTestReplicatedIrisPushModelObject, IntA, Params);
 	DOREPLIFETIME_WITH_PARAMS(UTestReplicatedIrisPushModelObject, IntB, Params);
+
+	// Push based initial only
+	Params.Condition = ELifetimeCondition::COND_InitialOnly;
+	DOREPLIFETIME_WITH_PARAMS(UTestReplicatedIrisPushModelObject, InitialOnlyInt, Params);
+
+	// Push based initial or owner
+	Params.Condition = ELifetimeCondition::COND_InitialOrOwner;
+	DOREPLIFETIME_WITH_PARAMS(UTestReplicatedIrisPushModelObject, InitialOrOwnerInt, Params);
 }
 
 void UTestReplicatedIrisPushModelObject::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
@@ -500,6 +508,27 @@ void UTestReplicatedIrisPushModelObject::RegisterReplicationFragments(UE::Net::F
 	}
 }
 
+void UTestReplicatedIrisPushModelObject::SetInitialOnlyInt(int32 InValue)
+{
+	InitialOnlyInt = InValue;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UTestReplicatedIrisPushModelObject, InitialOnlyInt, this);
+}
+
+int32 UTestReplicatedIrisPushModelObject::GetInitialOnlyInt() const
+{
+	return InitialOnlyInt;
+}
+
+void UTestReplicatedIrisPushModelObject::SetInitialOrOwnerInt(int32 InValue)
+{
+	InitialOrOwnerInt = InValue;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UTestReplicatedIrisPushModelObject, InitialOrOwnerInt, this);
+}
+
+int32 UTestReplicatedIrisPushModelObject::GetInitialOrOwnerInt() const
+{
+	return InitialOrOwnerInt;
+}
 
 void UTestReplicatedIrisPushModelObject::SetIntA(int32 InValue)
 {

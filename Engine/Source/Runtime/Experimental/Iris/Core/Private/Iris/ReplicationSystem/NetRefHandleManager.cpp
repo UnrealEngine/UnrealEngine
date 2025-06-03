@@ -74,6 +74,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&WantToBeDormantInternalIndices);
 		InitNetBitArray(&ObjectsWithPreUpdate);
 		InitNetBitArray(&DormantObjectsPendingFlushNet);
+		InitNetBitArray(&ObjectsWithFullPushBasedDirtiness);	
 	}
 
 	// Mark the invalid index as used
@@ -235,6 +236,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	Data.Protocol = ReplicationProtocol;
 	Data.InstanceProtocol = nullptr;
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
+	ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
 	Data.ReceiveStateBuffer = nullptr;
 	Data.bShouldPropagateChangedStates = 1U;
@@ -279,6 +281,7 @@ void FNetRefHandleManager::AttachInstanceProtocol(FInternalNetRefIndex InternalI
 		ReplicatedInstances[InternalIndex] = Instance;
 
 		ObjectsWithPreUpdate.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPreSendUpdate));
+		ObjectsWithFullPushBasedDirtiness.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
 	}
 }
 
@@ -293,6 +296,7 @@ const FReplicationInstanceProtocol* FNetRefHandleManager::DetachInstanceProtocol
 		ReplicatedInstances[InternalIndex] = nullptr;
 
 		ObjectsWithPreUpdate.ClearBit(InternalIndex);
+		ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
 		
 		return InstanceProtocol;
 	}
@@ -494,6 +498,7 @@ void FNetRefHandleManager::ClearStateForFreedInternalIndex(FInternalNetRefIndex 
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(FreedInternalIndex);
 	WantToBeDormantInternalIndices.ClearBit(FreedInternalIndex);
 	DormantObjectsPendingFlushNet.ClearBit(FreedInternalIndex);
+	ObjectsWithFullPushBasedDirtiness.ClearBit(FreedInternalIndex);
 }
 
 FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle Handle, const FReplicationProtocol* DestroyedObjectProtocol)
