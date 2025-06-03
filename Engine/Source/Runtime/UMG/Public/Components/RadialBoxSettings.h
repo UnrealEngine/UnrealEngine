@@ -19,7 +19,7 @@ struct FRadialBoxSettings
 	UPROPERTY(EditAnywhere, Category = "Items")
 	bool bDistributeItemsEvenly;
 
-	/* If enabled, Places*/
+	/* If enabled, Places the entries in clockwise order instead of counter-clockwise order */
 	UPROPERTY(EditAnywhere, Category = "Items")
 	bool bClockwiseOrder;
 

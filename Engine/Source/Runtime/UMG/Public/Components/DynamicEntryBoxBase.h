@@ -74,7 +74,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = EntryLayout)
 	int32 MaxElementSize = 0;
 
-	UE_DEPRECATED(5.2, "Direct access to EntrySpacing is deprecated. Please use the getter or setter.")
+	UE_DEPRECATED(5.2, "Direct access to RadialBoxSettings is deprecated. Please use the getter or setter.")
 	/** Settings only relevant to RadialBox */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter = "SetRadialSettings", BlueprintSetter = "SetRadialSettings", Category = EntryLayout)
 	FRadialBoxSettings RadialBoxSettings;

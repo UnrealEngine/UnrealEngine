@@ -100,14 +100,14 @@ public:
 	void SetStartingAngle(float InStartingAngle) { StartingAngle = InStartingAngle; }
 	void SetAngleBetweenItems(float InAngleBetweenItems) { AngleBetweenItems = InAngleBetweenItems; }
 	void SetDistributeItemsEvenly(bool bInDistributeItemsEvenly) { bDistributeItemsEvenly = bInDistributeItemsEvenly; }
-	void SetSectorCentralAngle(float InSectorCentralAngle) { SectorCentralAngle = InSectorCentralAngle; }
+	SLATE_API void SetSectorCentralAngle(float InSectorCentralAngle);
 
 	SLATE_API void SetUseAllottedWidth(bool bInUseAllottedWidth);
 
 private:
 
 	/** Mods the angle so it's between 0-360 */
-	SLATE_API float InternalNormalizeAngle(float Angle) const;
+	float InternalNormalizeAngle(float Angle) const;
 
 	/** The slots that contain this panel's children. */
 	TPanelChildren<FSlot> Slots;

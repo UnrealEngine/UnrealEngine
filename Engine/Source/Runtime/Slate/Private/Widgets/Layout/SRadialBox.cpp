@@ -70,7 +70,6 @@ private:
 	TMap<int32, FArrangementData> OngoingArrangementDataMap;
 };
 
-
 SRadialBox::FChildArranger::FChildArranger(const SRadialBox& InRadialBox, const FOnSlotArranged& InOnSlotArranged)
 	: RadialBox(InRadialBox)
 	, OnSlotArranged(InOnSlotArranged)
@@ -157,6 +156,11 @@ FChildren* SRadialBox::GetChildren()
 	return &Slots;	
 }
 
+void SRadialBox::SetSectorCentralAngle(float InSectorCentralAngle)
+{
+	SectorCentralAngle = InternalNormalizeAngle(InSectorCentralAngle);
+}
+
 void SRadialBox::SetUseAllottedWidth(bool bInUseAllottedWidth)
 {
 	bUseAllottedWidth = bInUseAllottedWidth;
@@ -164,6 +168,10 @@ void SRadialBox::SetUseAllottedWidth(bool bInUseAllottedWidth)
 
 float SRadialBox::InternalNormalizeAngle(float Angle) const
 {
+	if (FMath::IsNearlyZero(Angle))
+	{
+		return 0.f;
+	}
 	float NormalizedAngle = FMath::Fmod(Angle, 360.f);
-	return NormalizedAngle < 0.f ? NormalizedAngle + 360.f : NormalizedAngle;
+	return NormalizedAngle < UE_SMALL_NUMBER ? NormalizedAngle + 360.f : NormalizedAngle;
 }
