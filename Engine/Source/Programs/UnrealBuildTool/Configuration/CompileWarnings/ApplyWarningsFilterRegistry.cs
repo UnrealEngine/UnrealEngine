@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 
 		private ApplyWarningsFilterRegistry()
 		{
-			// Process all ApplyWarningsFilterAttribute added to this class first, and store in the filterIDCacheDict
+			// Check the entire assembly for the ApplyWarningsFilterAttribute
 			Type filterRegistryType = typeof(ApplyWarningsFilterRegistry);
 
 			IEnumerable<ApplyWarningsFilterAttribute> attributes = filterRegistryType
@@ -89,7 +89,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Process all of the static methods in the assembly that are annotated wtih ApplyWarningsFilterDelegateAttribute, and store in _nameCacheDict given they match
+			// Process all of the static methods in the assembly that are annotated wtih ApplyWarningsFilterDelegateAttribute, and evaluate given they match
 			// the execution delegate, which is effectively IApplyWarningsFilter.CanApply
 			MethodInfo? reflectiveInterfaceMethodInfo = typeof(IApplyWarningsFilter).GetMethod(nameof(IApplyWarningsFilter.CanApply));
 

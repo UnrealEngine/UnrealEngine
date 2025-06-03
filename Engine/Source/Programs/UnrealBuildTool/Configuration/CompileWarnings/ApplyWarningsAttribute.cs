@@ -104,15 +104,15 @@ namespace UnrealBuildTool
 		/// <returns>True if applicable, false otherwise.</returns>
 		internal virtual bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
 		{
-			return (ActiveFilters == null || ActiveFilters.TrueForAll(x => x.CanApply(toolChainContext)));
+			return (ActiveFilters == null || (ActiveFilters.TrueForAll(x => x.CanApply(toolChainContext))));
 		}
 
-		protected bool TryAppendNewFilter(string rawFilterName)
+		protected static bool TryAppendNewFilter(string rawFilterName, List<IApplyWarningsFilter> container)
 		{
 			IApplyWarningsFilter? filter = ApplyWarningsFilterRegistry.RequestFilter(rawFilterName);
-			if (filter != null && !ActiveFilters.Contains(filter))
+			if (filter != null && !container.Contains(filter))
 			{
-				ActiveFilters.Add(filter);
+				container.Add(filter);
 				return true;
 			}
 
@@ -125,7 +125,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string rawFilterName in newFilters)
 				{
-					TryAppendNewFilter(rawFilterName);
+					TryAppendNewFilter(rawFilterName, ActiveFilters);
 				}
 			}
 		}
@@ -136,7 +136,7 @@ namespace UnrealBuildTool
 			{
 				foreach (FilterID filterID in newFilters)
 				{
-					TryAppendNewFilter(filterID.ToString());
+					TryAppendNewFilter(filterID.ToString(), ActiveFilters);
 				}
 			}
 		}
@@ -195,6 +195,17 @@ namespace UnrealBuildTool
 	#endregion -- ToolChains --
 
 	#region -- Compiler Specializations -- 
+
+#pragma warning disable CA1813
+	internal class NonVCClangWarningsClangToolChainAttribute : WarningsClangToolChainAttribute
+	{
+#pragma warning restore CA1813
+		/// <inheritdoc/>
+		internal NonVCClangWarningsClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition)
+		{
+			AppendNewFilters([nameof(StandardFilters.NonVCClangCompilerFilter)]);
+		}
+	}
 
 	/// <summary>
 	/// Specialized <see cref="WarningsVCToolChainAttribute"/> for MSVC compiler within the <see cref="VCToolChain"/>.

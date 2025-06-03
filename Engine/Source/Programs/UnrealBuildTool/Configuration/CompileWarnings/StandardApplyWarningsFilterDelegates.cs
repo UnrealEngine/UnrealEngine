@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 		{
 			ReadOnlyTargetRules? readOnlyTargetRules = context._buildSystemContext.GetReadOnlyTargetRules();
 
-			return readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsMSVC();
+			return readOnlyTargetRules?.WindowsPlatform?.Compiler.IsMSVC() == true;
 		}
 
 		/// <summary>
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 		{
 			ReadOnlyTargetRules? readOnlyTargetRules = context._buildSystemContext.GetReadOnlyTargetRules();
 
-			return readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsIntel();
+			return readOnlyTargetRules?.WindowsPlatform?.Compiler.IsIntel() == true;
 		}
 
 		/// <summary>
@@ -65,7 +65,18 @@ namespace UnrealBuildTool
 		{
 			ReadOnlyTargetRules? readOnlyTargetRules = context._buildSystemContext.GetReadOnlyTargetRules();
 
-			return readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsClang();
+			return readOnlyTargetRules?.WindowsPlatform?.Compiler.IsClang() == true;
+		}
+
+		/// <summary>
+		/// Negation filter for !VCClang.
+		/// </summary>
+		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>
+		/// <returns>True if the ApplyWarnings will apply, false otherwise.</returns>
+		[ApplyWarningsFilterDelegate(nameof(NonVCClangCompilerFilter))]
+		internal static bool NonVCClangCompilerFilter(CompilerWarningsToolChainContext context)
+		{
+			return !VCClangCompilerFilter(context);
 		}
 	}
 }

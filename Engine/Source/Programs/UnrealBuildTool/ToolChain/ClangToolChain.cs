@@ -639,13 +639,9 @@ namespace UnrealBuildTool
 		{
 			Arguments.Add("-Wall");                                     // https://clang.llvm.org/docs/DiagnosticsReference.html#wall
 			Arguments.Add("-Werror");                                   // https://clang.llvm.org/docs/UsersManual.html#cmdoption-werror
-
-			ClangWarnings.GetEnabledWarnings(Arguments);
-
-			ClangWarnings.GetDisabledWarnings(CompileEnvironment,
-				StaticAnalyzer,
-				new VersionNumber(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build),
-				Arguments);
+			
+			VersionNumber clangVersionNumber = new VersionNumber(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
+			ClangWarnings.GetWarnings(CompileEnvironment, clangVersionNumber, Arguments);
 
 			// always use absolute paths for errors, this can help IDEs go to the error properly
 			Arguments.Add("-fdiagnostics-absolute-paths");  // https://clang.llvm.org/docs/ClangCommandLineReference.html#cmdoption-clang-fdiagnostics-absolute-paths

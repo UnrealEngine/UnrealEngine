@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
@@ -305,38 +304,6 @@ namespace UnrealBuildTool.Tests
 					Assert.IsFalse(args.Any());
 				}
 
-				// VC toolchain check;
-				{
-					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
-					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
-					Assert.IsTrue(args.Count() == 2);
-					Assert.IsTrue(args.Contains("/w44244"));
-					Assert.IsTrue(args.Contains("/w44838"));
-
-					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Default;
-				}
-
-				// MSVC compiler check;
-				{
-					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
-					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
-
-					Assert.IsTrue(args.Count() == 3);
-					Assert.IsTrue(args.Contains("/we4456"));
-					Assert.IsTrue(args.Contains("/we4458"));
-					Assert.IsTrue(args.Contains("/we4459"));
-
-					WindowsCompiler previousCompiler = testTargetRules.WindowsPlatform.Compiler;
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Intel;
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
-
-					Assert.IsFalse(args.Any());
-
-					testTargetRules.WindowsPlatform.Compiler = previousCompiler;
-					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
-				}
-
 				// Specialized VC toolchain check; UndefinedIdentifier
 				{
 					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
@@ -389,6 +356,301 @@ namespace UnrealBuildTool.Tests
 					Assert.AreEqual(1, args.Count());
 					Assert.IsTrue(args.Contains("/we5048"));
 				}
+			}
+		}
+
+		[TestMethod]
+		public void TestSpecializedClangCommandLineArgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+
+				// Generate rules assembly & subsequent targets
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				IEnumerable<string> args = null!;
+				{
+					// DeterministcFlagSetFilter
+					{
+						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+						baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
+						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+						CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						deterministicCompileEnvironment.bDeterministic = false;
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+						Assert.IsFalse(args.Any());
+
+						deterministicCompileEnvironment.bDeterministic = true;
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+						Assert.IsTrue(args.Count() == 1);
+						Assert.IsTrue(args.Contains("-Wno-date-time"));
+
+						deterministicCompileEnvironment.bDeterministic = false;
+						baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
+						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+						Assert.IsFalse(args.Any());
+
+						deterministicCompileEnvironment.bDeterministic = true;
+						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 2);
+						Assert.IsTrue(args.Contains("-Wdate-time"));
+						Assert.IsTrue(args.Contains("-Wno-error=date-time"));
+
+						baseWarnings.DeterministicWarningLevel = WarningLevel.Error;
+						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+						Assert.IsTrue(args.Count() == 1);
+						Assert.IsTrue(args.Contains("-Wdate-time"));
+
+						baseWarnings.DeterministicWarningLevel = WarningLevel.Default;
+					}
+
+					// PGOOptimizedFilter
+					{
+						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+						baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
+						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+						CppCompileEnvironment pgoOptimizedCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						pgoOptimizedCompileEnvironment.bPGOOptimize = false;
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+						Assert.IsFalse(args.Any());
+
+						pgoOptimizedCompileEnvironment.bPGOOptimize = true;
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 2);
+						Assert.IsTrue(args.Contains("-Wno-profile-instr-out-of-date"));
+						Assert.IsTrue(args.Contains("-Wno-profile-instr-unprofiled"));
+
+						baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
+					}
+
+					// AndroidNDKR28ToolChainVersionExclusion
+					{
+						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+						baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
+
+						VersionNumber newVersionNumber = new VersionNumber(19, 0, 0);
+						CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsFalse(args.Any());
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 1);
+						Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
+
+						newVersionNumber = new VersionNumber(19, 0, 1);
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 1);
+						Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
+
+						baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Default;
+					}
+
+					// AndroidNDKR26ToolChainVersionExclusion
+					{
+						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+						baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
+						CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+
+						// Exclusion cases
+						{
+							VersionNumber newVersionNumber = new VersionNumber(17, 0, 2);
+							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+							Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
+
+							newVersionNumber = new VersionNumber(16);
+							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+							Assert.IsFalse(args.Any());
+
+							newVersionNumber = new VersionNumber(17, 1);
+							androidCompileEnvironment.CppStandard = CppStandardVersion.Latest;
+							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+							Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
+						}
+
+						// Inclusion cases
+						{
+							VersionNumber newVersionNumber = new VersionNumber(17, 1);
+							androidCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
+
+							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+							Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
+
+							newVersionNumber = new VersionNumber(17, 0, 2);
+
+							args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+							Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
+						}
+
+						baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Default;
+					}
+
+					// UnusedValueClangToolChainAttribute
+					{
+						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+						baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
+						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+						CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
+						Assert.IsFalse(args.Any());
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
+						Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.Clang);
+						Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
+					}
+				}
+			}
+		}
+
+		[TestMethod]
+		public void TestConfigurationFilterCommandLineArgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				IEnumerable<string> args = null!;
+
+				// ConfigurationFilterAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("-Wno-unused-value"));
+
+					baseWarnings.UnusedValueWarningLevel = WarningLevel.Default;
+				}
+			}
+		}
+
+		[TestMethod]
+		public void TestCppStandardConstraintCommandLineArgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				IEnumerable<string> args = null!;
+
+				// CppStandardConstrainedFilterAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment cppStandardCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+#pragma warning disable CS0618 // Type or member is obsolete
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp17;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
+
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Latest;
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
+
+					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Default;
+				}
+			}
+		}
+
+		[TestMethod]
+		public void TestVersionConstraintCommandLineArgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				IEnumerable<string> args = null!;
 
 				// Specialized VC toolchain check;  UnsafeTypeCast
 				{
@@ -475,200 +737,61 @@ namespace UnrealBuildTool.Tests
 					Assert.IsTrue(args.Contains("-Wno-shorten-64-to-32"));
 					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Default;
 				}
+			}
+		}
 
-				// ConfigurationFilterAttribute
+		[TestMethod]
+		public void TestMSVCAndVCClangGenerateWarningCommandLineArgs()
+		{
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			FileReference testStubsDirectory = FileReference.Combine(programsDirectory, "Shared", "UnrealBuildTool.Tests", "UBT");
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(StaticTargetRulesInitializer.UBTTestFolderRoot, $"{StaticTargetRulesInitializer.UBTTestFolderPrefix}{Guid.NewGuid().ToString()}")))
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+
+				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				IEnumerable<string> args = null!;
+
+				// VC toolchain check;
 				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
-
-					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
 					Assert.IsTrue(args.Count() == 2);
-					Assert.IsTrue(args.Contains("-Wno-unused-value"));
+					Assert.IsTrue(args.Contains("/w44244"));
+					Assert.IsTrue(args.Contains("/w44838"));
 
-					baseWarnings.UnusedValueWarningLevel = WarningLevel.Default;
+					baseWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Default;
 				}
 
-				// CppStandardConstrainedFilterAttribute
+				// MSVC compiler check;
 				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
 
-					CppCompileEnvironment cppStandardCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-#pragma warning disable CS0618 // Type or member is obsolete
-					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp17;
-#pragma warning restore CS0618 // Type or member is obsolete
+					Assert.IsTrue(args.Count() == 3);
+					Assert.IsTrue(args.Contains("/we4456"));
+					Assert.IsTrue(args.Contains("/we4458"));
+					Assert.IsTrue(args.Contains("/we4459"));
 
-					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
+					WindowsCompiler previousCompiler = testTargetRules.WindowsPlatform.Compiler;
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Intel;
 
-					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
-					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
-
-					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Latest;
-					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
-
-					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Default;
-				}
-
-				// DeterministcFlagSetFilter
-				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
-
-					CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					deterministicCompileEnvironment.bDeterministic = false;
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
-
-					deterministicCompileEnvironment.bDeterministic = true;
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wno-date-time"));
-
-					deterministicCompileEnvironment.bDeterministic = false;
-					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
-					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
-
-					deterministicCompileEnvironment.bDeterministic = true;
-					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-					Assert.IsTrue(args.Count() == 2);
-					Assert.IsTrue(args.Contains("-Wdate-time"));
-					Assert.IsTrue(args.Contains("-Wno-error=date-time"));
-
-					baseWarnings.DeterministicWarningLevel = WarningLevel.Error;
-					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wdate-time"));
-
-					baseWarnings.DeterministicWarningLevel = WarningLevel.Default;
-				}
-
-				// PGOOptimizedFilter
-				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
-
-					CppCompileEnvironment pgoOptimizedCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					pgoOptimizedCompileEnvironment.bPGOOptimize = false;
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
-
-					pgoOptimizedCompileEnvironment.bPGOOptimize = true;
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-					Assert.IsTrue(args.Count() == 2);
-					Assert.IsTrue(args.Contains("-Wno-profile-instr-out-of-date"));
-					Assert.IsTrue(args.Contains("-Wno-profile-instr-unprofiled"));
-
-					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
-				}
-
-				// AndroidNDKR28ToolChainVersionExclusion
-				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
-
-					VersionNumber newVersionNumber = new VersionNumber(19, 0, 0);
-					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
-					args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
 
 					Assert.IsFalse(args.Any());
 
-					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
-
-					newVersionNumber = new VersionNumber(19, 0, 1);
-					args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-					Assert.IsTrue(args.Count() == 1);
-					Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
-
-					baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Default;
-				}
-
-				// AndroidNDKR26ToolChainVersionExclusion
-				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
-					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
-
-					// Exclusion cases
-					{
-						VersionNumber newVersionNumber = new VersionNumber(17, 0, 2);
-						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-						Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
-
-						newVersionNumber = new VersionNumber(16);
-						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-						Assert.IsFalse(args.Any());
-
-						newVersionNumber = new VersionNumber(17, 1);
-						androidCompileEnvironment.CppStandard = CppStandardVersion.Latest;
-						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-						Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
-					}
-
-					// Inclusion cases
-					{
-						VersionNumber newVersionNumber = new VersionNumber(17, 1);
-						androidCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
-
-						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-						Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
-
-						newVersionNumber = new VersionNumber(17, 0, 2);
-
-						args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-						Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
-					}
-
-					baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Default;
-				}
-
-				// UnusedValueClangToolChainAttribute
-				{
-					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
-
-					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
-					Assert.IsFalse(args.Any());
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
-					Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
-
-					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.Clang);
-					Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
+					testTargetRules.WindowsPlatform.Compiler = previousCompiler;
+					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
 				}
 
 				// VCClangCompilerFilter

@@ -46,6 +46,9 @@ namespace UnrealBuildTool
 
 		#region -- Clang Compiler Disables --
 
+		public WarningLevel DeleteNonVirtualDtorWarningLevel => _inner.DeleteNonVirtualDtorWarningLevel;
+		public WarningLevel EnumConversionWarningLevel => _inner.EnumConversionWarningLevel;
+		public WarningLevel ClangBitfieldEnumConversion => _inner.ClangBitfieldEnumConversion;
 		public WarningLevel EnumEnumConversionWarningLevel => _inner.EnumEnumConversionWarningLevel;
 		public WarningLevel EnumFloatConversionWarningLevel => _inner.EnumFloatConversionWarningLevel;
 		public WarningLevel AmbiguousReversedOperatorWarningLevel => _inner.AmbiguousReversedOperatorWarningLevel;

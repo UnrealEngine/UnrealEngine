@@ -1464,8 +1464,7 @@ namespace UnrealBuildTool
 
 				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
 
-				ClangWarnings.GetEnabledWarnings(Arguments);
-				ClangWarnings.GetDisabledWarnings(CompileEnvironment, Target.StaticAnalyzer, ClangVersion, Arguments);
+				ClangWarnings.GetWarnings(CompileEnvironment, ClangVersion, Arguments);
 			}
 
 			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(VCToolChain)));
