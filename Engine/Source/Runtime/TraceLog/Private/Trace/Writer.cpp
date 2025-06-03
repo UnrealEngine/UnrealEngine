@@ -354,7 +354,7 @@ static bool Writer_FlushSendBuffer() { return true; }
 static void Writer_SendDataImplNoInstr(const void* Data, uint32 Size)
 {
 #if TRACE_PRIVATE_STATISTICS
-	GTraceStatistics.BytesSent += Size;
+	FPlatformAtomics::AtomicStore_Relaxed((int64*)&GTraceStatistics.BytesSent, FPlatformAtomics::AtomicRead_Relaxed((int64*)&GTraceStatistics.BytesSent) + Size);
 #endif
 
 #if TRACE_PRIVATE_BUFFER_SEND

@@ -183,7 +183,7 @@ static bool Writer_DrainBuffer(uint32 ThreadId, FWriteBuffer* Buffer)
 	if (uint32 SizeToReap = uint32(Committed - Buffer->Reaped))
 	{
 #if TRACE_PRIVATE_STATISTICS
-		GTraceStatistics.BytesTraced += SizeToReap;
+		FPlatformAtomics::AtomicStore_Relaxed((int64*)&GTraceStatistics.BytesTraced, FPlatformAtomics::AtomicRead_Relaxed((int64*)&GTraceStatistics.BytesTraced) + SizeToReap);
 #endif
 
 		Writer_TailAppend(ThreadId, Buffer->Reaped, SizeToReap);
