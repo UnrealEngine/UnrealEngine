@@ -503,7 +503,7 @@ namespace uba
 	List<ContentionTracker>& GetContentionTrackerList();
 	#endif
 
-	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths)
+	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths, bool writeHeader)
 	{
 		#if PLATFORM_WINDOWS
 		bool isRunningWine = reader.ReadBool();
@@ -531,7 +531,8 @@ namespace uba
 			mod.handled = false;
 		}
 
-		out.Append(TCV("\n CALLSTACK")).Append(isRunningWine ? TCV(" (Wine)") : TCV("")).Append(':');
+		if (writeHeader)
+			out.Append(TCV("\n CALLSTACK")).Append(isRunningWine ? TCV(" (Wine)") : TCV("")).Append(':');
 
 		if (entries.empty())
 		{
@@ -577,7 +578,8 @@ namespace uba
 
 		for (auto& entry : entries)
 		{
-			out.Append(TCV("\n   "));
+			if (writeHeader)
+				out.Append(TCV("\n   "));
 			if (entry.moduleIndex == ~0u)
 			{
 				out.Append(TCV("<Unknown>"));

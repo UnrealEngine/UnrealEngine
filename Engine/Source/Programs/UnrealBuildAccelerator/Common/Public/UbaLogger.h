@@ -97,7 +97,7 @@ namespace uba
 	Logger* StopDebugLogger(Logger* logger);
 	#endif
 
-	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths);
+	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths, bool writeHeader = true);
 	void PrintContentionSummary(class Logger& logger);
 
 	struct CallstackInfo { Vector<u8> data; Vector<u32> threadIds; TString desc; };

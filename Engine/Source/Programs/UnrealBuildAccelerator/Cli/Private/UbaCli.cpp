@@ -185,6 +185,8 @@ namespace uba
 		TString testDecompress;
 		TString addCas;
 		TString configFile;
+		TString symbolFile;
+		u64 symbolOffset = 0;
 
 		struct VfsEntry
 		{
@@ -348,6 +350,19 @@ namespace uba
 						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("castemp")).EnsureEndsWithSlash().Append(TCV("TestCompress.tmp"));
 					}
 					testDecompress = value.data;
+				}
+				else if (name.Equals(TCV("-symbol")))
+				{
+					const tchar* plus = value.First('+');
+					if (!plus)
+						return PrintHelp(TC("No + found. Format is -symbol=<file>+0x<offset>"));
+					symbolFile = TString((const tchar*)value.data, plus);
+					tchar* endPtr;
+					#if PLATFORM_WINDOWS
+					symbolOffset = wcstol(plus+1, &endPtr, 0);
+					#else
+					symbolOffset = strtol(plus+1, &endPtr, 0);
+					#endif
 				}
 				else if (name.Equals(TCV("-deletecas")))
 				{
@@ -757,6 +772,40 @@ namespace uba
 
 			logger.Info(TC("Decompressing %s successful (Written to %s)"), testDecompress.c_str(), dest.data);
 			exit = true;
+		}
+
+		if (!symbolFile.empty())
+		{
+			FileInformation info;
+			GetFileInformation(info, logger, symbolFile.c_str());
+			u64 fakeStartAddress = 0x800000;
+
+			StackBinaryWriter<128> writer;
+			#if PLATFORM_WINDOWS
+			writer.WriteBool(false);
+			#endif
+			writer.Write7BitEncoded(1); // Callstack count
+			writer.Write7BitEncoded(0); // Module index
+			writer.Write7BitEncoded(symbolOffset); // Module offset
+
+			writer.Write7BitEncoded(1); // Module count
+			writer.Write7BitEncoded(fakeStartAddress); // Start
+			writer.Write7BitEncoded(info.size); // Size
+			writer.WriteString(symbolFile); // Name
+
+			BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+			StringBuffer<> callstack;
+
+			StringView search[] = { 
+			#if PLATFORM_WINDOWS
+				TCV("srv*C:\\Symbols*https://msdl.microsoft.com/download/symbols"),
+			#endif
+				{}
+			};
+
+			ParseCallstackInfo(callstack, reader, nullptr, search, false);
+			logger.Log(LogEntryType_Info, callstack.data, callstack.count);
+			return true;
 		}
 
 		if (exit)
