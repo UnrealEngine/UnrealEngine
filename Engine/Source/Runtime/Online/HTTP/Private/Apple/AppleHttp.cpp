@@ -2,7 +2,9 @@
 
 
 #include "AppleHttp.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Http.h"
 #include "HttpManager.h"
@@ -638,24 +640,25 @@ void FAppleHttpRequest::SetContentAsString(const FString& ContentString)
 bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 {
 	SCOPED_AUTORELEASE_POOL;
-    UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile() - %s"), *Filename);
 
+	FString PlatformFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Filename);
+
+	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile() - %s"), *PlatformFilename);
+	
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
 		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentAsStreamedFile() - attempted to set content on a request that is inflight"));
 		return false;
 	}
 
-	NSString* PlatformFilename = Filename.GetNSString();
-
 	Request.HTTPBody = nil;
 
-	struct stat FileAttrs = { 0 };
-	if (stat(PlatformFilename.fileSystemRepresentation, &FileAttrs) == 0)
+	if (IPlatformFile::GetPlatformPhysical().FileExists(*PlatformFilename))
 	{
-		UE_LOG(LogHttp, VeryVerbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile succeeded in getting the file size - %lld"), FileAttrs.st_size);
-		StreamedContentSource.Emplace<FString>(Filename);
-		ContentBytesLength = FileAttrs.st_size;
+		FFileStatData FileStatData = IPlatformFile::GetPlatformPhysical().GetStatData(*PlatformFilename);
+		UE_LOG(LogHttp, VeryVerbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile succeeded in getting the file size - %lld"), FileStatData.FileSize);
+		StreamedContentSource.Emplace<FString>(PlatformFilename);
+		ContentBytesLength = FileStatData.FileSize;
 		return true;
 	}
 	else
