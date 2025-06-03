@@ -41,20 +41,22 @@ static FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS)
 
 static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 {
-#if !UE_BUILD_TEST
-	for (FAnsiStringView Header : { "X-Cache", "CF-Cache-Status" })
-	{
-		FAnsiStringView Value = Response.GetHeader(Header);
-		if (Value.IsEmpty())
-		{
-			continue;
-		}
+	int8 Result = -1;
 
-		return Value.Find("HIT", 0, ESearchCase::IgnoreCase) >= 0 ? 1 : 0;
-	}
+#if !UE_BUILD_TEST
+	// All header fields are considered, with the assumption that later fields are
+	// more accurate than prior ones (e.g. a caching proxy sits infront if CDNs)
+	Response.ReadHeaders([&Result] (FAnsiStringView Key, FAnsiStringView Value)
+	{
+		if (Key == "CF-Cache-Status" || (Key.StartsWith("X-") && Key.EndsWith("-Cache")))
+		{
+			Result = Value.Find("HIT", 0, ESearchCase::IgnoreCase) >= 0 ? 1 : 0;
+		}
+		return true;
+	});
 #endif
 
-	return -1;
+	return Result;
 }
 
 static const TCHAR* CDNCacheStatusToString(int8 Status)
