@@ -353,6 +353,8 @@ void FCurlHttpManager::ShutdownCurl()
 		GMultiHandle = nullptr;
 	}
 
+	FPlatformHttp::ShutdownPlatformCustomSsl();
+
 	curl_global_cleanup();
 
 	LibCryptoMemHooks::UnsetMemoryHooks();
