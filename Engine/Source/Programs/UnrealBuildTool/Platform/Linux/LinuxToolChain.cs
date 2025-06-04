@@ -1132,7 +1132,7 @@ namespace UnrealBuildTool
 			LinkAction.CommandDescription += (LinkCommandString.Contains("-fuse-ld=lld")) ? " (lld)" : " (ld)";
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.StatusDescription = Path.GetFileName(OutputFile.AbsolutePath);
-			LinkAction.CacheBucket = GetCacheBucket(TargetRules, null);
+			LinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
 			LinkAction.ArtifactMode = ArtifactMode.Enabled;
 
 			// Add the output file to the command-line.
@@ -1483,7 +1483,7 @@ namespace UnrealBuildTool
 				RelinkAction.StatusDescription = LinkAction.StatusDescription;
 				RelinkAction.CommandDescription = "Relink";
 				RelinkAction.bCanExecuteRemotely = false;
-				RelinkAction.CacheBucket = GetCacheBucket(TargetRules, null);
+				RelinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
 				RelinkAction.ArtifactMode = ArtifactMode.Enabled;
 				RelinkAction.ProducedItems.Add(RealOutputFile);
 

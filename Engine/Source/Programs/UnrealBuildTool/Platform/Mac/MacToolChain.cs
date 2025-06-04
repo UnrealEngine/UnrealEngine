@@ -690,7 +690,7 @@ namespace UnrealBuildTool
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.bProducesImportLibrary = bBuildImportLibraryOnly || LinkEnvironment.bIsBuildingDLL;
 			LinkAction.bCanExecuteInUBA = true;
-			LinkAction.CacheBucket = GetCacheBucket(Target, null);
+			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 			LinkAction.ArtifactMode = ArtifactMode.Enabled;
 
 			List<string> LinkArguments = new();

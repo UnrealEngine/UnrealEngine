@@ -369,6 +369,8 @@ namespace UnrealBuildTool
 
 		public bool bUseVFS => Inner.bUseVFS;
 
+		public string? CacheSalt => Inner.CacheSalt;
+
 		public bool bChainPCHs => Inner.bChainPCHs;
 
 		public bool bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled => Inner.bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled;

@@ -882,7 +882,7 @@ namespace UnrealBuildTool
 			analyzeAction.bCanExecuteRemotelyWithXGE = false;
 
 			analyzeAction.RootPaths = compileEnvironment.RootPaths;
-			analyzeAction.CacheBucket = GetCacheBucket(Target, null);
+			analyzeAction.CacheBucket = GetCacheBucket(Target, compileEnvironment);
 			analyzeAction.ArtifactMode = ArtifactMode.Enabled;
 
 			result.ObjectFiles.AddRange(analyzeAction.ProducedItems);

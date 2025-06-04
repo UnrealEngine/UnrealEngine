@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 		/// <param name="str">The string to hash</param>
 		/// <param name="hash">The hash input</param>
 		/// <returns>hash of input hash + string</returns>
-		protected static uint GetStringHash(string str, uint hash = 5381)
+		static uint GetStringHash(string str, uint hash = 5381)
 		{
 			for (int idx = 0; idx < str.Length; idx++)
 			{
@@ -372,59 +372,109 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Calculates hash bucket based on target and root paths
+		/// Calculates hash bucket based on target, do not call directly
 		/// </summary>
 		/// <param name="target">Target rules</param>
-		/// <param name="rootPaths">Optional root paths. Should be null except in special scenario (using pch and vfs is disabled)</param>
 		/// <returns>bucket hash</returns>
-		public static uint GetCacheBucket(ReadOnlyTargetRules? target, CppRootPaths? rootPaths)
+		static uint GetCacheBucket(ReadOnlyTargetRules? target)
 		{
 			if (target == null)
 			{
 				return 0;
 			}
 
-			uint cacheBucket = GetStringHash(target.Platform.ToString()); // Platform
+			IEnumerable<string> strings = [
+				target.CacheSalt ?? String.Empty,			// Optional salt
+				target.BuildEnvironment.ToString(),			// Unique or Share environment
+				target.bMergeModules ? "MM" : String.Empty	// Merged modules will modify all object files
+			];
+			return strings.Aggregate(GetStringHash(String.Empty), (acc, str) => GetStringHash(str, acc));
+		}
 
-			cacheBucket = GetStringHash(target.Configuration.ToString(), cacheBucket); // Configuration
+		/// <summary>
+		/// Calculates hash bucket based on target for ISPC
+		/// </summary>
+		/// <param name="target">Target rules</param>
+		/// <param name="compileEnvironment">Compile environment</param>
+		/// <returns>bucket hash</returns>
+		static uint GetISPCCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
+		{
+			IEnumerable<string> strings = [
+				"ISCP",										// Create a separate bucket for ispc
+				compileEnvironment.Platform.ToString(),		// Platform
+				compileEnvironment.Architecture.ToString(),	// ispc only ever has a single arch
+			];
+			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
+		}
 
-			cacheBucket = GetStringHash(target.LinkType.ToString(), cacheBucket); // Modular or monolithic
+		/// <summary>
+		/// Calculates hash bucket based on target and compile environment
+		/// </summary>
+		/// <param name="target">Target rules</param>
+		/// <param name="compileEnvironment">Compile environment</param>
+		/// <returns>bucket hash</returns>
+		public static uint GetCacheBucket(ReadOnlyTargetRules? target, CppCompileEnvironment compileEnvironment)
+		{
+			IEnumerable<string> strings = [
+				compileEnvironment.Platform.ToString(), // Platform
+				compileEnvironment.Configuration.ToString(), // Configuration
+				!compileEnvironment.Architectures.bIsMultiArch ? compileEnvironment.Architecture.ToString() : compileEnvironment.Architectures.ToString(), // arm64 or x64
+				target != null && target.StaticAnalyzer != StaticAnalyzer.None && !compileEnvironment.bDisableStaticAnalysis ? target.StaticAnalyzer.ToString() : String.Empty, // If static analyzer
+				!compileEnvironment.bUseUnity ? "NU" : String.Empty, // Non-unity
+			];
 
-			if (!target.Architectures.bIsMultiArch)
+			// Optimize settings
+			if (compileEnvironment.bPGOProfile)
 			{
-				cacheBucket = GetStringHash(target.Architecture.ToString(), cacheBucket); // arm64 or x64
+				strings = [.. strings, "PGOProfile"];
+			}
+			else if (compileEnvironment.bPGOOptimize)
+			{
+				strings = [.. strings, "PGOOptimize"];
+			}
+			else if (compileEnvironment.bAllowLTCG)
+			{
+				strings = [.. strings, "LTCG"];
 			}
 
-			if (target.bPGOProfile)
+			// If vfs is disabled and pch is enabled
+			if (!compileEnvironment.RootPaths.bUseVfs && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
-				cacheBucket = GetStringHash("PGOProfile", cacheBucket); // pgo profile
+				strings = [.. strings, .. compileEnvironment.RootPaths.Select(item => item.local.FullName)];
 			}
-			if (target.bPGOOptimize)
-			{
-				cacheBucket = GetStringHash("PGOOptimize", cacheBucket); // pgo profile
-			}
+			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
+		}
 
-			if (target.StaticAnalyzer != StaticAnalyzer.None)
-			{
-				cacheBucket = GetStringHash(target.StaticAnalyzer.ToString(), cacheBucket); // If static analyzer
-			}
-			if (!target.bUseUnityBuild)
-			{
-				cacheBucket = GetStringHash("NU", cacheBucket); // Non-unity. There might be matching cache entries between unity and non unity but this will keep bucket size down
-			}
-			if (target.bMergeModules)
-			{
-				cacheBucket = GetStringHash("MM", cacheBucket); // Merged modules.. will modify all .obj files
-			}
+		/// <summary>
+		/// Calculates hash bucket based on target and link environment
+		/// </summary>
+		/// <param name="target">Target rules</param>
+		/// <param name="linkEnvironment">Link environment</param>
+		/// <returns>bucket hash</returns>
+		public static uint GetCacheBucket(ReadOnlyTargetRules? target, LinkEnvironment linkEnvironment)
+		{
+			IEnumerable<string> strings = [
+				linkEnvironment.Platform.ToString(), // Platform
+				linkEnvironment.Configuration.ToString(), // Configuration
+				linkEnvironment.LinkType.ToString(), // Modular or monolithic
+				!linkEnvironment.Architectures.bIsMultiArch ? linkEnvironment.Architecture.ToString() : linkEnvironment.Architectures.ToString(), // arm64 or x64
+				target?.bUseUnityBuild == false ? "NU" : String.Empty // Non-unity
+			];
 
-			if (rootPaths != null) // Usually if vfs is disabled and pch is enabled
+			// Optimize settings
+			if (linkEnvironment.bPGOProfile)
 			{
-				foreach (var (id, vfs, local) in rootPaths)
-				{
-					cacheBucket = GetStringHash(local.FullName, cacheBucket);
-				}
+				strings = [.. strings, "PGOProfile"];
 			}
-			return cacheBucket;
+			else if (linkEnvironment.bPGOOptimize)
+			{
+				strings = [.. strings, "PGOOptimize"];
+			}
+			else if (linkEnvironment.bAllowLTCG)
+			{
+				strings = [.. strings, "LTCG"];
+			}
+			return strings.Aggregate(GetCacheBucket(target), (acc, str) => GetStringHash(str, acc));
 		}
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
@@ -500,9 +550,9 @@ namespace UnrealBuildTool
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
 				CompileAction.StatusDescription = Path.GetFileName(ISPCFile.AbsolutePath);
-				CompileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
+				CompileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform);
 				CompileAction.ArtifactMode = ArtifactMode.Enabled;
-				CompileAction.CacheBucket = GetCacheBucket(TargetRules, null);
+				CompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteInUBACrossArchitecture = false;
@@ -728,7 +778,7 @@ namespace UnrealBuildTool
 				CompileAction.bCanExecuteRemotelyWithSNDBS = false;
 
 				CompileAction.ArtifactMode = ArtifactMode.Enabled;
-				CompileAction.CacheBucket = GetCacheBucket(TargetRules, null);
+				CompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
 				List<string> Arguments = new List<string>();
 
@@ -880,7 +930,7 @@ namespace UnrealBuildTool
 
 							PostCompileAction.RootPaths = RootPaths;
 							PostCompileAction.ArtifactMode = ArtifactMode.Enabled;
-							PostCompileAction.CacheBucket = GetCacheBucket(TargetRules, null);
+							PostCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
 							// Disable remote execution to workaround mismatched case on XGE
 							PostCompileAction.bCanExecuteRemotelyWithXGE = false;

@@ -1913,6 +1913,13 @@ namespace UnrealBuildTool
 		public bool bUseVFS { get; set; }
 
 		/// <summary>
+		/// Salt value to modify cache bucket calculation, can be used to invalidate cached actions outputs
+		/// </summary>
+		[CommandLine("-CacheSalt")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public string? CacheSalt { get; set; }
+
+		/// <summary>
 		/// Whether PCHs should be chained when compiling with clang.
 		/// </summary>
 		[CommandLine("-NoPCHChain", Value = "false")]
