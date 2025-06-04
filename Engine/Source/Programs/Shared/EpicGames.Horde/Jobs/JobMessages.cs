@@ -360,6 +360,11 @@ namespace EpicGames.Horde.Jobs
 		public string? ParentJobStepId { get; set; }
 
 		/// <summary>
+		/// Run the job as the scheduler for debugging purposes, requires debugging ACL permission
+		/// </summary>
+		public bool? RunAsScheduler { get; set; }
+
+		/// <summary>
 		/// Private constructor for serialization
 		/// </summary>
 		public CreateJobRequest(StreamId streamId, TemplateId templateId)
