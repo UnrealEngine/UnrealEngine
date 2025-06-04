@@ -115,7 +115,15 @@ public class abseil : ModuleRules
 			string Prefix = Path.Combine(LibraryPath, "Unix", Target.Architecture.LinuxName, "Release");
 			foreach (string Lib in Libs)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(Prefix, Lib + ".lib"));
+				PublicAdditionalLibraries.Add(Path.Combine(Prefix, "lib" + Lib + ".a"));
+			}
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			string Prefix = Path.Combine(LibraryPath, "Mac", "arm64", "Release");
+			foreach (string Lib in Libs)
+			{
+				PublicAdditionalLibraries.Add(Path.Combine(Prefix, "lib" + Lib + ".a"));
 			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64)

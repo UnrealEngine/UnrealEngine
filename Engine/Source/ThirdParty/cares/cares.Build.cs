@@ -16,10 +16,17 @@ public class cares : ModuleRules
 
 		PublicSystemIncludePaths.Add(Path.Combine(VersionPath, "include"));
 		
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Unix", Target.Architecture.LinuxName, "Release", "libcares.a"));
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Mac", "arm64", "Release", "libcares.a"));
+		}
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(),
-				"Release", "cares.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), "Release", "cares.lib"));
 		}
 
 		PublicDefinitions.Add("WITH_CARES");
