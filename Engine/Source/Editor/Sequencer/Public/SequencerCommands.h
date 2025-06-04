@@ -351,9 +351,6 @@ public:
 	/** Toggles whether or not sections should snap to other elements. */
 	TSharedPtr< FUICommandInfo > ToggleSnapSectionTimesToElements;
 
-	/** Toggle constraining keys and sections in the play range */
-	TSharedPtr< FUICommandInfo > ToggleSnapKeysAndSectionsToPlayRange;
-
 	/** Toggles whether or not snap to key times while scrubbing. */
 	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToKeys;
 

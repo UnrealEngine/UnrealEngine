@@ -327,19 +327,6 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 			LeftMovementMaximum = UE::MovieScene::DiscreteInclusiveLower(SectionBoundaries);
 			RightMovementMaximum = UE::MovieScene::DiscreteExclusiveUpper(SectionBoundaries);
 		}
-
-		if ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapKeysAndSectionsToPlayRange() && !Settings->ShouldKeepPlayRangeInSectionBounds())
-		{
-			if (!LeftMovementMaximum.IsSet() || LeftMovementMaximum.GetValue() < Sequencer.GetPlaybackRange().GetLowerBoundValue())
-			{
-				LeftMovementMaximum = Sequencer.GetPlaybackRange().GetLowerBoundValue();
-			}
-
-			if (!RightMovementMaximum.IsSet() || RightMovementMaximum.GetValue() > Sequencer.GetPlaybackRange().GetUpperBoundValue())
-			{
-				RightMovementMaximum = Sequencer.GetPlaybackRange().GetUpperBoundValue();
-			}
-		}
 	};
 	
 	/********************************************************************/
@@ -879,11 +866,6 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 		MouseTime += (SnappedTime->SnappedTime - SnappedTime->OriginalTime);
 	}
 
-	if ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapKeysAndSectionsToPlayRange() && !Settings->ShouldKeepPlayRangeInSectionBounds())
-	{
-		MouseTime = UE::MovieScene::ClampToDiscreteRange(MouseTime, Sequencer.GetPlaybackRange());
-	}
-
 	// We'll calculate a DeltaX based on limits on movement (snapping, section collision) and then use them on keys and sections below.
 	TOptional<FFrameNumber> MaxDeltaX = GetMovementDeltaX(MouseEvent, MouseTime);
 
@@ -1040,19 +1022,6 @@ TOptional<FFrameNumber> FMoveKeysAndSections::GetMovementDeltaX(const FPointerEv
 			RightMovementMaximum = UE::MovieScene::DiscreteExclusiveUpper(SectionBoundaries);
 		}
 		
-		if ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapKeysAndSectionsToPlayRange() && !Settings->ShouldKeepPlayRangeInSectionBounds())
-		{
-			if (!LeftMovementMaximum.IsSet() || LeftMovementMaximum.GetValue() < Sequencer.GetPlaybackRange().GetLowerBoundValue())
-			{
-				LeftMovementMaximum = Sequencer.GetPlaybackRange().GetLowerBoundValue();
-			}
-
-			if (!RightMovementMaximum.IsSet() || RightMovementMaximum.GetValue() > Sequencer.GetPlaybackRange().GetUpperBoundValue())
-			{
-				RightMovementMaximum = Sequencer.GetPlaybackRange().GetUpperBoundValue();
-			}
-		}
-
 		if (LeftMovementMaximum.IsSet())
 		{
 			if (Section->HasStartFrame())
@@ -1077,43 +1046,6 @@ TOptional<FFrameNumber> FMoveKeysAndSections::GetMovementDeltaX(const FPointerEv
 				if (NewEndTime > RightMovementMaximum.GetValue())
 				{
 					FFrameNumber ClampedDeltaTime = RightMovementMaximum.GetValue() - Section->GetExclusiveEndFrame();
-					if (!DeltaX.IsSet() || DeltaX.GetValue() > ClampedDeltaTime)
-					{
-						DeltaX = ClampedDeltaTime;
-					}
-				}
-			}
-		}
-	}
-
-	if ((Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown()) && Settings->GetSnapKeysAndSectionsToPlayRange() && !Settings->ShouldKeepPlayRangeInSectionBounds())
-	{
-		TArray<FFrameNumber> CurrentKeyTimes;
-		CurrentKeyTimes.SetNum(KeysAsArray.Num());
-		GetKeyTimes(KeysAsArray, CurrentKeyTimes);
-
-		for (int32 Index = 0; Index < CurrentKeyTimes.Num(); ++Index)
-		{
-			FSequencerSelectedKey& SelectedKey = KeysAsArray[Index];
-			const bool bOwningSectionIsSelected = Sections.Contains(SelectedKey.Section);
-
-			// We don't want to apply delta if we have the key's section selected as well, otherwise they get double
-			// transformed (moving the section moves the keys + we add the delta to the key positions).
-			if (!bOwningSectionIsSelected)
-			{
-				FFrameNumber NewKeyTime = CurrentKeyTimes[Index] + MouseDeltaTime;
-				if (NewKeyTime < Sequencer.GetPlaybackRange().GetLowerBoundValue())
-				{
-					FFrameNumber ClampedDeltaTime = CurrentKeyTimes[Index] - Sequencer.GetPlaybackRange().GetLowerBoundValue();
-					if (!DeltaX.IsSet() || DeltaX.GetValue() > ClampedDeltaTime)
-					{
-						DeltaX = ClampedDeltaTime;
-					}
-				}
-
-				if (NewKeyTime > Sequencer.GetPlaybackRange().GetUpperBoundValue())
-				{
-					FFrameNumber ClampedDeltaTime = Sequencer.GetPlaybackRange().GetUpperBoundValue() - CurrentKeyTimes[Index];
 					if (!DeltaX.IsSet() || DeltaX.GetValue() > ClampedDeltaTime)
 					{
 						DeltaX = ClampedDeltaTime;

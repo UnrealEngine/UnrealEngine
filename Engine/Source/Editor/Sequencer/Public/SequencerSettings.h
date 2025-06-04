@@ -196,11 +196,6 @@ public:
 	/** sets whether or not to snap sections to other elements. */
 	UE_API void SetSnapSectionTimesToElements( bool InbSnapSectionTimesToElements );
 
-	/** @return true if keys and sections should be kept within the playback range when moving them */
-	UE_API bool GetSnapKeysAndSectionsToPlayRange() const;
-	/** Set whether or not keys and sections should be kept within the playback range when moving them */
-	UE_API void SetSnapKeysAndSectionsToPlayRange(bool bInSnapKeysAndSectionsToPlayRange);
-
 	/** Gets whether or not to snap the play time to keys while scrubbing. */
 	UE_API bool GetSnapPlayTimeToKeys() const;
 	/** Sets whether or not to snap the play time to keys while scrubbing. */
@@ -616,10 +611,6 @@ protected:
 	/** Enable or disable snapping sections to other elements. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bSnapSectionTimesToElements;
-
-	/** Enable or disable keeping keys and sections in the playback range. */
-	UPROPERTY(config, EditAnywhere, Category = Timeline)
-	bool bSnapKeysAndSectionsToPlayRange;
 
 	/** Enable or disable snapping the playhead to keys while scrubbing. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Keys"))

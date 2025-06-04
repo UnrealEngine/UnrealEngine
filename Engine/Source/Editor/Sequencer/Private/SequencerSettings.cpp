@@ -39,7 +39,6 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bIsolateCurveEditorToSelection = true;
 	bCurveEditorVisible = false;
 	LoopMode = ESequencerLoopMode::SLM_NoLoop;
-	bSnapKeysAndSectionsToPlayRange = false;
 	bResetPlayheadWhenNavigating = false;
 	bKeepCursorInPlayRangeWhileScrubbing = false;
 	bKeepPlayRangeInSectionBounds = true;
@@ -253,20 +252,6 @@ void USequencerSettings::SetSnapSectionTimesToElements( bool InbSnapSectionTimes
 	if (bSnapSectionTimesToElements != InbSnapSectionTimesToElements)
 	{
 		bSnapSectionTimesToElements = InbSnapSectionTimesToElements;
-		SaveConfig();
-	}
-}
-
-bool USequencerSettings::GetSnapKeysAndSectionsToPlayRange() const
-{
-	return bSnapKeysAndSectionsToPlayRange;
-}
-
-void USequencerSettings::SetSnapKeysAndSectionsToPlayRange(bool bInSnapKeysAndSectionsToPlayRange)
-{
-	if (bSnapKeysAndSectionsToPlayRange != bInSnapKeysAndSectionsToPlayRange)
-	{
-		bSnapKeysAndSectionsToPlayRange = bInSnapKeysAndSectionsToPlayRange;
 		SaveConfig();
 	}
 }
