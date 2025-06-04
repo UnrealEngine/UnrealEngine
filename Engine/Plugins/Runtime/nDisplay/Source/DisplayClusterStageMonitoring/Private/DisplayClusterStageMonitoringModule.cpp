@@ -50,7 +50,7 @@ private:
 				const FName CurrentSyncPolicyName = CurrentSyncPolicy->GetName();
 				if (CurrentSyncPolicyName == NvidiaPolicy)
 				{
-					if (GetDefault<UDisplayClusterStageMonitoringSettings>()->ShouldEnableNvidiaWatchdog())
+					if (GetDefault<UDisplayClusterStageMonitoringSettings>()->ShouldEnableNvidiaWatchdog() && WITH_NVAPI)
 					{
 						NvidiaSyncWatchdog = MakeUnique<FNvidiaSyncWatchdog>();
 					}

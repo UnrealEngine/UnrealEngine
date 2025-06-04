@@ -16,7 +16,9 @@
 #pragma warning (disable : 4005) 	// Disable macro redefinition warning for compatibility with Windows SDK 8+
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "d3d11.h"
+#if WITH_NVAPI
 #include "nvapi.h"
+#endif
 #include "Windows/HideWindowsPlatformTypes.h"
 #pragma warning(pop)
 
@@ -63,6 +65,7 @@ void FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread()
 
 void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 {
+#if WITH_NVAPI
 	const uint64 PostSyncCycles = FPlatformTime::Cycles64();
 
 	//First time, this won't be valid
@@ -127,6 +130,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 
 		return Result;
 	});
+#endif
 }
 
 FString FNvidiaSyncEvent::ToString() const

@@ -17,7 +17,9 @@
 THIRD_PARTY_INCLUDES_START
 	#include "dxgi1_3.h"
 	#include "d3d12.h"
+#if WITH_NVAPI
 	#include "nvapi.h"
+#endif
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
@@ -164,6 +166,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 	using namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows;
 
 	bNvSyncInitializationCalled = true;
+#if WITH_NVAPI
 
 	// Get D3D1XDevice
 	D3DDevice = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
@@ -185,7 +188,6 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 	NvU32 MaxGroups = 0;
 	NvU32 MaxBarriers = 0;
 
-#if WITH_NVAPI
 	// Get amount of available groups and barriers
 	NvAPI_Status NvApiResult = NvAPI_D3D1x_QueryMaxSwapGroup(D3DDevice, &MaxGroups, &MaxBarriers);
 	if (NvApiResult != NVAPI_OK)

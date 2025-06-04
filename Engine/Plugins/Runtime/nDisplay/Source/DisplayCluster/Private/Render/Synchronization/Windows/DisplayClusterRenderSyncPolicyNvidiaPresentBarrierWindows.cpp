@@ -15,7 +15,9 @@
 THIRD_PARTY_INCLUDES_START
 	#include "dxgi1_3.h"
 	#include "d3d12.h"
+#if WITH_NVAPI
 	#include "nvapi.h"
+#endif
 	#include <combaseapi.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -29,8 +31,10 @@ namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows
 	IDXGISwapChain2* DXGISwapChain = nullptr;
 	// Synchronization fence
 	ID3D12Fence*     PresentBarrierFence = nullptr;
+#if WITH_NVAPI
 	// Barrier client handle
 	NvPresentBarrierClientHandle NvBarrierClientHandle = nullptr;
+#endif
 	// Backbuffer references to keep the resources alive
 	TArray<TRefCountPtr<ID3D12Resource>> BackBuffers;
 }
@@ -307,6 +311,7 @@ void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::OnFramePresented(bool 
 }
 
 // A helper function to convert ID->TEXT for friendly logging
+#if WITH_NVAPI
 static constexpr const TCHAR* GetSyncModeName(NV_PRESENT_BARRIER_SYNC_MODE SyncMode)
 {
 	switch (SyncMode)
@@ -335,6 +340,7 @@ static constexpr const TCHAR* GetSyncModeName(NV_PRESENT_BARRIER_SYNC_MODE SyncM
 		return TEXT("UNKNOWN_STATE");
 	}
 }
+#endif //WITH_NVAPI
 
 void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::LogPresentBarrierStats()
 {
