@@ -82,6 +82,20 @@ bool UNetworkMetricsDatabase::SetMaxFloat(const FName MetricName, float Value)
 	}
 }
 
+float UNetworkMetricsDatabase::GetFloat(const FName MetricName)
+{
+	UE::Net::FNetworkMetric<float>* Metric = MetricFloats.Find(MetricName);
+	if (Metric)
+	{
+		return Metric->Value;
+	}
+	else
+	{
+		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::GetFloat Cannot find float metric %s."), *MetricName.ToString());
+		return 0.0f;
+	}
+}
+
 bool UNetworkMetricsDatabase::SetInt(const FName MetricName, int64 Value)
 {
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
@@ -139,6 +153,20 @@ bool UNetworkMetricsDatabase::IncrementInt(const FName MetricName, int64 Value)
 	{
 		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::IncrementInt Cannot find integer metric %s."), *MetricName.ToString());
 		return false;
+	}
+}
+
+int64 UNetworkMetricsDatabase::GetInt(const FName MetricName)
+{
+	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
+	if (Metric)
+	{
+		return Metric->Value;
+	}
+	else
+	{
+		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::GetInt Cannot find integer metric %s."), *MetricName.ToString());
+		return 0;
 	}
 }
 
@@ -202,6 +230,11 @@ void UNetworkMetricsDatabase::Reset()
 	MetricInts.Reset();
 	MetricFloats.Reset();
 	MetricTypes.Reset();
+	ResetListeners();
+}
+
+void UNetworkMetricsDatabase::ResetListeners()
+{
 	LastReportListener.Reset();
 	ListenersToMetrics.Reset();
 }
@@ -244,6 +277,23 @@ UNetworkMetricsBaseListener::UNetworkMetricsBaseListener() :
 	IntervalSeconds(0)
 {
 
+}
+
+void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
+{
+	FString MetricsStr;
+
+	for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
+	{
+		MetricsStr += FString::Printf(TEXT("%s=%d "), *Metric.Name.ToString(), Metric.Value);
+	}
+
+	for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)
+	{
+		MetricsStr += FString::Printf(TEXT("%s=%2.2f "), *Metric.Name.ToString(), Metric.Value);
+	}
+
+	UE_LOG(LogNetworkMetrics, Log, TEXT("Network Metrics: %s"), *MetricsStr);
 }
 
 UNetworkMetricsCSV::UNetworkMetricsCSV() :

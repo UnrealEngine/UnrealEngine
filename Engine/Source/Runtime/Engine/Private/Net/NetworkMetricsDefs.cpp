@@ -74,6 +74,7 @@ const FName NetGUIDOutRate("NetGUIDOutRate");
 const FName NetNumClients("NetNumClients");
 const FName NumClients("NumClients");
 const FName NumConnections("NumConnections");
+const FName NumAllConnections("NumAllConnections");
 const FName NumConsideredActors("NumConsideredActors");
 const FName NumInitiallyDormantActors("NumInitiallyDormantActors");
 const FName PrioritizedActors("PrioritizedActors");

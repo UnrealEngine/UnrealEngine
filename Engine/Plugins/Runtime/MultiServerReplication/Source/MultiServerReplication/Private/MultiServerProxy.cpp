@@ -9,6 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "Net/DataChannel.h"
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
+#include "Net/NetworkMetricsDefs.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);
 
@@ -43,6 +44,32 @@ namespace UE::MultiServerProxy::Private
 		TEXT("net.proxy.NonPrimarySetViewTargetInterval"),
 		NonPrimarySetViewTargetIntervalSec,
 		TEXT("The interval, in seconds, between updating the view target position on non-primary game servers."));
+}
+
+namespace UE::MultiServerProxy::Metrics
+{
+	// The frame rate (FPS) and associated frame time in milliseconds of the process.
+	const FName FPS("FPS");
+	const FName FrameTimeMS("FrameTimeMS");
+	
+	// The number of RPCs forwarded from the proxy client to a primary game server.
+	const FName NumForwardClientRPC("NumForwardClientRPC");
+
+	// The number of RPCs forwarded from a game server to a proxy connection.
+	const FName NumForwardBackendRPC("NumForwardBackendRPC");
+	
+	// The size of the UProxyNetDriver::InternalRoutes array which represents a path from each proxy
+	// client to each game server.
+	const FName NumProxyRoutes("NumProxyRoutes");
+	
+	// Aggregated InRate from all NetDrivers used to connect to a backend game server.
+	const FName AggregatedBackendInRate("AggregatedBackendInRate");
+	
+	// Aggregated OutRate from all NetDrivers used to connect to a backend game server.
+	const FName AggregatedBackendOutRate("AggregatedBackendOutRate");
+
+	// The number of player controller's re-assigned on backend game servers.
+	const FName NumReassignPlayerController("NumReassignPlayerController");
 }
 
 FProxyNetGUIDCache::FProxyNetGUIDCache(UNetDriver* NetDriver) : FNetGUIDCache(NetDriver)
@@ -409,6 +436,8 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 	// This function is called when the proxy receives an RPC from a game server and will only forward the function on
 	// to the frontend net driver if it is owned by a player that considers that game server the primary game server.
 
+	ProxyNetDriver->GetMetrics()->IncrementInt(UE::MultiServerProxy::Metrics::NumForwardClientRPC, 1);
+
 	AActor* OwningActor = Cast<AActor>(RootObject);
 	if (!ensure(OwningActor != nullptr))
 	{
@@ -550,6 +579,19 @@ bool UProxyBackendNetDriver::ShouldClientDestroyActor(AActor* Actor, EChannelClo
 	return (CloseReason != EChannelCloseReason::Migrated);
 }
 
+bool UProxyBackendNetDriver::ShouldUpdateStats() const
+{
+	return true;
+}
+
+bool UProxyBackendNetDriver::ShouldRegisterMetricsDatabaseListeners() const
+{
+	// Metrics database listeners are not used by UProxyBackendNetDriver because they are aggregated in UProxyNetDriver 
+	// and reported to the metrics database listeners.
+
+	return false;
+}
+
 void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
 {
 	UE_LOG(LogNetProxy, Log, TEXT("Registering Game Server for URL: %s"), *GameServerURL.ToString());
@@ -637,6 +679,20 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	return bSuccess;
 }
 
+void UProxyNetDriver::SetupNetworkMetrics()
+{
+	Super::SetupNetworkMetrics();
+	
+	GetMetrics()->CreateFloat(UE::MultiServerProxy::Metrics::FrameTimeMS, 0.0f);
+	GetMetrics()->CreateFloat(UE::MultiServerProxy::Metrics::FPS, 0.0f);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::NumForwardClientRPC, 0);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::NumForwardBackendRPC, 0);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::NumProxyRoutes, 0);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::AggregatedBackendInRate, 0);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::AggregatedBackendOutRate, 0);
+	GetMetrics()->CreateInt(UE::MultiServerProxy::Metrics::NumReassignPlayerController, 0);
+}
+
 bool UProxyNetDriver::InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error)
 {
 	checkf(0, TEXT("UProxyNetDriver is only intended to be used to receive connections and not establish outgoing connections."));
@@ -647,6 +703,8 @@ void UProxyNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObj
 {
 	// This function is called when the proxy receives an RPC from a game client and will forward the function on
 	// to the owning player's primary game server.
+
+	GetMetrics()->IncrementInt(UE::MultiServerProxy::Metrics::NumForwardBackendRPC, 1);
 
 	// If the owner is a PlayerController it will be for a proxy connection. There is no need to map it to the PlayerController
 	// on the game server because UNetDriver::ProcessRemoteFunction() will automatically send the RPC to the server connection
@@ -821,6 +879,18 @@ void UProxyNetDriver::Shutdown()
 	Super::Shutdown();
 }
 
+void UProxyNetDriver::TickFlush(float DeltaSeconds)
+{
+	// Update any metrics in the database that aren't tracked while ticking the frame.
+	UpdateProxyNetworkMetrics();
+
+	// The network stats and network metrics database are updated and reported to listeners here.
+	Super::TickFlush(DeltaSeconds);
+
+	// Reset any metrics that are tracked while ticking the frame.
+	ResetProxyNetworkMetrics();
+}
+
 int32 UProxyNetDriver::GetNextGameServerClientId()
 {
 	return NextGameServerClientId++;
@@ -928,6 +998,8 @@ void UProxyNetDriver::ReassignPlayerController(const FMultiServerProxyInternalCo
 	ensure(Route->GameServerConnection->GetClientHandshakeId() == PlayerController->GetClientHandshakeId());
 	ensure(Route->GameServerConnection == GameServerConnection);
 
+	GetMetrics()->IncrementInt(UE::MultiServerProxy::Metrics::NumReassignPlayerController, 1);
+
 	const APlayerController* PrevPlayerController = Route->PlayerController;
 
 	PlayerController->NetConnection = GameServerConnection;
@@ -1027,6 +1099,69 @@ void UProxyNetDriver::ProcessConnectionState_ConnectedPrimary(const FMultiServer
 void UProxyNetDriver::ProcessConnectionState_Reassign(const FMultiServerProxyInternalConnectionRoute* Route, UNetConnection* GameServerConnection, APlayerController* PlayerController)
 {
 	ReassignPlayerController(Route, GameServerConnection, PlayerController);
+}
+
+void UProxyNetDriver::UpdateProxyNetworkMetrics()
+{
+	extern ENGINE_API float GAverageFPS;
+	extern ENGINE_API float GAverageMS;
+
+	GetMetrics()->SetFloat(UE::MultiServerProxy::Metrics::FrameTimeMS, GAverageMS);
+	GetMetrics()->SetFloat(UE::MultiServerProxy::Metrics::FPS, GAverageFPS);
+	GetMetrics()->SetInt(UE::MultiServerProxy::Metrics::NumProxyRoutes, InternalRoutes.Num());
+
+	AggregateBackendNetDriverMetrics();
+}
+
+void UProxyNetDriver::AggregateBackendNetDriverMetrics()
+{
+	// Add together any metrics from the backend net drivers and store them in a metric in the frontend
+	// proxy net driver which will be reported to metrics database listeners.
+
+	static const TMap<FName, FName> BackendMetricToFrontendMetricInt = {
+		{	UE::Net::Metric::InRate, 	UE::MultiServerProxy::Metrics::AggregatedBackendInRate	},
+		{	UE::Net::Metric::OutRate, 	UE::MultiServerProxy::Metrics::AggregatedBackendOutRate	}
+	};
+
+	for (const TPair<FName, FName>& Pair : BackendMetricToFrontendMetricInt)
+	{
+		GetMetrics()->SetInt(Pair.Value, 0);
+	}
+	
+	for (const FGameServerConnectionState& Connection : GameServerConnections)
+	{
+		if (!Connection.NetDriver)
+		{
+			continue;
+		}
+
+		UNetworkMetricsDatabase* BackendMetrics = Connection.NetDriver->GetMetrics();
+		if (!BackendMetrics)
+		{
+			continue;
+		}
+
+		for (const TPair<FName, FName>& Pair : BackendMetricToFrontendMetricInt)
+		{
+			const FName BackendMetricName = Pair.Key;
+			const FName FrontendMetricName = Pair.Value;
+
+			ensure(BackendMetrics->Contains(BackendMetricName));
+			ensure(GetMetrics()->Contains(FrontendMetricName));
+
+			int64 BackendMetricValue = BackendMetrics->GetInt(BackendMetricName);
+			GetMetrics()->IncrementInt(FrontendMetricName, BackendMetricValue);
+		}
+	}
+}
+
+void UProxyNetDriver::ResetProxyNetworkMetrics()
+{
+	// Reset any metrics that are incremented while ticking the net driver and not just set from existing values.
+
+	GetMetrics()->SetInt(UE::MultiServerProxy::Metrics::NumForwardClientRPC, 0);
+	GetMetrics()->SetInt(UE::MultiServerProxy::Metrics::NumForwardBackendRPC, 0);
+	GetMetrics()->SetInt(UE::MultiServerProxy::Metrics::NumReassignPlayerController, 0);
 }
 
 void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState)

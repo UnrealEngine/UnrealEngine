@@ -1715,7 +1715,7 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 	// Add all of the metrics used by the networking system and register metrics listeners.
 	SetupNetworkMetrics();
 
-	if (NetDriverDefinition == NAME_GameNetDriver)
+	if (ShouldRegisterMetricsDatabaseListeners())
 	{
 		SetupNetworkMetricsListeners();
 	}
@@ -1899,8 +1899,11 @@ void UNetDriver::SetupNetworkMetrics()
 	// (Server only) The number of active client connections (can be smaller than NumConnections).
 	GetMetrics()->CreateInt(UE::Net::Metric::NumClients, 0);
 
-	// The number of connections.
+	// The number of parent connections.
 	GetMetrics()->CreateInt(UE::Net::Metric::NumConnections, 0);
+
+	// The number of connections including any child connections.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumAllConnections, 0);
 
 	// (Server only) The number of actors considered for replication across all connections.
 	GetMetrics()->CreateInt(UE::Net::Metric::NumConsideredActors, 0);
@@ -1976,13 +1979,13 @@ void UNetDriver::SetupNetworkMetricsListeners()
 				continue;
 			}
 
-			if (!GetMetrics()->Contains(MetricConfig.MetricName))
-			{
-				UE_LOG(LogNet, Warning, TEXT("NetDriver::SetupNetworkMetricListeners: Cannot register metric listener %s to an unknown metric '%s'."), *MetricConfig.Class.ToString(), *MetricConfig.MetricName.ToString());
-				continue;
-			}
-
 			Listener = &NetworkMetricsListeners.Add(ListenerClassName, NewObject<UNetworkMetricsBaseListener>(this, ListenerClass));
+		}
+
+		if (!GetMetrics()->Contains(MetricConfig.MetricName))
+		{
+			UE_LOG(LogNet, Warning, TEXT("NetDriver::SetupNetworkMetricListeners: Cannot register metric listener %s to an unknown metric '%s'."), *MetricConfig.Class.ToString(), *MetricConfig.MetricName.ToString());
+			continue;
 		}
 
 		GetMetrics()->Register(MetricConfig.MetricName, Listener->Get());
@@ -7697,6 +7700,16 @@ void UNetDriver::OnLevelRemovedFromWorld(class ULevel* Level, class UWorld* InWo
 	}
 }
 
+bool UNetDriver::ShouldUpdateStats() const
+{
+	return NetDriverName == NAME_GameNetDriver;
+}
+
+bool UNetDriver::ShouldRegisterMetricsDatabaseListeners() const
+{
+	return NetDriverDefinition == NAME_GameNetDriver;
+}
+
 bool UNetDriver::ShouldSkipRepNotifies() const
 {
 #if !UE_BUILD_SHIPPING
@@ -8251,7 +8264,7 @@ void UNetDriver::UpdateNetworkStats()
 
 		const double CurrentRealtimeSeconds = FPlatformTime::Seconds();
 		// Update network stats (only main game net driver for now) if stats or perf counters are used
-		if (NetDriverName == NAME_GameNetDriver &&
+		if (ShouldUpdateStats() &&
 			CurrentRealtimeSeconds - StatUpdateTime > StatPeriod)
 		{
 			int32 ClientInBytesMax = 0;
@@ -8524,6 +8537,8 @@ void UNetDriver::UpdateNetworkStats()
 				const int kNumBuckets = 8;	// evenly spaced with increment of 30 ms; last bucket collects all off-scale pings as well
 				if (ClientConnections.Num() > 0)
 				{
+					int32 NumAllConnections = 0;
+
 					// Update per connection statistics
 					float MinPing = UE_MAX_FLT;
 					float AvgPing = 0;
@@ -8535,6 +8550,9 @@ void UNetDriver::UpdateNetworkStats()
 					for (int32 i = 0; i < ClientConnections.Num(); i++)
 					{
 						UNetConnection* Connection = ClientConnections[i];
+
+						NumAllConnections++;
+						NumAllConnections += Connection->Children.Num();
 
 						if (Connection != nullptr)
 						{
@@ -8579,6 +8597,8 @@ void UNetDriver::UpdateNetworkStats()
 						AvgPing /= static_cast<float>(PingCount);
 					}
 
+					GetMetrics()->SetInt(UE::Net::Metric::NumAllConnections, NumAllConnections);
+
 					GetMetrics()->SetFloat(UE::Net::Metric::AvgPing, AvgPing);
 					GetMetrics()->SetFloat(UE::Net::Metric::MaxPing, MaxPing);
 					GetMetrics()->SetFloat(UE::Net::Metric::MinPing, MinPing);
@@ -8599,6 +8619,8 @@ void UNetDriver::UpdateNetworkStats()
 				}
 				else
 				{
+					GetMetrics()->SetInt(UE::Net::Metric::NumAllConnections, 0);
+
 					GetMetrics()->SetFloat(UE::Net::Metric::AvgPing, 0.0f);
 					GetMetrics()->SetFloat(UE::Net::Metric::MaxPing, -FLT_MAX);
 					GetMetrics()->SetFloat(UE::Net::Metric::MinPing, FLT_MAX);

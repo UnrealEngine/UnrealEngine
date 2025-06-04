@@ -76,6 +76,7 @@ extern ENGINE_API const FName NetGUIDOutRate;
 extern ENGINE_API const FName NetNumClients;
 extern ENGINE_API const FName NumClients;
 extern ENGINE_API const FName NumConnections;
+extern ENGINE_API const FName NumAllConnections;
 extern ENGINE_API const FName NumConsideredActors;
 extern ENGINE_API const FName NumInitiallyDormantActors;
 extern ENGINE_API const FName PrioritizedActors;

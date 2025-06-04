@@ -47,6 +47,8 @@ public:
 	UE_API bool SetMinFloat(const FName MetricName, float Value);
 	/* Set the value of a floating point metric if it's bigger than the existing value. */
 	UE_API bool SetMaxFloat(const FName MetricName, float Value);
+	/** Get the value of an existing floating point metric. */
+	UE_API float GetFloat(const FName MetricName);
 	/* Set the value of an existing integer metric. */
 	UE_API bool SetInt(const FName MetricName, int64 Value);
 	/* Set the value of an integer metric if it's smaller than the existing value. */
@@ -55,6 +57,8 @@ public:
 	UE_API bool SetMaxInt(const FName MetricName, int64 Value);
 	/* Increment the value of an existing integer metric. */
 	UE_API bool IncrementInt(const FName MetricName, int64 Value);
+	/** Get the value of an existing integer metric. */
+	UE_API int64 GetInt(const FName MetricName);
 	/* Returns true if a metric has been created in the database. */
 	UE_API bool Contains(const FName MetricName) const;
 
@@ -62,6 +66,8 @@ public:
 	UE_API void ProcessListeners();
 	/* Remove all registered metrics and listeners. */
 	UE_API void Reset();
+	/* Remove all registered listeners. */
+	UE_API void ResetListeners();
 
 	/* Register a listener to be called for a given metric. */
 	UE_API void Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
@@ -163,6 +169,30 @@ public:
 private:
 	UPROPERTY(Config)
 	double IntervalSeconds;
+};
+
+/** 
+ * A metrics listener that prints stats to a log statement at a fixed frequency to the LogNetworkMetrics log category.
+ *
+ * To use UNetworkMetricsLog in a configuration file, the class must be used when registering a listener:
+ * 
+ * [/Script/Engine.NetworkMetricsConfig]
+ * +Listeners=(MetricName=ExampleMetric, ClassName=/Script/Engine.NetworkMetricsLog)
+ *
+ * Additionally, the following log category must be set:
+ *
+ * [Core.Log]
+ * LogNetworkMetrics=Log
+ */
+UCLASS(MinimalAPI)
+class UNetworkMetricsLog : public UNetworkMetricsBaseListener
+{
+	GENERATED_BODY()
+
+public:
+	virtual ~UNetworkMetricsLog() = default;
+
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
 };
 
 /**

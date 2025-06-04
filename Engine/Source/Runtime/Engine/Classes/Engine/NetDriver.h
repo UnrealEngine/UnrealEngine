@@ -1043,6 +1043,15 @@ public:
 
 	/** Creates a channel of each type that is set as bIniitalServer for the given connection. */
 	ENGINE_API void CreateInitialServerChannels(UNetConnection* ClientConnection);
+	
+protected:
+	/** 
+	 * Register each metric used by the networking system. 
+	 *
+	 * If a sub-class needs to create new metrics, those metrics should be added to the metrics database in the sub-class
+	 * implementation of this function. Metrics should only be added to the database after calling Super::SetupNetworkMetrics().
+	 */
+	ENGINE_API virtual void SetupNetworkMetrics();
 
 private:
 
@@ -1063,9 +1072,6 @@ private:
 	/** A cache of UNetworkMetricsBaseListener sub-class instances provided by the *.ini file (one instance per sub-class). */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UNetworkMetricsBaseListener>> NetworkMetricsListeners;
-
-	/** Register each metric used by the networking system. */
-	void SetupNetworkMetrics();
 
 	/** Register metric listeners provided by the *.ini file. */
 	void SetupNetworkMetricsListeners();
@@ -1983,6 +1989,14 @@ public:
 	UE::Net::FNetTokenStore* GetNetTokenStore() { return NetTokenStore.Get(); }
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNetTokenStoreReady, UNetDriver*);
+
+protected:
+	/** Return true if this driver should update network stats in UpdateNetworkStats(). */
+	ENGINE_API virtual bool ShouldUpdateStats() const;
+
+	/** Return true if this driver should register metrics database listeners based on UNetworkMetricsConfig ini configuration. */
+	ENGINE_API virtual bool ShouldRegisterMetricsDatabaseListeners() const;
+
 private:
 	FOnNetTokenStoreReady OnNetTokenStoreReadyDelegate;
 public:
