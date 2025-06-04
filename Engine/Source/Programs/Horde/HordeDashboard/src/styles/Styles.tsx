@@ -442,7 +442,6 @@ export const getHordeStyling = () => {
                paddingTop: 3
             },
             ".ms-Checkbox-text, .ms-Checkbox-label": {
-               fontSize: "12px",
                height: 14,
                lineHeight: 14,
             },
