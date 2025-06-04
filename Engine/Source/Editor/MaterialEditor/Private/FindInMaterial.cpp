@@ -319,7 +319,7 @@ void SFindInMaterial::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FSt
 			{
 				for (int32 Index = 0; Index < Tokens.Num(); ++Index)
 				{
-					if (!MatNode->MaterialExpression->MatchesSearchQuery(*Tokens[Index]))
+					if (!MatNode->MaterialExpression->DeepSearchQuery(*Tokens[Index], NodeResult))
 					{
 						bMatchesAllTokens = false;
 						break;
@@ -394,7 +394,7 @@ TSharedRef<ITableRow> SFindInMaterial::OnGenerateRow(FSearchResult InItem, const
 				.Padding(2, 0)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(InItem->Value))
+					.Text(InItem->bEmbeddedViaNode ? FText::Format(LOCTEXT("MaterialResultSearchValueEmbeddedFmt", "Is found inside of {0}"), FText::FromString(InItem->Value)) : FText::FromString(InItem->Value))
 					.HighlightText(HighlightText)
 					.ToolTipText(FText::Format(LOCTEXT("MaterialResultSearchToolTipFmt", "{0} : {1}"), InItem->GetCategory(), FText::FromString(InItem->Value)))
 				]

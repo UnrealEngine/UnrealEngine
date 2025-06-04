@@ -68,6 +68,9 @@ public:
 
 	/** Display text for comment information */
 	FString CommentText;
+
+	/** Boolean for marking that the result was found embedded in another node e.g. cascading MFs*/
+	bool bEmbeddedViaNode = false;
 };
 
 

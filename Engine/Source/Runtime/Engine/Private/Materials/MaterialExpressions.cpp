@@ -313,6 +313,7 @@
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
+#include "Editor/MaterialEditor/Public/FindInMaterial.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
@@ -1997,6 +1998,12 @@ bool UMaterialExpression::MatchesSearchQuery( const TCHAR* SearchQuery )
 		return (GetName().Contains(SearchString) );
 	}
 	return Desc.Contains(SearchQuery);
+}
+
+bool UMaterialExpression::DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult)
+{
+	//Unlike the matches call above, we always want to check the expression names in a deep search.
+	return GetName().Contains(SearchQuery) || MatchesSearchQuery(SearchQuery);
 }
 
 bool UMaterialExpression::IsExpressionConnected( FExpressionInput* Input, int32 OutputIndex )
@@ -17794,6 +17801,28 @@ bool UMaterialExpressionMaterialFunctionCall::MatchesSearchQuery( const TCHAR* S
 
 	return Super::MatchesSearchQuery(SearchQuery);
 }
+
+bool UMaterialExpressionMaterialFunctionCall::DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult)
+{
+	//First check to see if this expression matches, if not then inspect the subfunction(s)
+	if (Super::DeepSearchQuery(SearchQuery, SearchResult))
+	{
+		return true;
+	}
+	else if (SearchResult.IsValid())
+	{
+		for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
+		{
+			SearchResult->bEmbeddedViaNode = Expression->DeepSearchQuery(SearchQuery, SearchResult);
+			if (SearchResult->bEmbeddedViaNode)
+			{			
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 
 bool UMaterialExpressionMaterialFunctionCall::IsResultMaterialAttributes(int32 OutputIndex) 
 {

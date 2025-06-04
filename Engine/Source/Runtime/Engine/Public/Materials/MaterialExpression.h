@@ -27,6 +27,8 @@ class UMaterialExpression;
 class UMaterialExpressionComment;
 class FMaterialExpressionKey;
 
+class FFindInMaterialResult;
+
 enum EEdGraphPinDirection : int;
 enum class EMaterialParameterType : uint8;
 
@@ -428,6 +430,15 @@ class UMaterialExpression : public UObject
 	 * @return true if the expression matches the search query
 	 */
 	ENGINE_API virtual bool MatchesSearchQuery( const TCHAR* SearchQuery );
+
+	/**
+	 * MatchesSearchQuery: Check this expression and, if applicable, it's subobjects,to see if it matches the search query.
+	 * Also provides an FFindInMaterialResult object to return additional data for the result. 
+	 * @param SearchQuery - User's search query (never blank)
+	 * @param SearchResult - Result data
+	 * @return true if the expression matches the search query
+	 */
+	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult);
 
 	/**
 	 * Copy the SrcExpressions into the specified material, preserving internal references.
