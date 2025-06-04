@@ -55,7 +55,7 @@ FName UMovieScenePropertyTrackExtensions::GetUniqueTrackName(UMovieSceneProperty
 #endif
 }
 
-void UMovieScenePropertyTrackExtensions::SetObjectPropertyClass(UMovieSceneObjectPropertyTrack* Track, UClass* PropertyClass)
+void UMovieScenePropertyTrackExtensions::SetObjectPropertyClass(UMovieSceneObjectPropertyTrack* Track, UClass* PropertyClass, bool bInClassProperty)
 {
 	if (!Track)
 	{
@@ -65,6 +65,9 @@ void UMovieScenePropertyTrackExtensions::SetObjectPropertyClass(UMovieSceneObjec
 
 	Track->Modify();
 	Track->PropertyClass = PropertyClass;
+#if WITH_EDITORONLY_DATA
+	Track->bClassProperty = bInClassProperty;
+#endif
 }
 
 UClass* UMovieScenePropertyTrackExtensions::GetObjectPropertyClass(UMovieSceneObjectPropertyTrack* Track)
