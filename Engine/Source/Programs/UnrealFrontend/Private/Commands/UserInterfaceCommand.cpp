@@ -167,7 +167,7 @@ void FUserInterfaceCommand::InitializeSlateApplication( const FString& LayoutIni
 						->AddTab(FName("MessagingDebugger"), ETabState::ClosedTab)
 						->AddTab(FName("SessionFrontend"), ETabState::OpenedTab)
 						->AddTab(FName("ProjectLauncher"), ETabState::OpenedTab)
-						->AddTab(FName("LegacyProjectLauncher"), ETabState::OpenedTab)
+						->AddTab(FName("LegacyProjectLauncher"), ETabState::ClosedTab)
 				)
 		)
 		->AddArea
