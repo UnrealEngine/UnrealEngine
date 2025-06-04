@@ -291,7 +291,7 @@ private:
 
 	/** Input value */
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	int32 In;
+	int32 In = 0;
 
 	/** Output value */
 	UPROPERTY(meta = (DataflowOutput))
