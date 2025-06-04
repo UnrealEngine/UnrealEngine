@@ -78,7 +78,7 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	const int32 NewTabIndex = (TabIndex == INDEX_NONE) ? NumRegisteredTabs : FMath::Clamp(TabIndex, 0, NumRegisteredTabs);
 
 	// If the new tab is being inserted before the end of the list, we need to rebuild the tab list.
-	const bool bRequiresRebuild = (NewTabIndex < NumRegisteredTabs);
+	const bool bRequiresRebuild = !IsRebuildingList() && (NewTabIndex < NumRegisteredTabs);
 
 	if (bRequiresRebuild)
 	{
