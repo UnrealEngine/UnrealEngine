@@ -14,6 +14,7 @@
 #include "MVVM/ViewModels/FolderModel.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
@@ -166,6 +167,14 @@ void FSequencerEntityWalker::VisitAnyChannels(const ISequencerEntityVisitor& Vis
 	{
 		// TODO: Top-level channel group -- there used to be only one at most but this assumption isn't necessarily true anymore
 		if (auto It = TrackModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
+		{
+			const TViewModelPtr<FChannelGroupModel>& TopLevelChannel = *It;
+			ChannelGroup = TopLevelChannel.Get();
+		}
+	}
+	else if (FTrackRowModel* TrackRowModel = InNode->CastThis<FTrackRowModel>())
+	{
+		if (auto It = TrackRowModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
 		{
 			const TViewModelPtr<FChannelGroupModel>& TopLevelChannel = *It;
 			ChannelGroup = TopLevelChannel.Get();
