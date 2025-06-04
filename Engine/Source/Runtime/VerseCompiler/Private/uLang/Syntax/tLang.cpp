@@ -2089,7 +2089,7 @@ namespace Verse
             }
 
             // Is it this?
-            if (_Whence.IsValid() && _Whence.IsInRange(TextPosition))
+            if (_Whence.IsValid() && _Whence.IsInRangeInclusive(TextPosition))
             {
                 return this;
             }
