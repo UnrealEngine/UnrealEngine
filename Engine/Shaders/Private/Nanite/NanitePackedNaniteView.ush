@@ -50,11 +50,11 @@ struct FPackedNaniteView
 	int4		HZBTestViewRect;
 
 	uint4		FirstPersonTransformRowsExceptRow2Z; // Packed into half floats
+	float3		PrevPreViewTranslationHZBHigh;
 	uint		FirstPersonTransformRow2Z;
-	uint		LightingChannelMask;
-	int			SceneRendererPrimaryViewId;
+	float3		PrevPreViewTranslationHZBLow;
 	uint		Padding1;
 	float2		DynamicDepthCullRange;
-	float3		PrevPreViewTranslationHZBHigh;
-	float3		PrevPreViewTranslationHZBLow;
+	uint		LightingChannelMask;
+	int			SceneRendererPrimaryViewId;
 };

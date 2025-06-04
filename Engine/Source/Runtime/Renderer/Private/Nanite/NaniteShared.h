@@ -78,13 +78,13 @@ struct FPackedView
 	FIntVector4	HZBTestViewRect;	// In full resolution
 
 	FUintVector4	FirstPersonTransformRowsExceptRow2Z; // Packed into half floats
+	FVector3f		PrevPreViewTranslationHZBHigh;
 	uint32			FirstPersonTransformRow2Z;
-	uint32			LightingChannelMask;
-	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
+	FVector3f		PrevPreViewTranslationHZBLow;
 	uint32			Padding1;
 	FVector2f		DynamicDepthCullRange;
-	FVector3f		PrevPreViewTranslationHZBHigh;
-	FVector3f		PrevPreViewTranslationHZBLow;
+	uint32			LightingChannelMask;
+	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
 
 	/**
 	 * Calculates the LOD scales assuming view size and projection is already set up.
