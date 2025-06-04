@@ -118,6 +118,11 @@ public:
 	UPROPERTY()
 	bool bLogDataDescriptions = false;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	bool bBreakDebugger = false;
+#endif
+
 protected:
 	UPROPERTY()
 	TMap</*BindingIndex*/int32, /*PinLabel*/FName> KernelBindingToPinLabel;

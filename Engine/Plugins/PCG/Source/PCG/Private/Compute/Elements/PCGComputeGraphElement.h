@@ -30,6 +30,7 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	WaitForExecutionComplete,
 	PostExecute,
 	DebugAndInspection,
+	Done,
 };
 
 struct FPCGComputeGraphContext : public FPCGContext
@@ -39,6 +40,10 @@ public:
 	virtual ~FPCGComputeGraphContext();
 
 	bool HasPendingAsyncOperations() const;
+
+#if WITH_EDITOR
+	void DoDebugBreak() const;
+#endif
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;

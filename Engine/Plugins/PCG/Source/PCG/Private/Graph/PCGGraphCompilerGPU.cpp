@@ -1409,6 +1409,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		}
 
 		InOutComputeGraph->bLogDataDescriptions |= Settings->bDumpDataDescriptions;
+		InOutComputeGraph->bBreakDebugger |= Settings->bBreakDebugger;
 
 		// Now that all data interfaces added, create the (trivial) binding mapping. All map to primary binding, index 0.
 		InOutComputeGraph->DataInterfaceToBinding.SetNumZeroed(InOutComputeGraph->DataInterfaces.Num());

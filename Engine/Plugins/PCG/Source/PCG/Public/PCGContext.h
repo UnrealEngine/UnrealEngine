@@ -195,6 +195,9 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** True if any issues were logged during last execution. */
 	UE_API bool HasVisualLogs() const;
+
+	/** Whether the graph for the current frame in the execution stack is selected for debugging in the graph editor. */
+	UE_API bool IsExecutingGraphInspected() const;
 #endif // WITH_EDITOR
 
 	/** Gathers references to objects to prevent them from being garbage collected. Extend resources to be collected with AddExtractStructReferencedObjects. */

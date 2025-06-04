@@ -27,11 +27,24 @@
 #define LOCTEXT_NAMESPACE "PCGComputeGraphElement"
 
 #if WITH_EDITOR
+#define PCG_COMPUTE_GRAPH_BREAKPOINT() \
+	if (Context->ComputeGraph && Context->ComputeGraph->bBreakDebugger && Context->IsExecutingGraphInspected()) \
+	{ \
+		if (const UEnum* EnumPtr = StaticEnum<EPCGComputeGraphExecutionPhase>()) \
+		{ \
+			UE_LOG(LogPCG, Log, TEXT("BREAKPOINT: FPCGComputeGraphElement: %s"), *EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(Context->ExecutionSubPhase)).ToString()); \
+		} \
+		\
+		UE_DEBUG_BREAK(); \
+	}
+
 static TAutoConsoleVariable<bool> CVarReadbackTextureDataOnInspect(
 	TEXT("pcg.GPU.ReadbackTextureDataOnInspect"),
 	true,
 	TEXT("Reads texture data back to the CPU when inspected."));
-#endif
+#else // WITH_EDITOR
+#define PCG_COMPUTE_GRAPH_BREAKPOINT()
+#endif // WITH_EDITOR
 
 FPCGComputeGraphContext::~FPCGComputeGraphContext()
 {
@@ -105,13 +118,15 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComputeGraphElement::ExecuteInternal);
 	check(InContext);
 
+	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
+
+	PCG_COMPUTE_GRAPH_BREAKPOINT();
+
 	if (!InContext->ExecutionSource.IsValid())
 	{
 		UE_LOG(LogPCG, Warning, TEXT("FPCGComputeGraphElement: Execution source lost, element execution halted."));
 		return true;
 	}
-
-	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 
 	auto SleepUntilNextFrame = [Context]()
 	{
@@ -165,6 +180,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			return true;
 		}
+
+		PCG_COMPUTE_GRAPH_BREAKPOINT();
 
 		Context->ComputeGraphIndex = ComputeGraphIndex;
 
@@ -227,8 +244,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 #if WITH_EDITOR
-		const bool bComponentInspected = Context->GetStack() && Graph && Graph->IsInspecting() && Graph->GetInspectedStack() == *Context->GetStack();
-		Context->ComputeGraphInstance->SetRenderCapturesEnabled(bComponentInspected);
+		Context->ComputeGraphInstance->SetRenderCapturesEnabled(Context->IsExecutingGraphInspected());
 #endif
 
 		Context->bComputeGraphInstanceInitialized = true;
@@ -590,16 +606,21 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->OutputData = Context->DataBinding->OutputDataCollection;
 		}
 
-		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::DebugAndInspection;
-	}
-	case EPCGComputeGraphExecutionPhase::DebugAndInspection: // Fallthrough
-	{
 #if WITH_EDITOR
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::DebugAndInspection;
+
 		if (Context->AsyncState.ShouldStop())
 		{
 			return false;
 		}
-
+#else
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
+		return true;
+#endif
+	}
+	case EPCGComputeGraphExecutionPhase::DebugAndInspection: // Fallthrough
+	{
+#if WITH_EDITOR
 		CollectDebugDataPrepareActions(Context);
 
 		bool bAllReady = true;
@@ -625,6 +646,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		ExecuteDebugDraw(Context);
 		StoreDataForInspection(Context);
+
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 #endif
 	}
 	}
@@ -897,4 +920,5 @@ FPCGElementPtr UPCGComputeGraphSettings::CreateElement() const
 	return MakeShared<FPCGComputeGraphElement>(ComputeGraphIndex);
 }
 
+#undef PCG_COMPUTE_GRAPH_BREAKPOINT
 #undef LOCTEXT_NAMESPACE
