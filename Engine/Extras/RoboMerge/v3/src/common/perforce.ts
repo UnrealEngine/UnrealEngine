@@ -1123,6 +1123,7 @@ export class PerforceContext {
 		const HandleCaughtError = (reason: any, filterOut?: (s: string) => boolean) => {
 			if (!isExecP4Error(reason)) {
 				failures.push(reason)
+				return
 			}
 
 			const [_, output] = reason
