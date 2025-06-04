@@ -137,7 +137,7 @@ namespace UE::Editor::Settings::Tests
 
 					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
 					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FNameColumn>(RowHandle)->Name, SectionName);
+					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
 				});
 			});
 		});
@@ -237,7 +237,7 @@ namespace UE::Editor::Settings::Tests
 
 					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
 					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FNameColumn>(RowHandle)->Name, SectionName);
+					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
 				});
 			});
 		});
@@ -271,7 +271,7 @@ namespace UE::Editor::Settings::Tests
 
 					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
 					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FNameColumn>(RowHandle)->Name, SectionName);
+					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
 
 					TestTrue(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(RowHandle));
 				});
@@ -324,7 +324,7 @@ namespace UE::Editor::Settings::Tests
 
 					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
 					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FNameColumn>(RowHandle)->Name, SectionName);
+					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
 
 					TestFalse(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(RowHandle));
 					TestTrue(TEXT("FSettingsSectionTag"), DataStorage->HasColumns<FSettingsSectionTag>(RowHandle));

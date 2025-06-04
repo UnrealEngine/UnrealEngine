@@ -36,6 +36,17 @@ struct FSettingsCategoryReferenceColumn final : public FEditorDataStorageColumn
 	UE::Editor::DataStorage::RowHandle CategoryRow;
 };
 
+// A generic name column for use within the settings domain.
+// This is added to all container, category, and section rows.
+USTRUCT(meta = (DisplayName = "Name"))
+struct FSettingsNameColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable))
+	FName Name;
+};
+
 USTRUCT(meta = (DisplayName = "Settings Container"))
 struct FSettingsContainerTag final : public FEditorDataStorageTag
 {
