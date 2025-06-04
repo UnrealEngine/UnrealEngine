@@ -8552,7 +8552,11 @@ void UNetDriver::UpdateNetworkStats()
 						UNetConnection* Connection = ClientConnections[i];
 
 						NumAllConnections++;
-						NumAllConnections += Connection->Children.Num();
+
+						if (Connection)
+						{
+							NumAllConnections += Connection->Children.Num();
+						}
 
 						if (Connection != nullptr)
 						{
