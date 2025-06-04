@@ -21,9 +21,6 @@ RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 // Multiplier that can be configured on output pins.
 uint {DataInterfaceName}_ElementCountMultiplier;
 
-RWStructuredBuffer<uint> {DataInterfaceName}_ElementCountersBuffer;
-uint {DataInterfaceName}_ElementCountersPresent;
-
 // #################### HEADER READERS ##########################
 
 uint GetNumData_{DataInterfaceName}()
@@ -40,19 +37,6 @@ uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
 		/*TypeId*/4 + /*Attribute Count*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
-}
-
-int AddToElementCounterInternal_{DataInterfaceName}(uint InDataIndex, uint InElementCount)
-{
-	if ({DataInterfaceName}_ElementCountersPresent == 0)
-	{
-		return -1;
-	}
-
-	uint ValueBefore;
-	InterlockedAdd({DataInterfaceName}_ElementCountersBuffer[InDataIndex], InElementCount, ValueBefore);
-
-	return (int)ValueBefore;
 }
 
 bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)

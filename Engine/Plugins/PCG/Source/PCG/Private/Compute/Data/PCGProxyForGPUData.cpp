@@ -63,14 +63,6 @@ bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 	return false;
 }
 
-void UPCGProxyForGPUData::UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts)
-{
-	if (TSharedPtr<FPCGProxyForGPUDataCollection> GPUInfo = GetGPUInfoMutable())
-	{
-		GPUInfo->UpdateElementCountsFromReadback(InElementCounts);
-	}
-}
-
 UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext* InContext) const
 {
 	TSharedPtr<FPCGProxyForGPUDataCollection> DataOnGPU = GetGPUInfoMutable();

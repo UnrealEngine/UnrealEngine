@@ -113,10 +113,6 @@ public:
 	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 
-	void ReceiveElementCountsFromGPU_GameThread(FName InPinLabel, const TArray<uint32>& InCounters);
-
-	void ApplyElementCounts_GameThread();
-
 	using FSourceBufferAndAttributeIndex = TPair<TSharedPtr<const FPCGProxyForGPUDataCollection>, /*Source Metadata Attribute Index*/int32>;
 
 	const TMap<FSourceBufferAndAttributeIndex, /*Attribute Index*/int32>& GetAttributeIdRemap() const { return AttributeIdRemap; }
@@ -170,9 +166,6 @@ public:
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 
 protected:
-	/** Final element counts read back from GPU. */
-	TMap<FName, TArray<uint32>> PinToElementCounts;
-
 	/** All attributes present in graph at execution time. Coherent across all graph branches. Seeded using statically known created attributes at compile time, then
 	 * augmented with incoming attributes from input data collection at runtime. */
 	UPROPERTY()

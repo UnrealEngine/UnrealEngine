@@ -57,8 +57,7 @@ public:
 		FName InOutputPinLabelAlias,
 		EPCGExportMode InExportMode,
 		bool bInZeroInitialize,
-		uint32 InElementCountMultiplier,
-		bool bInExposeElementCounters);
+		uint32 InElementCountMultiplier);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;

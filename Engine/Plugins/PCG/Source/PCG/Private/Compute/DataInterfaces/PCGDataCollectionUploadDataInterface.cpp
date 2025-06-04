@@ -92,8 +92,7 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 		OutputPinLabelAlias,
 		ExportMode,
 		bRequiresZeroInitialization,
-		ElementCountMultiplier,
-		bExposeElementCounters);
+		ElementCountMultiplier);
 }
 
 void UPCGDataProviderDataCollectionUpload::Reset()
@@ -112,9 +111,8 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 	FName InOutputPinLabelAlias,
 	EPCGExportMode InExportMode,
 	bool bInZeroInitialize,
-	uint32 InElementCountMultiplier,
-	bool bInExposeElementCounters)
-	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, bInZeroInitialize, InElementCountMultiplier, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
+	uint32 InElementCountMultiplier)
+	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, bInZeroInitialize, InElementCountMultiplier, InOutputPinLabel, InOutputPinLabelAlias)
 	, DataAdaptor(InDataAdaptor)
 {
 }
@@ -134,32 +132,6 @@ void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& G
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataProviderDataCollectionUploadProxy::AllocateResources);
 
-	{
-		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
-		BufferUAV = GraphBuilder.CreateUAV(Buffer);
-	}
-
-	{
-		// Ensure we always allocate at least 1 element so we have something to bind.
-		const uint32 NumCounters = bExposeElementCounters ? FMath::Max(PinDesc.DataDescs.Num(), 1) : 1;
-
-		FRDGBufferDesc CountersDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCounters);
-		CountersDesc.Usage |= BUF_SourceCopy;
-
-		Counters = GraphBuilder.CreateBuffer(CountersDesc, TEXT("PCGDataCollectionUpload_Counters"));
-		CountersUAV = GraphBuilder.CreateUAV(Counters);
-
-		// A single counter, or a small number of counters, will be a very common case.
-		if (NumCounters <= 4)
-		{
-			GraphBuilder.QueueBufferUpload(Counters, &FUintVector4::ZeroValue, NumCounters * sizeof(uint32));
-		}
-		else
-		{
-			TArray<uint32> Zeroes;
-			Zeroes.SetNumZeroed(NumCounters);
-
-			GraphBuilder.QueueBufferUpload(Counters, Zeroes.GetData(), Zeroes.Num() * Zeroes.GetTypeSize());
-		}
-	}
+	Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
+	BufferUAV = GraphBuilder.CreateUAV(Buffer);
 }

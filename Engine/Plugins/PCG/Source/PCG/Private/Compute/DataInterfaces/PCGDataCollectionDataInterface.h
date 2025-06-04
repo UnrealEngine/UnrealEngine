@@ -34,16 +34,12 @@ public:
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
-	// This data interface only uses the CF readback functionality for the element counters.
-	bool GetRequiresReadback() const override { return bExposeElementCounters; }
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	void SetRequiresZeroInitialization(bool bInZeroInit) { bRequiresZeroInitialization = bInZeroInit; }
 
 	void SetElementCountMultiplier(uint32 InElementCountMultiplier) { ElementCountMultiplier = InElementCountMultiplier; }
-
-	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
 
 public:
 	/** Whether to perform full 0-initialization of the buffer. */
@@ -52,9 +48,6 @@ public:
 
 	UPROPERTY()
 	uint32 ElementCountMultiplier = 0;
-
-	UPROPERTY()
-	bool bExposeElementCounters = false;
 
 protected:
 	static TCHAR const* TemplateFilePath;
@@ -77,25 +70,12 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
-	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnCountersReadBack);
-	FOnCountersReadBack& OnCountersReadBack_GameThread() { return OnCountersReadBack; }
-
 public:
 	UPROPERTY()
 	uint32 ElementCountMultiplier = 0;
 
 	UPROPERTY()
 	bool bRequiresZeroInitialization = false;
-
-	UPROPERTY()
-	bool bExposeElementCounters = false;
-
-private:
-	FOnCountersReadBack OnCountersReadBack;
-
-	std::atomic<bool> bReadbackComplete = false;
-
-	TArray<uint32> ReadbackCounters;
 };
 
 class FPCGDataCollectionDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -107,7 +87,6 @@ public:
 		EPCGExportMode InExportMode,
 		bool bInZeroInitialize,
 		uint32 InElementCountMultiplier,
-		bool bInExposeElementCounters,
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias);
 
@@ -115,12 +94,9 @@ public:
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
-	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 public:
-	FReadbackCallback AsyncReadbackCallback_RenderThread;
-
 	/** Generation count of the data provider when the proxy was created. */
 	uint64 OriginatingGenerationCount = 0;
 
@@ -133,17 +109,12 @@ protected:
 
 	uint32 ElementCountMultiplier = 0;
 
-	bool bExposeElementCounters = false;
-
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
 	FPCGDataCollectionDesc PinDesc;
 
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;
-
-	FRDGBufferRef Counters = nullptr;
-	FRDGBufferUAVRef CountersUAV = nullptr;
 
 	// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeakPtr;

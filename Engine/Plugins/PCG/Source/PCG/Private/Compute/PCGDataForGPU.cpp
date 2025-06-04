@@ -1895,19 +1895,4 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 	return true;
 }
 
-void FPCGProxyForGPUDataCollection::UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts)
-{
-	uint32 DataCounter = 0;
-
-	if (!ensure(Description.DataDescs.Num() == InElementCounts.Num()))
-	{
-		return;
-	}
-
-	for (FPCGDataDesc& DataDesc : Description.DataDescs)
-	{
-		DataDesc.ElementCount = InElementCounts[DataCounter++];
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

@@ -87,7 +87,7 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 
 bool FPCGComputeGraphContext::HasPendingAsyncOperations() const
 {
-	return !ProvidersWithBufferExports.IsEmpty() || !ProvidersWithReadbacks.IsEmpty();
+	return !ProvidersWithBufferExports.IsEmpty();
 }
 
 void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
@@ -283,36 +283,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 					}
 
 					ContextPtr->ProvidersWithBufferExports.Remove(DataProvider);
-
-					if (!ContextPtr->HasPendingAsyncOperations())
-					{
-						ContextPtr->bIsPaused = false;
-					}
-				});
-			}
-
-			UPCGDataCollectionDataProvider* DataCollectionDataProvider = Cast<UPCGDataCollectionDataProvider>(ComputeDataProvider);
-
-			if (DataCollectionDataProvider && DataCollectionDataProvider->bExposeElementCounters)
-			{
-				Context->ProvidersWithReadbacks.Add(DataCollectionDataProvider);
-
-				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataCollectionDataProvider;
-
-				DataCollectionDataProvider->OnCountersReadBack_GameThread().AddLambda([ContextHandle = Context->GetOrCreateHandle(), DataProviderWeak]()
-				{
-					check(IsInGameThread());
-
-					TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
-					FPCGComputeGraphContext* ContextPtr = static_cast<FPCGComputeGraphContext*>(SharedHandle ? SharedHandle->GetContext() : nullptr);
-					UPCGDataCollectionDataProvider* DataProvider = DataProviderWeak.Get();
-					if (!DataProvider || !ContextPtr)
-					{
-						return;
-					}
-
-					ensure(ContextPtr->ProvidersWithReadbacks.Contains(DataProvider));
-					ContextPtr->ProvidersWithReadbacks.Remove(DataProvider);
 
 					if (!ContextPtr->HasPendingAsyncOperations())
 					{
@@ -562,9 +532,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		Context->bExecutionSuccess = true;
 
-		// Apply any read back element counts to the final data description.
-		Context->DataBinding->ApplyElementCounts_GameThread();
-
 		Context->DataProvidersPendingPostExecute.Reserve(Context->ComputeGraphInstance->GetNumDataProviders());
 		for (UComputeDataProvider* Provider : Context->ComputeGraphInstance->GetDataProviders())
 		{
@@ -694,7 +661,6 @@ void FPCGComputeGraphElement::ResetAsyncOperations(FPCGContext* InContext) const
 	{
 		FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 		Context->ProvidersWithBufferExports.Reset();
-		Context->ProvidersWithReadbacks.Reset();
 	}
 }
 

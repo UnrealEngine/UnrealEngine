@@ -927,7 +927,6 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			if (ProducerPin)
 			{
 				DataInterfacePCGData->SetElementCountMultiplier(ProducerKernel ? ProducerKernel->GetElementCountMultiplier(ProducerPin->Properties.Label) : 1);
-				DataInterfacePCGData->SetExposeElementCounters(ProducerKernel && ProducerKernel->DoesOutputPinRequireElementCounters(ProducerPin->Properties.Label));
 				DataInterfacePCGData->SetRequiresZeroInitialization(ProducerKernel && ProducerKernel->DoesOutputPinRequireZeroInitialization(ProducerPin->Properties.Label));
 			}
 

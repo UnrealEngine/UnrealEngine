@@ -55,12 +55,6 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint); // InDataIndex
 
 		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("AddToElementCounterInternal"))
-			.AddReturnType(EShaderFundamentalType::Int) // Value before increment. Returns -1 if counters disabled.
-			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-			.AddParam(EShaderFundamentalType::Uint); // InElementCount
-
-		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetThreadData"))
 			.AddParam(EShaderFundamentalType::Uint) // InThreadIndex
 			.AddParam(EShaderFundamentalType::Uint, 0, 0, EShaderParamModifier::Out) // OutDataIndex
@@ -415,8 +409,6 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
 	SHADER_PARAMETER(uint32, ElementCountMultiplier)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, ElementCountersBuffer)
-	SHADER_PARAMETER(uint32, ElementCountersPresent)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGDataCollectionDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -491,8 +483,6 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 	bRequiresZeroInitialization = DataInterface->bRequiresZeroInitialization;
 
 	ElementCountMultiplier = DataInterface->ElementCountMultiplier;
-
-	bExposeElementCounters = DataInterface->bExposeElementCounters;
 }
 
 bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -519,66 +509,14 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
 
-	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bRequiresZeroInitialization, ElementCountMultiplier, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
-
-	if (bExposeElementCounters)
-	{
-		const uint64 GenerationCount = GenerationCounter;
-
-		Proxy->AsyncReadbackCallback_RenderThread = [ThisWeak=TWeakObjectPtr<UPCGDataCollectionDataProvider>(this), /*InitStack=InitStack, ProviderName,*/ GenerationCount](const void* InData, int InNumBytes)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::ProcessReadbackData_RenderThread);
-			TStrongObjectPtr<UPCGDataCollectionDataProvider> This = ThisWeak.Pin();
-			if (!This)
-			{
-				return;
-			}
-
-			if (This->GenerationCounter != GenerationCount)
-			{
-				return;
-			}
-
-			// We should never find ourselves stomping existing data.
-			check(This->ReadbackCounters.IsEmpty());
-
-			if (ensure(InData && InNumBytes > 0))
-			{
-				// Copy the data to temp storage for the game thread to pick up.
-				This->ReadbackCounters.SetNumUninitialized(InNumBytes / This->ReadbackCounters.GetTypeSize());
-				FMemory::Memcpy(This->ReadbackCounters.GetData(), InData, InNumBytes);
-			}
-
-			This->bReadbackComplete = true;
-
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ThisWeak=ThisWeak, OutputPinLabelAlias=This->OutputPinLabelAlias, GenerationCount]()
-			{
-				TStrongObjectPtr<UPCGDataCollectionDataProvider> This = ThisWeak.Pin();
-				if (This && This->GenerationCounter == GenerationCount)
-				{
-					if (This->Binding.IsValid())
-					{
-						This->Binding->ReceiveElementCountsFromGPU_GameThread(OutputPinLabelAlias, This->ReadbackCounters);
-					}
-
-					This->OnCountersReadBack.Broadcast();
-				}
-			});
-		};
-	}
-
-	return Proxy;
+	return new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bRequiresZeroInitialization, ElementCountMultiplier, OutputPinLabel, OutputPinLabelAlias);
 }
 
 void UPCGDataCollectionDataProvider::Reset()
 {
 	Super::Reset();
 
-	OnCountersReadBack = {};
 	ElementCountMultiplier = 0;
-	bExposeElementCounters = false;
-	bReadbackComplete = false;
-	ReadbackCounters.Empty();
 	bRequiresZeroInitialization = false;
 }
 
@@ -588,13 +526,11 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	EPCGExportMode InExportMode,
 	bool bInZeroInitialize,
 	uint32 InElementCountMultiplier,
-	bool bInExposeElementCounters,
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias)
 	: ExportMode(InExportMode)
 	, bZeroInitialize(bInZeroInitialize)
 	, ElementCountMultiplier(InElementCountMultiplier)
-	, bExposeElementCounters(bInExposeElementCounters)
 	, DataProviderWeakPtr(InDataProvider)
 	, OutputPinLabel(InOutputPinLabel)
 	, OutputPinLabelAlias(InOutputPinLabelAlias)
@@ -631,7 +567,6 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	check(BufferUAV);
-	check(CountersUAV);
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
@@ -639,8 +574,6 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.DataCollectionBuffer = BufferUAV;
 		Parameters.ElementCountMultiplier = ElementCountMultiplier;
-		Parameters.ElementCountersBuffer = CountersUAV;
-		Parameters.ElementCountersPresent = bExposeElementCounters ? 1 : 0;
 	}
 }
 
@@ -648,30 +581,6 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources);
 	check(SizeBytes > 0);
-
-	{
-		// Ensure we always allocate at least 1 element so we have something to bind.
-		const uint32 NumCounters = bExposeElementCounters ? FMath::Max(PinDesc.DataDescs.Num(), 1) : 1;
-
-		FRDGBufferDesc CountersDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCounters);
-		CountersDesc.Usage |= BUF_SourceCopy;
-
-		Counters = GraphBuilder.CreateBuffer(CountersDesc, TEXT("PCGDataCollection_Counters"));
-		CountersUAV = GraphBuilder.CreateUAV(Counters);
-
-		// A single counter, or a small number of counters, will be a very common case.
-		if (NumCounters <= 4)
-		{
-			GraphBuilder.QueueBufferUpload(Counters, &FUintVector4::ZeroValue, NumCounters * sizeof(uint32));
-		}
-		else
-		{
-			TArray<uint32> Zeroes;
-			Zeroes.SetNumZeroed(NumCounters);
-
-			GraphBuilder.QueueBufferUpload(Counters, Zeroes.GetData(), Zeroes.Num() * Zeroes.GetTypeSize());
-		}
-	}
 
 	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
 	if (ExportMode != EPCGExportMode::NoExport)
@@ -757,19 +666,6 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 				DataProvider->OnDataExported_GameThread().Broadcast();
 			}
 		});
-	}
-}
-
-void FPCGDataCollectionDataProviderProxy::GetReadbackData(TArray<FReadbackData>& OutReadbackData) const
-{
-	if (bExposeElementCounters)
-	{
-		FReadbackData Data;
-		Data.Buffer = Counters;
-		Data.NumBytes = PinDesc.DataDescs.Num() * sizeof(uint32);
-		Data.ReadbackCallback_RenderThread = &AsyncReadbackCallback_RenderThread;
-
-		OutReadbackData.Add(MoveTemp(Data));
 	}
 }
 

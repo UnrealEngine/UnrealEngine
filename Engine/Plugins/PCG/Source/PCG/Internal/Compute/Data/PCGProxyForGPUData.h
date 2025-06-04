@@ -54,9 +54,6 @@ public:
 	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
 	UE_API bool GetDescription(FPCGDataDesc& OutDescription) const;
 
-	/** Apply the given per-data element counts to the data description. */
-	UE_API void UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts);
-
 	UE_API TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
 
 protected:

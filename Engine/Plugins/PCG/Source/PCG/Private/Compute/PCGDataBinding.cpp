@@ -211,43 +211,6 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 	}
 }
 
-void UPCGDataBinding::ReceiveElementCountsFromGPU_GameThread(FName InPinLabel, const TArray<uint32>& InCounters)
-{
-	PinToElementCounts.FindOrAdd(InPinLabel) = InCounters;
-}
-
-void UPCGDataBinding::ApplyElementCounts_GameThread()
-{
-	for (FPCGTaggedData& Output : OutputDataCollection.TaggedData)
-	{
-		if (const TArray<uint32>* FoundElementCounts = PinToElementCounts.Find(Output.Pin))
-		{
-			if (UPCGProxyForGPUData* Data = const_cast<UPCGProxyForGPUData*>(Cast<UPCGProxyForGPUData>(Output.Data)))
-			{
-				Data->UpdateElementCountsFromReadback(*FoundElementCounts);
-			}
-		}
-	}
-
-	auto UpdateCountsOnDebugData = [This=this](TArray<FPCGDataToDebug>& DebugData)
-	{
-		for (FPCGDataToDebug& Data : DebugData)
-		{
-			if (UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
-			{
-				const TArray<uint32>* FoundElementCounts = This->PinToElementCounts.Find(Data.PinLabelAlias);
-				if (FoundElementCounts)
-				{
-					Proxy->UpdateElementCountsFromReadback(*FoundElementCounts);
-				}
-			}
-		}
-	};
-
-	UpdateCountsOnDebugData(DataToInspect);
-	UpdateCountsOnDebugData(DataToDebug);
-}
-
 IPCGGraphExecutionSource* UPCGDataBinding::GetExecutionSource() const
 {
 	if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())

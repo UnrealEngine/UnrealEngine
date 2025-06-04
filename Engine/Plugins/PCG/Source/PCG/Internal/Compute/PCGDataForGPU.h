@@ -246,8 +246,6 @@ public:
 
 	const FPCGDataCollectionDesc& GetDescription() const { return Description; }
 
-	void UpdateElementCountsFromReadback(const TArray<uint32>& InElementCounts);
-
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
 protected:

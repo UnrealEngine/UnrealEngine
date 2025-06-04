@@ -122,9 +122,6 @@ public:
 	/** Initialize all buffer data to 0. This is not free so should only be used when kernel execution requires 0-initialized data, such as for counters. */
 	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const { return false; }
 
-	/** Whether the output pin should have a buffer of counters attached, useful for compaction and other counting requirements. */
-	virtual bool DoesOutputPinRequireElementCounters(FName InOutputPinLabel) const { return false; }
-
 	/** Add any strings emitted by this node that are known statically at compile time. */
 	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {}
 
@@ -149,6 +146,7 @@ public:
 	virtual bool GetLogDataDescriptions() const { return bLogDataDescriptions; }
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 protected:
 #if WITH_EDITOR
 	/** Implement to do any additional initialization specific to your kernel. */

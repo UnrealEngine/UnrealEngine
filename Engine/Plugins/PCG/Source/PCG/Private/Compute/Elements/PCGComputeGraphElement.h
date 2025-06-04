@@ -41,10 +41,6 @@ public:
 
 	bool HasPendingAsyncOperations() const;
 
-#if WITH_EDITOR
-	void DoDebugBreak() const;
-#endif
-
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -81,8 +77,6 @@ public:
 	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.
 	*/
 	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithBufferExports;
-
-	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithReadbacks;
 
 	EPCGComputeGraphExecutionPhase ExecutionSubPhase = EPCGComputeGraphExecutionPhase::GetComputeGraph;
 
