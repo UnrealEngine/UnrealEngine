@@ -55,9 +55,9 @@ ISimulationModuleBase* ISimulationModuleBase::GetFirstChild()
 	if (SimModuleTree)
 	{
 		const TSet<int32>& Children = SimModuleTree->GetChildren(SimTreeIndex);
-		for (const int ChildIndex : Children)
+		if (const auto It = Children.CreateConstIterator(); It)
 		{ 
-			return SimModuleTree->AccessSimModule(ChildIndex);
+			return SimModuleTree->AccessSimModule(*It);
 		}
 	}
 	return nullptr;
