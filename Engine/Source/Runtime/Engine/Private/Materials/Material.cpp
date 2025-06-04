@@ -7289,6 +7289,11 @@ EBlendMode UMaterial::GetBlendMode() const
 	}
 	else
 	{
+		if (GetShadingModels() == MSM_ThinTranslucent && !HasSubstrateFrontMaterialConnected() && Substrate::IsHiddenMaterialAssetConversionEnabled())
+		{
+			// Set the correct blend mode when using Substrate hidden conversion for thin translucent materials. Only when the FrontMaterial is not pluggedin.
+			return BLEND_TranslucentColoredTransmittance;
+		}
 		return BlendMode;
 	}
 }
