@@ -50,5 +50,6 @@ namespace DatasmithSketchUp
 		
 	private:
 		FMD5Hash Hash;
+		TSharedPtr<FCamera> MainCamera;
 	};
 }
