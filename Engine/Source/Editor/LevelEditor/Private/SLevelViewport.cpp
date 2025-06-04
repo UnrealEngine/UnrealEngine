@@ -41,7 +41,6 @@
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
 #include "LevelEditor.h"
-#include "SLevelViewportToolBar.h"
 #include "LevelViewportActions.h"
 #include "LevelEditorActions.h"
 #include "SceneView.h"
@@ -229,7 +228,6 @@ SLevelViewport::SLevelViewport()
 	: HighResScreenshotDialog( nullptr )
 	, ViewTransitionType( EViewTransition::None )
 	, bViewTransitionAnimPending( false )
-	, DeviceProfile("Default")
 	, bPIEHasFocus(false)
 	, bPIEContainsFocus(false)
 	, UserAllowThrottlingValue(0)
@@ -386,17 +384,9 @@ void SLevelViewport::ConstructViewportOverlayContent()
 
 	// Add widget to show viewport warnings from the ActionableMessageSubsystem.
 	{
-		TAttribute<FMargin> Padding = TAttribute<FMargin>::CreateLambda(
-			[]()
-			{
-				const float TopPadding = UE::UnrealEd::ShowOldViewportToolbars() ? 37.0f : 8.0f;
-				return FMargin(0.f, TopPadding, 10.f, 0.f);
-			}
-		);
-
 		// clang-format off
 		ViewportOverlay->AddSlot(SlotIndex)
-		.Padding(Padding)
+		.Padding(FMargin(0.f, 8.f, 10.f, 0.f))
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Right)
 		[
@@ -407,12 +397,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 				.Visibility_Lambda(
 					[this]()
 					{
-						if (!IsViewportToolbarVisible())
-						{
-							return EVisibility::Collapsed;
-						}
-						
-						if (GetToolBarVisibility() == EVisibility::Collapsed)
+						if (GetToolBarVisibility() != EVisibility::Visible)
 						{
 							return EVisibility::Collapsed;
 						}
@@ -679,9 +664,6 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	LevelViewportClient->InitializeViewportInteraction();
 
 	bShowEditorToolbar = ViewportInstanceSettings.bShowFullToolbar;
-
-	// Always set to true initially
-	bShowToolbarAndControls = true; 
 
 	if (FPlatformMisc::IsRemoteSession())
 	{
@@ -1313,7 +1295,7 @@ void SLevelViewport::Tick( const FGeometry& AllottedGeometry, const double InCur
 	if(IsPlayInEditorViewportActive() && bPIEHasFocus != ActiveViewport->HasMouseCapture())
 	{
 		bPIEHasFocus = ActiveViewport->HasMouseCapture();
-		if (!bPIEHasFocus || !UE::UnrealEd::ShowNewViewportToolbars())
+		if (!bPIEHasFocus)
 		{
 			PIEOverlayAnim = FCurveSequence(0.0f, SLevelViewportPIEAnimation::MouseControlLabelFadeout, ECurveEaseFunction::CubicInOut);
 			PIEOverlayAnim.Play(this->AsShared());
@@ -2188,8 +2170,13 @@ EVisibility SLevelViewport::OnGetViewportContentVisibility() const
 
 EVisibility SLevelViewport::GetToolBarVisibility() const
 {
-	// Do not show the toolbar if this viewport has a play in editor session, or we're in the VR Editor
-	return ( IsPlayInEditorViewportActive() || GEngine->IsStereoscopic3D( ActiveViewport.Get() ) ) ? EVisibility::Collapsed : OnGetViewportContentVisibility();
+	if (GEngine->IsStereoscopic3D(ActiveViewport.Get()))
+	{
+		// Never show the toolbar in VR
+		return EVisibility::Collapsed;
+	}
+
+	return IsViewportToolbarVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SLevelViewport::GetMaximizeToggleVisibility() const
@@ -2210,7 +2197,7 @@ EVisibility SLevelViewport::GetMaximizeToggleVisibility() const
 EVisibility SLevelViewport::GetCloseImmersiveButtonVisibility() const
 {
 	// Do not show the Immersive toggle button when not in immersive mode
-	return (IsImmersive() && bShowToolbarAndControls) ? EVisibility::Visible : EVisibility::Collapsed;
+	return IsImmersive() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SLevelViewport::GetTransformToolbarVisibility() const
@@ -2247,41 +2234,6 @@ bool SLevelViewport::CanMaximize() const
 TSharedRef<FEditorViewportClient> SLevelViewport::MakeEditorViewportClient() 
 {
 	return LevelViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SLevelViewport::MakeViewportToolbar()
-{
-	const TSharedRef<SLevelViewportToolBar> OldViewportToolbar =
-		SAssignNew(LevelViewportToolBar, SLevelViewportToolBar)
-			.Viewport(SharedThis(this))
-			.Visibility_Lambda(
-				[this]() -> EVisibility
-				{
-					return GetToolBarVisibility();
-				}
-			)
-			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
-
-	return
-		// clang-format off
-		SNew(SVerticalBox)
-		.Visibility( EVisibility::SelfHitTestInvisible )
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0, 1.0f, 0, 0)
-		.VAlign(VAlign_Top)
-		[
-			OldViewportToolbar
-		]
-		+SVerticalBox::Slot()
-		.VAlign(VAlign_Top)
-		.HAlign(HAlign_Left)
-		[
-			SNew(SActorPilotViewportToolbar)
-			.Viewport( SharedThis( this ) )
-			.Visibility(this, &SLevelViewport::GetLockedIconVisibility)
-		];
-	// clang-format on
 }
 
 TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
@@ -2405,6 +2357,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				ViewportToolbarMenu->AddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->AddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
 				
+				// TODO: Remove these once the deprecation period is complete
 				FToolMenuSection& FallbackSection = ViewportToolbarMenu->AddSection("Fallback");
 				FallbackSection.Alignment = EToolMenuSectionAlign::Last;
 				
@@ -2418,7 +2371,9 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					
 					UViewportToolBarContext* ExtensionContext = NewObject<UViewportToolBarContext>();
 					ExtensionContext->Viewport = Context->LevelViewport;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					ExtensionContext->ViewportToolBar = Context->LevelViewportToolBarWidget;
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					
 					auto MakeExtensionPanel = [ExtensionContext, &Section](FName ExtensionId)
 					{
@@ -2494,8 +2449,10 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 			// Stay backward-compatible with legacy toolbar menu extenders
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				TSharedPtr<FExtender> OldToolbarExtenders =
 					LevelEditorModule.GetToolBarExtensibilityManager()->GetAllExtenders();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (OldToolbarExtenders.IsValid())
 				{
@@ -2519,14 +2476,14 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 		}
 		
 		// Support legacy SExtensionPanel extensions
-		if (LevelViewportToolBar)
-		{
-			// Provide a non-null toolbar widget so that legacy extensions with bad null handling don't crash
-			ULegacyLevelViewportToolbarContext* const LegacyContext = NewObject<ULegacyLevelViewportToolbarContext>();
-			LegacyContext->LevelViewport = SharedThis(this);
-			LegacyContext->LevelViewportToolBarWidget = LevelViewportToolBar;
-			ViewportToolbarContext.AddObject(LegacyContext);
-		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LevelViewportToolBar = SNew(SLevelViewportToolBar);
+		// Provide a non-null toolbar widget so that legacy extensions with bad null handling don't crash
+		ULegacyLevelViewportToolbarContext* const LegacyContext = NewObject<ULegacyLevelViewportToolbarContext>();
+		LegacyContext->LevelViewport = SharedThis(this);
+		LegacyContext->LevelViewportToolBarWidget = LevelViewportToolBar;
+		ViewportToolbarContext.AddObject(LegacyContext);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		ExtendToolbarContext(ViewportToolbarContext);
 	}
@@ -2534,15 +2491,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 	// clang-format off
 	return SNew(SWidgetSwitcher)
 	.WidgetIndex(this, &SLevelViewport::GetViewportToolbarIndex)
-	.Visibility_Lambda([this]
-	{
-		// TODO: Move this to GetToolBarVisibility() once the old toolbar is deprecated
-		if (GEngine->IsStereoscopic3D(ActiveViewport.Get()))
-		{
-			return EVisibility::Collapsed;
-		}
-		return IsViewportToolbarVisible() ? EVisibility::Visible : EVisibility::Collapsed;
-	})
+	.Visibility(this, &SLevelViewport::GetToolBarVisibility)
 	+ SWidgetSwitcher::Slot()
 	[
 		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
@@ -2571,19 +2520,17 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 				"DynamicPIEDetachHint",
 				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 				{
-					ULevelViewportContext* Context = Section.FindContext<ULevelViewportContext>();
-					if (!Context)
+					TSharedPtr<SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(Section);
+					if (!Viewport)
 					{
 						return;
 					}
-					
-					TSharedPtr<SLevelViewport> Viewport = Context->LevelViewport.Pin();
 					
 					Section.AddEntry(FToolMenuEntry::InitWidget(
 						"PIEDetachHint",
 						SNew(SBox)
 						.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
-						.Visibility_Lambda([WeakViewport = Context->LevelViewport]
+						.Visibility_Lambda([WeakViewport = Viewport.ToWeakPtr()]
 						{
 							const ULevelEditorPlaySettings* EditorPlayInSettings = GetDefault<ULevelEditorPlaySettings>();
 							if (!EditorPlayInSettings->ShowMouseControlLabel)
@@ -3532,12 +3479,7 @@ bool SLevelViewport::CanToggleMaximizeMode() const
 	return (ParentLayoutPinned.IsValid() && ParentLayoutPinned->IsMaximizeSupported() && !ParentLayoutPinned->IsTransitioning());
 }
 
-void  SLevelViewport::OnToggleMaximizeMode()
-{
-	OnToggleMaximize();
-}
-
-FReply SLevelViewport::OnToggleMaximize()
+void SLevelViewport::OnToggleMaximizeMode()
 {
 	TSharedPtr<FLevelViewportLayout> ParentLayoutPinned = ParentLayout.Pin();
 	if (ParentLayoutPinned.IsValid() && ParentLayoutPinned->IsMaximizeSupported())
@@ -3567,6 +3509,11 @@ FReply SLevelViewport::OnToggleMaximize()
 			ParentLayout.Pin()->RequestMaximizeViewport( ViewportName, bWantMaximize, bWantImmersive, bAllowAnimation );
 		}
 	}
+}
+
+FReply SLevelViewport::OnToggleMaximize()
+{
+	OnToggleMaximizeMode();
 	return FReply::Handled();
 }
 
@@ -3593,15 +3540,6 @@ void SLevelViewport::MakeImmersive( const bool bWantImmersive, const bool bAllow
 		if (!ViewportName.IsNone())
 		{
 			ParentLayout.Pin()->RequestMaximizeViewport( ViewportName, bWantMaximize, bWantImmersive, bAllowAnimation );
-		}
-		
-		if (bWantImmersive && LevelViewportClient->IsVisualizeCalibrationMaterialEnabled()) 
-		{
-			bShowToolbarAndControls = false;
-		}
-		else
-		{
-			bShowToolbarAndControls = true;
 		}
 	}
 }
@@ -4678,21 +4616,6 @@ void SLevelViewport::OnPreviewSelectedCamerasChange()
 	}
 }
 
-void SLevelViewport::SetDeviceProfileString( const FString& ProfileName )
-{
-	DeviceProfile = ProfileName;
-}
-
-bool SLevelViewport::IsDeviceProfileStringSet( FString ProfileName ) const
-{
-	return DeviceProfile == ProfileName;
-}
-
-FString SLevelViewport::GetDeviceProfileString( ) const
-{
-	return DeviceProfile;
-}
-
 FText SLevelViewport::GetCurrentScreenPercentageText() const
 {
 	return FText::FromString(FString::Printf(TEXT("%3d%%"), int32(GetLevelViewportClient().GetPreviewScreenPercentage())));
@@ -4789,13 +4712,6 @@ EVisibility SLevelViewport::GetCurrentScreenPercentageVisibility() const
 		GetLevelViewportClient().GetPreviewScreenPercentage() > 100;
 
 	return Visible ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-EVisibility SLevelViewport::GetViewportControlsVisibility() const
-{
-	// Do not show the controls if this viewport has a play in editor session
-	// or is not the current viewport
-	return (&GetLevelViewportClient() == GCurrentLevelEditingViewportClient && !IsPlayInEditorViewportActive() && bShowToolbarAndControls) ? OnGetViewportContentVisibility() : EVisibility::Collapsed;
 }
 
 void SLevelViewport::OnSetViewportConfiguration(FName ConfigurationName)
@@ -4971,13 +4887,6 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	}
 
 	bPIEHasFocus = ActiveViewport->HasMouseCapture();
-
-	if(EditorPlayInSettings->ShowMouseControlLabel && !GEngine->IsStereoscopic3D( ActiveViewport.Get() ) && !UE::UnrealEd::ShowNewViewportToolbars())
-	{
-		ELabelAnchorMode AnchorMode = EditorPlayInSettings->MouseControlLabelPosition.GetValue();
-
-		ShowMouseCaptureLabel(AnchorMode);
-	}
 
 	GEngine->BroadcastLevelActorListChanged();
 
@@ -5268,13 +5177,6 @@ void SLevelViewport::SwapViewportsForPlayInEditor()
 	// Put the mouse control label up again.
 	ULevelEditorPlaySettings const* EditorPlayInSettings = GetDefault<ULevelEditorPlaySettings>();
 	check(EditorPlayInSettings);
-	
-	if(EditorPlayInSettings->ShowMouseControlLabel && !GEngine->IsStereoscopic3D( ActiveViewport.Get() ) && !UE::UnrealEd::ShowNewViewportToolbars())
-	{
-		ELabelAnchorMode AnchorMode = EditorPlayInSettings->MouseControlLabelPosition.GetValue();
-		
-		ShowMouseCaptureLabel(AnchorMode);
-	}
 
 	// Swap between the active and inactive viewport
 	TSharedPtr<FSceneViewport> TempViewport = ActiveViewport;
@@ -5337,11 +5239,6 @@ void SLevelViewport::OnSimulateSessionFinished()
 
 	// Make sure the viewport's hit proxies are invalidated.  If not done, clicking in the viewport could select a pie world actor
 	ActiveViewport->InvalidateHitProxy();
-}
-
-EVisibility SLevelViewport::GetLockedIconVisibility() const
-{
-	return IsAnyActorLocked() && UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SLevelViewport::GetLockedIconToolTip() const
@@ -5566,16 +5463,6 @@ void SLevelViewport::OnFloatingButtonClicked()
 {
 	// if one of the viewports floating buttons has been clicked, update the global viewport ptr
 	LevelViewportClient->SetLastKeyViewport();
-}
-
-EVisibility  SLevelViewport::GetToolbarVisibility() const
-{
-	return GetOptionsMenuVisibility();
-}
-
-EVisibility SLevelViewport::GetOptionsMenuVisibility() const
-{
-	return bShowToolbarAndControls ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SLevelViewport::RemoveAllPreviews(const bool bRemoveFromDesktopViewport /**= true*/)

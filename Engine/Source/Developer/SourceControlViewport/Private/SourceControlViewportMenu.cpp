@@ -6,8 +6,8 @@
 #include "EngineAnalytics.h"
 #include "LevelEditorMenuContext.h"
 #include "LevelEditorViewport.h"
+#include "SLevelViewport.h"
 #include "ToolMenus.h"
-#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SourceControlViewportMenu"
 
@@ -57,153 +57,120 @@ void FSourceControlViewportMenu::InsertViewportMenu()
 void FSourceControlViewportMenu::PopulateViewportMenu(UToolMenu* InMenu)
 {
 	check(InMenu);
+	
+	FToolMenuSection& RevisionControlSection = InMenu->FindOrAddSection(TEXT("AllShowFlags"));
+	
+	RevisionControlSection.AddSubMenu(
+		SubMenuName,
+		LOCTEXT("RevisionControlSubMenu", "Revision Control"),
+		LOCTEXT("RevisionControlSubMenu_ToolTip", "Toggle revision control viewport options on or off."),
+		FNewToolMenuDelegate::CreateSP(this, &FSourceControlViewportMenu::PopulateRevisionControlMenu),
+		false,
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "ShowFlagsMenu.SubMenu.RevisionControl")
+	);
+}
 
-	InMenu->AddDynamicSection(SectionName, FNewToolMenuDelegate::CreateLambda(
-		[this](UToolMenu* InMenu)
-		{
-			ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>();
-			if (!Context)
-			{
-				return;
-			}
+void FSourceControlViewportMenu::PopulateRevisionControlMenu(UToolMenu* InMenu)
+{
+	TSharedPtr<SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(InMenu);
+	if (!Viewport)
+	{
+		return;
+	}
 
-			FLevelEditorViewportClient* ViewportClient = Context->GetLevelViewportClient();
-			if (!ViewportClient || !ViewportClient->IsPerspective())
-			{
-				return;
-			}
+	FToolMenuSection& DefaultSection = InMenu->AddSection(NAME_None, LOCTEXT("RevisionControlSectionStatus", "Status Highlights"));
 
-			OpacityWidget = SNew(SSpinBox<uint8>)
-				.ClearKeyboardFocusOnCommit(true)
-				.OnValueChanged_Lambda(
-					[this, ViewportClient](uint8 InNewValue)
-					{
-						SetOpacityValue(ViewportClient, InNewValue);
-					}
-				)
-				.OnValueCommitted_Lambda(
-					[this, ViewportClient](uint8 InNewValue, ETextCommit::Type InCommitType)
-					{
-						SetOpacityValue(ViewportClient, InNewValue);
-					}
-				)
-				.Value_Lambda(
-					[this, ViewportClient]()
-					{
-						return GetOpacityValue(ViewportClient);
-					}
-				)
-				.MinValue(0)
-				.MinSliderValue(0)
-				.MaxValue(100)
-				.MaxSliderValue(100);
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("ShowAll", "Show All"),
+		LOCTEXT("ShowAll_ToolTip", "Enable highlighting for all statuses"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ShowAll, Viewport.ToWeakPtr())
+		),
+		EUserInterfaceActionType::Button
+	);
 
-			FToolMenuSection& RevisionControlSection = UE::UnrealEd::ShowNewViewportToolbars()
-				? InMenu->FindOrAddSection(TEXT("AllShowFlags"))
-				: InMenu->FindOrAddSection(TEXT("LevelViewportEditorShow"));
-			
-			RevisionControlSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
-				[this, ViewportClient](FToolMenuSection& InSection)
-				{
-					InSection.AddSubMenu(
-						SubMenuName,
-						LOCTEXT("RevisionControlSubMenu", "Revision Control"),
-						LOCTEXT("RevisionControlSubMenu_ToolTip", "Toggle revision control viewport options on or off."),
-						FNewToolMenuDelegate::CreateLambda(
-							[this, ViewportClient](UToolMenu* InSubMenu)
-							{
-								FToolMenuSection& DefaultSection = InSubMenu->AddSection(NAME_None, LOCTEXT("RevisionControlSectionStatus", "Status Highlights"));
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("HideAll", "Hide All"),
+		LOCTEXT("HideAll_ToolTip", "Disable highlighting for all statuses"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::HideAll, Viewport.ToWeakPtr())
+		),
+		EUserInterfaceActionType::Button
+	);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("ShowAll", "Show All"),
-									LOCTEXT("ShowAll_ToolTip", "Enable highlighting for all statuses"),
-									FSlateIcon(),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ShowAll, ViewportClient)
-									),
-									EUserInterfaceActionType::Button
-								);
+	DefaultSection.AddSeparator(NAME_None);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("HideAll", "Hide All"),
-									LOCTEXT("HideAll_ToolTip", "Disable highlighting for all statuses"),
-									FSlateIcon(),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::HideAll, ViewportClient)
-									),
-									EUserInterfaceActionType::Button
-								);
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("HighlightCheckedOutByOtherUser", "Checked Out by Others"),
+		LOCTEXT("HighlightCheckedOutByOtherUser_ToolTip", "Highlight objects that are checked out by someone else."),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.CheckedOutByOtherUser"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, Viewport.ToWeakPtr(), ESourceControlStatus::CheckedOutByOtherUser),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, Viewport.ToWeakPtr(), ESourceControlStatus::CheckedOutByOtherUser)
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
 
-								DefaultSection.AddSeparator(NAME_None);
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("HighlightNotAtHeadRevision", "Out of Date"),
+		LOCTEXT("HighlightNotAtHeadRevision_ToolTip", "Highlight objects that are not at the latest revision."),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.NotAtHeadRevision"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, Viewport.ToWeakPtr(), ESourceControlStatus::NotAtHeadRevision),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, Viewport.ToWeakPtr(), ESourceControlStatus::NotAtHeadRevision)
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("HighlightCheckedOutByOtherUser", "Checked Out by Others"),
-									LOCTEXT("HighlightCheckedOutByOtherUser_ToolTip", "Highlight objects that are checked out by someone else."),
-									FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.CheckedOutByOtherUser"),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, ViewportClient, ESourceControlStatus::CheckedOutByOtherUser),
-										FCanExecuteAction(),
-										FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, ViewportClient, ESourceControlStatus::CheckedOutByOtherUser)
-									),
-									EUserInterfaceActionType::ToggleButton
-								);
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("HighlightCheckedOut", "Checked Out by Me"),
+		LOCTEXT("HighlightCheckedOut_ToolTip", "Highlight objects that are checked out by me."),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.CheckedOut"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, Viewport.ToWeakPtr(), ESourceControlStatus::CheckedOut),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, Viewport.ToWeakPtr(), ESourceControlStatus::CheckedOut)
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("HighlightNotAtHeadRevision", "Out of Date"),
-									LOCTEXT("HighlightNotAtHeadRevision_ToolTip", "Highlight objects that are not at the latest revision."),
-									FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.NotAtHeadRevision"),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, ViewportClient, ESourceControlStatus::NotAtHeadRevision),
-										FCanExecuteAction(),
-										FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, ViewportClient, ESourceControlStatus::NotAtHeadRevision)
-									),
-									EUserInterfaceActionType::ToggleButton
-								);
+	DefaultSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("HighlightOpenForAdd", "Newly Added"),
+		LOCTEXT("HighlightOpenForAdd_ToolTip", "Highlight objects that have been added by me."),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.OpenForAdd"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, Viewport.ToWeakPtr(), ESourceControlStatus::OpenForAdd),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, Viewport.ToWeakPtr(), ESourceControlStatus::OpenForAdd)
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("HighlightCheckedOut", "Checked Out by Me"),
-									LOCTEXT("HighlightCheckedOut_ToolTip", "Highlight objects that are checked out by me."),
-									FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.CheckedOut"),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, ViewportClient, ESourceControlStatus::CheckedOut),
-										FCanExecuteAction(),
-										FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, ViewportClient, ESourceControlStatus::CheckedOut)
-									),
-									EUserInterfaceActionType::ToggleButton
-								);
+	TSharedRef<SSpinBox<uint8>> OpacityWidget = SNew(SSpinBox<uint8>)
+		.ClearKeyboardFocusOnCommit(true)
+		.OnValueChanged(this, &FSourceControlViewportMenu::SetOpacityValue, Viewport.ToWeakPtr())
+		.OnValueCommitted(this, &FSourceControlViewportMenu::OnOpacityCommitted, Viewport.ToWeakPtr())
+		.Value(this, &FSourceControlViewportMenu::GetOpacityValue, Viewport.ToWeakPtr())
+		.MinValue(0)
+		.MinSliderValue(0)
+		.MaxValue(100)
+		.MaxSliderValue(100);
 
-								DefaultSection.AddMenuEntry(
-									NAME_None,
-									LOCTEXT("HighlightOpenForAdd", "Newly Added"),
-									LOCTEXT("HighlightOpenForAdd_ToolTip", "Highlight objects that have been added by me."),
-									FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ShowMenu.OpenForAdd"),
-									FUIAction(
-										FExecuteAction::CreateSP(this, &FSourceControlViewportMenu::ToggleHighlight, ViewportClient, ESourceControlStatus::OpenForAdd),
-										FCanExecuteAction(),
-										FIsActionChecked::CreateSP(this, &FSourceControlViewportMenu::IsHighlighted, ViewportClient, ESourceControlStatus::OpenForAdd)
-									),
-									EUserInterfaceActionType::ToggleButton
-								);
-
-								DefaultSection.AddEntry(FToolMenuEntry::InitWidget(
-									NAME_None,
-									OpacityWidget.ToSharedRef(),
-									LOCTEXT("Opacity", "Opacity")
-									)
-								);
-							}
-						),
-						false,
-						FSlateIcon(FAppStyle::Get().GetStyleSetName(), "ShowFlagsMenu.SubMenu.RevisionControl")
-					);
-				}));
-		}
-	)
+	DefaultSection.AddEntry(FToolMenuEntry::InitWidget(
+		NAME_None,
+		OpacityWidget,
+		LOCTEXT("Opacity", "Opacity")
+		)
 	);
 }
 
@@ -219,58 +186,79 @@ void FSourceControlViewportMenu::RemoveViewportMenu()
 	}
 }
 
-void FSourceControlViewportMenu::ShowAll(FLevelEditorViewportClient* ViewportClient)
+void FSourceControlViewportMenu::ShowAll(TWeakPtr<SLevelViewport> Viewport)
 {
-	ensure(ViewportClient);
-
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOutByOtherUser, /*bEnabled=*/true);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::NotAtHeadRevision, /*bEnabled=*/true);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOut, /*bEnabled=*/true);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::OpenForAdd, /*bEnabled=*/true);
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		FLevelEditorViewportClient* ViewportClient = &Pinned->GetLevelViewportClient();
 	
-	RecordToggleEvent(TEXT("All"), /*bEnabled=*/true);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOutByOtherUser, /*bEnabled=*/true);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::NotAtHeadRevision, /*bEnabled=*/true);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOut, /*bEnabled=*/true);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::OpenForAdd, /*bEnabled=*/true);
+	
+		RecordToggleEvent(TEXT("All"), /*bEnabled=*/true);
+	}
 }
 
-void FSourceControlViewportMenu::HideAll(FLevelEditorViewportClient* ViewportClient)
+void FSourceControlViewportMenu::HideAll(TWeakPtr<SLevelViewport> Viewport)
 {
-	ensure(ViewportClient);
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		FLevelEditorViewportClient* ViewportClient = &Pinned->GetLevelViewportClient();
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOutByOtherUser, /*bEnabled=*/false);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::NotAtHeadRevision, /*bEnabled=*/false);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOut, /*bEnabled=*/false);
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::OpenForAdd, /*bEnabled=*/false);
 
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOutByOtherUser, /*bEnabled=*/false);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::NotAtHeadRevision, /*bEnabled=*/false);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::CheckedOut, /*bEnabled=*/false);
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, ESourceControlStatus::OpenForAdd, /*bEnabled=*/false);
-
-	RecordToggleEvent(TEXT("All"), /*bEnabled=*/false);
+		RecordToggleEvent(TEXT("All"), /*bEnabled=*/false);
+	}
 }
 
-void FSourceControlViewportMenu::ToggleHighlight(FLevelEditorViewportClient* ViewportClient, ESourceControlStatus Status)
+void FSourceControlViewportMenu::ToggleHighlight(TWeakPtr<SLevelViewport> Viewport, ESourceControlStatus Status)
 {
-	ensure(ViewportClient);
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		FLevelEditorViewportClient* ViewportClient = &Pinned->GetLevelViewportClient();
+		bool bOld = SourceControlViewportUtils::GetFeedbackEnabled(ViewportClient, Status);
+		bool bNew = bOld ? false : true;
+		SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, Status, bNew);
 
-	bool bOld = SourceControlViewportUtils::GetFeedbackEnabled(ViewportClient, Status);
-	bool bNew = bOld ? false : true;
-	SourceControlViewportUtils::SetFeedbackEnabled(ViewportClient, Status, bNew);
-
-	FString EnumValueWithoutType = UEnum::GetValueAsString(Status)
-		.Replace(TEXT("ESourceControlStatus::"), TEXT(""));
-	RecordToggleEvent(EnumValueWithoutType, bNew);
+		FString EnumValueWithoutType = UEnum::GetValueAsString(Status)
+			.Replace(TEXT("ESourceControlStatus::"), TEXT(""));
+		RecordToggleEvent(EnumValueWithoutType, bNew);
+	}
 }
 
-bool FSourceControlViewportMenu::IsHighlighted(FLevelEditorViewportClient* ViewportClient, ESourceControlStatus Status) const
+bool FSourceControlViewportMenu::IsHighlighted(TWeakPtr<SLevelViewport> Viewport, ESourceControlStatus Status) const
 {
-	ensure(ViewportClient);
-
-	return SourceControlViewportUtils::GetFeedbackEnabled(ViewportClient, Status);
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		return SourceControlViewportUtils::GetFeedbackEnabled(&Pinned->GetLevelViewportClient(), Status);	
+	}
+	return false;
 }
 
-void FSourceControlViewportMenu::SetOpacityValue(FLevelEditorViewportClient* ViewportClient, uint8 InNewValue)
+void FSourceControlViewportMenu::OnOpacityCommitted(uint8 NewValue, ETextCommit::Type CommitType, TWeakPtr<SLevelViewport> Viewport)
 {
-	SourceControlViewportUtils::SetFeedbackOpacity(ViewportClient, InNewValue);
+	SetOpacityValue(NewValue, Viewport);
 }
 
-uint8 FSourceControlViewportMenu::GetOpacityValue(FLevelEditorViewportClient* ViewportClient) const
+void FSourceControlViewportMenu::SetOpacityValue(uint8 NewValue, TWeakPtr<SLevelViewport> Viewport)
 {
-	return SourceControlViewportUtils::GetFeedbackOpacity(ViewportClient);
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		SourceControlViewportUtils::SetFeedbackOpacity(&Pinned->GetLevelViewportClient(), NewValue);
+	}
+}
+
+uint8 FSourceControlViewportMenu::GetOpacityValue(TWeakPtr<SLevelViewport> Viewport) const
+{
+	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	{
+		return SourceControlViewportUtils::GetFeedbackOpacity(&Pinned->GetLevelViewportClient());
+	}
+	return 0;
 }
 
 void FSourceControlViewportMenu::RecordToggleEvent(const FString& Param, bool bEnabled) const

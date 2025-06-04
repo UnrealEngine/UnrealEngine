@@ -149,9 +149,6 @@ private:
 	TSharedPtr<SWidget> ToolShutdownViewportOverlayWidget;
 	void MakeToolShutdownOverlayWidget();
 	
-	TSharedPtr<SWidget> SelectionPaletteOverlayWidget;
-	void MakeSelectionPaletteOverlayWidget();
-
 	void MakeGizmoNumericalUIOverlayWidget();
 	TSharedPtr<STransformGizmoNumericalUIOverlay> GizmoNumericalUIOverlayWidget;
 

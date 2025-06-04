@@ -28,6 +28,9 @@ class SLevelViewportToolBar;
 class UActorComponent;
 class UTypedElementSelectionSet;
 struct FFrame;
+class UToolMenu;
+struct FToolMenuSection;
+struct FToolMenuContext;
 
 UCLASS(MinimalAPI)
 class ULevelEditorMenuContext : public UObject
@@ -83,13 +86,31 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class ULevelViewportToolBarContext : public UObject
+class ULevelViewportContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	static UE_API TSharedPtr<SLevelViewport> GetLevelViewport(const UToolMenu* Menu);
+	static UE_API TSharedPtr<SLevelViewport> GetLevelViewport(const FToolMenuSection& Section);
+	static UE_API TSharedPtr<SLevelViewport> GetLevelViewport(const FToolMenuContext& Context);
+
+	TWeakPtr<SLevelViewport> LevelViewport;
+	
+	UE_API FLevelEditorViewportClient* GetLevelViewportClient() const;
+};
+
+
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(5.7, "Use ULevelViewportContext instead") ULevelViewportToolBarContext : public UObject
 {
 	GENERATED_BODY()
 public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TWeakPtr<SLevelViewportToolBar> LevelViewportToolBarWidget;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_API virtual FLevelEditorViewportClient* GetLevelViewportClient() const;
+	UE_API virtual FLevelEditorViewportClient* GetLevelViewportClient() const { return nullptr; }
 };
 
 

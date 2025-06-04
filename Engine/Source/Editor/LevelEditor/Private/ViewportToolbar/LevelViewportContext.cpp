@@ -11,5 +11,7 @@ FLevelEditorViewportClient* ULegacyLevelViewportToolbarContext::GetLevelViewport
 		return &Viewport->GetLevelViewportClient();
 	}
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Super::GetLevelViewportClient();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

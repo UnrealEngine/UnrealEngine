@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "SourceControlViewportUtils.h"
+#include "Types/SlateEnums.h"
 
+class SLevelViewport;
 class FLevelEditorViewportClient;
 class UToolMenu;
 class SWidget;
@@ -23,21 +25,20 @@ public:
 private:
 	void InsertViewportMenu();
 	void PopulateViewportMenu(UToolMenu* InMenu);
+	void PopulateRevisionControlMenu(UToolMenu* InMenu);
 	void RemoveViewportMenu();
 
 private:
-	void ShowAll(FLevelEditorViewportClient* ViewportClient);
-	void HideAll(FLevelEditorViewportClient* ViewportClient);
+	void ShowAll(TWeakPtr<SLevelViewport> Viewport);
+	void HideAll(TWeakPtr<SLevelViewport> Viewport);
 
-	void ToggleHighlight(FLevelEditorViewportClient* ViewportClient, ESourceControlStatus Status);
-	bool IsHighlighted(FLevelEditorViewportClient* ViewportClient, ESourceControlStatus Status) const;
+	void ToggleHighlight(TWeakPtr<SLevelViewport> Viewport, ESourceControlStatus Status);
+	bool IsHighlighted(TWeakPtr<SLevelViewport> Viewport, ESourceControlStatus Status) const;
 
-	void SetOpacityValue(FLevelEditorViewportClient* ViewportClient, uint8 NewValue);
-	uint8 GetOpacityValue(FLevelEditorViewportClient* ViewportClient) const;
+	void OnOpacityCommitted(uint8 NewValue, ETextCommit::Type CommitType, TWeakPtr<SLevelViewport> Viewport);
+	void SetOpacityValue(uint8 NewValue, TWeakPtr<SLevelViewport> Viewport);
+	uint8 GetOpacityValue(TWeakPtr<SLevelViewport> Viewport) const;
 
 private:
 	void RecordToggleEvent(const FString& Param, bool bEnabled) const;
-
-private:
-	TSharedPtr<SWidget> OpacityWidget;
 };

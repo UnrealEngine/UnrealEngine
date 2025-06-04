@@ -20,6 +20,7 @@
 #include "EditorModeManager.h"
 #include "IAssetViewport.h"
 #include "LevelEditorViewport.h"
+#include "SViewportToolBar.h"
 
 #define UE_API LEVELEDITOR_API
 
@@ -36,6 +37,15 @@ class SGameLayerManager;
 class UFoliageType;
 enum class EMapChangeType : uint8;
 enum ELabelAnchorMode : int;
+
+// This implementation is only present so that ULevelViewportToolBarContext & UViewportToolbarContext continues to have a valid public pointer.
+class UE_DEPRECATED(5.7, "Use the UToolMenu \"LevelEditor.ViewportToolbar\" menu instead.") SLevelViewportToolBar : public SViewportToolBar
+{
+	SLATE_BEGIN_ARGS(SLevelViewportToolBar) {}
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs) {};
+};
 
 /**
  * Encapsulates an SViewport and an SLevelViewportToolBar
@@ -142,6 +152,7 @@ public:
 	/**
 	 * Called when the maximize command is executed                   
 	 */
+	UE_DEPRECATED(5.7, "Use OnTogleMaximizeMode() instead.")	
 	UE_API FReply OnToggleMaximize();
 
 	/**
@@ -174,11 +185,13 @@ public:
 	 */
 	UE_API bool IsImmersive () const override;
 	
+	UE_DEPRECATED(5.7, "Immersive mode is now handled differently")
 	/**
 	 * Called to get the visibility of the viewport's 'Restore from Immersive' button. Returns EVisibility::Collapsed when not in immersive mode
 	 */
 	UE_API EVisibility GetCloseImmersiveButtonVisibility() const;
 		
+	UE_DEPRECATED(5.7, "Maximuize & Immersive mode is now handled through the new viewport toolbar.")
 	/**
 	 * Called to get the visibility of the viewport's maximize/minimize toggle button. Returns EVisibility::Collapsed when in immersive mode
 	 */
@@ -321,17 +334,20 @@ public:
 	 *
 	 * @param ProfileName The profile name to set
 	 */
-	UE_API void SetDeviceProfileString( const FString& ProfileName );
+	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
+	void UE_API SetDeviceProfileString( const FString& ProfileName ) {}
 
 	/**
 	 * @return true if the in profile name matches the set profile name
 	 */
-	UE_API bool IsDeviceProfileStringSet( FString ProfileName ) const;
+	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
+	bool UE_API IsDeviceProfileStringSet( FString ProfileName ) const { return false; }
 
 	/**
 	 * @return the name of the selected device profile
 	 */
-	UE_API FString GetDeviceProfileString( ) const;
+	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
+	FString UE_API GetDeviceProfileString( ) const { return FString(); }
 
 	/** Get the parent level editor for this viewport */
 	TWeakPtr<ILevelEditor> GetParentLevelEditor() const { return ParentLevelEditor; }
@@ -356,8 +372,9 @@ public:
 	/** @return The visibility of the current screen percentage text display */
 	UE_API EVisibility GetCurrentScreenPercentageVisibility() const;
 
+	UE_DEPRECATED(5.7, "This function is no longer used.")
 	/** @return The visibility of the viewport controls popup */
-	UE_API virtual EVisibility GetViewportControlsVisibility() const;
+	UE_API virtual EVisibility GetViewportControlsVisibility() const { return EVisibility::Collapsed; }
 
 	/**
 	 * Called to get the visibility of the level viewport toolbar
@@ -419,13 +436,15 @@ public:
 	UE_API void OnFloatingButtonClicked();
 
 	UE_DEPRECATED(5.6, "Call GetOptionsMenuVisibility() instead.")
-	UE_API EVisibility GetToolbarVisibility() const;
+	UE_API EVisibility GetToolbarVisibility() const { return EVisibility::Visible;}
 
+	UE_DEPRECATED(5.7, "Toolbar visibility is no longer controlled in partial steps.")
 	/** Get the visibility for viewport toolbar's options menu. */
-	UE_API EVisibility GetOptionsMenuVisibility() const;
+	UE_API EVisibility GetOptionsMenuVisibility() const { return EVisibility::Visible; }
 
+	UE_DEPRECATED(5.7, "Toolbar visibility is no longer controlled in partial steps.")
 	/** Get the visibility for items considered to be part of the 'full' viewport toolbar */
-	EVisibility GetFullToolbarVisibility() const { return (bShowToolbarAndControls && bShowEditorToolbar) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }
+	EVisibility GetFullToolbarVisibility() const { return EVisibility::SelfHitTestInvisible; }
 
 	/** Unpin and close all actor preview windows */
 	UE_API void RemoveAllPreviews(const bool bRemoveFromDesktopViewport = true);
@@ -488,7 +507,6 @@ public:
 protected:
 	/** SEditorViewport interface */
 	UE_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	UE_API virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	UE_API TSharedRef<SWidget> BuildPIEViewportToolbar();
 
@@ -799,9 +817,6 @@ private:
 	
 	UE_API void OnEditorClose();
 
-	/** Gets whether the locked icon should be shown in the viewport because it is locked to an actor */
-	UE_API EVisibility GetLockedIconVisibility() const;
-
 	/** Gets the locked icon tooltip text showing the meaning of the icon and the name of the locked actor */
 	UE_API FText GetLockedIconToolTip() const;
 
@@ -911,7 +926,9 @@ private:
 	 */
 	FDelegateHandle PIEPreviewFeatureLevelChangedHandle;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<SLevelViewportToolBar> LevelViewportToolBar;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Level viewport client */
 	TSharedPtr<FLevelEditorViewportClient> LevelViewportClient;
@@ -976,9 +993,6 @@ private:
 
 	/** True if we want to kick off a transition animation but are waiting for the next tick to do so */
 	bool bViewTransitionAnimPending;
-
-	/** The current device profile string */
-	FString DeviceProfile;
 
 	/** The current viewport config key */
 	FName ConfigKey;
@@ -1045,9 +1059,6 @@ private:
 
 	/** The users value for allowing throttling, we restore this value when we lose focus. */
 	int32 UserAllowThrottlingValue;
-
-	/** Whether to show toolbar or buttons */
-	bool bShowToolbarAndControls;
 
 	/** Whether to show the editor toolbar */
 	bool bShowEditorToolbar = true;
