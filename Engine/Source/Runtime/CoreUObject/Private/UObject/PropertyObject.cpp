@@ -328,7 +328,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		//        to accommodate this (as it depends on finding itself as the set value)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-		if (!SerializingArchive.IsSaving())
+		if (!SerializingArchive.IsSaving() && !UE::IsSavingPackage(nullptr))
 		{
 			CheckValidObject(Value, ObjectValue, Defaults);
 		}
