@@ -163,7 +163,7 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FMockVideoSink>				   VideoSink;
 		TSharedPtr<FEpicRtcDataTrack>			   DataTrack;
 		TRefCountPtr<EpicRtcPlatformInterface>	   Platform;
-		TUniqueTaskPtr<FEpicRtcTickConferenceTask> TickConferenceTask;
+		TSharedPtr<FEpicRtcTickConferenceTask>     TickConferenceTask;
 		TSharedPtr<IPixelStreaming2DataProtocol>   ToStreamerProtocol;
 
 		TArray<EpicRtcVideoEncoderInitializerInterface*> EpicRtcVideoEncoderInitializers;

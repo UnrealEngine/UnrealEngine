@@ -25,6 +25,7 @@
 #include "EpicRtcTrack.h"
 #include "EpicRtcDataTrack.h"
 #include "IPixelStreaming2InputModule.h"
+#include "IPixelStreaming2Module.h"
 #include "CoreGlobals.h"
 #include "UtilsAsync.h"
 #include "UtilsString.h"
@@ -243,6 +244,8 @@ namespace UE::PixelStreaming2
 
 		VideoCapturer->ResetFrameCapturer();
 
+		TickableTasks = FPixelStreaming2RTCModule::GetModule()->GetSharedTickableTasks();
+
 		// Broadcast the preconnection event just before we do `TryConnect`
 		OnPreConnection().Broadcast(this);
 
@@ -293,6 +296,8 @@ namespace UE::PixelStreaming2
 		TriggerMouseLeave(StreamerId);
 
 		DeleteAllPlayerSessions();
+
+		TickableTasks.Reset();
 	}
 
 	void FEpicRtcStreamer::OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats)
@@ -1550,7 +1555,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				Participant->AudioSource = FEpicRtcAudioSource::Create(AudioTrack, FPixelStreaming2RTCModule::GetModule()->GetAudioCapturer());
+				Participant->AudioSource = FEpicRtcAudioSource::Create(AudioTrack, TickableTasks->GetAudioCapturer());
 			}
 		}
 

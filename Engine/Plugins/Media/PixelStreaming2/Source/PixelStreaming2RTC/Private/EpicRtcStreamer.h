@@ -16,6 +16,7 @@
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 #include "PlayerContext.h"
+#include "SharedTickableTasks.h"
 #include "StreamerReconnectTimer.h"
 #include "Templates/SharedPointer.h"
 #include "ThreadSafeMap.h"
@@ -201,6 +202,7 @@ namespace UE::PixelStreaming2
 		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */, FString /*participant id*/> VideoTrackPlayerIdMap;
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
+		TSharedPtr<FSharedTickableTasks>	TickableTasks;
 
 	public:
 		// Begin IPixelStreaming2SessionObserver

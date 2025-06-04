@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::PixelStreaming2
 {
@@ -10,9 +11,10 @@ namespace UE::PixelStreaming2
 	using TUniqueTaskPtr = TUniquePtr<T, struct FPixelStreamingTaskDeleter>;
 
 	/**
-	 * Base class for a tickable task. Inheriting from this class ensures that your task can be ticked by the PixelStreaming thread
+	 * Base class for a tickable task. Inheriting from this class ensures that your task can be ticked by the PixelStreaming thread.
+	 * Note it is important to destroy the task when it is no longer in use to save the tick thread.
 	 */
-	class PIXELSTREAMING2_API FPixelStreamingTickableTask
+	class PIXELSTREAMING2_API FPixelStreamingTickableTask : public TSharedFromThis<FPixelStreamingTickableTask>
 	{
 	public:
 		/**
@@ -21,7 +23,7 @@ namespace UE::PixelStreaming2
 		 * the PixelStreaming thread.
 		 */
 		template <typename T, typename... Args>
-		static TUniqueTaskPtr<T> Create(Args&&...);
+		static TSharedPtr<T> Create(Args&&... InArgs);
 
 	public:
 		virtual ~FPixelStreamingTickableTask() = default;
@@ -57,11 +59,11 @@ namespace UE::PixelStreaming2
 	};
 
 	template <typename T, typename... Args>
-	TUniqueTaskPtr<T> FPixelStreamingTickableTask::Create(Args&&... InArgs)
+	TSharedPtr<T> FPixelStreamingTickableTask::Create(Args&&... InArgs)
 	{
 		static_assert(std::is_base_of_v<FPixelStreamingTickableTask, T>);
 
-		TUniqueTaskPtr<T> Task(new T(Forward<Args>(InArgs)...), FPixelStreamingTaskDeleter());
+		TSharedPtr<T> Task(new T(Forward<Args>(InArgs)...), FPixelStreamingTaskDeleter());
 		Task->Register();
 
 		return Task;

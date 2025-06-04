@@ -132,15 +132,16 @@ namespace UE::PixelStreaming2
 				});
 			});
 			Delegates->OnWebRTCDisableStatsChanged.AddLambda([this](IConsoleVariable* Var) {
-				if (EpicRtcConference)
+				TRefCountPtr<EpicRtcConferenceInterface> Conference(EpicRtcConference);
+				if (Conference)
 				{
 					if (Var->GetBool())
 					{
-						EpicRtcConference->DisableStats();
+						Conference->DisableStats();
 					}
 					else
 					{
-						EpicRtcConference->EnableStats();
+						Conference->EnableStats();
 					}
 				}
 			});
@@ -171,9 +172,7 @@ namespace UE::PixelStreaming2
 			MediaModulePtr->UnregisterPlayerFactory(*this);
 		}
 
-		AudioMixingCapturer.Reset();
-
-		TickConferenceTask.Reset();
+		TickableTasks.Reset();
 		StreamerFactory.Reset();
 
 		if (!EpicRtcPlatform)
@@ -261,14 +260,15 @@ namespace UE::PixelStreaming2
 	 * End IMediaPlayerFactory implementation
 	 */
 
-	TSharedPtr<FEpicRtcAudioCapturer> FPixelStreaming2RTCModule::GetAudioCapturer()
+	TSharedPtr<FSharedTickableTasks> FPixelStreaming2RTCModule::GetSharedTickableTasks()
 	{
-		if (!AudioMixingCapturer)
+		TSharedPtr<FSharedTickableTasks> PinnedTickableTasks = TickableTasks.Pin();
+		if (!PinnedTickableTasks)
 		{
-			AudioMixingCapturer = FEpicRtcAudioCapturer::Create();
+			PinnedTickableTasks = MakeShared<FSharedTickableTasks>(FPixelStreamingTickableTask::Create<FEpicRtcTickConferenceTask>(EpicRtcConference, TEXT("PixelStreaming2Module TickConferenceTask")));
+			TickableTasks = PinnedTickableTasks;
 		}
-
-		return AudioMixingCapturer;
+		return PinnedTickableTasks;
 	}
 
 	FString FPixelStreaming2RTCModule::GetFieldTrials()
@@ -384,8 +384,6 @@ namespace UE::PixelStreaming2
 			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Unable to create EpicRtc Conference: CreateConference returned %s"), *ToString(Result));
 			return false;
 		}
-
-		TickConferenceTask = FPixelStreamingTickableTask::Create<FEpicRtcTickConferenceTask>(EpicRtcConference, TEXT("PixelStreaming2Module TickConferenceTask"));
 
 		return true;
 	}

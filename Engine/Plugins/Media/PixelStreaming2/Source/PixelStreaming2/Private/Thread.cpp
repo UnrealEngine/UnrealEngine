@@ -74,9 +74,10 @@ namespace UE::PixelStreaming2
 			for (auto& Task : Tasks)
 			{
 				// A task may be nulled out due to deletion during our loop. Check for safety
-				if (Task)
+				TSharedPtr<FPixelStreamingTickableTask> PinnedTask = Task.Pin();
+				if (PinnedTask)
 				{
-					Task->Tick(DeltaMs);
+					PinnedTask->Tick(DeltaMs);
 				}
 			}
 
@@ -103,7 +104,7 @@ namespace UE::PixelStreaming2
 		{
 			if (bNeedsCleanup)
 			{
-				Tasks.RemoveAll([](const FPixelStreamingTickableTask* Entry) { return Entry == nullptr; });
+				Tasks.RemoveAll([](const TWeakPtr<FPixelStreamingTickableTask> Entry) { return Entry == nullptr || !Entry.IsValid(); });
 				bNeedsCleanup = false;
 			}
 
@@ -128,7 +129,7 @@ namespace UE::PixelStreaming2
 		virtual ~FPixelStreamingRunnable() = default;
 
 	private:
-		void AddTask(FPixelStreamingTickableTask* Task)
+		void AddTask(TWeakPtr<FPixelStreamingTickableTask> Task)
 		{
 			FScopeLock NewTaskLock(&NewTasksMutex);
 			NewTasks.Add(Task);
@@ -149,21 +150,29 @@ namespace UE::PixelStreaming2
 			FScopeLock NewTaskLock(&NewTasksMutex);
 
 			// Remove from pending list if it hasn't been registered
-			NewTasks.Remove(Task);
+			NewTasks.RemoveAll([Task](const TWeakPtr<FPixelStreamingTickableTask> Entry) { 
+				const TSharedPtr<FPixelStreamingTickableTask> Pin = Entry.Pin();
+				return Entry == nullptr || !Pin || Pin.Get() == Task; 
+				});
 
-			const int32 Pos = Tasks.IndexOfByKey(Task);
-			if (Pos != INDEX_NONE)
+			// During ticking it is not safe to modify the set so null and mark for later
+			if (bIsTicking)
 			{
-				if (bIsTicking)
+				bNeedsCleanup = true;
+				for (TWeakPtr<FPixelStreamingTickableTask>& LoopTask : Tasks)
 				{
-					// During ticking it is not safe to modify the set so null and mark for later
-					Tasks[Pos] = nullptr;
-					bNeedsCleanup = true;
+					if (TSharedPtr<FPixelStreamingTickableTask> Pin = LoopTask.Pin(); Pin && Pin.Get() == Task)
+					{
+						LoopTask = nullptr;
+					}
 				}
-				else
-				{
-					Tasks.RemoveAt(Pos);
-				}
+			}
+			else
+			{
+				Tasks.RemoveAll([Task](const TWeakPtr<FPixelStreamingTickableTask> Entry) {
+					TSharedPtr<FPixelStreamingTickableTask> Pin = Entry.Pin();
+					return Entry == nullptr || !Pin || Pin.Get() == Task;
+				});
 			}
 		}
 
@@ -172,12 +181,12 @@ namespace UE::PixelStreaming2
 		friend FPixelStreamingTickableTask;
 
 		// New tasks that have not yet been added to the Tasks list*/
-		TArray<FPixelStreamingTickableTask*> NewTasks;
+		TArray<TWeakPtr<FPixelStreamingTickableTask>> NewTasks;
 		// Lock for modifying new list */
 		FCriticalSection NewTasksMutex;
 
 		// Tasks to execute every tick
-		TArray<FPixelStreamingTickableTask*> Tasks;
+		TArray<TWeakPtr<FPixelStreamingTickableTask>> Tasks;
 		// This critical section should be locked during entire tick process
 		FCriticalSection TasksMutex;
 
@@ -224,7 +233,7 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FPixelStreamingRunnable> Runnable = PixelStreamingRunnable.Pin();
 		if (Runnable)
 		{
-			Runnable->AddTask(this);
+			Runnable->AddTask(AsWeak());
 		}
 	}
 

@@ -40,7 +40,7 @@ namespace UE::PixelStreaming2
 		virtual const TArray<FString>&	 GetSupportedPlatforms() const override;
 		// End IMediaPlayerFactory
 
-		TSharedPtr<class FEpicRtcAudioCapturer>	  GetAudioCapturer();
+		TSharedPtr<FSharedTickableTasks>		  GetSharedTickableTasks();
 		TRefCountPtr<EpicRtcConferenceInterface>& GetEpicRtcConference() { return EpicRtcConference; }
 		TRefCountPtr<FEpicRtcStatsCollector>&	  GetStatsCollector() { return StatsCollector; }
 
@@ -62,13 +62,12 @@ namespace UE::PixelStreaming2
 		FDelegateHandle LogStatsHandle;
 
 	private:
-		TSharedPtr<class FEpicRtcAudioCapturer>	 AudioMixingCapturer;
 		TRefCountPtr<EpicRtcPlatformInterface>	 EpicRtcPlatform;
 		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
 		TRefCountPtr<FEpicRtcStatsCollector>	 StatsCollector;
 
-		TRefCountPtr<FEpicRtcWebsocketFactory>	   WebsocketFactory;
-		TUniqueTaskPtr<FEpicRtcTickConferenceTask> TickConferenceTask;
+		TRefCountPtr<FEpicRtcWebsocketFactory> WebsocketFactory;
+		TWeakPtr<FSharedTickableTasks>		   TickableTasks;
 
 		TArray<EpicRtcVideoEncoderInitializerInterface*> EpicRtcVideoEncoderInitializers;
 		TArray<EpicRtcVideoDecoderInitializerInterface*> EpicRtcVideoDecoderInitializers;

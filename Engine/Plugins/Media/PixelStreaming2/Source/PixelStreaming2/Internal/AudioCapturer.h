@@ -94,8 +94,8 @@ namespace UE::PixelStreaming2
 		void OnAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate);
 
 	protected:
-		TSharedPtr<FAudioPatchMixer>  Mixer;
-		TUniqueTaskPtr<FMixAudioTask> MixerTask;
+		TSharedPtr<FAudioPatchMixer> Mixer;
+		TSharedPtr<FMixAudioTask>    MixerTask;
 
 		TMap<Audio::FDeviceId, TSharedPtr<FAudioProducer>> AudioProducers;
 
