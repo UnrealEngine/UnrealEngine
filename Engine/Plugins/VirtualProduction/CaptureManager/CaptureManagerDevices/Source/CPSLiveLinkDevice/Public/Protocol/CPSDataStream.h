@@ -8,7 +8,7 @@
 
 namespace UE::CaptureManager {
 
-class FCPSDataStream : public UE::CaptureManager::FBaseStream
+class CPSLIVELINKDEVICE_API FCPSDataStream : public UE::CaptureManager::FBaseStream
 {
 public:
 	using FData = TArray<uint8>;

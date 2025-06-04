@@ -9,7 +9,7 @@
 #include "DeviceIpAddressCustomization.generated.h"
 
 USTRUCT(BlueprintType)
-struct FDeviceIpAddress
+struct CPSLIVELINKDEVICE_API FDeviceIpAddress
 {
 	GENERATED_BODY()
 
@@ -17,7 +17,7 @@ struct FDeviceIpAddress
 	FString IpAddressString;
 };
 
-class FDeviceIpAddressCustomization : public IPropertyTypeCustomization
+class CPSLIVELINKDEVICE_API FDeviceIpAddressCustomization : public IPropertyTypeCustomization
 {
 public:
 	FDeviceIpAddressCustomization();

@@ -14,7 +14,8 @@ public class LiveLinkCapabilities : ModuleRules
 		{
 			"CaptureUtils",
 			"Core",
-			"CaptureManagerUnrealEndpoint" // TODO: Only needed for the ULiveLinkHubIngestClientInfo definition, move it and remove this dependency
+			"CaptureManagerUnrealEndpoint", // TODO: Only needed for the ULiveLinkHubIngestClientInfo definition, move it and remove this dependency
+			"CaptureManagerTakeMetadata"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -26,7 +27,6 @@ public class LiveLinkCapabilities : ModuleRules
 			"LiveLinkHubCaptureMessaging",
 			"SlateCore",
 			"Slate",
-			"CaptureManagerTakeMetadata",
 			"CoreUObject"
 		});
 

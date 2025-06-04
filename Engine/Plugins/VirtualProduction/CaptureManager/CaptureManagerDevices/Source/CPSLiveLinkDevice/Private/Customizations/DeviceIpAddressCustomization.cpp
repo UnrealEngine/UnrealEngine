@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DeviceIpAddressCustomization.h"
+#include "Customizations/DeviceIpAddressCustomization.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor.h"
 

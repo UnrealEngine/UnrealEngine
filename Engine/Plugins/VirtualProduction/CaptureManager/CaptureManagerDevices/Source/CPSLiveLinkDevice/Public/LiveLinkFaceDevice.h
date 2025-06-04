@@ -21,7 +21,7 @@
 
 
 UCLASS(BlueprintType)
-class ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
+class CPSLIVELINKDEVICE_API ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
@@ -41,7 +41,7 @@ public:
 
 
 UCLASS(BlueprintType, meta = (DisplayName = "Live Link Face", ToolTip = "Use for ingest from the Live Link Face app and control recording"))
-class ULiveLinkFaceDevice final : public UBaseIngestLiveLinkDevice
+class CPSLIVELINKDEVICE_API ULiveLinkFaceDevice : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 	, public ILiveLinkDeviceCapability_Recording
 {
@@ -75,10 +75,13 @@ private:
 	virtual ELiveLinkDeviceConnectionStatus GetConnectionStatus_Implementation() const override;
 	virtual FString GetHardwareId_Implementation() const override;
 	virtual bool SetHardwareId_Implementation(const FString& HardwareID) override;
+
+protected:
 	virtual bool Connect_Implementation() override;
 	virtual bool Disconnect_Implementation() override;
 	//~ End ILiveLinkDeviceCapability_Connection interface
 
+private:
 	//~ Begin ILiveLinkDeviceCapability_Recording interface
 	virtual bool StartRecording_Implementation() override;
 	virtual bool StopRecording_Implementation() override;

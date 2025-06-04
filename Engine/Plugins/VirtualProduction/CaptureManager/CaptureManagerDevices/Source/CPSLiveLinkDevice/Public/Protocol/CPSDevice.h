@@ -16,7 +16,7 @@
 namespace UE::CaptureManager
 {
 
-struct FConnectionStateChangedEvent : public FCaptureEvent
+struct CPSLIVELINKDEVICE_API FConnectionStateChangedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("ConnectionStateChanged");
 
@@ -33,7 +33,7 @@ struct FConnectionStateChangedEvent : public FCaptureEvent
 	EState ConnectionState;
 };
 
-struct FCPSEvent : public FCaptureEvent
+struct CPSLIVELINKDEVICE_API FCPSEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("CPSEvent");
 
@@ -42,7 +42,7 @@ struct FCPSEvent : public FCaptureEvent
 	TSharedPtr<FControlUpdate> UpdateMessage;
 };
 
-struct FCPSStateEvent : public FCaptureEvent
+struct CPSLIVELINKDEVICE_API FCPSStateEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("CPSStateEvent");
 
@@ -51,7 +51,7 @@ struct FCPSStateEvent : public FCaptureEvent
 	FGetStateResponse GetStateResponse;
 };
 
-class FCPSDevice :
+class CPSLIVELINKDEVICE_API FCPSDevice :
 	public FCaptureEventSource,
 	public TSharedFromThis<FCPSDevice>
 {

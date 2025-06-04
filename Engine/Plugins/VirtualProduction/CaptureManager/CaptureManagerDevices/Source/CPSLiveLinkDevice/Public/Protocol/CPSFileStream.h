@@ -7,7 +7,7 @@
 namespace UE::CaptureManager
 {
 
-class FCPSFileStream : public UE::CaptureManager::FBaseStream
+class CPSLIVELINKDEVICE_API FCPSFileStream : public UE::CaptureManager::FBaseStream
 {
 public:
 

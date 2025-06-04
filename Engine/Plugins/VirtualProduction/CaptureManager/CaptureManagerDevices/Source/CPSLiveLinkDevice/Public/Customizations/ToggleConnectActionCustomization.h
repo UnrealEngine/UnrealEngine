@@ -11,7 +11,7 @@
 #include "ToggleConnectActionCustomization.generated.h"
 
 USTRUCT()
-struct FToggleConnectAction
+struct CPSLIVELINKDEVICE_API FToggleConnectAction
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,7 @@ struct FToggleConnectAction
 	FGuid DeviceGuid;
 };
 
-class FToggleConnectActionCustomization : public IPropertyTypeCustomization
+class CPSLIVELINKDEVICE_API FToggleConnectActionCustomization : public IPropertyTypeCustomization
 {
 public:
 

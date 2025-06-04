@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CPSDevice.h"
+#include "Protocol/CPSDevice.h"
 
 #include "Control/Messages/Constants.h"
 
