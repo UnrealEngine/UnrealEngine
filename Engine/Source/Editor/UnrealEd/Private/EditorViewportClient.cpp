@@ -4372,12 +4372,6 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 
 	ViewFamily.EngineShowFlags = UseEngineShowFlags;
 
-	// Set the view hit proxies flag as early as possible so that view extensions can check whether they render 
-	if (Canvas->IsHitTesting())
-	{
-		ViewFamily.EngineShowFlags.SetHitProxies(1);
-	}
-
 	ViewFamily.bIsHDR = Viewport->IsHDRViewport();
 	
 	// The view is in focus if it is currently in editing
@@ -4428,6 +4422,12 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	if (GLandscapeEditModeActive && GetDefault<ULandscapeSettings>()->ShouldDisableTemporalAntiAliasingInLandscapeMode())
 	{
 		ViewFamily.EngineShowFlags.SetTemporalAA(false);
+	}
+
+	// Set the view hit proxies flag as early as possible (but after EngineShowFlagOverride) so that view extensions can check whether they render in the hit proxy pass in SetupView
+	if (Canvas->IsHitTesting())
+	{
+		ViewFamily.EngineShowFlags.SetHitProxies(1);
 	}
 
 	// Setup the screen percentage and upscaling method for the view family.
