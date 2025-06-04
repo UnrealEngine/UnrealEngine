@@ -730,10 +730,10 @@ namespace UnrealBuildTool
 
 			// Determine the last time the action was run based on the write times of its produced files.
 			DateTimeOffset LastExecutionTimeUtc = DateTimeOffset.MaxValue;
+			string NewProducingAttributes = $"{RootAction.CommandPath.FullName} {RootAction.CommandArguments} (ver {RootAction.CommandVersion})";
 			foreach (FileItem ProducedItem in RootAction.ProducedItems)
 			{
 				// Check if the command-line of the action previously used to produce the item is outdated.
-				string NewProducingAttributes = $"{RootAction.CommandPath.FullName} {RootAction.CommandArguments} (ver {RootAction.CommandVersion})";
 				if (ActionHistory.UpdateProducingAttributes(ProducedItem, NewProducingAttributes, Logger) && RootAction.bUseActionHistory)
 				{
 					if (ProducedItem.Exists)

@@ -1941,7 +1941,7 @@ namespace UnrealBuildTool
 
 			if (Target.bAllowUbaCompression)
 			{
-				BaseCompileAction.ToolChainVersion = $"{BaseCompileAction.ToolChainVersion} Compressed";
+				BaseCompileAction.CompilerVersion = $"{BaseCompileAction.CompilerVersion} Compressed";
 			}
 
 			// Calculate cache bucket. We want to use as few buckets as possible per build but we also
@@ -2796,6 +2796,10 @@ namespace UnrealBuildTool
 			CompileAction.CommandPath = BuildHostPlatform.Current.Shell;
 			CompileAction.CommandArguments = $"/C \"{BatchFile}\"";
 			CompileAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
+			if (Target.bAllowUbaCompression)
+			{
+				CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";
+			}
 			CompileAction.bShouldOutputStatusDescription = false;
 			CompileAction.bCanExecuteRemotely = false; // Incompatible with remote distribution
 			CompileAction.RootPaths = CompileEnvironment.RootPaths;
@@ -3218,7 +3222,8 @@ namespace UnrealBuildTool
 				LinkAction.CommandPath = EnvVars.LinkerPath;
 				LinkAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
 			}
-			LinkAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
+
+			LinkAction.CommandVersion = EnvVars.Compiler.IsMSVC() ? EnvVars.CompilerVersion.ToString() : $"{EnvVars.Compiler} {EnvVars.CompilerVersion} MSVC {EnvVars.ToolChainVersion}";
 			LinkAction.ProducedItems.UnionWith(ProducedItems);
 			LinkAction.PrerequisiteItems.UnionWith(PrerequisiteItems);
 			LinkAction.StatusDescription = Path.GetFileName(OutputFile.AbsolutePath);

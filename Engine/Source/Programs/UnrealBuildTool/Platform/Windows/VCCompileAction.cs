@@ -48,6 +48,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version of the compiler being used
 		/// </summary>
+		public string CompilerVersion { get; set; }
+
+		/// <summary>
+		/// The version of the toolchain being used (if the compiler is not MSVC)
+		/// </summary>
 		public string ToolChainVersion { get; set; }
 
 		/// <summary>
@@ -369,7 +374,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		string IExternalAction.CommandVersion => ToolChainVersion;
+		string IExternalAction.CommandVersion => CompilerType.IsMSVC() ? CompilerVersion : $"{CompilerType} {CompilerVersion} MSVC {ToolChainVersion}";
 
 		#endregion
 
@@ -381,6 +386,7 @@ namespace UnrealBuildTool
 		{
 			CompilerExe = FileItem.GetItemByFileReference(Environment.CompilerPath);
 			CompilerType = Environment.Compiler;
+			CompilerVersion = Environment.CompilerVersion.ToString();
 			ToolChainVersion = Environment.ToolChainVersion.ToString();
 
 			RootPaths = new();
@@ -396,6 +402,7 @@ namespace UnrealBuildTool
 			ArtifactMode = InAction.ArtifactMode;
 			CompilerExe = InAction.CompilerExe;
 			CompilerType = InAction.CompilerType;
+			CompilerVersion = InAction.CompilerVersion;
 			ToolChainVersion = InAction.ToolChainVersion;
 			SourceFile = InAction.SourceFile;
 			ObjectFile = InAction.ObjectFile;
@@ -443,6 +450,7 @@ namespace UnrealBuildTool
 			ArtifactMode = (ArtifactMode)Reader.ReadByte();
 			CompilerExe = Reader.ReadFileItem()!;
 			CompilerType = (WindowsCompiler)Reader.ReadInt();
+			CompilerVersion = Reader.ReadString()!;
 			ToolChainVersion = Reader.ReadString()!;
 			SourceFile = Reader.ReadFileItem();
 			ObjectFile = Reader.ReadFileItem();
