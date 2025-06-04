@@ -29,6 +29,7 @@
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Transform/TransformConstraintUtil.h"
+#include "EditMode/ControlRigEditMode.h"
 
 class UControlRig;
 
@@ -109,8 +110,7 @@ namespace AIE
 			while (Parent)
 			{
 				TArray<USkeletalMeshComponent*> MeshComps;
-				Parent->GetComponents(MeshComps, true);
-
+				Parent->GetComponents(MeshComps, true);	
 				for (USkeletalMeshComponent* MeshComp : MeshComps)
 				{
 					MeshComp->TickAnimation(0.0f, false);
@@ -189,11 +189,43 @@ namespace AIE
 		}
 		OutTransform = ControlRig->GetControlGlobalTransform(ControlName) * ParentTransform;
 		return true;
+
 	}
 
+	bool FEvalHelpers::EvaluateSequencer(UWorld* World, ISequencer* Sequencer, const TSet<const UMovieSceneTrack*>& RelevantTracks)
+	{
+		if (World == nullptr || Sequencer == nullptr || Sequencer->GetFocusedMovieSceneSequence() == nullptr
+			|| Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene() == nullptr)
+		{
+			return false;
+		}
+		const FQualifiedFrameTime QFrameTime = Sequencer->GetGlobalTime();
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(QFrameTime.Time, QFrameTime.Rate), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		//have no way to just evaluate specific tracks in Sequencer so do all of them.
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+		Controller.EvaluateAllConstraints();
+
+		for (const UMovieSceneTrack* Track : RelevantTracks)
+		{
+			if (const UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
+			{
+				if (UControlRig* ControlRig = CRTrack->GetControlRig())
+				{
+					ControlRig->Evaluate_AnyThread();
+					if (ControlRig->GetObjectBinding())
+					{
+						ControlRig->EvaluateSkeletalMeshComponent(0.0);
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+
 	bool FEvalHelpers::CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const UE::AIE::FFrameTimeByIndex& FrameTimeByIndex,
-		const TArray<int32>& Indices, TArray<UE::AIE::FActorAndWorldTransforms>& Actors, TMap<UControlRig*, UE::AIE::FControlRigAndWorldTransforms>& ControlRigs,
-		const TSet<const UMovieSceneTrack*>& DependentTracks)
+		const TArray<int32>& Indices, TArray<UE::AIE::FActorAndWorldTransforms>& Actors, TMap<UControlRig*, UE::AIE::FControlRigAndWorldTransforms>& ControlRigs)
 	{
 		if (World == nullptr || Sequencer == nullptr || Sequencer->GetFocusedMovieSceneSequence() == nullptr
 			|| Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene() == nullptr)
@@ -208,9 +240,8 @@ namespace AIE
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 
-
 		TSet<UControlRig*> ControlsToRevalaute;
-		
+		FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
 		for (int32 Index : Indices)
 		{
 			const FFrameNumber FrameNumber = FrameTimeByIndex.CalculateFrame(Index);
@@ -252,25 +283,6 @@ namespace AIE
 							FTransform& Transform = Pair.Value->Transforms[Index];
 							GetControlRigWorldTransform(ControlRig, Pair.Key, ParentTransform, Transform);
 						}
-					}
-				}
-			}
-		}
-		
-		Sequencer->ForceEvaluate();
-		//we now need to make sure the control rigs are back up to date.
-		//we do this by going through the control rig tracks that the actors/rigs are dependent up
-
-		for (const UMovieSceneTrack* Track : DependentTracks)
-		{
-			if (const UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
-			{
-				if (UControlRig* ControlRig = CRTrack->GetControlRig())
-				{
-					ControlRig->Evaluate_AnyThread();
-					if (ControlRig->GetObjectBinding())
-					{
-						ControlRig->EvaluateSkeletalMeshComponent(0.0);
 					}
 				}
 			}
@@ -429,6 +441,7 @@ namespace AIE
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(Actor->GetWorld());
 		TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 		const bool bhasContraint = TransformSection->GetConstraintsChannels().Num() > 0;
+		FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
 
 		for (int32 Index = 0; Index < Frames.Num(); ++Index)
 		{

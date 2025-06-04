@@ -56,7 +56,7 @@ struct  FFrameTimeByIndex
 		FrameStep(InFrameStep)
 	{
 		//make sure end frame falls on frame step 
-		NumFrames = (InEndFrame.Value - StartFrame.Value) / (FrameStep.Value);
+		NumFrames = (InEndFrame.Value - StartFrame.Value) / (FrameStep.Value) + 1;
 		EndFrame.Value = StartFrame.Value + (NumFrames * FrameStep.Value);
 	};
 
@@ -80,6 +80,19 @@ struct  FFrameTimeByIndex
 			return NumFrames - 1;
 		}
 		return INDEX_NONE;
+	}
+	TArray<int32> GetFullIndexArray() const
+	{
+		TArray<int32> IndexArray;
+		if (NumFrames > 0)
+		{
+			IndexArray.SetNum(NumFrames);
+			for (int32 Index = 0; Index < NumFrames; ++Index)
+			{
+				IndexArray[Index] = Index;
+			}
+		}
+		return IndexArray;
 	}
 };
 
@@ -114,6 +127,19 @@ struct FActorAndWorldTransforms
 	FActorForWorldTransforms Actor;
 	TSharedPtr<FArrayOfTransforms> WorldTransforms;
 	TSharedPtr<FArrayOfTransforms> ParentTransforms;
+
+	void MakeCopy(FActorAndWorldTransforms& OutCopy) const
+	{
+		OutCopy.Actor = Actor;
+		OutCopy.WorldTransforms = MakeShared<FArrayOfTransforms>();
+		OutCopy.ParentTransforms = MakeShared<FArrayOfTransforms>();
+		if (WorldTransforms.IsValid())
+		{
+			OutCopy.SetNumOfTransforms(WorldTransforms->Num());
+		}
+	}
+
+
 	void SetNumOfTransforms(int32 Num)
 	{
 		if (WorldTransforms)
@@ -154,9 +180,25 @@ struct FControlRigAndWorldTransforms
 		}
 	}
 
+	void MakeCopy(FControlRigAndWorldTransforms& OutCopy) const
+	{
+		OutCopy.ControlRig = ControlRig;
+		OutCopy.ParentTransforms = MakeShared<FArrayOfTransforms>();
+		for (const TPair<FName, TSharedPtr<FArrayOfTransforms>>& Pair : ControlAndWorldTransforms)
+		{
+			TSharedPtr<FArrayOfTransforms> SharedPtr = MakeShared<FArrayOfTransforms>();
+			OutCopy.AddWorldTransform(Pair.Key, SharedPtr);
+		}
+		if (ParentTransforms.IsValid())
+		{
+			OutCopy.SetNumOfTransforms(ParentTransforms->Num());
+		}
+	}
+
 	TWeakObjectPtr<UControlRig> ControlRig;
 	TSharedPtr<FArrayOfTransforms > ParentTransforms;
 	TMap<FName, TSharedPtr<FArrayOfTransforms>> ControlAndWorldTransforms; //one for each control in the FControlRigAndWorldTransform
+
 };
 
 struct FSetTransformHelpers
@@ -178,7 +220,7 @@ struct FSetTransformHelpers
 struct FSequencerTransformDependencies
 {
 	//Get the list of tracks in the moviescene with this binding that may effect the final transform of something in the binding.
-	//Currently it will return a set of trnasform, control rig, attachment, path and  skeletal anim tracks.
+	//Currently it will return a set of transform, control rig, attachment, path and  skeletal anim tracks.
 	static UE_API TArray<UMovieSceneTrack*> GetTransformAffectingTracks(UMovieScene* InMovieScene, const FMovieSceneBinding& Binding);
 
 	//Main function to calculate the dependencies for an actor and a set of tracks under that actor
@@ -209,8 +251,10 @@ struct FEvalHelpers
 {
 	//The main evaluation function to use a sparse set of times and caclculate their world transforms for a set of sequencer actors/control rigs.
 	static UE_API bool CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const FFrameTimeByIndex& FrameTimeByIndex,
-		const TArray<int32>& Indices, TArray<FActorAndWorldTransforms>& Actors, TMap<UControlRig*, FControlRigAndWorldTransforms>& ControlRigs,
-		const TSet<const UMovieSceneTrack*>& DependentTracks);
+		const TArray<int32>& Indices, TArray<FActorAndWorldTransforms>& Actors, TMap<UControlRig*, FControlRigAndWorldTransforms>& ControlRigs);
+
+	//Evaluate sequencer for the relevant tracks, making sure depencencies such as constraints and control rigs also tick
+	static UE_API bool EvaluateSequencer(UWorld* World, ISequencer* Sequencer, const TSet<const UMovieSceneTrack*>& RelevantTracks);
 };
 
 

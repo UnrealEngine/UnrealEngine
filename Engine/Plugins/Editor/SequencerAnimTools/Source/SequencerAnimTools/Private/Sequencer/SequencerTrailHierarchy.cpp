@@ -439,9 +439,9 @@ void FSequencerTrailHierarchy::EvaluateSequencerAndSetTransforms()
 				if (IndicesToCalcluate.Num() > 0)
 				{
 					UE::AIE::FEvalHelpers::CalculateWorldTransforms(World, SequencerPtr.Get(), CurrentFramesInfo.CurrentFrameTimes,
-						IndicesToCalcluate, EvaluatingActors, EvaluatingControlRigs, DependentTracks);
+						IndicesToCalcluate, EvaluatingActors, EvaluatingControlRigs);
+					UE::AIE::FEvalHelpers::EvaluateSequencer(World, SequencerPtr.Get(), DependentTracks);
 				}
-
 			}
 			
 			const TRange<FFrameNumber> Range = TickEvalRange;
