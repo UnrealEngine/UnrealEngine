@@ -3,7 +3,6 @@
 #include "Sound/SoundConcurrency.h"
 
 #include "AudioDevice.h"
-#include "Serialization/CustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundConcurrency)
 
@@ -24,29 +23,9 @@ FAutoConsoleVariableRef CVarConcurrencyMinDistanceDelta(
 	TEXT("Minimum distance delta a sound needs to be to determine if it's further away from another sound.\n"),
 	ECVF_Default);
 
-struct FSoundConcurrencyCustomVersion
+
+namespace SoundConcurrency
 {
-	FSoundConcurrencyCustomVersion() = delete;
-
-	enum Type
-	{
-		BeforeCustomVersionWasAdded = 0,
-		PlatformMaxCount,
-		VersionPlusOne,
-		LatestVersion = VersionPlusOne - 1,
-	};
-
-	const static FGuid GUID;
-};
-
-const FGuid FSoundConcurrencyCustomVersion::GUID(0xC7E7583A, 0x153B4256, 0x69717191, 0xB6B066BF);
-FCustomVersionRegistration GRegisterSoundConcurrencyCustomVersion(
-	FSoundConcurrencyCustomVersion::GUID, FSoundConcurrencyCustomVersion::LatestVersion, TEXT("SoundConcurrencyCustomVersion"));
-
-namespace SoundConcurrencyPrivate
-{
-	static const int32 DefaultConcurrencyCount = 16;
-
 	void SetSoundDataTarget(const FActiveSound& ActiveSound, FConcurrencySoundData& SoundData, float InTargetVolume, float InLerpTime)
 	{
 #if UE_BUILD_SHIPPING
@@ -69,7 +48,7 @@ namespace SoundConcurrencyPrivate
 		}
 #endif // UE_BUILD_SHIPPING
 	}
-} // namespace SoundConcurrencyPrivate
+} // namespace SoundConcurrency
 
 
 USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer)
@@ -79,26 +58,33 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 
 FSoundConcurrencySettings::FSoundConcurrencySettings()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	: MaxCount(SoundConcurrencyPrivate::DefaultConcurrencyCount)
+	: MaxCount(0)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
-	PlatformMaxCount = FPerPlatformInt(SoundConcurrencyPrivate::DefaultConcurrencyCount);
+	PlatformMaxCount = FPerPlatformInt(16);
 }
+
 
 int32 FSoundConcurrencySettings::GetMaxCount() const
 {
-	if (const int32 Count = PlatformMaxCount.GetValue(); Count > 0)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (MaxCount > 0)
 	{
-		return Count;
+		return MaxCount;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	return SoundConcurrencyPrivate::DefaultConcurrencyCount;
+	return PlatformMaxCount.GetValue();
 }
 
 bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount, FName PlatformName)
 {
 	if (InMaxCount > 0)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MaxCount = 0;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		if (PlatformName.IsNone())
 		{
 			PlatformMaxCount.Default = InMaxCount;
@@ -116,14 +102,9 @@ bool FSoundConcurrencySettings::SetMaxCount(int32 InMaxCount, FName PlatformName
 	return false;
 }
 
-void FSoundConcurrencySettings::SetMaxCount(FPerPlatformInt InMaxCount)
-{
-	PlatformMaxCount = MoveTemp(InMaxCount);
-}
-
 float FSoundConcurrencySettings::GetVolumeScale() const
 {
-	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);
+	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);;
 }
 
 bool FSoundConcurrencySettings::IsEvictionSupported() const
@@ -150,50 +131,8 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 	}
 }
 
-bool FSoundConcurrencySettings::Serialize(FArchive& Ar)
+void FSoundConcurrencySettings::PostSerialize(const FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FSoundConcurrencyCustomVersion::GUID);
-
-	auto MigratePlatformMaxCount = [&]()
-	{
-		if (Ar.CustomVer(FSoundConcurrencyCustomVersion::GUID) < FSoundConcurrencyCustomVersion::PlatformMaxCount)
-		{
-			if (MaxCount != SoundConcurrencyPrivate::DefaultConcurrencyCount)
-			{
-				PlatformMaxCount.Default = MaxCount;
-				MaxCount = 0;
-			}
-
-			return true;
-		}
-
-		return false;
-	};
-
-	if (Ar.IsSaving())
-	{
-		const bool bMigrated = MigratePlatformMaxCount();
-#if WITH_EDITORONLY_DATA
-		if (bMigrated)
-		{
-			if (Ar.IsCooking())
-			{
-				UE_LOG(LogAudioConcurrency, Display, TEXT("%s - Cook Migrated MaxCount to PlatformMaxCount"), *Ar.GetArchiveName());
-			}
-		}
-#endif // WITH_EDITORONLY_DATA
-	}
-
-	UScriptStruct* const Struct = FSoundConcurrencySettings::StaticStruct();
-	check(Struct);
-	Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
-
-	if (Ar.IsLoading())
-	{
-		MigratePlatformMaxCount();
-	}
-
-	return true;
 }
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)
@@ -338,7 +277,7 @@ void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
 	if (Settings.VolumeScaleMode == EConcurrencyVolumeScaleMode::Default)
 	{
 		SoundData.Generation = ActiveSounds.Num();
-		SoundConcurrencyPrivate::SetSoundDataTarget(ActiveSound, SoundData, 1.0f, 0.0f);
+		SoundConcurrency::SetSoundDataTarget(ActiveSound, SoundData, 1.0f, 0.0f);
 	}
 
 	ActiveSounds.Add(&ActiveSound);
@@ -375,7 +314,7 @@ void FConcurrencyGroup::RemoveActiveSound(FActiveSound& ActiveSound)
 		{
 			const float GenerationDelta = static_cast<float>(ActiveSounds.Num() - OtherSoundData.Generation) - 1.0f;
 			const float NewTargetVolume = FMath::Clamp(FMath::Pow(Settings.GetVolumeScale(), GenerationDelta), 0.0f, 1.0f);
-			SoundConcurrencyPrivate::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleReleaseTime);
+			SoundConcurrency::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleReleaseTime);
 		}
 	}
 }
@@ -454,7 +393,7 @@ void FConcurrencyGroup::UpdateGeneration(FActiveSound* NewActiveSound)
 
 			if (!FMath::IsNearlyEqual(AttackTime, SoundData->GetLerpTime()) || !FMath::IsNearlyEqual(SoundData->GetTargetVolume(), NewTargetVolume, ConcurrencyMinVolumeScaleCVar))
 			{
-				SoundConcurrencyPrivate::SetSoundDataTarget(*ActiveSound, *SoundData, NewTargetVolume, AttackTime);
+				SoundConcurrency::SetSoundDataTarget(*ActiveSound, *SoundData, NewTargetVolume, AttackTime);
 			}
 		}
 	}
@@ -972,7 +911,7 @@ FActiveSound* FSoundConcurrencyManager::CreateAndEvictActiveSounds(const FActive
 						continue;
 					}
 
-					SoundConcurrencyPrivate::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleAttackTime);
+					SoundConcurrency::SetSoundDataTarget(*OtherSound, OtherSoundData, NewTargetVolume, Settings.VolumeScaleAttackTime);
 				}
 			}
 		}
