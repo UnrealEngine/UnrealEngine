@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using Amazon.Extensions.NETCore.Setup;
 using Amazon.SimpleSystemsManagement;
 using Amazon.SimpleSystemsManagement.Model;
 
@@ -19,10 +18,9 @@ namespace HordeServer.Secrets.Providers
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public AwsParameterStoreSecretProvider()
+		public AwsParameterStoreSecretProvider(IAmazonSimpleSystemsManagement systemsManagement)
 		{
-			AWSOptions awsOptions = new AWSOptions();
-			_systemsManagement = awsOptions.CreateServiceClient<IAmazonSimpleSystemsManagement>();
+			_systemsManagement = systemsManagement;
 		}
 
 		/// <inheritdoc/>

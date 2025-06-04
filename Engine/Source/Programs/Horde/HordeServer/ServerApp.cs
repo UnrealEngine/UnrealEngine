@@ -391,6 +391,9 @@ namespace HordeServer
 			KeyValuePair.Create("Horde:ComputeTunnelAddress", "Horde:Plugins:Compute:ComputeTunnelAddress"),
 			KeyValuePair.Create("Horde:WithAws", "Horde:Plugins:Compute:WithAws"),
 
+			// Secrets plugin
+			KeyValuePair.Create("Horde:WithAws", "Horde:Plugins:Secrets:WithAws"),
+
 			// Storage plugin
 			KeyValuePair.Create("Horde:BundleCacheDir", "Horde:Plugins:Storage:BundleCacheDir"),
 			KeyValuePair.Create("Horde:BundleCacheSize", "Horde:Plugins:Storage:BundleCacheSize"),

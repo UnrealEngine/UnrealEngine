@@ -76,9 +76,25 @@ An example secret may be configured as follows:
 
 Secrets are queried from the external provider when requested by a user, and are not cached by Horde.
 
-Secrets from external providers that require additional options, for example HashiCorp Vault to set the endpoint and
-credentials, will use a `providerConfig` property instead of `name` property to provide the data. For example to fetch
-three secrets from HashiCorp Vault using different authentication methods:
+Secrets from external providers may require additional configuration.
+
+### AWS
+
+To use AWS Parameter Store in the [`server.json`](../Deployment/ServerSettings.md) file add the following to enable AWS
+features for this provider.
+
+   ```json
+    "plugins": {
+        "secrets": {
+            "withAws": true
+        }
+    }
+   ```
+
+### HashiCorp Vault
+
+For HashiCorp Vault to set the endpoint and credentials, will use a `providerConfig` property instead of `name` property to provide the data.
+For example to fetch three secrets from HashiCorp Vault using different authentication methods:
 
    * Use an AWS ARN to pass to AWS Security Token Service AssumeRole
    * Use AWS default credential search
