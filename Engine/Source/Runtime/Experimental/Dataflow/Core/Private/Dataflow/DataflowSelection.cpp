@@ -87,14 +87,26 @@ TArray<int32> FDataflowSelection::AsArray() const
 	return SelectionArr;
 }
 
-void FDataflowSelection::SetFromArray(const TArray<int32>& SelectionArr)
+bool FDataflowSelection::SetFromArray(const TArray<int32>& SelectionArr)
 {
 	SelectionArray.Init(false, SelectionArray.Num());
-
+	bool bSuccess = true;
 	for (int32 Elem : SelectionArr)
 	{
-		SelectionArray[Elem] = true;
+		if (SelectionArray.IsValidIndex(Elem))
+		{
+			SelectionArray[Elem] = true;
+		}
+		else
+		{
+			bSuccess = false;
+		}
 	}
+	if (!bSuccess)
+	{
+		UE_LOG(LogChaosDataflow, Warning, TEXT("FDataflowSelection::SetFromArray failed to set invalid indices."));
+	}
+	return bSuccess;
 }
 
 void FDataflowSelection::SetFromArray(const TArray<bool>& SelectionArr)
@@ -183,10 +195,10 @@ bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InC
 	return Num() == InCollection.NumElements(GroupName);
 }
 
-void FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)
+bool FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)
 {
 	Initialize(InCollection.NumElements(GroupName), false);
-	SetFromArray(InSelectionArr);
+	return SetFromArray(InSelectionArr);
 }
 
 FString FDataflowSelection::ToString()

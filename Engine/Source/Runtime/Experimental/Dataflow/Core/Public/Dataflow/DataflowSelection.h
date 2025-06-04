@@ -36,9 +36,10 @@ struct FDataflowSelection
 	DATAFLOWCORE_API TArray<int32> AsArrayValidated(const FManagedArrayCollection& InCollection) const;
 	
 	/**
-	* Sets the selection from a sparse array (it only contains the indices of the selected items)
-	*/
-	DATAFLOWCORE_API void SetFromArray(const TArray<int32>& SelectionArr);
+	 * Sets the selection from a sparse array (it only contains the indices of the selected items)
+	 * @return true if all indices were successfully set, false if some indices were invalid and could not be set
+	 */
+	DATAFLOWCORE_API bool SetFromArray(const TArray<int32>& SelectionArr);
 
 	/**
 	* Sets the selection from a dense array (it contains a true/false element for every item)
@@ -55,9 +56,10 @@ struct FDataflowSelection
 	const TBitArray<>& GetBitArray() const { return SelectionArray; };
 
 	/**
-	* Initialize from a Collection and an array
-	*/
-	DATAFLOWCORE_API void InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr);
+	 * Initialize from a Collection and an array
+	 * @return true if all indices were successfully set, false if some indices were invalid and could not be set
+	 */
+	DATAFLOWCORE_API bool InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr);
 
 	// @return true if this selection is valid for the given collection -- i.e., if the selection expects the group to have the correct number of elements
 	DATAFLOWCORE_API bool IsValidForCollection(const FManagedArrayCollection& InCollection) const;
