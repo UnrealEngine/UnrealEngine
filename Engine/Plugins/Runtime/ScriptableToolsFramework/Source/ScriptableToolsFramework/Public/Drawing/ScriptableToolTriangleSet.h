@@ -76,14 +76,18 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<UPreviewGeometry> ToolDrawableGeometry = nullptr;
 
+	UE_DEPRECATED(5.7, "Use WeakTriangleSet instead.")
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<UTriangleSetComponent> TriangleSet = nullptr;
+
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
+	TWeakObjectPtr<UTriangleSetComponent> WeakTriangleSet = nullptr;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TArray<TObjectPtr<UScriptableToolTriangle>> TriangleComponents;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
-	TArray < TObjectPtr < UScriptableToolQuad>> QuadComponents;
+	TArray<TObjectPtr<UScriptableToolQuad>> QuadComponents;
 
 };
 

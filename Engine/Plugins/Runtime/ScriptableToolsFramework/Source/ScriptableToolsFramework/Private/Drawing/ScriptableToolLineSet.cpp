@@ -9,55 +9,74 @@
 void UScriptableToolLineSet::Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry)
 {
 	FString LineSetID = FGuid::NewGuid().ToString();
-	LineSet = PreviewGeometry->AddLineSet(LineSetID);
+	WeakLineSet = PreviewGeometry->AddLineSet(LineSetID);
 }
 
 void UScriptableToolLineSet::OnTick()
 {
-	for (TObjectPtr<UScriptableToolLine> LineComponent : LineComponents)
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
 	{
-		if (LineComponent->IsDirty())
+		for (TObjectPtr<UScriptableToolLine> LineComponent : LineComponents)
 		{
-			int32 LineID = LineComponent->GetLineID();
-			FRenderableLine LineDescription = LineComponent->GenerateLineDescription();
+			if (LineComponent->IsDirty())
+			{
+				int32 LineID = LineComponent->GetLineID();
+				FRenderableLine LineDescription = LineComponent->GenerateLineDescription();
 
-			LineSet->SetLineStart(LineID, LineDescription.Start);
-			LineSet->SetLineEnd(LineID, LineDescription.End);
-			LineSet->SetLineColor(LineID, LineDescription.Color);
-			LineSet->SetLineThickness(LineID, LineDescription.Thickness);
+				ResolvedLineSet->SetLineStart(LineID, LineDescription.Start);
+				ResolvedLineSet->SetLineEnd(LineID, LineDescription.End);
+				ResolvedLineSet->SetLineColor(LineID, LineDescription.Color);
+				ResolvedLineSet->SetLineThickness(LineID, LineDescription.Thickness);
+			}
 		}
 	}
 }
 
 UScriptableToolLine* UScriptableToolLineSet::AddLine()
 {
-	LineComponents.Add(NewObject<UScriptableToolLine>(this));
-	UScriptableToolLine* NewLine = LineComponents.Last();
-	NewLine->SetLineID(LineSet->AddLine(NewLine->GenerateLineDescription()));
+	UScriptableToolLine* NewLine = nullptr;
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
+	{
+		LineComponents.Add(NewObject<UScriptableToolLine>(this));
+		NewLine = LineComponents.Last();
+		NewLine->SetLineID(ResolvedLineSet->AddLine(NewLine->GenerateLineDescription()));
+	}
 	return NewLine;
 }
 
 void UScriptableToolLineSet::RemoveLine(UScriptableToolLine* Line)
 {
-	if (ensure(Line))
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
 	{
-		LineSet->RemoveLine(Line->GetLineID());
-		LineComponents.Remove(Line);
+		if (ensure(Line))
+		{
+			ResolvedLineSet->RemoveLine(Line->GetLineID());
+			LineComponents.Remove(Line);
+		}
 	}
 }
 
 void UScriptableToolLineSet::RemoveAllLines()
 {
-	LineSet->Clear();
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
+	{
+		ResolvedLineSet->Clear();
+	}
 	LineComponents.Empty();
 }
 
 void UScriptableToolLineSet::SetAllLinesColor(FColor Color)
 {
-	LineSet->SetAllLinesColor(Color);
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
+	{
+		ResolvedLineSet->SetAllLinesColor(Color);
+	}
 }
 
 void UScriptableToolLineSet::SetAllLinesThickness(float Thickness)
 {
-	LineSet->SetAllLinesThickness(Thickness);
+	if (ULineSetComponent* ResolvedLineSet = WeakLineSet.Get())
+	{
+		ResolvedLineSet->SetAllLinesThickness(Thickness);
+	}
 }

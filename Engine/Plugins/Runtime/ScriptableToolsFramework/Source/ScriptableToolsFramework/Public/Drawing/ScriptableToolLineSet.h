@@ -63,8 +63,12 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<UPreviewGeometry> ToolDrawableGeometry = nullptr;
 
+	UE_DEPRECATED(5.7, "Use WeakLineSet instead.")
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<ULineSetComponent> LineSet = nullptr;
+
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
+	TWeakObjectPtr<ULineSetComponent> WeakLineSet = nullptr;
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TArray<TObjectPtr<UScriptableToolLine>> LineComponents;

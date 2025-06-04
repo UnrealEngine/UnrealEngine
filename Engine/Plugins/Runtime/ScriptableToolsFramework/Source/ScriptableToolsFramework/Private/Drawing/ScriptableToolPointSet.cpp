@@ -9,54 +9,73 @@
 void UScriptableToolPointSet::Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry)
 {
 	FString PointSetID = FGuid::NewGuid().ToString();
-	PointSet = PreviewGeometry->AddPointSet(PointSetID);
+	WeakPointSet = PreviewGeometry->AddPointSet(PointSetID);
 }
 
 void UScriptableToolPointSet::OnTick()
 {
-	for (TObjectPtr<UScriptableToolPoint> PointComponent : PointComponents)
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
 	{
-		if (PointComponent->IsDirty())
+		for (TObjectPtr<UScriptableToolPoint> PointComponent : PointComponents)
 		{
-			int32 PointID = PointComponent->GetPointID();
-			FRenderablePoint PointDescription = PointComponent->GeneratePointDescription();
+			if (PointComponent->IsDirty())
+			{
+				int32 PointID = PointComponent->GetPointID();
+				FRenderablePoint PointDescription = PointComponent->GeneratePointDescription();
 
-			PointSet->SetPointPosition(PointID, PointDescription.Position);			
-			PointSet->SetPointColor(PointID, PointDescription.Color);
-			PointSet->SetPointSize(PointID, PointDescription.Size);
+				ResolvedPointSet->SetPointPosition(PointID, PointDescription.Position);			
+				ResolvedPointSet->SetPointColor(PointID, PointDescription.Color);
+				ResolvedPointSet->SetPointSize(PointID, PointDescription.Size);
+			}
 		}
 	}
 }
 
 UScriptableToolPoint* UScriptableToolPointSet::AddPoint()
 {
-	PointComponents.Add(NewObject<UScriptableToolPoint>(this));
-	UScriptableToolPoint* NewPoint = PointComponents.Last();
-	NewPoint->SetPointID(PointSet->AddPoint(NewPoint->GeneratePointDescription()));
+	UScriptableToolPoint* NewPoint = nullptr;
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
+	{
+		PointComponents.Add(NewObject<UScriptableToolPoint>(this));
+		NewPoint = PointComponents.Last();
+		NewPoint->SetPointID(ResolvedPointSet->AddPoint(NewPoint->GeneratePointDescription()));
+	}
 	return NewPoint;
 }
 
 void UScriptableToolPointSet::RemovePoint(UScriptableToolPoint* Point)
 {
-	if (ensure(Point))
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
 	{
-		PointSet->RemovePoint(Point->GetPointID());
-		PointComponents.Remove(Point);
+		if (ensure(Point))
+		{
+			ResolvedPointSet->RemovePoint(Point->GetPointID());
+			PointComponents.Remove(Point);
+		}
 	}
 }
 
 void UScriptableToolPointSet::RemoveAllPoints()
 {
-	PointSet->Clear();
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
+	{
+		ResolvedPointSet->Clear();
+	}
 	PointComponents.Empty();
 }
 
 void UScriptableToolPointSet::SetAllPointsColor(FColor Color)
 {
-	PointSet->SetAllPointsColor(Color);
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
+	{
+		ResolvedPointSet->SetAllPointsColor(Color);
+	}
 }
 
 void UScriptableToolPointSet::SetAllPointsSize(float Size)
 {
-	PointSet->SetAllPointsSize(Size);
+	if (UPointSetComponent* ResolvedPointSet = WeakPointSet.Get())
+	{
+		ResolvedPointSet->SetAllPointsSize(Size);
+	}
 }

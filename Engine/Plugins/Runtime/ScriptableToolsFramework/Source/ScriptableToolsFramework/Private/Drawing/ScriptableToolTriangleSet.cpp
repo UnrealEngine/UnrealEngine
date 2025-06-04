@@ -9,97 +9,122 @@
 void UScriptableToolTriangleSet::Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry)
 {
 	FString TriangleSetID = FGuid::NewGuid().ToString();
-	TriangleSet = PreviewGeometry->AddTriangleSet(TriangleSetID);
+	WeakTriangleSet = PreviewGeometry->AddTriangleSet(TriangleSetID);
 }
 
 void UScriptableToolTriangleSet::OnTick()
 {
-	for (TObjectPtr<UScriptableToolTriangle> TriangleComponent : TriangleComponents)
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
 	{
-		if (TriangleComponent->IsDirty())
+		for (TObjectPtr<UScriptableToolTriangle> TriangleComponent : TriangleComponents)
 		{
-			int32 TriangleID = TriangleComponent->GetTriangleID();
-			FRenderableTriangle TriangleDescription = TriangleComponent->GenerateTriangleDescription();
+			if (TriangleComponent->IsDirty())
+			{
+				int32 TriangleID = TriangleComponent->GetTriangleID();
+				FRenderableTriangle TriangleDescription = TriangleComponent->GenerateTriangleDescription();
 
-			TriangleSet->RemoveTriangle(TriangleID);
-			TriangleSet->InsertTriangle(TriangleID, TriangleDescription);
+				ResolvedTriangleSet->RemoveTriangle(TriangleID);
+				ResolvedTriangleSet->InsertTriangle(TriangleID, TriangleDescription);
+			}
 		}
-	}
 
-	for (TObjectPtr<UScriptableToolQuad> QuadComponent : QuadComponents)
-	{
-		if (QuadComponent->IsDirty())
+		for (TObjectPtr<UScriptableToolQuad> QuadComponent : QuadComponents)
 		{
-			int32 TriangleAID = QuadComponent->GetTriangleAID();
-			int32 TriangleBID = QuadComponent->GetTriangleBID();
+			if (QuadComponent->IsDirty())
+			{
+				int32 TriangleAID = QuadComponent->GetTriangleAID();
+				int32 TriangleBID = QuadComponent->GetTriangleBID();
 
-			TPair<FRenderableTriangle, FRenderableTriangle> TriangleDescriptions = QuadComponent->GenerateQuadDescription();
+				TPair<FRenderableTriangle, FRenderableTriangle> TriangleDescriptions = QuadComponent->GenerateQuadDescription();
 
-			TriangleSet->RemoveTriangle(TriangleAID);
-			TriangleSet->InsertTriangle(TriangleAID, TriangleDescriptions.Key);
-			TriangleSet->RemoveTriangle(TriangleBID);
-			TriangleSet->InsertTriangle(TriangleBID, TriangleDescriptions.Value);
+				ResolvedTriangleSet->RemoveTriangle(TriangleAID);
+				ResolvedTriangleSet->InsertTriangle(TriangleAID, TriangleDescriptions.Key);
+				ResolvedTriangleSet->RemoveTriangle(TriangleBID);
+				ResolvedTriangleSet->InsertTriangle(TriangleBID, TriangleDescriptions.Value);
 
+			}
 		}
 	}
 }
 
 UScriptableToolTriangle* UScriptableToolTriangleSet::AddTriangle()
 {
-	TriangleComponents.Add(NewObject<UScriptableToolTriangle>(this));
-	UScriptableToolTriangle* NewTriangle = TriangleComponents.Last();
-	NewTriangle->SetTriangleID(TriangleSet->AddTriangle(NewTriangle->GenerateTriangleDescription()));
+	UScriptableToolTriangle* NewTriangle = nullptr;
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
+	{
+		TriangleComponents.Add(NewObject<UScriptableToolTriangle>(this));
+		NewTriangle = TriangleComponents.Last();
+		NewTriangle->SetTriangleID(ResolvedTriangleSet->AddTriangle(NewTriangle->GenerateTriangleDescription()));
+	}
 	return NewTriangle;
 }
 
 UScriptableToolQuad* UScriptableToolTriangleSet::AddQuad()
 {
-	QuadComponents.Add(NewObject<UScriptableToolQuad>(this));
-	UScriptableToolQuad* NewQuad = QuadComponents.Last();
+	UScriptableToolQuad* NewQuad = nullptr;
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
+	{
+		QuadComponents.Add(NewObject<UScriptableToolQuad>(this));
+		NewQuad = QuadComponents.Last();
 
-	TPair<FRenderableTriangle, FRenderableTriangle> TriDescriptions = NewQuad->GenerateQuadDescription();
+		TPair<FRenderableTriangle, FRenderableTriangle> TriDescriptions = NewQuad->GenerateQuadDescription();
 
-	int32 TriAID = TriangleSet->AddTriangle(TriDescriptions.Key);
-	int32 TriBID = TriangleSet->AddTriangle(TriDescriptions.Value);
+		int32 TriAID = ResolvedTriangleSet->AddTriangle(TriDescriptions.Key);
+		int32 TriBID = ResolvedTriangleSet->AddTriangle(TriDescriptions.Value);
 
-	NewQuad->SetTriangleAID(TriAID);
-	NewQuad->SetTriangleBID(TriBID);
-
+		NewQuad->SetTriangleAID(TriAID);
+		NewQuad->SetTriangleBID(TriBID);
+	}
 	return NewQuad;
 }
 
 void UScriptableToolTriangleSet::RemoveTriangle(UScriptableToolTriangle* Triangle)
 {
-	if (ensure(Triangle))
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
 	{
-		TriangleSet->RemoveTriangle(Triangle->GetTriangleID());
-		TriangleComponents.Remove(Triangle);
+		if (ensure(Triangle))
+		{
+			ResolvedTriangleSet->RemoveTriangle(Triangle->GetTriangleID());
+			TriangleComponents.Remove(Triangle);
+		}
 	}
 }
 
 void UScriptableToolTriangleSet::RemoveQuad(UScriptableToolQuad* Quad)
 {
-	if (ensure(Quad))
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
 	{
-		TriangleSet->RemoveTriangle(Quad->GetTriangleAID());
-		TriangleSet->RemoveTriangle(Quad->GetTriangleBID());
-		QuadComponents.Remove(Quad);
+		if (ensure(Quad))
+		{
+			ResolvedTriangleSet->RemoveTriangle(Quad->GetTriangleAID());
+			ResolvedTriangleSet->RemoveTriangle(Quad->GetTriangleBID());
+			QuadComponents.Remove(Quad);
+		}
 	}
 }
 
 
 void UScriptableToolTriangleSet::RemoveAllFaces()
 {
-	TriangleSet->Clear();
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
+	{
+		ResolvedTriangleSet->Clear();
+	}
 	TriangleComponents.Empty();
 }
 
 void UScriptableToolTriangleSet::SetAllTrianglesColor(FColor Color)
 {
-	TriangleSet->SetAllTrianglesColor(Color);
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
+	{
+		ResolvedTriangleSet->SetAllTrianglesColor(Color);
+	}
 }
 
 void UScriptableToolTriangleSet::SetAllTrianglesMaterial(UMaterialInterface* Material)
 {
-	TriangleSet->SetAllTrianglesMaterial(Material);
+	if (UTriangleSetComponent* ResolvedTriangleSet = WeakTriangleSet.Get())
+	{
+		ResolvedTriangleSet->SetAllTrianglesMaterial(Material);
+	}
 }
