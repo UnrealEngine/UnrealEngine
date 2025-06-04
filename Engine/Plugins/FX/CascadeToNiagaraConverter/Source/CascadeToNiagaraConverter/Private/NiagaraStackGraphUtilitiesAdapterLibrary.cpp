@@ -115,6 +115,8 @@ FName UFXConverterUtilitiesLibrary::GetNiagaraScriptInputTypeName(ENiagaraScript
 		return FNiagaraTypeDefinition::GetVec4Def().GetFName();
 	case ENiagaraScriptInputType::LinearColor:
 		return FNiagaraTypeDefinition::GetColorDef().GetFName();
+	case ENiagaraScriptInputType::Matrix:
+		return FNiagaraTypeDefinition::GetMatrix4Def().GetFName();
 	case ENiagaraScriptInputType::Quaternion:
 		return FNiagaraTypeDefinition::GetQuatDef().GetFName();
 	case ENiagaraScriptInputType::Bool:
@@ -239,8 +241,28 @@ UNiagaraScriptConversionContext* UFXConverterUtilitiesLibrary::CreateScriptConte
 	return ScriptContext;
 }
 
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputLinkedEnum(const FString& ParameterNameString, const FString& UserDefinedEnumAssetPath)
+{
+	UUserDefinedEnum* UserDefinedEnum = LoadObject<UUserDefinedEnum>(nullptr, *UserDefinedEnumAssetPath);
+	if (UserDefinedEnum == nullptr)
+	{
+		return nullptr;
+	}
+
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateEnumLinkedValueInput(GetTransientPackage(), FName(), false, false, UserDefinedEnum, FName(ParameterNameString));
+	if (NewInput != nullptr)
+	{
+		UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+		Input->Init(NewInput, ENiagaraScriptInputType::Enum, NewInput->GetTypeDef());
+		return Input;
+	}
+	return nullptr;
+}
+
 UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputLinkedParameter(FString ParameterNameString, ENiagaraScriptInputType InputType)
 {
+	ensureMsgf(InputType != ENiagaraScriptInputType::Enum, TEXT("Use CreateEnumLinkedValueInput for Enum linked parameters"));
+
 	const FName InputTypeName = GetNiagaraScriptInputTypeName(InputType);
 	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateLinkedValueInput(GetTransientPackage(), FName(), InputTypeName, false, false, FName(ParameterNameString));
 	const FNiagaraTypeDefinition& TargetTypeDef = UNiagaraClipboardEditorScriptingUtilities::GetRegisteredTypeDefinitionByName(InputTypeName);
@@ -268,12 +290,48 @@ UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScript
 	return Input;
 }
 
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputLinearColor(FLinearColor Value)
+{
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateColorLocalValueInput(GetTransientPackage(), FName(), false, false, Value);
+	const FNiagaraTypeDefinition& TargetTypeDef = FNiagaraTypeDefinition::GetColorDef();
+	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+	Input->Init(NewInput, ENiagaraScriptInputType::LinearColor, TargetTypeDef);
+	return Input;
+}
+
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputMatrix(FMatrix44f Value)
+{
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateMatrixLocalValueInput(GetTransientPackage(), FName(), false, false, Value);
+	const FNiagaraTypeDefinition& TargetTypeDef = FNiagaraTypeDefinition::GetMatrix4Def();
+	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+	Input->Init(NewInput, ENiagaraScriptInputType::Matrix, TargetTypeDef);
+	return Input;
+}
+
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputQuat(FQuat4f Value)
+{
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateQuatLocalValueInput(GetTransientPackage(), FName(), false, false, Value);
+	const FNiagaraTypeDefinition& TargetTypeDef = FNiagaraTypeDefinition::GetQuatDef();
+	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+	Input->Init(NewInput, ENiagaraScriptInputType::Quaternion, TargetTypeDef);
+	return Input;
+}
+
 UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputVec2(FVector2D Value)
 {
 	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateVec2LocalValueInput(GetTransientPackage(), FName(), false, false, Value);
 	const FNiagaraTypeDefinition& TargetTypeDef = FNiagaraTypeDefinition::GetVec2Def();
 	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
 	Input->Init(NewInput, ENiagaraScriptInputType::Vec2, TargetTypeDef);
+	return Input;
+}
+
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputVec4(FVector4f Value)
+{
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateVec4LocalValueInput(GetTransientPackage(), FName(), false, false, Value);
+	const FNiagaraTypeDefinition& TargetTypeDef = FNiagaraTypeDefinition::GetVec4Def();
+	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+	Input->Init(NewInput, ENiagaraScriptInputType::Vec4, TargetTypeDef);
 	return Input;
 }
 

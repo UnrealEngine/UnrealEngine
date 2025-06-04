@@ -184,6 +184,7 @@ enum class ENiagaraScriptInputType : uint8
 	Vec3,
 	Vec4,
 	LinearColor,
+	Matrix,
 	Quaternion,
 	Struct,
 	Enum,
@@ -991,6 +992,9 @@ public:
 	static FAssetData CreateAssetData(FString InPath);
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputLinkedEnum(const FString& ParameterNameString, const FString& UserDefinedEnumAssetPath);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static UNiagaraScriptConversionContextInput* CreateScriptInputLinkedParameter(FString ParameterNameString, ENiagaraScriptInputType InputType);
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
@@ -1000,7 +1004,19 @@ public:
 	static UNiagaraScriptConversionContextInput* CreateScriptInputFloat(float Value);
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputLinearColor(FLinearColor Value);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputMatrix(FMatrix44f Value);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputQuat(FQuat4f Value);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static UNiagaraScriptConversionContextInput* CreateScriptInputVec2(FVector2D Value);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputVec4(FVector4f Value);
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static UNiagaraScriptConversionContextInput* CreateScriptInputVector(FVector Value);
