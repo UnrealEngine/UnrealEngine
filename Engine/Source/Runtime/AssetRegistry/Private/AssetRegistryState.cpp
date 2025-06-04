@@ -1444,6 +1444,17 @@ bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const
 		}
 	}
 
+	// If AccumulatedResults is still empty at this point, then it means that none of the above accelerated filters were set 
+	// (as they would have early returned), and so we need to run all assets through the non-accelerated filter
+	if (AccumulatedResults.IsEmpty())
+	{
+		AccumulatedResults.Reserve(CachedAssets.Num());
+		for (const FAssetData* AssetData : CachedAssets)
+		{
+			AccumulatedResults.Add(AssetData);
+		}
+	}
+
 	// Run the remaining non-accelerated filters on every element of AccumulatedResults
 
 #if WITH_ENGINE && WITH_EDITOR
