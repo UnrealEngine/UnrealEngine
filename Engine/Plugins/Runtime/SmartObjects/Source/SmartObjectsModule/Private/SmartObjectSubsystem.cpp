@@ -2075,8 +2075,6 @@ void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSm
 
 void USmartObjectSubsystem::GetAllSlots(const FSmartObjectHandle Handle, TArray<FSmartObjectSlotHandle>& OutSlots) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FilterSlots");
-
 	ExecuteOnValidatedRuntime(Handle,
 		[&OutSlots, &Handle](const FSmartObjectRuntime& SmartObjectRuntime)
 		{
