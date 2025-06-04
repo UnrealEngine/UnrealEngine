@@ -159,6 +159,10 @@ export class Dashboard {
         return user[0].value?.length ? user[0].value : undefined;
     }
 
+    get hordeAdmin():boolean {        
+        return !!this.claims?.find(c => c.type === "groups" && c.value === "app-horde-admins");
+    }
+
     get preview(): boolean {
 
         try {

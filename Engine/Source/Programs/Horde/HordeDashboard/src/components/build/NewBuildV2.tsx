@@ -160,6 +160,7 @@ class BuildOptions {
    advTargets?: string[];
 
    updateIssues?: boolean;
+   runAsScheduler?: boolean;
 
    parameters: Record<string, string> = {};
    disabledParameters: Set<string> = new Set();
@@ -1728,6 +1729,11 @@ const AdvancedPanel: React.FC = observer(() => {
       height = window.innerHeight - 360;
    }
 
+   // Run as scheduler
+   if (dashboard.hordeAdmin) {
+      height += 32;
+   }
+
    // target options for picker
    type TargetPickerItem = {
       key: string;
@@ -1767,6 +1773,14 @@ const AdvancedPanel: React.FC = observer(() => {
                      options.setChanged();
                   }} />
             </Stack>
+            {!options.readOnly && dashboard.hordeAdmin && <Stack>
+               <Checkbox key={`key_adv_run_as_scheduler_${options.currentRenderKey}`}
+                  label="Run As Scheduler"
+                  checked={options.runAsScheduler ?? false} onChange={(ev, checked) => {
+                     options.runAsScheduler = checked ?? false;
+                     options.setChanged();
+                  }} />
+            </Stack>}
             <Stack>
                <TextField key={`key_adv_job_name_${options.currentRenderKey}`} disabled={options.readOnly} spellCheck={false} defaultValue={options.advJobName} label="Job Name" onChange={(ev, newValue) => {
                   options.advJobName = newValue;
@@ -1946,7 +1960,8 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
          parameters: parameters,
          additionalArguments: additionalArgs?.length ? additionalArgs : undefined,
          targets: options.advTargets,
-         updateIssues: options.updateIssues
+         updateIssues: options.updateIssues,
+         runAsScheduler: options.runAsScheduler
       };
 
       if (typeof (options.change) === 'number') {

@@ -1145,6 +1145,9 @@ export type CreateJobRequest = {
 	/** Whether to update issues based on the outcome of this job */
 	updateIssues?: boolean;
 
+	/** Whether to run the job as the scheduler*/
+	runAsScheduler?: boolean;
+
 	/** Nodes for the new job */
 	groups?: CreateGroupRequest[];
 
