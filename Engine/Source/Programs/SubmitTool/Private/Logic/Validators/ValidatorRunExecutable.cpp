@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Modules/BuildVersion.h"

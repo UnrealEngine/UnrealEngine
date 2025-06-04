@@ -2,6 +2,7 @@
 
 #include "PackageDataValidator.h"
 
+#include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationUtilities.h"

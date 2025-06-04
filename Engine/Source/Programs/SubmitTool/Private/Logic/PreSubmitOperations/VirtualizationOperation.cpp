@@ -6,6 +6,7 @@
 #include "Configuration/Configuration.h"
 #include "Logic/Validators/ValidatorDefinition.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 
 const TCHAR* LexToString(FVirtualizationOperation::EVirtualizationErrorCode ErrorCode)

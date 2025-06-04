@@ -7,6 +7,7 @@
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
 #include "Models/ModelInterface.h"
+#include "Misc/StringOutputDevice.h"
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 

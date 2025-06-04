@@ -5,6 +5,7 @@
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
 #include "Misc/Timespan.h"
+#include "Misc/StringOutputDevice.h"
 #include "AnalyticsEventAttribute.h"
 #include "Configuration/Configuration.h"
 #include "Logic/TagService.h"
