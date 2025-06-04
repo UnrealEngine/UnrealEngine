@@ -30,6 +30,13 @@ static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
 		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
 	}
 
+#if WITH_EDITOR
+	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration(); ForcedConfig && ForcedConfig != ERHIBindlessConfiguration::Disabled)
+	{
+		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
+	}
+#endif
+
 	return ForcedFeatureLevel;
 }
 
