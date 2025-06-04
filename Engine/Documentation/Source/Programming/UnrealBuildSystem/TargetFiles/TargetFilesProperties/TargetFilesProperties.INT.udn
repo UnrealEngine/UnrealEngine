@@ -444,6 +444,8 @@ $ ThinLTOCacheDirectory (String): Directory where to put the ThinLTO cache on su
 
 $ ThinLTOCachePruningArguments (String): Arguments that will be applied to prune the ThinLTO cache on supported platforms. Arguments will only be applied if ThinLTOCacheDirectory is set.
 
+$ bThinLTODistributed (Boolean): When ThinLTO is enabled we use distributed linking if supported This can save a lot of time for large binaries
+
 $ bPGOProfile (Boolean): Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 
 $ bPGOOptimize (Boolean): Whether to optimize this build with Profile Guided Optimization (PGO).
