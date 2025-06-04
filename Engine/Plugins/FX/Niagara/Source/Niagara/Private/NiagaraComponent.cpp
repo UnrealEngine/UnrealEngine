@@ -1920,6 +1920,17 @@ void UNiagaraComponent::OnPooledReuse(UWorld* NewWorld)
 	}
 }
 
+bool UNiagaraComponent::IsActiveForUpdateContext() const
+{
+	return
+		// If we are activate and the execution state is also active (anything else means we were winding down / disabled)
+		(IsActive() && GetRequestedExecutionState() == ENiagaraExecutionState::Active) ||
+		// We were waiting on compilation / DDC request to come back
+		(bAwaitingActivationDueToNotReady && PrimaryComponentTick.IsTickFunctionEnabled()) || 
+		// We are registered with scalabilty, in which case allow it to take control
+		IsRegisteredWithScalabilityManager();
+}
+
 void UNiagaraComponent::OnRegister()
 {
 	if (IsActive() && SystemInstanceController.IsValid() == false)

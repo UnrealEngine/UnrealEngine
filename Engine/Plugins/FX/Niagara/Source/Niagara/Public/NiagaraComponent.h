@@ -275,6 +275,8 @@ public:
 
 	NIAGARA_API void OnPooledReuse(UWorld* NewWorld);
 
+	bool IsActiveForUpdateContext() const;
+
 	/*
 	Switch which asset the component is using.
 	This requires Niagara to wait for concurrent execution and the override parameter store to be synchronized with the new asset.

@@ -298,7 +298,7 @@ void FNiagaraSystemUpdateContext::AddInternal(UNiagaraComponent* Comp, bool bReI
 		}
 	}
 
-	bool bIsActive = (Comp->IsActive() && Comp->GetRequestedExecutionState() == ENiagaraExecutionState::Active) || Comp->IsRegisteredWithScalabilityManager();
+	const bool bIsActive = Comp->IsActiveForUpdateContext();
 
 	if (bDestroyOnAdd)
 	{
