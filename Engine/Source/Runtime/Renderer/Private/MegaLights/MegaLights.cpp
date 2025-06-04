@@ -916,7 +916,7 @@ class FMegaLightsTileClassificationBuildListsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTileData)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, MegaLightsTileBitmask)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, MegaLightsTileBitmask)
 		SHADER_PARAMETER(FIntPoint, ViewSizeInTiles)
 		SHADER_PARAMETER(FIntPoint, ViewMinInTiles)
 		SHADER_PARAMETER(FIntPoint, DownsampledViewSizeInTiles)

@@ -18,7 +18,7 @@
 RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
-RWTexture2DArray<uint> RWMegaLightsTileBitmask;
+RWTexture2D<uint> RWMegaLightsTileBitmask;
 
 #if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
 	 groupshared uint SharedTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
@@ -208,7 +208,10 @@ void StochasticLightingTileClassificationMarkCS(
 	#endif
 
 	#if TILE_CLASSIFY_MEGALIGHTS
-		RWMegaLightsTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = (SharedTileBitmask[0] >> 16) & 0xFFFF;
+		if (Coord.ClosureIndex == 0)
+		{
+			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = (SharedTileBitmask[0] >> 16) & 0xFFFF;
+		}
 	#endif
 	}
 #endif
