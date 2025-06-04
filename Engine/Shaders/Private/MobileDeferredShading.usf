@@ -316,11 +316,11 @@ void MobileRadialLightPS(
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	FDeferredLightData LightData = InitDeferredLightFromLightParameters(GetRootLightShaderParameters(), RADIAL_LIGHT_TYPE);
 		
+#if !SIMPLE_LIGHT
 	// Affect the light color by any other shadow/transmittance before the lighting is evaluated
-	{
-		half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-		LightData.Color *= Attenuation;
-	}
+	half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+	LightData.Color *= Attenuation;
+#endif
 
 	half Shadow = 1.0;
 #if SUPPORT_SPOTLIGHTS_SHADOW
@@ -363,12 +363,24 @@ void MobileRadialLightPS(
 	}
 #endif
 
+#if SIMPLE_LIGHT
+	FSimpleDeferredLightData SimpleLightData = (FSimpleDeferredLightData)0;
+	SimpleLightData.TranslatedWorldPosition = LightData.TranslatedWorldPosition;
+	SimpleLightData.InvRadius = LightData.InvRadius;
+	SimpleLightData.Color = LightData.Color;
+	SimpleLightData.FalloffExponent = LightData.FalloffExponent;
+	SimpleLightData.bInverseSquared = LightData.bInverseSquared;
+	half3 Color = GetSimpleDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer.WorldNormal, 1.0, 
+		GBuffer.DiffuseColor * LightData.DiffuseScale, 
+		GBuffer.SpecularColor * LightData.SpecularScale,
+		GBuffer.Roughness, SimpleLightData);
+#else
 	half4 LightAttenuation = half4(1, 1, Shadow, Shadow);
-
 	float SurfaceShadow = 0;
 	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, 0, uint2(0, 0), SurfaceShadow);
-
 	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition);
+#endif
+
 	// MobileHDR applies PreExposure in tonemapper
 	Color *= View.PreExposure;
 	Color = SafeGetOutColor(Color);
