@@ -6,33 +6,72 @@
 #include "TP_VehicleAdvUI.h"
 #include "EnhancedInputSubsystems.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "Blueprint/UserWidget.h"
+#include "TP_VehicleAdv.h"
 
 void ATP_VehicleAdvPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	
-	// spawn the UI widget and add it to the viewport
-	VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
+	// only spawn UI on local player controllers
+	if (IsLocalPlayerController())
+	{
+		if (bUseMobileControlsWidget)
+		{
+			// spawn the mobile controls widget
+			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
 
-	check(VehicleUI);
+			if (MobileControlsWidget)
+			{
+				// add the controls to the player screen
+				MobileControlsWidget->AddToPlayerScreen(0);
 
-	VehicleUI->AddToViewport();
+			} else {
+
+				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
+
+			}
+		}
+		
+
+		// spawn the UI widget and add it to the viewport
+		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
+
+		if (VehicleUI)
+		{
+			VehicleUI->AddToViewport();
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
+
+		}
+	}
 }
 
 void ATP_VehicleAdvPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	
-	// get the enhanced input subsystem
-	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
 	{
-		// add the mapping context so we get controls
-		Subsystem->AddMappingContext(InputMappingContext, 0);
-
-		// optionally add the steering wheel context
-		if (bUseSteeringWheelControls && SteeringWheelInputMappingContext)
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
-			Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 1);
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!bUseMobileControlsWidget)
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
 		}
 	}
 }

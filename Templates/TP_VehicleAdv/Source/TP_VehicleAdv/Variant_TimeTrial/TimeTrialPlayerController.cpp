@@ -10,47 +10,115 @@
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
 #include "TP_VehicleAdvUI.h"
+#include "TP_VehicleAdvPawn.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
+#include "Blueprint/UserWidget.h"
+#include "TP_VehicleAdv.h"
 
 void ATimeTrialPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// create the UI widget
-	UIWidget = CreateWidget<UTimeTrialUI>(this, UIWidgetClass);
-	UIWidget->AddToViewport(0);
+	// only spawn UI on local player controllers
+	if (IsLocalPlayerController())
+	{
+		if (bUseMobileControlsWidget)
+		{
+			// spawn the mobile controls widget
+			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
 
-	// spawn the UI widget and add it to the viewport
-	VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
-	VehicleUI->AddToViewport();
+			if (MobileControlsWidget)
+			{
+				// add the controls to the player screen
+				MobileControlsWidget->AddToPlayerScreen(0);
 
-	// subscribe to the race start delegate
-	UIWidget->OnRaceStart.AddDynamic(this, &ATimeTrialPlayerController::StartRace);
+			} else {
+
+				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
+
+			}
+		}
+
+		// create the UI widget
+		UIWidget = CreateWidget<UTimeTrialUI>(this, UIWidgetClass);
+
+		if (UIWidget)
+		{
+			UIWidget->AddToViewport(0);
+
+			// subscribe to the race start delegate
+			UIWidget->OnRaceStart.AddDynamic(this, &ATimeTrialPlayerController::StartRace);
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn Time Trial UI widget."));
+
+		}
+		
+
+		// spawn the UI widget and add it to the viewport
+		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
+
+		if (VehicleUI)
+		{
+			VehicleUI->AddToViewport(0);
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
+
+		}
+	}
+
 }
 
 void ATimeTrialPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 
-	// get the enhanced input subsystem
-	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
 	{
-		// add the mapping context so we get controls
-		Subsystem->AddMappingContext(InputMappingContext, 0);
-
-		// optionally add the steering wheel context
-		if (bUseSteeringWheelControls && SteeringWheelInputMappingContext)
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
-			Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 1);
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!bUseMobileControlsWidget)
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
 		}
 	}
 }
 
-void ATimeTrialPlayerController::OnPossess(APawn* aPawn)
+void ATimeTrialPlayerController::OnPossess(APawn* InPawn)
 {
-	Super::OnPossess(aPawn);
+	Super::OnPossess(InPawn);
+
+	// get a pointer to the controlled pawn
+	VehiclePawn = CastChecked<ATP_VehicleAdvPawn>(InPawn);
 
 	// disable input on the pawn
-	aPawn->DisableInput(this);
+	VehiclePawn->DisableInput(this);
+}
+
+void ATimeTrialPlayerController::Tick(float Delta)
+{
+	Super::Tick(Delta);
+
+	if (IsValid(VehiclePawn) && IsValid(VehicleUI))
+	{
+		VehicleUI->UpdateSpeed(VehiclePawn->GetChaosVehicleMovement()->GetForwardSpeed());
+		VehicleUI->UpdateGear(VehiclePawn->GetChaosVehicleMovement()->GetCurrentGear());
+	}
 }
 
 void ATimeTrialPlayerController::StartRace()

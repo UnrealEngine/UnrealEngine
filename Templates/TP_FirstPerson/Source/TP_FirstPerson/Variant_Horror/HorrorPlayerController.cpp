@@ -8,6 +8,7 @@
 #include "TP_FirstPersonCameraManager.h"
 #include "HorrorCharacter.h"
 #include "HorrorUI.h"
+#include "../TP_FirstPerson.h"
 
 AHorrorPlayerController::AHorrorPlayerController()
 {
@@ -15,34 +16,76 @@ AHorrorPlayerController::AHorrorPlayerController()
 	PlayerCameraManagerClass = ATP_FirstPersonCameraManager::StaticClass();
 }
 
+void AHorrorPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// only spawn touch controls on local player controllers
+	if (bUseMobileControlsWidget && IsLocalPlayerController())
+	{
+		// spawn the mobile controls widget
+		MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
+
+		if (MobileControlsWidget)
+		{
+			// add the controls to the player screen
+			MobileControlsWidget->AddToPlayerScreen(0);
+
+		} else {
+
+			UE_LOG(LogTP_FirstPerson, Error, TEXT("Could not spawn mobile controls widget."));
+
+		}
+
+	}
+}
+
 void AHorrorPlayerController::OnPossess(APawn* aPawn)
 {
 	Super::OnPossess(aPawn);
 
-	// set up the UI for the character
-	if (AHorrorCharacter* HorrorCharacter = Cast<AHorrorCharacter>(aPawn))
+	// only spawn UI on local player controllers
+	if (IsLocalPlayerController())
 	{
-		// create the UI
-		if (!HorrorUI)
+		// set up the UI for the character
+		if (AHorrorCharacter* HorrorCharacter = Cast<AHorrorCharacter>(aPawn))
 		{
-			HorrorUI = CreateWidget<UHorrorUI>(this, HorrorUIClass);
-			HorrorUI->AddToViewport(0);
-		}
+			// create the UI
+			if (!HorrorUI)
+			{
+				HorrorUI = CreateWidget<UHorrorUI>(this, HorrorUIClass);
+				HorrorUI->AddToViewport(0);
+			}
 
-		HorrorUI->SetupCharacter(HorrorCharacter);
+			HorrorUI->SetupCharacter(HorrorCharacter);
+		}
 	}
+	
 }
 
 void AHorrorPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	
-	// Add Input Mapping Contexts
-	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
 	{
-		for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
-			Subsystem->AddMappingContext(CurrentContext, 0);
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!bUseMobileControlsWidget)
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
 		}
-	}
+	}	
 }

@@ -7,6 +7,7 @@
 #include "TP_FirstPersonPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 
 /**
  *  Simple first person Player Controller
@@ -26,8 +27,26 @@ public:
 protected:
 
 	/** Input Mapping Contexts */
-	UPROPERTY(EditAnywhere, Category="Input")
+	UPROPERTY(EditAnywhere, Category="Input|Input Mappings")
 	TArray<UInputMappingContext*> DefaultMappingContexts;
+
+	/** Input Mapping Contexts */
+	UPROPERTY(EditAnywhere, Category="Input|Input Mappings")
+	TArray<UInputMappingContext*> MobileExcludedMappingContexts;
+
+	/** If true, a mobile controls widget will be used for touch input */
+	UPROPERTY(EditAnywhere, Category="Input|Touch Controls")
+	bool bUseMobileControlsWidget = false;
+
+	/** Mobile controls widget to spawn */
+	UPROPERTY(EditAnywhere, Category="Input|Touch Controls", meta = (EditCondition = "bUseMobileControlsWidget"))
+	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
+
+	/** Pointer to the mobile controls widget */
+	TObjectPtr<UUserWidget> MobileControlsWidget;
+
+	/** Gameplay initialization */
+	virtual void BeginPlay() override;
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;

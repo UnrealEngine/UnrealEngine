@@ -10,6 +10,7 @@ class ATimeTrialTrackGate;
 class UTimeTrialUI;
 class UInputMappingContext;
 class UTP_VehicleAdvUI;
+class ATP_VehicleAdvPawn;
 
 /**
  *  A simple PlayerController for a Time Trial racing game
@@ -21,29 +22,44 @@ class ATimeTrialPlayerController : public APlayerController
 	
 protected:
 
-	/** Input Mapping Context to be used for player input */
-	UPROPERTY(EditAnywhere, Category="Input")
-	UInputMappingContext* InputMappingContext;
+	/** Input Mapping Contexts */
+	UPROPERTY(EditAnywhere, Category ="Input|Input Mappings")
+	TArray<UInputMappingContext*> DefaultMappingContexts;
+
+	/** Input Mapping Contexts */
+	UPROPERTY(EditAnywhere, Category="Input|Input Mappings")
+	TArray<UInputMappingContext*> MobileExcludedMappingContexts;
+
+	/** If true, a mobile controls widget will be used for touch input */
+	UPROPERTY(EditAnywhere, Category="Input|Touch Controls")
+	bool bUseMobileControlsWidget = false;
+
+	/** Mobile controls widget to spawn */
+	UPROPERTY(EditAnywhere, Category="Input|Touch Controls", meta = (EditCondition = "bUseMobileControlsWidget"))
+	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
+
+	/** Pointer to the mobile controls widget */
+	TObjectPtr<UUserWidget> MobileControlsWidget;
 
 	/** If true, the optional steering wheel input mapping context will be registered */
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category = "Input|Steering Wheel Controls")
 	bool bUseSteeringWheelControls = false;
 
 	/** Optional Input Mapping Context to be used for steering wheel input.
 	 *  This is added alongside the default Input Mapping Context and does not block other forms of input.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (EditCondition = "bUseSteeringWheelControls"))
+	UPROPERTY(EditAnywhere, Category = "Input|Steering Wheel Controls", meta = (EditCondition = "bUseSteeringWheelControls"))
 	UInputMappingContext* SteeringWheelInputMappingContext;
 
 	/** Type of UI widget to spawn*/
-	UPROPERTY(EditAnywhere, Category="Time Trial")
+	UPROPERTY(EditAnywhere, Category="Time Trial|UI")
 	TSubclassOf<UTimeTrialUI> UIWidgetClass;
 
 	/** Pointer to the UI Widget */
 	TObjectPtr<UTimeTrialUI> UIWidget;
 
 	/** Type of the UI to spawn */
-	UPROPERTY(EditAnywhere, Category="UI")
+	UPROPERTY(EditAnywhere, Category="Vehicle|UI")
 	TSubclassOf<UTP_VehicleAdvUI> VehicleUIClass;
 
 	/** Pointer to the UI widget */
@@ -55,6 +71,9 @@ protected:
 	/** Lap counter */
 	int32 CurrentLap = 0;
 
+	/** Pointer to the controlled vehicle pawn */
+	TObjectPtr<ATP_VehicleAdvPawn> VehiclePawn;
+
 protected:
 
 	/** Gameplay initialization */
@@ -65,6 +84,11 @@ protected:
 
 	/** Pawn initialization */
 	virtual void OnPossess(APawn* aPawn) override;
+
+public:
+
+	/** UI vehicle state update on tick */
+	virtual void Tick(float Delta) override;
 
 public:
 

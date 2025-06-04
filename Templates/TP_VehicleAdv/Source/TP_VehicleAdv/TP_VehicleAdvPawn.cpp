@@ -176,12 +176,18 @@ void ATP_VehicleAdvPawn::DoThrottle(float ThrottleValue)
 {
 	// add the input
 	ChaosVehicleMovement->SetThrottleInput(ThrottleValue);
+
+	// reset the brake input
+	ChaosVehicleMovement->SetBrakeInput(0.0f);
 }
 
 void ATP_VehicleAdvPawn::DoBrake(float BrakeValue)
 {
 	// add the input
 	ChaosVehicleMovement->SetBrakeInput(BrakeValue);
+
+	// reset the throttle input
+	ChaosVehicleMovement->SetThrottleInput(0.0f);
 }
 
 void ATP_VehicleAdvPawn::DoBrakeStart()

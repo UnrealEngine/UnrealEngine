@@ -66,9 +66,6 @@ protected:
 	/** Initialize input bindings */
 	virtual void SetupInputComponent() override;
 	
-	/** Gameplay initialization */
-	virtual void BeginPlay();
-
 	/** Input handlers */
 	void OnInputStarted();
 	void OnSetDestinationTriggered();
