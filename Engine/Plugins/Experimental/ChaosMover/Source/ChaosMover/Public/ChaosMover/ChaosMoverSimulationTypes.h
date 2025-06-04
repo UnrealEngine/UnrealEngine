@@ -74,6 +74,28 @@ struct CHAOSMOVER_API FChaosMoverCharacterSimState : public FMoverDataStructBase
 	float TargetDeltaFacing = 0.0f;
 };
 
+// Default chaos mover character simulation state, contains state basic for character simulation
+USTRUCT(BlueprintType)
+struct CHAOSMOVER_API FChaosMoverGroundSimState : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
+	virtual FMoverDataStructBase* Clone() const override
+	{
+		return new FChaosMoverGroundSimState(*this);
+	}
+
+	/** Gets the type info of this FMoverDataStructBase. MUST be overridden by derived types. */
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return StaticStruct();
+	}
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
+	FVector LocalVelocity = FVector::ZeroVector;
+};
+
 // Data block containing all default inputs required by the Chaos Mover simulation
 USTRUCT(BlueprintType)
 struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase

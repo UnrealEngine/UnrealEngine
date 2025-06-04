@@ -73,11 +73,9 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
 	FFloorCheckResult LastFloorResult;
 	FVector MovementNormal;
-	FVector LocalGroundVelocity = FVector::ZeroVector;
 	if (SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && LastFloorResult.IsWalkableFloor())
 	{
 		MovementNormal = LastFloorResult.HitResult.ImpactNormal;
-		LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), LastFloorResult);
 	}
 	else
 	{
@@ -114,10 +112,10 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		Params.MoveInput = FVector::ZeroVector;
 	}
 
-	const FVector CurrentRelativeVelocity = StartingSyncState->GetVelocity_WorldSpace() - LocalGroundVelocity;
+	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace();
 
 	Params.OrientationIntent = IntendedOrientation_WorldSpace;
-	Params.PriorVelocity = FVector::VectorPlaneProject(CurrentRelativeVelocity, MovementNormal);
+	Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
 	Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
 	Params.GroundNormal = MovementNormal;
 	Params.TurningRate = SharedSettings->TurningRate;
@@ -141,9 +139,6 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	}
 
 	OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
-
-	// Add back in ground velocity to make the proposed move velocity in world space
-	OutProposedMove.LinearVelocity += LocalGroundVelocity;
 
 	if (SimBlackboard)
 	{
@@ -218,6 +213,8 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		constexpr float ParallelCosThreshold = 0.999f;
 		const bool bNonVerticalVelocity = !FVector::Parallel(TargetVelocity.GetSafeNormal(), UpDirection, ParallelCosThreshold);
 		const bool bUseProposedMove = bNonVerticalVelocity || ProposedMove.bHasDirIntent;
+		bool bNormalVelocityIntent = false;
+
 		if (bUseProposedMove)
 		{
 			const FVector ProposedMovePlaneVelocity = ProposedMove.LinearVelocity - ProposedMove.LinearVelocity.ProjectOnToNormal(StartingGroundNormal);
@@ -227,7 +224,12 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			FVector ProposedNormalVelocity = ProposedMove.LinearVelocity - ProposedMovePlaneVelocity;
 			if (ProposedNormalVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER)
 			{
-				TargetVelocity += ProposedNormalVelocity - TargetVelocity.ProjectOnToNormal(StartingGroundNormal);
+				TargetVelocity = ProposedMove.LinearVelocity;
+				bNormalVelocityIntent = true;
+			}
+			else
+			{
+				TargetVelocity = ProposedMovePlaneVelocity + TargetVelocity.ProjectOnToNormal(StartingGroundNormal);
 			}
 
 			TargetPosition += ProposedMovePlaneVelocity * DeltaSeconds;
@@ -242,10 +244,10 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			ProjectedGroundVelocity += DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;
 		}
 		const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
-		const FVector ProjectedRelativeVelocity = ProjectedVelocity - ProjectedGroundVelocity;
-		const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(ProjectedVelocity - ProjectedGroundVelocity);
-		const float ProjectedRelativeVerticalVelocity = UpDirection.Dot(ProjectedVelocity - ProjectedGroundVelocity);
-		const float VerticalVelocityLimit = 2.0f / DeltaSeconds;
+		const FVector ProjectedRelativeVelocity = TargetVelocity - ProjectedGroundVelocity;
+		const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(TargetVelocity - ProjectedGroundVelocity);
+		const float ProjectedRelativeVerticalVelocity = UpDirection.Dot(TargetVelocity - ProjectedGroundVelocity);
+		const float VerticalVelocityLimit = bNormalVelocityIntent ? 2.0f / DeltaSeconds : FMath::Abs(DefaultSimInputs->UpDir.Dot(DefaultSimInputs->Gravity) * DeltaSeconds);
 
 		bool bIsLiftingOffSurface = false;
 		if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
@@ -298,6 +300,8 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 	FVector DeltaPos = ProposedMove.LinearVelocity * DeltaSeconds;
 	OutDeltaPos = DeltaPos;
 
+	const float VelocityPadding = FMath::Max(DefaultSimInputs.UpDir.Dot(SyncState.GetVelocity_WorldSpace()) * DeltaSeconds, 0.0f);
+
 	UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
 		.ResponseParams = DefaultSimInputs.CollisionResponseParams,
 		.QueryParams = DefaultSimInputs.CollisionQueryParams,
@@ -305,7 +309,7 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 		.DeltaPos = DeltaPos,
 		.UpDir = DefaultSimInputs.UpDir,
 		.World = DefaultSimInputs.World,
-		.QueryDistance = GetTargetHeight() + SharedSettings->MaxStepHeight,
+		.QueryDistance = GetTargetHeight() + SharedSettings->MaxStepHeight + VelocityPadding,
 		.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs.PawnCollisionRadius - 5.0f, 0.0f)),
 		.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
 		.TargetHeight = GetTargetHeight(),

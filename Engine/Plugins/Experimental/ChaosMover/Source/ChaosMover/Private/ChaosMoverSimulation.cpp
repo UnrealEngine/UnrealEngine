@@ -12,6 +12,7 @@
 #include "ChaosMover/ChaosMovementModeTransition.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Utilities/ChaosGroundMovementUtils.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "Framework/Threading.h"
@@ -277,6 +278,36 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 		StateMachine.QueueNextMode(CharacterDefaultInputs.SuggestedMovementMode);
 		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
 	}
+
+	// The state machine works in local space relative to the ground, so if we're on
+	// the ground make the state relative to the ground
+	// TODO - Can we use the local space in the sync state rather than subtracting and
+	//        re-adding ground velocity to the world space velocity?
+	FVector LocalGroundVelocity = FVector::ZeroVector;
+	const UBaseMovementMode* Mode = StateMachine.FindMovementMode(CurrentSyncState.MovementMode).Get();
+	if (Mode && Mode->HasGameplayTag(Mover_IsOnGround, true))
+	{
+		FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+		FFloorCheckResult LastFloorResult;
+		if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult))
+		{
+			LocalGroundVelocity = FVector::VectorPlaneProject(
+				UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(PreSimDefaultSyncState.GetLocation_WorldSpace(), LastFloorResult),
+				LastFloorResult.HitResult.ImpactNormal);
+			
+			if (!LocalGroundVelocity.IsNearlyZero())
+			{
+				PreSimDefaultSyncState.SetTransforms_WorldSpace(
+					PreSimDefaultSyncState.GetLocation_WorldSpace(),
+					PreSimDefaultSyncState.GetOrientation_WorldSpace(),
+					PreSimDefaultSyncState.GetVelocity_WorldSpace() - LocalGroundVelocity);
+			}
+		}
+	}
+
+	FChaosMoverGroundSimState& GroundSimState = InternalSimData.FindOrAddMutableDataByType<FChaosMoverGroundSimState>();
+	GroundSimState.LocalVelocity = LocalGroundVelocity;
 }
 
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
@@ -293,6 +324,7 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 
 	// Update the sync state from the current physics state
 	FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	PreSimDefaultSyncState.SetMovementBase(nullptr);
 	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
 		PreSimDefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
@@ -332,7 +364,13 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 	{
 		// Linear motion
 		CharacterSimState.TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
-		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
+
+		FVector LocalGroundVelocity = FVector::ZeroVector;
+		if (const FChaosMoverGroundSimState* GroundSimState = InternalSimData.FindDataByType<FChaosMoverGroundSimState>())
+		{
+			LocalGroundVelocity = GroundSimState->LocalVelocity;
+		}
+		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace() + LocalGroundVelocity);
 
 		// Angular motion
 		FQuat TgtQuat = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion();
