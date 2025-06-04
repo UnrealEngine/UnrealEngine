@@ -1,0 +1,126 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if (defined(__AUTORTFM) && __AUTORTFM)
+#define UE_AUTORTFM 1  // Compiler is 'verse-clang'
+#else
+#define UE_AUTORTFM 0
+#endif
+
+#if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
+#define UE_AUTORTFM_ENABLED 1  // Compiled with '-fautortfm'
+#else
+#define UE_AUTORTFM_ENABLED 0
+#endif
+
+#if !defined(UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT)
+#define UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT 1
+#endif
+
+#if !defined(UE_AUTORTFM_STATIC_VERIFIER)
+#define UE_AUTORTFM_STATIC_VERIFIER 0
+#endif
+
+#if UE_AUTORTFM
+// The annotated function will have no AutoRTFM closed variant generated, and
+// cannot be called from another closed function. This attribute will eventually
+// be deprecated and replaced with AUTORTFM_DISABLE.
+#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]
+
+// Omits AutoRTFM instrumentation from the function. Calling this annotated
+// function from the closed will automatically enter the open for the duration
+// of the call and will return back to the closed.
+#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
+
+// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables memory validation for this
+// call.
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_disable_memory_validation]]
+
+// The annotated function will have no AutoRTFM closed variant generated, and
+// cannot be called from another closed function. Must be placed on the function
+// declaration (usually in the header), not the implementation.
+#define AUTORTFM_DISABLE [[clang::autortfm_disable]]
+
+// Force the call statement to be inlined.
+#define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
+#else
+#define UE_AUTORTFM_NOAUTORTFM
+#define UE_AUTORTFM_ALWAYS_OPEN
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+#define AUTORTFM_DISABLE
+#define UE_AUTORTFM_CALLSITE_FORCEINLINE
+#endif
+
+#ifdef __cplusplus
+#define AUTORTFM_NOEXCEPT noexcept
+#define AUTORTFM_EXCEPT noexcept(false)
+#else
+#define AUTORTFM_NOEXCEPT
+#define AUTORTFM_EXCEPT
+#endif
+
+#if UE_AUTORTFM && UE_AUTORTFM_STATIC_VERIFIER
+#define UE_AUTORTFM_ENSURE_SAFE [[clang::autortfm_ensure_safe]]
+#define UE_AUTORTFM_ASSUME_SAFE [[clang::autortfm_assume_safe]]
+#else
+#define UE_AUTORTFM_ENSURE_SAFE
+#define UE_AUTORTFM_ASSUME_SAFE
+#endif
+
+#define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
+#define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
+
+#if defined(__cplusplus) && defined(__UNREAL__) && !(defined(UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H) && UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H)
+	// Include HAL/Platform.h for DLLIMPORT / DLLEXPORT definitions, which
+	// UBT can use as a definition for AUTORTFM_API.
+	#include <HAL/Platform.h>
+	#define UE_AUTORTFM_API AUTORTFM_API
+#else
+	#ifndef UE_AUTORTFM_API
+		#define UE_AUTORTFM_API
+	#endif
+#endif
+
+#if defined(_MSC_VER)
+#define UE_AUTORTFM_FORCEINLINE __forceinline
+#define UE_AUTORTFM_FORCENOINLINE __declspec(noinline)
+#define UE_AUTORTFM_ASSUME(x) __assume(x)
+#elif defined(__clang__)
+#define UE_AUTORTFM_FORCEINLINE __attribute__((always_inline)) inline
+#define UE_AUTORTFM_FORCENOINLINE __attribute__((noinline))
+#define UE_AUTORTFM_ASSUME(x) __builtin_assume(x)
+#else
+#define UE_AUTORTFM_FORCEINLINE inline
+#define UE_AUTORTFM_FORCENOINLINE
+#define UE_AUTORTFM_ASSUME(x)
+#endif
+
+#if (defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG) || (defined(AUTORTFM_BUILD_DEBUG) && AUTORTFM_BUILD_DEBUG)
+// Force-inlining can make debugging glitchy. Disable this if we're running a debug build.
+#undef UE_AUTORTFM_CALLSITE_FORCEINLINE
+#define UE_AUTORTFM_CALLSITE_FORCEINLINE
+#undef UE_AUTORTFM_FORCEINLINE
+#define UE_AUTORTFM_FORCEINLINE inline
+#endif
+
+#ifdef _MSC_VER
+#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS \
+	__pragma (warning(push)) \
+	__pragma (warning(disable: 4702)) /* unreachable code */
+#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS \
+	__pragma (warning(pop))
+#else
+#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
+#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS
+#endif
+
+#define UE_AUTORTFM_UNUSED(UNUSEDVAR) (void)UNUSEDVAR
+
+// It is critical that these functions are both static and forceinline to prevent binary sizes to explode
+// This is a trick to ensure that there will never be a non-inlined version of these functions that the linker can decide to use
+#ifndef UE_HEADER_UNITS
+#define UE_AUTORTFM_CRITICAL_INLINE static UE_AUTORTFM_FORCEINLINE
+#else
+#define UE_AUTORTFM_CRITICAL_INLINE UE_AUTORTFM_FORCEINLINE // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
+#endif

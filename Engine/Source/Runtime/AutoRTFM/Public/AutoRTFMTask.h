@@ -6,6 +6,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "AutoRTFMDefines.h"
+
 namespace AutoRTFM
 {
 
@@ -15,6 +17,9 @@ namespace AutoRTFM
 // For this reason TTask is designed to be compact in size (smaller than 
 // TFunction), but large enough to fit the most common functors used by AutoRTFM
 // tasks.
+// Note: to prevent generating closed-variants of task-wrapped functions,
+// operator() cannot be called from the closed. All other operations on
+// the task can be called from the open or closed.
 template<typename Signature>
 class TTask;
 
@@ -68,8 +73,8 @@ private:
 			return bCanUseInline ? reinterpret_cast<const T*>(Payload.Inline) : reinterpret_cast<const T*>(Payload.External);
 		}
 
-		// Calls the function held by the payload.
-		static ReturnType Call(FPayload& Payload, ParameterTypes... Arguments)
+		// Calls the function held by the payload. Cannot be called from the closed.
+		AUTORTFM_DISABLE static ReturnType Call(FPayload& Payload, ParameterTypes... Arguments)
 		{
 			return (*FunctionFrom(Payload))(std::forward<ParameterTypes>(Arguments)...);
 		}
@@ -206,9 +211,9 @@ public:
 		return *this;
 	}
 
-	// Call operator
+	// Call operator. Cannot be called from the closed.
 	template<typename... ArgumentTypes>
-	ReturnType operator()(ArgumentTypes&&... Arguments) const
+	AUTORTFM_DISABLE ReturnType operator()(ArgumentTypes&&... Arguments) const
 	{
 		return PayloadMethods->Call(Payload, std::forward<ArgumentTypes>(Arguments)...);
 	}
